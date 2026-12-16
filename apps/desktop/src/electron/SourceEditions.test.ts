@@ -965,3 +965,48 @@ it("refuses an update when a newly added path already contains saved user work",
   expect(await NodeFSP.readFile(path, "utf8")).toBe("export const user = true;\n");
   expect(await engine.installedPatches([old.patch, replacement.patch])).toEqual([old.patch]);
 });
+
+it("automatic adaptation activates the local T3 build and removes its exact change after restart", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-t3-"));
+  const { engine, pin, css } = await setup(root.path);
+  const patch =
+    "diff --git a/apps/web/src/index.css b/apps/web/src/index.css\n--- a/apps/web/src/index.css\n+++ b/apps/web/src/index.css\n@@ -1 +1 @@\n-body {}\n+body { color: blue; }\n";
+  const target = {
+    version: 1 as const,
+    app: "t3" as const,
+    base: pin,
+    name: "Colors",
+    instructions: "Change the color.",
+    patch,
+  };
+  const mods = [target];
+  const { candidate } = await engine.adapt({ action: "reviewedAdapt", mods });
+  if (!candidate) throw new Error("No candidate");
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(candidate.workspace, "apps/web/src/index.css"),
+      "body { color: green; }\n",
+    );
+    const { patch: expected } = await engine.adapt({ action: "reviewedInspect", mods, candidate });
+    const result = await engine.adapt({ action: "reviewedApply", mods, candidate, expected });
+    expect(result.applied).toBe(true);
+    const cold = createSourceEditions(root.path, pin);
+    expect(await cold.current()).toBe(result.clientDir);
+    expect(
+      await NodeFSP.readFile(NodePath.join(result.clientDir!, "index.html"), "utf8"),
+    ).toContain("green");
+    expect(await cold.installedPatches([patch])).toEqual([patch]);
+    const signal = new AbortController().signal;
+    await cold.applyReviewed({
+      operation: "remove",
+      patches: [{ id: "t3:" + sourceModKey(target), name: target.name, patch }],
+      signal,
+    });
+    expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+    await cold.applyReviewed({ operation: "undo", patches: [], signal });
+    expect(await cold.current()).toBe(result.clientDir);
+    expect(await cold.installedPatches([patch])).toEqual([patch]);
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
+});

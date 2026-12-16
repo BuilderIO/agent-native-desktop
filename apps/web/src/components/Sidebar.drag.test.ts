@@ -353,6 +353,28 @@ describe("sidebar drag projection", () => {
     },
   );
 
+  it("keeps the first pin reachable under an existing heading and preserves the Recent divider", () => {
+    const items = [
+      pinnedHeader,
+      thread("first", "pinned"),
+      thread("second", "pinned"),
+      divider,
+      thread("recent", "active"),
+      settledHeader,
+    ];
+    const args = layout(items, "second", "first", 1, 36);
+    const strategy = createSidebarSortingStrategy({
+      items,
+      settledOrder: [],
+      settledExpanded: false,
+      boundaryLabelHeight: 24,
+      pinnedHeaderHeight: 0,
+    });
+    expect(strategy({ ...args, index: 1 })?.y).toBe(37);
+    expect(strategy({ ...args, index: 3 })?.y).toBe(0);
+    expect(strategy({ ...args, index: 4 })?.y).toBe(24);
+  });
+
   it("opens label space below each pinned boundary while dragging", () => {
     const items = [
       pinnedHeader,

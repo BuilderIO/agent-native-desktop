@@ -10,11 +10,11 @@ export type LauncherThread = {
   readonly visitedAt?: number;
   readonly tabs: readonly LauncherTabKey[];
   readonly active: LauncherTabKey | null;
+  readonly hiddenTab?: LauncherTabKey | undefined;
   readonly chat: boolean;
 };
 
-// Like the editor mounts, these references are local to this window. Never
-// persist a temporary document ID or open a guest on a different machine.
+// Live references can include window-local documents, unlike the saved layout.
 export const useLauncherThreads = create<ReadonlyMap<string, LauncherThread>>(() => new Map());
 
 export function showThreadTab(key: string, tab: LauncherTabKey, chat: boolean, name?: string) {
@@ -29,6 +29,7 @@ export function showThreadTab(key: string, tab: LauncherTabKey, chat: boolean, n
       ...(name && !previous?.name ? { name } : {}),
       tabs: tabs.includes(tab) ? tabs : [...tabs, tab],
       active: tab,
+      hiddenTab: undefined,
       chat,
     }),
     true,
@@ -57,21 +58,24 @@ export function copyTabsForNewChat(key: string | null, environmentId: Environmen
   };
 }
 
-export function visitThreadTabs(key: string) {
+export function visitThreadTabs(key: string, saved: LauncherThread) {
   const threads = useLauncherThreads.getState();
-  const saved = threads.get(key);
-  if (saved)
-    useLauncherThreads.setState(
-      new Map(threads).set(key, { ...saved, visitedAt: Date.now() }),
-      true,
-    );
+  useLauncherThreads.setState(new Map(threads).set(key, { ...saved, visitedAt: Date.now() }), true);
 }
 
 export function hideThreadTabs(key: string) {
   const threads = useLauncherThreads.getState();
   const previous = threads.get(key);
   if (!previous?.active) return;
-  useLauncherThreads.setState(new Map(threads).set(key, { ...previous, active: null }), true);
+  useLauncherThreads.setState(
+    new Map(threads).set(key, {
+      ...previous,
+      hiddenTab: previous.active,
+      active: null,
+      chat: true,
+    }),
+    true,
+  );
 }
 
 export function tabUsedElsewhere(key: string, tab: LauncherTabKey) {
@@ -87,12 +91,22 @@ export function forgetThreadTab(key: string, tab: LauncherTabKey) {
   if (!previous?.tabs.includes(tab)) return;
   const tabs = previous.tabs.filter((entry) => entry !== tab);
   const next = new Map(threads);
-  if (!tabs.length) next.delete(key);
-  else
-    next.set(key, {
-      ...previous,
-      tabs,
-      active: previous.active === tab ? (tabs.at(-1) ?? null) : previous.active,
-    });
+  // An empty strip is deliberate. Falling back to the launch app would reopen a closed tab.
+  next.set(key, {
+    ...previous,
+    tabs,
+    active: previous.active === tab ? (tabs.at(-1) ?? null) : previous.active,
+  });
   useLauncherThreads.setState(next, true);
 }
+
+// The route lifecycle and lazy layout share one live selection across split modules.
+export const threadSelection: {
+  current: string | null;
+  shortcut: string | null;
+  restore: string | null;
+} = {
+  restore: null,
+  current: null,
+  shortcut: null,
+};

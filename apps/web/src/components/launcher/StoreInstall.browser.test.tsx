@@ -532,7 +532,7 @@ const renderStore = (
     </GTProvider>,
   );
 
-it("opens the Store on Discover with its four tabs and a My Apps link", async () => {
+it("opens the Store on Discover with its four tabs and no duplicate My Apps button", async () => {
   await using screen = await renderStore("store");
   await expect.element(screen.getByRole("heading", { name: "Store", level: 1 })).toBeVisible();
   await expect.element(screen.getByText(/Listings do not imply affiliation/)).toBeVisible();
@@ -542,7 +542,9 @@ it("opens the Store on Discover with its four tabs and a My Apps link", async ()
   await expect
     .element(screen.getByRole("tab", { name: "Discover" }))
     .toHaveAttribute("aria-selected", "true");
-  await expect.element(screen.getByRole("button", { name: "My Apps" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "My Apps", exact: true }))
+    .not.toBeInTheDocument();
 });
 
 it("sends each Discover See all link to its full list", async () => {
@@ -821,11 +823,7 @@ it("opens Mods from uninstalled store entries, keeps other Adds usable, and rest
     await button("Enlarge History wipe").click();
     const image = page.getByRole("dialog").getByRole("img");
     await expect.element(image).toBeVisible();
-    const after = image.element().getAttribute("src")!;
-    await page.getByRole("button", { name: "Before", exact: true }).click();
-    await expect.element(image).not.toHaveAttribute("src", after);
-    await page.getByRole("button", { name: "After", exact: true }).click();
-    await expect.element(image).toHaveAttribute("src", after);
+    expect(image.element().getAttribute("src")).toContain("photocraft-history-1");
     await userEvent.keyboard("{Escape}");
     await button("Add History wipe").click();
     expect(commands).toEqual([

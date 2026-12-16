@@ -1,0 +1,59 @@
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { AnyRouter } from "@tanstack/react-router";
+import { readThreadLayout } from "~/appChatStore";
+import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
+import { threadSelection, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
+import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
+import { readThreadShell } from "~/state/entities";
+import { readPrimaryEnvironmentId } from "~/state/environments";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { activeEditor, revealEditorChat } from "./library";
+import { restoreThreadTab } from "./ThreadTabs";
+
+function draftFor(ref: ScopedThreadRef) {
+  const drafts = useComposerDraftStore.getState();
+  const draftId = drafts.getDraftIdByRef(ref);
+  return draftId && !drafts.getDraftSession(draftId)?.promotedTo ? draftId : null;
+}
+
+/** Capture the owning route at the click, including a collapsed chat. Never guess from Recents. */
+export function currentModAppChat(
+  appId: string,
+): { ref: ScopedThreadRef; draftId?: DraftId } | null {
+  const key = threadSelection.current;
+  if (
+    !key ||
+    activeEditor() !== appId ||
+    useLauncherThreads.getState().get(key)?.active !== `editor:${appId}`
+  )
+    return null;
+  const ref = parseScopedThreadKey(key);
+  if (!ref || ref.environmentId !== readPrimaryEnvironmentId()) return null;
+  const draftId = draftFor(ref);
+  if (draftId) return { ref, draftId };
+  const shell = readThreadShell(ref);
+  return shell?.archivedAt || shell?.deletedAt ? null : { ref };
+}
+
+export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Promise<void> {
+  const key = scopedThreadKey(ref);
+  // On a cold open the router would otherwise restore the saved collapsed sidebar.
+  const layout = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);
+  const tab = layout?.active;
+  if (layout && !layout.chat) visitThreadTabs(key, { ...layout, chat: true });
+  if (threadSelection.current === key) {
+    // Navigating to the same route skips the launcher's tab restoration.
+    if (tab && tab === `editor:${activeEditor()}`) revealEditorChat();
+    else if (tab) restoreThreadTab(key, tab, true);
+  } else {
+    const draftId = draftFor(ref);
+    if (draftId) await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+    else
+      await router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(ref),
+      });
+  }
+  focusComposerOnceVisible(() => threadSelection.current === key);
+}

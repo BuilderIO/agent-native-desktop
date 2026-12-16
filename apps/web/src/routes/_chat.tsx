@@ -53,6 +53,7 @@ import { LauncherTabs } from "~/components/launcher/LauncherTabs";
 import { setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
 import { restoreThreadTab } from "~/components/launcher/ThreadTabs";
 import {
+  threadSelection,
   visitThreadTabs,
   showThreadTab,
   useLauncherThreads,
@@ -65,6 +66,8 @@ import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 
 import {
   readThreadApp,
+  readThreadLayout,
+  rememberThreadLayout,
   rememberAppChatForRoute,
   rememberThreadApp,
   reopenAppChat,
@@ -99,7 +102,7 @@ import { usePrimarySettings } from "../hooks/useSettings";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
-import { resolveThreadAppSelection } from "../lib/originAppLabel";
+import { resolveOriginAppLabel, resolveThreadAppSelection } from "../lib/originAppLabel";
 import { runPrimaryHttp } from "../lib/runtime";
 import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
 import { useAlwaysOnStateForEnvironment } from "../state/alwaysOn";
@@ -303,7 +306,7 @@ function ChatRouteLayout() {
     primaryEnvironmentId,
     enabledStarterMods.includes(ASSISTANT_MENTIONS_MOD) &&
       !pausedStarterMods.includes(ASSISTANT_MENTIONS_MOD),
-    launcher && !pausedStarterMods.includes(ASSISTANT_MENTIONS_MOD),
+    launcher,
   );
   useGitDesktopHost();
 
@@ -345,20 +348,32 @@ function ChatRouteLayout() {
       threadSelection.shortcut ||
       shownTarget?.kind !== "server" ||
       shownTarget.threadRef.environmentId !== primaryEnvironmentId ||
-      useLauncherThreads.getState().has(shownThreadAppKey)
+      selectedWorkspaceAppKey() ||
+      active
     )
       return;
-    const tab = launchTab(shownThreadAppKey);
+    const layout =
+      useLauncherThreads.getState().get(shownThreadAppKey) ?? readThreadLayout(shownThreadAppKey);
+    const tab = layout ? layout.active : launchTab(shownThreadAppKey);
     if (
-      !tab ||
-      (tab.startsWith("workspace:") &&
+      (!tab && !layout) ||
+      (tab?.startsWith("workspace:") &&
         !installedApps.some((app) => "workspace:" + shellAppKey(app) === tab))
     )
       return;
     threadSelection.restore = null;
-    showThreadTab(shownThreadAppKey, tab, true);
-    restoreThreadTab(shownThreadAppKey, tab, true);
-  }, [launcher, modalOpen, shownThreadAppKey, shownTarget, primaryEnvironmentId, installedApps]);
+    if (layout) visitThreadTabs(shownThreadAppKey, layout);
+    else if (tab) showThreadTab(shownThreadAppKey, tab, true);
+    restoreThreadTab(shownThreadAppKey, tab ?? null, layout?.chat ?? true, layout?.hiddenTab);
+  }, [
+    launcher,
+    modalOpen,
+    shownThreadAppKey,
+    shownTarget,
+    primaryEnvironmentId,
+    installedApps,
+    active,
+  ]);
   const visiblePaneThread =
     !modalOpen && shownThreadAppKey ? parseScopedThreadKey(shownThreadAppKey) : null;
   const legacyAppSurface = useRightPanelStore((state) =>
@@ -414,19 +429,33 @@ function ChatRouteLayout() {
       modalOpen ||
       !shownThreadAppKey ||
       threadSelection.current !== shownThreadAppKey ||
+      selectedWorkspaceAppKey() !== selectedAppKey ||
       styleWorkspace
     )
       return;
-    if (selectedTab) showThreadTab(shownThreadAppKey, selectedTab, chatVisible, selectedName);
+    if (selectedTab) {
+      threadSelection.restore = null;
+      showThreadTab(shownThreadAppKey, selectedTab, chatVisible, selectedName);
+    }
   }, [
     launcher,
     modalOpen,
     shownThreadAppKey,
+    selectedAppKey,
     selectedTab,
     selectedName,
     chatVisible,
     styleWorkspace,
   ]);
+  const layout = useLauncherThreads((threads) =>
+    shownThreadAppKey ? threads.get(shownThreadAppKey) : undefined,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persist the route's own strip, including an explicitly closed pane
+  useLayoutEffect(() => {
+    if (launcher && shownThreadAppKey && layout && threadSelection.current === shownThreadAppKey)
+      rememberThreadLayout(shownThreadAppKey, layout);
+  }, [launcher, shownThreadAppKey, layout]);
+
   const recordedAppKey = useRef(selectedAppKey);
   // Only an app change is recorded: right after a thread switch the previous thread's app is still shown.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the shell's app selection, an external store, against the shown thread
@@ -455,7 +484,7 @@ function ChatRouteLayout() {
       }));
     }
     const { key } = match;
-    const chat = useLauncherThreads.getState().get(key)?.chat ?? true;
+    const chat = (useLauncherThreads.getState().get(key) ?? readThreadLayout(key))?.chat ?? true;
     threadSelection.shortcut = key;
     try {
       await navigate({ to: "/$environmentId/$threadId", params: match.target.threadRef });
@@ -751,14 +780,6 @@ export const Route = createFileRoute("/_chat")({
   },
 });
 
-// The route lifecycle and lazy layout share one live selection across split modules.
-const threadSelection: { current: string | null; shortcut: string | null; restore: string | null } =
-  {
-    restore: null,
-    current: null,
-    shortcut: null,
-  };
-
 function handleThreadRouteSelection(
   modalPage: boolean,
   params: Partial<Record<"environmentId" | "threadId" | "draftId", string>>,
@@ -791,34 +812,49 @@ function handleThreadRouteSelection(
       : null);
   if (target) rememberAppChatForRoute(originApp, target);
   if (readLauncherPreview() && target && key) {
-    const saved = useLauncherThreads.getState().get(key);
+    const saved = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);
     const local =
       (target.kind === "server" ? target.threadRef.environmentId : thread?.environmentId) ===
       readPrimaryEnvironmentId();
     // Native shortcut activations are serialized. The caller selects the requested
     // tab after navigation, so don't race it with the previously active tab.
     if (key === threadSelection.shortcut) {
+      if (saved && local) visitThreadTabs(key, saved);
       restoreThreadTab(key, null, true);
       return;
     }
-    if (saved && local) {
-      visitThreadTabs(key);
-      restoreThreadTab(key, saved.active, saved.chat);
+    if (!local) {
+      if (saved || launchTab(key)) threadSelection.restore = key;
+      restoreThreadTab(key, null, true);
       return;
     }
-    if (launchTab(key)) {
+    const tab = saved ? saved.active : launchTab(key);
+    if (
+      tab &&
+      (!saved ||
+        (tab.startsWith("workspace:") &&
+          !workspaceAppEntries().some((entry) => "workspace:" + shellAppKey(entry) === tab)))
+    ) {
       threadSelection.restore = key;
-      // Hide the previous guest until the layout resolves the installed app.
+      // A late catalog may finish this selection only while the same route is current.
       restoreThreadTab(key, null, true);
       return;
     }
-    // Source-chat drafts are explicitly bound to their editor by the caller.
-    // A plain conversation never inherits the last thread's open guests.
-    if (!local || (!readThreadApp(key) && !originApp)) {
-      restoreThreadTab(key, null, true);
+    if (saved) {
+      visitThreadTabs(key, saved);
+      restoreThreadTab(key, saved.active, saved.chat, saved.hiddenTab);
       return;
     }
-    setEditor(null);
+    // Legacy chats have no strip. Never fall back to the outgoing full-page guest.
+    const last = readThreadApp(key);
+    const entry =
+      last === null ? null : resolveOriginAppLabel(workspaceAppEntries(), last ?? originApp);
+    if (entry) {
+      const legacyTab: LauncherTabKey = `workspace:${shellAppKey(entry)}`;
+      showThreadTab(key, legacyTab, true);
+      restoreThreadTab(key, legacyTab, true);
+    } else restoreThreadTab(key, null, true);
+    return;
   }
   if (!thread) return;
   const entries = workspaceAppEntries();

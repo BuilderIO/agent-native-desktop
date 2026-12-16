@@ -1492,11 +1492,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       clearSelection();
     }
     setSelectionAnchor(scopedThreadKey(threadRef));
-    // Opening a chat has to show it: with an app full-page and the chat closed, selecting a thread
-    // used to change only the route, so the app kept the width and the chat was never visible - the
-    // "cannot navigate to my project while on other apps" report (QA-zero row 53). Mobile has its
-    // own drawer, so it is left alone.
-    if (!isMobile) revealWorkspaceAppChat();
+    // The launcher restores the destination layout when navigation commits.
+    if (!launcherPreview && !isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -1530,7 +1527,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const navigateToDraft = (draftId: DraftId) => {
     clearSelection();
-    if (!isMobile) revealWorkspaceAppChat();
+    if (!launcherPreview && !isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -1959,6 +1956,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     })();
   };
 
+  // The launcher already has a Pinned heading above the list. Reserving another
+  // label during drag pushes the top drop point past the first slim row's center.
+  const hasPinnedHeading = IS_AGENT_NATIVE && launcherPreview && pinnedThreads.length > 0;
+  const pinnedHeaderHeight = hasPinnedHeading ? 0 : SIDEBAR_DRAG_LABEL_HEIGHT;
   const handleThreadDragStart = (event: DragStartEvent) => {
     const activeKey = String(event.active.id);
     contextDragKeyRef.current = activeKey;
@@ -1973,7 +1974,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const listRect = list.getBoundingClientRect();
       const scale = list.offsetWidth > 0 ? listRect.width / list.offsetWidth : 1;
       dragLabelOffsetRef.current =
-        header.getBoundingClientRect().top - listRect.top + SIDEBAR_DRAG_LABEL_HEIGHT * scale;
+        header.getBoundingClientRect().top - listRect.top + pinnedHeaderHeight * scale;
     } else {
       dragLabelOffsetRef.current = 0;
     }
@@ -2086,6 +2087,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     items: sidebarListItems,
     enabled: !isContextDrag,
     boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
+    pinnedHeaderHeight,
     settledOrder: draggedSettledOrder,
     settledExpanded: settledShelfExpanded,
     settledVisibleCount,
@@ -3080,6 +3082,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       enabled={!IS_AGENT_NATIVE}
       onClickCapture={(event) => {
         const target = event.target instanceof Element ? event.target : null;
+        // A repeated click, a modifier click or a row action may never change routes.
+        if (launcherPreview && target?.closest("[data-thread-item], [data-sidebar-row]")) return;
         if (!shouldDismissWorkspaceAppForSidebarClick(target)) return;
         hideWorkspaceApp();
       }}
@@ -3685,6 +3689,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onUnsettle={attemptUnsettle}
                             onSnooze={attemptSnooze}
                             onUnsnooze={attemptUnsnooze}
+                            onPin={attemptPin}
                             onUnpin={attemptUnpin}
                             onAcknowledgeWoke={acknowledgeWoke}
                             onFileDropThreads={handleThreadFileDrop}
@@ -3751,7 +3756,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 key="pinned-header"
                                 marker="pinned-header"
                                 label={gt("Pinned", { $context: "sidebar section" })}
-                                visible={from !== null}
+                                visible={!hasPinnedHeading && from !== null}
                                 isDropTarget={dragTargetSection === "pinned"}
                               />,
                             );

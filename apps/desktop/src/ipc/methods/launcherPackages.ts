@@ -12,7 +12,11 @@ import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { createLauncherPackages, type LauncherRequest } from "../../electron/LauncherPackages.ts";
+import {
+  createLauncherPackages,
+  type LauncherRequest,
+  type LauncherPackageHooks,
+} from "../../electron/LauncherPackages.ts";
 import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -75,12 +79,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   transport?: CommunityTransport,
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
-  let resolveEditorEdition:
-    | ((
-        id: string,
-        packageVersion: string,
-      ) => Promise<{ readonly dir: string; readonly id: string } | undefined>)
-    | undefined;
+  let resolveEditorEdition: LauncherPackageHooks["resolveEdition"];
   let beforeEditorUpgrade:
     | ((context: {
         readonly id: string;

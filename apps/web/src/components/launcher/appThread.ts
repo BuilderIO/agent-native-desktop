@@ -2,23 +2,16 @@ import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  DEFAULT_MODEL,
-  defaultInstanceIdForDriver,
-  ProviderDriverKind,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { readAppLaunch, rememberAppLaunch } from "~/appChatStore";
 import { finalizePromotedDraftThreadByRef, useComposerDraftStore } from "~/composerDraftStore";
 import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { newThreadId } from "~/lib/utils";
-import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readThreadShells, waitForThreadShell } from "~/state/entities";
-import { primaryServerProvidersAtom, primaryServerSettingsAtom } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
+import { launcherThreadDefaults } from "./launcherThreadDefaults";
 
 const opening = new Map<string, Promise<ScopedThreadRef>>();
 
@@ -67,20 +60,7 @@ async function findOrCreate(
   if (match?.target.kind === "server") return match.target.threadRef;
   const draft = match && store.getDraftSession(match.target.draftId);
   const ref = { environmentId, threadId: draft?.threadId ?? newThreadId() };
-  const settings = appAtomRegistry.get(primaryServerSettingsAtom);
-  const defaults = resolveProjectSettings(settings, project.id, project).settings;
-  // thread.create requires a selection even in Explore without AI. It allocates
-  // only a shell. Provider setup and turn.start stay on the normal send path.
-  const modelSelection = defaults.defaultModelSelection ??
-    settings.defaultModelSelection ??
-    resolveProjectDefaultProviderModelSelection(
-      appAtomRegistry.get(primaryServerProvidersAtom),
-      settings,
-      project.id,
-    ) ?? {
-      instanceId: defaultInstanceIdForDriver(ProviderDriverKind.make("codex")),
-      model: DEFAULT_MODEL,
-    };
+  const { modelSelection, runtimeMode } = launcherThreadDefaults(project);
   const result = await runAtomCommand(
     appAtomRegistry,
     threadEnvironment.create,
@@ -92,7 +72,7 @@ async function findOrCreate(
         title,
         originApp,
         modelSelection,
-        runtimeMode: draft?.runtimeMode ?? defaults.defaultRuntimeMode,
+        runtimeMode: draft?.runtimeMode ?? runtimeMode,
         interactionMode: draft?.interactionMode ?? "default",
         branch: draft?.branch ?? null,
         worktreePath: draft?.worktreePath ?? null,

@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import * as NodeEvents from "node:events";
+import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
@@ -6,14 +8,18 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import lock from "./hyperframes.lock.json" with { type: "json" };
+import { intelMac } from "./MacToolReleases.ts";
 import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
+import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
 import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
+import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
-import { createSourceLauncher } from "./SourceLauncher.ts";
+import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
@@ -24,6 +30,7 @@ const desktop = vi.hoisted(() => ({
   closeForReopen: vi.fn(async () => true),
   openPath: vi.fn(async () => ""),
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
+  install: vi.fn(async (_signal: AbortSignal, _commit: () => void) => "fixture"),
   activeVersion: vi.fn((): string | undefined => undefined),
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
@@ -128,6 +135,148 @@ async function fixture(openExternal?: (url: string) => Promise<void>) {
     },
   };
 }
+function windowOwner() {
+  return Object.assign(new NodeEvents.EventEmitter(), {
+    isDestroyed: () => false,
+  }) as Electron.WebContents;
+}
+
+it("prepares a background T3 Get without opening a guest and stops only the matching request", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  const decode = Schema.decodeSync(sourceRequest);
+  const request = decode({ action: "open", background: true, requestId: "selected" });
+  const ready = Promise.withResolvers<AbortSignal>();
+  desktop.install.mockImplementationOnce((signal) => {
+    ready.resolve(signal);
+    return new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+    );
+  });
+  const job = app.handle(request, owner);
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(request).toMatchObject({ background: true, requestId: "selected" });
+  const signal = await ready.promise;
+  const cancel = decode({ action: "cancelOpen", requestId: "selected" });
+  expect(await app.handle(cancel, windowOwner())).toEqual({ cancelled: false });
+  expect(await app.handle({ ...cancel, requestId: "old" }, owner)).toEqual({ cancelled: false });
+  expect(signal.aborted).toBe(false);
+  expect(await app.handle(cancel, owner)).toEqual({ cancelled: true });
+  expect(await job).toEqual({ setupIssue: "cancelled" });
+  expect(signal.aborted).toBe(true);
+  expect(owner.listenerCount("destroyed")).toBe(0);
+  expect(await app.handle({ ...request, requestId: "retry" }, owner)).toEqual({
+    version: "fixture",
+  });
+  expect(await app.handle(cancel, owner)).toEqual({ cancelled: false });
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(desktop.stop).not.toHaveBeenCalled();
+});
+
+it.each(["hyperframes", "plannotator", "opencode"])(
+  "drains a background %s Get mid-transfer without touching a project or another Get",
+  async (id) => {
+    await using app = await fixture();
+    const owner = windowOwner();
+    const request = Schema.decodeSync(sourceRequest)({
+      action: "open",
+      id,
+      requestId: "studio",
+      background: true,
+    });
+    expect(request).toMatchObject({ background: true, requestId: "studio" });
+    const root = NodePath.join(app.root, id);
+    await NodeFSP.mkdir(NodePath.join(root, "project"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(root, "project", "index.html"), "draft");
+    const pulling = Promise.withResolvers<void>();
+    const transfer = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+      },
+      pull() {
+        pulling.resolve();
+      },
+    });
+    using download = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected fetch"))
+      .mockResolvedValueOnce(new Response(transfer));
+    const job = app.handle(request, owner);
+    await pulling.promise;
+    expect(
+      await app.handle({ action: "open", background: true, requestId: "other" }, owner),
+    ).toEqual({ version: "fixture" });
+    expect(await app.handle({ action: "cancelOpen", requestId: "studio" }, owner)).toEqual({
+      cancelled: true,
+    });
+    expect(await job).toEqual({ setupIssue: "cancelled" });
+    expect(download.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect((await NodeFSP.readdir(root)).sort()).toEqual(
+      id === "hyperframes" ? ["project"] : ["project", "runtime"],
+    );
+    if (id === "hyperframes") {
+      // A completed runtime from a separate install is reusable without starting Studio.
+      const version = lock.packages[""].dependencies.hyperframes;
+      const cli = NodePath.join(
+        root,
+        "runtime",
+        intelMac ? version + "-x64" : version,
+        "node_modules/hyperframes/dist/cli.js",
+      );
+      await NodeFSP.mkdir(NodePath.dirname(cli), { recursive: true });
+      await NodeFSP.writeFile(cli, "kept");
+      expect(await app.handle({ ...request, requestId: "retry" }, owner)).toEqual({ version });
+      expect(await app.handle({ action: "cancelOpen", requestId: "studio" }, owner)).toEqual({
+        cancelled: false,
+      });
+      expect(await NodeFSP.readFile(cli, "utf8")).toBe("kept");
+      expect(download).toHaveBeenCalledTimes(1);
+    } else {
+      expect(await NodeFSP.readdir(NodePath.join(root, "runtime"))).toEqual([]);
+    }
+    expect(await NodeFSP.readFile(NodePath.join(root, "project", "index.html"), "utf8")).toBe(
+      "draft",
+    );
+    expect(desktop.open).not.toHaveBeenCalled();
+  },
+);
+
+it("honors the background Get publish boundary and drains before acknowledging cancellation", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  const request = { action: "open", background: true, requestId: "one" } as const;
+  const publish = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<string>();
+  desktop.install.mockImplementationOnce((_, beforePublish) => {
+    beforePublish();
+    publish.resolve();
+    return finish.promise;
+  });
+  const job = app.handle(request, owner);
+  await publish.promise;
+  await expect(app.handle({ ...request, requestId: "two" }, owner)).rejects.toThrow(
+    "already in progress",
+  );
+  const cancel = app.handle({ action: "cancelOpen", requestId: "one" }, owner);
+  finish.resolve("complete");
+  expect(await cancel).toEqual({ cancelled: false });
+  expect(await job).toEqual({ version: "complete" });
+  expect(desktop.open).not.toHaveBeenCalled();
+});
+
+it("discards late background Get results after the requesting page disappears", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  const finish = Promise.withResolvers<string>();
+  desktop.install.mockImplementationOnce(() => finish.promise);
+  const job = app.handle({ action: "open", background: true, requestId: "reload" }, owner);
+  owner.emit("did-navigate");
+  finish.resolve("late");
+  expect(await job).toEqual({ setupIssue: "cancelled" });
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(owner.listenerCount("render-process-gone")).toBe(0);
+});
+
 it("defers Mac agent setup only when explicitly exploring without AI", async () => {
   await using app = await fixture();
   await app.handle({ action: "open", deferMacAgents: true });
@@ -857,7 +1006,7 @@ it.each([false, true])(
       installed: old,
       id: old
         ? "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b"
-        : "t3:a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
+        : "t3:37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
     });
   },
 );
@@ -880,7 +1029,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a";
+    const newId = "t3:ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -990,8 +1139,10 @@ it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
 });
 
 it.each([
+  [sidebarV3, sidebar],
   [previousSidebar, sidebar],
   [sidebarV2, sidebar],
+  [inboxV2, inbox],
   [previousInbox, inbox],
 ])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
   desktop.cached.mockResolvedValueOnce([validate(old)]);
@@ -1494,6 +1645,8 @@ it("stages the selected Store revision for review without a file and refuses sta
       listing: { ...listing, screenshots: [], extras: {} },
     },
   ];
+  const basePatchesDir = vi.fn(editorOpts.basePatchesDir);
+  let withdrawn = false;
   const launch = () =>
     createSourceLauncher(
       NodePath.join(tmp.path, "community"),
@@ -1502,9 +1655,9 @@ it("stages the selected Store revision for review without a file and refuses sta
       true,
       undefined,
       undefined,
-      async () => ({ status: 200, json: { mods: directory } }),
+      async () => ({ status: 200, json: { mods: withdrawn ? [] : directory } }),
       undefined,
-      editorOpts,
+      { ...editorOpts, basePatchesDir },
     );
   let community = launch();
   try {
@@ -1523,6 +1676,17 @@ it("stages the selected Store revision for review without a file and refuses sta
     await expect(
       community.handle(request, { isDestroyed: () => true } as Electron.WebContents),
     ).rejects.toThrow("Refresh the Mod Store");
+    // The author withdraws the listing while the editor prepares its source.
+    basePatchesDir.mockImplementationOnce(() => {
+      withdrawn = true;
+      return editorOpts.basePatchesDir();
+    });
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    await expect(
+      community.handle({ action: "editorReview", id: "squoosh" }, recipient),
+    ).resolves.toMatchObject({ patch: "" });
+    withdrawn = false;
     await expect(community.handle(request, recipient)).resolves.toMatchObject({
       patch: modV1.patch,
     });
@@ -2011,4 +2175,91 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     proposalOnDisk.read = undefined;
     await launcher.dispose();
   }
+});
+
+it("rechecks a public T3 revision after setup and before staging the reviewed patch", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-public-"));
+  const mod = validate(inbox);
+  const entry = {
+    repo: "example/compact",
+    revision: "a".repeat(40),
+    listing: { title: "Compact", summary: "Shorter labels", screenshots: [], extras: {} },
+    mod,
+  };
+  let mods = [entry];
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const launch = () =>
+    createSourceLauncher(
+      root.path,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { mods } }),
+    );
+  let app = launch();
+  try {
+    const { publicMods } = (await app.handle({ action: "modDirectory" }, owner)) as {
+      publicMods: { digest: string }[];
+    };
+    const request = { action: "apply" as const, reviewedDigest: publicMods[0]!.digest };
+    await app.dispose();
+    app = launch();
+    const changed = { ...mod, patch: previousInbox.patch };
+    expect(changed.patch).not.toBe(mod.patch);
+    mods = [{ ...entry, mod: changed }];
+    await expect(app.handle({ action: "modDirectory" }, owner)).resolves.toMatchObject({
+      publicMods: [{ mod: { patch: changed.patch } }],
+    });
+    await expect(app.handle(request, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.prepare).not.toHaveBeenCalled();
+    expect(desktop.apply).not.toHaveBeenCalled();
+    mods = [];
+    await expect(app.handle({ ...request, mod }, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.prepare).not.toHaveBeenCalled();
+    mods = [entry];
+    desktop.prepare.mockImplementationOnce(async () => {
+      mods = [{ ...entry, revision: "b".repeat(40) }];
+      return "managed";
+    });
+    await expect(app.handle(request, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.apply).not.toHaveBeenCalled();
+    expect(desktop.preview).not.toHaveBeenCalled();
+    mods = [entry];
+    desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("normalized Git diff");
+    await expect(app.handle(request, owner)).resolves.toMatchObject({ matchesMod: true });
+    expect(desktop.apply).toHaveBeenCalledTimes(1);
+    expect(desktop.apply).toHaveBeenCalledWith(mod.patch, true);
+    expect(desktop.preview).not.toHaveBeenCalled();
+    expect(desktop.save).not.toHaveBeenCalled();
+  } finally {
+    await app.dispose();
+  }
+});
+
+it("automatic adaptation prepares a cold trusted Get and binds Apply to the requesting window and inspected result", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const result = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+  const id = result.reviewedStatus.items.find((row) => row.appId === "t3")!.id;
+  const workspace = NodePath.join(app.root, "adapted");
+  desktop.adapt
+    .mockResolvedValueOnce({ candidate: { workspace }, prompt: "Adapt" })
+    .mockResolvedValueOnce({ patch: "exact" })
+    .mockResolvedValueOnce({ applied: true, clientDir: "edition" });
+  await app.handle({ action: "reviewedAdapt", id }, owner);
+  expect(desktop.prepare).toHaveBeenCalled();
+  const apply = { action: "reviewedApply" as const, id, workspace, reviewedPatch: "exact" };
+  await expect(app.handle(apply, owner)).rejects.toThrow("suggestion changed");
+  await app.handle({ action: "reviewedInspect", id, workspace }, owner);
+  await expect(
+    app.handle(apply, { isDestroyed: () => false } as Electron.WebContents),
+  ).rejects.toThrow("no longer");
+  await expect(app.handle({ ...apply, reviewedPatch: "stale" }, owner)).rejects.toThrow(
+    "suggestion changed",
+  );
+  expect(await app.handle(apply, owner)).toEqual({ applied: true });
+  await expect(app.handle(apply, owner)).rejects.toThrow("no longer");
 });

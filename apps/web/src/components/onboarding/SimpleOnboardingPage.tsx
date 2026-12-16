@@ -349,10 +349,11 @@ export function SimpleOnboardingPage({
                   </h1>
                   <p className="mt-1.5 text-sm text-muted-foreground">
                     {directToStore ? (
-                      <T>
-                        Use your existing ChatGPT or Claude subscription to customize apps. Your
-                        plan’s usage limits apply.
-                      </T>
+                      <>
+                        <T>Connect an account to start chatting.</T>
+                        <br />
+                        <T>You can connect more than one.</T>
+                      </>
                     ) : (
                       <T>Connect an account to start chatting. You can connect more than one.</T>
                     )}
@@ -393,25 +394,15 @@ export function SimpleOnboardingPage({
                 ))}
 
                 {directToStore ? (
-                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="ghost-muted"
-                      disabled={finishing}
-                      onClick={() => handleSelectPlan(builder)}
-                    >
-                      {builder.status === "connected" ? gt("Use Builder") : gt("Connect Builder")}
-                    </Button>
-                    <span aria-hidden="true" className="h-3 border-l" />
-                    <Button
-                      size="sm"
-                      variant="ghost-muted"
-                      disabled={finishing}
-                      onClick={() => advanceAfterPlan()}
-                    >
-                      <T>Explore without AI</T>
-                    </Button>
-                  </div>
+                  <Button
+                    className="mt-2 self-center"
+                    size="sm"
+                    variant="ghost-muted"
+                    disabled={finishing}
+                    onClick={() => advanceAfterPlan()}
+                  >
+                    <T>Explore without AI</T>
+                  </Button>
                 ) : (
                   <div
                     className={cn(
@@ -523,12 +514,20 @@ function PlanChoiceButton({
         "group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-border/80 bg-card px-5 py-4 text-left shadow-xs transition-colors",
         "hover:border-foreground/25 hover:bg-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         "disabled:pointer-events-none disabled:opacity-60",
+        directToStore && connected && "max-[360px]:gap-2 max-[360px]:px-3",
       )}
     >
       <PlanIcon plan={summary.id} />
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-foreground">{copy.buttonTitle}</span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+        <span className="block text-sm font-medium text-foreground">
+          {directToStore ? copy.shortName : copy.buttonTitle}
+        </span>
+        <span
+          className={cn(
+            "mt-0.5 block text-xs text-muted-foreground",
+            (!directToStore || connected) && "truncate",
+          )}
+        >
           {connected
             ? summary.email
               ? gt("Connected as {email}", { email: summary.email })

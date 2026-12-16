@@ -93,6 +93,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { IS_AGENT_NATIVE } from "~/branding";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -132,6 +133,7 @@ import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { InlineButton } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -642,6 +644,7 @@ type SidebarThreadRowProps = {
   onUnsettle: (threadRef: ScopedThreadRef) => void;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
+  onPin: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
@@ -741,8 +744,19 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
   const terminalProcessCount = runningTerminalIds.length;
   const launch = useAppLaunch(threadKey);
+  const entries = useInstalledWorkspaceAppEntries();
+  const editor =
+    launch && "editor" in launch ? editors.find((app) => app.id === launch.editor) : null;
+  const originAppEntry =
+    resolveOriginAppLabel(entries, thread.originApp) ??
+    (launch && "workspace" in launch ? launch.workspace : null);
+  const appName = editor?.name ?? originAppEntry?.displayName;
   const displayProject =
-    launch && props.projectDisplayName === SCRATCH_PROJECT_TITLE ? null : props.projectDisplayName;
+    appName && appName !== thread.title
+      ? appName
+      : launch && props.projectDisplayName === SCRATCH_PROJECT_TITLE
+        ? null
+        : props.projectDisplayName;
   const hasUnsentDraft = useThreadHasUnsentDraft(threadRef) && !props.isRouteThread && !launch;
   const handleDiscardDraftClick = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -971,10 +985,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     event.stopPropagation();
     onUnsnooze(threadRef);
   };
-  const handleUnpinClick = (event: ReactMouseEvent) => {
+  const handlePinToggle = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    onUnpin(threadRef);
+    if (props.isPinned) onUnpin(threadRef);
+    else props.onPin(threadRef);
   };
   const handleSnoozePreset = (preset: Pick<SnoozePreset, "snoozedUntil">) => {
     onSnooze(threadRef, preset);
@@ -1129,14 +1144,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   // Per-app chats (Steve 11/4: "if its tied to an app, like Mail, ideally we show the app icon and name
   // there too"): an app thread shows its app's icon and name instead of the project's, a plain or
   // scratch thread shows neither - never the "No project" placeholder.
-  const entries = useInstalledWorkspaceAppEntries();
-  const editor =
-    launch && "editor" in launch ? editors.find((app) => app.id === launch.editor) : null;
-  const originAppEntry =
-    resolveOriginAppLabel(entries, thread.originApp) ??
-    (launch && "workspace" in launch ? launch.workspace : null);
   const metaLabel = resolveThreadMetaLabel({
-    originAppName: editor?.name ?? originAppEntry?.displayName ?? null,
+    originAppName: appName ?? null,
     projectDisplayName: props.projectDisplayName,
     scratchProjectTitle: SCRATCH_PROJECT_TITLE,
   });
@@ -1252,42 +1261,61 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       </TooltipPopup>
     </Tooltip>
   ) : null;
+  const compactRow = IS_AGENT_NATIVE && variant === "slim";
+  const pinBesideSettle =
+    compactRow &&
+    variantAction === "settle" &&
+    props.settlementSupported &&
+    props.pinningSupported &&
+    canOperateThread &&
+    !sortable?.isDragging;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
-  const pinIndicator = showPin ? (
-    props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label={gt("Unpin thread")}
-              onClick={handleUnpinClick}
-              className="group/unpin inline-flex cursor-pointer items-center rounded-sm text-muted-foreground/65 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            />
-          }
-        >
-          <PinIcon
-            aria-hidden
-            className="size-3 shrink-0 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
-          />
-          <PinOffIcon
-            aria-hidden
-            className="hidden size-3 shrink-0 group-hover/unpin:block group-focus-visible/unpin:block"
-          />
-        </TooltipTrigger>
-        <TooltipPopup>
-          <T>Unpin thread</T>
-        </TooltipPopup>
-      </Tooltip>
-    ) : (
-      <PinIcon
-        aria-label={gt("Pinned")}
-        role="img"
-        className="size-3 shrink-0 text-muted-foreground/65"
-      />
-    )
-  ) : null;
+  const pinIndicator =
+    showPin || pinBesideSettle ? (
+      props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={props.isPinned ? gt("Unpin thread") : messages(msg("Pin thread"))}
+                onClick={handlePinToggle}
+                onPointerDown={pinBesideSettle ? (event) => event.stopPropagation() : undefined}
+                className={cn(
+                  "group/unpin inline-flex cursor-pointer items-center rounded-sm text-muted-foreground/65 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  pinBesideSettle && "size-6 justify-center",
+                )}
+              />
+            }
+          >
+            {props.isPinned ? (
+              <>
+                <PinIcon
+                  aria-hidden
+                  className="size-3 shrink-0 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
+                />
+                <PinOffIcon
+                  aria-hidden
+                  className="hidden size-3 shrink-0 group-hover/unpin:block group-focus-visible/unpin:block"
+                />
+              </>
+            ) : (
+              <PinIcon aria-hidden className="size-3" />
+            )}
+          </TooltipTrigger>
+          <TooltipPopup>
+            {props.isPinned ? <T>Unpin thread</T> : messages(msg("Pin thread"))}
+          </TooltipPopup>
+        </Tooltip>
+      ) : (
+        <PinIcon
+          aria-label={gt("Pinned")}
+          role="img"
+          className="size-3 shrink-0 text-muted-foreground/65"
+        />
+      )
+    ) : null;
 
   const diff = latestRunDiff(thread);
   // Only the trailing icons would remain, so the row moves them to the title line instead.
@@ -1396,7 +1424,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {draftIndicator}
               {title}
               {multiline ? titleLineIcons : null}
-              {pinIndicator}
+              {pinBesideSettle ? null : pinIndicator}
               {multiline ? null : terminalStatusIcon}
               {multiline ? null : issueBadge}
               {isRegeneratingTitle ? (
@@ -1409,7 +1437,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : (
                 <span
                   className={cn(
-                    "relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
+                    "group/sidebar-status-slot relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
                     props.sweepAction !== null && "hidden",
                     jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                   )}
@@ -1418,6 +1446,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     className={cn(
                       "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
                       !isWoke && "group-any-hover/sidebar-row:opacity-0",
+                      pinBesideSettle &&
+                        !isWoke &&
+                        "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-has-[:focus-visible]/sidebar-status-slot:absolute group-any-hover/sidebar-row:absolute",
                     )}
                   >
                     {variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
@@ -1455,8 +1486,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           topStatus.className,
                         )}
                       >
-                        <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                        {topStatus.label}
+                        {/* The row's accessible name includes the status. */}
+                        {compactRow && status === "working" && thread.goal?.status !== "active" ? (
+                          <Spinner size="sm" aria-hidden />
+                        ) : compactRow && topStatus.icon === "done" ? (
+                          <CheckIcon aria-hidden className="size-3.5" />
+                        ) : (
+                          <>
+                            <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                            {topStatus.label}
+                          </>
+                        )}
                       </span>
                     ) : (
                       <span className="text-xs">
@@ -1508,27 +1548,38 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       </TooltipPopup>
                     </Tooltip>
                   ) : (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label={gt("Settle thread")}
-                            onClick={handleSettleClick}
-                            onPointerDown={handleActionPointerDown}
-                            className={cn(
-                              "pointer-events-none absolute inset-y-0 right-0 -mr-2 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                              isWoke && "group-any-hover/sidebar-row:static",
-                            )}
-                          />
-                        }
-                      >
-                        <CheckIcon className="size-3" />
-                      </TooltipTrigger>
-                      <TooltipPopup side="top">
-                        <T>Settle thread</T>
-                      </TooltipPopup>
-                    </Tooltip>
+                    <span
+                      className={
+                        pinBesideSettle
+                          ? "pointer-events-none absolute inset-y-0 right-0 -mr-2 inline-flex items-center opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100"
+                          : "contents"
+                      }
+                    >
+                      {pinBesideSettle ? pinIndicator : null}
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              aria-label={gt("Settle thread")}
+                              onClick={handleSettleClick}
+                              onPointerDown={handleActionPointerDown}
+                              className={cn(
+                                pinBesideSettle
+                                  ? "inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                  : "pointer-events-none absolute inset-y-0 right-0 -mr-2 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                                isWoke && "group-any-hover/sidebar-row:static",
+                              )}
+                            />
+                          }
+                        >
+                          <CheckIcon className="size-3" />
+                        </TooltipTrigger>
+                        <TooltipPopup side="top">
+                          <T>Settle thread</T>
+                        </TooltipPopup>
+                      </Tooltip>
+                    </span>
                   )}
                   {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
                 </span>

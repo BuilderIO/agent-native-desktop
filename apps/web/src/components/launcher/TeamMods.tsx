@@ -1,3 +1,4 @@
+import { ScreenshotGallery } from "./StoreGallery";
 import { useGT } from "gt-react";
 import { ChevronRightIcon, RefreshCwIcon, UsersIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -50,11 +51,6 @@ function teamErrorMessage(error: unknown, fallback: string, gt: (text: string) =
   return detail ? `${known} ${detail}` : known;
 }
 
-function ListingImage({ src }: { src: string }) {
-  if (!/^data:image\/(png|jpeg|webp);base64,/.test(src)) return null;
-  return <img alt="" className="h-20 w-auto rounded-md border bg-muted object-cover" src={src} />;
-}
-
 function TeamCard({
   entry,
   disabled,
@@ -70,6 +66,9 @@ function TeamCard({
 }) {
   const gt = useGT();
   const { listing } = entry;
+  const images = listing.screenshots?.filter((src) =>
+    /^data:image\/(png|jpeg|webp);base64,/.test(src),
+  );
   const icon = listing.extras?.icon;
   const whatsChanged = listing.extras?.whatsChanged;
   const howToTry = listing.extras?.howToTry;
@@ -118,12 +117,8 @@ function TeamCard({
       {howToTry ? (
         <p className="text-muted-foreground text-xs">{gt("Try it: {text}", { text: howToTry })}</p>
       ) : null}
-      {listing.screenshots?.length ? (
-        <div className="flex gap-2 overflow-x-auto">
-          {listing.screenshots.map((src) => (
-            <ListingImage key={src.slice(-48)} src={src} />
-          ))}
-        </div>
+      {images?.length ? (
+        <ScreenshotGallery name={listing.title} images={images} variant="mod" />
       ) : null}
       {listing.tags?.length ? (
         <div className="flex flex-wrap gap-1">

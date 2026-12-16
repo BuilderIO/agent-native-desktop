@@ -1,4 +1,4 @@
-import { workspaceAppEntries } from "@agent-native/shell";
+import { shellAppKey, workspaceAppEntries } from "@agent-native/shell";
 import {
   formatComposerContextReference,
   projectUserMessageForProvider,
@@ -272,6 +272,53 @@ it("separates source work from canvas edits and never borrows another tab's sele
   expect(payload({ id: "vectorcraft", name: "VectorCraft", source: false })).toMatchObject({
     selection: "",
     note: expect.stringContaining("No editable selection"),
+  });
+});
+
+it("separates feature requests from live drawing tools in the provider message", () => {
+  const editor = {
+    id: "excalidraw",
+    name: "Excalidraw",
+    source: false,
+    prepareCreateTarget: () => ({ target: "board-1", activate: vi.fn() }),
+  };
+  const project = (source: boolean) => {
+    const { record } = appViewContextForSend("Add a toolbar button", null, "test", new Set(), {
+      editor: { ...editor, source, modWorkspace: source },
+    })!;
+    return projectUserMessageForProvider({
+      text: "Add a toolbar button " + formatComposerContextReference(record),
+      context: { version: 1, records: [record] },
+    });
+  };
+  const canvas = project(false);
+  expect(canvas).toContain("local source");
+  expect(canvas).toContain("agent_native_create_content");
+  expect(canvas).toContain("board-1");
+  expect(canvas).not.toContain("Do not edit source,");
+  const feature = project(true);
+  expect(feature).toContain("local source");
+  expect(feature).toContain(".agent-native-mod-guide.md");
+  expect(feature).not.toMatch(/board-1|createTarget|preview before Keep/);
+});
+
+it("only uses the built-in workspace catalog for feature edits and keeps data tools available", () => {
+  const app = workspaceAppEntries().find((entry) => entry.catalogId === "calendar-2")!;
+  const view = {
+    appKey: shellAppKey(app),
+    appId: app.appId,
+    displayName: app.displayName,
+    title: "Calendar",
+    url: app.url,
+    selection: "",
+  };
+  const note = (appKey: string) =>
+    appViewContextForSend("Add a week selector", { ...view, appKey })?.record.payload;
+  expect(note(view.appKey)).toMatchObject({
+    note: expect.stringMatching(/agent_native_app_.*custom_app_prepare.*calendar-2.*appPath/),
+  });
+  expect(note("unrecognized")).toMatchObject({
+    note: expect.not.stringContaining("custom_app_prepare"),
   });
 });
 

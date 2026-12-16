@@ -29,8 +29,29 @@ import {
 } from "./editorBridge";
 import { subscribeSnapShotComposerFocus } from "~/lib/desktopSnapShot";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
-import { activeEditorChat, setAppPaneHidden, setEditor, toggleEditorChat } from "./library";
+import {
+  acquire,
+  activeEditorChat,
+  closeEditor,
+  editors,
+  removeEditor,
+  setAppPaneHidden,
+  setEditor,
+  toggleEditorChat,
+  toggleMod,
+} from "./library";
 import { requestConfirmDialog } from "~/confirmDialog";
+
+vi.hoisted(() => {
+  vi.stubGlobal("launcherPackages", {
+    ensure: async (id: string) => ({
+      url: location.protocol + "//" + id + ".artcraft.invalid/",
+      version: "1",
+      checkedAt: 1,
+    }),
+    remove: async () => {},
+  });
+});
 
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: vi.fn() }));
 vi.mock("~/state/environments", async (original) => ({
@@ -191,9 +212,12 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
   },
 );
 
-it.each(["figcraft", "photocraft"])(
-  "delivers explicit mentions in %s without an always-on bot",
+it.each(["figcraft", "photocraft", "photo-copy-1"])(
+  "gates explicit mentions in %s on its own installed mod",
   async (id) => {
+    const app = id.startsWith("photo-copy-") ? "photocraft" : id;
+    const editor = editors.find((entry) => entry.id === app)!;
+    await acquire(editor, "get");
     const deliver = vi.fn(async () => true);
     const stop = registerWorkspaceAppAssistantMentions({
       environmentId: EnvironmentId.make("local"),
@@ -216,7 +240,7 @@ it.each(["figcraft", "photocraft"])(
       guest,
       id,
       id,
-      location.protocol + "//" + id + ".artcraft.invalid/",
+      location.protocol + "//" + app + ".artcraft.invalid/",
     )!;
     const mention = {
       handle: "editor-pi",
@@ -226,13 +250,17 @@ it.each(["figcraft", "photocraft"])(
     };
     try {
       setEditor(id);
+      const empty = { type: "assistants", assistants: [] };
+      await vi.waitFor(() => expect(received).toContainEqual(empty));
+      toggleMod(app, "agent-mentions", true);
       await vi.waitFor(() =>
         expect(received).toContainEqual({
           type: "assistants",
           assistants: [{ name: "Local", handle: "editor-pi" }],
         }),
       );
-      if (id === "photocraft") {
+      expect(deliver).not.toHaveBeenCalled();
+      if (app === "photocraft") {
         port.postMessage({ type: "mention", mention, id: 1 });
         await vi.waitFor(() =>
           expect(received).toContainEqual({ type: "result", id: 1, ok: false }),
@@ -252,15 +280,23 @@ it.each(["figcraft", "photocraft"])(
       port.postMessage({ type: "mention", mention, id: 2 });
       await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: true }));
       expect(deliver).toHaveBeenCalledExactlyOnceWith(
-        id,
+        app,
         "editor:" + id,
         expect.objectContaining({ editorProvider: "pi", prompt: "What color?" }),
       );
+      received.length = 0;
+      toggleMod(app, "agent-mentions", false);
+      await vi.waitFor(() => expect(received).toContainEqual(empty));
+      port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "stale" }, id: 3 });
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 3, ok: false }));
+      expect(deliver).toHaveBeenCalledTimes(1);
     } finally {
       detach();
       stop();
       port.close();
       setEditor(null);
+      closeEditor(app);
+      await removeEditor(editor);
     }
   },
 );

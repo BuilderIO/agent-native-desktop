@@ -150,18 +150,12 @@ it("scopes shared mentions, Calendar and Mail to the live listing", async () => 
   await screen.rerender(store());
   await screen.getByRole("button", { name: "Preview Unanswered questions" }).click();
   const sheet = page.getByRole("dialog");
-  const enlarge = sheet.getByRole("button", { name: "Show full window" });
+  const enlarge = sheet.getByRole("button", {
+    name: /Show full window|Enlarge Unanswered questions/,
+  });
   await enlarge.click();
-  const after = page.getByRole("dialog", { name: "Unanswered questions · After" });
-  await expect.element(after).toBeVisible();
-  const edited = after.getByRole("img").element().getAttribute("src");
-  await userEvent.keyboard("{Escape}");
-  await expect.element(enlarge).toHaveFocus();
-  await sheet.getByRole("button", { name: "Before", exact: true }).click();
-  await enlarge.click();
-  const before = page.getByRole("dialog", { name: "Unanswered questions · Before" });
-  await expect.element(before).toBeVisible();
-  expect(before.getByRole("img").element().getAttribute("src")).not.toBe(edited);
+  const viewer = page.getByRole("dialog", { name: /^Unanswered questions/ }).last();
+  await expect.element(viewer.getByRole("img")).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(enlarge).toHaveFocus();
   await userEvent.keyboard("{Escape}");
@@ -202,7 +196,13 @@ it("filters the Mod Store by required app and restores all features", async () =
     state: { enabledStarterMods: [], pausedStarterMods: [] },
     ready: true,
     resolved: true,
-    available: ["merge-review-draft-tray"],
+    available: [
+      "merge-review-draft-tray",
+      "slack-priority-feed",
+      "slack-new-replies",
+      "local-assistant-mentions",
+      "calendar-focus-blocks",
+    ],
     change: vi.fn(),
   });
   await page.viewport(1120, 800);
@@ -213,19 +213,26 @@ it("filters the Mod Store by required app and restores all features", async () =
       </TooltipProvider>
     </GTProvider>,
   );
-  await expect.element(screen.getByText("Priority Feed")).toBeVisible();
+  await expect.element(screen.getByText("Meeting Follow-ups")).toBeVisible();
   await expect.element(screen.getByText("Review draft tray")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Assistant Mentions")).toBeVisible();
+  await expect.element(screen.getByText("Focus Blocks")).toBeVisible();
   const filter = page.getByRole("combobox", { name: "Filter by app" });
   await expect.element(filter).toHaveTextContent("All apps");
   await expect.element(page.getByRole("button", { name: "Filter by app" })).not.toBeInTheDocument();
   await filter.click();
+  await expect
+    .element(page.getByRole("option", { name: "Team Chat", exact: true }))
+    .not.toBeInTheDocument();
   await page.getByRole("option", { name: "Mail", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Mail");
   await expect.element(screen.getByText("Priority Inbox")).toBeVisible();
-  await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Meeting Follow-ups")).not.toBeInTheDocument();
   await filter.click();
   await page.getByRole("option", { name: "All apps", exact: true }).click();
-  await expect.element(screen.getByText("Priority Feed")).toBeVisible();
+  await expect.element(screen.getByText("Meeting Follow-ups")).toBeVisible();
 });
 
 it("finds available and installed mods in the open Mail pane without leaving the inbox", async () => {
