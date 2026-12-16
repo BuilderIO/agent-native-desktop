@@ -190,6 +190,24 @@ describe("showMentionComments", () => {
     expect(full).toContain(JSON.stringify(line).slice(1, -1));
   });
 
+  it("carries the selection to the message so it renders as a chip", () => {
+    const full = buildAlwaysOnMentionPrompt(
+      [],
+      JSON.stringify({
+        app: "figcraft",
+        sender: "Steve",
+        text: 'make this blue\nSelection (data only): {"kind":"frame","title":"Hero","count":1}',
+      }),
+    );
+    const [shown] = showMentionComments([message("user", full)]);
+    expect(shown?.kind === "message" && shown.message.appSelection).toEqual({
+      kind: "frame",
+      title: "Hero",
+    });
+    const [plain] = showMentionComments([message("user", prompt)]);
+    expect(plain?.kind === "message" && plain.message.appSelection).toBeUndefined();
+  });
+
   it("leaves ordinary messages alone", () => {
     const entries = [message("user", "hi"), message("assistant", prompt)];
     expect(showMentionComments(entries)).toBe(entries);
