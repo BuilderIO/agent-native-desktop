@@ -539,16 +539,31 @@ async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
   }
 }
 
+let pendingRestore: { id: string; selection: number; chat: boolean; hidden: boolean } | undefined;
+
 export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   if (!session.tabs.some((tab) => tab.app.id === id)) {
     if (id.startsWith("local:")) return restoreLocalTab(id, chat, hidden);
-    setEditor(null);
+    // Recents can share a guest. Keep the same open valid while its requested layout changes.
+    if (pendingRestore?.id !== id || pendingRestore.selection !== selection) setEditor(null);
     const app = editors.find((entry) => entry.id === id);
     if (!app || !session.library.installed[id]) return;
+    const opening = pendingRestore;
+    pendingRestore = { id, selection, chat, hidden };
+    if (opening) return;
+
+    const requestedFrom = selection;
     void acquire(app, "open").then(() => {
-      if (session.active === id && session.tabs.some((tab) => tab.app.id === id)) {
-        restoreEditorTab(id, chat, hidden);
+      const latest = pendingRestore;
+      pendingRestore = undefined;
+      if (!latest) return;
+      if (latest.selection === requestedFrom) {
+        if (session.active !== id || !session.tabs.some((tab) => tab.app.id === id)) return;
+      } else {
+        // A different selection cancelled this open. Only retry the still-current Recent.
+        if (latest.selection !== selection) return;
       }
+      restoreEditorTab(latest.id, latest.chat, latest.hidden);
     });
     return;
   }
