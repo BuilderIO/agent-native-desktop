@@ -7542,6 +7542,113 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  const assistantToolUses = (
+    uuid: string,
+    uses: ReadonlyArray<{ id: string; name: string; input: unknown }>,
+  ) =>
+    claudeSdkFrame({
+      type: "assistant",
+      message: {
+        model: "claude-sonnet-4-6",
+        id: `msg_${uuid}`,
+        type: "message",
+        role: "assistant",
+        content: uses.map((use) => ({ type: "tool_use", ...use })),
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+      parent_tool_use_id: null,
+      uuid,
+      session_id: WAKE_NATIVE_SESSION,
+    });
+  const toolResult = (uuid: string, toolUseId: string, content: string) =>
+    claudeSdkFrame({
+      type: "user",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: toolUseId, content }],
+      },
+      parent_tool_use_id: null,
+      uuid,
+      session_id: WAKE_NATIVE_SESSION,
+    });
+
+  it.effect("defers idle Agent-Native sign-ins until the same Claude query calls that server", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        mcp: {
+          mcpServerStatus: Effect.succeed([
+            { name: "agent-native-mail", status: "needs-auth" },
+            { name: "agent-native-mail-local", status: "needs-auth", source: "project" },
+          ]),
+          readMcpResource: () => Effect.die("unexpected MCP resource read"),
+          callMcpTool: () => Effect.die("unexpected MCP tool call"),
+        },
+      });
+      const turn = Effect.fnUntraced(function* (ordinal: number, tool: string) {
+        const create = ordinal === 1;
+        const id = `app-tool-${ordinal}`;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(id),
+            providerTurnOrdinal: ordinal,
+            nativeThreadHasTurns: !create,
+            text: create ? "Draw a frame" : "List local messages",
+            attachments: [],
+          }),
+        );
+        if (create) {
+          yield* harness.offerAndWait(
+            claudeSdkFrame({
+              type: "system",
+              subtype: "init",
+              uuid: "app-init",
+              session_id: WAKE_NATIVE_SESSION,
+              mcp_servers: [
+                { name: "agent-native-mail", status: "needs-auth" },
+                { name: "agent-native-mail-local", status: "needs-auth" },
+              ],
+            }),
+          );
+        }
+        yield* harness.offerAndWait(
+          assistantToolUses(`${id}-use`, [{ id, name: tool, input: {} }]),
+        );
+        yield* harness.offerAndWait(
+          toolResult(`${id}-result`, id, create ? "Created" : "Sign in required"),
+        );
+        yield* harness.offerAndWait(makeResultFrame({ uuid: `${id}-done`, result: "Done" }));
+        yield* Queue.take(harness.terminalReceipts);
+        return harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "system_notice" &&
+          event.turnItem.mcpSignIn
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+      });
+      assert.deepEqual(yield* turn(1, "mcp__t3-code__agent_native_create_content"), []);
+      const list = "mcp__agent-native-mail-local__list";
+      assert.deepEqual(yield* turn(2, list), ["agent-native-mail-local"]);
+      assert.deepEqual(yield* turn(3, list), ["agent-native-mail-local"]);
+      assert.lengthOf(harness.processQueues, 1);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("asks to sign in to a configured MCP server, not a connector or unused plugin", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarnessWithOptions({
@@ -15563,37 +15670,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         readonly unavailableHostPhases: Record<string, number>;
         readonly slowest: ReadonlyArray<Record<string, unknown>>;
       };
-    const assistantToolUses = (
-      uuid: string,
-      uses: ReadonlyArray<{ id: string; name: string; input: unknown }>,
-    ) =>
-      claudeSdkFrame({
-        type: "assistant",
-        message: {
-          model: "claude-sonnet-4-6",
-          id: `msg_${uuid}`,
-          type: "message",
-          role: "assistant",
-          content: uses.map((use) => ({ type: "tool_use", ...use })),
-          stop_reason: null,
-          stop_sequence: null,
-          usage: { input_tokens: 1, output_tokens: 1 },
-        },
-        parent_tool_use_id: null,
-        uuid,
-        session_id: WAKE_NATIVE_SESSION,
-      });
-    const toolResult = (uuid: string, toolUseId: string, content: string) =>
-      claudeSdkFrame({
-        type: "user",
-        message: {
-          role: "user",
-          content: [{ type: "tool_result", tool_use_id: toolUseId, content }],
-        },
-        parent_tool_use_id: null,
-        uuid,
-        session_id: WAKE_NATIVE_SESSION,
-      });
     const taskStarted = (uuid: string, taskId: string, toolUseId: string, backgrounded: boolean) =>
       claudeSdkFrame({
         type: "system",

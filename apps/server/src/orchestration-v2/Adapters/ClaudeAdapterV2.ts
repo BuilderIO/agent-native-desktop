@@ -5498,6 +5498,7 @@ interface ActiveClaudeTurnContext {
   } | null;
   compactionTokens: number | undefined;
   readonly toolCalls: Map<string, ActiveClaudeToolCall>;
+  readonly calledMcpTools: Set<string>;
   // A successful status can precede the boundary that supplies its token counts.
   compaction: Extract<OrchestrationV2TurnItem, { type: "compaction" }> | null;
   readonly ignoredTaskIds: Set<string>;
@@ -9180,6 +9181,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             startedAt: input.startedAt,
             ...(input.presentation === undefined ? {} : { presentation: input.presentation }),
           };
+          // Completed calls leave the registry before the result reports which servers need auth.
+          if (input.toolName.startsWith("mcp__")) input.context?.calledMcpTools.add(input.toolName);
           input.registry.set(input.nativeItemId, toolCall);
           yield* emitToolCallArtifacts(
             buildToolCallArtifacts({
@@ -9264,10 +9267,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }),
             Effect.orElseSucceed((): ReadonlyArray<ClaudeMcpServerStatus> => []),
           );
-          // An installed plugin's server waits, unannounced, for a turn that calls its tools.
-          const calledTools = [...context.toolCalls.values()].map((call) => call.toolName);
+          // Desktop also registers app servers directly, without the plugin source or prefix.
+          const calledTools = [...context.calledMcpTools];
           const unused = (status: ClaudeMcpServerStatus) =>
-            (status.source === "plugin" || status.name.startsWith("plugin:")) &&
+            (status.source === "plugin" ||
+              status.name.startsWith("plugin:") ||
+              status.name.startsWith("agent-native-")) &&
             !calledTools.some((tool) => tool.startsWith(claudeMcpToolPrefix(status.name)));
           liveQuery.checkMcpSignIns = statuses.some(
             (status) =>
@@ -14365,6 +14370,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               streamUsage: null,
               compactionTokens: undefined,
               toolCalls: new Map(),
+              calledMcpTools: new Set(),
               compaction: null,
               ignoredTaskIds: new Set(),
               announcedUsageLimits: new Set(),
