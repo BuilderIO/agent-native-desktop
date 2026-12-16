@@ -1154,12 +1154,16 @@ export function useComposerSend(input: ComposerSendInput) {
       if (!current()) return false;
       sendInFlightRef.current = true;
       setThreadError(threadIdForSend, null);
-      const progress = toastManager.add({
-        type: "loading",
-        timeout: 0,
-        title: gt("Preparing {name} source…", { name: feature.name }),
-        data: { threadRef: ref, hideCopyButton: true },
-      });
+      let progress: ReturnType<typeof toastManager.add> | undefined;
+      const onPreparing = () => {
+        if (progress !== undefined || !current()) return;
+        progress = toastManager.add({
+          type: "loading",
+          timeout: 0,
+          title: gt("Preparing {name} source…", { name: feature.name }),
+          data: { threadRef: ref, hideCopyButton: true },
+        });
+      };
       const result = await settlePromise(() =>
         startEditorFeature(
           {
@@ -1173,9 +1177,10 @@ export function useComposerSend(input: ComposerSendInput) {
           current,
           sendPreparedSource,
           activeWorkspace,
+          onPreparing,
         ),
       ).finally(() => {
-        toastManager.close(progress);
+        if (progress !== undefined) toastManager.close(progress);
         sendInFlightRef.current = false;
       });
       if (result._tag === "Success" && result.value === "started") {

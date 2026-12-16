@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
-import { LAUNCHER_GET_STAGE_CHANNEL, LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
+import {
+  LAUNCHER_GET_STAGE_CHANNEL,
+  LAUNCHER_SOURCE_PREPARING_CHANNEL,
+  LAUNCHER_T3_UPDATE_CHANNEL,
+} from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
@@ -1309,6 +1313,7 @@ export function createSourceLauncher(
   async function dispatch(
     {
       action,
+      requestId,
       repo,
       revision,
       slug,
@@ -1350,6 +1355,24 @@ export function createSourceLauncher(
     target?: typeof pendingClient,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    // Only the initiating window and request should show progress, and only after consent.
+    let notified = false;
+    function reportPreparing() {
+      if (
+        notified ||
+        !requestId ||
+        (action !== "editorPrepare" && action !== "prepare") ||
+        !owner ||
+        owner.isDestroyed()
+      )
+        return;
+      notified = true;
+      try {
+        owner.send(LAUNCHER_SOURCE_PREPARING_CHANNEL, requestId);
+      } catch {
+        // The window can close while tools are being prepared.
+      }
+    }
     async function currentStoreMod(app: string) {
       if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Refresh the Mod Store.");
@@ -1986,6 +2009,7 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(id!, async (plan) => {
             const approved = !disposed && (await confirmEditorSetup(plan, owner));
             cancelled = !approved || disposed;
+            if (!cancelled) reportPreparing();
             return !cancelled;
           });
           return disposed ? "cancelled" : undefined;
@@ -1996,6 +2020,7 @@ export function createSourceLauncher(
       async function prepareEditorSource() {
         const setupIssue = await setupEditor();
         if (setupIssue) return setupReply(setupIssue);
+        reportPreparing();
         try {
           const workspace = await editorEditions.prepare(id!);
           return disposed ? { setupIssue: "cancelled" as const } : { workspace };
@@ -2187,6 +2212,7 @@ export function createSourceLauncher(
         await editions.ensureTools(async (plan) => {
           const approved = !closeRequested && !disposed && (await confirmSetup(plan, owner));
           cancelled = !approved || closeRequested || disposed;
+          if (!cancelled) reportPreparing();
           return !cancelled;
         });
         return closeRequested || disposed ? "cancelled" : undefined;
@@ -2197,6 +2223,7 @@ export function createSourceLauncher(
     async function prepareEditor() {
       const setupIssue = await setup();
       if (setupIssue) return { setupIssue };
+      reportPreparing();
       try {
         const workspace = await editions.prepare();
         return closeRequested || disposed ? { setupIssue: "cancelled" as const } : { workspace };
