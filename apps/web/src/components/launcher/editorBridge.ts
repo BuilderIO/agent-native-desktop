@@ -129,6 +129,31 @@ function groupFrames(elements: Creation["elements"]) {
   return groups;
 }
 
+function drawingSummary(elements: Creation["elements"]) {
+  const counts = new Map<string, number>();
+  for (const element of elements) {
+    let shape: string;
+    switch (element.type) {
+      case "ellipse":
+        shape =
+          element.width === element.height
+            ? m(msg("Circle", { $context: "drawing shape" }))
+            : m(msg("Ellipse", { $context: "drawing shape" }));
+        break;
+      case "rectangle":
+        shape = m(msg("Rectangle", { $context: "drawing shape" }));
+        break;
+      case "arrow":
+        shape = m(msg("Arrow", { $context: "drawing shape" }));
+        break;
+      default:
+        continue;
+    }
+    counts.set(shape, (counts.get(shape) ?? 0) + 1);
+  }
+  return Array.from(counts, ([shape, count]) => `${shape} × ${count}`).join(" · ");
+}
+
 export async function createVisibleContent(
   input: Creation,
   threadId: string,
@@ -171,15 +196,12 @@ export async function createVisibleContent(
         : additions.length
           ? m(msg("Add frames to this FigCraft page?"))
           : m(msg("Create a new document in {app}?", { app: grant.capture.appName }));
-    const approved = await requestConfirmDialog(
-      message +
-        "\n" +
-        (additions.length ? additions.map((group) => group[0]!) : elements)
-          .map((e) => e.name ?? e.text)
-          .filter(Boolean)
-          .join(" · ")
-          .slice(0, 180),
-    );
+    const labels = (additions.length ? additions.map((group) => group[0]!) : elements)
+      .map((e) => e.name ?? e.text)
+      .filter(Boolean)
+      .join(" · ");
+    const summary = id === "excalidraw" && !labels.trim() ? drawingSummary(elements) : labels;
+    const approved = await requestConfirmDialog(message + "\n" + summary.slice(0, 180));
     if (!approved || Date.now() > expires || !live()) {
       if (bridge.grant === grant) bridge.grant = undefined;
       return false;
