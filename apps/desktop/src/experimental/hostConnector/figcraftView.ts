@@ -28,11 +28,16 @@ const { editionId, prefix, size, chunkSize, module } = ${data};
 const loading = document.getElementById("figcraft_loading");
 const protocolVersion = "2026-01-26";
 const viewId = Math.random().toString(36).slice(2);
-let pending, timer, started = false, closed = false;
+let pending, timer, started = false, loaded = false, closed = false;
 function post(msg) { parent.postMessage({jsonrpc:"2.0", ...msg}, "*"); }
+function cleanup() {
+  delete window.figcraftBytes;
+  delete window.figcraftInit;
+}
 function stop() {
   closed = true;
   clearTimeout(timer);
+  cleanup();
   loading.textContent = "FigCraft could not open this edition in this host.";
   pending?.reject();
   pending = undefined;
@@ -66,7 +71,13 @@ async function start(result) {
   const script = document.createElement("script");
   script.type = "module";
   window.figcraftBytes = bytes;
-  script.textContent = module + "\\nawait __wbg_init({module_or_path:window.figcraftBytes}); delete window.figcraftBytes;";
+  window.figcraftInit = (ok) => {
+    cleanup();
+    if (closed) return;
+    if (ok) loaded = true;
+    else stop();
+  };
+  script.textContent = module + "\\ntry{if(!window.figcraftBytes)throw 0;await __wbg_init({module_or_path:window.figcraftBytes});window.figcraftInit?.(true);}catch{window.figcraftInit?.(false);}";
   script.onerror = stop;
   document.body.append(script);
 }
@@ -82,8 +93,12 @@ window.addEventListener("message", ({source,data}) => {
   }
   if (closed) return;
   if (data.method === "ui/notifications/tool-cancelled") {
-    stop();
+    if (!loaded) stop();
   } else if (ready && !started && data.method === "ui/notifications/tool-result") {
+    const target = data.params?.structuredContent;
+    // Ignore a late non-error tool-result from an earlier edition during reconnect.
+    if (!data.params?.isError && target?.appId === "figcraft" && typeof target.editionId === "string" && target.editionId !== editionId) return;
+    clearTimeout(timer);
     started = true;
     start(data.params).catch(stop);
   } else if (!data.method && pending && data.id === pending.id) {
@@ -108,6 +123,7 @@ async function connect() {
   });
   if (host.protocolVersion !== protocolVersion || !host.hostCapabilities?.serverResources) return stop();
   ready = true;
+  timer = setTimeout(stop, 15000);
   post({method:"ui/notifications/initialized"});
 }
 connect().catch(stop);
