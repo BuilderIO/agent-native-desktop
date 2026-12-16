@@ -1,4 +1,20 @@
 import { rememberSourceDraft } from "../launcher/sourceTurn";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import { useLauncherThreads } from "../../launcherThreadTabs";
+import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import {
+  activeEditorChat,
+  activeSourceChat,
+  useLibrary,
+  visibleChatEditor,
+} from "../launcher/library";
+import { hasSource } from "../launcher/sourceClient";
+import { usePreparedSourceChat } from "../launcher/useSourceChat";
+import {
+  editorChatMatchesProject,
+  isEditorFeatureRequest,
+  startEditorFeature,
+} from "../launcher/editorFeatureRequest";
 import { editorForSend } from "../launcher/editorBridge";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
@@ -17,7 +33,7 @@ import {
   markTurnRoute,
 } from "../../lib/appRouteTrace";
 import { serverEnvironment } from "../../state/server";
-import { msg } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
@@ -98,6 +114,7 @@ import {
   restoreFailedDraftThread,
   checkoutPullRequestUrlToLink,
   composerDraftHasUserContent,
+  resolveLiveComposerDraftTarget,
   composerTargetKey,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -407,6 +424,15 @@ export function useComposerSend(input: ComposerSendInput) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   } = input;
+  const gt = useGT();
+  const { styleWorkspace } = useLibrary();
+  const sendPreparedSource = usePreparedSourceChat();
+  const currentChat = useStableCallback(() => ({
+    activeProject,
+    activeThreadKey,
+    runtimeMode,
+    sendEnvMode,
+  }));
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
@@ -477,10 +503,13 @@ export function useComposerSend(input: ComposerSendInput) {
         pendingApprovals.length > 0)
     )
       return false;
-    const editor =
-      input.launcherChat && !appRequest && !detachedOverride
-        ? editorForSend(activeThread?.id, environmentId)
-        : null;
+    const inEditorChat = input.launcherChat && !appRequest && !detachedOverride;
+    const editor = inEditorChat ? editorForSend(activeThread?.id, environmentId) : null;
+    const activeWorkspace = editor?.modWorkspace && styleWorkspace ? styleWorkspace : undefined;
+    const chatEditor = () =>
+      activeWorkspace ? activeSourceChat(activeWorkspace) : activeEditorChat();
+    const editorId = inEditorChat && hasSource ? chatEditor() : null;
+    const editorTab = editorId ? useLauncherThreads.getState().get(routeThreadKey) : null;
     const sendingSelection =
       !appRequest && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
     const sendStartedAt = performance.now();
@@ -1046,6 +1075,137 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
+    // A reusable tool belongs in the editor checkout. Decide before collecting
+    // canvas state, creating a board target or uploading any attachments.
+    const feature =
+      editorId &&
+      submissionIntent === "foreground" &&
+      !directAnnotation &&
+      dispatchMode === "auto" &&
+      sendEnvMode === "local" &&
+      appAtomRegistry.get(localEnvironmentIdAtom) === environmentId &&
+      isEditorFeatureRequest(draftPrompt)
+        ? editorSourceById(editorId)
+        : undefined;
+    if (feature) {
+      if (
+        pendingApprovalsRef.current.length ||
+        phase === "running" ||
+        phase === "connecting" ||
+        multipleModelSelections ||
+        sendQueuesBehindSetup
+      ) {
+        setThreadError(
+          threadIdForSend,
+          m(msg("Sending is unavailable right now. Finish the current action, then send.")),
+        );
+        return false;
+      }
+      if (
+        !composerHoldsOnlyText ||
+        composerAppViewContexts.length ||
+        draftHasNonPromptContent(composerDraftTarget) ||
+        collectInlineContextIds(draftPrompt).length
+      ) {
+        setThreadError(
+          threadIdForSend,
+          m(msg("Remove the attachments and context, then send it again.")),
+        );
+        return false;
+      }
+      if (composerRef.current?.validateProviderInput(draftPrompt) === false) return false;
+      const ref = scopeThreadRef(environmentId, threadIdForSend);
+      const unchangedTarget = () => {
+        const target = resolveLiveComposerDraftTarget(composerDraftTarget);
+        return target &&
+          useComposerDraftStore.getState().getComposerDraft(target)?.prompt === draftPrompt &&
+          !draftHasNonPromptContent(target)
+          ? target
+          : null;
+      };
+      const current = () => {
+        const chat = currentChat();
+        const ctx = composerRef.current?.getSendContext();
+        return (
+          isCurrentRouteThread() &&
+          chat.activeThreadKey === routeThreadKey &&
+          scopedThreadKey(ref) === routeThreadKey &&
+          editorTab?.active === "editor:" + feature.id &&
+          useLauncherThreads.getState().get(routeThreadKey) === editorTab &&
+          chatEditor() === feature.id &&
+          visibleChatEditor() === feature.id &&
+          chat.activeProject?.id === activeProject.id &&
+          chat.activeProject.environmentId === environmentId &&
+          editorChatMatchesProject(ref, activeProject.id, activeProject.workspaceRoot) &&
+          chat.runtimeMode === runtimeMode &&
+          chat.sendEnvMode === "local" &&
+          appAtomRegistry.get(localEnvironmentIdAtom) === environmentId &&
+          readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) &&
+          !pendingApprovalsRef.current.length &&
+          !composerRef.current?.hasPendingAttachments() &&
+          !!ctx?.providerAvailable &&
+          !ctx.multipleModelSelections &&
+          ctx.selectedModelSelection.instanceId === ctxSelectedModelSelection.instanceId &&
+          ctx.selectedModelSelection.model === ctxSelectedModelSelection.model &&
+          promptRef.current === draftPrompt &&
+          unchangedTarget() !== null
+        );
+      };
+      if (!current()) return false;
+      sendInFlightRef.current = true;
+      setThreadError(threadIdForSend, null);
+      const progress = toastManager.add({
+        type: "loading",
+        timeout: 0,
+        title: gt("Preparing {name} source…", { name: feature.name }),
+        data: { threadRef: ref, hideCopyButton: true },
+      });
+      const result = await settlePromise(() =>
+        startEditorFeature(
+          {
+            ref,
+            modelSelection: ctxSelectedModelSelection,
+            runtimeMode,
+            appId: feature.id,
+            title: feature.name,
+            prompt: draftPrompt,
+          },
+          current,
+          sendPreparedSource,
+          activeWorkspace,
+        ),
+      ).finally(() => {
+        toastManager.close(progress);
+        sendInFlightRef.current = false;
+      });
+      if (result._tag === "Success" && result.value === "started") {
+        const sentTarget = unchangedTarget();
+        if (sentTarget) {
+          setComposerDraftPrompt(sentTarget, "");
+          if (isCurrentRouteThread() && promptRef.current === draftPrompt) {
+            promptRef.current = "";
+            composerRef.current?.resetCursorState();
+          }
+        }
+        return true;
+      }
+      if (current()) {
+        const reason = result._tag === "Success" ? result.value : "error";
+        setThreadError(
+          threadIdForSend,
+          reason === "dirty"
+            ? gt("You have unsaved changes. Review them before trying another mod.")
+            : reason === "cancelled"
+              ? gt("Cancelled")
+              : reason === "blocked"
+                ? gt("Skyline cannot be edited yet. It needs its own Telegram API identity first.")
+                : reason === "failed"
+                  ? gt("Could not prepare {name} source. Try again.", { name: feature.name })
+                  : gt("Could not open the mod chat. Check your local server and try again."),
+        );
+      }
+      return false;
+    }
     // The hosted route runs beside the turn below and is never awaited by it.
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
