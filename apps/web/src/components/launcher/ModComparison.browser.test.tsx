@@ -3,32 +3,30 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { InboxPreview } from "./InboxPreview";
+import { ModScreenshot, modScreenshots } from "./ModScreenshot";
+import { galleryImages } from "./StoreGallery";
 import { StoreModArt } from "./StoreModArt";
 import { T3ModCard, T3ModComparison } from "./T3ModCard";
 
-it("lets the drawer compare the same threads with the keyboard and shows both at wider widths", async () => {
-  const comparison = (width: number) => (
+it("shows just the installed layout for Compact rows at both widths", async () => {
+  const preview = (width: number) => (
     <GTProvider translations={{ en: {} }} locale="en">
       <div style={{ width }}>
         <T3ModComparison name="Compact rows" />
       </div>
     </GTProvider>
   );
-  await using screen = await render(comparison(320));
+  await using screen = await render(preview(320));
   await expect
     .element(screen.getByText("The single-line layout hides project and computer names."))
     .toBeVisible();
-  const before = screen.getByRole("button", { name: "Before" });
-  const after = screen.getByRole("button", { name: "After" });
-  await expect.element(after).toHaveAttribute("aria-pressed", "true");
-  await after.click();
-  await userEvent.keyboard("{ArrowLeft}{Enter}");
-  await expect.element(before).toHaveAttribute("aria-pressed", "true");
-  await expect.element(screen.getByRole("img", { name: "Compact rows · Before" })).toBeVisible();
-  await screen.rerender(comparison(680));
-  await expect.element(screen.getByRole("img", { name: "Compact rows · After" })).toBeVisible();
-  await expect.element(screen.getByRole("img", { name: "Compact rows · Before" })).toBeVisible();
-  await expect.element(after).not.toBeInTheDocument();
+  const enlarge = screen.getByRole("button", { name: "Enlarge Compact rows" });
+  await expect.element(enlarge).toBeVisible();
+  await screen.rerender(preview(780));
+  await expect.element(enlarge).toBeVisible();
+  expect(screen.container.querySelectorAll("img")).toHaveLength(1);
+  expect(screen.container.querySelectorAll("button")).toHaveLength(1);
 });
 
 it("never illustrates a different patch with a copied name and instructions", async () => {
@@ -101,42 +99,110 @@ it.each([
   },
 );
 
-it("shows the picked button and composer reference together, then enlarges the matching step", async () => {
+it("browses the picker screenshots by keyboard and restores focus to the chosen thumbnail", async () => {
   const name = "Browser Element Picker";
-  const preview = (width: number) => (
+  await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <div style={{ width }}>
+      <div style={{ width: 298 }}>
         <StoreModArt modId="browser-element-picker" name={name} detail />
       </div>
+    </GTProvider>,
+  );
+  const group = screen.getByRole("group", { name: "Screenshots" });
+  const first = group.getByRole("button", {
+    name: "Enlarge Browser Element Picker screenshot 1 of 2",
+  });
+  const second = group.getByRole("button", {
+    name: "Enlarge Browser Element Picker screenshot 2 of 2",
+  });
+  await expect.element(first).toBeVisible();
+  expect(group.element().scrollWidth).toBeLessThanOrEqual(298);
+  first.element().focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(second).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("dialog", { name });
+  const image = dialog.getByRole("img");
+  const frames = galleryImages("browser-element-picker")!;
+  await expect.element(image).toHaveAttribute("src", frames[1]!);
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(image).toHaveAttribute("src", frames[0]!);
+  await dialog.getByRole("button", { name: "Next screenshot" }).click();
+  await expect.element(image).toHaveAttribute("src", frames[1]!);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(second).toHaveFocus();
+});
+
+it("omits stock controls and never borrows screenshots for unknown mods", () => {
+  for (const id of [
+    "simple-sidebar",
+    "figcraft-classic",
+    "photocraft-history",
+    "pdfcraft-ocr",
+    "squoosh-batch",
+    "excalidraw-code",
+    "hyperframes-narration",
+    "super-productivity-focus3",
+    "super-productivity-freshstart",
+    "super-productivity-alltasks",
+    "mail-unanswered-questions",
+    "mail-compose-dock",
+    "mail-priority-inbox",
+    "calendar-conflict-preview",
+    "merge-review-draft-tray",
+  ]) {
+    const frames = galleryImages(id)!;
+    expect(frames).toHaveLength(2);
+    expect(modScreenshots(id)).toEqual([frames[1]]);
+  }
+  expect(modScreenshots("t3")).toEqual([]);
+  expect(modScreenshots("agent-inbox")).toEqual([]);
+  expect(modScreenshots("sidebar")).toEqual([galleryImages("needs-you")![1]]);
+});
+
+it("enlarges a single mod with no toggles or unrelated navigation", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModScreenshot id="photocraft-history" name="History wipe" />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Enlarge History wipe" }).click();
+  const dialog = page.getByRole("dialog", { name: "History wipe" });
+  await expect
+    .element(dialog.getByRole("img"))
+    .toHaveAttribute("src", galleryImages("photocraft-history")![1]!);
+  await expect
+    .element(
+      dialog.getByRole("button", { name: /^(Before|After|Previous screenshot|Next screenshot)$/ }),
+    )
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+});
+
+it("opens the Inbox gallery by default and defers to full-page navigation when supplied", async () => {
+  const select = vi.fn();
+  const detail = vi.fn();
+  const card = (routed: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <InboxPreview
+        kind="inbox"
+        installed={false}
+        onSelect={select}
+        {...(routed ? { onDetail: detail } : {})}
+      />
     </GTProvider>
   );
-  await using screen = await render(preview(298));
-  const trigger = screen.getByRole("button", { name: "Enlarge Browser Element Picker" });
-  await expect.element(trigger).toBeVisible();
-  const browser = trigger.getByRole("img", { name: "Before" });
-  const composer = trigger.getByRole("img", { name: "After" });
-  await expect.element(browser).toBeVisible();
-  await expect.element(composer).toBeVisible();
-  expect(browser.element().clientWidth).toBeGreaterThan(260);
-  expect(composer.element().getBoundingClientRect().top).toBeGreaterThan(
-    browser.element().getBoundingClientRect().bottom,
-  );
-  expect(trigger.element().scrollWidth).toBeLessThanOrEqual(298);
-  await trigger.click();
-  const dialog = page.getByRole("dialog");
-  await expect.element(dialog.getByText("Composer")).toBeVisible();
-  const full = dialog.getByRole("img", { name });
-  const after = full.element().getAttribute("src");
-  await dialog.getByRole("button", { name: "Before" }).click();
-  await expect.element(dialog.getByText("Browser", { exact: true })).toBeVisible();
-  expect(full.element().getAttribute("src")).not.toBe(after);
-  await dialog.getByRole("button", { name: "After" }).click();
-  await expect.element(dialog.getByText("Composer")).toBeVisible();
-  expect(full.element().getAttribute("src")).toBe(after);
+  await using screen = await render(card(false));
+  const button = screen.getByRole("button", { name: /View mod/ });
+  await button.click();
+  const viewer = page.getByRole("dialog");
+  await expect.element(viewer.getByRole("group", { name: "Screenshots" })).toBeVisible();
+  expect(viewer.element().querySelectorAll("img")).toHaveLength(3);
   await userEvent.keyboard("{Escape}");
-  await expect.element(dialog).not.toBeInTheDocument();
-  await screen.rerender(preview(720));
-  expect(composer.element().getBoundingClientRect().left).toBeGreaterThan(
-    browser.element().getBoundingClientRect().right,
-  );
+  await expect.element(viewer).not.toBeInTheDocument();
+  await screen.rerender(card(true));
+  await button.click();
+  expect(detail).toHaveBeenCalledOnce();
+  expect(select).not.toHaveBeenCalled();
+  await expect.element(viewer).not.toBeInTheDocument();
 });

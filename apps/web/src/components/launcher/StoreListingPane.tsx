@@ -1,3 +1,4 @@
+import { ScreenshotGallery } from "./StoreGallery";
 import { useGT } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CircleCheckIcon, XIcon } from "lucide-react";
@@ -153,16 +154,24 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
-                {(app?.tiles ?? listing?.screenshots)?.map((src, i) => (
-                  <img
-                    key={i === 0 ? "first" : "second"}
-                    src={src}
-                    alt=""
-                    className="aspect-video w-full rounded-xl border bg-muted object-contain"
-                  />
-                ))}
-              </div>
+              {listing ? (
+                <ScreenshotGallery
+                  name={listing.title}
+                  images={listing.screenshots}
+                  variant="mod"
+                />
+              ) : (
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
+                  {app?.tiles.map((src, i) => (
+                    <img
+                      key={i === 0 ? "first" : "second"}
+                      src={src}
+                      alt=""
+                      className="aspect-video w-full rounded-xl border bg-muted object-contain"
+                    />
+                  ))}
+                </div>
+              )}
             </>
           ) : !error ? (
             <p role="status">{gt("Loading listing…")}</p>

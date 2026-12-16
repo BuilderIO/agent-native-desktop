@@ -34,7 +34,7 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
   const description = descriptionFor(id);
   return (
     <>
-      {images ? <Gallery key={id} name={name} images={images} /> : null}
+      {images ? <ScreenshotGallery key={id} name={name} images={images} variant="app" /> : null}
       {description ? (
         <section className={images ? "space-y-2 pt-2" : "space-y-2"}>
           <h2 className="text-lg font-semibold tracking-tight">{gt("About {name}", { name })}</h2>
@@ -46,13 +46,28 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
   );
 }
 
-function Gallery({ name, images }: { readonly name: string; readonly images: readonly string[] }) {
+export function ScreenshotGallery({
+  name,
+  images,
+  variant,
+  previews,
+}: {
+  readonly name: string;
+  readonly images: readonly string[];
+  readonly variant: "app" | "mod";
+  readonly previews?: readonly string[];
+}) {
   const gt = useGT();
   const [index, setIndex] = useState(0);
+  if (!images.length) return null;
+  const mod = variant === "mod";
   const multiple = images.length > 1;
-  const move = (delta: number) => setIndex((i) => (i + delta + images.length) % images.length);
+  const active = index < images.length ? index : 0;
+  const move = (delta: number) => setIndex((active + delta + images.length) % images.length);
   const label = (i: number) =>
-    gt("{name} screenshot {number} of {count}", { name, number: i + 1, count: images.length });
+    mod && !multiple
+      ? name
+      : gt("{name} screenshot {number} of {count}", { name, number: i + 1, count: images.length });
   function keys(event: React.KeyboardEvent) {
     if (!multiple || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
@@ -72,7 +87,7 @@ function Gallery({ name, images }: { readonly name: string; readonly images: rea
         <ChevronLeftIcon />
       </Button>
       <span className="text-xs tabular-nums" aria-live="polite">
-        {index + 1} / {images.length}
+        {active + 1} / {images.length}
       </span>
       <Button
         size="icon-sm"
@@ -91,7 +106,7 @@ function Gallery({ name, images }: { readonly name: string; readonly images: rea
         <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
           {images.map((src, i) => (
             <DialogTrigger
-              key={src}
+              key={label(i)}
               onClick={() => setIndex(i)}
               render={
                 <button
@@ -99,7 +114,8 @@ function Gallery({ name, images }: { readonly name: string; readonly images: rea
                   className={cn(
                     tiles.tile,
                     tiles[`tint${i % 3}`],
-                    "group relative flex w-[92%] shrink-0 cursor-zoom-in snap-start items-end justify-center overflow-hidden rounded-2xl px-5 pt-5 focus-visible:inset-ring-2 focus-visible:inset-ring-ring @2xl:w-[46%] only:mx-auto only:w-full",
+                    "group relative flex w-[92%] shrink-0 cursor-zoom-in snap-start justify-center overflow-hidden rounded-2xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring only:mx-auto only:w-full",
+                    mod ? "items-center p-3 @lg:p-5" : "items-end px-5 pt-5 @2xl:w-[46%]",
                   )}
                 />
               }
@@ -120,9 +136,13 @@ function Gallery({ name, images }: { readonly name: string; readonly images: rea
               }}
             >
               <img
-                src={src}
+                src={previews?.[i] ?? src}
                 alt={label(i)}
-                className="aspect-[16/10] max-h-[48vh] w-full rounded-t-lg object-cover object-top shadow-md"
+                className={
+                  mod
+                    ? "max-h-[48vh] w-auto min-w-0 max-w-full rounded-lg object-contain shadow-md"
+                    : "aspect-[16/10] max-h-[48vh] w-full rounded-t-lg object-cover object-top shadow-md"
+                }
               />
               <span className="absolute right-3 bottom-3 rounded-full bg-black/70 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Maximize2Icon className="size-4" />
@@ -136,9 +156,9 @@ function Gallery({ name, images }: { readonly name: string; readonly images: rea
               <DialogTitle>{name}</DialogTitle>
             </div>
             <img
-              src={images[index]}
-              alt={label(index)}
-              className="mx-auto max-h-[78vh] max-w-[90vw] rounded-md object-contain"
+              src={images[active]}
+              alt={label(active)}
+              className="mx-auto max-h-[min(78vh,calc(100dvh-10rem))] max-w-[min(90vw,calc(100vw-3rem))] rounded-md object-contain"
             />
             {controls}
           </div>

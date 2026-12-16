@@ -3,10 +3,8 @@ import { CheckIcon, ChevronRightIcon, InboxIcon, PuzzleIcon } from "lucide-react
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
-import { cn } from "~/lib/utils";
 import browserPicker from "./icons/mods/browser-element-picker.svg";
-import { sidebarCrop } from "./StoreModArt";
-import { PickerComparison } from "./PickerComparison";
+import { guestCrops } from "./StoreModArt";
 import corners from "./icons/mods/corners.svg";
 import simpleSidebar from "./icons/mods/simple-sidebar.svg";
 import scrollbar from "./icons/mods/scrollbar.svg";
@@ -233,8 +231,10 @@ export function T3ModCard({
           if (!item?.disabledReason) action.run?.();
         }
       : onSelect;
-  const sidebar = featured && kind === "simple-sidebar" ? galleryImages(kind)?.[1] : undefined;
-  if (featured && (kind === "browser-element-picker" || sidebar)) {
+  const images = featured ? galleryImages(kind) : undefined;
+  const image = images?.[1];
+  const crop = guestCrops.get(kind);
+  if (image && crop) {
     return (
       <div className="flex h-full flex-col gap-2">
         <div className={styles.guestFeature} data-mod={kind}>
@@ -244,9 +244,7 @@ export function T3ModCard({
           <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
             {mod.name}
           </span>
-          <span className={cn("max-w-sm text-sm leading-snug", sidebar && "line-clamp-1")}>
-            {summary}
-          </span>
+          <span className="line-clamp-1 max-w-sm text-sm leading-snug">{summary}</span>
           <button
             type="button"
             disabled={!!item?.disabledReason || item?.submitting}
@@ -264,13 +262,14 @@ export function T3ModCard({
             {action?.label ?? (installed ? gt("Installed") : gt("Get"))}
           </button>
           <span aria-hidden className={styles.guestScreen}>
-            {sidebar ? (
-              <svg viewBox={sidebarCrop.tile}>
-                <image href={sidebar} width={sidebarCrop.width} height={sidebarCrop.height} />
+            {kind === "browser-element-picker" && images?.[0] ? (
+              <svg viewBox={crop.before}>
+                <image href={images[0]} width={crop.width} height={crop.height} />
               </svg>
-            ) : (
-              <PickerComparison />
-            )}
+            ) : null}
+            <svg viewBox={crop.tile}>
+              <image href={image} width={crop.width} height={crop.height} />
+            </svg>
           </span>
         </div>
         {item && reviewed ? <ReviewedAction item={item} controller={reviewed} footer /> : null}

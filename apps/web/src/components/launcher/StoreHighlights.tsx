@@ -1147,10 +1147,7 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
     msg("Check the wording of a suggested task before accepting it."),
     msg("Reject an edit to leave the existing task unchanged."),
   ],
-  rows: [
-    msg("Scan more threads at once while keeping your folder order."),
-    msg("Use the comparison below to check which details fit."),
-  ],
+  rows: [msg("Scan more threads at once while keeping your folder order.")],
   stay: [
     msg("Follow progress through the status on each thread."),
     msg("Pinned threads and project folders keep their usual order."),
