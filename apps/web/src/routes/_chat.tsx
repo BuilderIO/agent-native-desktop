@@ -50,7 +50,8 @@ import { useGitDesktopHost } from "~/components/launcher/gitDesktopBridge";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
-import { setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
+import { activeEditor, setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
+import { showEditorMention } from "~/components/launcher/modAppChat";
 import { restoreThreadTab } from "~/components/launcher/ThreadTabs";
 import {
   threadSelection,
@@ -171,6 +172,7 @@ function useAppAssistantMentions(
   editors: boolean,
 ) {
   const navigate = useNavigate();
+  const router = useRouter();
   const providers = useAtomValue(primaryServerProvidersAtom);
   const defaultEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
   const activeEnvironmentId = (enabled || editors) && isElectron ? environmentId : null;
@@ -209,6 +211,9 @@ function useAppAssistantMentions(
         ),
       );
       if (appKey.startsWith("editor:")) {
+        const ref = { environmentId: activeEnvironmentId, threadId };
+        // The prompt and its live answer belong in the visible chat beside the canvas.
+        if (appKey === "editor:" + activeEditor()) void showEditorMention(router, ref);
         if (response) {
           grantSelectedChartRead(appKey, threadId, deliveryId);
           watchEditorAnswer(
