@@ -1,0 +1,134 @@
+import * as NodePath from "node:path";
+import type { LocalWebManifest } from "../LocalWebManifest.ts";
+
+const version = "2.2.0";
+const base = `https://github.com/syncthing/syncthing/releases/download/v${version}`;
+
+// Written once, before the first start, so nothing is announced, relayed, mapped or reported
+// until the person opts in from Syncthing's own settings. The only listener is loopback.
+export const privateConfig = `<configuration version="52">
+    <options>
+        <listenAddress>tcp://127.0.0.1:0</listenAddress>
+        <globalAnnounceEnabled>false</globalAnnounceEnabled>
+        <localAnnounceEnabled>false</localAnnounceEnabled>
+        <relaysEnabled>false</relaysEnabled>
+        <natEnabled>false</natEnabled>
+        <urAccepted>-1</urAccepted>
+        <crashReportingEnabled>false</crashReportingEnabled>
+        <autoUpgradeIntervalH>0</autoUpgradeIntervalH>
+        <startBrowser>false</startBrowser>
+    </options>
+</configuration>
+`;
+
+// Reads folder status through the gateway and shows one line above the page. It only reads.
+export const summaryScript = `(() => {
+  const line = document.createElement("div");
+  line.setAttribute("role", "status");
+  line.style.cssText = "padding:6px 12px;font-size:13px;background:#f4f4f4;border-bottom:1px solid #ddd;";
+  const attention = new Set(["error", "unknown", "stopped"]);
+  const busy = new Set(["scanning", "scan-waiting", "sync-preparing", "sync-waiting", "syncing", "cleaning", "clean-waiting"]);
+  const read = async (path) => {
+    const response = await fetch(path, { credentials: "same-origin" });
+    if (!response.ok) throw new Error(String(response.status));
+    return response.json();
+  };
+  const refresh = async () => {
+    if (document.hidden) return;
+    try {
+      const folders = await read("/rest/config/folders");
+      const states = await Promise.all(
+        folders.map((folder) =>
+          read("/rest/db/status?folder=" + encodeURIComponent(folder.id)).then(
+            (status) => status.state,
+            () => "unknown",
+          ),
+        ),
+      );
+      const count = (match) => states.filter(match).length;
+      const total = states.length;
+      line.textContent = total === 0
+        ? "No folders are shared yet."
+        : total + (total === 1 ? " folder: " : " folders: ") +
+          count((state) => state === "idle") + " up to date, " +
+          count((state) => busy.has(state)) + " working, " +
+          count((state) => attention.has(state)) + " need attention.";
+    } catch {
+      line.textContent = "Sync status is not available right now.";
+    }
+  };
+  const mount = () => {
+    if (!line.isConnected) document.body.insertBefore(line, document.body.firstChild);
+    refresh();
+  };
+  document.addEventListener("DOMContentLoaded", mount);
+  if (document.readyState !== "loading") mount();
+  setInterval(refresh, 10000);
+})();
+`;
+
+export const largerTextStyle = "body { zoom: 1.12; }\n";
+
+const unverifiedDigest = "0".repeat(64);
+
+// Official syncthing/syncthing release archives, pinned by archive and by binary. Archive
+// digests come from the GitHub release API. The binary digests are filled from the archive
+// contents when verification is cleared.
+export const syncthing: LocalWebManifest = {
+  id: "syncthing",
+  name: "Syncthing",
+  version,
+  repo: "https://github.com/syncthing/syncthing",
+  license: "MPL-2.0",
+  release: {
+    arm64: {
+      url: `${base}/syncthing-macos-arm64-v${version}.zip`,
+      bytes: 13_683_397,
+      sha256: "03b1a6e64ee32d953d3f4739e6e5134eb8ad6595045a55c1961427e47f3b73c4",
+      extract: [`syncthing-macos-arm64-v${version}/syncthing`],
+      entry: `syncthing-macos-arm64-v${version}/syncthing`,
+      entrySha256: unverifiedDigest,
+    },
+    x64: {
+      url: `${base}/syncthing-macos-amd64-v${version}.zip`,
+      bytes: 15_246_291,
+      sha256: "dbeed9ad6030fa4c1fbc8dd4871dd212711846346193e3ba8ff639575f60962f",
+      extract: [`syncthing-macos-amd64-v${version}/syncthing`],
+      entry: `syncthing-macos-amd64-v${version}/syncthing`,
+      entrySha256: unverifiedDigest,
+    },
+  },
+  run: {
+    // The GUI listens on the private socket and the gateway adds the API key, so the page never
+    // holds it. Syncthing keeps its keys, database and config in one folder inside the profile.
+    args: ({ socket, profile }) => [
+      "--home",
+      NodePath.join(profile, "syncthing"),
+      "--gui-address",
+      `unix://${socket}`,
+      "--no-browser",
+      "--no-upgrade",
+      "--no-restart",
+      "--no-port-probing",
+    ],
+    env: ({ secret }) => ({ STGUIAPIKEY: secret, STNOUPGRADE: "1" }),
+    upstreamHeaders: ({ secret }) => ({ "x-api-key": secret }),
+    folders: ["syncthing"],
+    files: () => ({ "syncthing/config.xml": privateConfig }),
+    ready: "/rest/noauth/health",
+  },
+  mods: [
+    {
+      id: "sync-summary",
+      name: "Sync summary",
+      description: "Show how many folders are up to date, working or need attention.",
+      script: summaryScript,
+    },
+    {
+      id: "larger-text",
+      name: "Larger text",
+      description: "Scale the page up about 12 percent.",
+      style: largerTextStyle,
+    },
+  ],
+};
