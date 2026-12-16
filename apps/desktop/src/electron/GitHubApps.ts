@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { isPng, manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
-import type { createLocalApps, GitHubImport as Meta } from "./LocalApps.ts";
+import { createLocalApps, type GitHubImport as Meta } from "./LocalApps.ts";
 
 const join = NodePath.join;
 const commit = /^[a-f0-9]{40}$/;
@@ -450,26 +450,11 @@ export function createGitHubApps(
     }
   }
 
-  // A staging folder under the projects root, removed on exit, with renames that are reverted if the work throws.
-  async function withStage<T>(
-    work: (
-      stage: string,
-      move: (from: string, to: string) => Promise<void>,
-      undo: Array<() => Promise<void>>,
-    ) => Promise<T>,
-  ) {
+  async function withStage<T>(work: (stage: string) => Promise<T>) {
     const stage = join(base, `github-staging-${token()}`);
     await NodeFSP.mkdir(stage, { recursive: true, mode: 0o700 });
-    const undo: Array<() => Promise<void>> = [];
-    const move = async (from: string, to: string) => {
-      await NodeFSP.rename(from, to);
-      undo.push(() => NodeFSP.rename(to, from));
-    };
     try {
-      return await work(stage, move, undo);
-    } catch (error) {
-      for (const revert of undo.reverse()) await revert().catch(() => {});
-      throw error;
+      return await work(stage);
     } finally {
       await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => {});
     }
@@ -504,11 +489,9 @@ export function createGitHubApps(
       const repo = parseRepo(repoInput);
       if (revision !== undefined && !commit.test(revision))
         throw new Error("Pin the install to the full 40-character commit.");
-      await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
-      const stage = join(base, `github-staging-${token()}`);
-      await NodeFSP.mkdir(stage, { mode: 0o700 });
-      let created: { id: string; workspace: string } | undefined;
-      try {
+      return withStage(async (stage) => {
+        // Only the final rename makes the draft visible to list(), with its exact Git revision.
+        const drafts = createLocalApps(stage);
         const gitDir = join(stage, "repo.git");
         await git(["init", "--bare", gitDir], await gitEnv());
         const { value: sha, isPrivate } = await access(repo, undefined, (url, env) =>
@@ -517,15 +500,16 @@ export function createGitHubApps(
         const source = join(stage, "source");
         await materialize(gitDir, sha, source, stage);
 
+        let created: { id: string; workspace: string } | undefined;
         let staticApp = false;
         if (await isStaticApp(source)) {
           // A hidden file or link in public/ only means it is not a clean published app; build it instead.
-          created = await apps.create(source).then(
+          created = await drafts.create(source).then(
             (app) => ((staticApp = true), app),
             () => undefined,
           );
         }
-        created ??= await apps.create();
+        created ??= await drafts.create();
         const { id, workspace } = created;
         if (staticApp) await copyListing(source, workspace);
         const manifest = await readManifest(source);
@@ -545,21 +529,15 @@ export function createGitHubApps(
         await NodeFSP.mkdir(join(dir, "github"), { mode: 0o700 });
         await NodeFSP.rename(gitDir, join(dir, "github", "repo.git"));
         const meta: Meta = { repo, revision: sha, pinned: revision !== undefined, isPrivate };
-        await apps.setGithub(id, meta);
+        await drafts.setGithub(id, meta);
+        const destination = join(base, id);
+        await NodeFSP.rename(dir, destination);
         return {
           id,
-          workspace,
+          workspace: join(destination, "workspace"),
           prompt: importPrompt(meta, staticApp, manifestNote(manifest, supplied)),
         };
-      } catch (error) {
-        if (created) {
-          await apps.remove(created.id).catch(() => {});
-          await NodeFSP.rm(NodePath.dirname(created.workspace), { recursive: true, force: true });
-        }
-        throw error;
-      } finally {
-        await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => {});
-      }
+      });
     },
 
     async metadata(id: string) {
@@ -613,7 +591,7 @@ export function createGitHubApps(
           );
         if (meta.pending) return { id, workspace, prompt: updatePrompt(meta, meta.pending) };
         const gitDir = join(dir, "github", "repo.git");
-        return withStage(async (stage, move, undo) => {
+        return withStage(async (stage) => {
           const { value: target } = await access(meta.repo, meta.isPrivate, (url, env) =>
             fetchCommit(gitDir, url, env, meta.update ?? "HEAD"),
           ).catch(async (error) => {
@@ -642,15 +620,7 @@ export function createGitHubApps(
             () =>
               "The upstream diff is too large. Compare source-previous/ with source/ directly.\n",
           );
-          const current = join(workspace, "source");
-          const previous = join(workspace, "source-previous");
-          const patchFile = join(workspace, "update.diff");
-          if (await stat(previous)) await move(previous, join(stage, "stale"));
-          if (await stat(current)) await move(current, previous);
-          await move(join(stage, "source"), current);
-          if (await stat(patchFile)) await move(patchFile, join(stage, "stale-diff"));
-          await NodeFSP.writeFile(patchFile, patch, { flag: "wx" });
-          undo.push(() => NodeFSP.rm(patchFile, { force: true }));
+          await NodeFSP.writeFile(join(stage, "update.diff"), patch, { flag: "wx" });
           const next: Meta = {
             ...meta,
             update: undefined,
@@ -658,7 +628,7 @@ export function createGitHubApps(
             pending: target,
             draftDigest: await apps.draftDigest(id).catch(() => undefined),
           };
-          await apps.setGithub(id, next);
+          await apps.stageGithubUpdate(id, next, stage);
           return { id, workspace, prompt: updatePrompt(next, target) };
         });
       }),
