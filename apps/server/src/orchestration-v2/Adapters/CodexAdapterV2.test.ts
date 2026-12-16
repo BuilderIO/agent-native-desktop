@@ -4413,6 +4413,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             );
           });
         assert.deepEqual(
+          yield* replay("hello there", [login("posthog"), transport("agent-human-alerts")]),
+          [],
+        );
+        assert.deepEqual(
           yield* replay("use example_mcp", [transport("example_mcp"), login("login_mcp")]),
           [["MCP server example_mcp failed to start", null]],
         );
