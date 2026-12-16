@@ -563,6 +563,12 @@ export function createLauncherPackages(
   hooks?: LauncherPackageHooks,
 ) {
   const mounted = new Map<string, Mounted>();
+  // Only a verified fallback document pins its assets. A new document or
+  // package must resolve the selected edition again, including after repair.
+  const fallbacks = new Map<
+    string,
+    { app: Mounted | undefined; edition: LauncherEditionOverride }
+  >();
   const served = new Map<
     string,
     { editionId: string; generation: number; archive: Mounted; theme: boolean }
@@ -1004,6 +1010,7 @@ export function createLauncherPackages(
         await job?.done;
         mounted.get(id)?.zip.close();
         mounted.delete(id);
+        fallbacks.delete(id);
         served.delete(id);
         // Removing the app ends its PostHog session instead of leaving a token behind.
         if (id === "posthog") await hooks?.posthogHost?.signOut();
@@ -1019,7 +1026,18 @@ export function createLauncherPackages(
       if (request.method !== "GET" && request.method !== "HEAD" && id !== "posthog")
         return new Response(null, { status: 405 });
       const app = mounted.get(id);
-      const edition = await hooks?.resolveEdition?.(id, app?.version ?? "");
+      const documentRequest =
+        url.pathname === "/" ||
+        url.pathname === "/index.html" ||
+        (id === "squoosh" && url.pathname === "/editor") ||
+        request.destination === "document" ||
+        request.destination === "iframe";
+      const copy = url.searchParams.has("photoCopy");
+      const pinned = fallbacks.get(id);
+      if (pinned && (pinned.app !== app || (documentRequest && !copy))) fallbacks.delete(id);
+      const edition =
+        (!copy ? fallbacks.get(id)?.edition : undefined) ??
+        (await hooks?.resolveEdition?.(id, app?.version ?? ""));
       if (!app && !edition) return new Response(null, { status: 404 });
       const name = Option.getOrNull(
         Option.liftThrowable(decodeURIComponent)(
@@ -1099,10 +1117,14 @@ export function createLauncherPackages(
         });
       }
       if (edition) {
-        let data = await readEditionFile(edition.dir, name);
+        let asset = name;
+        let data = await readEditionFile(edition.dir, asset);
         if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {
-          data = await readEditionFile(edition.dir, name.slice(4));
+          asset = name.slice(4);
+          data = await readEditionFile(edition.dir, asset);
         }
+        if (data && edition.verifyAsset && !edition.verifyAsset(asset, data))
+          return new Response(null, { status: 404 });
         if (!data && id === "photocraft" && edition.bundledFonts && name.startsWith("fonts/")) {
           data = await readEditionFile(edition.bundledFonts, name.slice("fonts/".length));
         }
@@ -1110,6 +1132,8 @@ export function createLauncherPackages(
           let content: Uint8Array<ArrayBuffer> | string | null = null;
           if (request.method !== "HEAD") {
             if (name === "index.html") {
+              if (edition.verifyAsset && !copy && mounted.get(id) === app)
+                fallbacks.set(id, { app, edition });
               const decoded = new TextDecoder("utf-8").decode(data);
               const localized = id === "excalidraw" ? rewriteExcalidrawLocalHtml(decoded) : decoded;
               content = injectIndex(localized);
@@ -1164,6 +1188,7 @@ export function createLauncherPackages(
       for (const job of staging.values()) job.controller.abort();
       for (const app of mounted.values()) app.zip.close();
       mounted.clear();
+      fallbacks.clear();
       served.clear();
     },
   };

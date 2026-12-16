@@ -559,6 +559,9 @@ export function createEditorSourceEditions(
   const cargoHome = NodePath.join(root, "cargo-home");
   const fontsBase = NodePath.join(root, "fonts");
   const previewing = new Set<string>();
+  // Status and protocol reads recreate appManager. Dismissing the warning
+  // doesn't repair a build, so remember the broken selection across reads.
+  const failedSelections = new Map<string, string>();
   // appManager is created per request. Share the in-flight scan and its verified file
   // digests across PostHog's chunk requests, never the 364 MiB of asset contents.
   let posthogAssets: { key: string; ready: Promise<VerifyAsset> } | undefined;
@@ -2821,10 +2824,23 @@ export function createEditorSourceEditions(
       };
     }
 
-    async function forServing(edition: Edition): Promise<Pick<EditorActiveDist, "verifyAsset">> {
+    async function forServing(
+      edition: Edition,
+      fallback = false,
+    ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
       if (id !== "posthog") {
-        await verify(edition);
-        return {};
+        if (!fallback) {
+          await verify(edition);
+          return {};
+        }
+        // The page may keep using this earlier build after the selected
+        // build is repaired. Verify each byte stream against this scan.
+        const files = new Map<string, string>();
+        await verify(edition, files);
+        return {
+          verifyAsset: (name, data) =>
+            files.get(NodePath.join("dist", name)) === NodeCrypto.hash("sha256", data),
+        };
       }
       const key = edition.id + ":" + edition.digest;
       if (posthogAssets?.key !== key) {
@@ -2846,10 +2862,17 @@ export function createEditorSourceEditions(
     }
 
     async function activeDist(): Promise<EditorActiveDist | undefined> {
-      const state = await read().catch(() => {
+      const warn = (key: string) => {
+        if (failedSelections.get(id) === key) return;
+        failedSelections.set(id, key);
         options.onFallback?.(spec.name);
-        return undefined;
+      };
+      const state = await read().catch(() => {
+        warn("unreadable");
+        return null;
       });
+      if (state === null) return undefined;
+      if (!state?.saved) failedSelections.delete(id);
       if (!state) return undefined;
       const activeVersion = checkoutVersion(state.active);
       if (previewing.has(id) && state.preview) {
@@ -2876,8 +2899,12 @@ export function createEditorSourceEditions(
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
-        const verified = await forServing(edition).catch(() => undefined);
-        if (!verified && edition === state.saved) options.onFallback?.(spec.name);
+        const fallback = !!state.saved && edition !== state.saved;
+        const verified = await forServing(edition, fallback).catch(() => undefined);
+        if (edition === state.saved) {
+          if (verified) failedSelections.delete(id);
+          else warn(edition.id + ":" + edition.digest);
+        }
         if (verified) {
           return {
             ...verified,

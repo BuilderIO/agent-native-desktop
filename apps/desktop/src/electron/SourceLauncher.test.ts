@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -20,6 +21,7 @@ import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json"
 import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
+import { createLauncherPackages } from "./LauncherPackages.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
@@ -92,7 +94,10 @@ const desktop = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   dialog: desktop,
   shell: { openPath: desktop.openPath },
-  BrowserWindow: { fromWebContents: vi.fn() },
+  BrowserWindow: {
+    fromWebContents: vi.fn(),
+    getFocusedWindow: () => ({ isDestroyed: () => false }),
+  },
 }));
 // Lets one test serve a synthetic proposal from disk without a managed source checkout.
 const proposalOnDisk = vi.hoisted(() => ({
@@ -954,6 +959,111 @@ it("reports the host's active fallback runtime version on open and updates", asy
   expect(await app.handle({ action: "updates" })).toMatchObject({
     version: "0.1.16-nightly.20261212.6106",
   });
+});
+
+async function damagedEdition(root: string, id: string) {
+  const dir = NodePath.join(root, "editor-source", id);
+  async function seed(build: string) {
+    const hash = NodeCrypto.createHash("sha256");
+    const dist = NodePath.join(dir, build, "dist");
+    await NodeFSP.mkdir(dist, { recursive: true });
+    for (const file of ["app.css", "app.js", "index.html"]) {
+      const data = build + "/" + file;
+      await NodeFSP.writeFile(NodePath.join(dist, file), data);
+      hash.update(NodePath.join("dist", file)).update("\0").update(NodeCrypto.hash("sha256", data));
+    }
+    return { id: build, digest: hash.digest("hex"), sourceDigest: "0".repeat(64) };
+  }
+  const active = { id: "workspace", revision: "a".repeat(40), basePatchDigest: "0".repeat(64) };
+  const previous = await seed("edition-before");
+  const saved = await seed("edition-latest");
+  const entry = NodePath.join(dir, saved.id, "dist", "index.html");
+  const state = JSON.stringify({ active, previous, saved });
+  const file = NodePath.join(dir, "editions.json");
+  await NodeFSP.writeFile(file, state);
+  await NodeFSP.rename(entry, NodePath.join(dir, "held"));
+  return { dir, file, state, entry };
+}
+
+it("warns once and serves the verified earlier build across status, document and asset reads", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fallback-"));
+  const app = createSourceLauncher(root.path);
+  const resolveEdition = vi.fn(app.editorEdition);
+  const packages = createLauncherPackages(root.path, "t3code://app", [], Date.now, {
+    resolveEdition,
+  });
+  const read = async (id: string, file = "") => {
+    const response = await packages.serve(
+      new Request("t3code://" + id + ".artcraft.invalid/" + file),
+    );
+    await vi.dynamicImportSettled();
+    return response.text();
+  };
+  const id = "excalidraw";
+  try {
+    const { dir, file, state, entry } = await damagedEdition(root.path, id);
+    await app.handle({ action: "editorStatus", id });
+    await vi.dynamicImportSettled();
+    expect(await read(id)).toContain("edition-before/index.html");
+    expect(await read(id, "app.js")).toBe("edition-before/app.js");
+    expect(await read(id, "app.css")).toBe("edition-before/app.css");
+    await app.handle({ action: "editorStatus", id });
+    await vi.dynamicImportSettled();
+    expect(desktop.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        type: "warning",
+        message: expect.stringContaining("Excalidraw"),
+        detail: expect.stringContaining("Mods"),
+      }),
+    );
+    expect(resolveEdition).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(state);
+
+    await damagedEdition(root.path, "figcraft");
+    expect(await read("figcraft")).toContain("edition-before/index.html");
+    expect(desktop.showMessageBox).toHaveBeenCalledTimes(2);
+
+    await NodeFSP.rename(NodePath.join(dir, "held"), entry);
+    expect(await read(id, "app.js")).toBe("edition-before/app.js");
+    await NodeFSP.writeFile(NodePath.join(dir, "edition-before", "dist", "app.js"), "changed");
+    expect(
+      (await packages.serve(new Request("t3code://excalidraw.artcraft.invalid/app.js"))).status,
+    ).toBe(404);
+    expect(await read(id)).toContain("edition-latest/index.html");
+    expect(await read(id, "app.js")).toBe("edition-latest/app.js");
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "edition-before", "dist", "app.js"),
+      "edition-before/app.js",
+    );
+    await NodeFSP.unlink(entry);
+    expect(await read(id)).toContain("edition-before/index.html");
+    expect(desktop.showMessageBox).toHaveBeenCalledTimes(3);
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(state);
+  } finally {
+    packages.close();
+    await app.dispose();
+  }
+});
+
+it("can quit while the fallback warning is open", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "quit-"));
+  await damagedEdition(root.path, "excalidraw");
+  const app = createSourceLauncher(root.path);
+  const dismissed = Promise.withResolvers<{ response: number }>();
+  desktop.showMessageBox.mockReturnValueOnce(dismissed.promise);
+  try {
+    expect((await app.editorEdition("excalidraw"))?.id).toBe("edition-before");
+    await vi.dynamicImportSettled();
+    expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+  } finally {
+    await app.dispose();
+    dismissed.resolve({ response: 0 });
+  }
+  expect(desktop.showMessageBox).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) }),
+  );
 });
 
 it("exposes editor source status for supported editors and rejects unknown editor ids", async () => {
