@@ -69,7 +69,7 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
   if (!source || !chrome) throw new Error("Set UNIVER_E2E_SOURCE and UNIVER_E2E_CHROME.");
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "univer-e2e-"));
   await NodeFSP.mkdir(evidenceRoot, { recursive: true });
-  const report: Record<string, unknown> = { startedAt: new Date().toISOString(), steps: [] as string[] };
+  const report: Record<string, unknown> = { steps: [] as string[] };
   const step = (name: string, detail?: unknown) => (report.steps as unknown[]).push(detail === undefined ? name : { name, detail });
 
   const spec: EditorSourceSpec = { ...univerEditorSpec, source };

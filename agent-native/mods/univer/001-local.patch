@@ -492,7 +492,7 @@ new file mode 100644
 index 0000000..900fbf8
 --- /dev/null
 +++ b/examples/src/saved/store.ts
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,109 @@
 +import type { IWorkbookData } from '@univerjs/core';
 +
 +const DATABASE = 'univer-local';
@@ -587,6 +587,8 @@ index 0000000..900fbf8
 +        try {
 +            const transaction = database.transaction(STORE, 'readwrite');
 +            transaction.objectStore(STORE).put(data, KEY);
++            // Commit now: a page that is going away may never reach the automatic commit.
++            transaction.commit();
 +            transaction.oncomplete = () => resolve();
 +            transaction.onerror = () => reject(transaction.error ?? new Error('Could not use local storage.'));
 +            transaction.onabort = () => reject(transaction.error ?? new Error('Local storage was interrupted.'));
