@@ -465,18 +465,16 @@ export function createGitHubApps(
   }
 
   async function restoreSource(
-    workspace: string,
+    id: string,
     revision: string,
     apply: (source: string) => Promise<void>,
   ) {
+    const original = await apps.githubSource(id);
+    if (original) return apply(original);
+    // Updates staged by older clients only retained the upstream commit.
     await withStage(async (stage) => {
       const source = join(stage, "source");
-      await materialize(
-        join(NodePath.dirname(workspace), "github", "repo.git"),
-        revision,
-        source,
-        stage,
-      );
+      await materialize(join(base, id, "github", "repo.git"), revision, source, stage);
       await apply(source);
     });
   }
@@ -649,12 +647,10 @@ export function createGitHubApps(
       locked(id, async () => {
         const meta = await readMeta(id);
         if (meta?.pending) throw new Error("Save or discard the pending GitHub update first.");
-        const workspace = await apps.workspace(id);
         return apps.rollback(id, async (revision, apply) => {
           if (!meta || meta.pinned) throw new Error("Cannot restore the GitHub source.");
-          // Use the retained commit even when upstream was removed or rewritten.
           const update = meta.update === revision ? undefined : (meta.update ?? meta.revision);
-          await restoreSource(workspace, revision, (source) =>
+          await restoreSource(id, revision, (source) =>
             apply({ ...meta, revision, update }, source),
           );
         });
@@ -664,8 +660,7 @@ export function createGitHubApps(
       locked(id, async () => {
         const meta = await readMeta(id);
         if (!meta?.pending) return apps.discard(id);
-        const workspace = await apps.workspace(id);
-        await restoreSource(workspace, meta.revision, (source) =>
+        await restoreSource(id, meta.revision, (source) =>
           apps.discard(
             id,
             {

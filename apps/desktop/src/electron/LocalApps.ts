@@ -67,6 +67,8 @@ interface State {
   saved?: Edition | undefined;
   previous?: Edition | undefined;
   rollbackRevision?: string | undefined;
+  pendingSource?: string | undefined;
+  rollbackSource?: string | undefined;
   preview?: Edition | undefined;
   updatedAt: number;
   removed?: boolean;
@@ -150,12 +152,30 @@ async function snapshot(source: string, destination?: string) {
   return { name, digest: hash.digest("hex") };
 }
 
-async function readState(dir: string): Promise<State> {
-  const data = await readFile(join(dir, "editions.json"), 16 * 1024);
+async function originalSource(workspace: string) {
+  // Older clients could stop after displacing the only edited copy.
+  const previous = join(workspace, "source-previous");
+  return directory((await stat(previous)) ? previous : join(workspace, "source"));
+}
+
+async function copySource(from: string, to: string) {
+  await NodeFSP.cp(await directory(from), to, {
+    recursive: true,
+    verbatimSymlinks: true,
+    mode: NodeFSP.constants.COPYFILE_FICLONE,
+  });
+}
+
+async function readState(dir: string, file = "editions.json"): Promise<State> {
+  const data = await readFile(join(dir, file), 16 * 1024);
   const state: State = JSON.parse(data.toString());
   if (!Number.isSafeInteger(state.updatedAt)) throw new Error("Invalid local app state.");
   if (state.rollbackRevision !== undefined && !/^[a-f0-9]{40}$/.test(state.rollbackRevision))
     throw new Error("Invalid app rollback revision.");
+  for (const source of [state.pendingSource, state.rollbackSource]) {
+    if (source !== undefined && (typeof source !== "string" || !/^s[a-f0-9]{24}$/.test(source)))
+      throw new Error("Invalid local app source snapshot.");
+  }
   for (const edition of [state.saved, state.previous, state.preview]) {
     if (!edition) continue;
     if (
@@ -178,6 +198,15 @@ async function finishGithubUpdate(dir: string) {
   const next = join(stage, "next");
   if (await stat(next)) {
     const workspace = await directory(join(dir, "workspace"));
+    const { pendingSource } = await readState(stage, "next");
+    if (pendingSource) {
+      const backup = join(dir, pendingSource);
+      const previous = join(workspace, "source-previous");
+      // Retain the actual tree, including any last edits before the swap. Only
+      // the comparison copy goes back into the editable workspace.
+      if (!(await stat(backup))) await NodeFSP.rename(await originalSource(workspace), backup);
+      if (!(await stat(previous))) await NodeFSP.rename(join(stage, "comparison"), previous);
+    }
     for (const name of ["source", "update.diff"]) {
       const incoming = join(stage, name);
       if (!(await stat(incoming))) continue;
@@ -301,9 +330,12 @@ async function swapEdition(dir: string, state: State, next: State, change: Works
       if (copy.digest !== change.restore.digest) throw new Error("Stored app files changed.");
       await checkClean(workspace);
     }
+    // Keep private working copies inside the journal. A cold open can then
+    // drop an interrupted copy without scanning any other import's staging area.
+    if (change.source) await copySource(change.source, join(stage, "source"));
     await NodeFSP.mkdir(displaced);
     await NodeFSP.writeFile(prepared, JSON.stringify(next), { flag: "wx", flush: true });
-    if (change.source) await swap("source", change.source);
+    if (change.source) await swap("source", join(stage, "source"));
     if (change.restore) {
       for (const name of ["app.json", "public"]) await swap(name, join(stage, name));
       // An agent may still have been writing during the swap.
@@ -327,6 +359,10 @@ async function publish(dir: string, old: State, next: State, change?: WorkspaceC
     const temp = join(dir, token());
     await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", flush: true });
     await NodeFSP.rename(temp, join(dir, "editions.json"));
+  }
+  for (const source of [old.pendingSource, old.rollbackSource]) {
+    if (source && source !== next.pendingSource && source !== next.rollbackSource)
+      await NodeFSP.rm(join(dir, source), { recursive: true, force: true }).catch(() => {});
   }
   for (const edition of [old.preview, old.saved, old.previous]) {
     if (edition && ![next.preview, next.saved, next.previous].some((e) => e?.id === edition.id)) {
@@ -483,13 +519,23 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     ),
 
     stageGithubUpdate: change(async (dir, state, id, github: GitHubImport, stage: string) => {
-      await NodeFSP.access(join(dir, "workspace"), NodeFSP.constants.W_OK);
-      await NodeFSP.writeFile(join(stage, "next"), JSON.stringify({ ...state, github }), {
-        flag: "wx",
-        flush: true,
-      });
-      await NodeFSP.rename(stage, join(dir, "github-update"));
+      const workspace = await directory(join(dir, "workspace"));
+      await NodeFSP.access(workspace, NodeFSP.constants.W_OK);
+      const pendingSource = "s" + token();
+      const journal = join(dir, "github-update");
+      await NodeFSP.writeFile(
+        join(stage, "prepared"),
+        JSON.stringify({ ...state, github, pendingSource }),
+        {
+          flag: "wx",
+          flush: true,
+        },
+      );
+      await NodeFSP.rename(stage, journal);
       try {
+        // Only mark the journal ready after the comparison copy is complete.
+        await copySource(await originalSource(workspace), join(journal, "comparison"));
+        await NodeFSP.rename(join(journal, "prepared"), join(journal, "next"));
         await finishGithubUpdate(dir);
       } catch (error) {
         // A retry in this process must recover first, just like a cold launch.
@@ -497,6 +543,12 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         throw error;
       }
     }),
+
+    async githubSource(id: string) {
+      const { dir, state } = await project(id);
+      const source = state.github?.pending ? state.pendingSource : state.rollbackSource;
+      return source && join(dir, source);
+    },
 
     async draftDigest(id: string) {
       const { dir } = await project(id);
@@ -553,6 +605,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
           saved: preview,
           previous: unchanged ? state.previous : saved,
           rollbackRevision: unchanged ? state.rollbackRevision : saved && update?.revision,
+          rollbackSource: unchanged ? state.rollbackSource : saved && state.pendingSource,
           updatedAt: now(),
         },
         update?.pending ? { finishUpdate: true } : undefined,
@@ -570,7 +623,12 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     },
 
     discard: change(async (dir, state, _id, github?: GitHubImport, source?: string) => {
-      const next = { ...state, github: github ?? state.github, preview: undefined };
+      const next = {
+        ...state,
+        github: github ?? state.github,
+        preview: undefined,
+        pendingSource: source ? undefined : state.pendingSource,
+      };
       await publish(dir, state, next, { restore: state.saved, source, finishUpdate: !!source });
     }),
 
