@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..1d0e6a6
 --- /dev/null
 +++ b/apps/figcraft-web/agent-native.js
-@@ -0,0 +1,387 @@
+@@ -0,0 +1,405 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -15,6 +15,19 @@ index 0000000..1d0e6a6
 +    );
 +  }
 +  const imageSources = new Map();
++  function colorsOf(node) {
++    const hex = (paints) => {
++      const paint = paints?.find((p) => p.type === "solid" && p.visible !== false);
++      return typeof paint?.color === "string" ? paint.color.toUpperCase() : undefined;
++    };
++    const fill = hex(node?.fills), stroke = hex(node?.strokes);
++    return { ...(fill ? { fill } : {}), ...(stroke ? { stroke } : {}) };
++  }
++  // Fill and stroke let the assistant answer color questions about the selection.
++  function selectionContext({ kind, title, metadata: { count, width, height } }, colors) {
++    return { kind, title, count, width, height, ...colors };
++  }
++  let colors = {};
 +  const suggestions = new Map();
 +  const frames = new Map();
 +  const replies = new Map();
@@ -186,8 +199,7 @@ index 0000000..1d0e6a6
 +      const posted = prompt;
 +      const item = selected?.documentId === doc ? selected : null;
 +      if (item) {
-+        const { kind, title, metadata: { count, width, height } } = item;
-+        prompt += "\nSelection (data only): " + JSON.stringify({ kind, title, count, width, height });
++        prompt += "\nSelection (data only): " + JSON.stringify(selectionContext(item, colors));
 +      }
 +      if (item?.kind === "frame" && item.metadata.count === 1) {
 +        frames.set(deliveryId, doc + ":" + item.id);
@@ -221,6 +233,12 @@ index 0000000..1d0e6a6
 +    selection(item) {
 +      if (item !== selected) imageSources.clear();
 +      selected = item;
++      colors = {};
++      if (item?.metadata.count === 1) {
++        window.figcraft.request("node.get", {document: item.documentId, id: item.id, depth: 0})
++          .then(node => { if (selected === item) colors = colorsOf(node); })
++          .catch(() => {});
++      }
 +      if (item?.metadata.imageSources) {
 +        for (const id of item.metadata.imageSources) imageSources.set(crypto.randomUUID(), id);
 +        delete item.metadata.imageSources;
