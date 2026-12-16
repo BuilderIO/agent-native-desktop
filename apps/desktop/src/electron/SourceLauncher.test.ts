@@ -1910,7 +1910,7 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
 
 it("rechecks a public T3 revision after setup and before staging the reviewed patch", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-public-"));
-  const mod = (await import("./SourceModStore.ts")).createSourceModStore().list()[0]!;
+  const mod = validate(inbox);
   const entry = {
     repo: "example/compact",
     revision: "a".repeat(40),
@@ -1937,7 +1937,7 @@ it("rechecks a public T3 revision after setup and before staging the reviewed pa
     const request = { action: "apply" as const, reviewedDigest: publicMods[0]!.digest };
     await app.dispose();
     app = launch();
-    const changed = { ...mod, patch: mod.patch.replaceAll("Sidebar.tsx", "Changed.tsx") };
+    const changed = { ...mod, patch: previousInbox.patch };
     expect(changed.patch).not.toBe(mod.patch);
     mods = [{ ...entry, mod: changed }];
     await expect(app.handle({ action: "modDirectory" }, owner)).resolves.toMatchObject({
