@@ -1,0 +1,87 @@
+import { useGT } from "gt-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { isAbsolutePath } from "@t3tools/shared/path";
+import { useRouter } from "@tanstack/react-router";
+import { newMessageId } from "~/lib/utils";
+import { toastManager } from "../ui/toast";
+import { rememberSourceDraft } from "./sourceTurn";
+import { showThreadTab } from "~/launcherThreadTabs";
+import { appViewContextForSend } from "~/lib/appViewContext";
+import { activeEditor, setEditor } from "./library";
+import { startBoundSourceTurn, type SourceChatTarget } from "./sourceAgent";
+import { useAdaptationHost } from "./useAdaptationHost";
+
+type PreparedChat = SourceChatTarget & {
+  appId: string;
+  workspace: string;
+  title: string;
+  prompt: string;
+  isCurrent: () => boolean;
+};
+
+const starting = new Set<string>();
+
+export function usePreparedSourceChat() {
+  const gt = useGT();
+  const host = useAdaptationHost(null);
+  const router = useRouter();
+  return async (request: PreparedChat) => {
+    const { appId, workspace, title, prompt, isCurrent, ref } = request;
+    const location = router.state.location.href;
+    const current = () =>
+      router.state.location.href === location && activeEditor() === appId && isCurrent();
+    if (!current()) throw new Error("The active chat changed.");
+    if (!isAbsolutePath(workspace) || !prompt.trim()) throw new Error("Invalid source request.");
+    const key = scopedThreadKey(ref);
+    if (starting.has(key)) throw new Error("A source request is already starting.");
+    const view = appViewContextForSend(prompt, null, workspace, new Set(), {
+      editor: { id: appId, name: title, source: true, modWorkspace: true },
+    });
+    if (
+      !view ||
+      !view.record.payload ||
+      typeof view.record.payload !== "object" ||
+      !("note" in view.record.payload)
+    )
+      throw new Error("Could not attach the app context.");
+    const record = {
+      ...view.record,
+      payload: {
+        ...view.record.payload,
+        note:
+          view.record.payload.note +
+          " Work only inside the prepared source folder " +
+          JSON.stringify(workspace) +
+          ". Use absolute paths. Never edit the chat's current directory.",
+      },
+    };
+    starting.add(key);
+    const context = { version: 1 as const, records: [record], appChat: true };
+    const messageId = newMessageId();
+    await rememberSourceDraft(workspace, messageId, appId)
+      .then(() => {
+        if (!current()) throw new Error("The active chat changed.");
+        return startBoundSourceTurn(
+          host,
+          request,
+          title,
+          prompt + "\n\n" + view.reference,
+          context,
+          messageId,
+        );
+      })
+      .finally(() => starting.delete(key));
+    try {
+      if (current()) {
+        showThreadTab(key, `editor:${appId}`, true, title);
+        setEditor(appId, true, { source: workspace });
+      }
+    } catch {
+      toastManager.add({
+        type: "error",
+        title: gt("Could not open the editing chat"),
+      });
+    }
+    return ref;
+  };
+}
