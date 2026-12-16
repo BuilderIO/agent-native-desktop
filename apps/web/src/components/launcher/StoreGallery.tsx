@@ -6,7 +6,6 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
-import tiles from "./store-tiles.module.css";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -49,12 +48,12 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
 export function ScreenshotGallery({
   name,
   images,
-  variant,
+  variant = "mod",
   previews,
 }: {
   readonly name: string;
   readonly images: readonly string[];
-  readonly variant: "app" | "mod";
+  readonly variant?: "app" | "mod";
   readonly previews?: readonly string[];
 }) {
   const gt = useGT();
@@ -112,10 +111,8 @@ export function ScreenshotGallery({
                 <button
                   type="button"
                   className={cn(
-                    tiles.tile,
-                    tiles[`tint${i % 3}`],
-                    "group relative flex w-[92%] shrink-0 cursor-zoom-in snap-start justify-center overflow-hidden rounded-2xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring only:mx-auto only:w-full",
-                    mod ? "items-center p-3 @lg:p-5" : "items-end px-5 pt-5 @2xl:w-[46%]",
+                    "group relative flex w-[92%] shrink-0 cursor-zoom-in snap-start items-center justify-center overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring only:mx-auto only:w-full",
+                    !mod && "@2xl:w-[46%]",
                   )}
                 />
               }
@@ -140,8 +137,8 @@ export function ScreenshotGallery({
                 alt={label(i)}
                 className={
                   mod
-                    ? "max-h-[48vh] w-auto min-w-0 max-w-full rounded-lg object-contain shadow-md"
-                    : "aspect-[16/10] max-h-[48vh] w-full rounded-t-lg object-cover object-top shadow-md"
+                    ? "max-h-[48vh] w-auto min-w-0 max-w-full rounded-xl border object-contain"
+                    : "aspect-[16/10] max-h-[48vh] w-full rounded-xl border object-cover object-top"
                 }
               />
               <span className="absolute right-3 bottom-3 rounded-full bg-black/70 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">

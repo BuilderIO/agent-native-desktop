@@ -7527,7 +7527,7 @@
   "83765a5258b715b7": "Confirma cambios, sube una rama y abre una pull request desde el espacio de trabajo.",
   "b6b385854d660f22": "Pregunta por cualquier cambio",
   "1cc470a95e2f823a": "Haz clic derecho en un número de línea o en un hunk de un diff y elige Ask Agent.",
-  "cbdaa8a8c95fb3fd": "El asistente recibe el repositorio, la rama, el commit, el archivo, el rango de líneas y el texto del hunk, y responde en la pestaña Agents.",
+  "a4ab227f999f0165": "El asistente recibe el repositorio, la rama, el commit, el archivo, el intervalo de líneas y las diferencias seleccionadas.",
   "262ab526b6e64413": "Revisar desde la última pasada",
   "2a1caaaf0d771632": "Envía solo lo que cambió desde la última vez que el asistente recibió una revisión.",
   "f36b349336a8d300": "Los hallazgos aparecen como marcas en las líneas exactas del diff y se quedan en este equipo. No se publica nada en GitHub.",

@@ -5,7 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { InboxPreview } from "./InboxPreview";
 import { ModScreenshot, modScreenshots } from "./ModScreenshot";
-import { galleryImages } from "./StoreGallery";
+import { galleryImages, StoreGallery } from "./StoreGallery";
 import { StoreModArt } from "./StoreModArt";
 import { T3ModCard, T3ModComparison } from "./T3ModCard";
 
@@ -205,4 +205,30 @@ it("opens the Inbox gallery by default and defers to full-page navigation when s
   expect(detail).toHaveBeenCalledOnce();
   expect(select).not.toHaveBeenCalled();
   await expect.element(viewer).not.toBeInTheDocument();
+});
+
+it("keeps Git and Calendar descriptions on the page without tinted panels or obsolete navigation", async () => {
+  const details = (id: string, name: string) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreGallery id={id} name={name} />
+    </GTProvider>
+  );
+  await using screen = await render(details("agent-native-git", "Agent Native Git"));
+  await expect.element(screen.getByText("Ask about any change")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Agents tab");
+  function checkDescription() {
+    const about = screen.container.querySelector("section")!;
+    expect(about.querySelectorAll("h3")).toHaveLength(3);
+    for (const block of about.querySelectorAll("div, dt, dd, p, li")) {
+      const style = getComputedStyle(block);
+      expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+      expect(style.backgroundImage).toBe("none");
+      expect(style.boxShadow).toBe("none");
+    }
+  }
+  checkDescription();
+  await screen.rerender(details("calendar-2", "Calendar"));
+  expect(screen.container.querySelectorAll("dt")).toHaveLength(2);
+  expect(screen.container.querySelectorAll("dd")).toHaveLength(2);
+  checkDescription();
 });

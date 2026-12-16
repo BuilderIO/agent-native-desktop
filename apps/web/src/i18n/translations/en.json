@@ -7529,7 +7529,7 @@
   "83765a5258b715b7": "Commit changes, push a branch and open a pull request from the workspace.",
   "b6b385854d660f22": "Ask about any change",
   "1cc470a95e2f823a": "Right-click a line number or hunk in a diff and choose Ask Agent.",
-  "cbdaa8a8c95fb3fd": "The assistant gets the repository, branch, commit, file, line range and hunk text, and answers in the Agents tab.",
+  "a4ab227f999f0165": "The assistant receives the repository, branch, commit, file, line range and selected diff.",
   "262ab526b6e64413": "Review since last pass",
   "2a1caaaf0d771632": "Send only what changed since the assistant last received a review.",
   "f36b349336a8d300": "Findings appear as badges on the exact diff lines and stay on this computer. Nothing is posted to GitHub.",

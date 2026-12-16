@@ -7528,7 +7528,7 @@
   "83765a5258b715b7": "Committa ändringar, pusha en branch och öppna en pull request från arbetsytan.",
   "b6b385854d660f22": "Fråga om vilken ändring som helst",
   "1cc470a95e2f823a": "Högerklicka på ett radnummer eller en hunk i en diff och välj Ask Agent.",
-  "cbdaa8a8c95fb3fd": "Assistenten får repositoriet, grenen, committen, filen, radintervallet och hunk-texten och svarar på fliken Agents.",
+  "a4ab227f999f0165": "Assistenten får information om arkivet, grenen, committen, filen och radintervallet samt de markerade ändringarna.",
   "262ab526b6e64413": "Granska sedan förra gången",
   "2a1caaaf0d771632": "Skicka bara det som har ändrats sedan assistenten senast fick en granskning.",
   "f36b349336a8d300": "Fynd visas som märken på exakt de diffrader de gäller och finns kvar på den här datorn. Inget publiceras på GitHub.",

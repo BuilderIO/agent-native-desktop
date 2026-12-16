@@ -27,5 +27,5 @@ export function StoreModArt({
       />
     );
   if (detail) return <ModScreenshot id={modId} name={name} />;
-  return <img src={src} alt="" className="h-32 w-full rounded-xl bg-muted object-contain" />;
+  return <img src={src} alt="" className="h-32 w-full rounded-xl object-contain" />;
 }

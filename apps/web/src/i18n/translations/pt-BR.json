@@ -7527,7 +7527,7 @@
   "83765a5258b715b7": "Faça commit das alterações, envie uma branch e abra uma pull request a partir do espaço de trabalho.",
   "b6b385854d660f22": "Pergunte sobre qualquer mudança",
   "1cc470a95e2f823a": "Clique com o botão direito em um número de linha ou em um hunk de um diff e escolha Ask Agent.",
-  "cbdaa8a8c95fb3fd": "O assistente recebe o repositório, a branch, o commit, o arquivo, o intervalo de linhas e o texto do hunk, e responde na aba Agents.",
+  "a4ab227f999f0165": "O assistente recebe o repositório, a branch, o commit, o arquivo, o intervalo de linhas e as diferenças selecionadas.",
   "262ab526b6e64413": "Revisar desde a última passagem",
   "2a1caaaf0d771632": "Envie apenas o que mudou desde a última vez que o assistente recebeu uma revisão.",
   "f36b349336a8d300": "Os achados aparecem como selos nas linhas exatas do diff e ficam neste computador. Nada é publicado no GitHub.",

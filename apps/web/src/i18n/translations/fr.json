@@ -7528,7 +7528,7 @@
   "83765a5258b715b7": "Validez les changements, poussez une branche et ouvrez une pull request depuis l'espace de travail.",
   "b6b385854d660f22": "Poser une question sur n’importe quel changement",
   "1cc470a95e2f823a": "Faites un clic droit sur un numéro de ligne ou un hunk dans un diff, puis choisissez Ask Agent.",
-  "cbdaa8a8c95fb3fd": "L’assistant reçoit le dépôt, la branche, le commit, le fichier, la plage de lignes et le texte du hunk, et répond dans l’onglet Agents.",
+  "a4ab227f999f0165": "L’assistant reçoit le dépôt, la branche, le commit, le fichier, la plage de lignes et les modifications sélectionnées.",
   "262ab526b6e64413": "Relire depuis le dernier passage",
   "2a1caaaf0d771632": "N’envoyez que ce qui a changé depuis la dernière relecture reçue par l’assistant.",
   "f36b349336a8d300": "Les constats apparaissent comme des repères sur les lignes exactes du diff et restent sur cet ordinateur. Rien n’est publié sur GitHub.",

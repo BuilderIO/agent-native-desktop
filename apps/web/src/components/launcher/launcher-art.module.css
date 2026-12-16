@@ -1,16 +1,3 @@
-/* Fixed artwork colors remain the same across workspace themes. */
-.cover[data-art="mail-2"] {
-  background: linear-gradient(125deg, #dbefff, #8fbcff);
-  color: #092858;
-}
-.cover[data-art="content-2"] {
-  background: linear-gradient(125deg, #c6f1e6, #79d1b8);
-  color: #103b30;
-}
-.cover[data-art="calendar-2"] {
-  background: linear-gradient(120deg, #ffe5cb, #ffae9b);
-  color: #581b21;
-}
 .editorIcon {
   background-image: linear-gradient(
     to bottom right in oklab,
@@ -33,32 +20,7 @@
   isolation: isolate;
   overflow: hidden;
   border-radius: 14px;
-  background: linear-gradient(125deg, #dedcff, #aca5fa);
-  color: #242052;
-}
-.cover[data-art="t3"] {
-  background: linear-gradient(130deg, #43267a, #9779f5);
-  color: white;
-}
-.cover[data-art="photocraft"] {
-  background: linear-gradient(130deg, #07303e, #196e7d);
-  color: white;
-}
-.cover[data-art="hyperframes"] {
-  background: linear-gradient(135deg, #ffdfb5, #ffaf94);
-  color: #4c251f;
-}
-.cover[data-art="figcraft"] {
-  background: linear-gradient(120deg, #c8efeb, #94d9ed);
-  color: #0e3c56;
-}
-.cover[data-art="agent-native-git"] {
-  background: linear-gradient(130deg, #25236b, #5a56c4);
-  color: white;
-}
-.cover[data-art="orca"] {
-  background: linear-gradient(135deg, #15356a, #4077bb);
-  color: white;
+  border: 1px solid var(--border);
 }
 .feature {
   display: flex;
@@ -94,9 +56,9 @@
 .action button {
   display: inline-flex;
   align-items: center;
-  border: 0;
-  background: #ffffffeb;
-  color: #1c2953;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
   border-radius: 999px;
   height: 30px;
   padding: 0 15px;
@@ -104,7 +66,7 @@
   font-weight: 600;
 }
 .action button:hover {
-  background: white;
+  background: var(--muted);
 }
 .screen {
   position: absolute;
@@ -169,8 +131,7 @@
   width: 100%;
   border-radius: 15px;
   min-height: 206px;
-  background: linear-gradient(120deg, #ffe9bf, #f4b373);
-  color: #431f10;
+  border: 1px solid var(--border);
   padding: 24px 59% 24px 5%;
 }
 .guestFeature {
@@ -183,6 +144,7 @@
   width: 100%;
   flex: 1 0 auto;
   padding: 24px 52% 24px 5%;
+  border: 1px solid var(--border);
   border-radius: 16px;
   overflow: hidden;
 }
@@ -198,7 +160,7 @@
   display: block;
   width: 100%;
   border-radius: 12px;
-  box-shadow: 0 8px 28px #23369540;
+  box-shadow: 0 2px 8px var(--border);
 }
 @container (width < 520px) {
   .guestFeature {
@@ -212,21 +174,9 @@
     padding-top: 8px;
   }
 }
-.guestFeature[data-mod="browser-element-picker"] {
-  background:
-    radial-gradient(ellipse at 5% 10%, #e2fff4, transparent 70%),
-    linear-gradient(120deg, #8fe5cc, #43b9bf);
-  color: #063842;
-}
-.guestFeature[data-mod="simple-sidebar"] {
-  background:
-    radial-gradient(ellipse at 5% 10%, #e1f5ff, transparent 70%),
-    linear-gradient(120deg, #afd9ff, #8597ff);
-  color: #162750;
-}
-.modCover[data-mod="sidebar"] {
-  background: linear-gradient(135deg, #e7e4ff, #a6b4fb);
-  color: #202052;
+.guestFeature > button {
+  background: var(--foreground);
+  color: var(--background);
 }
 .modScreen {
   position: absolute;

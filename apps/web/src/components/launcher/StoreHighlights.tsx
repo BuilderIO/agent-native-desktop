@@ -10,8 +10,6 @@ import {
   BotIcon,
   type LucideIcon,
 } from "lucide-react";
-import { cn } from "~/lib/utils";
-import styles from "./store-tiles.module.css";
 
 type FeatureGroup = readonly [heading: string, first: string, second: string];
 type Workflow = { readonly icon: LucideIcon; readonly ask: string; readonly done: string };
@@ -799,7 +797,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Ask about any change"),
       msg("Right-click a line number or hunk in a diff and choose Ask Agent."),
       msg(
-        "The assistant gets the repository, branch, commit, file, line range and hunk text, and answers in the Agents tab.",
+        "The assistant receives the repository, branch, commit, file, line range and selected diff.",
       ),
     ],
     [
@@ -1166,7 +1164,7 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
-// A real request to the agent and what it leaves behind, shown beside the feature tiles.
+// A real request to the agent and what it leaves behind, shown with the app description.
 const workflows: Readonly<Record<string, readonly [Workflow, Workflow]>> = {
   "calendar-2": [
     {
@@ -1238,7 +1236,10 @@ export function StoreHighlights({ id }: { id: string }) {
       <ul className="mt-3 space-y-2 text-sm leading-relaxed text-foreground/85">
         {points.map((point) => (
           <li key={point} className="flex gap-2">
-            <CheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <CheckIcon
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            />
             <span>{m(point)}</span>
           </li>
         ))}
@@ -1249,40 +1250,35 @@ export function StoreHighlights({ id }: { id: string }) {
   if (!features || !Object.hasOwn(appFeatures, id)) return null;
   const asks = Object.hasOwn(workflows, id) ? workflows[id] : undefined;
   return (
-    <div className="@container mt-5 space-y-3">
+    <div className="@container mt-5 max-w-4xl space-y-5 text-sm leading-relaxed">
       {asks ? (
-        <div className="grid gap-3 @2xl:grid-cols-2">
-          {asks.map(({ icon: Icon, ask, done }, i) => (
-            <div
-              key={ask}
-              className={cn(styles.tile, styles[`tint${i}`], "space-y-2.5 rounded-2xl p-4")}
-            >
-              <p className="flex items-start gap-2 rounded-xl bg-background p-3 text-sm font-medium shadow-xs">
-                <BotIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <dl className="grid gap-x-6 gap-y-3 @2xl:grid-cols-2">
+          {asks.map(({ icon: Icon, ask, done }) => (
+            <div key={ask} className="space-y-1">
+              <dt className="flex items-start gap-2 font-medium">
+                <BotIcon
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                />
                 <span>{m(ask)}</span>
-              </p>
-              <p className="flex items-center gap-2 px-1 text-sm text-foreground/80">
-                <Icon className="size-4 shrink-0" />
+              </dt>
+              <dd className="flex items-start gap-2 text-muted-foreground">
+                <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 <span>{m(done)}</span>
-              </p>
+              </dd>
             </div>
           ))}
-        </div>
+        </dl>
       ) : null}
-      <div className="grid gap-3 @2xl:grid-cols-3">
-        {features.map(([heading, first, second], i) => (
-          <div
-            key={heading}
-            className={cn(styles.tile, styles[`tint${i + (asks ? 2 : 0)}`], "rounded-2xl p-4")}
-          >
-            <h3 className="text-balance text-sm font-semibold leading-snug">{m(heading)}</h3>
-            <ul className="mt-1.5 space-y-1 text-sm leading-snug text-foreground/75">
-              <li>{m(first)}</li>
-              <li>{m(second)}</li>
-            </ul>
-          </div>
-        ))}
-      </div>
+      {features.map(([heading, first, second]) => (
+        <div key={heading}>
+          <h3 className="font-semibold">{m(heading)}</h3>
+          <ul className="mt-1 list-disc space-y-1 ps-5 text-foreground/85 marker:text-muted-foreground">
+            <li>{m(first)}</li>
+            <li>{m(second)}</li>
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }

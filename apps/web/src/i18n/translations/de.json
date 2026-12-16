@@ -7528,7 +7528,7 @@
   "83765a5258b715b7": "Committen Sie Änderungen, pushen Sie einen Branch und öffnen Sie aus dem Arbeitsbereich eine Pull Request.",
   "b6b385854d660f22": "Zu jeder Änderung etwas fragen",
   "1cc470a95e2f823a": "Klicken Sie mit der rechten Maustaste auf eine Zeilennummer oder einen Hunk in einem Diff und wählen Sie Ask Agent.",
-  "cbdaa8a8c95fb3fd": "Der Assistent erhält Repository, Branch, Commit, Datei, Zeilenbereich und Hunk-Text und antwortet im Tab „Agents“.",
+  "a4ab227f999f0165": "Der Assistent erhält Repository, Branch, Commit, Datei, Zeilenbereich und den ausgewählten Diff.",
   "262ab526b6e64413": "Prüfen seit dem letzten Durchgang",
   "2a1caaaf0d771632": "Senden Sie nur, was sich seit der letzten Prüfung durch den Assistenten geändert hat.",
   "f36b349336a8d300": "Ergebnisse erscheinen als Markierungen an den betroffenen Diff-Zeilen und bleiben auf diesem Computer. Nichts wird auf GitHub veröffentlicht.",

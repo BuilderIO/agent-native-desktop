@@ -7,22 +7,22 @@ import { cn } from "~/lib/utils";
 // Keep the full, unmodified window available behind each close-up. Coordinates
 // are in capture pixels so a narrower card never clips the control it explains.
 const captures = {
-  "browser-element-picker": [1360, 840, "312 375 380 90", "from-emerald-100 to-teal-400"],
-  rows: [2200, 1708, "0 108 510 408", "from-sky-100 to-indigo-400"],
-  "simple-sidebar": [1024, 768, "0 96 256 266", "from-sky-100 to-indigo-400"],
-  inbox: [2920, 1708, "948 535 1024 638", "from-amber-100 to-orange-400"],
-  sidebar: [2920, 1708, "0 92 512 320", "from-violet-100 to-indigo-400"],
-  "figcraft-comments": [2920, 1800, "1320 702 816 442", "from-indigo-200 to-violet-400"],
-  "photocraft-comments": [2920, 1800, "744 337 760 380", "from-blue-200 to-sky-500"],
-  "figcraft-classic": [1280, 800, "124 36 860 196", "from-emerald-100 to-teal-400"],
-  "photocraft-history": [1440, 900, "320 94 540 483", "from-orange-100 to-rose-400"],
-  "hyperframes-narration": [1440, 900, "1024 198 406 185", "from-amber-100 to-orange-400"],
-  "excalidraw-code": [2720, 1588, "670 521 1380 519", "from-violet-100 to-indigo-400"],
-  "pdfcraft-ocr": [1440, 900, "1010 74 378 300", "from-sky-100 to-blue-400"],
-  "squoosh-batch": [2560, 1736, "129 18 1730 812", "from-fuchsia-100 to-pink-400"],
-  "super-productivity-focus3": [2880, 1800, "760 200 1860 860", "from-sky-100 to-blue-400"],
-  "super-productivity-alltasks": [2880, 1800, "820 120 1740 850", "from-indigo-100 to-violet-400"],
-  "super-productivity-freshstart": [2880, 1800, "760 275 1860 865", "from-amber-100 to-orange-400"],
+  "browser-element-picker": [1360, 840, "312 375 380 90"],
+  rows: [2200, 1708, "0 108 510 408"],
+  "simple-sidebar": [1024, 768, "0 96 256 266"],
+  inbox: [2920, 1708, "948 535 1024 638"],
+  sidebar: [2920, 1708, "0 92 512 320"],
+  "figcraft-comments": [2920, 1800, "1320 702 816 442"],
+  "photocraft-comments": [2920, 1800, "744 337 760 380"],
+  "figcraft-classic": [1280, 800, "124 36 860 196"],
+  "photocraft-history": [1440, 900, "320 94 540 483"],
+  "hyperframes-narration": [1440, 900, "1024 198 406 185"],
+  "excalidraw-code": [2720, 1588, "670 521 1380 519"],
+  "pdfcraft-ocr": [1440, 900, "1010 74 378 300"],
+  "squoosh-batch": [2560, 1736, "129 18 1730 812"],
+  "super-productivity-focus3": [2880, 1800, "760 200 1860 860"],
+  "super-productivity-alltasks": [2880, 1800, "820 120 1740 850"],
+  "super-productivity-freshstart": [2880, 1800, "760 275 1860 865"],
 } as const;
 export type ModCapture = keyof typeof captures;
 
@@ -48,21 +48,20 @@ export function modScreenshots(id: string): readonly string[] {
 }
 
 export function ModCover({ id, compact = false }: { id: ModCapture; compact?: boolean }) {
-  const [width, height, viewBox, tint] = captures[id];
+  const [width, height, viewBox] = captures[id];
   const src = id === "browser-element-picker" ? modScreenshots(id).at(-1) : modScreenshots(id)[0];
   if (!src) return null;
   return (
     <span
       className={cn(
-        "relative flex w-full items-center justify-center overflow-hidden rounded-xl bg-linear-to-br p-3 group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-ring",
+        "relative flex w-full items-center justify-center overflow-hidden rounded-xl group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-ring",
         compact ? "h-32" : "h-44",
-        tint,
       )}
     >
       <svg
         viewBox={viewBox}
         aria-hidden="true"
-        className="max-h-full max-w-full overflow-hidden rounded-lg shadow-lg"
+        className="max-h-full max-w-full overflow-hidden rounded-lg border"
       >
         <image href={src} width={width} height={height} />
       </svg>
