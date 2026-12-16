@@ -1,12 +1,10 @@
 import { observeResize } from "~/lib/observeResize";
-import { threadAppKeyForRoute } from "~/appChatStore";
 import {
   showThreadTab,
   forgetThreadTab,
   hideThreadTabs,
   tabUsedElsewhere,
   useLauncherThreads,
-  type LauncherTabKey,
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
 import { AppWindowMenu } from "./AppWindowMenu";
@@ -16,9 +14,7 @@ import {
   openWorkspaceApp,
   reportWorkspaceAppError,
   shellAppKey,
-  useWorkspaceApp,
   useWorkspaceAppMode,
-  useWorkspaceAppCache,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -32,8 +28,7 @@ import { useGT } from "gt-react";
 import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
-import { isLauncherIndex, useLauncherPreview } from "~/lib/appLauncher";
+import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import {
   type CommandHandlers,
@@ -46,7 +41,7 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { AppPaneMoreMenu } from "../appPane/AppPaneMoreMenu";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
+import { tabKey, useLauncherTabOrder, type Tab } from "./useLauncherTabOrder";
 import {
   closeEditor,
   supportsCanvasRecipes,
@@ -70,22 +65,13 @@ import { AppTile } from "./StoreArt";
  */
 export function LauncherTabs() {
   const gt = useGT();
-  const { active, tabs, panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
+  const { panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
+  const { thread, owner, owned, selected, activeTab, current, selectedKey, figcraft, ordered } =
+    useLauncherTabOrder();
   const router = useRouter();
-  const thread = useThreadRouteTarget();
-  const launcher = useLauncherPreview();
-  const owner = launcher && thread ? threadAppKeyForRoute(thread) : null;
-  const owned = useLauncherThreads((threads) => (owner ? threads.get(owner) : undefined));
   const path = useLocation({ select: (location) => location.pathname });
   const index = useLocation({ select: isLauncherIndex });
-  const selected = useWorkspaceApp();
-  const cache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
-  const activeTab = !selected ? tabs.find((t) => t.app.id === active) : undefined;
-  const current = activeTab?.app;
-
-  const selectedKey = selected ? shellAppKey(selected) : current?.id;
-  const figcraft = useFigcraftTabs();
   const activeDocument =
     selectedKey === "figcraft" ? figcraft?.documents.find((doc) => doc.active)?.id : undefined;
   const selectedTab = activeDocument ?? selectedKey;
@@ -200,9 +186,6 @@ export function LauncherTabs() {
       if (!index) void router.navigate({ to: "/", search: {} });
     }
   }
-  function tabKey(app: ArtcraftApp | ShellAppEntry): LauncherTabKey {
-    return "appId" in app ? `workspace:${shellAppKey(app)}` : `editor:${app.id}`;
-  }
   async function close(app: ArtcraftApp | ShellAppEntry, confirmed = false) {
     if (owner && owned) {
       const key = tabKey(app);
@@ -244,7 +227,7 @@ export function LauncherTabs() {
     closeEditor(app.id);
     if (app === current && !index) void router.navigate({ to: "/", search: {} });
   }
-  type Tab = { app: ArtcraftApp | ShellAppEntry; doc?: FigcraftDocument };
+
   type Action = "new-tab" | "new-file" | "duplicate" | "close" | "others" | "right" | "all";
   async function closeTab({ app, doc }: Tab, confirmed = false) {
     if (!doc) return close(app, confirmed);
@@ -382,24 +365,6 @@ export function LauncherTabs() {
         ) : null}
       </div>
     );
-  }
-  // The shell cache is in recency order. Keep tabs in a stable position as focus changes.
-  const apps = cache.filter((item) => item.lastUsed > 0).map((item) => item.entry);
-  if (selected && !apps.some((entry) => shellAppKey(entry) === selectedKey)) apps.push(selected);
-  apps.sort((a, b) => a.displayName.localeCompare(b.displayName));
-  const available = [...apps, ...tabs.map(({ app }) => app)];
-  const visible =
-    owned && !styleWorkspace
-      ? owned.tabs.flatMap((key) => available.filter((app) => tabKey(app) === key))
-      : available.filter(
-          (app) =>
-            !owner || tabKey(app) === (selected ? tabKey(selected) : current && tabKey(current)),
-        );
-  const ordered: Tab[] = [];
-  for (const app of visible) {
-    if (!("appId" in app) && app.id === "figcraft" && figcraft)
-      ordered.push(...figcraft.documents.map((doc) => ({ app, doc })));
-    else ordered.push({ app });
   }
   return (
     <nav
