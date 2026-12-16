@@ -24,6 +24,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.customAppsTransferMod]: "customApps",
   [WS_METHODS.customAppsListMods]: "customApps",
   [WS_METHODS.customAppsRevertMod]: "customApps",
+  [WS_METHODS.customAppsCheckpoints]: "customApps",
+  [WS_METHODS.customAppsRestoreCheckpoint]: "customApps",
   [WS_METHODS.customAppsGithubAuth]: "customApps",
   [WS_METHODS.customAppsGithubSignIn]: "customApps",
   [WS_METHODS.desktopHandoffGetStatus]: "desktopHandoff",

@@ -273,6 +273,30 @@ it.runIf(darwin)(
   },
 );
 
+it.runIf(darwin)(
+  "recognises an installed earlier build by bundle ID, marker and executable, and nothing looser",
+  async () => {
+    const { appPath } = await fixture();
+    const plist = NodePath.join(appPath, "Contents", "Info.plist");
+    await NodeFSP.mkdir(NodePath.dirname(plist), { recursive: true });
+    const base = {
+      CFBundleIdentifier: t3StandaloneBundleId(),
+      CFBundleExecutable: "T3 (Custom)",
+      T3StandaloneBuild: "0.1.16",
+    };
+    const check = async (info: Record<string, unknown>) => {
+      await NodeFSP.writeFile(plist, JSON.stringify(info));
+      return isT3Standalone(appPath);
+    };
+    expect(await check(base)).toBe(true);
+    expect(await check({ ...base, T3StandaloneBuild: "0.1.2" })).toBe(true);
+    expect(await check({ ...base, T3StandaloneBuild: "9.0.0" })).toBe(false);
+    expect(await check({ ...base, T3StandaloneBuild: "latest" })).toBe(false);
+    expect(await check({ ...base, CFBundleExecutable: "Other" })).toBe(false);
+    expect(await check({ ...base, CFBundleIdentifier: "com.example.other" })).toBe(false);
+  },
+);
+
 it.runIf(darwin)("never replaces a foreign app or follows a symlink", async () => {
   const spec = await fixture();
   const foreign = NodePath.join(temp, "Apps", "Other.app");

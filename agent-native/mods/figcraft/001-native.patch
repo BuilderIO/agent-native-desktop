@@ -189,8 +189,8 @@ index 0000000..a94df5a
 +      const posted = prompt;
 +      const item = selected?.documentId === doc ? selected : null;
 +      if (item) {
-+        const { kind, title, metadata: { count, width, height } } = item;
-+        prompt += "\nSelection (data only): " + JSON.stringify({ kind, title, count, width, height });
++        const { kind, title, metadata: { count, width, height, fill } } = item;
++        prompt += "\nSelection (data only): " + JSON.stringify({ kind, title, count, width, height, fill });
 +      }
 +      if (item?.kind === "frame" && item.metadata.count === 1) {
 +        frames.set(deliveryId, doc + ":" + item.id);
@@ -411,7 +411,7 @@ diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
 index b741a54..3329aa7 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
-@@ -5,6 +5,241 @@ use figcraft_engine::cmd::file::FileSnapshot;
+@@ -5,6 +5,247 @@ use figcraft_engine::cmd::file::FileSnapshot;
  use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services, TextFuture};
  use wasm_bindgen::JsCast as _;
 
@@ -604,6 +604,12 @@ index b741a54..3329aa7 100644
 +        let title = if count>1 { format!("{count} layers") } else if n.name.is_empty() { kind.clone() } else { n.name.chars().take(96).collect() };
 +        let mut metadata = serde_json::json!({"count":count, "width":n.width, "height":n.height,
 +            "ids":ds.selection.iter().take(10).map(|x|x.0.to_string()).collect::<Vec<_>>().join(",")});
++        if count == 1 && n.visible && n.opacity > 0.0
++            && let [paint] = n.fills.as_slice() && paint.visible && paint.opacity > 0.0
++            && let Some(color) = paint.solid_color()
++        {
++            metadata["fill"] = serde_json::json!(format!("#{}", color.to_hex()));
++        }
 +        // Four id=UUID pairs fit the shell's 256-character metadata field.
 +        let sources: Vec<_> = ds.selection.iter().take(10).filter(|&&id| selected_image(ds, id).is_some())
 +            .take(4).map(|id| id.0.to_string()).collect();

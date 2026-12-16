@@ -242,3 +242,34 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   await userEvent.keyboard("{Escape}");
   await expect.element(button("New tab")).toHaveFocus();
 });
+
+it("opens History from the app's own ... menu and restores a version from it", async () => {
+  bridge.selected = null;
+  bridge.guests = [];
+  const checkpoints = [
+    { id: "a".repeat(40), title: "Added dark canvas", at: 1, current: true },
+    { id: "original", title: "Original", current: false },
+  ];
+  bridge.source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "editorCheckpoints") return { checkpoints, dirty: false };
+    if (action === "editorCheckpointRestore") return { saved: true };
+    return {};
+  });
+  setPickerOpen(false);
+  order(tabKey(editor));
+  await using _ = await render(<Pane />);
+  await expect.element(button("History")).not.toBeInTheDocument();
+  // Excalidraw already has a ... menu, so History joins it instead of adding a second one.
+  await expect.element(button("More")).not.toBeInTheDocument();
+  await button("Drawing options").click();
+  await page.getByRole("menuitem", { name: "History" }).click();
+  await expect.element(page.getByText("Added dark canvas")).toBeVisible();
+  expect(bridge.source).toHaveBeenCalledWith({ action: "editorCheckpoints", id: editor.id });
+  await userEvent.hover(page.getByRole("listitem").nth(1));
+  await button("Restore").click();
+  expect(bridge.source).toHaveBeenCalledWith({
+    action: "editorCheckpointRestore",
+    id: editor.id,
+    checkpointId: "original",
+  });
+});

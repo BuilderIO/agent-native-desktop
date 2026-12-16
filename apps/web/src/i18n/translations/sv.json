@@ -4067,6 +4067,21 @@
     },
     " lämnade sin sida och stoppades"
   ],
+  "796b81c4875c4feb": [
+    "Appen ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " behöver en nyare ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "-server i den här miljön. Uppdatera servern för att använda den."
+  ],
   "5ef18e4d39b398bf": [
     "Det gick inte att läsa in appen ",
     {
@@ -6622,6 +6637,18 @@
   "60a00c2f65e1aab4": "Open an app",
   "0246f296a9647801": "Tools",
   "6d13c68fa4fce9f7": "Stäng {name}",
+  "cbc4749e9e342000": "Could not restore this version.",
+  "1607cd599ee7ae75": "Could not open the chat.",
+  "a2f0aed8b5e1967f": "Historik",
+  "131daeb435dced78": "Could not save a checkpoint.",
+  "423701c804157648": "Save checkpoint",
+  "77e10d18cde26213": "{title} no longer fits the current version of {appName}.",
+  "2ccf39812a6c3caf": "Ask agent to fix",
+  "3ecb765ba094e7fc": "Current",
+  "ca2aa0156276a360": "Where you started",
+  "4c1c4c2d40e01292": "Ask agent to undo",
+  "398b970b632b19e6": "Restoring…",
+  "90e19ab2fba5da15": "Restore",
   "93af904299d3f10b": "Lagerkommentarer",
   "e30fe43625e1f56c": "Öppna Lager → Lagerkommentarer för att kommentera det valda lagret. Kommentarerna finns kvar under sessionen.",
   "20d35ac693fd82df": "En leverantör måste vara redo för att @agent ska kunna svara.",
@@ -8372,7 +8399,6 @@
   "2f7b5572591cd41e": "Rensa cache",
   "552e472c60eb8e05": "Växla till fliken",
   "b540e0c52f268eb3": "Bokmärke",
-  "a2f0aed8b5e1967f": "Historik",
   "9847b3b88af42a7b": "Preview is only available in the Agent-Native desktop app.",
   "2f12af145a5b64f4": "Parkoppla den här klienten igen med förhandsvisningsåtkomst för att styra webbläsarförhandsvisningar.",
   "28e31723f170d116": "Resize chat and app panes",
@@ -14377,6 +14403,12 @@
   "8bcab2ef61de6518": "Tak på 0 $",
   "a16b48709357a5a7": "Hantera användning",
   "a00e74aaa421c524": "kvar",
+  "0e34c3076c08feb2": [
+    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    " ",
+    "om ",
+    { "i": 3, "k": "_gt_value_3", "v": "v" }
+  ],
   "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "87f5d0c61b335f38": "Visa användning i ChatGPT med ditt anslutna konto.",
   "5b4c71b36b979e80": "Kostnad",

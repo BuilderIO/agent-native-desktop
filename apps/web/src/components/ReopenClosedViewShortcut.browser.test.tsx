@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   workspaceAvailable: true,
   appSelected: false,
   launcher: false,
+  editorActive: false,
   navigate: vi.fn(),
   openPreview: vi.fn(),
   setShortcuts: vi.fn(async (_shortcuts: ReadonlyArray<{ command: string }>) => undefined),
@@ -29,6 +30,10 @@ const state = vi.hoisted(() => ({
 vi.mock("../lib/appLauncher", async (original) => ({
   ...(await original<typeof import("../lib/appLauncher")>()),
   useLauncherPreview: () => state.launcher,
+}));
+vi.mock("./launcher/library", async (original) => ({
+  ...(await original<typeof import("./launcher/library")>()),
+  useLibrary: () => ({ active: state.editorActive ? { id: "figcraft" } : null }),
 }));
 vi.mock("@agent-native/shell", () => ({
   useWorkspaceApp: () => (state.appSelected ? { appId: "mail" } : null),
@@ -119,6 +124,7 @@ function setup() {
     params: {},
     workspaceAvailable: true,
     appSelected: false,
+    editorActive: false,
   });
   state.navigate.mockResolvedValue(undefined);
   state.openPreview.mockReset();
@@ -409,5 +415,21 @@ it.each([
     expect(shortcuts.some(({ command }) => command === "workspaceApp.newTab")).toBe(
       selected && launcher,
     );
+  });
+});
+
+it("forwards reload and tab shortcuts while a launcher editor is open without a workspace app", async () => {
+  state.launcher = true;
+  setup();
+  state.editorActive = true;
+  state.appSelected = false;
+  await using _screen = await renderShortcut();
+  await vi.waitFor(() => {
+    const shortcuts = state.setShortcuts.mock.calls.at(-1)?.[0] as unknown as ReadonlyArray<{
+      command: string;
+    }>;
+    const commands = shortcuts.map(({ command }) => command);
+    expect(commands).toContain("workspaceApp.reload");
+    expect(commands).toContain("workspaceApp.newTab");
   });
 });

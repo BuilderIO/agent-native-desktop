@@ -1140,3 +1140,97 @@ it("rebuilds saved production without consuming T3 rollback or including a secon
   expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
   expect(await cold.latestDiff()).toContain("Example.ts");
 });
+
+it("records each kept version and restores forward, saving unsaved edits first", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-history-"));
+  const { engine, cwd, css } = await setup(root.path);
+  const added = await engine.apply(addition(), true);
+  await engine.preview(added);
+  await engine.save();
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const titles = async () => (await engine.checkpoints()).checkpoints.map((entry) => entry.title);
+  expect(await titles()).toEqual(["Edited index.css", "Edited Example.ts", "Original"]);
+  const [latest, first] = (await engine.checkpoints()).checkpoints;
+  expect(latest?.current).toBe(true);
+
+  await NodeFSP.writeFile(css, "body { color: blue; }\n");
+  expect((await engine.checkpoints()).dirty).toBe(true);
+  await engine.restoreCheckpoint(first!.id);
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+  expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("First");
+  expect(await engine.diff()).toBe("");
+  const after = await engine.checkpoints();
+  expect(after.dirty).toBe(false);
+  expect(after.checkpoints.map((entry) => entry.title)).toEqual([
+    "Restored: Edited Example.ts",
+    "Before restoring Edited Example.ts",
+    "Edited index.css",
+    "Edited Example.ts",
+    "Original",
+  ]);
+  expect(after.checkpoints[0]?.current).toBe(true);
+
+  // The edits a restore replaced are one restore away.
+  await engine.restoreCheckpoint(after.checkpoints[1]!.id);
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body { color: blue; }\n");
+  await engine.restoreCheckpoint("original");
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+  await expect(NodeFSP.stat(NodePath.join(cwd, file))).rejects.toMatchObject({ code: "ENOENT" });
+  expect((await engine.checkpoints()).checkpoints[0]).toMatchObject({
+    title: "Restored: Original",
+    current: true,
+  });
+  await expect(engine.restoreCheckpoint("f".repeat(40))).rejects.toThrow("no longer available");
+
+  await NodeFSP.writeFile(css, "body { margin: 0; }\n");
+  await engine.saveCheckpoint();
+  expect((await titles())[0]).toBe("Edited index.css");
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body { margin: 0; }\n");
+});
+
+it("carries history through an update and replays older versions onto the new base", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-replay-"));
+  const initial = "body {}\nmain {}\nfooter {}\n";
+  const { engine, cwd, css, update } = await setup(root.path, initial);
+  const added = await engine.apply(addition(), true);
+  await engine.preview(added);
+  await engine.save();
+  await NodeFSP.writeFile(css, initial.replace("body {}", "body { color: red; }"));
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const [colored, withFile] = (await engine.checkpoints()).checkpoints;
+  await engine.restoreCheckpoint("original");
+
+  const upstream = initial.replace("body {}", "body { color: blue; }");
+  const pin = await update(upstream);
+  const next = createSourceEditions(root.path, pin);
+  expect(await next.upgrade()).toBe("updated");
+  const workspace = await next.prepare();
+  expect(workspace).not.toBe(cwd);
+  const titles = (await next.checkpoints()).checkpoints.map((entry) => entry.title);
+  expect(titles).toEqual([
+    expect.stringMatching(/^Updated to T3 /),
+    "Restored: Original",
+    "Edited index.css",
+    "Edited Example.ts",
+    "Original",
+  ]);
+
+  // The red body conflicts with the updated line and changes nothing.
+  await expect(next.restoreCheckpoint(colored!.id)).rejects.toMatchObject({
+    _tag: "CheckpointConflictError",
+  });
+  expect(await next.diff()).toBe("");
+  // The added file lands on the new base and keeps the update.
+  await next.restoreCheckpoint(withFile!.id);
+  const nextCss = NodePath.join(workspace, "apps/web/src/index.css");
+  expect(await NodeFSP.readFile(nextCss, "utf8")).toBe(upstream);
+  expect(await NodeFSP.readFile(NodePath.join(workspace, file), "utf8")).toContain("First");
+  expect((await next.checkpoints()).checkpoints[0]).toMatchObject({
+    title: "Restored: Edited Example.ts",
+    current: true,
+  });
+  void css;
+});
