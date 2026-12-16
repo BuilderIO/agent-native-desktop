@@ -54,6 +54,7 @@ function editor(id: string) {
         saveDocument: (name: string, data: Uint8Array) => boolean;
         saveResult: () => string;
         selected: (raw: string) => void;
+        layers: (raw: string) => void;
         selection: (item: unknown) => void;
         takeContent: (key: string) => string | undefined;
         finishContent: (ok: boolean, key: string) => void;
@@ -96,6 +97,12 @@ function editor(id: string) {
         postMessage,
         request,
         api,
+        read: () => {
+          api.takeContent("false:7:1");
+          const target = postMessage.mock.calls.findLast(([m]) => m.type === "canvas")![0].target;
+          postMessage.mockClear();
+          port.onmessage({ data: { type: "readElements", id: "read", target, expires: 200 } });
+        },
         receive: (data: unknown) => port.onmessage({ data }),
       };
     },
@@ -586,5 +593,90 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
     expect(canvasMessage().sameSnapshot).toBe(true);
     api.takeContent("false:0:2:1:3"); // Undo changes the document snapshot.
     expect(canvasMessage().sameSnapshot).toBe(false);
+  }
+});
+
+it("reads every FigCraft object with its own exact size, clipped and off-screen ones included", async () => {
+  const { read, postMessage, request } = editor("figcraft").connect();
+  const node = (id: string, w: number, h: number, x: number, y: number, more: object = {}) => ({
+    id,
+    name: `Node ${id}`,
+    type: "RECTANGLE",
+    x,
+    y,
+    width: w,
+    height: h,
+    absoluteBounds: { x, y, width: w, height: h },
+    ...more,
+  });
+  request.mockResolvedValue({
+    pages: [
+      {
+        name: "Page 1",
+        children: [
+          node("1:1", 800, 600, 0, 0, {
+            type: "FRAME",
+            clip: true,
+            children: [node("1:2", 120, 80, 10, 10), node("1:3", 89, 109, 5000, 4000)],
+          }),
+        ],
+      },
+      { name: "Page 2", children: [node("2:1", 10, 20, 0, 0)] },
+    ],
+  });
+  read();
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
+  expect(request).toHaveBeenCalledWith(
+    "document.inspect",
+    expect.objectContaining({ depth: 16, allPages: true }),
+  );
+  const reply = postMessage.mock.calls.at(-1)![0];
+  expect(reply).toMatchObject({ type: "editResult", id: "read", ok: true });
+  expect(reply.data.available).toBe(true);
+  expect(reply.data.elements.map((e: { id: string }) => e.id)).toEqual([
+    "1:1",
+    "1:2",
+    "1:3",
+    "2:1",
+  ]);
+  const second = reply.data.elements.find((e: { id: string }) => e.id === "1:3");
+  expect(second).toMatchObject({
+    width: 89,
+    height: 109,
+    x: 5000,
+    y: 4000,
+    page: "Page 1",
+    depth: 1,
+  });
+  expect(reply.data.elements[0]).toMatchObject({ clip: true, width: 800, height: 600 });
+});
+
+it("fails a FigCraft read closed when the document cannot be inspected", async () => {
+  const { read, postMessage, request } = editor("figcraft").connect();
+  request.mockRejectedValue(new Error("busy"));
+  read();
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
+  expect(postMessage.mock.calls.at(-1)![0]).toMatchObject({ type: "editResult", ok: false });
+});
+
+it("accepts a PhotoCraft layer snapshot only for the active document and canvas", () => {
+  const snapshot = {
+    available: true,
+    documentId: "7",
+    elements: [
+      { id: "2", width: 240, height: 240, selected: true },
+      { id: "3", x: 5000, selected: false },
+    ],
+  };
+  for (const stale of ["document", "canvas", null]) {
+    const { api, select, read, postMessage } = editor("photocraft").connect();
+    select("7");
+    read();
+    if (stale === "document") select("8");
+    if (stale === "canvas") api.takeContent("false:7:2");
+    api.layers(JSON.stringify(snapshot));
+    expect(postMessage.mock.calls.at(-1)![0]).toMatchObject(
+      stale ? { ok: false } : { ok: true, data: snapshot },
+    );
   }
 });

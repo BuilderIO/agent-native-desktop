@@ -468,8 +468,12 @@ async function sceneRequest(
 ): Promise<SceneResult> {
   const id = activeEditorChat();
   if (!id) return { ok: false, reason: "no-editor-chat" };
-  // Documents, decks and sheets take reads and text edits; only the drawing board also takes colors.
-  if (!(id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground")))
+  const modelRead =
+    input.operation === "readElements" &&
+    (id === "figcraft" || id === "photocraft" || id.startsWith("photo-copy-"));
+  if (
+    !(modelRead || id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground"))
+  )
     return { ok: false, reason: "unsupported" };
   if (!visible()) return { ok: false, reason: "not-visible" };
   const bridge = editors.get(id);

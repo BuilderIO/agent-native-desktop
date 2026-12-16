@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..f9027c3
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,326 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -78,6 +78,7 @@ index 0000000..f9027c3
 +  }
 +
 +  let selected = null;
++  let read;
 +  let activeDocument;
 +  let sequence = 0;
 +  const pending = new Map();
@@ -180,6 +181,11 @@ index 0000000..f9027c3
 +    },
 +    assistants: [],
 +    names: () => JSON.stringify(assistants().map((a) => a.name)),
++    reading: () => !!read,
++    layers(raw) {
++      read?.(JSON.parse(raw));
++      read = undefined;
++    },
 +    selected(raw) {
 +      const { documentId, item } = JSON.parse(raw);
 +      api.selection(item, documentId);
@@ -300,6 +306,14 @@ index 0000000..f9027c3
 +        wake?.();
 +        return;
 +      }
++      if (data.type === "readElements") {
++        const reply = (body) => port.postMessage({ type: "editResult", id: data.id, ok: !!body, data: body });
++        if (!current(data)) return reply(null);
++        read?.(null);
++        read = (body) => reply(current(data) && body?.documentId === activeDocument ? body : null);
++        wake?.();
++        return;
++      }
 +      if (data.type === "assistants") {
 +        api.assistants = data.assistants;
 +        changed();
@@ -362,7 +376,7 @@ index fe25657..96a0bf4 100644
          self.app.logic_frame(ctx, frame);
          self.save_presets(ctx);
      }
-@@ -553,12 +561,162 @@ impl eframe::App for WebShell {
+@@ -553,12 +561,179 @@ impl eframe::App for WebShell {
              });
          }
          self.app.ui_frame(ui, frame);
@@ -398,6 +412,10 @@ index fe25657..96a0bf4 100644
 +    fn send_note(name: &str, doc: &str, thread: &str, text: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = selected)]
 +    fn report_selection(data: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = layers)]
++    fn report_layers(data: &str);
++    #[wasm_bindgen(js_namespace = agentNative, js_name = reading)]
++    fn reading() -> bool;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = takeEdit)]
 +    fn take_edit() -> Option<String>;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = finishEdit)]
@@ -514,6 +532,19 @@ index fe25657..96a0bf4 100644
 +    LAST.with(|last| {
 +        if *last.borrow()!=selection { report_selection(&selection); *last.borrow_mut()=selection; }
 +    });
++    if !reading() { return; }
++    let Some(st) = active else { report_layers("null"); return };
++    let canvas = st.doc.bounds();
++    let tree = st.doc.walk();
++    let truncated = tree.len() > 2000;
++    let elements = tree.into_iter().take(2000).map(|(_, depth, layer)| {
++        let b = photocraft_compose::layer_bounds(layer, canvas);
++        serde_json::json!({"id":layer.id.0.to_string(),"name":layer.name.chars().take(96).collect::<String>(),"kind":layer.content.kind_name(),
++          "depth":depth,"visible":layer.visible,"opacity":layer.opacity,"selected":st.selected_layers().contains(&layer.id),
++          "x":b.x0,"y":b.y0,"width":b.width(),"height":b.height()})
++    }).collect::<Vec<_>>();
++    report_layers(&serde_json::json!({"available":true,"documentId":document_id,"truncated":truncated,
++        "width":canvas.width(),"height":canvas.height(),"elements":elements}).to_string());
 +}
 +
  fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egui::CursorPosFn) -> Services {
@@ -525,7 +556,7 @@ index fe25657..96a0bf4 100644
          import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
              photocraft_io::import_with_options(name, bytes, opts).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string())
          })),
-@@ -602,8 +760,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
+@@ -602,8 +777,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
              }
          })),
          write: Some(Box::new(|path: &str, bytes: &[u8]| download(path, bytes))),
@@ -845,3 +876,25 @@ index f37b554..5d1b841 100644
      /// Encode and write in one step on a worker thread, so a large save doesn't freeze the
      /// window (#2017). With background jobs on, saves use it instead of `export` and `write`.
      pub save_file: Option<SaveFileFn>,
+diff --git a/apps/photocraft-web/Cargo.toml b/apps/photocraft-web/Cargo.toml
+--- a/apps/photocraft-web/Cargo.toml
++++ b/apps/photocraft-web/Cargo.toml
+@@ -22,6 +22,7 @@
+ photocraft-engine = { workspace = true }
+ photocraft-io = { workspace = true }
+ photocraft-codecs = { workspace = true }
++photocraft-compose = { workspace = true }
+ photocraft-doc = { workspace = true }
+ photocraft-ui-egui = { workspace = true }
+ photocraft-raster = { workspace = true }
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7266,6 +7266,7 @@
+  "egui",
+  "js-sys",
+  "log",
++ "photocraft-compose",
+  "photocraft-doc",
+  "photocraft-engine",
+  "photocraft-io",

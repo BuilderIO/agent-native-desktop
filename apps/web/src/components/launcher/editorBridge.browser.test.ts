@@ -26,6 +26,7 @@ import {
   editorForSend,
   createVisibleContent as createVisibleContentResult,
   readVisibleScene,
+  setVisibleBackground,
   updateVisibleScene,
   grantSelectedChartRead,
   readSelectedChart,
@@ -689,6 +690,18 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       port = ports[0];
       port.onmessage = ({ data }) => {
         if (data.type === "assistants" && app !== "excalidraw") return;
+        if (data.type === "readElements") {
+          port?.postMessage(
+            {
+              type: "editResult",
+              id: data.id,
+              ok: true,
+              data: { available: true, elements: [{ id }] },
+            },
+            [],
+          );
+          return;
+        }
         sent.push(data);
         port?.postMessage({ type: "editResult", id: data.id, ok: true }, []);
       };
@@ -773,6 +786,15 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       }
       port!.postMessage({ type: "canvas", target }, []);
       await vi.waitFor(() => expect(payload()).toHaveProperty("createTarget"));
+      if (app !== "excalidraw") {
+        expect(await readVisibleScene(visible)).toEqual({ available: true, elements: [{ id }] });
+        expect(
+          await setVisibleBackground(
+            { operation: "setBackground", color: "#ffffff", confirm: false },
+            visible,
+          ),
+        ).toBe(false);
+      }
       const initial = payload();
       expect(initial).toMatchObject({
         note: expect.stringContaining("agent_native_create_content"),
