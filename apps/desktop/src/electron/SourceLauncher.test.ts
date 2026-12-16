@@ -2060,6 +2060,137 @@ it("reviews a release after a skipped one, and never one withdrawn during setup"
   }
 });
 
+it("cancels editorStageTeam without staging if the launcher quits or window closes during recheck", async () => {
+  const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-recheck-"));
+  const { editorOpts, teamDir } = await squooshTestSource(tmp);
+  const directory = createDirectoryTeamService({
+    root: teamDir,
+    identity: { email: "author@example.test", name: "Author" },
+  });
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  const label = (value: string) => `export const LABEL = "${value}";\n`;
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", teamDir);
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", "author@example.test");
+  const author = createSourceLauncher(
+    NodePath.join(tmp.path, "author"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  vi.unstubAllEnvs();
+
+  let listCalls = 0;
+  let onList: ((call: number) => Promise<void>) | undefined;
+  const recipientService = (): TeamModService => ({
+    submit: (input) => directory.submit(input),
+    get: (key) => directory.get(key),
+    withdraw: (key) => directory.withdraw(key),
+    async list(query) {
+      listCalls += 1;
+      await onList?.(listCalls);
+      return directory.list(query);
+    },
+  });
+  const makeRecipient = (name: string) => {
+    vi.stubEnv("AGENT_NATIVE_ISOLATED", undefined);
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", undefined);
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", undefined);
+    try {
+      return createSourceLauncher(
+        NodePath.join(tmp.path, name),
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        recipientService,
+        editorOpts,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  const bob = makeRecipient("bob");
+  const carol = makeRecipient("carol");
+  try {
+    const { workspace } = (await author.handle({ action: "editorPrepare", id: "squoosh" })) as {
+      workspace: string;
+    };
+    await NodeFSP.writeFile(NodePath.join(workspace, file), label("V1"));
+    const { patch } = (await author.handle({ action: "editorReview", id: "squoosh" })) as {
+      patch: string;
+    };
+    await author.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: patch });
+    await author.handle({ action: "editorSave", id: "squoosh" });
+    const { share } = (await author.handle({ action: "editorShare", id: "squoosh" })) as {
+      share: { patch: string; base: string };
+    };
+    const { key } = await directory.submit({
+      package: {
+        version: 1,
+        app: "squoosh",
+        base: share.base,
+        id: "label",
+        name: "Label",
+        instructions: "Rename the label.",
+        patch: share.patch,
+      },
+      listing: { title: "Label", summary: "Renames the label." },
+    });
+
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    onList = async (call) => {
+      if (call !== 2) return;
+      reached.resolve();
+      await release.promise;
+    };
+    const inflight = bob.handle({ action: "editorStageTeam", id: "squoosh", teamKey: key });
+    await reached.promise;
+    const quitting = bob.dispose();
+    release.resolve();
+    await expect(inflight).resolves.toMatchObject({ setupIssue: "cancelled" });
+    await quitting;
+    const bobApp = NodePath.join(tmp.path, "bob", "editor-source", "squoosh");
+    expect(await NodeFSP.readFile(NodePath.join(bobApp, "workspace", file), "utf8")).toBe(
+      label("Stock Squoosh"),
+    );
+    await expect(NodeFSP.stat(NodePath.join(bobApp, "team-revisions.json"))).rejects.toThrow(
+      "ENOENT",
+    );
+
+    let destroyed = false;
+    listCalls = 0;
+    onList = async (call) => {
+      if (call === 2) destroyed = true;
+    };
+    await expect(
+      carol.handle({ action: "editorStageTeam", id: "squoosh", teamKey: key }, {
+        isDestroyed: () => destroyed,
+      } as never),
+    ).resolves.toMatchObject({ setupIssue: "cancelled" });
+    const carolApp = NodePath.join(tmp.path, "carol", "editor-source", "squoosh");
+    expect(await NodeFSP.readFile(NodePath.join(carolApp, "workspace", file), "utf8")).toBe(
+      label("Stock Squoosh"),
+    );
+    await expect(NodeFSP.stat(NodePath.join(carolApp, "team-revisions.json"))).rejects.toThrow(
+      "ENOENT",
+    );
+  } finally {
+    await author.dispose();
+    await bob.dispose();
+    await carol.dispose();
+    await tmp.remove();
+  }
+});
+
 it("protects an in-flight launcher import and releases on cancel or rejection", async () => {
   await using app = await fixture();
   const dialog = Promise.withResolvers<{ canceled: boolean; filePaths: string[] }>();
