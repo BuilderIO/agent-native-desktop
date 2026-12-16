@@ -470,6 +470,12 @@ const CanvasElement = Schema.Struct({
   }),
 );
 export const EditorContent = Schema.Struct({
+  placement: Schema.optionalKey(
+    Schema.Struct({
+      anchor: Schema.Literals(["arrow", "rectangle", "ellipse"]),
+      side: Schema.Literals(["above", "below", "left", "right"]),
+    }),
+  ),
   target: Schema.String.check(Schema.isUUID(4)),
   elements: Schema.Array(CanvasElement).check(
     Schema.isMinLength(1),

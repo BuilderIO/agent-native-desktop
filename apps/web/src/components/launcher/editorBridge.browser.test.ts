@@ -798,6 +798,32 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       expect(sent.splice(0)).toEqual([
         expect.objectContaining({ type: "createContent", target, elements }),
       ]);
+      const placement = { anchor: "arrow", side: "below" } as const;
+      const relative = String(payload()?.createTarget);
+      const anchored = () =>
+        createVisibleContent(
+          {
+            operation: "createContent",
+            target: relative,
+            confirm: true,
+            elements: [circle],
+            placement,
+          },
+          "thread",
+          "local",
+          visible,
+        );
+      vi.mocked(requestConfirmDialog).mockClear();
+      if (app === "excalidraw") vi.mocked(requestConfirmDialog).mockResolvedValueOnce(true);
+      expect(await anchored()).toBe(app === "excalidraw");
+      expect(await anchored()).toBe(false);
+      expect(requestConfirmDialog).toHaveBeenCalledTimes(app === "excalidraw" ? 1 : 0);
+      if (app === "excalidraw") {
+        expect(initial).toMatchObject({ note: expect.stringContaining(JSON.stringify(placement)) });
+        expect(sent.splice(0)).toEqual([
+          expect.objectContaining({ target, elements: [circle], placement }),
+        ]);
+      } else expect(sent).toEqual([]);
       const newer = payload()?.createTarget;
       restore("replacement", [failed.record]);
       expect(await apply(newer, false, "replacement")).toBe(false);
