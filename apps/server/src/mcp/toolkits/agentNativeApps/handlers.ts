@@ -81,6 +81,7 @@ const livePaneContext = Effect.fn("AgentNativeAppsToolkit.livePaneContext")(func
   if (!invocation.thread || (!commit && !observe)) return undefined;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const apps = yield* AgentNativeApps.AgentNativeApps;
+  const epoch = yield* apps.credentialEpoch(entry);
   const response = yield* broker
     .invoke<unknown>({
       scope: { ...invocation, thread: invocation.thread },
@@ -97,6 +98,7 @@ const livePaneContext = Effect.fn("AgentNativeAppsToolkit.livePaneContext")(func
       timeoutMs: observe && claimTab ? PANE_CLAIM_TIMEOUT_MS : 400,
     })
     .pipe(Effect.option);
+  if (epoch !== (yield* apps.credentialEpoch(entry))) return undefined;
   const context = Option.flatMap(response, decodeLivePane);
   if (Option.isNone(context)) return undefined;
   const { view, claimedTabId } = context.value;
@@ -109,7 +111,9 @@ const livePaneContext = Effect.fn("AgentNativeAppsToolkit.livePaneContext")(func
     invocation.thread.threadId,
     view,
     userMessage ? DateTime.toEpochMillis(userMessage) : undefined,
+    { entry, epoch },
   );
+  if (change === undefined) return undefined;
   return { tabId, ...change, view };
 });
 
@@ -243,6 +247,12 @@ const failureFor =
       code: error.kind === "forbidden" ? "capability_denied" : "provider_unavailable",
       message: `${entry.name} (${entry.url}): ${error.message}`,
     });
+
+const connectionChangedFailure = (entry: { readonly name: string; readonly url: string }) =>
+  new OrchestratorMcpFailure({
+    code: "provider_unavailable",
+    message: `${entry.name} (${entry.url}): The workspace app connection changed. Check the current account and whether the action completed before retrying.`,
+  });
 
 /** A pane that cannot open is a typed failure the caller can act on, never a silent false. The
  * missing-preview-capability case keeps its own code so a no-preview context is legible. Like every
@@ -1217,7 +1227,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         { concurrency: "unbounded" },
       );
       // Drop results from an app whose connection changed while slower apps were still searching.
-      const results: ReadonlyArray<ToolSearchEntryResult> = yield* Effect.forEach(
+      const verified: ReadonlyArray<ToolSearchEntryResult> = yield* Effect.forEach(
         rawResults,
         (result): Effect.Effect<ToolSearchEntryResult> =>
           result.connection === undefined ||
@@ -1239,6 +1249,20 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 ),
               ),
         { concurrency: "unbounded" },
+      );
+      const results = yield* Effect.forEach(verified, (result) =>
+        Effect.gen(function* () {
+          return result.connection &&
+            !(yield* apps.isConnectionCurrent(result.entry, result.connection))
+            ? {
+                ...result,
+                connection: undefined,
+                matches: [],
+                candidates: [],
+                unavailable: result.entry.name,
+              }
+            : result;
+        }),
       );
       const flat = results.flatMap((result) => result.matches);
       const selected = flat.length > 0 ? flat : results.flatMap((result) => result.candidates);
@@ -1338,6 +1362,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
       const liveBefore = yield* livePaneContext(state.entry, true, true);
+      if (!(yield* state.apps.isConnectionCurrent(state.entry, state.connection)))
+        return yield* connectionChangedFailure(state.entry);
       const isWrite = definition?.annotations?.readOnlyHint !== true && !PANE_TAB_TOOLS.has(tool);
       const previousSelection = AgentNativeApps.paneSelectionTarget(liveBefore?.previous);
       if (
@@ -1366,7 +1392,12 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
             const uncertainWrite =
               error.outcomeUnknown === true && definition?.annotations?.readOnlyHint !== true;
-            if (uncertainWrite && show !== undefined && !show.includes("{id}"))
+            if (
+              uncertainWrite &&
+              (yield* state.apps.isConnectionCurrent(state.entry, state.connection)) &&
+              show !== undefined &&
+              !show.includes("{id}")
+            )
               yield* openInPane(state.entry, show).pipe(Effect.ignore);
             const failure = failureFor(state.entry)(error);
             return yield* new OrchestratorMcpFailure({
@@ -1392,6 +1423,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       });
       const callStarted = yield* Clock.currentTimeMillis;
       let result = yield* call;
+      if (!(yield* state.apps.isConnectionCurrent(state.entry, state.connection)))
+        return yield* connectionChangedFailure(state.entry);
       if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
       const preCleared = result.preCleared === true;
       let asksThePerson = !preCleared;
@@ -1402,6 +1435,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           if (result.preCleared !== true) break;
           yield* Effect.sleep(HELD_RETRY_DELAY);
           result = yield* call;
+          if (!(yield* state.apps.isConnectionCurrent(state.entry, state.connection)))
+            return yield* connectionChangedFailure(state.entry);
         }
         track(false);
         if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
@@ -1429,6 +1464,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const writeFinished = yield* Clock.currentTimeMillis;
       let pane: PaneResult | undefined;
       const liveAfter = yield* livePaneContext(state.entry, false);
+      if (!(yield* state.apps.isConnectionCurrent(state.entry, state.connection)))
+        return yield* connectionChangedFailure(state.entry);
       const paneContext = liveAfter?.delta === undefined ? liveBefore?.delta : liveAfter.delta;
       const policy = appViewPolicy(manifest, state.entry.app, tool, isWrite);
       const userChangedApp =
@@ -1696,6 +1733,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         const follow = search ? undefined : readFollowPath(tool, result.text, state.entry.url);
         if (follow !== undefined) pane = yield* followRead(state.entry, follow.path);
       }
+      if (!(yield* state.apps.isConnectionCurrent(state.entry, state.connection)))
+        return yield* connectionChangedFailure(state.entry);
       const paneFinished = yield* Clock.currentTimeMillis;
       yield* Effect.logInfo("workspace app call timing", {
         app: state.entry.app,
@@ -1757,8 +1796,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const { app, click, type, navigate } = input;
       const started = yield* Clock.currentTimeMillis;
       const { apps, entry } = yield* findApp(app, true);
+      const beforeEpoch = yield* apps.credentialEpoch(entry);
       yield* livePaneContext(entry, true);
       const manifest = yield* apps.manifest(entry);
+      if (beforeEpoch !== (yield* apps.credentialEpoch(entry)))
+        return yield* connectionChangedFailure(entry);
       const path =
         input.path ?? (navigate ? manifestActionPath(manifest, "navigate", navigate) : undefined);
       const valid = yield* Effect.try({
@@ -1844,6 +1886,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           ? ("show" as const)
           : ("read" as const);
       // Settle on what navigate showed (the pane waits for the content to change), then click or type.
+      const openEpoch = yield* apps.credentialEpoch(entry);
       const shown = navigated
         ? yield* openInPane(
             entry,
@@ -1858,6 +1901,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             navigation.writeId,
           ).pipe(Effect.mapError(openFailure(entry)))
         : undefined;
+      if (openEpoch !== (yield* apps.credentialEpoch(entry)))
+        return yield* connectionChangedFailure(entry);
       // An app whose server cannot tell which tab the pane is leaves the pane where it was.
       const stayed =
         shown !== undefined &&
@@ -1877,8 +1922,10 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 undefined,
                 mode,
               ).pipe(Effect.mapError(openFailure(entry)));
+      if (openEpoch !== (yield* apps.credentialEpoch(entry)))
+        return yield* connectionChangedFailure(entry);
       if (!("status" in result)) {
-        yield* apps.rememberPaneContext(entry, result.context);
+        yield* apps.rememberPaneContext(entry, result.context, undefined, openEpoch);
       }
       const finished = yield* Clock.currentTimeMillis;
       yield* Effect.logInfo("workspace app pane", {

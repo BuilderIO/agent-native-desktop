@@ -54,19 +54,14 @@ export function createWorkspaceAppSync(deps: WorkspaceAppSyncDeps) {
           observed === null
             ? previous !== null
             : previous !== undefined && previous !== null && previous !== observed;
-        const newlyKnown = previous !== observed;
-        if (switched) {
+        if (previous !== observed) {
           knownAccounts.set(origin, observed);
-          resetRunner(origin);
+          if (switched) resetRunner(origin);
+          const current = generations.get(origin);
           await deps.onAccountChange?.(origin, observed);
-          if (disposed || observed === null) return;
-        } else if (newlyKnown) {
-          knownAccounts.set(origin, observed);
-          await deps.onAccountChange?.(origin, observed);
-          if (disposed || observed === null) return;
-        } else if (observed === null) {
-          return;
+          if (disposed || generations.get(origin) !== current) return;
         }
+        if (observed === null) return;
       }
     }
     let workspace = workspaces.get(origin);
