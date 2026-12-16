@@ -1,5 +1,21 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
+import { useAdaptationHost } from "./useAdaptationHost";
+import {
+  cancelGet,
+  enqueueGet,
+  getRevision,
+  getRow,
+  hasGet,
+  observeGets,
+  subscribeToGets,
+} from "./reviewedGetQueue";
+
 export type ReviewedMod = {
+  adaptationChat?: ScopedThreadRef;
+  connectAI?: boolean;
+  applying?: boolean;
   id: string;
   appId: string;
   name: string;
@@ -34,7 +50,7 @@ export type ReviewedMods = {
 import { useSyncExternalStore } from "react";
 import { msg, useMessages } from "gt-react";
 import { m as message } from "~/i18n/messages";
-import { noteModChanges } from "./library";
+import { noteModChanges, useLibrary } from "./library";
 import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
@@ -168,7 +184,7 @@ async function request(action: Command, ids: readonly string[] = []) {
   if (job) {
     // A retry reuses the failed job ID, but its new attempt has its own outcome.
     if (action === "reviewedRetry") trackedFinishedJobs.delete(job.id);
-    void attachModJobChat(modJobStore, job.id, modJobGateway);
+    if (!ids.some(hasGet)) void attachModJobChat(modJobStore, job.id, modJobGateway);
     for (const item of job.items) {
       trackDesktopEvent("desktop.mod.install_started", {
         modId: item.id,
@@ -215,6 +231,7 @@ async function request(action: Command, ids: readonly string[] = []) {
     if (token !== sequence) return;
     pollFailures = 0;
     if (!reviewedStatus) {
+      observeGets({ ...state, busy: false });
       update({ ...state, items: previousItems, busy: wasBusy, loading: false });
       return;
     }
@@ -229,7 +246,7 @@ async function request(action: Command, ids: readonly string[] = []) {
     const next = recover(reviewedStatus);
     update(next);
     const jobsBefore = modJobStore.list();
-    modJobStore.observe(next);
+    modJobStore.observe(observeGets(next));
     trackFinishedModJobs(jobsBefore, modJobStore.list());
     if (reviewedStatus.busy) timer = setTimeout(() => void refresh(), 600);
     else if (wasBusy || action !== "reviewedList") {
@@ -258,6 +275,7 @@ async function request(action: Command, ids: readonly string[] = []) {
       busy: keepPolling,
       error: String(error),
     });
+    if (!keepPolling) observeGets({ ...state, busy: false });
     if (keepPolling) {
       const delay = action === "reviewedList" ? Math.min(600 * 2 ** (pollFailures - 1), 4800) : 600;
       timer = setTimeout(() => void refresh(), delay);
@@ -266,37 +284,72 @@ async function request(action: Command, ids: readonly string[] = []) {
 }
 const refresh = () => request("reviewedList");
 const actions = {
-  install: (ids: readonly string[]) => request("reviewedInstall", ids),
   update: (id: string) => request("reviewedUpdate", [id]),
   remove: (id: string) => request("reviewedRemove", [id]),
   undo: (id: string) => request("reviewedUndo", [id]),
-  cancel: (id?: string) => request("reviewedCancel", id ? [id] : []),
-  retry: (id?: string) => request("reviewedRetry", id ? [id] : []),
+  cancel: async (id?: string) => {
+    if (id && cancelGet(id)) return;
+    await request("reviewedCancel", id ? [id] : []);
+  },
+
   refresh,
 };
 const skip = () => () => {};
-export function useReviewedMods(enabled = true): ReviewedMods {
+export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
+  const router = useRouter();
+  const { tabs } = useLibrary();
+  const host = useAdaptationHost(null);
+  useSyncExternalStore(subscribeToGets, getRevision);
   const current = useSyncExternalStore(enabled ? subscribe : skip, () => state);
 
   const m = useMessages();
+  const items = (enabled ? current.items : []).map((row) => {
+    const saved = getRow(row);
+    const stale =
+      saved.installed &&
+      tabs?.some(
+        (tab) =>
+          (tab.app.id === saved.appId || (saved.appId === "photocraft" && tab.photo)) &&
+          tab.pendingMods?.has(saved.id),
+      );
+    const item = stale ? { ...saved, reopenRequired: true } : saved;
+    const spec = editorSourceById(item.appId);
+    const pinned = spec?.reviewedPatchSha256;
+    const digest = item.id.startsWith(item.appId + ":") ? item.id.slice(item.appId.length + 1) : "";
+    const idea =
+      pinned && digest === pinned
+        ? editorPatchIdea(item.appId)
+        : spec?.additionalReviewedPatches?.some((p) => p.sha256 === digest)
+          ? editorPatchIdea(item.appId, digest)
+          : undefined;
+    return idea
+      ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
+      : item;
+  });
+  const install = async (ids: readonly string[]) => {
+    await Promise.all(
+      [...new Set(ids)].map((id) => {
+        const item = items.find((row) => row.id === id);
+        if (!item || item.installed || (item.disabledReason && !item.canAdapt)) return;
+        return enqueueGet({
+          item,
+          catalog: items,
+          appId,
+          router,
+          host,
+          latest: () => state.items.find((row) => row.id === id),
+          install: (selected) => request("reviewedInstall", [selected]),
+          refresh,
+        });
+      }),
+    );
+  };
   return {
     ...actions,
     ...current,
-    items: (enabled ? current.items : []).map((item) => {
-      const spec = editorSourceById(item.appId);
-      const pinned = spec?.reviewedPatchSha256;
-      const digest = item.id.startsWith(item.appId + ":")
-        ? item.id.slice(item.appId.length + 1)
-        : "";
-      const idea =
-        pinned && digest === pinned
-          ? editorPatchIdea(item.appId)
-          : spec?.additionalReviewedPatches?.some((p) => p.sha256 === digest)
-            ? editorPatchIdea(item.appId, digest)
-            : undefined;
-      return idea
-        ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
-        : item;
-    }),
+    items,
+    install,
+    retry: (id?: string) =>
+      id && hasGet(id) ? install([id]) : request("reviewedRetry", id ? [id] : []),
   };
 }

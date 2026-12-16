@@ -43,6 +43,7 @@ export async function startSourceAgent(
   prompt: string,
   title: string,
   onStart: (ref: ScopedThreadRef) => void,
+  prepared?: { context: OrchestrationMessageContext; messageId: ReturnType<typeof newMessageId> },
 ) {
   const { local, localId, currentConfig, start } = host;
   let ref: ScopedThreadRef | undefined;
@@ -87,7 +88,13 @@ export async function startSourceAgent(
           ...shared,
           threadId,
           titleSeed: title,
-          message: { messageId: newMessageId(), role: "user", text: prompt, attachments: [] },
+          message: {
+            messageId: prepared?.messageId ?? newMessageId(),
+            role: "user",
+            text: prompt,
+            attachments: [],
+            ...(prepared && { context: prepared.context }),
+          },
           bootstrap: {
             createThread: { ...shared, projectId, title, branch: null, worktreePath: null },
           },

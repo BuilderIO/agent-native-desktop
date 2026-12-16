@@ -54,7 +54,12 @@ it("copies the current website drawing only while the preview is still empty", (
   const original = drawing(website);
   const local = drawing(preview);
   const squares = [{ id: "first" }, { id: "second" }];
+  expect(original.request("empty")).toBe(true);
   original.elements.push(...squares);
+  expect(original.request("empty")).toBe("occupied");
+  original.state.isLoading = true;
+  expect(original.request("empty")).toBe(false);
+  original.state.isLoading = false;
   expect(local.request("empty")).toBe(true);
   const snapshot = original.request("read");
   local.elements.push({ id: "drawn while waiting" });

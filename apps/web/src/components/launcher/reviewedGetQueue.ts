@@ -1,0 +1,251 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { AnyRouter } from "@tanstack/react-router";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+import { acquireForMod, activeEditor, editors, noteModChanges, pendingAppSetup } from "./library";
+import { currentModAppChat, openModChat } from "./modAppChat";
+import { modJobStore } from "./modJobs";
+import { applyReviewedGet, captureChat, connected } from "./reviewedGet";
+import type { useAdaptationHost } from "./useAdaptationHost";
+import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
+
+type Entry = {
+  item: ReviewedMod;
+  jobId: string;
+  controller: AbortController;
+  phase: "waiting" | "preparing" | "building" | "failed" | "cancelled";
+  chat?: ScopedThreadRef;
+  connectAI?: boolean;
+  failure?: string;
+  native?: PromiseWithResolvers<ReviewedMod>;
+  done: Promise<void>;
+};
+
+const entries = new Map<string, Entry>();
+// A cancelled turn can still be finishing in its private copy. Serialize
+// subsequent work until the writer has settled, even if the user retries.
+const active = new Set<Entry>();
+const listeners = new Set<() => void>();
+let revision = 0;
+function notify() {
+  revision++;
+  for (const listener of listeners) listener();
+}
+
+export function subscribeToGets(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export const getRevision = () => revision;
+export function hasPendingGets(appId: string) {
+  return [...active].some((entry) => entry.item.appId === appId);
+}
+
+function pending(entry: Entry) {
+  return entry.phase !== "failed" && entry.phase !== "cancelled";
+}
+
+export function getRow(item: ReviewedMod): ReviewedMod {
+  const entry = entries.get(item.id);
+  if (item.installed) return item;
+  if (!entry) {
+    if (!item.canAdapt) return item;
+    const { error: _error, disabledReason: _disabled, ...available } = item;
+    return available;
+  }
+  const { error: _error, disabledReason: _disabled, ...base } = item;
+  return {
+    ...base,
+    phase:
+      entry.native && (item.phase === "waiting" || item.phase === "building")
+        ? item.phase
+        : entry.phase,
+    ...(entry.phase === "building" && !entry.native && { applying: true }),
+    operation: "install",
+    canAdapt: false,
+    ...(entry.chat && { adaptationChat: entry.chat }),
+    ...(entry.connectAI
+      ? { connectAI: true, error: m(msg("Connect AI")) }
+      : entry.phase === "failed" && {
+          error: entry.failure ?? m(msg("The install did not finish.")),
+        }),
+  };
+}
+
+// The installer reports conflicts asynchronously. Continue only an explicit
+// click from this renderer, never a historical failure or a card mounting.
+export function observeGets(status: ReviewedStatus) {
+  for (const entry of entries.values()) {
+    if (!entry.native) continue;
+    const row = status.items.find((item) => item.id === entry.item.id);
+    if (
+      row &&
+      (row.canAdapt || row.installed || row.phase === "cancelled" || row.phase === "failed")
+    ) {
+      entry.native.resolve(row);
+    } else if (!status.busy) {
+      entry.native.reject(new Error("The install did not finish."));
+    }
+  }
+  return {
+    ...status,
+    items: status.items.map(getRow),
+    busy: status.busy || [...entries.values()].some(pending),
+  };
+}
+
+function fail(entry: Entry) {
+  if (entries.get(entry.item.id) !== entry || !pending(entry)) return;
+  const phase = entry.controller.signal.aborted ? "cancelled" : "failed";
+  entry.phase = phase;
+  delete entry.native;
+  modJobStore.patch(entry.jobId, (j) => ({
+    ...j,
+    status: phase,
+    items: j.items.map((row) => ({ ...row, phase })),
+  }));
+  notify();
+}
+
+export function cancelGet(id: string) {
+  const entry = entries.get(id);
+  if (!entry || !pending(entry)) return false;
+  if (entry.native) {
+    entry.controller.abort();
+    return false;
+  }
+  if (entry.phase === "building") return true;
+  entry.controller.abort();
+  fail(entry);
+  return true;
+}
+
+export function hasGet(id: string) {
+  return entries.has(id);
+}
+
+export function enqueueGet(input: {
+  item: ReviewedMod;
+  appId?: string | undefined;
+  router: AnyRouter;
+  host: ReturnType<typeof useAdaptationHost>;
+  catalog: readonly ReviewedMod[];
+  install: (id: string) => Promise<void>;
+  refresh: () => Promise<void>;
+  latest: () => ReviewedMod | undefined;
+}) {
+  const { item, host, router } = input;
+  const { id, appId } = item;
+  const existing = entries.get(id);
+  if (existing && pending(existing)) return existing.done;
+  const opening = pendingAppSetup(appId);
+  const inApp = input.appId === appId && activeEditor() === appId;
+  const owned = inApp ? currentModAppChat(appId) : null;
+  // Capture the destination and open the existing panel at the click, before
+  // any setup or queue delay. A completion never navigates.
+  const ref = owned?.ref;
+  const job = modJobStore.begin([id], input.catalog);
+  if (!job) return Promise.resolve();
+  const controller = new AbortController();
+  const { signal } = controller;
+  const previous = [...active].filter(
+    (other) =>
+      other.item.appId === appId ||
+      (ref &&
+        ref.threadId === other.chat?.threadId &&
+        ref.environmentId === other.chat.environmentId),
+  );
+  const entry: Entry = {
+    item,
+    jobId: job.id,
+    controller,
+    phase: "waiting",
+    done: Promise.resolve(),
+    ...(ref && { chat: ref }),
+  };
+  entries.set(id, entry);
+  active.add(entry);
+  const bind = (thread: ScopedThreadRef, asked: boolean) => {
+    if (entries.get(id) !== entry || !pending(entry)) return;
+    entry.chat = thread;
+    modJobStore.patch(job.id, (j) => ({ ...j, thread, asked, chat: "ready" }));
+    notify();
+  };
+  const target = ref ? captureChat(ref) : null;
+  const useAgent = !!target && connected(host, target);
+  if (ref) {
+    bind(ref, false);
+    if (useAgent) void openModChat(router, ref).catch(() => undefined);
+  }
+  notify();
+  async function execute() {
+    await Promise.all(previous.map((other) => other.done));
+    signal.throwIfAborted();
+    entry.phase = "preparing";
+    notify();
+    if (!inApp) {
+      const app = editors.find((candidate) => candidate.id === appId);
+      if (!app || !(await (opening ?? acquireForMod(app, signal))))
+        throw new Error("The app is not ready.");
+      signal.throwIfAborted();
+    }
+    const current = input.latest();
+    if (!current || current.appId !== appId) throw new Error("The selection changed.");
+    if (current.installed) return;
+    if (!useAgent && !current.canAdapt) {
+      entry.native = Promise.withResolvers<ReviewedMod>();
+      const result = entry.native.promise;
+      const [row] = await Promise.all([result, input.install(id)]);
+      delete entry.native;
+      if (row.installed) return;
+      if (row.phase === "cancelled") controller.abort();
+      if (!row.canAdapt) {
+        // Only the installer supplies a display-safe error. Never copy a raw
+        // provider response or the internal adaptation reason onto a card.
+        if (row.error && row.phase === "failed") entry.failure = row.error;
+        throw new Error("The install did not finish.");
+      }
+    }
+    signal.throwIfAborted();
+    if ((inApp && !useAgent) || (!inApp && !connected(host, null))) {
+      entry.connectAI = true;
+      throw new Error("Connect AI to continue.");
+    }
+    await applyReviewedGet(
+      host,
+      item,
+      target,
+      signal,
+      (thread) => bind(thread, true),
+      () => {
+        entry.phase = "building";
+        notify();
+      },
+    );
+    noteModChanges([item]);
+    window.dispatchEvent(new Event("launcher-source-updated"));
+    await input.refresh();
+  }
+  entry.done = execute()
+    .then(
+      () => {
+        if (entries.get(id) !== entry) return;
+        entries.delete(id);
+        modJobStore.patch(job.id, (j) => ({
+          ...j,
+          status: "succeeded",
+          items: j.items.map((row) => ({ ...row, phase: "installed" })),
+        }));
+      },
+      () => {
+        fail(entry);
+      },
+    )
+    .finally(() => {
+      active.delete(entry);
+      notify();
+    });
+  return entry.done;
+}

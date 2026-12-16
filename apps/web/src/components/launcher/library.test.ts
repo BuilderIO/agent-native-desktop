@@ -810,3 +810,182 @@ it("blocks new Mailspring installs but keeps existing copies openable and remova
   expect(source).toHaveBeenLastCalledWith({ action: "mailspringRemove" });
   expect(saved().installed.mailspring).toBeUndefined();
 });
+
+it("serializes T3 close and immediate reopen without recreating the workspace", async () => {
+  const { ensure } = setup();
+  const closing = Promise.withResolvers<object>();
+  const calls: string[] = [];
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    calls.push(action);
+    return action === "close" ? closing.promise : { version: "1" };
+  });
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const { acquire, t3App, closeEditor, activeEditor } = await import("./library");
+  await acquire(t3App, "open");
+  closeEditor(t3App.id);
+  const next = acquire(t3App, "open");
+  expect(calls).toEqual(["open", "close"]);
+  expect(activeEditor()).toBeNull();
+  closing.resolve({});
+  await next;
+  expect(calls).toEqual(["open", "close", "open"]);
+  expect(activeEditor()).toBe(t3App.id);
+  expect(ensure).not.toHaveBeenCalled();
+});
+
+it("shares a first Get with early and ready mod selections before the picker closes", async () => {
+  const { ensure, saved } = setup();
+  const opening = Promise.withResolvers<{ version: string }>();
+  const source = vi.fn(() => opening.promise);
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const { acquire, acquireForMod, t3App, pendingAppSetup } = await import("./library");
+  const hold = Promise.withResolvers<void>();
+  const beforeOpen = vi.fn(() => hold.promise);
+  const first = acquire(t3App, "get", undefined, false, beforeOpen);
+  const pick = () => acquireForMod(t3App, new AbortController().signal);
+  expect(pendingAppSetup(t3App.id)).toBeDefined();
+  const early = Promise.all([pick(), pick(), pick()]);
+  opening.resolve({ version: "1" });
+  await expect(early).resolves.toEqual([true, true, true]);
+  expect(beforeOpen).toHaveBeenCalledOnce();
+  await expect(Promise.all([pick(), pick(), pick()])).resolves.toEqual([true, true, true]);
+  hold.resolve();
+  await first;
+  expect(pendingAppSetup(t3App.id)).toBeUndefined();
+  expect(saved().installed.t3.version).toBe("1");
+  await expect(pick()).resolves.toBe(true);
+  expect(source).toHaveBeenCalledOnce();
+});
+
+it("acquireForMod reuses an existing install without opening or installing", async () => {
+  const { ensure, saved } = setup();
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      pins: [],
+      recent: [],
+      installed: { t3: { version: "0.1.0", checkedAt: 1, mods: ["keep"], schedule: "weekly" } },
+    }),
+  );
+  const source = vi.fn(async () => ({ status: "ready", version: "9.9.9", checkedAt: 1000 }));
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  const library = await import("./library");
+  await expect(library.acquireForMod(library.t3App, new AbortController().signal)).resolves.toBe(
+    true,
+  );
+  expect(source).not.toHaveBeenCalled();
+  expect(ensure).not.toHaveBeenCalled();
+  expect(library.activeEditor()).toBeNull();
+  expect(saved().installed.t3).toEqual({
+    version: "0.1.0",
+    checkedAt: 1,
+    mods: ["keep"],
+    schedule: "weekly",
+  });
+});
+
+it.each([
+  { id: "t3", version: "0.1.16", request: { action: "open", background: true } },
+  {
+    id: "hyperframes",
+    version: "0.10.42",
+    request: { action: "open", id: "hyperframes", background: true },
+  },
+])(
+  "acquireForMod background-opens a missing $id, remembers it and does not navigate",
+  async ({ id, version, request }) => {
+    const { ensure, saved } = setup();
+    const source = vi.fn().mockResolvedValue({ version });
+    vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+    const library = await import("./library");
+    const app = id === "t3" ? library.t3App : library.editors.find((entry) => entry.id === id)!;
+    await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
+    const sent = source.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent).toEqual({ ...request, requestId: sent.requestId });
+    expect(sent.requestId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+    expect(ensure).not.toHaveBeenCalled();
+    expect(library.activeEditor()).toBeNull();
+    expect(saved().installed[id]).toMatchObject({ version, mods: [] });
+    source.mockClear();
+    await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
+    expect(source).not.toHaveBeenCalled();
+  },
+);
+
+it("acquireForMod returns false with no phantom install on cancelled, failed or versionless replies, with a fresh UUID per attempt", async () => {
+  const { ensure, saved } = setup();
+  const source = vi
+    .fn()
+    .mockResolvedValueOnce({ setupIssue: "cancelled" })
+    .mockRejectedValueOnce(new Error("open failed"))
+    .mockResolvedValueOnce({ status: "ready", checkedAt: 1000 })
+    .mockResolvedValueOnce({ status: "ready", version: "0.1.16", checkedAt: 1000 });
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  const library = await import("./library");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await expect(library.acquireForMod(library.t3App, new AbortController().signal)).resolves.toBe(
+      false,
+    );
+    expect(saved().installed?.t3).toBeUndefined();
+    expect(library.activeEditor()).toBeNull();
+  }
+  await expect(library.acquireForMod(library.t3App, new AbortController().signal)).resolves.toBe(
+    true,
+  );
+  expect(saved().installed.t3.version).toBe("0.1.16");
+  const requestIds = source.mock.calls.map((call) => call[0]?.requestId).filter(Boolean);
+  expect(requestIds).toHaveLength(4);
+  for (const requestId of requestIds) {
+    expect(requestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+  }
+  expect(new Set(requestIds).size).toBe(4);
+});
+
+it.each([
+  { name: "cancelled reply", reply: { setupIssue: "cancelled" }, installed: false },
+  {
+    name: "late success",
+    reply: { status: "ready", version: "0.1.16", checkedAt: 1000 },
+    installed: true,
+  },
+])(
+  "acquireForMod cancels a pending background open ($name) and does not continue",
+  async ({ reply, installed }) => {
+    const { ensure, saved } = setup();
+    const pending = Promise.withResolvers<{
+      setupIssue?: string;
+      status?: string;
+      version?: string;
+      checkedAt?: number;
+    }>();
+    const source = vi.fn(({ action }: { action: string; requestId?: string }) =>
+      action === "open" ? pending.promise : Promise.resolve({}),
+    );
+    vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+    const library = await import("./library");
+    const controller = new AbortController();
+    const acquiring = library.acquireForMod(library.t3App, controller.signal);
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "open", background: true }),
+      ),
+    );
+    const requestId = source.mock.calls[0]![0].requestId;
+    controller.abort();
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId }),
+    );
+    pending.resolve(reply);
+    await expect(acquiring).resolves.toBe(false);
+    expect(library.activeEditor()).toBeNull();
+    if (installed) {
+      await vi.waitFor(() => expect(saved().installed?.t3?.version).toBe("0.1.16"));
+    } else {
+      expect(saved().installed?.t3).toBeUndefined();
+    }
+  },
+);

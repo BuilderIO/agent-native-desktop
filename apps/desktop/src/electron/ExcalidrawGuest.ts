@@ -12,7 +12,9 @@ function installDrawing(origin: string, url: string) {
   const board = () => document.querySelector<HTMLElement>(".excalidraw");
   const available = () =>
     visible && !document.hidden && location.href === url && !!board()?.querySelector("canvas");
+  let previewReady = () => {};
   const refresh = () => {
+    previewReady();
     // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
     target = available() ? crypto.randomUUID() : null;
     port?.postMessage({ type: "canvas", target });
@@ -116,11 +118,19 @@ function installDrawing(origin: string, url: string) {
     const fiber = Reflect.get(root, key) as { return?: { stateNode?: Editor } };
     const editor = fiber?.return?.stateNode;
     if (editor?.excalidrawContainerRef?.current !== root) return;
+    let announced = false;
+    previewReady = () => {
+      if (announced || !available() || !editor.state || editor.state.isLoading || board() !== root)
+        return;
+      announced = true;
+      window.parent.postMessage({ channel: "excalidraw:preview-ready" }, origin);
+    };
     // A file picker can finish after the last trusted input, in the same frame.
     // Both editions replace the scene array on load, even for files with identical IDs.
     if (typeof editor.scene?.getNonDeletedElements === "function") {
       let elements = editor.scene.getNonDeletedElements();
       editor.scene.onUpdate?.(() => {
+        previewReady();
         const next = editor.scene.getNonDeletedElements();
         if (next === elements) return;
         elements = next;
@@ -215,6 +225,7 @@ function installDrawing(origin: string, url: string) {
           return respond(false);
         const elements = editor.scene.getNonDeletedElements();
         if (url === "https://excalidraw.com/") {
+          if (event.data.action === "empty") return respond(elements.length ? "occupied" : true);
           if (event.data.action !== "read" || !elements.length) return respond(false);
           const files = new Map<string, unknown>();
           for (const { fileId } of elements) {
@@ -493,6 +504,7 @@ function installDrawing(origin: string, url: string) {
 
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent || event.origin !== origin) return;
+    if (event.data?.channel === "excalidraw:preview-probe") return previewReady();
     if (event.data?.channel === "excalidraw:probe") return ready();
     if (event.data?.channel !== "agent-native:editor" || !event.ports[0]) return;
     port?.close();

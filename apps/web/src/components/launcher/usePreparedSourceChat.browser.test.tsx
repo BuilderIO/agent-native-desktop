@@ -10,7 +10,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore, readComposerDraftPrompt } from "~/composerDraftStore";
-import { activeSourceChat, setEditor } from "./library";
+import { activeEditorChat, activeCraftChat, activeSourceChat, setEditor } from "./library";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { usePreparedSourceChat } from "./useSourceChat";
 
@@ -149,7 +149,9 @@ it.each([true, false])(
         { input: { bootstrap: expect.anything() } },
       ]);
     expect(screen.router?.state.location.pathname).toBe("/");
-    expect(activeSourceChat(request.workspace)).toBe(request.appId);
+    expect(activeSourceChat(request.workspace)).toBeFalsy();
+    expect(activeEditorChat()).toBe(request.appId);
+    expect(activeCraftChat()).toMatchObject({ id: request.appId, source: false });
     expect(readComposerDraftPrompt(f.target)).toBe("unfinished note");
   },
 );
@@ -174,4 +176,14 @@ it("refuses stale routing and changed accounts, then skips focus if the user lea
   expect(f.start).toHaveBeenCalledOnce();
   expect(activeSourceChat(request.workspace)).toBeFalsy();
   expect(screen.router?.state.location.pathname).toBe("/");
+});
+
+it("keeps an explicitly opened source workspace attached after a follow-up", async () => {
+  using f = fixture(false);
+  await using _screen = await render(f.element);
+  setEditor(request.appId, true, { source: request.workspace });
+  await f.chat.current!(request);
+  expect(activeSourceChat(request.workspace)).toBe(request.appId);
+  expect(activeEditorChat()).toBeNull();
+  expect(f.start).toHaveBeenCalledOnce();
 });

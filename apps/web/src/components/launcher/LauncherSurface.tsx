@@ -54,6 +54,7 @@ import { useLocalTab } from "./useLocalTab";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { EditorFrame } from "./FigcraftTabs";
+import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
 import { T3Editor } from "./T3Editor";
 const DesignMods = lazy(async () => ({
@@ -256,8 +257,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     pickerOpen,
     appPaneHidden,
     proposalMessage,
-    styleWorkspace,
-    sourceChat,
+    proposalWorkspace,
   } = useLibrary();
   const workspaceApp = useWorkspaceApp();
   const drawer = panel === "mods";
@@ -371,7 +371,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   };
   const tab = tabs.find((t) => t.app.id === active);
   // Keep the workspace mounted when the first editor opens or the last one closes.
-  const listing = sourceChat && panel === "chat" && active && proposalMessage && styleWorkspace;
+  const listing = panel === "chat" && active && proposalMessage && proposalWorkspace;
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   const show = enabled && !!tab && !appPaneHidden && (home || sideChat);
   const allowControl = useStableCallback(
@@ -416,6 +416,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   active !== app.id && "hidden",
                 )}
               >
+                {pendingMods?.size ? (
+                  <ReviewedActivation appId={app.id} pending={pendingMods} />
+                ) : null}
                 {isLocalApp(app) ? (
                   <LocalAppEditor
                     app={app}
@@ -444,6 +447,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   />
                 ) : app.id === "excalidraw" ? (
                   <ExcalidrawEditions
+                    pending={pendingMods}
                     url={url}
                     edition={editions[app.id] ?? 0}
                     visible={show && !listing && !pickerOpen && active === app.id}

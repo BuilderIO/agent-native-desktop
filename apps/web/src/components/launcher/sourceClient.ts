@@ -127,6 +127,7 @@ type Request = {
     | "reviewedDiscard"
     | "reviewedList"
     | "reviewedInstall"
+    | "reviewedApply"
     | "reviewedUpdate"
     | "reviewedRemove"
     | "reviewedUndo"

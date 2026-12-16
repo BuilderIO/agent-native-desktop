@@ -6,7 +6,20 @@ const source = vi.hoisted(() => vi.fn());
 const trackDesktopEvent = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/analytics", () => ({ trackDesktopEvent, classifyErrorCategory: vi.fn() }));
 vi.mock("./sourceClient", () => ({ hasSource: true, source }));
-vi.mock("./library", () => ({ noteModChanges: vi.fn() }));
+vi.mock("./library", () => ({
+  noteModChanges: vi.fn(),
+  useLibrary: () => ({ tabs: [] }),
+  pendingAppSetup: () => undefined,
+  activeEditor: () => null,
+  editors: [{ id: "t3" }],
+  acquireForMod: async () => true,
+}));
+vi.mock("@tanstack/react-router", async (load) => ({
+  ...(await load<typeof import("@tanstack/react-router")>()),
+  useRouter: () => ({}),
+}));
+vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: () => ({ local: { ready: false } }) }));
+vi.mock("./modAppChat", () => ({ currentModAppChat: () => null, openModChat: vi.fn() }));
 vi.mock("./SourceModIdeas", () => ({ editorPatchIdea: vi.fn() }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: {}, resumeModJobs: vi.fn() }));
 vi.mock("./modJobChat", () => ({ attachModJobChat: vi.fn() }));
