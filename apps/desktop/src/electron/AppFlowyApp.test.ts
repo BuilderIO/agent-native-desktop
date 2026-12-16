@@ -53,7 +53,11 @@ function fakeDefaults(initial: Record<string, Record<string, string>> = {}) {
     calls.push([...args]);
     const [verb, domain, key] = args;
     if (verb === "read") {
-      if (failure.read) throw new Error(failure.read);
+      if (failure.read) {
+        throw Object.assign(new Error("Command failed: /usr/bin/defaults read"), {
+          stderr: failure.read + "\n",
+        });
+      }
       const value = store.get(domain!)?.get(key!);
       if (value === undefined) {
         throw new Error(`The domain/default pair of (${domain}, ${key}) does not exist`);
@@ -386,6 +390,42 @@ describe("AppFlowyApp", () => {
     expect(defaults.snapshot()).toBe(afterFirst);
   });
 
+  it.each([
+    `Error: Domain '${APPFLOWY_EDITION_BUNDLE_ID}' not found.`,
+    `Error: Could not find key '${KEY}' in domain '${APPFLOWY_EDITION_BUNDLE_ID}'.`,
+  ])("initializes local mode once on retry after defaults reports %s", async (missing) => {
+    const root = await makeTempDir();
+    const edition = NodePath.join(root, "edition", "AppFlowy.app");
+    await createFakeBundle(edition, "0.15.3", APPFLOWY_EDITION_BUNDLE_ID);
+    const defaults = personalPreferences();
+    let spawns = 0;
+    const app = createAppFlowyApp(
+      root,
+      true,
+      makeRunner({
+        edition: async () => ({ appPath: edition }),
+        execFile: async (file, args) => defaults.handle(file, args) ?? { stdout: "", stderr: "" },
+        spawn: () => {
+          spawns += 1;
+          return { pid: 1 };
+        },
+      }),
+    );
+    defaults.failure.read = "Operation not permitted";
+    await expect(app.launch()).rejects.toThrow(/Could not read/);
+    expect(defaults.mutations()).toEqual([]);
+    expect(spawns).toBe(0);
+
+    defaults.failure.read = missing;
+    await app.launch();
+    defaults.failure.read = undefined;
+    await app.launch();
+    expect(spawns).toBe(2);
+    expect(defaults.mutations()).toEqual([
+      ["write", APPFLOWY_EDITION_BUNDLE_ID, KEY, "-string", "0"],
+    ]);
+  });
+
   it("stops an edition launch when its settings are unreadable or already hold an account", async () => {
     const root = await makeTempDir();
     const edition = NodePath.join(root, "edition", "AppFlowy.app");
@@ -406,11 +446,19 @@ describe("AppFlowyApp", () => {
       );
 
     const unreadable = personalPreferences();
-    unreadable.failure.read = "Operation not permitted";
     const unreadableBefore = unreadable.snapshot();
-    await expect(build(unreadable, "a").launch()).rejects.toThrow(/Could not read/);
-    expect(unreadable.mutations()).toEqual([]);
-    expect(unreadable.snapshot()).toBe(unreadableBefore);
+    const app = build(unreadable, "a");
+    for (const diagnostic of [
+      "Operation not permitted",
+      `Error: Domain '${PERSONAL_DOMAIN}' not found.`,
+      `Error: Could not find key 'other' in domain '${APPFLOWY_EDITION_BUNDLE_ID}'.`,
+      "The preferences directory does not exist",
+    ]) {
+      unreadable.failure.read = diagnostic;
+      await expect(app.launch()).rejects.toThrow(/Could not read/);
+      expect(unreadable.mutations()).toEqual([]);
+      expect(unreadable.snapshot()).toBe(unreadableBefore);
+    }
 
     const withAccount = fakeDefaults({ [APPFLOWY_EDITION_BUNDLE_ID]: { [KEY]: "2" } });
     await expect(build(withAccount, "b").launch()).rejects.toThrow(
