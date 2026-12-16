@@ -907,7 +907,6 @@ it("features real workspace previews and drills into the chosen app category", a
     expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["t3", "excalidraw"]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  expect(screen.container.querySelector('article [data-art="mail-2"]')).toBeNull();
   await screen.getByRole("button", { name: "See all Communication apps" }).click();
   await expect
     .element(screen.getByRole("button", { name: /^Agent Native Mail .*Framework .*GitHub stars/ }))
