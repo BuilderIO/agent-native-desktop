@@ -188,6 +188,56 @@ export function LocalAppEditor({
     );
   }
 
+  async function reopen() {
+    // The change is committed even if fetching the saved frame fails. Never offer to save it again.
+    const refreshed = await Promise.all([localAppUrl("localOpen", id), readLocalApps()]).catch(
+      () => null,
+    );
+    const saved = refreshed?.[1].find((item) => item.localId === id);
+    if (!refreshed || !saved) {
+      closeEditor(app.id, gt("Could not reopen this app. Try again from My Apps."));
+      if (chatVisible) await router.navigate({ to: "/", search: {} });
+      return;
+    }
+    updateLocalApp(saved, refreshed[0]);
+    setPreview("");
+    setRevision((value) => value + 1);
+  }
+
+  // Like built-in apps, a saved app keeps what an auto-mode turn wrote: build it, save it
+  // and reload only when the version changed. Stricter modes keep Preview and Save manual.
+  const autoSave =
+    !buildDraft &&
+    app.saved &&
+    (thread?.runtimeMode === "auto" || thread?.runtimeMode === "full-access");
+  const settledRun =
+    !writing &&
+    !thread?.hasPendingApprovals &&
+    !thread?.hasPendingUserInput &&
+    thread?.latestRun?.status === "completed"
+      ? thread.latestRun.runId
+      : null;
+  const wrote = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep a saved app in step with a source turn that ran while it was open.
+  useEffect(() => {
+    if (writing) {
+      wrote.current = true;
+      return;
+    }
+    if (!settledRun || !wrote.current) return;
+    wrote.current = false;
+    if (!autoSave) return;
+    const failure = gt(
+      "Could not build this preview. Check your changes with your agent and try again.",
+    );
+    void localAppUrl("localPreview", id)
+      .then((reviewedUrl) => source({ action: "localSave", id, reviewedUrl }))
+      .then(
+        ({ changed }) => (changed ? reopen() : undefined),
+        () => setError(failure),
+      );
+  }, [writing, settledRun, autoSave, id, gt, reopen]);
+
   function change(action: Change) {
     const question =
       action === "localRemove"
@@ -214,19 +264,7 @@ export function LocalAppEditor({
           if (forgetLocalApp(app)) await router.navigate({ to: "/", search: {} });
           return;
         }
-        // The change is committed even if fetching the saved frame fails. Never offer to save it again.
-        const refreshed = await Promise.all([localAppUrl("localOpen", id), readLocalApps()]).catch(
-          () => null,
-        );
-        const saved = refreshed?.[1].find((item) => item.localId === id);
-        if (!refreshed || !saved) {
-          closeEditor(app.id, gt("Could not reopen this app. Try again from My Apps."));
-          if (chatVisible) await router.navigate({ to: "/", search: {} });
-          return;
-        }
-        updateLocalApp(saved, refreshed[0]);
-        setPreview("");
-        setRevision((value) => value + 1);
+        await reopen();
       },
       action === "localSave"
         ? gt("Could not save this version. Preview your changes again.")
