@@ -399,18 +399,27 @@ export function createGitDesktopApp(
 
   async function status(): Promise<GitDesktopStatus> {
     const state = await readState();
-    const installed = state !== null && NodeFS.existsSync(executable);
-    const shipped = installed ? await currentDigest() : null;
-    const outdated = installed && shipped !== null && state.patchDigest !== shipped;
+    // Launch prefers the saved edition. A mod can build it before the base app exists.
+    const edition = await runner.edition?.();
+    const base = state !== null && NodeFS.existsSync(executable);
+    const installed = !!edition || base;
+    const shipped = !edition && base ? await currentDigest() : null;
+    const outdated = base && shipped !== null && state.patchDigest !== shipped;
     const bridgeContext = installed ? await context() : null;
     return {
       outdated,
       supported: unsupported === null,
       installed,
-      version: installed ? `${state.version}+${state.patchDigest.slice(0, 8)}` : null,
-      revision: installed ? state.revision : null,
-      appPath: installed ? NodePath.dirname(NodePath.dirname(NodePath.dirname(executable))) : null,
-      edition: (await runner.edition?.()) != null,
+      version: edition
+        ? githubDesktopSource.version
+        : base
+          ? `${state.version}+${state.patchDigest.slice(0, 8)}`
+          : null,
+      revision: edition ? githubDesktopSource.revision : base ? state.revision : null,
+      appPath:
+        edition?.appPath ??
+        (base ? NodePath.dirname(NodePath.dirname(NodePath.dirname(executable))) : null),
+      edition: !!edition,
       running: bridgeContext !== null || (installed && (await runningBuild()) !== null),
       bridge: bridgeContext,
       unavailable: unsupported,

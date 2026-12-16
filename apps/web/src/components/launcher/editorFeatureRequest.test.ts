@@ -2,12 +2,13 @@ import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import {
   editorChatMatchesProject,
-  isEditorFeatureRequest,
+  editorFeatureTarget,
   startEditorFeature,
 } from "./editorFeatureRequest";
 import { source } from "./sourceClient";
 
-vi.mock("./sourceClient", () => ({ source: vi.fn() }));
+vi.mock("./library", () => ({ t3App: { id: "t3", name: "T3" } }));
+vi.mock("./sourceClient", () => ({ source: vi.fn(), hasT3: true }));
 const records = vi.hoisted(() => ({
   shell: vi.fn(),
   draft: vi.fn(),
@@ -36,7 +37,7 @@ it.each([
   "Add a new feature to automatically number the pages",
   "Build a plugin that converts selections into components",
 ])("recognizes an editor change: %s", (prompt) => {
-  expect(isEditorFeatureRequest(prompt)).toBe(true);
+  expect(editorFeatureTarget("figcraft", prompt)?.id).toBe("figcraft");
 });
 
 it.each([
@@ -66,7 +67,7 @@ it.each([
   "Add 'Implement a new feature' at the top of the page",
   "Let me see a few examples of plugins",
 ])("keeps canvas content and unresolved intent in chat: %s", (prompt) => {
-  expect(isEditorFeatureRequest(prompt)).toBe(false);
+  expect(editorFeatureTarget("figcraft", prompt)).toBeUndefined();
 });
 
 function setup() {
@@ -116,6 +117,24 @@ it("starts one turn with the original request and only the verified workspace", 
     [{ action: "sourceDraft", id: "figcraft", workspace }],
   ]);
   expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent: current });
+});
+
+it("prepares T3 from ordinary chat and starts the same guarded source turn", async () => {
+  const { request, workspace, call, send } = setup();
+  const prompt = "Add a toolbar button to pin the active project";
+  const target = editorFeatureTarget("t3", prompt);
+  expect(target).toMatchObject({ id: "t3", name: "T3" });
+  expect(editorFeatureTarget("t3", "Pin the active project")).toBeUndefined();
+  expect(editorFeatureTarget("unknown", prompt)).toBeUndefined();
+  const current = () => true;
+  const input = { ...request, prompt, appId: target!.id, title: target!.name };
+  call.mockResolvedValueOnce({ draftDigest: "" });
+  expect(await startEditorFeature(input, current, send)).toBe("started");
+  expect(call.mock.calls).toEqual([
+    [{ action: "prepare" }],
+    [{ action: "sourceDraft", id: "t3", workspace }],
+  ]);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ ...input, workspace, isCurrent: current });
 });
 
 it("preserves the current model, permission mode and thread on a failed start and retry", async () => {

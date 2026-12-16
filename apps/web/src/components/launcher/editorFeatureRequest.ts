@@ -1,12 +1,21 @@
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readProject, readThreadShell } from "~/state/entities";
-import { source } from "./sourceClient";
+import { t3App } from "./library";
+import { hasT3, source } from "./sourceClient";
 import type { usePreparedSourceChat } from "./useSourceChat";
+
+// T3 has its own managed checkout outside the editor source catalog.
+export function editorFeatureTarget(id: string, prompt: string) {
+  if (!isEditorFeatureRequest(prompt)) return undefined;
+  if (id === t3App.id) return hasT3 ? t3App : undefined;
+  return editorSourceById(id);
+}
 
 // Only explicit product changes leave the canvas. A feature mentioned in a
 // diagram, quotation or question is not permission to start a coding turn.
-export function isEditorFeatureRequest(prompt: string) {
+function isEditorFeatureRequest(prompt: string) {
   const text = prompt
     .toLowerCase()
     .replaceAll("’", "'")
@@ -88,7 +97,9 @@ export async function startEditorFeature(
   if (!current()) return "stale";
   let workspace = activeWorkspace;
   if (!workspace) {
-    const prepared = await source({ action: "editorPrepare", id });
+    const prepared = await source(
+      id === t3App.id ? { action: "prepare" } : { action: "editorPrepare", id },
+    );
     if (!current()) return "stale";
     if (prepared.setupIssue === "cancelled") return "cancelled";
     if (prepared.blocked === "identity") return "blocked";

@@ -1,3 +1,4 @@
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { AppGet } from "./AppGet";
 import { ModActivity } from "./ModActivity";
 import { CommunityMods } from "./CommunityMods";
@@ -15,7 +16,7 @@ import {
   StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { hasWorkspaceDetail, isWorkspaceApp, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
@@ -451,7 +452,7 @@ function Detail({
       await removeEditor(app);
   }
   return (
-    <div className="space-y-5">
+    <div role="region" aria-label={app.name} className="space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
         <ChevronLeftIcon />
         <T>Back</T>
@@ -570,8 +571,22 @@ function Detail({
   );
 }
 export function LauncherHome(props: Props) {
-  const { visit } = useLibrary();
-  return <LauncherPageContent key={visit} {...props} />;
+  const { visit, page } = useLibrary();
+  const environment = usePrimaryEnvironmentId();
+  // Retain a browse session only within this account and workspace catalog.
+  const scope =
+    (props.initialPage ?? page) === "home"
+      ? visit
+      : JSON.stringify([
+          visit,
+          environment,
+          props.entries.map(({ workspaceId, profileId, catalogId }) => [
+            workspaceId,
+            profileId,
+            catalogId,
+          ]),
+        ]);
+  return <LauncherPageContent key={scope} {...props} />;
 }
 function FeaturedRail({ children }: { children: ReactNode }) {
   const gt = useGT();
@@ -682,20 +697,49 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [tab, setTab] = useState<StoreTab>(
     page === "mods" ? "mods" : page === "updates" ? "installed" : "discover",
   );
-  // A link from elsewhere (the New chat Store preview) opens this app's page first.
-  const [selection, setDetail] = useState<ArtcraftApp | ShellAppEntry | null>(
+  const [selection, setSelection] = useState<App | null>(
     () => editors.find((app) => app.id === requestedDetail) ?? null,
   );
+  // A link from elsewhere (the New chat Store preview) opens this app's page first.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request is consumed once the page that honors it has mounted
   useEffect(() => {
     clearRequestedDetail();
   }, []);
+  const scroller = useRef<HTMLElement>(null);
+  const origin = useRef<{ top: number; trigger: HTMLElement | null } | null>(null);
+  function setDetail(app: App | null, trigger?: HTMLElement) {
+    if (app && scroller.current) {
+      origin.current = {
+        top: scroller.current.scrollTop,
+        trigger:
+          trigger ??
+          (document.activeElement instanceof HTMLElement ? document.activeElement : null),
+      };
+    }
+    setSelection(app);
+  }
   const detail =
     selection && "appId" in selection
       ? entries.find(
           (entry) => entry.profileId === selection.profileId && hasWorkspaceDetail(entry),
         )
       : selection;
+  const showingDetail = !!detail;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore DOM focus and scroll before the browser paints the destination.
+  useLayoutEffect(() => {
+    const main = scroller.current;
+    const saved = origin.current;
+    if (!main || !saved) return;
+    if (showingDetail) {
+      main.scrollTop = 0;
+      main.focus({ preventScroll: true });
+    } else {
+      main.scrollTop = saved.top;
+      const trigger = saved.trigger;
+      (trigger && main.contains(trigger) ? trigger : main).focus({ preventScroll: true });
+      origin.current = null;
+    }
+  }, [showingDetail, origin, scroller]);
   const reviewed = useReviewedMods(
     hasSource && (page === "store" || (!!detail && !("appId" in detail))),
   );
@@ -761,12 +805,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         className="flex min-w-0 items-center gap-2 border-b border-border/65 py-3"
       >
         <button
-          onClick={() => {
+          onClick={(event) => {
             if ("appId" in app) {
-              if (workspaceDetails) setDetail(app);
+              if (workspaceDetails) setDetail(app, event.currentTarget);
               else open(app);
             } else if (isLocalApp(app)) open(app);
-            else setDetail(app);
+            else setDetail(app, event.currentTarget);
           }}
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
         >
@@ -853,7 +897,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               className={styles.feature}
               aria-labelledby={`feature-name-${id} feature-action-${id}`}
               aria-describedby={`feature-pitch-${id}`}
-              onClick={() => setDetail(app)}
+              onClick={(event) => setDetail(app, event.currentTarget)}
             >
               <span id={`feature-name-${id}`} className={styles.coverName}>
                 {label(app)}
@@ -905,7 +949,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       data-testid="launcher-home"
     >
       <main
-        key={detail ? key(detail) : inStore ? tab : page}
+        key={inStore ? tab : page}
+        ref={scroller}
+        tabIndex={-1}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
       >
         <div className="mx-auto max-w-[1160px] space-y-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
@@ -1060,176 +1106,180 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               reviewed={reviewed}
               back={() => setDetail(null)}
             />
-          ) : inStore && tab === "installed" ? (
-            <Updates />
-          ) : inStore && tab === "mods" ? (
-            <StoreMods onManage={onOpenMods} query={query}>
-              {(active) => hasSource && <CommunityMods query={query} active={active} />}
-            </StoreMods>
-          ) : query ? (
-            <>
-              {hasSource && inStore ? (
-                <CommunityApps query={query} sort={appSort} empty={emptySearch} />
-              ) : (
-                emptySearch
-              )}
-              {list(searchApps)}
-            </>
-          ) : page === "home" ? (
-            <>
-              {mainApps.length ? (
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
-                  {mainApps.map((app) => {
-                    const pending =
-                      "appId" in app ? opening.includes(app.profileId) : busy === app.id;
-                    return (
-                      <button
-                        key={key(app)}
-                        aria-label={label(app)}
-                        aria-busy={pending}
-                        aria-disabled={"appId" in app ? pending : !!busy}
-                        className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-                        onClick={() => open(app)}
-                      >
-                        <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
-                          <LaunchTile app={app} pending={pending} />
-                        </span>
-                        <span className="max-w-full truncate text-center text-sm leading-5">
-                          {label(app)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="flex justify-center py-12">
-                  <Button variant="outline" onClick={() => selectLauncherPage("store")}>
-                    {gt("Store")}
-                    <ChevronRightIcon />
-                  </Button>
-                </div>
-              )}
-              {featured}
-            </>
-          ) : tab === "discover" ? (
-            <>
-              {featured}
-              <StoreListings>
-                {hasT3 ? (
-                  <div className="-mt-3 flex justify-end">
-                    <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
-                      {gt("See all mods")}
+          ) : null}
+          {/* Keep the listing and sticky download notices in the same scroll boundary. */}
+          <div hidden={showingDetail} className="space-y-6">
+            {inStore && tab === "installed" ? (
+              <Updates />
+            ) : inStore && tab === "mods" ? (
+              <StoreMods onManage={onOpenMods} query={query}>
+                {(active) => hasSource && <CommunityMods query={query} active={active} />}
+              </StoreMods>
+            ) : query ? (
+              <>
+                {hasSource && inStore ? (
+                  <CommunityApps query={query} sort={appSort} empty={emptySearch} />
+                ) : (
+                  emptySearch
+                )}
+                {list(searchApps)}
+              </>
+            ) : page === "home" ? (
+              <>
+                {mainApps.length ? (
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
+                    {mainApps.map((app) => {
+                      const pending =
+                        "appId" in app ? opening.includes(app.profileId) : busy === app.id;
+                      return (
+                        <button
+                          key={key(app)}
+                          aria-label={label(app)}
+                          aria-busy={pending}
+                          aria-disabled={"appId" in app ? pending : !!busy}
+                          className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+                          onClick={() => open(app)}
+                        >
+                          <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
+                            <LaunchTile app={app} pending={pending} />
+                          </span>
+                          <span className="max-w-full truncate text-center text-sm leading-5">
+                            {label(app)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex justify-center py-12">
+                    <Button variant="outline" onClick={() => selectLauncherPage("store")}>
+                      {gt("Store")}
                       <ChevronRightIcon />
                     </Button>
                   </div>
-                ) : null}
-                <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
-                  {discovery.map(({ id, title: category, items }) => (
-                    <section key={id} aria-label={category} className="min-w-0">
-                      <Title
-                        action={
-                          <Button
-                            variant="ghost-muted"
-                            size="sm"
-                            aria-label={gt("See all {category} apps", { category })}
-                            onClick={() => {
-                              setCollection(id);
-                              setTab("apps");
-                            }}
-                          >
-                            {gt("See all")}
-                            <ChevronRightIcon />
-                          </Button>
-                        }
-                      >
-                        {category}
-                      </Title>
-                      {items.map((app) => row(app))}
-                    </section>
-                  ))}
-                </div>
-              </StoreListings>
-              {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
-            </>
-          ) : (
-            <>
-              {selected ? (
-                <section className="space-y-3">
-                  <Button variant="ghost" size="sm" onClick={() => setCollection(null)}>
-                    <ChevronLeftIcon />
-                    {gt("All apps")}
-                  </Button>
-                  <Title>{selected.title}</Title>
-                  {list(selected.items)}
-                </section>
-              ) : (
-                <>
-                  {featured}
-                  {available.length ? (
-                    <section>
-                      <Title
-                        action={
-                          <Select
-                            value={sort}
-                            onValueChange={(value) => {
-                              if (value === "category" || value === "stars" || value === "name")
-                                setSort(value);
-                            }}
-                          >
-                            <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
-                              <SelectValue>
-                                {sort === "category"
-                                  ? gt("Category")
-                                  : sort === "stars"
-                                    ? gt("GitHub stars")
-                                    : gt("Name")}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectPopup>
-                              <SelectItem value="category">{gt("Category")}</SelectItem>
-                              <SelectItem value="stars">
-                                <T>GitHub stars</T>
-                              </SelectItem>
-                              <SelectItem value="name">
-                                <T>Name</T>
-                              </SelectItem>
-                            </SelectPopup>
-                          </Select>
-                        }
-                      >
-                        {sort === "category" ? gt("All apps") : <T>Open-source apps</T>}
-                      </Title>
-                      {sort !== "category" && list(available)}
-                    </section>
+                )}
+                {featured}
+              </>
+            ) : tab === "discover" ? (
+              <>
+                {featured}
+                <StoreListings>
+                  {hasT3 ? (
+                    <div className="-mt-3 flex justify-end">
+                      <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
+                        {gt("See all mods")}
+                        <ChevronRightIcon />
+                      </Button>
+                    </div>
                   ) : null}
-                  {sort === "category" &&
-                    groups.map(({ id, title, items }) => (
-                      <section key={id} aria-label={title}>
-                        <Title>{title}</Title>
-                        {list(items)}
+                  <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                    {discovery.map(({ id, title: category, items }) => (
+                      <section key={id} aria-label={category} className="min-w-0">
+                        <Title
+                          action={
+                            <Button
+                              variant="ghost-muted"
+                              size="sm"
+                              aria-label={gt("See all {category} apps", { category })}
+                              onClick={() => {
+                                setCollection(id);
+                                setTab("apps");
+                              }}
+                            >
+                              {gt("See all")}
+                              <ChevronRightIcon />
+                            </Button>
+                          }
+                        >
+                          {category}
+                        </Title>
+                        {items.map((app) => row(app))}
                       </section>
                     ))}
-                  {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
-                  {otherWorkspace.length ? (
-                    <section>
-                      <Title>
-                        <T>In your workspace</T>
-                      </Title>
-                      {list(otherWorkspace)}
-                    </section>
-                  ) : null}
-                </>
-              )}
-            </>
-          )}
-          {inStore && !detail ? (
-            <footer className="pt-2 text-center text-xs text-muted-foreground">
-              <T>
-                All trademarks belong to their respective owners. Listings do not imply affiliation
-                or endorsement.
-              </T>
-            </footer>
-          ) : null}
+                  </div>
+                </StoreListings>
+                {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
+              </>
+            ) : (
+              <>
+                {selected ? (
+                  <section className="space-y-3">
+                    <Button variant="ghost" size="sm" onClick={() => setCollection(null)}>
+                      <ChevronLeftIcon />
+                      {gt("All apps")}
+                    </Button>
+                    <Title>{selected.title}</Title>
+                    {list(selected.items)}
+                  </section>
+                ) : (
+                  <>
+                    {featured}
+                    {available.length ? (
+                      <section>
+                        <Title
+                          action={
+                            <Select
+                              value={sort}
+                              onValueChange={(value) => {
+                                if (value === "category" || value === "stars" || value === "name")
+                                  setSort(value);
+                              }}
+                            >
+                              <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                                <SelectValue>
+                                  {sort === "category"
+                                    ? gt("Category")
+                                    : sort === "stars"
+                                      ? gt("GitHub stars")
+                                      : gt("Name")}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectPopup>
+                                <SelectItem value="category">{gt("Category")}</SelectItem>
+                                <SelectItem value="stars">
+                                  <T>GitHub stars</T>
+                                </SelectItem>
+                                <SelectItem value="name">
+                                  <T>Name</T>
+                                </SelectItem>
+                              </SelectPopup>
+                            </Select>
+                          }
+                        >
+                          {sort === "category" ? gt("All apps") : <T>Open-source apps</T>}
+                        </Title>
+                        {sort !== "category" && list(available)}
+                      </section>
+                    ) : null}
+                    {sort === "category" &&
+                      groups.map(({ id, title, items }) => (
+                        <section key={id} aria-label={title}>
+                          <Title>{title}</Title>
+                          {list(items)}
+                        </section>
+                      ))}
+                    {hasSource ? <CommunityApps query={query} sort={appSort} /> : null}
+                    {otherWorkspace.length ? (
+                      <section>
+                        <Title>
+                          <T>In your workspace</T>
+                        </Title>
+                        {list(otherWorkspace)}
+                      </section>
+                    ) : null}
+                  </>
+                )}
+              </>
+            )}
+            {inStore ? (
+              <footer className="pt-2 text-center text-xs text-muted-foreground">
+                <T>
+                  All trademarks belong to their respective owners. Listings do not imply
+                  affiliation or endorsement.
+                </T>
+              </footer>
+            ) : null}
+          </div>
         </div>
       </main>
     </div>
