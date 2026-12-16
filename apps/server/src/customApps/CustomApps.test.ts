@@ -2237,6 +2237,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             AGENT_NATIVE_DEFAULT_SKIN: "house",
             AGENT_NATIVE_INCLUDE_REFERENCE_SKIN: "0",
           });
+          // The House default is environment only: no other skin or theme override reaches the
+          // runner, and the preview URL carries no query, so URL params and saved preferences win.
+          expect(
+            Object.keys(env ?? {})
+              .filter((name) => /SKIN|THEME/i.test(name))
+              .sort(),
+          ).toEqual(["AGENT_NATIVE_DEFAULT_SKIN", "AGENT_NATIVE_INCLUDE_REFERENCE_SKIN"]);
+          const previewUrl = (yield* apps.status()).apps[publicId]?.localPreview?.url ?? "";
+          expect(previewUrl).toBe("http://127.0.0.1:4321/" + publicId);
+          expect(new URL(previewUrl).search).toBe("");
           const calls = fixture.calls.map((call) => `${call.command} ${call.args.join(" ")}`);
           expect(calls.some((call) => call.includes("BuilderIO/agent-native.git"))).toBe(true);
           expect(calls.some((call) => call.includes("agent-native-labs"))).toBe(false);
