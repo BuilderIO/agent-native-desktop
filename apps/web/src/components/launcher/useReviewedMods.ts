@@ -89,10 +89,12 @@ function recover(status: ReviewedStatus): ReviewedStatus {
   let canRetry = status.canRetry;
   const items = status.items.map((item): ReviewedMod => {
     if (!interrupted.has(item.id)) return item;
-    if (item.installed || item.phase !== "idle" || item.disabledReason || item.canAdapt) {
+    if (item.installed || item.phase !== "idle" || item.canAdapt) {
       interrupted.delete(item.id);
       return item;
     }
+    // A preview blocks the card until Keep or Discard refreshes the catalog.
+    if (item.disabledReason) return item;
     canRetry = true;
     return {
       ...item,
@@ -250,7 +252,7 @@ async function request(
     const next = recover(reviewedStatus);
     update(next);
     const jobsBefore = modJobStore.list();
-    modJobStore.observe(observeGets(next));
+    modJobStore.observe({ ...observeGets(next), interrupted });
     trackFinishedModJobs(jobsBefore, modJobStore.list());
     if (reviewedStatus.busy) timer = setTimeout(() => void refresh(), 600);
     else if (wasBusy || action !== "reviewedList") {

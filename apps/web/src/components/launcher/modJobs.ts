@@ -56,7 +56,11 @@ export type InstallerItem = {
   phase: "idle" | ModJobPhase;
   error?: string;
 };
-export type InstallerStatus = { items: readonly InstallerItem[]; busy: boolean };
+export type InstallerStatus = {
+  items: readonly InstallerItem[];
+  busy: boolean;
+  interrupted?: ReadonlySet<string>;
+};
 
 const KEEP = 20;
 const STORAGE_KEY = "agent-native.modJobs.v1";
@@ -131,7 +135,7 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
     if (!live) return item;
     if (live.installed && live.reopenRequired && live.phase === "installed")
       return { ...item, phase: "installed", savedForReopen: true };
-    if (live.phase === "failed") {
+    if (live.phase === "failed" || (live.phase === "idle" && status.interrupted?.has(item.id))) {
       return { ...item, phase: "failed", failure: classifyFailure(live.error) };
     }
     if (live.phase === "idle") {
