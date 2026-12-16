@@ -34,26 +34,28 @@ export function useMacAppMenu(entry: ShellAppEntry) {
       });
   }
 
-  async function run() {
+  function run() {
     if (busy || installed === undefined) return;
     const id = ++request.current;
     const install = !installed;
     setBusy(true);
-    try {
-      const reply = await source({
-        action: install ? "macAppInstall" : "macAppRemove",
-        macApp,
+    void source({
+      action: install ? "macAppInstall" : "macAppRemove",
+      macApp,
+    })
+      .then((reply) => {
+        if (id === request.current) setInstalled(reply.macApp?.installed);
+      })
+      .catch((cause) => {
+        toastManager.add({
+          type: "error",
+          title: install ? gt("Could not install the Mac app") : gt("Could not remove the Mac app"),
+          description: formatLauncherError(cause, ""),
+        });
+      })
+      .finally(() => {
+        if (id === request.current) setBusy(false);
       });
-      if (id === request.current) setInstalled(reply.macApp?.installed);
-    } catch (cause) {
-      toastManager.add({
-        type: "error",
-        title: install ? gt("Could not install the Mac app") : gt("Could not remove the Mac app"),
-        description: formatLauncherError(cause, ""),
-      });
-    } finally {
-      if (id === request.current) setBusy(false);
-    }
   }
 
   return {
