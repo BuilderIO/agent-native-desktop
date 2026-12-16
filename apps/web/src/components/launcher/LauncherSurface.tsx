@@ -265,6 +265,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
   const gt = useGT();
+  const [localAppActions, setLocalAppActions] = useState<HTMLDivElement | null>(null);
   const [editions, setEditions] = useState<Record<string, number>>({});
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
@@ -373,7 +374,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   // Keep the workspace mounted when the first editor opens or the last one closes.
   const listing = sourceChat && panel === "chat" && active && proposalMessage && styleWorkspace;
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
-  const show = enabled && !!tab && !appPaneHidden && (home || sideChat);
+  const show =
+    enabled && !!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat);
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
       enabled &&
@@ -400,13 +402,13 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         )}
         aria-label={gt("Editor")}
       >
-        {show && !workspaceApp ? <LauncherTabs /> : null}
+        {show && !workspaceApp ? <LauncherTabs localAppActions={setLocalAppActions} /> : null}
         <div className="relative flex min-h-0 flex-1">
           {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
           <div
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
           >
-            {tabs.map(({ app, url, version, photo, pendingMods }) => (
+            {tabs.map(({ app, url, version, photo, pendingMods, buildDraft }) => (
               <div
                 key={app.id}
                 data-style-tab={app.id}
@@ -418,6 +420,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
               >
                 {isLocalApp(app) ? (
                   <LocalAppEditor
+                    actionsHost={localAppActions}
+                    buildDraft={buildDraft}
                     app={app}
                     url={url}
                     visible={show && !listing && active === app.id}
