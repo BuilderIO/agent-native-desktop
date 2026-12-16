@@ -17,6 +17,7 @@ import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
+import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
@@ -1029,7 +1030,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434";
+    const newId = "t3:6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -1139,6 +1140,7 @@ it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
 });
 
 it.each([
+  [sidebarV4, sidebar],
   [sidebarV3, sidebar],
   [previousSidebar, sidebar],
   [sidebarV2, sidebar],
