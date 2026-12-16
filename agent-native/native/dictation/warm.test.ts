@@ -66,7 +66,7 @@ async function fixture(onLevel?: (level: number) => void, microphoneId?: () => s
   };
 }
 
-it("arms once with a real output root and reuses the capture host", async () => {
+it("reuses the capture host but releases the microphone between recordings", async () => {
   const { warm, request, stop, createCapture, stateDir } = await fixture();
   await warm.enable();
   await warm.enable();
@@ -77,9 +77,46 @@ it("arms once with a real output root and reuses the capture host", async () => 
     await warm.port.request("capture.audio.stop", {});
     await warm.port.stop();
   }
+  expect(request.mock.calls.filter(([method]) => method === "capture.voice.arm")).toHaveLength(2);
+  expect(request.mock.calls.filter(([method]) => method === "capture.voice.disarm")).toHaveLength(
+    2,
+  );
   expect(createCapture).toHaveBeenCalledOnce();
   expect(stop).not.toHaveBeenCalled();
   await warm.dispose();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("keeps device refresh silent and releases the selected microphone after an interrupted press", async () => {
+  let device = "before";
+  const { warm, request } = await fixture(undefined, () => device);
+  await warm.prepare();
+  device = "after";
+  await warm.prepare();
+  expect(request).not.toHaveBeenCalled();
+  const arming = deferred<unknown>();
+  request.mockImplementationOnce(() => arming.promise);
+  const press = warm.mark();
+  expect(request).toHaveBeenCalledWith(
+    "capture.voice.arm",
+    expect.objectContaining({ microphoneId: "after" }),
+  );
+  const cancel = warm.unmark();
+  arming.resolve(undefined);
+  await Promise.all([press, cancel]);
+  expect(request).toHaveBeenLastCalledWith("capture.voice.disarm", {});
+  await warm.prepare();
+  expect(request.mock.calls.filter(([method]) => method === "capture.voice.arm")).toHaveLength(1);
+});
+
+it("closes the helper when releasing the microphone fails", async () => {
+  const { warm, stop, request } = await fixture();
+  await warm.prepare();
+  await warm.mark();
+  request.mockImplementation(async (method) => {
+    if (method === "capture.voice.disarm") throw new Error("disarm failed");
+  });
+  await expect(warm.unmark()).rejects.toThrow("disarm failed");
   expect(stop).toHaveBeenCalledOnce();
 });
 
@@ -101,6 +138,7 @@ it("preserves the recovery error when stopping a recording fails, even after dis
   await expect(warm.port.request("capture.audio.stop", {})).rejects.toThrow(
     "retained for recovery",
   );
+  expect(request).toHaveBeenLastCalledWith("capture.voice.disarm", {});
   await expect(warm.port.stop()).rejects.toThrow("retained for recovery");
   await warm.dispose();
   await expect(warm.port.stop()).rejects.toThrow("retained for recovery");

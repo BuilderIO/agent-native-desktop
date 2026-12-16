@@ -224,7 +224,7 @@ it("keeps Git and Calendar descriptions on the page without tinted panels or obs
 });
 
 it.each([320, 1100])(
-  "keeps app screenshots in one scrollable row above the full description at %i px",
+  "stacks app screenshots on narrow surfaces and scrolls horizontally on wide surfaces at %i px",
   async (width) => {
     await page.viewport(width + 40, 820);
     const view = (id: string) => (
@@ -244,18 +244,31 @@ it.each([320, 1100])(
       const text = screen.getByText(descriptionFor(id)!, { exact: true }).element();
       expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight + 1);
       expect(screen.container.scrollWidth).toBeLessThanOrEqual(width + 40);
-      const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();
+      const more = screen.getByRole("button", { name: "Show more", exact: true });
+      const shots = screen.getByRole("button", { name: /^Enlarge / });
+      if (width === 320 && count > 2) {
+        expect(shots.elements()).toHaveLength(2);
+        await more.click();
+        expect(shots.elements()).toHaveLength(count);
+        await screen.getByRole("button", { name: "Show less" }).click();
+        expect(shots.elements()).toHaveLength(2);
+        await more.click();
+      } else expect(more.query()).toBeNull();
+      const frames = shots.elements();
       expect(frames).toHaveLength(count);
       if (count === 0) continue;
       const strip = frames[0]!.parentElement!;
       const top = frames[0]!.getBoundingClientRect().top;
-      for (const frame of frames) {
+      for (const [index, frame] of frames.entries()) {
         const rect = frame.getBoundingClientRect();
-        expect(rect.top).toBeCloseTo(top);
+        if (width === 320 && index > 0)
+          expect(rect.top).toBeGreaterThan(frames[index - 1]!.getBoundingClientRect().bottom);
+        else expect(rect.top).toBeCloseTo(top);
         expect(rect.width / rect.height).toBeCloseTo(1.6, 2);
         expect(rect.bottom).toBeLessThan(text.getBoundingClientRect().top);
       }
-      if (count > 1) {
+      if (width === 320) expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
+      else if (count > 1) {
         expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
         expect(getComputedStyle(strip).overflowX).toBe("auto");
       }

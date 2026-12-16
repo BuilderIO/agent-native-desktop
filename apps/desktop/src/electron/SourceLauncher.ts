@@ -34,6 +34,13 @@ import sourcePins from "../../../../agent-native/mods/source-lock.json" with { t
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { createDBeaverApp, defaultDBeaverRunner, DBEAVER_ASSISTANT } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
+import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
+import {
+  createNativeWindowTiler,
+  defaultNativeWindowMode,
+  type NativeWindowMode,
+  type TileWindow,
+} from "./NativeWindowTiler.ts";
 import { createEditorBuildTools } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
@@ -358,6 +365,7 @@ export const sourceRequest = Schema.Struct({
     "import",
     "pop",
     "dock",
+    "nativeWindow",
     "shortcut",
     "shortcutPreference",
     "desktopShortcut",
@@ -458,6 +466,9 @@ export const sourceRequest = Schema.Struct({
   appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   dbeaverParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  nativeWindowMode: Schema.optional(Schema.Literals(["docked", "side-by-side", "off"])),
+  nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  nativeHidden: Schema.optional(Schema.Boolean),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   rect: Schema.optional(
     Schema.NullOr(
@@ -748,7 +759,6 @@ export function createSourceLauncher(
   const editorFiles = createEditorModFile();
   const gitDir = process.env.AGENT_NATIVE_MOD_CATALOG_GIT_DIR;
   const team = createModCatalog(
-    undefined,
     NodePath.join(root, "team-catalog"),
     gitDir,
     undefined,
@@ -1359,6 +1369,27 @@ export function createSourceLauncher(
         return withLocalModWork(() => dispatch(request, owner));
     }
   }
+  // The mode lives for the app session; AGENT_NATIVE_NATIVE_WINDOW_MODE sets the starting value.
+  let nativeWindowMode: NativeWindowMode | undefined;
+  // Set when electron loads on the first placement.
+  let screenFor: (bounds: Electron.Rectangle) => Electron.Rectangle = (bounds) => bounds;
+  const nativeTiler = createNativeWindowTiler({
+    mode: () => nativeWindowMode ?? defaultNativeWindowMode(),
+    workAreaFor: (bounds) => screenFor(bounds),
+  });
+  // Runs beside the launch so a slow or refused placement never delays or fails it.
+  function tileNativeApp(owner: Electron.WebContents | undefined, processName: string) {
+    if (!owner || owner.isDestroyed()) return;
+    void import("electron")
+      .then(({ BrowserWindow, screen }) => {
+        screenFor = (bounds) => screen.getDisplayMatching(bounds).workArea;
+        const shell = BrowserWindow.fromWebContents(owner);
+        if (!shell) return;
+        return nativeTiler.tile(shell as unknown as TileWindow, processName);
+      })
+      .catch(() => {});
+  }
+
   async function dispatch(
     {
       action,
@@ -1369,6 +1400,9 @@ export function createSourceLauncher(
       ids,
       rect,
       theme,
+      nativeWindowMode: requestedNativeMode,
+      nativeProcess,
+      nativeHidden,
       mod,
       page,
       retryStartup,
@@ -1694,8 +1728,11 @@ export function createSourceLauncher(
       }
       return { git: await gitDesktop.install() };
     }
-    if (action === "gitLaunch")
-      return { git: await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {}) };
+    if (action === "gitLaunch") {
+      const git = await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {});
+      tileNativeApp(owner, githubDesktopSource.productName);
+      return { git };
+    }
     if (action === "gitRemove") return { git: await gitDesktop.remove() };
     if (action === "gitLaunchPreview")
       return {
@@ -1744,12 +1781,13 @@ export function createSourceLauncher(
       return { gitResult: await gitDesktop.action(gitAction, gitParams) };
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
-    if (action === "appflowyLaunch")
-      return {
-        appflowy: await appflowy.launch(
-          enabled === undefined ? undefined : { assistantEnabled: enabled },
-        ),
-      };
+    if (action === "appflowyLaunch") {
+      const launched = await appflowy.launch(
+        enabled === undefined ? undefined : { assistantEnabled: enabled },
+      );
+      tileNativeApp(owner, "AppFlowy");
+      return { appflowy: launched };
+    }
     if (action === "appflowyLaunchPreview")
       return { appflowy: await appflowy.launch({ preview: true }) };
     if (action === "appflowySetAssistant")
@@ -1814,12 +1852,13 @@ export function createSourceLauncher(
       return { mailspring: await mailspring.remove({ deleteData: enabled === true }) };
     if (action === "dbeaverStatus") return { dbeaver: await dbeaver.status() };
     if (action === "dbeaverInstall") return { dbeaver: await dbeaver.install() };
-    if (action === "dbeaverLaunch")
-      return {
-        dbeaver: await dbeaver.launch(
-          enabled === undefined ? undefined : { assistantEnabled: enabled },
-        ),
-      };
+    if (action === "dbeaverLaunch") {
+      const launched = await dbeaver.launch(
+        enabled === undefined ? undefined : { assistantEnabled: enabled },
+      );
+      tileNativeApp(owner, "DBeaver");
+      return { dbeaver: launched };
+    }
     if (action === "dbeaverLaunchPreview")
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
@@ -2253,6 +2292,12 @@ export function createSourceLauncher(
     if (action === "bounds") {
       if (owner) view?.bounds(owner, rect ?? null, theme);
       return {};
+    }
+    if (action === "nativeWindow") {
+      if (requestedNativeMode) nativeWindowMode = requestedNativeMode;
+      if (nativeProcess && nativeHidden !== undefined)
+        nativeTiler.setHidden(nativeProcess, nativeHidden);
+      return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
     }
     if (action === "dock") {
       view?.dock();

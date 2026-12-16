@@ -31,7 +31,7 @@ export const sourcePackages = {
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
-    patchId: "da6dde806ce72ab618fe8cfcab525bf1c1700d63d2670fff1e62554f28e521ec",
+    patchId: "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
   },
   "photocraft-history": {
     manifest: photocraftHistory,

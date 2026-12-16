@@ -5,7 +5,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { hasSource, type SourceMod } from "./sourceClient";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { ReviewedGroupUndo, ReviewedPreviewNotice } from "./ReviewedAction";
-import { artworkRank, currentT3Revision, reviewedT3Id } from "./T3ModCard";
+import { InstalledMod, artworkRank, currentT3Revision, reviewedT3Id } from "./T3ModCard";
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
@@ -115,15 +115,18 @@ export function EditorModStore(props: Props) {
   const detail = mods.find((mod) => mod.id === selected);
   const browsing = !custom && !listing && !detail;
   const title = gt("{name} mods", { name: app.name });
-  function action({ id, name, inverted }: (typeof mods)[number]) {
+  function optionActions({ id, name, inverted }: (typeof mods)[number]) {
     const installed = !!library.installed[app.id]?.mods.includes(id) !== inverted;
-    return (
-      <ModAction
-        name={name}
-        installed={installed}
-        onChange={(enable) => toggleMod(app.id, id, enable !== inverted)}
-      />
-    );
+    return {
+      installedStatus: installed && <InstalledMod />,
+      action: (
+        <ModAction
+          name={name}
+          installed={installed}
+          onChange={(enable) => toggleMod(app.id, id, enable !== inverted)}
+        />
+      ),
+    };
   }
   function back() {
     if (t3?.requested || (custom && t3?.review)) {
@@ -249,7 +252,7 @@ export function EditorModStore(props: Props) {
               />
             ))}
             {comments && <CommentPreview />}
-            {agentMentions && <AgentMentionsMod appId={app.id} />}
+            {agentMentions && <AgentMentionsMod sidebar appId={app.id} />}
             {results.some(({ item }) => item.canUndo) && (
               <ReviewedGroupUndo controller={reviewed} appId={app.id} />
             )}
@@ -266,7 +269,7 @@ export function EditorModStore(props: Props) {
                     promoId={app.id + ":" + mod.id}
                     name={mod.name}
                     summary={mod.summary}
-                    action={action(mod)}
+                    {...optionActions(mod)}
                     onDetail={() => select(mod.id)}
                   />
                 ))}
@@ -288,7 +291,7 @@ export function EditorModStore(props: Props) {
             promoId={app.id + ":" + detail.id}
             name={detail.name}
             summary={detail.summary}
-            action={action(detail)}
+            {...optionActions(detail)}
           />
         </div>
       )}

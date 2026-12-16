@@ -491,3 +491,29 @@ export function editorRecipients(
       ),
   );
 }
+
+/** First line of a mention prompt: the person wrote only the comment inside it, not the instructions around it. */
+const ALWAYS_ON_MENTION_MARKER = "[always-on mention]";
+
+/** The agent gets every paragraph; the JSON message content is always last. */
+export function buildAlwaysOnMentionPrompt(paragraphs: ReadonlyArray<string>, content: string) {
+  return [ALWAYS_ON_MENTION_MARKER, ...paragraphs.filter(Boolean), content].join("\n\n");
+}
+
+/** What the person wrote in a mention prompt, or null when the text is not one. */
+export function readAlwaysOnMentionPrompt(
+  text: string,
+): { readonly sender: string; readonly text: string } | null {
+  if (!text.startsWith(ALWAYS_ON_MENTION_MARKER)) return null;
+  const content = text.slice(text.lastIndexOf("\n\n") + 2);
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const { sender, text: comment } = parsed as { sender?: unknown; text?: unknown };
+    return typeof sender === "string" && typeof comment === "string"
+      ? { sender, text: comment }
+      : null;
+  } catch {
+    return null;
+  }
+}

@@ -4,7 +4,7 @@ Find Classic UI under View → Panels. Tools dock across the top, with Layers on
 
 ## Behavior and checks
 
-Dock the tools in a full-width top bar, with layers docked on the left and properties on the right, like classic Figma. Reuse the existing tool actions and flyouts and keep every control reachable. Preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.
+Dock the tools in a full-width top bar, with layers docked on the left and properties on the right, like classic Figma. Reuse the existing tool actions and flyouts and keep every control reachable. Preserve keyboard shortcuts and allow narrow windows without clipping. Check the dark top bar, square blue active tool and zoom control in the bar. Verify that drawing a shape and undoing it still works.
 
 ## Source and adaptation
 
