@@ -59,6 +59,7 @@ import { restoreWindowWidth } from "./windowWidth";
 import { useEditorChat } from "./useEditorChat";
 import { AppTile } from "./StoreArt";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
+import { AppHistoryButton } from "./CheckpointPopover";
 
 /**
  * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
@@ -422,6 +423,9 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
       {current && <WindowModeMenu appId={current.id} />}
+      {(selected ? !pickerOpen : supportsMods) && (
+        <AppHistoryButton current={current} selected={selected} />
+      )}
       {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
       {supportsMods && (
         <Button

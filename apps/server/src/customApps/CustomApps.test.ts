@@ -373,6 +373,71 @@ const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (local-only)", (it) => {
+  it.effect(
+    "restores versions forward and keeps unsaved edits, mods and user data consistent",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ realGit: true });
+        const labs = yield* cloneLabs(fixture.base, fixture.root);
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const { path, modTrailer } = yield* apps.installMod("mail-2", "mail-triage-lanes");
+          const file = (name: string) => fixture.join(path, "templates/mail-2", name);
+          const exists = (name: string) => fixture.fs.exists(file(name));
+          const titles = () =>
+            apps
+              .checkpoints("mail-2")
+              .pipe(Effect.map((result) => result.checkpoints.map((entry) => entry.title)));
+          yield* fixture.fs.writeFileString(file("lanes"), "added");
+          const mod = yield* apps.publish("mail-2", "Add lanes", modTrailer);
+          yield* fixture.fs.writeFileString(file("second"), "added");
+          yield* apps.publish("mail-2", "Second");
+          const data = fixture.join(path, "../../local-server/mail-2/notes.db");
+          yield* fixture.fs.makeDirectory(fixture.join(data, ".."), { recursive: true });
+          yield* fixture.fs.writeFileString(data, "user data");
+          yield* fixture.fs.writeFileString(file("notes"), "unsaved");
+          expect((yield* apps.checkpoints("mail-2")).dirty).toBe(true);
+          expect(yield* titles()).toEqual(["Second", "Add lanes", "Original"]);
+
+          const back = yield* apps.restoreCheckpoint("mail-2", mod.build.sha);
+          expect(back.conflicts).toEqual([]);
+          expect(back.record?.installedMods?.map((entry) => entry.commitSha)).toEqual([
+            mod.build.sha,
+          ]);
+          expect(yield* exists("lanes")).toBe(true);
+          expect(yield* exists("second")).toBe(false);
+          expect(yield* exists("notes")).toBe(false);
+          expect(yield* titles()).toEqual([
+            "Restored: Add lanes",
+            "Before restoring Add lanes",
+            "Second",
+            "Add lanes",
+            "Original",
+          ]);
+          const listed = yield* apps.checkpoints("mail-2");
+          expect(listed.dirty).toBe(false);
+          expect(listed.checkpoints[0]?.current).toBe(true);
+
+          // The unsaved edits a restore replaced are one restore away.
+          const undo = yield* apps.restoreCheckpoint("mail-2", listed.checkpoints[1]!.id);
+          expect(undo.record?.installedMods).toHaveLength(1);
+          expect(yield* fixture.fs.readFileString(file("notes"))).toBe("unsaved");
+          expect(yield* exists("second")).toBe(true);
+
+          const original = yield* apps.restoreCheckpoint("mail-2", "original");
+          expect(original.record?.installedMods ?? []).toEqual([]);
+          expect(yield* exists("lanes")).toBe(false);
+          expect(yield* labs.git(path, "log", "-1", "--format=%b")).toContain(
+            "Restored-To: original",
+          );
+          expect(yield* labs.git(path, "status", "--porcelain")).toBe("");
+          expect(yield* fixture.fs.readFileString(data)).toBe("user data");
+          expect(
+            (yield* apps.restoreCheckpoint("mail-2", "f".repeat(40)).pipe(Effect.flip)).reason,
+          ).toBe("invalid_input");
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
   it.effect("keeps a mod removed across a rebase until explicitly reinstalled", () =>
     Effect.gen(function* () {
       const fixture = yield* setup({ realGit: true });

@@ -242,3 +242,29 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   await userEvent.keyboard("{Escape}");
   await expect.element(button("New tab")).toHaveFocus();
 });
+
+it("shows History beside Mods for a source editor and restores a version from it", async () => {
+  bridge.selected = null;
+  bridge.guests = [];
+  const checkpoints = [
+    { id: "a".repeat(40), title: "Added dark canvas", at: 1, current: true },
+    { id: "original", title: "Original", current: false },
+  ];
+  bridge.source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "editorCheckpoints") return { checkpoints, dirty: false };
+    if (action === "editorCheckpointRestore") return { saved: true };
+    return {};
+  });
+  setPickerOpen(false);
+  order(tabKey(editor));
+  await using _ = await render(<Pane />);
+  await button("History").click();
+  await expect.element(page.getByText("Added dark canvas")).toBeVisible();
+  expect(bridge.source).toHaveBeenCalledWith({ action: "editorCheckpoints", id: editor.id });
+  await button("Restore").click();
+  expect(bridge.source).toHaveBeenCalledWith({
+    action: "editorCheckpointRestore",
+    id: editor.id,
+    checkpointId: "original",
+  });
+});

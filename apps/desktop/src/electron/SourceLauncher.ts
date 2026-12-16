@@ -104,6 +104,14 @@ import {
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
+import { CheckpointConflictError } from "./Checkpoints.ts";
+
+// A version that no longer fits is an answer the History list shows, not a failure.
+const isCheckpointConflict = Schema.is(CheckpointConflictError);
+function conflictReply(error: unknown): { conflict: true } {
+  if (isCheckpointConflict(error)) return { conflict: true };
+  throw error;
+}
 
 // The first file identifies a proposal. Watch its artwork and metadata without reading their contents.
 async function proposalStamp(folder: string, names: readonly string[]) {
@@ -339,6 +347,9 @@ export const sourceRequest = Schema.Struct({
     "editorSave",
     "editorDiscard",
     "editorRollback",
+    "editorCheckpoints",
+    "editorCheckpointSave",
+    "editorCheckpointRestore",
     "editorUpgrade",
     "editorShare",
     "editorExport",
@@ -357,6 +368,9 @@ export const sourceRequest = Schema.Struct({
     "save",
     "discard",
     "rollback",
+    "checkpoints",
+    "checkpointSave",
+    "checkpointRestore",
     "apply",
     "submit",
     "sync",
@@ -451,6 +465,9 @@ export const sourceRequest = Schema.Struct({
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  checkpointId: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
+  ),
   // Team mods: the listing is sanitized and capped by the team client, never trusted here.
   teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -1452,6 +1469,7 @@ export function createSourceLauncher(
       reviewedCss,
       reviewedDigest,
       receiptId,
+      checkpointId,
       teamKey,
       teamBase,
       teamEnv,
@@ -1700,6 +1718,8 @@ export function createSourceLauncher(
           "save",
           "discard",
           "rollback",
+          "checkpointSave",
+          "checkpointRestore",
           "studioRemove",
           "opencodeRemove",
         ].includes(action))
@@ -2215,6 +2235,19 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorCheckpoints":
+          return await editorEditions.checkpoints(id);
+        case "editorCheckpointSave":
+          await editorEditions.saveCheckpoint(id);
+          return await editorEditions.checkpoints(id);
+        case "editorCheckpointRestore": {
+          if (!checkpointId) throw new Error("Choose a version to restore.");
+          const setupIssue = await setupEditor();
+          if (setupIssue) return setupReply(setupIssue);
+          return await editorEditions
+            .restoreCheckpoint(id, checkpointId)
+            .then(withEditionUrl, conflictReply);
+        }
         case "editorShare":
           // Only the saved edition is ever offered, never the live draft.
           return { share: (await editorEditions.shareDiff(id)) ?? null };
@@ -2562,6 +2595,23 @@ export function createSourceLauncher(
           installing = undefined;
           await production();
           break;
+        case "checkpoints":
+          return await editions.checkpoints();
+        case "checkpointSave":
+          await editions.saveCheckpoint();
+          return await editions.checkpoints();
+        case "checkpointRestore": {
+          if (!checkpointId || previewing) throw new Error("Keep or discard the preview first.");
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
+          const restored = await editions
+            .restoreCheckpoint(checkpointId)
+            .then((clientDir) => ({ clientDir }), conflictReply);
+          if (!("clientDir" in restored)) return restored;
+          await publishT3Client(restored.clientDir);
+          appliedDraft = true;
+          return { applied: true };
+        }
         case "discard":
           await editions.discard(reviewedPatch);
           installing = undefined;

@@ -9,6 +9,8 @@ import {
   CustomAppPublishInput,
   CustomAppRecord,
   CustomAppRevertModInput,
+  CustomAppRestoreCheckpointInput,
+  type CustomAppCheckpointsResult,
   CustomAppSaveModInput,
   CustomAppTransferModInput,
   type CustomAppForkResult,
@@ -142,6 +144,7 @@ const patchArgs = [
   "--unified=3",
 ];
 const decodeRevertMod = Schema.decodeEffect(CustomAppRevertModInput);
+const decodeRestoreCheckpoint = Schema.decodeEffect(CustomAppRestoreCheckpointInput);
 const decodeInstallMod = Schema.decodeEffect(CustomAppInstallModInput);
 const CuratedModManifest = Schema.Struct({
   id: Schema.String,
@@ -223,6 +226,13 @@ export class CustomApps extends Context.Service<
     readonly revertMod: (
       appId: string,
       commitSha: string,
+    ) => Effect.Effect<CustomAppRevertModResult, CustomAppError>;
+    readonly checkpoints: (
+      appId: string,
+    ) => Effect.Effect<CustomAppCheckpointsResult, CustomAppError>;
+    readonly restoreCheckpoint: (
+      appId: string,
+      checkpointId: string,
     ) => Effect.Effect<CustomAppRevertModResult, CustomAppError>;
     readonly select: (
       appId: string,
@@ -1401,6 +1411,122 @@ const make = Effect.gen(function* () {
     yield* refreshInstalledMods(appId);
     return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
   }, lock.withPermit);
+  // The app's own commits are its versions. Upstream merges are not shown.
+  const checkpointLog = Effect.fn("CustomApps.checkpointLog")(function* (appId: string) {
+    const result = yield* git(
+      [
+        "log",
+        "--no-merges",
+        "--max-count=50",
+        "--format=%H%x1f%ct%x1f%s%x1e",
+        `origin/${PROD_BRANCH}..HEAD`,
+      ],
+      worktree(appId),
+      "read checkpoints",
+    );
+    return result.stdout.split("\u001e").flatMap((entry) => {
+      const [id = "", at = "", subject = ""] = entry.trim().split("\u001f");
+      if (!/^[0-9a-f]{40}$/.test(id)) return [];
+      const title = subject.replace(/^custom\([^)]*\):\s*/, "").trim() || "Saved changes";
+      return [{ id, at: Number(at), title }];
+    });
+  });
+  const checkpoints = Effect.fn("CustomApps.checkpoints")(function* (appId: string) {
+    yield* requireRecord(appId);
+    const entries = yield* checkpointLog(appId);
+    const status = yield* git(["status", "--porcelain"], worktree(appId), "read worktree status");
+    return {
+      dirty: status.stdout.trim().length > 0,
+      checkpoints: [
+        ...entries.map((entry, index) => ({ ...entry, current: index === 0 })),
+        { id: "original", title: "Original", current: entries.length === 0 },
+      ],
+    };
+  }, lock.withPermit);
+  // Restoring only adds commits: unsaved edits are committed first, then the target's files are
+  // committed on top. User data lives outside the worktree and is never touched.
+  const restoreCheckpoint = Effect.fn("CustomApps.restoreCheckpoint")(function* (
+    appId: string,
+    checkpointId: string,
+  ) {
+    const operation = "restore checkpoint";
+    yield* decodeRestoreCheckpoint({ appId, checkpointId }).pipe(
+      Effect.mapError((cause) => new CustomAppError({ operation, reason: "invalid_input", cause })),
+    );
+    const record = yield* requireRecord(appId);
+    yield* checkBranch(appId, record.branch);
+    const path = worktree(appId);
+    const unresolved = yield* conflicts(appId);
+    if (unresolved.length) {
+      yield* save({ ...state.apps, [appId]: { ...record, conflicts: unresolved } });
+      return { conflicts: unresolved };
+    }
+    const base = (yield* git(
+      ["merge-base", `origin/${PROD_BRANCH}`, "HEAD"],
+      path,
+      "read app base",
+    )).stdout.trim();
+    const target =
+      checkpointId === "original"
+        ? { id: base, title: "Original" }
+        : (yield* checkpointLog(appId)).find((entry) => entry.id === checkpointId);
+    if (!target) return yield* new CustomAppError({ operation, reason: "invalid_input" });
+    if ((yield* git(["status", "--porcelain"], path, "read worktree status")).stdout.trim()) {
+      yield* git(["add", "--all"], path, "stage changes");
+      yield* git(
+        ["commit", "-m", buildCustomCommitMessage(appId, `Before restoring ${target.title}`)],
+        path,
+        "save unsaved changes",
+      );
+    }
+    const targetBase = (yield* git(
+      ["merge-base", `origin/${PROD_BRANCH}`, target.id],
+      path,
+      "read version base",
+    )).stdout.trim();
+    let tree = (yield* git(
+      ["rev-parse", `${target.id}^{tree}`],
+      path,
+      "read version",
+    )).stdout.trim();
+    if (targetBase !== base) {
+      // The version predates an upstream merge: lay its own changes onto the current upstream.
+      const merged = yield* git(
+        [
+          "merge-tree",
+          "--write-tree",
+          "--name-only",
+          "--no-messages",
+          `--merge-base=${targetBase}`,
+          base,
+          target.id,
+        ],
+        path,
+        "replay version",
+        [0, 1],
+      );
+      const [result = "", ...paths] = merged.stdout.trim().split("\n");
+      if (merged.code !== 0) return { conflicts: paths.filter(Boolean) };
+      tree = result.trim();
+    }
+    const head = (yield* git(["rev-parse", "HEAD^{tree}"], path, "read commit")).stdout.trim();
+    if (tree !== head) {
+      yield* git(["read-tree", "--reset", "-u", tree], path, "restore version");
+      yield* git(
+        [
+          "commit",
+          "-m",
+          buildCustomCommitMessage(appId, `Restored: ${target.title}`),
+          "--trailer",
+          `Restored-To: ${checkpointId === "original" ? "original" : target.id}`,
+        ],
+        path,
+        "commit restored version",
+      );
+    }
+    yield* refreshInstalledMods(appId);
+    return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
+  }, lock.withPermit);
   const select = Effect.fn("CustomApps.select")(function* (appId: string, mode: "custom" | "prod") {
     if (mode === "custom") yield* requireLabsAccess("select");
     const record = yield* requireRecord(appId);
@@ -1777,6 +1903,8 @@ const make = Effect.gen(function* () {
     listMods,
     installMod: withEditing(installMod),
     revertMod: withEditing(revertMod),
+    checkpoints,
+    restoreCheckpoint: withEditing(restoreCheckpoint),
     select: withEditing(select),
     resync: withEditing(resync),
     revert: withEditing(revert),

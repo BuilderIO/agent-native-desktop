@@ -90,6 +90,46 @@ function reportFailure(result: AtomCommandResult<unknown, unknown>) {
 
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
 
+/** Opens a chat on the app's own source, optionally with a request already written. */
+export function useCustomAppAgentChat(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const prepare = useAtomCommand(prepareCustomApp);
+  const canPrepare = useAtomValue(prepareCustomApp.permissionAtom(environmentId));
+  const workspace = useOpenLocalWorkspace();
+  const newThread = useNewThreadHandler();
+  const reason = !canPrepare
+    ? gt("This connection does not have permission to change custom apps")
+    : !workspace.ready
+      ? gt("This computer's server is not connected yet")
+      : null;
+  const open = async (appId: string, appName: string, request = "") => {
+    const platform = window.desktopBridge?.getClientPlatform();
+    if (reason || !isPlatform(platform)) return;
+    // Prepare is idempotent: it returns the existing fork, so the draft binds to this exact app.
+    const prepared = await prepare({ environmentId, input: { appId } });
+    if (prepared._tag !== "Success") return reportFailure(prepared);
+    const draft = editWithAgentDraft(appName, prepared.value.appPath);
+    const response = await workspace.open(
+      {
+        version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
+        requestId: randomUUID(),
+        type: "open-workspace",
+        workspaceRoot: prepared.value.path,
+        platform,
+      },
+      (projectRef) => newThread(projectRef, { ...draft, prompt: draft.prompt + request }),
+    );
+    if (!response.ok) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not open the editing chat")),
+        description: response.message,
+      });
+    }
+  };
+  return { reason, open };
+}
+
 function EditWithAgentItem({
   environmentId,
   appId,
@@ -103,43 +143,11 @@ function EditWithAgentItem({
   disabled: boolean;
   onBusy: (busy: boolean) => void;
 }) {
-  const gt = useGT();
-  const prepare = useAtomCommand(prepareCustomApp);
-  const canPrepare = useAtomValue(prepareCustomApp.permissionAtom(environmentId));
-  const workspace = useOpenLocalWorkspace();
-  const newThread = useNewThreadHandler();
-  const reason = !canPrepare
-    ? gt("This connection does not have permission to change custom apps")
-    : !workspace.ready
-      ? gt("This computer's server is not connected yet")
-      : null;
-  const run = async (platform: DesktopAppActivationPlatform) => {
-    // Prepare is idempotent: it returns the existing fork, so the draft binds to this exact app.
-    const prepared = await prepare({ environmentId, input: { appId } });
-    if (prepared._tag !== "Success") return reportFailure(prepared);
-    const response = await workspace.open(
-      {
-        version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
-        requestId: randomUUID(),
-        type: "open-workspace",
-        workspaceRoot: prepared.value.path,
-        platform,
-      },
-      (projectRef) => newThread(projectRef, editWithAgentDraft(appName, prepared.value.appPath)),
-    );
-    if (!response.ok) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not open the editing chat")),
-        description: response.message,
-      });
-    }
-  };
+  const { reason, open } = useCustomAppAgentChat(environmentId);
   const edit = () => {
-    const platform = window.desktopBridge?.getClientPlatform();
-    if (disabled || reason || !isPlatform(platform)) return;
+    if (disabled || reason) return;
     onBusy(true);
-    void run(platform).finally(() => onBusy(false));
+    void open(appId, appName).finally(() => onBusy(false));
   };
   return (
     <MenuItem disabled={disabled || reason !== null} title={reason ?? undefined} onClick={edit}>
