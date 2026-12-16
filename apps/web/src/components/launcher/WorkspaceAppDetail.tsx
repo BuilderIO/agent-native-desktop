@@ -58,7 +58,7 @@ export function WorkspaceModsButton({ app }: { readonly app: ShellAppEntry }) {
           <SheetTitle>{gt("{name} mods", { name: app.displayName })}</SheetTitle>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
-          <BuiltInMods query="" catalogId={app.catalogId} />
+          <BuiltInMods sidebar query="" catalogId={app.catalogId} />
         </div>
       </SheetPopup>
     </Sheet>
@@ -90,7 +90,7 @@ export function WorkspaceAppDetail({
   const name = workspaceAppName(detail);
   const subtitle = useWorkspaceSubtitle();
   return (
-    <div className="space-y-5">
+    <div className="@container space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
         <ChevronLeftIcon />
         <T>Back</T>
@@ -99,13 +99,18 @@ export function WorkspaceAppDetail({
         <div className="shrink-0 [&>*]:size-16">
           <AppTile app={detail} />
         </div>
-        <div className="min-w-32 flex-1">
+        <div className="min-w-0 flex-1 wrap-anywhere">
           <h1 className="text-2xl font-bold tracking-tight">{name}</h1>
           <p className="text-sm text-muted-foreground">
             {[category, subtitle(detail)].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <StoreActionButton installed onClick={open} aria-label={gt("Open {name}", { name })}>
+        <StoreActionButton
+          className="@max-md:w-full"
+          installed
+          onClick={open}
+          aria-label={gt("Open {name}", { name })}
+        >
           <T>Open</T>
         </StoreActionButton>
       </div>

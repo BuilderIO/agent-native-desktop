@@ -63,6 +63,7 @@ export function ScreenshotGallery({
 }) {
   const gt = useGT();
   const [index, setIndex] = useState(0);
+  const [expanded, setExpanded] = useState(false);
   if (!images.length) return null;
   const mod = variant === "mod";
   const multiple = images.length > 1;
@@ -113,7 +114,7 @@ export function ScreenshotGallery({
         {heading ?? gt("Screenshots")}
       </h2>
       <Dialog>
-        <div className="flex flex-nowrap items-start snap-x snap-mandatory gap-4 overflow-x-auto px-1 pt-1 pb-2 [scrollbar-width:thin]">
+        <div className="flex flex-col items-start gap-4 px-1 pt-1 pb-2 @md:flex-row @md:snap-x @md:snap-mandatory @md:overflow-x-auto [scrollbar-width:thin]">
           {images.map((src, i) => (
             <DialogTrigger
               key={label(i)}
@@ -121,7 +122,10 @@ export function ScreenshotGallery({
               render={
                 <button
                   type="button"
-                  className="group relative aspect-[16/10] w-[92%] min-w-0 max-w-[min(76vh,42rem)] shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring only:w-full @2xl:w-[46%]"
+                  className={cn(
+                    "group relative aspect-[16/10] w-full min-w-0 shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring @md:w-[92%] @md:max-w-[min(76vh,42rem)] @md:only:w-full @2xl:w-[46%]",
+                    i >= 2 && !expanded && "@max-md:hidden",
+                  )}
                 />
               }
               aria-label={gt("Enlarge {name}", { name: label(i) })}
@@ -133,7 +137,7 @@ export function ScreenshotGallery({
                     : event.key === "ArrowLeft"
                       ? event.currentTarget.previousElementSibling
                       : null;
-                if (next instanceof HTMLElement) {
+                if (next instanceof HTMLElement && next.offsetWidth) {
                   event.preventDefault();
                   next.focus();
                   next.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -147,6 +151,17 @@ export function ScreenshotGallery({
             </DialogTrigger>
           ))}
         </div>
+        {images.length > 2 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full @md:hidden"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? gt("Show less") : gt("Show more")}
+          </Button>
+        )}
         <DialogPopup className="w-fit max-w-[95vw]" onKeyDown={keys}>
           <div className="space-y-3 p-4">
             <div className="pr-8">

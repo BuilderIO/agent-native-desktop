@@ -6,7 +6,7 @@ import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { IconBrandGithubFilled } from "@tabler/icons-react";
+import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -308,7 +308,11 @@ export function GitHubImport({
         </StoreActionButton>
       ) : (
         <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
-          <IconBrandGithubFilled aria-hidden="true" />
+          {label ? (
+            <IconBrandGithubFilled aria-hidden="true" />
+          ) : (
+            <IconBrandGithub aria-hidden="true" />
+          )}
           {label ?? gt("Import")}
         </Button>
       )}

@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import type { ReactNode, Ref } from "react";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import grid from "./icons/mods/alignment-grid.svg";
 import guides from "./icons/mods/layout-guides.svg";
@@ -67,29 +68,40 @@ export function ModListing({
   triggerRef,
 }: {
   name: string;
-  summary: string;
+  summary: string | undefined;
   icon: ReactNode;
   action: ReactNode;
   onSelect: () => void;
   triggerRef?: Ref<HTMLButtonElement>;
 }) {
   return (
-    <article aria-label={name} className="flex min-w-0 flex-wrap items-center gap-2 py-3.5">
+    <article
+      aria-label={name}
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-2",
+        summary === undefined ? "py-1" : "py-3.5",
+      )}
+    >
       <button
         type="button"
         ref={triggerRef}
         aria-label={name}
         onClick={onSelect}
-        className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+        className={cn(
+          "group flex min-w-0 flex-1 items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+          summary === undefined && "basis-36",
+        )}
       >
         {icon}
         <span className="min-w-0">
           <span className="block text-sm leading-tight font-semibold tracking-tight wrap-anywhere group-hover:underline">
             {name}
           </span>
-          <span className="mt-1 line-clamp-1 text-xs leading-4 wrap-anywhere text-muted-foreground">
-            {summary}
-          </span>
+          {summary && (
+            <span className="mt-1 line-clamp-1 text-xs leading-4 wrap-anywhere text-muted-foreground">
+              {summary}
+            </span>
+          )}
         </span>
       </button>
       {action}

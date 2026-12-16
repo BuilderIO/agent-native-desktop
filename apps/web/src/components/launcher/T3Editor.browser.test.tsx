@@ -55,6 +55,9 @@ const starter: SourceMod = {
 const applied = "index 123456789..abc123456 100644\n+compact";
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 
+// The main list stays mounted behind Custom mods with its own installed theme.
+const installedInCustomMods = () => page.getByRole("group").getByText("Installed", { exact: true });
+
 function Surface() {
   const { panel } = useLibrary();
   return (
@@ -303,7 +306,7 @@ it("browses without preparing source and only builds on explicit confirmation", 
   await button("Keep").click();
   await expect.element(button("Share mod")).toBeVisible();
   expect(state.savedPatch).toBe(applied);
-  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await expect.element(installedInCustomMods()).toBeVisible();
   await expect.element(button("Get Compact rows")).not.toBeInTheDocument();
   await button("Compact rows").click();
   await expect.element(button("Build preview")).not.toBeInTheDocument();
@@ -498,7 +501,7 @@ it("checks a private import after a restart, and offers adaptation for other ver
   await screen.getByText("Advanced").click();
   await button("Import file").click();
   await expect.element(screen.getByText("My saved import")).toBeVisible();
-  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await expect.element(installedInCustomMods()).toBeVisible();
   await expect.element(button("Build preview")).not.toBeInTheDocument();
   window.dispatchEvent(new Event("launcher-source-updated"));
   await expect.element(screen.getByText("My saved import")).toBeVisible();
@@ -512,7 +515,7 @@ it("checks a private import after a restart, and offers adaptation for other ver
     .element(screen.getByText("This mod was made for another version of T3."))
     .toBeVisible();
   await expect.element(button("Build preview")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Installed")).not.toBeInTheDocument();
+  await expect.element(installedInCustomMods()).not.toBeInTheDocument();
   await button("Adapt with agent").click();
   expect(mocks.chat).toHaveBeenCalledWith("/managed/app", starter.instructions);
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
@@ -633,7 +636,7 @@ it("checks saved patches after restarting, importing and updating the edition", 
   await expect.element(button("Retry")).toBeVisible();
   state.fail = "";
   await button("Retry").click();
-  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await expect.element(installedInCustomMods()).toBeVisible();
   await screen.getByText("Advanced").click();
   await button("Import file").click();
   await expect.element(screen.getByText("Imported mod")).toBeVisible();
@@ -715,7 +718,8 @@ it("refreshes an open mod when a background install finishes without losing a dr
   state.savedPatch = applied;
   state.patch = "unrelated work";
   window.dispatchEvent(new Event("launcher-mods-changed"));
-  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: starter.name })).toBeVisible();
+  await expect.element(installedInCustomMods()).toBeVisible();
   await expect.element(button("Build preview")).not.toBeInTheDocument();
   expect(state.patch).toBe("unrelated work");
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "apply" }));
@@ -734,7 +738,7 @@ it("keeps a directly opened card on the draft through failure, retry and Keep", 
   state.fail = "";
   await button("Build preview").click();
   await button("Keep").click();
-  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await expect.element(installedInCustomMods()).toBeVisible();
   expect(state.savedPatch).toBe(applied);
   expect(mocks.call.mock.calls.filter(([req]) => req.action === "apply")).toHaveLength(1);
 });
