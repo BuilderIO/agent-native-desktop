@@ -12,9 +12,11 @@ import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
 import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
+import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
 import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
+import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
@@ -1004,7 +1006,7 @@ it.each([false, true])(
       installed: old,
       id: old
         ? "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b"
-        : "t3:a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
+        : "t3:37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
     });
   },
 );
@@ -1027,7 +1029,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a";
+    const newId = "t3:ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -1137,8 +1139,10 @@ it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
 });
 
 it.each([
+  [sidebarV3, sidebar],
   [previousSidebar, sidebar],
   [sidebarV2, sidebar],
+  [inboxV2, inbox],
   [previousInbox, inbox],
 ])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
   desktop.cached.mockResolvedValueOnce([validate(old)]);
