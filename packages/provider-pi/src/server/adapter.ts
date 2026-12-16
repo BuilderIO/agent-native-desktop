@@ -1965,22 +1965,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         });
         const nodeId = idAllocator.derive.approvalNode({ requestId });
         const title = recordString(event, "title") ?? method;
-        const approvalRequestKind = method === "confirm" ? piApprovalRequestKind(title) : undefined;
         const threadId =
           turn?.turnInput.threadId ?? state?.providerThread.appThreadId ?? input.threadId;
         const providerThreadId = state?.providerThread.id ?? null;
         const providerTurnId = turn?.providerTurn.id ?? null;
-        const runtimeRequest: OrchestrationV2RuntimeRequest = {
-          id: requestId,
-          nodeId,
-          providerTurnId,
-          nativeRequestRef: providerRef(nativeRequestId),
-          kind: approvalRequestKind ?? "user_input",
-          status: "pending",
-          responseCapability: { type: "live", providerSessionId: input.providerSessionId },
-          createdAt,
-          resolvedAt: null,
-        };
         const node: OrchestrationV2ExecutionNode = {
           id: nodeId,
           threadId,
@@ -2019,12 +2007,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ? piAskUserSingleSelectQuestion(nativeRequestId, title, event, turn.toolArgs)
             : undefined;
         const turnItem: OrchestrationV2TurnItem =
-          approvalRequestKind !== undefined
+          method === "confirm"
             ? {
                 ...itemBase,
                 type: "approval_request",
                 requestId,
-                requestKind: approvalRequestKind,
+                requestKind: piApprovalRequestKind(title),
                 prompt: recordString(event, "message") ?? title,
               }
             : {
@@ -2033,6 +2021,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 requestId,
                 questions: [askUser?.question ?? piQuestion(nativeRequestId, method, title, event)],
               };
+        const runtimeRequest: OrchestrationV2RuntimeRequest = {
+          id: requestId,
+          nodeId,
+          providerTurnId,
+          nativeRequestRef: providerRef(nativeRequestId),
+          kind: turnItem.type === "approval_request" ? turnItem.requestKind : "user_input",
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId: input.providerSessionId },
+          createdAt,
+          resolvedAt: null,
+        };
         const pending: PendingPiPrompt = {
           nativeRequestId,
           method,
