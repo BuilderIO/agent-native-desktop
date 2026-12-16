@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { appFlowyTools } from "./AppFlowyTools.ts";
 import type { AppFlowySourceExec } from "./AppFlowySource.ts";
 
@@ -63,6 +63,12 @@ it("pins the toolchain under the app, resumes interrupted setup and reuses compl
       "flutter_macos_arm64_3.27.4",
     ]);
     expect(commands).toHaveLength(7);
+    const flutter = NodePath.join(tools.env.HOME!, "flutter/bin/flutter");
+    await NodeFSP.chmod(flutter, 0o600);
+    await tools.prepare(exec, abort.signal, "/fixture/Xcode");
+    await NodeFSP.access(flutter, NodeFSP.constants.X_OK);
+    expect(downloads.slice(5)).toEqual([downloads[4]]);
+    expect(commands).toHaveLength(8);
     expect(commands.join("\n")).toContain("install cocoapods --version 1.16.2");
     expect(commands.join("\n")).toContain("install --locked cargo-make --version 0.37.24");
     expect(commands.join("\n")).toContain("install --locked duckscript_cli --version 0.11.1");
@@ -71,5 +77,58 @@ it("pins the toolchain under the app, resumes interrupted setup and reuses compl
     ).toBe(false);
   } finally {
     await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("allows a progressing transfer but releases a stalled AppFlowy Get and cleans its partial file", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "appflowy-idle-"),
+  );
+  const tools = appFlowyTools(root.path);
+  const cancel = new AbortController();
+  const started = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  const consumed = Promise.withResolvers<void>();
+  let sent = false;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let transfer: AbortSignal | undefined;
+  vi.stubGlobal(
+    "fetch",
+    async (_url: string, { signal }: { signal: AbortSignal }) =>
+      new Response(
+        new ReadableStream<Uint8Array>(
+          {
+            start(controller) {
+              transfer = signal;
+              signal.addEventListener("abort", () => controller.error(signal.reason));
+            },
+            pull(controller) {
+              if (sent) consumed.resolve();
+              else started.resolve(controller);
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      ),
+  );
+  const run = vi.fn();
+  const result = tools.prepare({ run }, cancel.signal).catch((error: unknown) => error);
+  try {
+    const stream = await started.promise;
+    await vi.advanceTimersByTimeAsync(45_000);
+    sent = true;
+    stream.enqueue(Uint8Array.of(1));
+    await consumed.promise;
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(transfer?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(transfer?.aborted).toBe(true);
+    expect(await result).toMatchObject({ message: expect.stringMatching(/rust.*retry/i) });
+    expect(run).not.toHaveBeenCalled();
+    expect(await NodeFSP.readdir(tools.env.HOME!)).toEqual([]);
+  } finally {
+    cancel.abort();
+    await result;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   }
 });

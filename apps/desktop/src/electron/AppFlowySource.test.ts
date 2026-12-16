@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   APPFLOWY_SOURCE,
   createAppFlowySource,
@@ -77,7 +77,7 @@ async function upstream() {
   return { repo, commit, patches, digest };
 }
 
-async function fixture(onVerify?: () => void) {
+async function fixture(onVerify?: () => void, prepareTools?: () => Promise<void>) {
   const up = await upstream();
   const base = NodePath.join(await temp(), "source");
   const tools = NodePath.join(base, "..", "tools");
@@ -105,6 +105,7 @@ async function fixture(onVerify?: () => void) {
         return { stdout: "", stderr: "" };
       }
       // macOS-only tools are simulated so the suite also runs on Linux CI.
+      if (file === "/usr/bin/xcodebuild") return { stdout: "", stderr: "" };
       if (file === "/usr/bin/ditto") {
         await NodeFSP.cp(args[0]!, args[1]!, { recursive: true });
         return { stdout: "", stderr: "" };
@@ -137,12 +138,13 @@ async function fixture(onVerify?: () => void) {
     patchesDir: () => up.patches,
     upstream: { url: up.repo, commit: up.commit },
     reviewedPatchesSha256: up.digest,
+    ...(prepareTools ? { prepareTools } : {}),
     toolDirs: [tools],
     xcodeDeveloperDirs: [xcode],
     exec,
   });
   const repo = NodePath.join(base, "src");
-  return { base, repo, source, builds, buildEnvs, signed, up, tools, xcode };
+  return { base, repo, source, builds, buildEnvs, signed, up, tools, xcode, exec };
 }
 
 async function prepared() {
@@ -390,6 +392,40 @@ describe("AppFlowySource edit, rebuild, keep and roll back", () => {
 });
 
 describe("AppFlowy Get", () => {
+  it("does not start a partial Flutter before tool repair and cancels an in-flight Xcode probe", async () => {
+    const prepare = vi.fn(async () => {});
+    const f = await fixture(undefined, prepare);
+    const probe = Promise.withResolvers<AbortSignal | undefined>();
+    const release = Promise.withResolvers<never>();
+    const original = f.exec.run;
+    const commands: string[] = [];
+    using spy = vi.spyOn(f.exec, "run").mockImplementation((file, args, options) => {
+      const name = NodePath.basename(file);
+      commands.push(name);
+      if (name === "xcodebuild") {
+        probe.resolve(options.signal);
+        options.signal?.addEventListener("abort", () => release.reject(options.signal?.reason));
+        return release.promise;
+      }
+      return original(file, args, options);
+    });
+    const get = new AbortController();
+    const pending = f.source.install(get.signal, () => {}).catch((error: unknown) => error);
+    const signal = await probe.promise;
+    get.abort();
+    // Let a disconnected probe finish too, so a regression cannot hang the suite.
+    if (!signal?.aborted) release.reject(new Error("probe still running"));
+    expect(await pending).toBe(get.signal.reason);
+    expect(commands).toEqual(["xcodebuild"]);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(await f.source.edition()).toBeNull();
+    spy.mockRestore();
+    await f.source.install(new AbortController().signal, () => {});
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(f.builds).toHaveLength(1);
+    expect(await f.source.edition()).toBeTruthy();
+  });
+
   it("activates a verified first build once and reuses it without replacing a later preview", async () => {
     const f = await fixture();
     let published = 0;

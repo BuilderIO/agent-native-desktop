@@ -229,7 +229,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   }
 
   /** Looks for each build tool on PATH and the usual install folders, without running a shell. */
-  async function probeTools() {
+  function toolEnvironment() {
     const home = options.env.HOME ?? "";
     const dirs = [
       ...(options.env.PATH ?? "").split(NodePath.delimiter),
@@ -257,9 +257,6 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       }
       return undefined;
     };
-    const [flutter, cargo, cargoMake, duck, pod, xcodebuild] = await Promise.all(
-      ["flutter", "cargo", "cargo-make", "duck", "pod", "xcodebuild"].map(locate),
-    );
     const env: NodeJS.ProcessEnv = {
       ...options.env,
       // Upstream's build scripts look for protoc-gen-dart on PATH; it is installed into this cache.
@@ -268,43 +265,60 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       FLUTTER_SUPPRESS_ANALYTICS: "true",
       CI: "true",
     };
+    return { env, locate };
+  }
+
+  async function probeXcode(
+    { env, locate }: ReturnType<typeof toolEnvironment>,
+    signal?: AbortSignal,
+  ) {
+    const xcodebuild = await locate("xcodebuild");
+    if (!xcodebuild) return false;
+    // The shim can exist without a selected Xcode. Fall back for this build only.
+    const works = async (candidate: NodeJS.ProcessEnv) => {
+      const ok = await exec
+        .run(xcodebuild, ["-version"], { cwd: "/", env: candidate, timeout: 60_000, signal })
+        .then(
+          () => true,
+          () => false,
+        );
+      signal?.throwIfAborted();
+      return ok;
+    };
+    if (await works(env)) return true;
+    for (const dir of options.xcodeDeveloperDirs ?? [XCODE_APP_DEVELOPER_DIR]) {
+      if (await works({ ...env, DEVELOPER_DIR: dir })) {
+        env.DEVELOPER_DIR = dir;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function probeTools(signal?: AbortSignal) {
+    const tools = toolEnvironment();
+    const { env, locate } = tools;
+    const [flutter, cargo, cargoMake, duck, pod] = await Promise.all(
+      ["flutter", "cargo", "cargo-make", "duck", "pod"].map(locate),
+    );
     const missing: AppFlowyTool[] = [];
     if (!flutter) missing.push("flutter");
     else {
       // "/" exists before setup creates the data folder, so a Flutter that is there is never reported missing.
       const version = await exec
-        .run(flutter, ["--version"], { cwd: "/", env, timeout: 120_000 })
+        .run(flutter, ["--version"], { cwd: "/", env, timeout: 120_000, signal })
         .then(
           (out) => /Flutter (\d+\.\d+\.\d+)/.exec(out.stdout)?.[1],
           () => undefined,
         );
+      signal?.throwIfAborted();
       if (version !== APPFLOWY_SOURCE.flutterVersion) missing.push("flutter");
     }
     if (!cargo) missing.push("rust");
     if (!cargoMake) missing.push("cargo-make");
     if (!duck) missing.push("duckscript");
     if (!pod) missing.push("cocoapods");
-    if (!xcodebuild) missing.push("xcode");
-    else {
-      // /usr/bin/xcodebuild exists on every Mac but only runs when full Xcode is the selected developer
-      // directory. Use an installed Xcode for this build only, and leave the Mac's selection alone.
-      const works = (candidate: NodeJS.ProcessEnv) =>
-        exec.run(xcodebuild, ["-version"], { cwd: "/", env: candidate, timeout: 60_000 }).then(
-          () => true,
-          () => false,
-        );
-      if (!(await works(env))) {
-        let found: string | undefined;
-        for (const dir of options.xcodeDeveloperDirs ?? [XCODE_APP_DEVELOPER_DIR]) {
-          if (await works({ ...env, DEVELOPER_DIR: dir })) {
-            found = dir;
-            break;
-          }
-        }
-        if (found) env.DEVELOPER_DIR = found;
-        else missing.push("xcode");
-      }
-    }
+    if (!(await probeXcode(tools, signal))) missing.push("xcode");
     return {
       missing,
       env,
@@ -420,7 +434,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   }
 
   async function build(signal?: AbortSignal): Promise<string> {
-    let tools = await probeTools();
+    let tools = await probeTools(signal);
     if (
       !signal &&
       options.prepareTools &&
@@ -497,8 +511,9 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
         await verify(active.appPath);
         return APPFLOWY_SOURCE.version;
       }
-      const tools = await probeTools();
-      if (tools.missing.includes("xcode"))
+      // Only Xcode is required before setup. A partial Flutter must be repaired before it runs.
+      const tools = toolEnvironment();
+      if (!(await probeXcode(tools, signal)))
         throw new Error(
           "AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup, then retry.",
         );
@@ -511,6 +526,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
             signal,
           })
           .catch(() => {
+            signal.throwIfAborted();
             throw new Error("Open Xcode and finish its setup before getting AppFlowy.");
           });
       }
