@@ -12,7 +12,7 @@ function drawing(url: string) {
   const frame = Object.assign(new EventTarget(), { parent });
   const root = { querySelector: () => ({}) };
   const elements: Array<{ id: string; fileId?: string; type?: string; text?: string }> = [];
-  const reload = vi.fn();
+  const link = { click: vi.fn() };
   const storage = new Map<string, string>();
   const insert = vi.fn((options: { elements: typeof elements }) =>
     elements.push(...options.elements),
@@ -27,9 +27,12 @@ function drawing(url: string) {
   Object.assign(root, { __reactFiber$test: { return: { stateNode: editor } } });
   NodeVM.runInNewContext(excalidrawGuestScript(shell, url)!, {
     window: frame,
-    location: { href: url, reload },
+    location: { href: url },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null },
-    document: { querySelector: (selector: string) => (selector === ".excalidraw" ? root : null) },
+    document: {
+      querySelector: (selector: string) => (selector === ".excalidraw" ? root : null),
+      createElement: (tag: string) => (tag === "a" ? link : null),
+    },
     crypto,
     IntersectionObserver: class {
       constructor(report: (entries: object[]) => void) {
@@ -65,7 +68,7 @@ function drawing(url: string) {
     insert,
     state: editor.state,
     probe,
-    reload,
+    link,
     storage,
     announced: parent.postMessage,
   };
@@ -127,11 +130,11 @@ it("allows only a shell-initiated website to local copy with referenced files", 
   expect(local.elements).toEqual([]);
 });
 
-it("reloads only a fully saved local drawing after a request from its own shell", () => {
+it("reopens only a fully saved local drawing in the same frame without a self referrer", () => {
   const channel = "excalidraw:reload-saved";
   const hosted = drawing(website);
   hosted.probe(shell, channel);
-  expect(hosted.reload).not.toHaveBeenCalled();
+  expect(hosted.link.click).not.toHaveBeenCalled();
   const local = drawing(preview);
   const code = { id: "code", text: "first" };
   local.elements.push(code);
@@ -151,9 +154,15 @@ it("reloads only a fully saved local drawing after a request from its own shell"
     JSON.stringify([code, { ...line, lastCommittedPoint: null }, local.elements[2]]),
   );
   local.probe(shell, channel);
-  expect(local.reload).not.toHaveBeenCalled();
+  expect(local.link.click).not.toHaveBeenCalled();
   local.elements.pop();
   local.storage.set("excalidraw", JSON.stringify([code, { ...line, lastCommittedPoint: null }]));
   local.probe(shell, channel);
-  expect(local.reload).toHaveBeenCalledOnce();
+  expect(local.link).toMatchObject({
+    href: preview,
+    target: "_self",
+    referrerPolicy: "no-referrer",
+    rel: "noreferrer",
+  });
+  expect(local.link.click).toHaveBeenCalledOnce();
 });

@@ -173,7 +173,15 @@ function installDrawing(origin: string, url: string) {
               ? { ...item, lastCommittedPoint: null }
               : item,
           );
-          if (JSON.stringify(live) === persisted) location.reload();
+          if (JSON.stringify(live) !== persisted) return;
+          // A reload sends the board's own URL as referrer, which Excalidraw
+          // rejects as recursive embedding. Match the shell iframe's policy.
+          const link = document.createElement("a");
+          link.href = url;
+          link.referrerPolicy = "no-referrer";
+          link.rel = "noreferrer";
+          link.target = "_self";
+          link.click();
         } catch {
           // Storage or the scene may be unavailable. Keep the live editor.
         }
