@@ -2425,7 +2425,9 @@ async function excalidrawFixture(
         );
         await NodeFSP.writeFile(
           NodePath.join(distDir, "index.html"),
-          `${html}<!-- ${app.trim()} -->`,
+          app.includes("CodeWindow")
+            ? html.replace("</body>", '<button id="CodeWindow">Code window</button></body>')
+            : html,
         );
       },
     });
@@ -2441,6 +2443,42 @@ async function excalidrawFixture(
   };
   return { profileDir, makeMgr, wsDir, appFile, patchA, rev, change, mgr1 };
 }
+
+it("refreshes an open local Excalidraw board after removing its last reviewed mod", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-remove-"));
+  const { mgr1, makeMgr, change } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  await mgr1.applyReviewed(id, change);
+  const editions = makeMgr();
+  const packages = createLauncherPackages(tmp.path, "t3code-dev://app", [], Date.now, {
+    resolveEdition: (app) => editions.activeDist(app),
+  });
+  try {
+    // A loaded board keeps its current document until a replacement is available on its origin.
+    const button = '<button id="CodeWindow">Code window</button>';
+    let tab = "";
+    async function refresh() {
+      const response = await packages.serve(
+        new Request("t3code-dev://excalidraw.artcraft.invalid/"),
+      );
+      if (response.ok) tab = await response.text();
+    }
+    await refresh();
+    expect(tab).toContain(button);
+    await editions.applyReviewed(id, { ...change, operation: "remove" });
+    expect((await editions.batchPatch(id))?.installed).toBe(false);
+    await refresh();
+    expect(tab).not.toContain(button);
+    expect(tab).toContain("Excalidraw Stock");
+    expect(await makeMgr().activeDist(id)).toBeDefined();
+
+    await editions.applyReviewed(id, { ...change, operation: "undo" });
+    await refresh();
+    expect(tab).toContain(button);
+  } finally {
+    packages.close();
+  }
+});
 
 it("applies a bundled base change with Get, abandoning the candidate on cancellation", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-get-"));
@@ -2524,7 +2562,7 @@ it.each(["undo", "remove"] as const)(
     await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-shared-"));
     const build = vi.fn(async (workspace: string) => {
       const app = await NodeFSP.readFile(NodePath.join(workspace, "excalidraw-app/app.ts"), "utf8");
-      expect(app).toContain("CodeWindow");
+      expect(app).toContain(build.mock.calls.length === 1 ? "CodeWindow" : "Stock");
       expect(app).not.toContain("localTheme");
     });
     const { makeMgr, wsDir, change, mgr1, appFile } = await excalidrawFixture(tmp.path, build, [
@@ -2548,7 +2586,7 @@ it.each(["undo", "remove"] as const)(
     expect(await makeMgr().diff(id)).toBe(draft);
     expect(await NodeFSP.readFile(appFile, "utf8")).toBe(original);
     expect(await index()).toEqual(before);
-    expect(build).toHaveBeenCalledTimes(1);
+    expect(build).toHaveBeenCalledTimes(operation === "remove" ? 2 : 1);
   },
 );
 

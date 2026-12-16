@@ -27,6 +27,7 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 it("keeps an unchanged Docs selection dismissed across Recent visits until the user reselects it", async () => {
   await using chat = await renderContentChat();
   const { editor, store, chip, entry, entries, key, publish, view } = chat;
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
   const text = "Rewrite the intro so it names the launch date.";
   // Recent remounts the composer while the guest keeps its native selection.
   const mail = entries.find((e) => e.displayName === "Mail")!;
@@ -41,10 +42,13 @@ it("keeps an unchanged Docs selection dismissed across Recent visits until the u
       store.setPrompt(threadRef, prompt);
     });
     expect(await waitForThreadShell(threadRef)).toBe(true);
+    const row = page.getByRole("button", { name: new RegExp("^Thread " + name + "\\b") });
+    await expect.element(row).toBeVisible();
     return {
       scope,
       async open() {
-        await page.getByRole("button", { name: new RegExp("^Thread " + name + "\\b") }).click();
+        await row.click();
+        await expect.element(row).toHaveAttribute("aria-current", "page");
         await expect.element(editor).toHaveTextContent(prompt);
         await vi.waitFor(() => expect(selectedWorkspaceAppKey()).toBe(shellAppKey(app)));
       },
@@ -52,6 +56,8 @@ it("keeps an unchanged Docs selection dismissed across Recent visits until the u
   };
   const docsChat = await savedChat("saved-docs", entry, "Draft for Docs");
   const mailChat = await savedChat("saved-mail", mail, "Draft for Mail");
+  // The sidebar guards newly arrived rows against unintended presses for 500 ms.
+  clock.mockReturnValue(500);
   await docsChat.open();
   await publish(view(text));
   const docsPayload = () =>
