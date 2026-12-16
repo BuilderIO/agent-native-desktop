@@ -88,3 +88,35 @@ it("keeps an unchanged Docs selection dismissed across Recent visits until the u
   expect(chip()?.textContent?.trim()).toBe("Selected text");
   expectNoMessages();
 });
+
+it("leaves every sidebar control clickable while an app pane is open", async () => {
+  await using _chat = await renderContentChat();
+  const sidebar = document.querySelector<HTMLElement>("[data-slot='sidebar-container']")!;
+  const box = sidebar.getBoundingClientRect();
+  const controls = [...sidebar.querySelectorAll<HTMLElement>("button, a")].filter(
+    (el) => el.getBoundingClientRect().width > 0,
+  );
+  expect(controls.length).toBeGreaterThan(3);
+  for (const el of controls) {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    // Hover-revealed row actions are covered by their own row, never by anything outside the sidebar.
+    expect(sidebar.contains(hit), el.outerHTML.slice(0, 120)).toBe(true);
+  }
+  // Electron turns every drag rectangle into a native hole in the page, so none may overlap the sidebar.
+  const overlapping = [...document.querySelectorAll<HTMLElement>("*")].filter((el) => {
+    if (sidebar.contains(el) || el.contains(sidebar)) return false;
+    const style = getComputedStyle(el);
+    if (style.getPropertyValue("-webkit-app-region") !== "drag" || style.visibility === "hidden")
+      return false;
+    const r = el.getBoundingClientRect();
+    return (
+      r.width > 0 &&
+      r.left < box.right &&
+      r.right > box.left &&
+      r.top < box.bottom &&
+      r.bottom > box.top
+    );
+  });
+  expect(overlapping.map((el) => el.className)).toEqual([]);
+});
