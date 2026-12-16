@@ -13,6 +13,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import type { HistorySlot } from "./CheckpointPopover";
 
 export interface ExcalidrawEditionControls {
   readonly onWebsite: boolean;
@@ -37,21 +38,28 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-export function ExcalidrawEditionMenu() {
+export function ExcalidrawEditionMenu({
+  history = null,
+}: {
+  readonly history?: HistorySlot | null;
+}) {
   const gt = useGT();
   const current = useSyncExternalStore(
     subscribe,
     () => controls,
     () => null,
   );
-  if (!current) return null;
+  if (!current && !history) return null;
   const label = gt("Drawing options");
   return (
     <Menu>
       <Tooltip>
         <TooltipTrigger
           render={
-            <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={label} />} />
+            <MenuTrigger
+              ref={history?.anchor}
+              render={<Button size="icon-sm" variant="ghost" aria-label={label} />}
+            />
           }
         >
           <EllipsisIcon />
@@ -59,34 +67,44 @@ export function ExcalidrawEditionMenu() {
         <TooltipPopup>{label}</TooltipPopup>
       </Tooltip>
       <MenuPopup align="end">
-        <MenuRadioGroup
-          value={current.onWebsite ? "website" : "local"}
-          onValueChange={(next) =>
-            next === "website" ? current.showWebsite() : current.showLocal()
-          }
-        >
-          <MenuRadioItem value="website" closeOnClick>
-            <span className="flex items-center gap-2">
-              <GlobeIcon className="text-muted-foreground" />
-              <span className="flex-1">{gt("Website drawing")}</span>
-              <MenuRadioItemIndicator />
-            </span>
-          </MenuRadioItem>
-          <MenuRadioItem value="local" closeOnClick>
-            <span className="flex items-center gap-2">
-              <HardDriveIcon className="text-muted-foreground" />
-              <span className="flex-1">{gt("Local edition")}</span>
-              <MenuRadioItemIndicator />
-            </span>
-          </MenuRadioItem>
-        </MenuRadioGroup>
-        {current.canCopy && (
+        {current && (
           <>
-            <MenuSeparator />
-            <MenuItem disabled={current.copying} onClick={current.copy}>
-              <CopyIcon />
-              {gt("Copy website drawing")}
-            </MenuItem>
+            <MenuRadioGroup
+              value={current.onWebsite ? "website" : "local"}
+              onValueChange={(next) =>
+                next === "website" ? current.showWebsite() : current.showLocal()
+              }
+            >
+              <MenuRadioItem value="website" closeOnClick>
+                <span className="flex items-center gap-2">
+                  <GlobeIcon className="text-muted-foreground" />
+                  <span className="flex-1">{gt("Website drawing")}</span>
+                  <MenuRadioItemIndicator />
+                </span>
+              </MenuRadioItem>
+              <MenuRadioItem value="local" closeOnClick>
+                <span className="flex items-center gap-2">
+                  <HardDriveIcon className="text-muted-foreground" />
+                  <span className="flex-1">{gt("Local edition")}</span>
+                  <MenuRadioItemIndicator />
+                </span>
+              </MenuRadioItem>
+            </MenuRadioGroup>
+            {current.canCopy && (
+              <>
+                <MenuSeparator />
+                <MenuItem disabled={current.copying} onClick={current.copy}>
+                  <CopyIcon />
+                  {gt("Copy website drawing")}
+                </MenuItem>
+              </>
+            )}
+          </>
+        )}
+        {history && (
+          <>
+            {current && <MenuSeparator />}
+            {history.item}
           </>
         )}
       </MenuPopup>

@@ -3857,7 +3857,8 @@ export default function ChatView(props: ChatViewProps) {
   } satisfies PanelLayoutControlsProps;
   // Keep editor actions and panel toggles in one row so the title yields to both.
   const inlineChatControls = compactComposer || (editorPaneHidden && !rightPanelPresent);
-  const tabbedChats = inlineChatControls && (launcherChat || workspaceCompact);
+  const tabbedChats =
+    inlineChatControls && (launcherChat || workspaceCompact) && chatTabs.length > 1;
   const appChatActions = launcherChat
     ? {
         onNewChatBesideApp: handleNewThreadInActiveProjectStable,
@@ -3973,7 +3974,6 @@ export default function ChatView(props: ChatViewProps) {
               <ChatSidebarTabs
                 tabs={chatTabs}
                 activeKey={activeThreadKey ?? ""}
-                appearance={appearance}
                 onSelect={selectChatTab}
                 onClose={closeChatTab}
               />

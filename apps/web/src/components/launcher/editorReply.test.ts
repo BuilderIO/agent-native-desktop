@@ -1,5 +1,11 @@
 import { expect, it, vi } from "vite-plus/test";
-import { REPLY_FAILED, editorAnswer, editorFailure, watchEditorAnswer } from "./editorReply";
+import {
+  REPLY_FAILED,
+  editorAnswer,
+  editorFailure,
+  plainTextReply,
+  watchEditorAnswer,
+} from "./editorReply";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type {
@@ -170,3 +176,15 @@ it.each(["failed", "interrupted", "cancelled", "rolled_back"])(
     expect(send).toHaveBeenCalledTimes(1);
   },
 );
+
+it("removes literal markdown marks from a FigCraft pin reply", () => {
+  expect(plainTextReply("The frame is **Juniper** at `309x192`.")).toBe(
+    "The frame is Juniper at 309x192.",
+  );
+  expect(plainTextReply("## Summary\n\n*Italic* and __bold__ and ~~gone~~\n* one\n> quote")).toBe(
+    "Summary\n\nItalic and bold and gone\n- one\nquote",
+  );
+  expect(plainTextReply("See [docs](https://x.dev/a) and 2 * 3 * 4, snake_case_name")).toBe(
+    "See docs (https://x.dev/a) and 2 * 3 * 4, snake_case_name",
+  );
+});

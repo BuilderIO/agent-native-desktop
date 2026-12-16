@@ -1,3 +1,4 @@
+import "../index.css";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -15,6 +16,10 @@ vi.mock(import("../state/server"), async (original) => {
 // The thread list needs live environments; the shortcut lives in the shell around it.
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
+import {
+  syncDocumentElectronPlatformClasses,
+  syncDocumentWindowFullscreenAttribute,
+} from "../lib/windowControlsOverlay";
 import { AppSidebarLayout } from "./AppSidebarLayout";
 
 describe("sidebar toggle shortcut", () => {
@@ -39,5 +44,85 @@ describe("sidebar toggle shortcut", () => {
     await userEvent.click(screen.getByRole("button", { name: "Outside" }));
     await userEvent.keyboard("{Control>}b{/Control}");
     await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
+  });
+
+  it("moves the sidebar toggle to the corner in macOS fullscreen across wide and narrow viewports", async ({
+    onTestFinished,
+  }) => {
+    await page.viewport(1280, 800);
+    const root = document.documentElement;
+    const inset = "--desktop-window-controls-inset";
+    const priorInset = root.style.getPropertyValue(inset);
+    let fullscreen = false;
+    let listener: ((value: boolean) => void) | undefined;
+    const bridge = {
+      getWindowFullscreenState: () => fullscreen,
+      onWindowFullscreenStateChange: (cb: (value: boolean) => void) => {
+        listener = cb;
+        return () => {
+          listener = undefined;
+        };
+      },
+    };
+    const disposePlatform = syncDocumentElectronPlatformClasses("MacIntel");
+    const disposeFullscreen = syncDocumentWindowFullscreenAttribute("MacIntel", bridge);
+    root.style.setProperty(inset, "90px");
+    onTestFinished(() => {
+      disposeFullscreen();
+      disposePlatform();
+      root.style.setProperty(inset, priorInset);
+    });
+
+    await using screen = await render(
+      <AppSidebarLayout>
+        <main>Content</main>
+      </AppSidebarLayout>,
+      { router: "/?newThread=true" },
+    );
+
+    const toggle = screen.getByRole("button", { name: "Toggle main sidebar" });
+    await expect.element(toggle).toBeVisible();
+
+    // Normal macOS window clears traffic lights (including zoomed inset values).
+    expect(toggle.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(89.9);
+    root.style.setProperty(inset, "120px");
+    expect(toggle.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(119.9);
+
+    // Entering macOS fullscreen returns the toggle to the top-left corner.
+    fullscreen = true;
+    listener?.(true);
+    expect(root.hasAttribute("data-window-fullscreen")).toBe(true);
+    expect(toggle.element().getBoundingClientRect().left).toBeLessThan(24);
+
+    // Narrow viewport (mobile sidebar chrome) also sits in the corner in fullscreen.
+    await page.viewport(640, 600);
+    await vi.waitFor(() => expect(toggle.element().getBoundingClientRect().left).toBeLessThan(24));
+
+    // Leaving fullscreen restores the traffic-light inset.
+    fullscreen = false;
+    listener?.(false);
+    expect(root.hasAttribute("data-window-fullscreen")).toBe(false);
+    await page.viewport(1280, 800);
+    await vi.waitFor(() =>
+      expect(toggle.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(119.9),
+    );
+  });
+
+  it("applies fullscreen immediately on startup when already fullscreen and ignores non-macOS platforms", () => {
+    const root = document.documentElement;
+    const disposeLinux = syncDocumentWindowFullscreenAttribute("Linux x86_64", {
+      getWindowFullscreenState: () => true,
+      onWindowFullscreenStateChange: () => () => {},
+    });
+    expect(root.hasAttribute("data-window-fullscreen")).toBe(false);
+    disposeLinux();
+
+    const disposeMac = syncDocumentWindowFullscreenAttribute("MacIntel", {
+      getWindowFullscreenState: () => true,
+      onWindowFullscreenStateChange: () => () => {},
+    });
+    expect(root.hasAttribute("data-window-fullscreen")).toBe(true);
+    disposeMac();
+    expect(root.hasAttribute("data-window-fullscreen")).toBe(false);
   });
 });

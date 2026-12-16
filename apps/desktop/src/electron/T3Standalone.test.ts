@@ -273,6 +273,30 @@ it.runIf(darwin)(
   },
 );
 
+it.runIf(darwin)(
+  "recognises an installed earlier build by bundle ID, marker and executable, and nothing looser",
+  async () => {
+    const { appPath } = await fixture();
+    const plist = NodePath.join(appPath, "Contents", "Info.plist");
+    await NodeFSP.mkdir(NodePath.dirname(plist), { recursive: true });
+    const base = {
+      CFBundleIdentifier: t3StandaloneBundleId(),
+      CFBundleExecutable: "T3 (Custom)",
+      T3StandaloneBuild: "0.1.16",
+    };
+    const check = async (info: Record<string, unknown>) => {
+      await NodeFSP.writeFile(plist, JSON.stringify(info));
+      return isT3Standalone(appPath);
+    };
+    expect(await check(base)).toBe(true);
+    expect(await check({ ...base, T3StandaloneBuild: "0.1.2" })).toBe(true);
+    expect(await check({ ...base, T3StandaloneBuild: "9.0.0" })).toBe(false);
+    expect(await check({ ...base, T3StandaloneBuild: "latest" })).toBe(false);
+    expect(await check({ ...base, CFBundleExecutable: "Other" })).toBe(false);
+    expect(await check({ ...base, CFBundleIdentifier: "com.example.other" })).toBe(false);
+  },
+);
+
 it.runIf(darwin)("never replaces a foreign app or follows a symlink", async () => {
   const spec = await fixture();
   const foreign = NodePath.join(temp, "Apps", "Other.app");
@@ -492,4 +516,81 @@ it("standalone server falls back to a new port when the saved one is taken", asy
   } finally {
     taken.close();
   }
+});
+
+it("clears the macOS traffic-light inset in fullscreen and restores it on exit", () => {
+  let fullscreen = false;
+  let destroyed = false;
+  const insertedCss: string[] = [];
+  const executedScripts: string[] = [];
+  const winEvents = new NodeEvents.EventEmitter();
+  const contentEvents = new NodeEvents.EventEmitter();
+  const fakeContents = Object.assign(contentEvents, {
+    insertCSS: vi.fn((css: string) => {
+      insertedCss.push(css);
+      return Promise.resolve("key");
+    }),
+    executeJavaScript: vi.fn((script: string) => {
+      executedScripts.push(script);
+      return Promise.resolve();
+    }),
+    setWindowOpenHandler: vi.fn(),
+    isDestroyed: () => destroyed,
+    session: {
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn(),
+    },
+  });
+  const fakeWindow = Object.assign(winEvents, {
+    webContents: fakeContents,
+    isFullScreen: () => fullscreen,
+    isDestroyed: () => destroyed,
+    show: vi.fn(),
+  });
+  const openWindow = NodeVM.runInNewContext(
+    "let window;\n" +
+      t3StandaloneMain.slice(
+        t3StandaloneMain.indexOf("function openWindow()"),
+        t3StandaloneMain.indexOf("async function pair("),
+      ) +
+      "\nopenWindow",
+    {
+      BrowserWindow: function BrowserWindow() {
+        return fakeWindow;
+      },
+      baked: { name: "T3" },
+      path: NodePath,
+      __dirname: "/tmp/t3-standalone",
+      host: "127.0.0.1",
+      server: { port: 1234 },
+      safeExternal: () => null,
+      shell: { openExternal: vi.fn() },
+      URL,
+    },
+  ) as () => typeof fakeWindow;
+
+  openWindow();
+  contentEvents.emit("dom-ready");
+  expect(insertedCss).toHaveLength(1);
+  expect(insertedCss[0]).toContain(
+    'html:not([data-window-fullscreen]) [data-slot="sidebar-wrapper"] { --workspace-controls-left: 90px; }',
+  );
+  expect(executedScripts.at(-1)).toContain('removeAttribute("data-window-fullscreen")');
+
+  fullscreen = true;
+  winEvents.emit("enter-full-screen");
+  expect(executedScripts.at(-1)).toContain('setAttribute("data-window-fullscreen"');
+
+  // Reloading while already in fullscreen must keep the corner inset immediately on dom-ready.
+  contentEvents.emit("dom-ready");
+  expect(executedScripts.at(-1)).toContain('setAttribute("data-window-fullscreen"');
+
+  fullscreen = false;
+  winEvents.emit("leave-full-screen");
+  expect(executedScripts.at(-1)).toContain('removeAttribute("data-window-fullscreen")');
+
+  const countBeforeDestroy = executedScripts.length;
+  destroyed = true;
+  winEvents.emit("enter-full-screen");
+  expect(executedScripts).toHaveLength(countBeforeDestroy);
 });

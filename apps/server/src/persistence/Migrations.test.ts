@@ -52,6 +52,14 @@ describe("runMigrations", () => {
         [125, "WorkflowRunTags"],
       ]);
       assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 125 }), []);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 126 }), [
+        [126, "ForkHistoryMembership"],
+      ]);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 126 }), []);
+      const forkColumns = yield* sql<{ name: string }>`
+        PRAGMA table_info(orchestration_v2_projection_threads)
+      `;
+      assert.isTrue(forkColumns.some((column) => column.name === "fork_run_ids_json"));
       const runs = yield* sql<{ run_id: string; tags_json: string }>`
         SELECT run_id, tags_json FROM workflow_runs
       `;

@@ -277,6 +277,8 @@ export function EditorFrame({
               : undefined
           }
           title={name}
+          data-launcher-app-frame=""
+          data-unsaved-changes={tabs?.documents.some((doc) => doc.dirty) ? "true" : undefined}
           data-figcraft-tabs={clipped ? "unified" : undefined}
           className={
             clipped

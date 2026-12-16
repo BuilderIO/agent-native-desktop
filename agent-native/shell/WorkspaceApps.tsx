@@ -907,14 +907,67 @@ export function reloadWorkspaceApp(): boolean {
       ? (active as WorkspaceAppGuest)
       : null;
   const guest = focusedGuest ?? selectedGuest();
-  if (!guest) return false;
-  const reloadPane = guestReloaders.get(guest);
-  if (reloadPane) reloadPane();
-  else (guest as HTMLElement & { reload?: () => void }).reload?.();
-  // A guest chord leaves native focus on the shell; the focus keeper returns it on dom-ready.
-  if (focusedGuest || appFocusBlock(document) === null) guest.focus();
+  if (!guest) return reloadLauncherFrame();
+  const reload = () => {
+    const reloadPane = guestReloaders.get(guest);
+    if (reloadPane) reloadPane();
+    else (guest as HTMLElement & { reload?: () => void }).reload?.();
+  };
+  const name = selected?.displayName ?? "this app";
+  const refocus = () => {
+    // A guest chord leaves native focus on the shell; the focus keeper returns it on dom-ready.
+    if (focusedGuest || appFocusBlock(document) === null) guest.focus();
+  };
+  if (typeof guest.executeJavaScript !== "function") {
+    reload();
+    refocus();
+    return true;
+  }
+  /* webContents.reload() skips beforeunload, so ask the page itself whether it would block leaving. */
+  void guest
+    .executeJavaScript(UNSAVED_CHANGES_PROBE)
+    .then((blocked) => blocked === true)
+    .catch(() => false)
+    .then((blocked) => {
+      if (blocked && !window.confirm(`Reload ${name}? You have unsaved changes that will be lost.`))
+        return;
+      reload();
+    })
+    .finally(refocus);
   return true;
 }
+
+/** Launcher editors render in iframes, not webviews; the open one reloads the same way, behind the same unsaved-changes prompt. */
+function reloadLauncherFrame(): boolean {
+  const frame = Array.from(
+    document.querySelectorAll<HTMLIFrameElement>("iframe[data-launcher-app-frame]:not([inert])"),
+  ).find((candidate) => candidate.checkVisibility());
+  if (!frame) return false;
+  let blocked = frame.dataset.unsavedChanges === "true";
+  try {
+    // Same-origin pages answer for themselves; isolated-origin editors publish the flag instead.
+    const event = new Event("beforeunload", { cancelable: true });
+    frame.contentWindow?.dispatchEvent(event);
+    blocked ||= event.defaultPrevented;
+  } catch {
+    /* cross-origin */
+  }
+  if (
+    blocked &&
+    !window.confirm(
+      `Reload ${frame.title || "this app"}? You have unsaved changes that will be lost.`,
+    )
+  )
+    return true;
+  frame.contentWindow?.location.replace(frame.src);
+  return true;
+}
+
+const UNSAVED_CHANGES_PROBE = `(() => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+})()`;
 
 /**
  * The header chat button's choice, for a shortcut: dock that app's chat beside it, or give the app

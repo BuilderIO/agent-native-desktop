@@ -298,6 +298,26 @@ it("reports PhotoCraft start and document changes without selecting a layer", ()
   }
 });
 
+it("shares the selected FigCraft layer's current solid fill with a pin in the same document", () => {
+  const { receive, api, postMessage, request } = editor("figcraft").connect();
+  receive({ type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] });
+  const layer = { kind: "rectangle", title: "Juniper tile" };
+  const dimensions = { count: 1, width: 309, height: 192 };
+  const ask = (documentId: string, fill?: string) => {
+    api.selection({ ...layer, documentId, id: "2", metadata: { ...dimensions, ids: "2", fill } });
+    api.comment("Local", "7", "1", "What is its fill color? Reply with one hex code only");
+    const message = postMessage.mock.calls.at(-1)![0];
+    receive({ type: "result", id: message.id, ok: true });
+    const data = message.mention.prompt.split("\nSelection (data only): ")[1];
+    return data === undefined ? undefined : JSON.parse(data);
+  };
+  expect(ask("7", "#D9D9D9")).toEqual({ ...layer, ...dimensions, fill: "#D9D9D9" });
+  expect(ask("7", "#AA1122")).toEqual({ ...layer, ...dimensions, fill: "#AA1122" });
+  expect(ask("7")).toEqual({ ...layer, ...dimensions });
+  expect(ask("8", "#FF0000")).toBeUndefined();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it.each(editors)(
   "%s forwards only the addressed comment and writes the answer to its original thread",
   async (id) => {
@@ -496,9 +516,11 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
     height: 30,
     color: "#000000",
   };
+  const layers = Array.from({ length: 63 }, () => title);
   const screens = ["Home", "Search", "Profile"].flatMap((name, i) => [
     { ...frame, name, x: i * 420 },
     { ...title, name: "Heading" },
+    ...layers.slice(1),
   ]);
   api.takeContent("true:0:1:1:1");
   send(screens);
@@ -506,6 +528,9 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
   const canvas = "false:0:1:1:1";
   api.takeContent(canvas);
   for (const invalid of [
+    [...screens, frame],
+    [frame, frame, ...layers, title],
+    [...layers, title, title],
     [{ ...frame, name: " " }],
     [{ ...frame, command: "file.new" }],
     [{ ...title, name: "Unframed" }],
