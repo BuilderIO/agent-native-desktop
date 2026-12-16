@@ -236,8 +236,8 @@ it.each(["t3", "excalidraw"])(
     await rememberSourceDraft(workspace, "edit");
     await using screen = await render(view("edit", finished("edit")));
     await expect.element(screen.getByText("Building preview…")).toBeVisible();
-    expect(build).toHaveBeenCalledWith(id, workspace, "edited");
-    done.resolve({ applied: true, changeId: "change" });
+    expect(build).toHaveBeenCalledWith(id, workspace, "edited", "edit");
+    done.resolve({ applied: true, changeId: "change", owner: "edit" });
     await expect.element(screen.getByText("Installed")).toBeVisible();
     await screen.rerender(view("other", finished("other")));
     await screen.rerender(view("edit", finished("edit")));
@@ -265,7 +265,7 @@ it("keeps Review without building for board-only, approval-required and unknown-
   expect(build).not.toHaveBeenCalled();
 });
 
-it("keeps building and then shows Installed for a follow-up sent before the first build saves", async () => {
+it("credits only the saving turn when a follow-up joins the first turn's build", async () => {
   using _editor = open();
   const done = Promise.withResolvers<SourceBuild>();
   build.mockReturnValue(done.promise);
@@ -279,7 +279,11 @@ it("keeps building and then shows Installed for a follow-up sent before the firs
   await screen.rerender(view("follow", finished("follow")));
   await expect.poll(() => build.mock.calls.length).toBe(2);
   await expect.element(screen.getByText("Building preview…")).toBeVisible();
-  done.resolve({ applied: true, changeId: "change" });
-  await expect.element(screen.getByText("Installed")).toBeVisible();
+  done.resolve({ applied: true, changeId: "change", owner: "first" });
+  // The follow-up saved nothing of its own, so it gets no receipt for the first turn's save.
+  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  expect(screen.getByText(/Installed|Saved/).query()).toBeNull();
   expect(screen.getByText("Earlier edits remain", { exact: false }).query()).toBeNull();
+  await screen.rerender(view("first", finished("first")));
+  await expect.element(screen.getByText("Installed")).toBeVisible();
 });
