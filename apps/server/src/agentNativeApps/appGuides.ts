@@ -95,6 +95,7 @@ export function buildAppGuideContext(
   }>,
   disconnected: ReadonlyArray<{ app: string; name: string }> = [],
   toolPrefix = "",
+  localEditing = false,
 ) {
   const hasDocs =
     apps.some(({ app }) => app === "content") || disconnected.some(({ app }) => app === "content");
@@ -102,8 +103,11 @@ export function buildAppGuideContext(
   const maxGuideBytes = hasDocs ? MAX_GUIDE_BYTES_WITH_DOCS : MAX_GUIDE_BYTES;
   const inventory = apps.map(({ app, name }) => `${app} (${name})`).join(",");
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
+  const editing = localEditing
+    ? `Labs features: ${toolPrefix}custom_app_prepare (no ask_app).`
+    : "No Labs app code edits or ask_app.";
   const sections = [
-    `<workspace_apps>\n${inventory ? inventory + ".\n" : ""}Read:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. Feature:custom_app_prepare(no ask_app). Apps:listed above;${toolPrefix}agent_native_apps;${toolPrefix}agent_native_app_open;app_tools {app,query}.\nTag [@Name](app:<id>) in a user message=the user means app <id>;still choose tools yourself.`,
+    `<workspace_apps>\n${inventory ? inventory + ".\n" : ""}Read:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. ${editing} Apps:listed above;${toolPrefix}agent_native_apps;${toolPrefix}agent_native_app_open;app_tools {app,query}.\nTag [@Name](app:<id>) in a user message=the user means app <id>;still choose tools yourself.`,
   ];
   // The open-page workflow applies before the app connects or returns its manifest.
   if (hasDocs) sections.push(guides.content.text(toolPrefix));

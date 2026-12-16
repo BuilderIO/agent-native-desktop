@@ -519,6 +519,12 @@ describe("injected app schemas", () => {
         const calendar = apps.find("calendar")!;
         const text = yield* apps.runtimeContext("thread-a");
         expect(text).toContain("mail (Mail)");
+        expect(
+          yield* apps.runtimeContext("thread-a", "", {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          }),
+        ).not.toContain("custom_app_prepare");
         expect(text).toContain("Not connected:");
         expect(text).toContain("Calendar");
         expect(text).not.toContain("calendar (Calendar)");
@@ -1848,6 +1854,34 @@ it.effect("keeps mint failures headerless and redacts grants before app results 
     expect(JSON.stringify(granted)).not.toContain(grantId);
     expect(headers).toHaveLength(2);
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each([
+  ["auto", "default", true, false],
+  ["approval-required", "default", true, false],
+  ["full-access", "plan", true, false],
+  ["full-access", "default", false, false],
+  ["full-access", "default", true, true],
+] as const)(
+  "workspace editing guidance for %s/%s with local editing %s",
+  ([runtimeMode, interactionMode, localAppEditingEnabled, editable]) =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const policy = { runtimeMode, interactionMode };
+      const guide = yield* apps.runtimeContext("same-chat", "", policy);
+      expect(guide).toContain("get-content-page");
+      expect(guide.includes("custom_app_prepare")).toBe(editable);
+      const next = yield* apps.runtimeContext("same-chat", "mcp__t3-code__", {
+        ...policy,
+        runtimeMode: "auto",
+      });
+      expect(next).not.toContain("custom_app_prepare");
+      expect(next).toContain("mcp__t3-code__agent_native_app_call");
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(Layer.provide(ServerSettings.layerTest({ localAppEditingEnabled }))),
+      ),
+    ),
 );
 
 describe("workspaceAppsNoApprovals", () => {

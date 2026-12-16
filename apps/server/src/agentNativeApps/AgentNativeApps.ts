@@ -11,6 +11,8 @@ import {
   AppCatalogRow,
   type AppConnectResult,
   type WorkspaceAppPaneContext,
+  type ProviderInteractionMode,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -280,7 +282,14 @@ export class AgentNativeApps extends Context.Service<
       entry: AgentNativeAppEntry,
       connection: AgentNativeAppConnection,
     ) => Effect.Effect<boolean>;
-    readonly runtimeContext: (scope: string, toolPrefix?: string) => Effect.Effect<string>;
+    readonly runtimeContext: (
+      scope: string,
+      toolPrefix?: string,
+      policy?: {
+        readonly runtimeMode: RuntimeMode;
+        readonly interactionMode: ProviderInteractionMode;
+      },
+    ) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     /** Adopts the installed-app list the desktop read from Dispatch; an unusable list keeps the last one. */
     readonly setCatalog: (input: AppCatalogSetInput) => Effect.Effect<void>;
@@ -1185,14 +1194,23 @@ const make = Effect.gen(function* () {
     isConnectionCurrent: Effect.fn("AgentNativeApps.isConnectionCurrent")((entry, connection) =>
       Effect.sync(() => isConnectionCurrent(entry, connection)),
     ),
-    runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope, toolPrefix) {
+    runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope, prefix, policy) {
+      const localEditing =
+        policy?.runtimeMode === "full-access" &&
+        policy.interactionMode === "default" &&
+        Option.isSome(serverSettings) &&
+        (yield* serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => settings.localAppEditingEnabled),
+          Effect.orElseSucceed(() => false),
+        ));
       const apps = yield* registrations();
       const context = buildAppGuideContext(
         apps
           .filter((entry) => entry.connected)
           .map((entry) => ({ ...entry, context: paneContexts.get(installationKey(entry)) })),
         apps.filter((entry) => !entry.connected),
-        toolPrefix,
+        prefix,
+        localEditing,
       );
       for (const { app, tools } of context.deliveredTools) {
         const installation = apps.find((entry) => entry.app === app);

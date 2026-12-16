@@ -378,6 +378,7 @@ export const McpToolUseCase = Schema.Struct({
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
     workspaceApps: Schema.optional(Schema.Boolean),
+    workspaceAppEditing: Schema.optional(Schema.Boolean),
     workspaceDate: Schema.optional(Schema.String),
     appApproval: Schema.optional(Schema.Literals(appApprovalScenarios)),
     priorTurns: Schema.optional(
@@ -1125,7 +1126,7 @@ const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
 export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   if (testCase.setup.workspaceApps) {
     const date = testCase.setup.workspaceDate ?? "2026-11-12T20:00:00-08:00";
-    const guide = `${appDateContext(Date.parse(date), "America/Los_Angeles")}\n${buildAppGuideContext(workspaceApps).text}`;
+    const guide = `${appDateContext(Date.parse(date), "America/Los_Angeles")}\n${buildAppGuideContext(workspaceApps, [], "", testCase.setup.workspaceAppEditing).text}`;
     base = {
       ...base,
       system: base.codex ? base.system : [...base.system, text(guide)],
