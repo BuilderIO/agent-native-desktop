@@ -7,10 +7,14 @@ import { hasT3, source } from "./sourceClient";
 import type { usePreparedSourceChat } from "./useSourceChat";
 
 // T3 has its own managed checkout outside the editor source catalog.
-export function editorFeatureTarget(id: string, prompt: string) {
-  if (!isEditorFeatureRequest(id, prompt)) return undefined;
+export function sourceEditor(id: string) {
   if (id === t3App.id) return hasT3 ? t3App : undefined;
   return editorSourceById(id);
+}
+
+// A hint for eager setup. Ordinary editor turns can still request preparation.
+export function editorFeatureTarget(id: string, prompt: string) {
+  return isEditorFeatureRequest(id, prompt) ? sourceEditor(id) : undefined;
 }
 
 // Match the owner of a control, not another app named as an export destination.
@@ -147,7 +151,19 @@ export async function startEditorFeature(
   activeWorkspace?: string,
   onPreparing?: () => void,
 ) {
-  const id = request.appId;
+  const prepared = await prepareEditorSource(request.appId, current, activeWorkspace, onPreparing);
+  if (typeof prepared === "string") return prepared;
+  if (!current()) return "stale";
+  await send({ ...request, ...prepared, isCurrent: current });
+  return "started";
+}
+
+export async function prepareEditorSource(
+  id: string,
+  current: () => boolean,
+  activeWorkspace?: string,
+  onPreparing?: () => void,
+) {
   if (!current()) return "stale";
   let workspace = activeWorkspace;
   if (!workspace) {
@@ -166,11 +182,5 @@ export async function startEditorFeature(
   if (!current()) return "stale";
   if (draftDigest === undefined) return "failed";
   if (draftDigest) return "dirty";
-  await send({
-    ...request,
-    workspace,
-    isCurrent: current,
-    baseline: { digest: draftDigest, stamp: proposalStamp },
-  });
-  return "started";
+  return { workspace, baseline: { digest: draftDigest, stamp: proposalStamp } };
 }

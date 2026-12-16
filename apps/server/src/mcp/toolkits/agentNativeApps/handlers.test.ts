@@ -3,6 +3,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AppActionApprovalId,
+  ComposerContextId,
+  MessageId,
+  RunId,
   EnvironmentId,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -104,6 +107,7 @@ const run = <A, E>(
     /** Refuses opens that name a profile, like a browser pane that lists only its own profiles. */
     readonly rejectsProfiles?: boolean;
     readonly planMode?: boolean;
+    readonly editorTurn?: { appId: string; prompt: string; runId: RunId; provider?: string };
     readonly call?: (
       tool: string,
       args: unknown,
@@ -268,12 +272,72 @@ const run = <A, E>(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: (id, fields, filter) =>
+              Effect.sync(() => {
+                const shell = McpToolAccessTestkit.liveThreadShell(
+                  id,
+                  appsOverrides.editorTurn?.runId
+                    ? { activeRunId: appsOverrides.editorTurn.runId }
+                    : {},
+                );
+                expect(fields).toEqual(["messages"]);
+                expect(filter).toEqual({
+                  messageRunIds: [shell.activeRunId],
+                  messageRoles: ["user"],
+                });
+                const turn = appsOverrides.editorTurn;
+                return {
+                  ...McpToolAccessTestkit.idleThreadProjection(shell),
+                  messages: turn
+                    ? [
+                        {
+                          id: MessageId.make("message:" + shell.activeRunId),
+                          threadId: id,
+                          runId: shell.activeRunId,
+                          nodeId: null,
+                          createdBy: "user" as const,
+                          creationSource: "web" as const,
+                          role: "user" as const,
+                          text: turn.prompt,
+                          attachments: [],
+                          streaming: false,
+                          createdAt: shell.createdAt,
+                          updatedAt: shell.updatedAt,
+                          context: {
+                            version: 1 as const,
+                            records: [
+                              {
+                                version: 1 as const,
+                                contextId: ComposerContextId.make("view"),
+                                kind: "app-view" as const,
+                                label: "Editor",
+                                payload: { appId: turn.appId, sourceEditor: "attached" },
+                              },
+                            ],
+                          },
+                        },
+                      ]
+                    : [],
+                };
+              }),
             getThreadShell: (id) =>
               Effect.sync(() => ({
-                ...McpToolAccessTestkit.liveThreadShell(
-                  id,
-                  appsOverrides.planMode ? { interactionMode: "plan" } : {},
-                ),
+                ...McpToolAccessTestkit.liveThreadShell(id, {
+                  ...(appsOverrides.planMode ? { interactionMode: "plan" } : {}),
+                  ...(appsOverrides.editorTurn
+                    ? {
+                        runtimeMode: "auto",
+                        activeRunId: appsOverrides.editorTurn.runId,
+                      }
+                    : {}),
+                }),
+                ...(appsOverrides.editorTurn?.provider
+                  ? {
+                      providerInstanceId: ProviderInstanceId.make(
+                        appsOverrides.editorTurn.provider,
+                      ),
+                    }
+                  : {}),
                 latestUserAuthoredMessageAt: appsOverrides.latestUserAuthoredMessageAt?.() ?? null,
               })),
           }),
@@ -787,6 +851,87 @@ describe("agent_native_app_open", () => {
         expect(invocations).toHaveLength(0);
       }),
     ),
+  );
+
+  it.effect(
+    "prepares only the current Auto editor from the user turn with no target arguments",
+    () =>
+      Effect.gen(function* () {
+        for (const provider of ["claude", "codex"]) {
+          const scope = invocation(["preview"]);
+          const editorTurn = { provider, appId: "", prompt: "", runId: RunId.make("run:initial") };
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                for (const [appId, prompt] of [
+                  ["photocraft", "Flatten the raised buttons"],
+                  ["photocraft", "A little flatter"],
+                  ["t3", "Compact T3 sidebar rows"],
+                  ["excalidraw", "Simplify the More tools button on this canvas"],
+                ] as const) {
+                  const index = invocations.length;
+                  const runId = RunId.make("run:" + index);
+                  Object.assign(editorTurn, { appId, prompt, runId });
+                  const result = yield* call("agent_native_prepare_source", {});
+                  expect(result.structuredContent, text(result)).toMatchObject({
+                    prepared: true,
+                    workspace: "/managed/" + appId,
+                  });
+                  expect(invocations).toHaveLength(index + 1);
+                  expect(invocations[index]).toMatchObject({
+                    operation: "workspaceApp",
+                    updateCurrentTab: false,
+                    input: {
+                      operation: "prepareSource",
+                      appId,
+                      messageId: "message:" + runId,
+                      projectId: "project:mcp-test",
+                      runId,
+                    },
+                  });
+                }
+              }),
+            [],
+            {
+              ...scope,
+              thread: { ...scope.thread, providerInstanceId: ProviderInstanceId.make(provider) },
+              runtimeModeCeiling: "auto",
+            },
+            { editorTurn, paneResponse: () => ({ workspace: "/managed/" + editorTurn.appId }) },
+          );
+        }
+      }),
+  );
+
+  it.effect(
+    "declines preparation outside an attached editor, in plan mode or under a restricted ceiling",
+    () =>
+      Effect.gen(function* () {
+        const editorTurn = {
+          appId: "figcraft",
+          prompt: "Change this control",
+          runId: RunId.make("run:plan"),
+        };
+        for (const [ceiling, options] of [
+          ["auto", {}],
+          ["auto", { planMode: true, editorTurn }],
+          ["approval-required", { editorTurn }],
+        ] as const) {
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_prepare_source", {});
+                expect(result.structuredContent).toMatchObject({ prepared: false });
+                expect(invocations).toHaveLength(0);
+              }),
+            [],
+            { ...invocation(["preview"]), runtimeModeCeiling: ceiling },
+            options,
+          );
+        }
+      }),
   );
 
   it.effect("builds the side chat's source in the turn and still asks for an on-screen check", () =>
