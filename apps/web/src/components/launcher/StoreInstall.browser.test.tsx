@@ -172,9 +172,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
       </TooltipProvider>
     </GTProvider>,
   );
-  await screen
-    .getByRole("button", { name: /^Plannotator .*Review one local Markdown plan/ })
-    .click();
+  await screen.getByRole("button", { name: /^Plannotator .*Review a local Markdown plan/ }).click();
   await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
   await expect.element(screen.getByText(/one local plan/)).toBeVisible();
   await expect
@@ -920,7 +918,7 @@ it("features real workspace previews and drills into the chosen app category", a
     .element(screen.getByRole("heading", { name: "About Agent Native Mail" }))
     .toBeVisible();
   await expect
-    .element(screen.getByText("Communication · Read and reply from your existing Gmail inbox."))
+    .element(screen.getByText("Communication · Fully customizable email that syncs with Gmail."))
     .toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect
@@ -936,7 +934,9 @@ it("features real workspace previews and drills into the chosen app category", a
     "excalidraw",
   ]);
   await expect
-    .element(screen.getByText("Sync with your existing Google Calendar.").first())
+    .element(
+      screen.getByText("Fully customizable calendar that syncs with Google Calendar.").first(),
+    )
     .toBeVisible();
   for (const name of [
     "Productivity",
