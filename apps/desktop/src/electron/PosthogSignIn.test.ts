@@ -332,6 +332,11 @@ describe("PostHog independent sign-in", () => {
         "user:write",
         "person:write",
         "query:read",
+        "conversation:write",
+        "session_recording:write",
+        "session_recording_playlist:write",
+        "error_tracking:write",
+        "feature_flag:write",
       ]),
     );
     expect(scopes).not.toContain("*");
@@ -419,6 +424,27 @@ describe("PostHog independent sign-in", () => {
     expect(await auth.bearer()).toBeNull();
     expect(await auth.status()).toMatchObject({ signedIn: null });
     expect(JSON.parse(store.value!).session).toBeUndefined();
+  });
+
+  it("asks for a fresh sign-in when the saved grant predates the current scope list, and registers again", async () => {
+    const us = fakeRegion(US);
+    const first = setup({ us });
+    await signIn(first.auth, first.settle);
+    first.auth.close();
+    const saved = JSON.parse(first.store.value!);
+    delete saved.session.requested;
+    first.store.value = JSON.stringify(saved);
+
+    const second = setup({ us }, first.store);
+    closers.push(() => second.auth.close());
+    expect(await second.auth.status()).toMatchObject({
+      signedIn: null,
+      error: "PostHog needs new permissions. Sign in again.",
+    });
+    expect(first.store.value).toBeNull();
+    await signIn(second.auth, second.settle);
+    expect(us.log.registrations).toHaveLength(2);
+    expect(JSON.parse(first.store.value!).session.requested).toBe(posthogScopes.join(" "));
   });
 
   it("logs out locally first and revokes both tokens, keeping only the public client id", async () => {
