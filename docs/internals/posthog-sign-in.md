@@ -24,7 +24,7 @@ the page.
 
 1. **Registration.** When a person picks a region, the main process registers this install as
    "Agent-Native Desktop": a public client, `http://127.0.0.1/oauth/callback`, authorization code and
-   refresh token grants, and the read-only scope list in `PosthogAuth.ts`. The client id is not a
+   refresh token grants, and the scope list in `PosthogAuth.ts`. The client id is not a
    secret and is remembered per region. If a client id is configured (see below), nothing is
    registered.
 2. **Sign-in.** The main process opens the authorize URL in the system browser with PKCE S256 and a
@@ -68,16 +68,29 @@ the signed-in project returns. It cannot read a token.
 
 ## Scopes
 
-Read only: `user`, `organization`, `project`, `dashboard`, `insight`, `insight_variable`, `query`,
-`event_definition`, `property_definition`, `action`, `cohort`, `annotation`, `group`, `file_system`,
-`file_system_shortcut` and `health_issue`. The last four load the app shell (the Files sidebar,
-group names and the status banner). Without `file_system:read` the sidebar raises unhandled errors.
-Billing, conversations and every write scope stay out. `user:read` is flagged risky upstream (it
-lists the account's organizations and projects) but `/api/users/@me/` needs it. Because no write
-scope is granted, PostHog refuses any change even though the page shows its normal controls. Add a
-scope only after a request for it returns 403 on a real dashboard, and re-authorize, because scopes
-do not change on refresh. The list was checked against a fake that enforces scopes per viewset, not
-against PostHog.
+Read and write, because PostHog here is a working app: adding a chart to a dashboard, saving an
+insight and switching dark mode all change data. PostHog treats `x:write` as also allowing
+`x:read`, so each object is requested once.
+
+- Write: `user`, `dashboard`, `insight`, `insight_variable`, `event_definition`,
+  `property_definition`, `action`, `cohort`, `annotation`, `group`, `person`, `file_system`,
+  `file_system_shortcut` and `health_issue`.
+- Read: `organization`, `project` and `query`. `query` has no write scope upstream, so running and
+  cancelling a query need only `query:read`.
+
+`file_system`, `group` and `health_issue` load the app shell (the Files sidebar, group names and the
+status banner). Without `file_system:read` the sidebar raises unhandled errors. `user:write` is what
+lets `PATCH /api/users/@me/` save settings such as dark mode. Billing and conversations stay out,
+and so does the `*` wildcard. Add a scope only after a request for it returns 403 on a real
+dashboard, and re-authorize, because scopes do not change on refresh. The list was checked against
+a fake that enforces scopes per viewset and method, not against PostHog.
+
+Installs that signed in before write scopes were requested keep their read-only grant. Signing out
+and in again opens PostHog's consent page with the full list.
+
+The host proxy forwards `GET`, `HEAD`, `POST`, `PATCH`, `PUT` and `DELETE` to the signed-in
+region's `/api/`. It does not decide what may change: PostHog does, from the granted scopes. Any
+other method gets 405, and `/uploaded_media/` stays read-only.
 
 ## If registration is refused
 
