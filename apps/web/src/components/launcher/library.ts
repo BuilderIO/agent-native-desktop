@@ -104,11 +104,7 @@ const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
   get summary() {
-    return m(
-      msg(
-        "Review one local Markdown plan. Send returns notes here for copying. No agent is connected.",
-      ),
-    );
+    return m(msg("Review a local Markdown plan and copy your notes."));
   },
   get category() {
     return m(msg("Developer tools"));

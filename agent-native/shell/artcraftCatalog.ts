@@ -34,7 +34,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "photocraft",
     name: "PhotoCraft",
-    summary: "Edit photos, masks and layered PSD files.",
+    summary: "Edit photos and layered Photoshop (PSD) files.",
     category: "Photography",
     source: "https://github.com/storytold/photocraft",
     url: "",
@@ -75,7 +75,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "lightcraft",
     name: "LightCraft",
-    summary: "Develop raw images. Export your edits before closing the tab.",
+    summary: "Develop raw photos and fine-tune color and light.",
     category: "Photography",
     source: "https://github.com/storytold/lightcraft",
     url: "",
@@ -130,7 +130,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "wordcraft",
     name: "WordCraft",
-    summary: "Write and format documents.",
+    summary: "Write and edit Microsoft Word (.docx) documents.",
     category: "Productivity",
     source: "https://github.com/storytold/wordcraft",
     url: "",
@@ -158,7 +158,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "deckcraft",
     name: "DeckCraft",
-    summary: "Build slide decks and presentations.",
+    summary: "Build and edit PowerPoint (.pptx) presentations.",
     category: "Productivity",
     source: "https://github.com/storytold/deckcraft",
     url: "",
@@ -186,7 +186,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "gridcraft",
     name: "GridCraft",
-    summary: "Organize data and calculate formulas in spreadsheets.",
+    summary: "Build Excel (.xlsx) spreadsheets with formulas.",
     category: "Productivity",
     source: "https://github.com/storytold/gridcraft",
     url: "",
@@ -240,7 +240,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "notecraft",
     name: "NoteCraft",
-    summary: "Import OneNote files. Edits last only while this tab stays open.",
+    summary: "Open and edit OneNote notebooks.",
     category: "Productivity",
     source: "https://github.com/AlienTechSoftware/notecraft",
     url: "",
@@ -253,7 +253,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "mailcraft",
     name: "MailCraft",
-    summary: "Explore a sample inbox, calendars and contacts offline.",
+    summary: "Manage email, calendars and contacts offline.",
     category: "Productivity",
     source: "https://github.com/UCSLabs/mailcraft",
     url: "",
