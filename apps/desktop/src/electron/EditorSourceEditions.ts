@@ -1929,6 +1929,7 @@ export function createEditorSourceEditions(
             next = value;
           },
           build: (tree, delta) => trackJob("preview", () => isolated.build(tree, delta, mods)),
+          stockless: id === "excalidraw",
           retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
         },
       );
@@ -2187,7 +2188,8 @@ export function createEditorSourceEditions(
             build: (tree, delta) =>
               trackJob("preview", () => repo.build(tree, delta, resolved.mods, recovery)),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
-            stockless: spec.kind === "pnpm-esbuild",
+            // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
+            stockless: spec.kind === "pnpm-esbuild" || id === "excalidraw",
           });
         }
         const installed = (await read())?.saved;
