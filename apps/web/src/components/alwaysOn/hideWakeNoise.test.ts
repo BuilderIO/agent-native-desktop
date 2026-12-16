@@ -177,6 +177,19 @@ describe("showMentionComments", () => {
     expect(shown?.kind === "message" && shown.message.text).toBe("make this blue\n\nplease");
   });
 
+  it.each([
+    'PhotoCraft layer (data only): {"title":"Background","opacity":1,"visible":true}',
+    'Selection (data only): {"kind":"frame","title":"Hero","count":1,"width":320,"height":200}',
+  ])("hides the editor context line from the bubble but keeps it for the agent: %s", (line) => {
+    const full = buildAlwaysOnMentionPrompt(
+      ["Bot instructions."],
+      JSON.stringify({ app: "photocraft", sender: "Steve", text: `make this blue\n${line}` }),
+    );
+    const [shown] = showMentionComments([message("user", full)]);
+    expect(shown?.kind === "message" && shown.message.text).toBe("make this blue");
+    expect(full).toContain(JSON.stringify(line).slice(1, -1));
+  });
+
   it("leaves ordinary messages alone", () => {
     const entries = [message("user", "hi"), message("assistant", prompt)];
     expect(showMentionComments(entries)).toBe(entries);

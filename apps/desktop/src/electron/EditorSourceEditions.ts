@@ -954,6 +954,11 @@ export function createEditorSourceEditions(
       );
     }
 
+    // Both Bun and pnpm prerequisites run tsx. Its Unix socket must fit even under a long profile path.
+    function prerequisiteTemp() {
+      return NodeFSP.mkdtempDisposable("/tmp/an-prereq-");
+    }
+
     async function ensureBunDepsAndPrereqs(workspace: string) {
       if (spec.kind !== "bun-vite") return;
       const readyMarker = NodePath.join(workspace, ".agent-native-bun-prereqs-ready");
@@ -983,8 +988,7 @@ export function createEditorSourceEditions(
           timeout: 300_000,
         });
       }
-      // tsx binds a Unix socket under TMPDIR. The profile path alone can exceed macOS's socket limit.
-      await using scratch = await NodeFSP.mkdtempDisposable("/tmp/an-hf-");
+      await using scratch = await prerequisiteTemp();
       for (const filter of spec.workspacePrereqFilters) {
         await run(spec, workspace, "bun", ["run", "--filter", filter, "build"], {
           env: { ...bunEnv, TMPDIR: scratch.path },
@@ -1063,6 +1067,7 @@ export function createEditorSourceEditions(
         ["install", "--frozen-lockfile", "--ignore-scripts", "--filter", "@posthog/frontend..."],
         { env: pnpmEnv, timeout: 900_000 },
       );
+      await using scratch = await prerequisiteTemp();
       for (const prereq of spec.workspacePrereqs) {
         await run(
           spec,
@@ -1071,7 +1076,7 @@ export function createEditorSourceEditions(
           prereq.filters
             ? [...prereq.filters.flatMap((filter) => ["--filter", filter]), "build"]
             : ["run", "build"],
-          { env: pnpmEnv, timeout: 900_000 },
+          { env: { ...pnpmEnv, TMPDIR: scratch.path }, timeout: 900_000 },
         );
       }
       await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);

@@ -13,6 +13,8 @@ import {
   type CustomAppCheckpointsResult,
   CustomAppSaveModInput,
   CustomAppTransferModInput,
+  customAppUsesLabs,
+  PUBLIC_CUSTOM_APP_IDS,
   type CustomAppForkResult,
   type CustomAppGithubAuth,
   type CustomAppGithubSignIn,
@@ -167,8 +169,18 @@ const ModsCatalog = Schema.Struct({
 type ModsCatalog = typeof ModsCatalog.Type;
 const decodeModsCatalog = Schema.decodeEffect(Schema.fromJsonString(ModsCatalog));
 const encodeModsCatalog = Schema.encodeEffect(Schema.fromJsonString(ModsCatalog));
-const repository = "https://github.com/BuilderIO/agent-native-labs.git";
+const LABS_REPOSITORY = "https://github.com/BuilderIO/agent-native-labs.git";
+const PUBLIC_REPOSITORY = "https://github.com/BuilderIO/agent-native.git";
 const PROD_BRANCH = "main";
+// A public app's recipes and setups live beside its source: templates/<app>/mods/<id>/mod.json.
+const publicModManifestPath = /^templates\/([^/]+)\/mods\/([^/]+)\/mod\.json$/;
+// What a public app needs checked out to build and run: its template, the workspace packages and
+// the scripts that build them. The public repo has no pin overlay, so main is the framework.
+const PUBLIC_PREVIEW_CHECKOUT = ["packages", "scripts"];
+const publicShareCheckout = (appId: string) => [
+  `templates/${appId}/mods`,
+  `templates/${appId}/setups`,
+];
 // What labs' catalog sync script and its spec read, so a share worktree can draft a recipe.
 const SHARE_CHECKOUT = [
   "mods",
@@ -275,9 +287,28 @@ const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const scope = yield* Effect.scope;
   const root = join(config.baseDir, "custom-apps");
-  const clone = join(root, "agent-native-labs");
   const statePath = join(root, "state.json");
-  const catalogPath = join(root, "mods-catalog.json");
+  // Where an app's source comes from. Labs apps need Labs access; public apps use a plain clone of
+  // the public repo and never reach the Labs repository or its access check.
+  const labsSource = {
+    labs: true,
+    repository: LABS_REPOSITORY,
+    clone: join(root, "agent-native-labs"),
+    catalogPath: join(root, "mods-catalog.json"),
+  };
+  const publicSource = {
+    labs: false,
+    repository: PUBLIC_REPOSITORY,
+    clone: join(root, "agent-native"),
+    catalogPath: join(root, "mods-catalog-public.json"),
+  };
+  type Source = typeof labsSource | typeof publicSource;
+  const sourceOf = (appId: string): Source =>
+    customAppUsesLabs(appId) ? labsSource : publicSource;
+  const defaultPreviewMode = (appId: string): CustomAppPreviewMode =>
+    customAppUsesLabs(appId) ? "labs" : "local-server";
+  const sharedCheckout = (source: Source): readonly string[] =>
+    source.labs ? APP_SHARED_CHECKOUT : [];
   const worktree = (appId: string) => join(root, "worktrees", appId);
   const shareWorktree = (appId: string) => join(root, "shares", appId);
   const shareBranch = (customBranch: string) => `mod/${customBranch.replace(/^custom\//, "")}`;
@@ -303,7 +334,9 @@ const make = Effect.gen(function* () {
         const preview = previews.running().get(id);
         // During a mode switch, the shell's registry lags the new runner until the record is saved.
         const previewUrl =
-          preview?.mode === (record.previewMode ?? "labs") ? preview.url : undefined;
+          preview?.mode === (record.previewMode ?? defaultPreviewMode(id))
+            ? preview.url
+            : undefined;
         return [
           id,
           {
@@ -450,10 +483,10 @@ const make = Effect.gen(function* () {
     operation: string,
     allowedCodes?: ReadonlyArray<number>,
   ) => run("git", args, cwd, operation, allowedCodes);
-  const fetchProd = () =>
+  const fetchProd = (source: Source) =>
     git(
       ["fetch", "origin", `+refs/heads/${PROD_BRANCH}:refs/remotes/origin/${PROD_BRANCH}`],
-      clone,
+      source.clone,
       "fetch prod",
     ).pipe(fetchLock.withPermit);
   const timestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
@@ -600,8 +633,8 @@ const make = Effect.gen(function* () {
   // Repo-local push.default=nothing makes a `git push` without a refspec fail in every worktree
   // of the clone, so no branch can bare-push to labs, whatever it tracks. Only pushes that name
   // their refspec, like the share prompt's, go through.
-  const refuseBarePushes = () =>
-    git(["config", "push.default", "nothing"], clone, "refuse bare pushes");
+  const refuseBarePushes = (source: Source) =>
+    git(["config", "push.default", "nothing"], source.clone, "refuse bare pushes");
   const requireLabsAccess = Effect.fn("CustomApps.requireLabsAccess")(function* (
     operation: string,
   ) {
@@ -619,33 +652,41 @@ const make = Effect.gen(function* () {
       });
     }
   });
-  const ensureClone = Effect.fn("CustomApps.ensureClone")(function* (operation: string) {
-    yield* requireLabsAccess(operation);
+  const ensureClone = Effect.fn("CustomApps.ensureClone")(function* (
+    appId: string,
+    operation: string,
+  ) {
+    const source = sourceOf(appId);
+    if (source.labs) yield* requireLabsAccess(operation);
     yield* io("create directory", fs.makeDirectory(join(root, "worktrees"), { recursive: true }));
     yield* Effect.gen(function* () {
-      if (yield* io("read", fs.exists(join(clone, ".git")))) return;
+      if (yield* io("read", fs.exists(join(source.clone, ".git")))) return;
       yield* git(
-        ["clone", "--filter=blob:none", "--no-checkout", repository, clone],
+        ["clone", "--filter=blob:none", "--no-checkout", source.repository, source.clone],
         root,
         "clone repository",
       );
     }).pipe(fetchLock.withPermit);
-    yield* refuseBarePushes();
+    yield* refuseBarePushes(source);
+    return source;
   });
   const forkUnlocked = Effect.fn("CustomApps.fork")(function* (appId: string) {
     yield* validate(appId);
-    yield* ensureClone("fork");
+    const source = yield* ensureClone(appId, "fork");
+    const { clone } = source;
     yield* load();
-    yield* fetchProd();
+    yield* fetchProd(source);
     const existing = recordFor(appId);
     let branch = existing?.branch;
     if (!branch) {
-      const login = (yield* run(
-        "gh",
-        ["api", "user", "-q", ".login"],
-        root,
-        "read GitHub login",
-      )).stdout.trim();
+      // A public app is editable with no sign-in; its branch names a local owner until the person
+      // chooses to share through their own fork.
+      const read = source.labs
+        ? yield* run("gh", ["api", "user", "-q", ".login"], root, "read GitHub login")
+        : yield* run("gh", ["api", "user", "-q", ".login"], root, "read GitHub login", [0, 1]).pipe(
+            Effect.orElseSucceed(() => ({ code: 1, stdout: "" })),
+          );
+      const login = read.code === 0 ? read.stdout.trim() : source.labs ? "" : "local";
       if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/.test(login))
         return yield* new CustomAppError({
           operation: "read GitHub login",
@@ -679,7 +720,7 @@ const make = Effect.gen(function* () {
       );
       // The full tree is ~50k files; the agent only edits this app, so check out just it.
       yield* git(
-        ["sparse-checkout", "set", "--cone", `templates/${appId}`, ...APP_SHARED_CHECKOUT],
+        ["sparse-checkout", "set", "--cone", `templates/${appId}`, ...sharedCheckout(source)],
         path,
         "limit checkout",
       );
@@ -687,7 +728,7 @@ const make = Effect.gen(function* () {
     } else {
       // Worktrees made before a folder joined APP_SHARED_CHECKOUT get it here. Only a type check
       // needs it, so a worktree git won't update (mid-merge, say) still opens.
-      const missing = yield* Effect.filter(APP_SHARED_CHECKOUT, (folder) =>
+      const missing = yield* Effect.filter(sharedCheckout(source), (folder) =>
         io("read", fs.exists(join(path, folder))).pipe(Effect.map((exists) => !exists)),
       );
       if (missing.length > 0) {
@@ -727,7 +768,7 @@ const make = Effect.gen(function* () {
     appId: string,
     branch: string,
   ) {
-    yield* refuseBarePushes();
+    yield* refuseBarePushes(sourceOf(appId));
     const result = yield* git(
       ["branch", "--show-current"],
       worktree(appId),
@@ -754,25 +795,34 @@ const make = Effect.gen(function* () {
     previewMode: CustomAppPreviewMode,
   ) {
     if (previews.running().get(appId)?.mode === previewMode) return;
-    const pinPath = join(path, "PUBLIC_PIN");
-    const pin = (yield* io("read public pin", fs.exists(pinPath)))
-      ? (yield* io("read public pin", fs.readFileString(pinPath))).trim()
-      : "";
-    const overlayPath = join(path, ".public-state");
-    const overlay = (yield* io("read public overlay", fs.exists(overlayPath)))
-      ? yield* io("read public overlay", fs.readFileString(overlayPath))
-      : "";
-    if (!pin || !overlay.startsWith(`pin\n${pin}\n`)) {
+    if (customAppUsesLabs(appId)) {
+      const pinPath = join(path, "PUBLIC_PIN");
+      const pin = (yield* io("read public pin", fs.exists(pinPath)))
+        ? (yield* io("read public pin", fs.readFileString(pinPath))).trim()
+        : "";
+      const overlayPath = join(path, ".public-state");
+      const overlay = (yield* io("read public overlay", fs.exists(overlayPath)))
+        ? yield* io("read public overlay", fs.readFileString(overlayPath))
+        : "";
+      if (!pin || !overlay.startsWith(`pin\n${pin}\n`)) {
+        yield* git(
+          ["sparse-checkout", "add", "scripts", "packages", ".agent-native"],
+          path,
+          "prepare framework checkout",
+        );
+        yield* run(
+          "python3",
+          ["scripts/public-sync.py", "--release"],
+          path,
+          "prepare pinned framework",
+        );
+      }
+    } else {
+      // The public repository already holds the framework, so no pin or overlay is involved.
       yield* git(
-        ["sparse-checkout", "add", "scripts", "packages", ".agent-native"],
+        ["sparse-checkout", "add", ...PUBLIC_PREVIEW_CHECKOUT],
         path,
         "prepare framework checkout",
-      );
-      yield* run(
-        "python3",
-        ["scripts/public-sync.py", "--release"],
-        path,
-        "prepare pinned framework",
       );
     }
     const metadata = yield* Effect.forEach(
@@ -844,6 +894,11 @@ const make = Effect.gen(function* () {
         NODE_ENV: "development",
         AUTH_DISABLED: "1",
         AGENT_NATIVE_DISABLE_DESKTOP_SSO_FALLBACK: "1",
+        // The house skin is the desktop's default for the public apps, and the reference skin is
+        // never bundled into a desktop preview. Fleet launches set neither, so they are unaffected.
+        ...(customAppUsesLabs(appId)
+          ? {}
+          : { AGENT_NATIVE_DEFAULT_SKIN: "house", AGENT_NATIVE_INCLUDE_REFERENCE_SKIN: "0" }),
         ...Object.fromEntries(databaseVariables.map((name) => [name, `pglite:${database}`])),
       });
       return;
@@ -1063,7 +1118,7 @@ const make = Effect.gen(function* () {
       const record = yield* requireRecord(appId);
       if (!previews.running().has(appId))
         return yield* new CustomAppError({ operation, reason: "build_not_ready" });
-      yield* requireLabsAccess(operation);
+      if (customAppUsesLabs(appId)) yield* requireLabsAccess(operation);
       yield* checkBranch(appId, record.branch);
       const path = worktree(appId);
       const mods = yield* refreshInstalledMods(appId);
@@ -1283,30 +1338,47 @@ const make = Effect.gen(function* () {
     yield* refreshInstalledMods(appId);
     return yield* saveLocalCommit(appId, record);
   }, lock.withPermit);
-  // The clone is blobless and never checked out, so recipes are read through git at one labs main
-  // commit. `git show` fetches each blob on first read, so offline a read can fail partway.
-  const readLabsMods = Effect.fn("CustomApps.readLabsMods")(function* (revision: string) {
+  // The clone is blobless and never checked out, so recipes are read through git at one main
+  // commit. `git show` fetches each blob on first read, so offline a read can fail partway. Labs
+  // keeps recipes under `mods/`; the public repo keeps them beside each app's template.
+  const readMods = Effect.fn("CustomApps.readMods")(function* (source: Source, revision: string) {
+    const { clone } = source;
+    // With no public apps, ls-tree would list the whole repo instead of nothing.
+    if (!source.labs && PUBLIC_CUSTOM_APP_IDS.length === 0) return [];
     const files = (yield* git(
-      ["ls-tree", "-r", "--name-only", revision, "mods"],
+      [
+        "ls-tree",
+        "-r",
+        "--name-only",
+        revision,
+        ...(source.labs ? ["mods"] : PUBLIC_CUSTOM_APP_IDS.map((id) => `templates/${id}/mods`)),
+      ],
       clone,
       "list mod recipes",
     )).stdout.split("\n");
-    const ids = files.flatMap((file) => {
-      const id = modManifestPath.exec(file)?.[1];
-      return id && files.includes(`mods/${id}/MOD.md`) ? [id] : [];
+    const entries = files.flatMap((file) => {
+      const match = source.labs ? modManifestPath.exec(file) : publicModManifestPath.exec(file);
+      if (!match) return [];
+      const [id, dir] = source.labs
+        ? [match[1]!, `mods/${match[1]}`]
+        : [match[2]!, `templates/${match[1]}/mods/${match[2]}`];
+      return files.includes(`${dir}/MOD.md`)
+        ? [{ id, dir, app: source.labs ? undefined : match[1] }]
+        : [];
     });
     const show = (file: string) =>
       git(["show", `${revision}:${file}`], clone, "read mod recipe").pipe(
         Effect.map((result) => result.stdout),
       );
-    const recipes = yield* Effect.forEach(ids, (id) =>
+    const recipes = yield* Effect.forEach(entries, ({ id, dir, app }) =>
       Effect.gen(function* () {
-        const manifest = yield* decodeCuratedModManifest(yield* show(`mods/${id}/mod.json`)).pipe(
+        const manifest = yield* decodeCuratedModManifest(yield* show(`${dir}/mod.json`)).pipe(
           Effect.option,
         );
         if (Option.isNone(manifest) || manifest.value.id !== id) return [];
+        if (app !== undefined && manifest.value.app !== app) return [];
         const { author, ...fields } = manifest.value;
-        const modMd = yield* show(`mods/${id}/MOD.md`);
+        const modMd = yield* show(`${dir}/MOD.md`);
         return [
           {
             ...fields,
@@ -1320,40 +1392,59 @@ const make = Effect.gen(function* () {
     return recipes.flat();
   });
   // The atomic writer retries Windows rename locks; a save that still fails keeps the old catalog.
-  const saveCatalog = Effect.fn("CustomApps.saveCatalog")(function* (catalog: ModsCatalog) {
+  const saveCatalog = Effect.fn("CustomApps.saveCatalog")(function* (
+    source: Source,
+    catalog: ModsCatalog,
+  ) {
     yield* encodeModsCatalog(catalog).pipe(
-      Effect.flatMap((contents) => writeFileStringAtomically({ filePath: catalogPath, contents })),
+      Effect.flatMap((contents) =>
+        writeFileStringAtomically({ filePath: source.catalogPath, contents }),
+      ),
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, paths),
       Effect.catchCause((cause) => Effect.logWarning("Could not save the mods catalog", { cause })),
     );
   });
-  // Reads labs main's recipes at one commit and keeps the last complete read, which stands in
+  // Reads a source's main recipes at one commit and keeps the last complete read, which stands in
   // whenever a read fails (offline, or a blob not fetched yet). Undefined until the first read.
-  const refreshCatalog = Effect.fn("CustomApps.refreshCatalog")(function* () {
+  const refreshCatalog = Effect.fn("CustomApps.refreshCatalog")(function* (source: Source) {
     const saved = Option.getOrUndefined(
-      yield* fs.readFileString(catalogPath).pipe(Effect.flatMap(decodeModsCatalog), Effect.option),
+      yield* fs
+        .readFileString(source.catalogPath)
+        .pipe(Effect.flatMap(decodeModsCatalog), Effect.option),
     );
     return yield* Effect.gen(function* () {
-      if (!(yield* io("read", fs.exists(join(clone, ".git"))))) return saved;
-      yield* fetchProd().pipe(Effect.ignore);
+      if (!(yield* io("read", fs.exists(join(source.clone, ".git"))))) return saved;
+      yield* fetchProd(source).pipe(Effect.ignore);
       // `.git` survives an interrupted clone, so the clone is ready only once origin/main resolves.
       const resolved = yield* git(
         ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${PROD_BRANCH}`],
-        clone,
-        "read labs main",
+        source.clone,
+        "read main",
         [0, 1, 128],
       );
       const revision = resolved.stdout.trim();
       if (resolved.code !== 0 || revision === saved?.revision) return saved;
-      const catalog = { revision, mods: yield* readLabsMods(revision) };
-      yield* saveCatalog(catalog);
+      const catalog = { revision, mods: yield* readMods(source, revision) };
+      yield* saveCatalog(source, catalog);
       return catalog;
     }).pipe(Effect.catch((error) => (saved ? Effect.succeed(saved) : Effect.fail(error))));
   }, catalogLock.withPermit);
+  // Public apps need no sign-in, so their source is cloned on first read; Labs waits for access.
   const listMods = Effect.fn("CustomApps.listMods")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
-    const all = (yield* refreshCatalog().pipe(Effect.orElseSucceed(() => undefined)))?.mods ?? [];
+    const sources = appId === undefined ? [labsSource, publicSource] : [sourceOf(appId)];
+    const catalogs = yield* Effect.forEach(sources, (source) =>
+      Effect.gen(function* () {
+        if (!source.labs) {
+          const [publicAppId] = PUBLIC_CUSTOM_APP_IDS;
+          if (publicAppId === undefined) return undefined;
+          yield* ensureClone(publicAppId, "list mods");
+        }
+        return yield* refreshCatalog(source);
+      }).pipe(Effect.orElseSucceed((): ModsCatalog | undefined => undefined)),
+    );
+    const all = catalogs.flatMap((catalog) => catalog?.mods ?? []);
     return {
       mods: appId === undefined ? all : all.filter((recipe) => recipe.app === appId),
     };
@@ -1528,9 +1619,9 @@ const make = Effect.gen(function* () {
     return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
   }, lock.withPermit);
   const select = Effect.fn("CustomApps.select")(function* (appId: string, mode: "custom" | "prod") {
-    if (mode === "custom") yield* requireLabsAccess("select");
+    if (mode === "custom" && customAppUsesLabs(appId)) yield* requireLabsAccess("select");
     const record = yield* requireRecord(appId);
-    const previewMode = record.previewMode ?? "labs";
+    const previewMode = record.previewMode ?? defaultPreviewMode(appId);
     if (mode === "custom" && previews.running().get(appId)?.mode !== previewMode) {
       if (record.build.state !== "success") {
         return yield* new CustomAppError({
@@ -1555,7 +1646,7 @@ const make = Effect.gen(function* () {
     return snapshot(state).apps[appId]!;
   }, lock.withPermit);
   const resync = Effect.fn("CustomApps.resync")(function* (appId: string) {
-    yield* requireLabsAccess("resync");
+    if (customAppUsesLabs(appId)) yield* requireLabsAccess("resync");
     const record = yield* requireRecord(appId);
     yield* checkBranch(appId, record.branch);
     const path = worktree(appId);
@@ -1572,7 +1663,7 @@ const make = Effect.gen(function* () {
         operation: "resync",
         reason: "dirty",
       });
-    yield* fetchProd();
+    yield* fetchProd(sourceOf(appId));
     const merged = yield* git(
       ["merge", "--no-edit", `origin/${PROD_BRANCH}`],
       path,
@@ -1616,6 +1707,7 @@ const make = Effect.gen(function* () {
     appId: string,
     customBranch: string | undefined,
   ) {
+    const { clone } = sourceOf(appId);
     const path = shareWorktree(appId);
     const head = yield* shareHead(path);
     const branch = customBranch
@@ -1654,11 +1746,15 @@ const make = Effect.gen(function* () {
   });
   // Removes only what readShare found: an unforced remove refuses files written since, and the
   // branch goes only while its tip is still the commit readShare found on a remote.
-  const removeShare = Effect.fn("CustomApps.removeShare")(function* (share: {
-    readonly draft: { readonly path: string; readonly branch?: string };
-    readonly checkedOut: boolean;
-    readonly tip: string | undefined;
-  }) {
+  const removeShare = Effect.fn("CustomApps.removeShare")(function* (
+    appId: string,
+    share: {
+      readonly draft: { readonly path: string; readonly branch?: string };
+      readonly checkedOut: boolean;
+      readonly tip: string | undefined;
+    },
+  ) {
+    const { clone } = sourceOf(appId);
     if (share.checkedOut) {
       yield* git(["worktree", "remove", share.draft.path], clone, "remove share worktree");
     }
@@ -1672,6 +1768,7 @@ const make = Effect.gen(function* () {
   });
   const revert = Effect.fn("CustomApps.revert")(function* (appId: string) {
     yield* validate(appId);
+    const { clone } = sourceOf(appId);
     yield* load();
     const record = recordFor(appId);
     const path = worktree(appId);
@@ -1714,7 +1811,7 @@ const make = Effect.gen(function* () {
     if (!share) return { appId };
     const kept = { appId, shareDraft: share.draft };
     if (share.keep) return kept;
-    return yield* removeShare(share).pipe(
+    return yield* removeShare(appId, share).pipe(
       Effect.as({ appId }),
       Effect.catch((error) =>
         Effect.logWarning("Kept a share draft that changed during revert", {
@@ -1734,7 +1831,10 @@ const make = Effect.gen(function* () {
     // Starting the dev server says nothing about whether the edit or even its
     // first render is ready. Keep the current pane live while the agent works.
     const background = presentation === "background";
-    const previewMode = requestedMode ?? (background ? visibleMode : current.previewMode) ?? "labs";
+    const previewMode =
+      requestedMode ??
+      (background ? visibleMode : current.previewMode) ??
+      defaultPreviewMode(appId);
     const show = !background || visibleMode === previewMode;
     yield* Effect.gen(function* () {
       yield* ensureLocalPreviewUnlocked(appId, result.path, result.appPath, previewMode);
@@ -1752,7 +1852,8 @@ const make = Effect.gen(function* () {
     }).pipe(
       // Never leave a runner whose server differs from the mode the saved record names.
       Effect.onError(() =>
-        previews.running().get(appId)?.mode === (recordFor(appId)?.previewMode ?? "labs")
+        previews.running().get(appId)?.mode ===
+        (recordFor(appId)?.previewMode ?? defaultPreviewMode(appId))
           ? Effect.void
           : previews.stop(appId),
       ),
@@ -1789,8 +1890,8 @@ const make = Effect.gen(function* () {
     );
     // One read of labs main checks the id and names the trailer's commit before anything forks,
     // so a mistyped id never forks the app and a mod newer than the bundled list still installs.
-    yield* ensureClone("install mod");
-    const catalog = yield* refreshCatalog();
+    const source = yield* ensureClone(appId, "install mod");
+    const catalog = yield* refreshCatalog(source);
     if (!catalog)
       return yield* new CustomAppError({
         operation: "read labs main",
@@ -1798,8 +1899,15 @@ const make = Effect.gen(function* () {
       });
     const mod = yield* requireMod(catalog.mods, appId, modId);
     const revision = (yield* git(
-      ["log", "-1", "--format=%h", catalog.revision, "--", `mods/${modId}`],
-      clone,
+      [
+        "log",
+        "-1",
+        "--format=%h",
+        catalog.revision,
+        "--",
+        source.labs ? `mods/${modId}` : `templates/${appId}/mods/${modId}`,
+      ],
+      source.clone,
       "read mod revision",
     )).stdout.trim();
     const prepared = yield* prepare(appId, undefined, presentation);
@@ -1811,6 +1919,8 @@ const make = Effect.gen(function* () {
   const shareMod = Effect.fn("CustomApps.shareMod")(function* (appId: string) {
     const record = yield* requireRecord(appId);
     yield* checkBranch(appId, record.branch);
+    const source = sourceOf(appId);
+    const { clone } = source;
     const path = shareWorktree(appId);
     const branch = shareBranch(record.branch);
     const result = { path, branch, sourcePath: worktree(appId) };
@@ -1825,7 +1935,7 @@ const make = Effect.gen(function* () {
           "find share branch",
           [0, 1],
         )).code === 0;
-      if (!existing) yield* fetchProd();
+      if (!existing) yield* fetchProd(source);
       yield* git(
         existing
           ? ["worktree", "add", "--no-checkout", path, branch]
@@ -1852,11 +1962,21 @@ const make = Effect.gen(function* () {
         detail: `${path} is not on ${branch}.`,
       });
     }
-    const ready = yield* Effect.forEach(SHARE_READY, (file) =>
-      io("read", fs.exists(join(path, file))),
+    const ready = yield* Effect.forEach(
+      source.labs ? SHARE_READY : [`templates/${appId}/mods`],
+      (file) => io("read", fs.exists(join(path, file))),
     );
     if (ready.every(Boolean)) return result;
-    yield* git(["sparse-checkout", "set", "--cone", ...SHARE_CHECKOUT], path, "limit checkout");
+    yield* git(
+      [
+        "sparse-checkout",
+        "set",
+        "--cone",
+        ...(source.labs ? SHARE_CHECKOUT : publicShareCheckout(appId)),
+      ],
+      path,
+      "limit checkout",
+    );
     yield* git(["checkout", branch], path, "check out share branch");
     return result;
   }, lock.withPermit);

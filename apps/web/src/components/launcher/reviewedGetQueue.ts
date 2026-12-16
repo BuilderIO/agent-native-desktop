@@ -17,6 +17,8 @@ type Entry = {
   controller: AbortController;
   phase: "waiting" | "preparing" | "building" | "failed" | "cancelled";
   chat?: ScopedThreadRef;
+  // True once an agent turn has been sent in `chat`; only then is it worth watching.
+  asked?: boolean;
   connectAI?: boolean;
   failure?: string;
   native?: PromiseWithResolvers<ReviewedMod>;
@@ -52,8 +54,41 @@ function pending(entry: Entry) {
   return entry.phase !== "failed" && entry.phase !== "cancelled";
 }
 
+// An Update runs in the host one at a time. Clicks that arrive while another
+// is running wait here, in order, and start on their own.
+const waitingUpdates = new Set<string>();
+let updateTail: Promise<void> = Promise.resolve();
+let updatesInFlight = 0;
+
+export function enqueueUpdate(id: string, idle: () => Promise<void>, run: () => Promise<void>) {
+  if (waitingUpdates.has(id)) return updateTail;
+  const queued = updatesInFlight > 0;
+  updatesInFlight++;
+  if (queued) {
+    waitingUpdates.add(id);
+    notify();
+  }
+  const mine = updateTail.then(async () => {
+    await idle();
+    if (queued && !waitingUpdates.delete(id)) return;
+    notify();
+    await run();
+    await idle();
+  });
+  updateTail = mine.catch(() => {}).finally(() => void updatesInFlight--);
+  return mine;
+}
+
+export function cancelUpdate(id: string) {
+  const waiting = waitingUpdates.delete(id);
+  if (waiting) notify();
+  return waiting;
+}
+
 export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
   const entry = queue.get(item.id);
+  if (waitingUpdates.has(item.id) && !entry)
+    return { ...item, phase: "waiting", operation: "update", canAdapt: false };
   if (item.installed) return item;
   if (!entry) {
     if (!item.canAdapt) return item;
@@ -70,7 +105,7 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
     ...(entry.phase === "building" && !entry.native && { applying: true }),
     operation: "install",
     canAdapt: false,
-    ...(entry.chat && { adaptationChat: entry.chat }),
+    ...(entry.asked && entry.chat && { adaptationChat: entry.chat }),
     ...(entry.connectAI
       ? { connectAI: true, error: m(msg("Connect AI")) }
       : entry.phase === "failed" && {
@@ -183,6 +218,7 @@ export function enqueueGet(input: {
   const bind = (thread: ScopedThreadRef, asked: boolean) => {
     if (entries.get(id) !== entry || !pending(entry)) return;
     entry.chat = thread;
+    if (asked) entry.asked = true;
     addAgentChatTab(thread);
     modJobStore.patch(job.id, (j) => ({ ...j, thread, asked, chat: "ready" }));
     notify();

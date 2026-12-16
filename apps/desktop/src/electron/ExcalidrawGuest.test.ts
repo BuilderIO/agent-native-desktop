@@ -35,10 +35,20 @@ function drawingGuest(
     contains: () => true,
     dispatchEvent: vi.fn(),
   };
+  const listeners: (() => void)[] = [];
   const editor = {
     scene,
+    onChangeEmitter: { on: (callback: () => void) => listeners.push(callback) },
     excalidrawContainerRef: { current: root },
-    state: { scrollX: 10, scrollY: -30, offsetLeft: 4, offsetTop: 6, zoom: { value: 2 } },
+    state: {
+      scrollX: 10,
+      scrollY: -30,
+      offsetLeft: 4,
+      offsetTop: 6,
+      zoom: { value: 2 },
+      selectedElementIds: {} as Record<string, boolean>,
+      selectedElementsAreBeingDragged: false,
+    },
     addElementsFromPasteOrLibrary: insert,
   };
   if (scene) Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
@@ -99,7 +109,8 @@ function drawingGuest(
         ],
       },
     });
-  return { win, port, canvas, root, page, setData, target, send, ui, editor };
+  const change = () => listeners.forEach((callback) => callback());
+  return { win, port, canvas, root, page, setData, target, send, ui, editor, change };
 }
 
 it("invalidates queued inserts when a file replaces the scene even if the original returns", () => {
@@ -656,3 +667,68 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     });
   },
 );
+
+it("publishes the selected elements as a chip and clears it on deselect", () => {
+  const elements = [
+    { id: "box", type: "rectangle", x: 10, y: 20, width: 100, height: 50 },
+    {
+      id: "label",
+      type: "text",
+      x: 12,
+      y: 22,
+      width: 40,
+      height: 20,
+      text: "Login",
+      containerId: "box",
+    },
+    { id: "line", type: "arrow", x: 200, y: 100, width: -50, height: 0 },
+  ];
+  const { port, editor, change, ui } = drawingGuest({
+    getNonDeletedElements: () => elements,
+    onUpdate() {},
+  });
+  const selections = () =>
+    port.postMessage.mock.calls.map(([data]) => data).filter((data) => data.type === "selection");
+  expect(selections().at(-1)).toMatchObject({ item: null });
+  editor.state.selectedElementIds = { box: true };
+  change();
+  expect(selections().at(-1)).toEqual({
+    type: "selection",
+    item: {
+      id: "box",
+      documentId: "board",
+      kind: "rectangle",
+      title: "Rectangle \u00b7 'Login'",
+      metadata: {
+        count: 1,
+        types: "rectangle",
+        elementIds: "box",
+        text: "Login",
+        bounds: "10,20,100,50",
+      },
+    },
+  });
+  const count = selections().length;
+  change();
+  expect(selections()).toHaveLength(count);
+  editor.state.selectedElementsAreBeingDragged = true;
+  editor.state.selectedElementIds = { box: true, line: true };
+  change();
+  expect(selections()).toHaveLength(count);
+  editor.state.selectedElementsAreBeingDragged = false;
+  change();
+  expect(selections().at(-1)?.item).toMatchObject({
+    kind: "selection",
+    title: "2 selected elements",
+    metadata: {
+      count: 2,
+      types: "rectangle,arrow",
+      elementIds: "box,line",
+      bounds: "10,20,190,80",
+    },
+  });
+  ui.hover = false;
+  editor.state.selectedElementIds = {};
+  change();
+  expect(selections().at(-1)).toEqual({ type: "selection", item: null });
+});

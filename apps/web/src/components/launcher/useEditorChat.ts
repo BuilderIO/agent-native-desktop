@@ -12,7 +12,7 @@ import {
   resolveActiveThreadRouteRef,
   type ThreadRouteTarget,
 } from "~/threadRoutes";
-import { setEditor, toggleEditorChat, useLibrary } from "./library";
+import { isChatShown, setEditor, toggleEditorChat, useLibrary } from "./library";
 
 // Document IDs are local to one loaded editor. Never persist them or a selection.
 const conversations = new Map<string, Map<string, ThreadRouteTarget>>();
@@ -40,7 +40,7 @@ export function useEditorChat(id: string | undefined, figcraftDocument: number |
   const router = useRouter();
   const target = useThreadRouteTarget();
   const environment = usePrimaryEnvironmentId();
-  const { sideChat, styleWorkspace, panel } = useLibrary();
+  const { sideChat, styleWorkspace, panel, modsBesideChat } = useLibrary();
   const documentId = useSyncExternalStore(subscribeAppSelection, () =>
     id ? currentAppDocument("editor:" + id) : undefined,
   );
@@ -89,8 +89,20 @@ export function useEditorChat(id: string | undefined, figcraftDocument: number |
       return;
     }
     if (current.key === null) current.key = key;
-    if (current.key && target && panel === "chat") current.chats.set(current.key, target);
-  }, [id, sideChat, styleWorkspace, panel, key, target, router, environment, figcraftDocument]);
+    if (current.key && target && isChatShown({ panel, modsBesideChat }))
+      current.chats.set(current.key, target);
+  }, [
+    id,
+    sideChat,
+    styleWorkspace,
+    panel,
+    modsBesideChat,
+    key,
+    target,
+    router,
+    environment,
+    figcraftDocument,
+  ]);
 
   return function toggleChat() {
     if (!id) return;

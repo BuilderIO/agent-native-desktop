@@ -8,7 +8,9 @@ import {
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
 import { workspaceAppName } from "./appNames";
+import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
 import { WindowModeMenu } from "./WindowModeMenu";
+import { T3MacAppMenu } from "./T3MacAppMenu";
 import {
   closeWorkspaceAppTab,
   hideWorkspaceApp,
@@ -22,8 +24,7 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
-import { type ContextMenuItem, APP_TAB_NAVIGATION_COMMANDS } from "@t3tools/contracts";
-import { threadJumpIndexFromCommand } from "~/keybindings";
+import type { ContextMenuItem } from "@t3tools/contracts";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
@@ -31,12 +32,7 @@ import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
-import {
-  type CommandHandlers,
-  dispatchMenuAction,
-  registerCommands,
-  registerMenuAction,
-} from "~/shortcuts/dispatcher";
+import { dispatchMenuAction, registerCommands, registerMenuAction } from "~/shortcuts/dispatcher";
 import { toggleChatBesideApp } from "~/lib/revealChatPane";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { AppPaneMoreMenu } from "../appPane/AppPaneMoreMenu";
@@ -47,6 +43,7 @@ import {
   closeEditor,
   supportsCanvasRecipes,
   canMatchTheme,
+  isChatShown,
   isLocalApp,
   setAppPaneHidden,
   setEditor,
@@ -69,7 +66,7 @@ import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
  */
 export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDivElement> }) {
   const gt = useGT();
-  const { panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
+  const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen } = useLibrary();
   const { thread, owner, owned, selected, activeTab, current, selectedKey, figcraft, ordered } =
     useLauncherTabOrder();
   const router = useRouter();
@@ -99,41 +96,6 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   }
   function bindShortcuts(node: HTMLElement | null) {
     if (!node) return;
-    // Reuse the thread navigation bindings only when the window has app tabs.
-    // The rendered order includes workspace guests and individual FigCraft documents.
-    const commands: CommandHandlers = {};
-    const cleanups: Array<() => void> = [];
-    if (ordered.length) {
-      for (const command of APP_TAB_NAVIGATION_COMMANDS) {
-        const activate = () => {
-          const buttons = Array.from(
-            node.querySelectorAll<HTMLButtonElement>("[data-launcher-tab-target]"),
-          );
-          if (!buttons.length) return;
-          const activeIndex = buttons.findIndex((button) => button.hasAttribute("aria-current"));
-          const jump = threadJumpIndexFromCommand(command);
-          if (jump !== null) {
-            buttons.at(jump === 8 ? -1 : jump)?.click();
-            return;
-          }
-          const next =
-            command === "thread.next"
-              ? (activeIndex + 1) % buttons.length
-              : (activeIndex <= 0 ? buttons.length : activeIndex) - 1;
-          buttons[next]?.click();
-        };
-        commands[command] = (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!event.repeat) activate();
-        };
-        cleanups.push(registerMenuAction(command, activate));
-      }
-    }
-    const releaseTabs = registerCommands(commands, {
-      capture: true,
-      when: (event) => event.metaKey || event.ctrlKey,
-    });
     const unregister = registerCommands({
       "workspaceApp.newTab": (event) => {
         event.preventDefault();
@@ -143,13 +105,11 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
     });
     const unsubscribe = registerMenuAction("workspaceApp.newTab", newTab);
     return () => {
-      releaseTabs();
-      for (const cleanup of cleanups) cleanup();
       unregister();
       unsubscribe();
     };
   }
-  const chatVisible = selected ? appMode === "panel" : panel === "chat";
+  const chatVisible = selected ? appMode === "panel" : isChatShown({ panel, modsBesideChat });
   const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
   const supportsMods =
@@ -422,18 +382,27 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         <TooltipPopup>{gt("New tab")}</TooltipPopup>
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
+      {current?.id === "excalidraw" && !pickerOpen && <ExcalidrawEditionMenu />}
       {current && <WindowModeMenu appId={current.id} />}
+      {current?.id === "t3" && <T3MacAppMenu />}
       {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
       {supportsMods && (
-        <Button
-          size="sm"
-          variant={drawer ? "secondary" : "ghost"}
-          aria-expanded={drawer}
-          onClick={toggleDrawer}
-        >
-          <PuzzleIcon className="size-4" />
-          {gt("Mods")}
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant={drawer ? "secondary" : "ghost"}
+                aria-label={gt("Mods")}
+                aria-expanded={drawer}
+                onClick={toggleDrawer}
+              />
+            }
+          >
+            <PuzzleIcon className="size-4" />
+          </TooltipTrigger>
+          <TooltipPopup>{gt("Mods")}</TooltipPopup>
+        </Tooltip>
       )}
       {(selected ? !pickerOpen : supportsMods) && (
         <AppHistory current={current} selected={selected}>
