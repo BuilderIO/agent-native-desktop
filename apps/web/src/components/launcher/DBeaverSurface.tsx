@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { NativeWindowDock } from "./NativeWindowDock";
 import { useDBeaverBridge } from "./dbeaverBridge";
 import { rememberNativeInstall } from "./library";
 import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
@@ -357,6 +358,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <NativeWindowDock processName="DBeaver" visible={visible} />
             <Button
               size="sm"
               variant="outline"
