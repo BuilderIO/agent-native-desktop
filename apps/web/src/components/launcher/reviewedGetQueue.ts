@@ -148,7 +148,12 @@ export function enqueueGet(input: {
   // Capture the destination and open the existing panel at the click, before
   // any setup or queue delay. A completion never navigates.
   const ref = owned?.ref;
-  const job = modJobStore.begin([id], input.catalog);
+  // The opening tab may still be resolving its thread when the user retries
+  // from the Store. Keep its exact job, even after setup has been dismissed.
+  // Cancelled attempts can still be draining and always need a new identity.
+  const retry =
+    !ref && existing?.phase === "failed" ? modJobStore.resume([id], existing.jobId) : undefined;
+  const job = retry ?? modJobStore.begin([id], input.catalog);
   if (!job) return Promise.resolve();
   const opening = pendingAppSetup(appId, !ref && input.appId === appId ? job.id : undefined);
   const controller = new AbortController();

@@ -12,7 +12,7 @@ vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: [] }),
   pendingAppSetup,
   activeEditor: () => null,
-  editors: [{ id: "t3" }, { id: "excalidraw" }],
+  editors: [{ id: "t3" }, { id: "excalidraw" }, { id: "hyperframes" }],
   acquireForMod: async () => true,
 }));
 vi.mock("@tanstack/react-router", async (load) => ({
@@ -149,6 +149,61 @@ it.each([true, false])(
       expect(jobs()).toEqual(original);
       for (const id of original)
         expect(modJobStore.get(id)).toMatchObject({ status: "succeeded", chat: "on-demand" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each([true, false])(
+  "retries a failed setup choice in its first chat (bound=%s)",
+  async (bound) => {
+    const row: ReviewedMod = {
+      id: "hyperframes:retry-" + String(bound),
+      appId: "hyperframes",
+      name: "Narration",
+      description: "Narration",
+      phase: "idle",
+      installed: false,
+      canUndo: false,
+    };
+    let calls = 0;
+    source.mockImplementation(async ({ action }) => {
+      if (action === "reviewedInstall") {
+        row.installed = ++calls === 2;
+        row.phase = row.installed ? "installed" : "failed";
+      }
+      return { reviewedStatus: { items: [{ ...row }], busy: false, canRetry: !row.installed } };
+    });
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+      await snapshot().refresh();
+      await snapshot(true, row.appId).install([row.id]);
+      const jobs = () => modJobStore.list().filter((job) => job.items[0]?.id === row.id);
+      const original = jobs()[0]!;
+      expect(original.status).toBe("failed");
+      const thread = { environmentId: "env", threadId: row.id };
+      const bind = () =>
+        modJobStore.patch(original.id, (job) => ({ ...job, thread, chat: "ready" }));
+      if (bound) bind();
+      await snapshot().retry(row.id);
+      if (!bound) bind();
+      expect(calls).toBe(2);
+      expect(
+        trackDesktopEvent.mock.calls
+          .filter(([, data]) => data.modId === row.id)
+          .map(([event, data]) => [event, data.action ?? data.outcome]),
+      ).toEqual([
+        ["desktop.mod.install_started", "install"],
+        ["desktop.mod.install_finished", "failed"],
+        ["desktop.mod.install_started", "retry"],
+        ["desktop.mod.install_finished", "succeeded"],
+      ]);
+      expect(jobs()).toEqual([
+        expect.objectContaining({ id: original.id, status: "succeeded", thread }),
+      ]);
+      expect(modJobStore.forThread("env", row.id)?.status).toBe("succeeded");
     } finally {
       vi.unstubAllGlobals();
     }
