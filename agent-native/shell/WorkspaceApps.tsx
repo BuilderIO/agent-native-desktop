@@ -135,7 +135,7 @@ import {
   useWorkspaceAppUiCapability,
   workspaceAppCapabilitySettled,
 } from "./workspaceAppUiCapability";
-import { workspaceAccountReadScript } from "./workspaceAccount";
+import { getWorkspaceAccount, workspaceAccountReadScript } from "./workspaceAccount";
 import { syncHostedWorkspaces } from "./workspaceConnection";
 const storageKey = "agent-native.workspace-app";
 const workspaceAppCloseBlockedMessage = "The app could not be closed, so it remains open.";
@@ -2786,6 +2786,31 @@ export function useWorkspaceAppError(): string | null {
     () => cacheError,
     () => null,
   );
+}
+
+/** A snapshot of the selected guest, never a workspace chosen by an external caller. */
+export function activeWorkspaceNotes(environmentId: string) {
+  const guest = selectedGuest();
+  if (
+    !selected ||
+    selected.appId !== "notes" ||
+    cacheEnvironment !== environmentId ||
+    !guest ||
+    brokenGuests.has(guest) ||
+    guest.closest("[inert]") ||
+    !guest.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+    !peekWorkspaceAppView()
+  )
+    return;
+  const appId = workspaceRpcAppId(selected);
+  const account = getWorkspaceAccount(new URL(selected.url).origin);
+  if (!appId.startsWith("ws-") || account === null || !lookup(shellAppKey(selected))) return;
+  return {
+    appId,
+    environmentId,
+    selection: performance.timeOrigin + ":" + selectionRequest,
+    ...(account === undefined ? {} : { account }),
+  };
 }
 
 export function selectedWorkspaceAppKey(): string | null {

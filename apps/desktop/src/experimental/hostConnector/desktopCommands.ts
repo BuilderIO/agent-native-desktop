@@ -5,12 +5,35 @@ import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
 import type { DesktopLauncherHandoffRuntime } from "../../ipc/methods/launcherPackages.ts";
 import { createConsentStore, type ConsentScope } from "./consentStore.ts";
-import type { DesktopHandler } from "./desktopSocket.ts";
+import type { DesktopHandler, DesktopReply } from "./desktopSocket.ts";
 import { isEditionEditor, readEditorEdition } from "./editorEdition.ts";
 
 const app = { appId: Schema.String };
 const expected = { ...app, expectedEditionId: Schema.optional(Schema.String) };
 const call = { ...app, name: Schema.Literal("app_call_tool") };
+const notesId = Schema.String.check(Schema.isPattern(/^(?:notes|ws-[0-9a-f]{16}:notes)$/));
+const notesCall = {
+  ...call,
+  appId: notesId,
+  target: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+};
+const decodeNotes = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({ name: Schema.Literal("app_list_tools"), appId: notesId }),
+    Schema.Struct({
+      ...notesCall,
+      tool: Schema.Literal("list-notes"),
+      arguments: Schema.optionalKey(Schema.Record(Schema.String, Schema.Never)),
+    }),
+    Schema.Struct({
+      ...notesCall,
+      tool: Schema.Literal("get-note"),
+      arguments: Schema.Struct({ id: Schema.NonEmptyString.check(Schema.isMaxLength(256)) }),
+    }),
+  ]),
+  { onExcessProperty: "error" },
+);
+
 const Request = Schema.Union([
   Schema.Struct({ name: Schema.Literals(["desktop_catalog", "list_installed_apps"]) }),
   Schema.Struct({
@@ -33,6 +56,7 @@ const Request = Schema.Union([
 export type ApprovalAction = "download" | "update" | "open" | "enable" | "disable" | "undo";
 export interface DesktopAuthority {
   readonly root: string;
+  readonly workspaceNotes?: (input: unknown, signal: AbortSignal) => Promise<unknown>;
   readonly runtime: DesktopLauncherHandoffRuntime;
   readonly approve: (action: ApprovalAction, name: string, signal: AbortSignal) => Promise<boolean>;
   readonly renderer: (request: LauncherCommand, signal: AbortSignal) => Promise<LauncherResult>;
@@ -52,6 +76,55 @@ export function createDesktopHandler(authority: DesktopAuthority): DesktopHandle
   let pending = false;
 
   return async (raw, signal, progress) => {
+    const notes = decodeNotes(raw);
+    if (notes._tag === "Some" && authority.workspaceNotes) {
+      const command = notes.value;
+      const selected = () =>
+        authority.renderer({ action: "workspaceNotes", appId: command.appId }, signal);
+      const before = await selected();
+      if (
+        signal.aborted ||
+        before.status !== "workspace" ||
+        !/^ws-[0-9a-f]{16}:notes$/.test(before.appId) ||
+        (command.appId !== "notes" && command.appId !== before.appId)
+      )
+        return stale;
+      const action =
+        command.name === "app_list_tools"
+          ? { name: command.name }
+          : {
+              name: command.tool,
+              target: command.target,
+              ...(command.tool === "get-note" ? { id: command.arguments.id } : {}),
+            };
+      const result = await authority.workspaceNotes(
+        {
+          appId: before.appId,
+          environmentId: before.environmentId,
+          ...(before.account === undefined ? {} : { account: before.account }),
+          action,
+        },
+        signal,
+      );
+      if (
+        !result ||
+        typeof result !== "object" ||
+        !("status" in result) ||
+        typeof result.status !== "string"
+      )
+        return { status: "unavailable" };
+      const after = await selected();
+      if (
+        signal.aborted ||
+        after.status !== "workspace" ||
+        before.selection !== after.selection ||
+        before.appId !== after.appId ||
+        before.environmentId !== after.environmentId ||
+        before.account !== after.account
+      )
+        return stale;
+      return result as DesktopReply;
+    }
     const decoded = decodeRequest(raw);
     if (decoded._tag === "None") return unsupported;
     const command = decoded.value;
