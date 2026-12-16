@@ -82,6 +82,9 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
             <ModCard
               name={m.listing.title}
               summary={m.listing.summary}
+              fallbackGallery={
+                <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />
+              }
               icon={m.listing.extras?.icon}
               feedback={
                 feedback?.digest === m.digest && (
@@ -124,9 +127,6 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                 )
               }
             >
-              {m.listing.screenshots.length > 0 && (
-                <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />
-              )}
               <a
                 className="block text-xs text-muted-foreground hover:underline wrap-anywhere"
                 href={"https://github.com/" + m.repo + "/tree/" + m.revision}
