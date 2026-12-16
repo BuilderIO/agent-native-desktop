@@ -294,6 +294,13 @@ it("filters the Mod Store by required app and restores all features", async () =
   await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Assistant Mentions")).toBeVisible();
   await expect.element(screen.getByText("Focus Blocks")).toBeVisible();
+  const mailIcons = () =>
+    ["Priority Inbox", "Split Reading Pane", "Docked Compose"].map(
+      (name) =>
+        screen.getByRole("article", { name, exact: true }).element().querySelector("img")!.src,
+    );
+  const compactIcons = mailIcons();
+  expect(new Set(compactIcons).size).toBe(3);
   const filter = page.getByRole("combobox", { name: "Filter by app" });
   await expect.element(filter).toHaveTextContent("All apps");
   await expect.element(page.getByRole("button", { name: "Filter by app" })).not.toBeInTheDocument();
@@ -306,6 +313,7 @@ it("filters the Mod Store by required app and restores all features", async () =
     .not.toBeInTheDocument();
   await page.getByRole("option", { name: "Mail", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Mail");
+  expect(mailIcons()).toEqual(compactIcons);
   await expect.element(screen.getByText("Priority Inbox")).toBeVisible();
   await expect.element(screen.getByText("Focus Blocks")).not.toBeInTheDocument();
   await filter.click();

@@ -1,3 +1,16 @@
+/* Fixed artwork colors remain the same across workspace themes. */
+.cover[data-art="mail-2"] {
+  background: linear-gradient(125deg, #dbefff, #8fbcff);
+  color: #092858;
+}
+.cover[data-art="content-2"] {
+  background: linear-gradient(125deg, #c6f1e6, #79d1b8);
+  color: #103b30;
+}
+.cover[data-art="calendar-2"] {
+  background: linear-gradient(120deg, #ffe5cb, #ffae9b);
+  color: #581b21;
+}
 .editorIcon {
   background-image: linear-gradient(
     to bottom right in oklab,
@@ -20,7 +33,32 @@
   isolation: isolate;
   overflow: hidden;
   border-radius: 14px;
-  border: 1px solid var(--border);
+  background: linear-gradient(125deg, #dedcff, #aca5fa);
+  color: #242052;
+}
+.cover[data-art="t3"] {
+  background: linear-gradient(130deg, #43267a, #9779f5);
+  color: white;
+}
+.cover[data-art="photocraft"] {
+  background: linear-gradient(130deg, #07303e, #196e7d);
+  color: white;
+}
+.cover[data-art="hyperframes"] {
+  background: linear-gradient(135deg, #ffdfb5, #ffaf94);
+  color: #4c251f;
+}
+.cover[data-art="figcraft"] {
+  background: linear-gradient(120deg, #c8efeb, #94d9ed);
+  color: #0e3c56;
+}
+.cover[data-art="agent-native-git"] {
+  background: linear-gradient(130deg, #25236b, #5a56c4);
+  color: white;
+}
+.cover[data-art="orca"] {
+  background: linear-gradient(135deg, #15356a, #4077bb);
+  color: white;
 }
 .feature {
   display: flex;
@@ -56,9 +94,9 @@
 .action button {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--border);
-  background: var(--background);
-  color: var(--foreground);
+  border: 0;
+  background: #ffffffeb;
+  color: #1c2953;
   border-radius: 999px;
   height: 30px;
   padding: 0 15px;
@@ -66,7 +104,7 @@
   font-weight: 600;
 }
 .action button:hover {
-  background: var(--muted);
+  background: white;
 }
 .screen {
   position: absolute;
@@ -164,4 +202,127 @@
 
 .orcaIcon {
   background: linear-gradient(135deg, #4085fc, #0b152b);
+}
+
+.cover[data-mod],
+.galleryFrame[data-mod] {
+  background: linear-gradient(125deg, #dedcff, #aca5fa);
+  color: #242052;
+}
+[data-mod="simple-sidebar"]:is(.cover, .galleryFrame),
+[data-mod^="mail-"]:is(.cover, .galleryFrame),
+[data-mod="figcraft-classic"]:is(.cover, .galleryFrame) {
+  background: linear-gradient(125deg, #d5efff, #85adff);
+  color: #122d5b;
+}
+[data-mod="browser-element-picker"]:is(.cover, .galleryFrame),
+[data-mod="photocraft-history"]:is(.cover, .galleryFrame),
+[data-mod="merge-review-draft-tray"]:is(.cover, .galleryFrame) {
+  background: linear-gradient(125deg, #bcf6e1, #56c9c3);
+  color: #063842;
+}
+[data-mod="agent-inbox"]:is(.cover, .galleryFrame),
+[data-mod^="calendar-"]:is(.cover, .galleryFrame),
+[data-mod="excalidraw-code"]:is(.cover, .galleryFrame) {
+  background: linear-gradient(125deg, #ffe5cb, #ffae9b);
+  color: #581b21;
+}
+.cover[data-mod] {
+  flex: 1;
+  display: flex;
+  --contrast-muted-foreground: currentColor;
+  --contrast-foreground: currentColor;
+  --secondary: #ffffffeb;
+  --contrast-secondary-foreground: #1c2953;
+  --background: #ffffffeb;
+  --border: #0002;
+}
+.modFeature {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: clamp(206px, 44cqw, 265px);
+  width: 100%;
+  padding: 4.5% 56% 4.5% 5%;
+}
+.modFeature > img {
+  width: clamp(32px, 8cqw, 44px);
+  height: auto;
+  border-radius: 24%;
+  margin-bottom: 10px;
+}
+.modFeature > button {
+  max-width: 100%;
+  line-height: 1.1;
+}
+.modFeature .coverName {
+  display: block;
+  text-wrap: balance;
+  font-size: clamp(18px, 4.65cqw, 30px);
+}
+.modFeature .coverPitch {
+  overflow-wrap: anywhere;
+}
+.modActions {
+  position: relative;
+  z-index: 20;
+  margin-top: auto;
+  padding-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+.featureFrame {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 46%;
+  width: 50%;
+  aspect-ratio: 16 / 10;
+}
+.featureFrame .capture {
+  position: absolute;
+  inset: 0;
+}
+.capture {
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  box-shadow:
+    0 9px 24px #0003,
+    0 0 0 1px #0001;
+}
+.galleryFrame {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--muted);
+}
+.galleryFrame[data-mod] {
+  padding: 4% 6%;
+}
+@container (width < 390px) {
+  .modFeature {
+    min-height: 0;
+    padding: 16px 16px 0;
+  }
+  .modFeature > button {
+    max-width: 100%;
+  }
+  .modActions {
+    margin-top: 0;
+    padding-top: 10px;
+  }
+  .featureFrame {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    transform: none;
+    margin: 14px 0 -6px;
+  }
 }

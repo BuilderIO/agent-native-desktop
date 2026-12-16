@@ -1,13 +1,12 @@
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useGT } from "gt-react";
-import { CheckIcon, ChevronRightIcon, InboxIcon, PuzzleIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
-import browserPicker from "./icons/mods/browser-element-picker.svg";
-import { guestCrops, StoreModArt } from "./StoreModArt";
+import { guestCrops } from "./StoreModArt";
+import { ModArtwork } from "./ModArtwork";
 import corners from "./icons/mods/corners.svg";
-import simpleSidebar from "./icons/mods/simple-sidebar.svg";
 import scrollbar from "./icons/mods/scrollbar.svg";
 import before from "./previews/compact-before.jpg";
 import after from "./previews/compact-after.jpg";
@@ -33,8 +32,10 @@ type Artwork =
   | "stay"
   | "corners"
   | "scrollbar"
+  | "last-project"
   | "custom";
 const visuals = new Map<string, Artwork>([
+  ["d1a6d1ff293189b9351318bc0066fa694a45443bd9c042274b7215481fc3cccb", "last-project"],
   ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "simple-sidebar"],
   ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "simple-sidebar"],
   ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
@@ -88,6 +89,7 @@ export function orderedT3Mods(mods: readonly SourceMod[]) {
       .filter(
         ({ kind }) =>
           kind === "custom" ||
+          kind === "last-project" ||
           kind === "simple-sidebar" ||
           kind === "browser-element-picker" ||
           kind === "agent-inbox",
@@ -109,8 +111,6 @@ export function T3ModComparison({ name }: { name: string }) {
 }
 
 const icons = {
-  "browser-element-picker": browserPicker,
-  "simple-sidebar": simpleSidebar,
   corners,
   scrollbar,
 };
@@ -119,22 +119,15 @@ export function T3ModArtwork({ kind }: { kind: Artwork }) {
   if (
     kind === "browser-element-picker" ||
     kind === "simple-sidebar" ||
-    kind === "corners" ||
-    kind === "scrollbar"
+    kind === "agent-inbox" ||
+    kind === "last-project"
   ) {
+    return <ModArtwork id={kind} small />;
+  }
+  if (kind === "corners" || kind === "scrollbar") {
     return <img alt="" className="size-11 shrink-0 rounded-xl shadow-xs" src={icons[kind]} />;
   }
   if (kind === "stay") return <ModIcon id="stay" />;
-  if (kind === "agent-inbox") {
-    return (
-      <span
-        aria-hidden
-        className="grid size-11 shrink-0 place-items-center rounded-xl bg-linear-to-br from-warning to-destructive text-background shadow-xs"
-      >
-        <InboxIcon className="size-6" />
-      </span>
-    );
-  }
   if (kind === "custom" || kind === "inbox" || kind === "sidebar") {
     return (
       <span
@@ -265,10 +258,8 @@ export function T3ModCard({
       summary={summary}
       icon={<T3ModArtwork kind={kind} />}
       onDetail={onDetail}
-      promoId={featured ? kind : undefined}
-      fallbackGallery={
-        guestCrops.has(kind) ? <StoreModArt modId={kind} name={mod.name} detail /> : null
-      }
+      promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
+      compact={!featured}
       action={
         opening ??
         (item && reviewed ? (

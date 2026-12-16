@@ -8,9 +8,6 @@ import { cn } from "~/lib/utils";
 import { galleryImages, StoreGallery } from "./StoreGallery";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import gridArt from "./grid.svg";
-import guidesArt from "./guides.svg";
-import frameArt from "./frame.svg";
 import gitArt from "./previews/agent-native-git.webp";
 import styles from "./launcher-art.module.css";
 
@@ -73,9 +70,4 @@ export const featureImage = (id: string) => galleryImages(id)?.[0] ?? illustrati
 
 export function FeatureArt({ id }: { readonly id: string }) {
   return <img className={styles.screen} src={featureImage(id)} alt="" />;
-}
-
-export function ModArt({ id }: { readonly id: string }) {
-  const art = id === "alignment-grid" ? gridArt : id === "layout-guides" ? guidesArt : frameArt;
-  return <img alt="" src={art} className="w-full rounded-xl" />;
 }

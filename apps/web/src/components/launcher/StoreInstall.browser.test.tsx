@@ -213,6 +213,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     ]);
     for (const card of cards) await card.querySelector("img")!.decode();
     for (const card of cards) {
+      expect(getComputedStyle(card).backgroundImage).not.toBe("none");
       expect(card.querySelector('[id^="feature-scope-"]')).toBeNull();
       expect(card.textContent).not.toMatch(
         /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
@@ -730,7 +731,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
   }
 });
 
-it("queues Gets from uninstalled Store entries and restores progress on return", async () => {
+function mockReviewedStore() {
   const first = "t3:first";
   const second = "t3:second";
   const photo = "photocraft:" + editorSourceById("photocraft")!.reviewedPatchSha256;
@@ -773,15 +774,14 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
       reviewedStatus: { items, busy: items.some((i) => i.phase === "building"), canRetry: true },
     };
   });
+  return { first, second, photo, phases, commands };
+}
+
+it("scopes reviewed mods and their previews to the selected Store app", async () => {
+  const { commands } = mockReviewedStore();
   try {
     await page.viewport(1120, 800);
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <LauncherHome initialPage="store" entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
+    await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
     await button(/T3 View app/).click();
@@ -789,9 +789,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
     await expect.element(screen.getByText(/6 GB/)).not.toBeInTheDocument();
-    expect(commands).toEqual([]);
-    await button("Get Simple Sidebar").click();
-    await button("Get Browser Element Picker").click();
+    await expect.element(button("Get Simple Sidebar")).toBeVisible();
     await button("Back").click();
     await button(/PhotoCraft View app/).click();
     await tab.click();
@@ -807,6 +805,35 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect.element(image).toBeVisible();
     expect(image.element().getAttribute("src")).toContain("photocraft-history-1");
     await userEvent.keyboard("{Escape}");
+    await button("Back to mods").click();
+    await button("Back").click();
+    await screen.getByRole("tab", { name: "Apps" }).click();
+    await button(/^PdfCraft /).click();
+    await tab.click();
+    await expect.element(button("Get Compare OCR")).toBeVisible();
+    await expect.element(button("Get History wipe")).not.toBeInTheDocument();
+    expect(commands).toEqual([]);
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it("queues Gets from uninstalled Store entries and restores progress on return", async () => {
+  const { first, second, photo, phases, commands } = mockReviewedStore();
+  try {
+    await page.viewport(1120, 800);
+    await using screen = await renderStore("store");
+    const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
+    const tab = screen.getByRole("tab", { name: "Mods" });
+    await button(/T3 View app/).click();
+    await tab.click();
+    expect(commands).toEqual([]);
+    await button("Get Simple Sidebar").click();
+    await button("Get Browser Element Picker").click();
+    await button("Back").click();
+    await button(/PhotoCraft View app/).click();
+    await tab.click();
+    await button("History wipe").click();
     await button("Get History wipe").click();
     await button("Back to mods").click();
     await vi.waitFor(() =>
@@ -854,12 +881,6 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
       ["reviewedCancel", second],
       ["reviewedRemove", first],
     ]);
-    await button("Back").click();
-    await screen.getByRole("tab", { name: "Apps" }).click();
-    await button(/^PdfCraft /).click();
-    await tab.click();
-    await expect.element(button("Get Compare OCR")).toBeVisible();
-    await expect.element(button("Get History wipe")).not.toBeInTheDocument();
   } finally {
     source.mockResolvedValue({ apps: [] });
     await removeEditor(t3App);

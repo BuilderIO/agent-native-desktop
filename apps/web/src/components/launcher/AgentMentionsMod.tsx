@@ -3,8 +3,6 @@ import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
 import { acquire, editors, toggleMod, useLibrary } from "./library";
 import { ModCard } from "./ModCard";
-import { AppTile } from "./StoreArt";
-import { StoreGallery } from "./StoreGallery";
 
 const title = msg("Agent mentions for {app}");
 const layer = msg("Type @ in Layer comments, choose a local agent and check Send before posting.");
@@ -29,10 +27,9 @@ export function AgentMentionsMod({ appId, compact = false }: { appId: string; co
   return (
     <ModCard
       name={name}
-      promoId={compact ? undefined : appId + ":agent-mentions"}
-      fallbackGallery={<StoreGallery id={appId + "-mentions"} name={name} />}
+      promoId={appId + ":agent-mentions"}
+      compact={compact}
       summary={message(appId === "figcraft" ? pin : layer)}
-      icon={<AppTile app={app} />}
       installed={!!install?.mods.includes("agent-mentions")}
       pending={preparing === appId}
       disabled={!install && !!busy}

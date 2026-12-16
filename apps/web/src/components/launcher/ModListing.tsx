@@ -74,7 +74,7 @@ export function ModListing({
   triggerRef?: Ref<HTMLButtonElement>;
 }) {
   return (
-    <article className="flex min-w-0 flex-wrap items-center gap-2 py-3.5">
+    <article aria-label={name} className="flex min-w-0 flex-wrap items-center gap-2 py-3.5">
       <button
         type="button"
         ref={triggerRef}
