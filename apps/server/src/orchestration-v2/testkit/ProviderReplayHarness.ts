@@ -549,7 +549,8 @@ export function layerWithRegistry<Error>(
       }),
     }),
   );
-  const layerOrchestratorProvided = Orchestrator.layer.pipe(
+  const layerOrchestratorProvided = Orchestrator.layerWithCommandExecutor.pipe(
+    Layer.provide(layerCommandExecutor),
     Layer.provide(
       Layer.mergeAll(
         layerCheckpointServiceProvided,
