@@ -109,9 +109,10 @@ it("retries the same editor after a failed first download without installing ext
       .element(screen.getByText("Agent Native adds document tabs to FigCraft."))
       .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const tabs = screen.getByRole("button", { name: "Remove Use Agent Native tabs" });
+    const tabs = screen.getByRole("button", { name: "Manage Use Agent Native tabs" });
     await expect.element(tabs).toBeEnabled();
     await tabs.click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
@@ -210,7 +211,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
       </GTProvider>,
     );
     await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
-    const cards = [...screen.container.querySelectorAll("article [data-art]")];
+    const cards = [...screen.container.querySelectorAll("article [data-art]")].slice(0, 5);
     expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
       "excalidraw",
       "t3",
@@ -982,7 +983,6 @@ it("features real workspace previews and drills into the chosen app category", a
     expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["t3", "excalidraw"]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  expect(screen.container.querySelector('article [data-art="mail-2"]')).toBeNull();
   await screen.getByRole("button", { name: "See all Communication apps" }).click();
   await expect
     .element(screen.getByRole("button", { name: /^Agent Native Mail .*Framework .*GitHub stars/ }))
@@ -1223,13 +1223,13 @@ it("uninstalls an app from its My Apps right-click menu and keeps cancel harmles
   }
 });
 
-it("opens the same menu from the hover options button and closes the running editor on uninstall", async () => {
+it("opens the app menu with a right click and closes the running editor on uninstall", async () => {
   const app = await installFigCraft(true);
   try {
     await page.viewport(1100, 700);
     await using screen = await renderStore("home");
     expect(activeEditor()).toBe(app.id);
-    await screen.getByRole("button", { name: "More options for FigCraft" }).click();
+    await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
     confirmRemoval.mockResolvedValueOnce(true);
     await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
     await expect

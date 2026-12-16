@@ -4063,15 +4063,6 @@
     " wurde geschlossen"
   ],
   "dff97202cbdaec5b": "App anzeigen",
-  "705cf2b2ee4e0e42": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " hat ihre Seite verlassen und wurde gestoppt"
-  ],
   "796b81c4875c4feb": [
     "Die App ",
     {
@@ -4086,6 +4077,15 @@
       "v": "v"
     },
     "-Server in dieser Umgebung. Aktualisiere den Server, um sie zu nutzen."
+  ],
+  "705cf2b2ee4e0e42": [
+    "Die App ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " hat ihre Seite verlassen und wurde gestoppt"
   ],
   "5ef18e4d39b398bf": [
     "Die App ",
@@ -6778,6 +6778,10 @@
   "5d8212844f27c738": "Die Zeichnung von der Website auf die leere lokale Zeichenfläche kopieren? Diese Mod kann die Kopie lesen. Das Original auf der Website bleibt davon getrennt.",
   "1d73b28886a58126": "Auf der lokalen Zeichenfläche ist bereits eine Zeichnung. Es wurde nichts ersetzt.",
   "e89aa48f01897986": "Der Kopiervorgang konnte nicht bestätigt werden. Prüfe beide Zeichnungen, bevor du es erneut versuchst.",
+  "a9b1bb5ea856e25c": "Featured",
+  "66ed3ac25dba3e81": "Previous featured app",
+  "fdbd92bdf4b9ba33": "Next featured app",
+  "efdf6bed546f1d66": "Featured",
   "c0ba3f6756b09f30": "Ungespeicherte Änderungen",
   "12ae35a2ef6b7a10": "Speichere diese Datei in FigCraft, bevor du sie schließt.",
   "c45814157f5a8cf4": "Chats in dieser App bleiben privat und können nicht geteilt werden.",
@@ -6862,9 +6866,6 @@
   "95da9ed05d1e67ff": "Nur Quellcode",
   "cb97511eccaebdf4": "{name} deinstallieren?",
   "ca8295e1ce0b8e5e": "This removes the app and its mods from this device, including its local files. Your own projects and documents are kept.",
-  "a9b1bb5ea856e25c": "Featured",
-  "66ed3ac25dba3e81": "Previous featured app",
-  "fdbd92bdf4b9ba33": "Next featured app",
   "cc090d2a1eb9fdd3": "Import repo",
   "f8d29f698314bb6e": "Wird erstellt…",
   "5683510e567065c7": "Create app",
@@ -6879,7 +6880,9 @@
   "00299c33fd1ca9c6": "Lokale Apps konnten nicht geladen werden.",
   "4dd012e9559bc62b": "Agent Native gleicht den Download vor dem Öffnen mit der festgelegten Version ab.",
   "58481e3ce5d72b8e": "Uninstall...",
-  "6a36111a316c722c": "More options for {name}",
+  "5be9d77c88b022cb": "Featured mods",
+  "eb70b879e8ec2ab3": "{name} ansehen",
+  "902890ab306f0338": "View",
   "a01e407d8e5ef285": "See all mods",
   "7109e406b7a5267d": "Alle Apps",
   "650408c027f2a274": "Sortieren nach",
@@ -6897,9 +6900,10 @@
   "3a4426bf70b45962": "Agent Native ergänzt FigCraft um Dokumenttabs.",
   "a311c368e4e6213f": "Agent Native ermöglicht den Bildimport in PhotoCraft.",
   "cc0e82d6578ff61e": "Deinstallieren",
-  "efdf6bed546f1d66": "Featured",
   "0535f59242d814fe": "Keine Apps gefunden.",
   "dc10c7d2c90e98b7": "App ansehen",
+  "28c4fc78cca91e4c": "View mod",
+  "36583a2a04bfddac": "Featured mods",
   "114d9eeda1461b46": "GitHub-Sterne",
   "c1194aad095674f3": "Open-Source-Apps",
   "a43743393ed2bf77": "In deinem Arbeitsbereich",
@@ -6927,10 +6931,10 @@
   "c904157ad16a709c": "Der Arbeitsbereich der App konnte nicht geöffnet werden.",
   "cfae93a63222523a": "Die Vorschau konnte nicht erstellt werden. Prüfe die Änderungen mit deinem Agenten und versuche es erneut.",
   "ef40f4b33146f012": "Keine Vorschau möglich. Bitte den Agenten, public/index.html zu prüfen, und versuche es erneut.",
+  "0e47b7825d166892": "Die App konnte nicht erneut geöffnet werden. Versuche es über „Meine Apps“.",
   "47e857a346c288e9": "{name} aus „Meine Apps“ entfernen? Die Quelldateien bleiben auf diesem Computer.",
   "8f6a5fe36b8980f3": "Änderungen verwerfen und die gespeicherte App wiederherstellen?",
   "0e253329ed5a6c60": "Entwurf verwerfen? Die Quelldateien bleiben auf diesem Computer.",
-  "0e47b7825d166892": "Die App konnte nicht erneut geöffnet werden. Versuche es über „Meine Apps“.",
   "b38da6b2296af1f3": "Diese Version konnte nicht gespeichert werden. Prüfe die Änderungen erneut in der Vorschau.",
   "6a27f66938ed036a": "Speichere oder verwirf deine Änderungen, bevor du die vorherige Version wiederherstellst.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7019,6 +7023,8 @@
   "c7902d95bd57a25f": "Wird entfernt…",
   "2ca561694eb0463f": "Pausieren",
   "4cbc7c43dd33c363": "Fortsetzen",
+  "8fbe5db5d013251d": "Manage {name}",
+  "3d7cdab1909733c0": "Manage",
   "578a2b7ac12e53c7": "1 file changed",
   "8c8708ab0e36aa7e": "{count} files changed",
   "5c7d73c305710196": "Code changes",
@@ -7726,7 +7732,6 @@
   "203125a243ff0237": "Check review status",
   "3d039b1120dda18f": "Zur Prüfung einreichen",
   "b4a30981959a3584": "Publish draft",
-  "64473494f17be5b6": "Mods werden geladen…",
   "91a9d5dc32cfcbf6": "Source patches for {name}",
   "79fddfa2b796c7cf": "Mods für T3 aktualisieren",
   "57aabc8b8e977eb4": "Team-Mods konnten nicht aktualisiert werden. Prüfe deine Verbindung und versuche es erneut.",
@@ -7735,7 +7740,6 @@
   "4eb50e42d4002560": "For your apps",
   "f273e3fd6aa1d787": "Discover more mods",
   "6ef4db489e40e39e": "Speichern fehlgeschlagen",
-  "0a1ab3194d17d5de": "Pausiert",
   "7ba611847017a00a": "Nach App filtern",
   "bf42d4d05695bbf7": "Mods für T3 konnten nicht geladen werden. Aktualisiere die Liste, um es erneut zu versuchen.",
   "fc633b09b5d1532d": "Installierte Mods verwalten",
@@ -7745,9 +7749,8 @@
   "4b586859a1240b50": "Die Mods des Arbeitsbereichs konnten nicht geprüft werden.",
   "4dbfd0ee3d87bbcb": "Alle Apps",
   "a7430f4be06543d5": "Featured apps",
-  "eb70b879e8ec2ab3": "{name} ansehen",
+  "64473494f17be5b6": "Mods werden geladen…",
   "1cdd46299fb03c40": "Loading apps…",
-  "45e98105ea934412": "Loading mods",
   "3f7a70262e4d0921": "Move T3 back to this tab to capture its screen.",
   "b73ea0126682a804": "T3 konnte nicht angezeigt werden.",
   "b4fb36caeaa6acad": "Keine Änderungen gefunden.",
@@ -7776,12 +7779,10 @@
   "734f661c01040102": "Mac-App-Verknüpfung hinzugefügt.",
   "27022c231ddf10c2": "App-Verknüpfung auf dem Mac hinzufügen",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "Das einzeilige Layout blendet Projekt- und Computernamen aus.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -8044,6 +8045,10 @@
   "b8bc30c9ad31dc6e": "Retouch photos and edit layered PSD files.",
   "7b9422dd64bde46d": "Preview motion graphics built with HTML.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
+  "7d24b98e36e2f5c2": "Simple Sidebar",
+  "948bcdc724712953": "Browser Element Picker",
+  "3791bf0bd3f659a6": "Priorisierter Posteingang",
+  "1fd1f17116db677e": "Conflict Preview",
   "eee727605f4ba265": "Agent-Native could not read the folder's path.",
   "3a883fbaed8d7561": "App",
   "3cc7159b902f36ec": "Zugriff",
@@ -8283,7 +8288,6 @@
   "21267c3f35e6fa31": "Prepare task proposals for you to review",
   "7f2d9821237f0189": "When you send meeting action items for review",
   "cc18e3e6397cf257": "Mail",
-  "3791bf0bd3f659a6": "Priorisierter Posteingang",
   "ffb881531f547694": "Sieh zuerst die Unterhaltungen, die deine Aufmerksamkeit brauchen.",
   "af4546df127d3bd2": "Unterhaltungen im Posteingang und ihre Wichtigkeit",
   "288034c26af15713": "Den priorisierten Posteingang anzeigen",
@@ -8321,7 +8325,6 @@
   "2164bf01157285dd": "The questions in the message you are replying to, and your reply draft",
   "1b10dcfa11b91dca": "Show which questions your reply has not answered, and optionally insert an answer stub you can undo",
   "62387acf12a5a27c": "When you open a reply in Mail",
-  "1fd1f17116db677e": "Conflict Preview",
   "0c8b115875d8cf6f": "See overlapping events and preview a new time before you save.",
   "db0d3c6d72908a85": "Overlapping events you can see in Calendar, and an unsent draft of the event's time",
   "ab35a1c229a0cef3": "Show overlapping events and alternative times, and preview one in an unsent draft. Nothing is saved or sent, and attendee availability is not checked",
@@ -11942,6 +11945,7 @@
   "2703e1eca8c287b6": "Geplante Aufgaben werden geladen…",
   "3dd2df6f4840a9cc": "„{title}“ löschen?",
   "41284a027261e081": "Geplante Aufgabe konnte nicht aktualisiert werden",
+  "0a1ab3194d17d5de": "Pausiert",
   "854186eb538620c4": "Lauscht",
   "b30351b85d51348e": "Vom Agenten erstellt",
   "4be6feb63e301484": "{title} aktivieren",
@@ -14399,10 +14403,26 @@
   "a16b48709357a5a7": "Nutzung verwalten",
   "a00e74aaa421c524": "übrig",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "in ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "Kein Anbieter in den ausgewählten Umgebungen meldet Abo-Limits.",
   "87f5d0c61b335f38": "Nutzung in ChatGPT mit deinem verbundenen Konto ansehen.",

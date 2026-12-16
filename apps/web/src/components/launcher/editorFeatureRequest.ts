@@ -162,10 +162,15 @@ export async function startEditorFeature(
   }
 
   // Check against the saved edition without copying its diff into chat.
-  const { draftDigest } = await source({ action: "sourceDraft", id, workspace });
+  const { draftDigest, proposalStamp } = await source({ action: "sourceDraft", id, workspace });
   if (!current()) return "stale";
   if (draftDigest === undefined) return "failed";
   if (draftDigest) return "dirty";
-  await send({ ...request, workspace, isCurrent: current });
+  await send({
+    ...request,
+    workspace,
+    isCurrent: current,
+    baseline: { digest: draftDigest, stamp: proposalStamp },
+  });
   return "started";
 }

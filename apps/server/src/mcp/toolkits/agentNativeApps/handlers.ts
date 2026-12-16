@@ -1,8 +1,8 @@
 import {
-  AppActionReceipt,
-  EditorChartReadResult,
   type AppAcquireRequest,
   type AppAcquireResult,
+  AppActionReceipt,
+  EditorChartReadResult,
   type EditorBackgroundRequest,
   type EditorContentRequest,
   type EditorSceneReadRequest,
@@ -10,6 +10,7 @@ import {
   type EditorSelectionRequest,
   GitContextResult,
   AppUpdateSuggestion,
+  isRuntimeModeAbove,
   resolveWorkspaceAppPath,
   workspaceAppLocationMatches,
   type WorkspaceAppPaneResult,
@@ -1030,6 +1031,53 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   return asRecord(result);
 });
 
+// Builds the visible side chat's edited checkout and reloads the running app within the turn. A
+// build runs a compiler, so allow it well past the broker's default wait.
+const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Building app source is unavailable in plan mode.",
+    });
+  // Auto and full access build in the turn; stricter modes leave the edits for the user to review.
+  if (
+    isRuntimeModeAbove("auto", limits.runtimeMode) ||
+    isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
+  )
+    return {
+      applied: false,
+      message:
+        "Saved for review. Tell the user to choose Review changes below this reply to build and apply them.",
+    };
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = asRecord(
+    yield* broker
+      .invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: { operation: "applySource" },
+        timeoutMs: 600_000,
+        updateCurrentTab: false,
+      })
+      .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" }))),
+  );
+  if (result?.applied === true)
+    return { applied: true, message: "Built, saved and reloaded the app with your changes." };
+  return {
+    applied: false,
+    message:
+      result?.reason === "clean"
+        ? "No source changes found in this app's checkout."
+        : result?.reason === "changed"
+          ? "The source changed during the build. Call this tool again once your edits are done."
+          : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
+  };
+});
+
 const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
   input: Omit<typeof AppAcquireRequest.Type, "operation">,
 ) {
@@ -1089,6 +1137,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
+  agent_native_apply_source: McpToolAccess.actsAsCaller(() => applySource()),
   agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =

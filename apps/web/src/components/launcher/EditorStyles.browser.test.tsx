@@ -125,7 +125,8 @@ it("restores styles with the drawer closed, opens a scoped draft and reverts a p
   const reverted = await app.handshake(saved);
   await reverted("ack");
   expect(mocks.source).toHaveBeenCalledWith(discard);
-  await button("Pause Custom styles").click();
+  await button("Manage Custom styles").click();
+  await page.getByRole("menuitem", { name: "Pause", exact: true }).click();
   const cleared = await app.handshake("");
   await cleared("ack");
   expect(mocks.source).toHaveBeenCalledWith({ action: "styleEnable", ...scope, enabled: false });
@@ -236,5 +237,5 @@ it("requires a fresh acknowledged preview for a new release and binds Keep to th
   const persisted = await app.handshake(draft);
   await persisted("ack");
   expect(mocks.source).toHaveBeenCalledWith({ action: "styleSave", ...scope, reviewedCss: draft });
-  await expect.element(button("Pause Custom styles")).toBeVisible();
+  await expect.element(button("Manage Custom styles")).toBeVisible();
 });

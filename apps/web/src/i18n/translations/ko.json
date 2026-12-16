@@ -4056,14 +4056,6 @@
     " 앱이 닫혔습니다"
   ],
   "dff97202cbdaec5b": "앱 표시",
-  "705cf2b2ee4e0e42": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 앱이 페이지를 벗어나 중지되었습니다"
-  ],
   "796b81c4875c4feb": [
     {
       "i": 1,
@@ -4077,6 +4069,14 @@
       "v": "v"
     },
     " 서버가 필요합니다. 사용하려면 서버를 업데이트하세요."
+  ],
+  "705cf2b2ee4e0e42": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 앱이 페이지를 벗어나 중지되었습니다"
   ],
   "5ef18e4d39b398bf": [
     {
@@ -6759,6 +6759,10 @@
   "5d8212844f27c738": "웹사이트의 그림을 빈 로컬 캔버스에 복사할까요? 이 모드는 복사본을 읽을 수 있습니다. 웹사이트의 원본은 별도로 유지됩니다.",
   "1d73b28886a58126": "로컬 캔버스에 이미 그림이 있습니다. 아무것도 바뀌지 않았습니다.",
   "e89aa48f01897986": "복사가 완료되었는지 확인할 수 없습니다. 두 그림을 모두 확인한 후 다시 시도하세요.",
+  "a9b1bb5ea856e25c": "Featured",
+  "66ed3ac25dba3e81": "Previous featured app",
+  "fdbd92bdf4b9ba33": "Next featured app",
+  "efdf6bed546f1d66": "Featured",
   "c0ba3f6756b09f30": "저장되지 않은 변경 사항",
   "12ae35a2ef6b7a10": "파일을 닫기 전에 FigCraft에서 저장하세요.",
   "c45814157f5a8cf4": "이 앱의 채팅은 비공개로 유지되며 공유할 수 없습니다.",
@@ -6843,9 +6847,6 @@
   "95da9ed05d1e67ff": "소스 코드만 제공",
   "cb97511eccaebdf4": "{name}을(를) 제거할까요?",
   "ca8295e1ce0b8e5e": "This removes the app and its mods from this device, including its local files. Your own projects and documents are kept.",
-  "a9b1bb5ea856e25c": "Featured",
-  "66ed3ac25dba3e81": "Previous featured app",
-  "fdbd92bdf4b9ba33": "Next featured app",
   "cc090d2a1eb9fdd3": "Import repo",
   "f8d29f698314bb6e": "만드는 중…",
   "5683510e567065c7": "Create app",
@@ -6860,7 +6861,9 @@
   "00299c33fd1ca9c6": "로컬 앱을 불러올 수 없습니다.",
   "4dd012e9559bc62b": "Agent Native는 다운로드한 파일이 고정된 버전과 일치하는지 확인한 후 엽니다.",
   "58481e3ce5d72b8e": "Uninstall...",
-  "6a36111a316c722c": "More options for {name}",
+  "5be9d77c88b022cb": "Featured mods",
+  "eb70b879e8ec2ab3": "{name} 보기",
+  "902890ab306f0338": "View",
   "a01e407d8e5ef285": "See all mods",
   "7109e406b7a5267d": "모든 앱",
   "650408c027f2a274": "정렬 기준",
@@ -6878,9 +6881,10 @@
   "3a4426bf70b45962": "Agent Native는 FigCraft에 문서 탭을 추가합니다.",
   "a311c368e4e6213f": "Agent Native는 PhotoCraft에 이미지 가져오기 기능을 추가합니다.",
   "cc0e82d6578ff61e": "제거",
-  "efdf6bed546f1d66": "Featured",
   "0535f59242d814fe": "앱을 찾을 수 없습니다.",
   "dc10c7d2c90e98b7": "앱 보기",
+  "28c4fc78cca91e4c": "View mod",
+  "36583a2a04bfddac": "Featured mods",
   "114d9eeda1461b46": "GitHub 스타 수",
   "c1194aad095674f3": "오픈 소스 앱",
   "a43743393ed2bf77": "내 워크스페이스",
@@ -6908,10 +6912,10 @@
   "c904157ad16a709c": "앱 작업 공간을 열 수 없습니다.",
   "cfae93a63222523a": "미리 보기를 빌드할 수 없습니다. 에이전트와 변경 사항을 확인한 후 다시 시도하세요.",
   "ef40f4b33146f012": "앱을 미리 볼 수 없습니다. 에이전트에게 public/index.html 확인을 요청한 후 다시 시도하세요.",
+  "0e47b7825d166892": "앱을 다시 열 수 없습니다. 내 앱에서 다시 시도하세요.",
   "47e857a346c288e9": "내 앱에서 {name} 앱을 제거할까요? 소스 파일은 이 컴퓨터에 남습니다.",
   "8f6a5fe36b8980f3": "변경 사항을 버리고 저장된 앱으로 복원할까요?",
   "0e253329ed5a6c60": "이 초안을 버릴까요? 소스 파일은 이 컴퓨터에 남습니다.",
-  "0e47b7825d166892": "앱을 다시 열 수 없습니다. 내 앱에서 다시 시도하세요.",
   "b38da6b2296af1f3": "이 버전을 저장할 수 없습니다. 변경 사항을 다시 미리 보세요.",
   "6a27f66938ed036a": "이전 버전으로 복원하기 전에 변경 사항을 저장하거나 버리세요.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7000,6 +7004,8 @@
   "c7902d95bd57a25f": "제거 중…",
   "2ca561694eb0463f": "일시 중지",
   "4cbc7c43dd33c363": "재개",
+  "8fbe5db5d013251d": "Manage {name}",
+  "3d7cdab1909733c0": "Manage",
   "578a2b7ac12e53c7": "1 file changed",
   "8c8708ab0e36aa7e": "{count} files changed",
   "5c7d73c305710196": "Code changes",
@@ -7707,7 +7713,6 @@
   "203125a243ff0237": "Check review status",
   "3d039b1120dda18f": "심사 요청",
   "b4a30981959a3584": "Publish draft",
-  "64473494f17be5b6": "모드 불러오는 중…",
   "91a9d5dc32cfcbf6": "Source patches for {name}",
   "79fddfa2b796c7cf": "T3 모드 새로고침",
   "57aabc8b8e977eb4": "팀 모드를 새로 고치지 못했습니다. 연결을 확인하고 다시 시도하세요.",
@@ -7716,7 +7721,6 @@
   "4eb50e42d4002560": "For your apps",
   "f273e3fd6aa1d787": "Discover more mods",
   "6ef4db489e40e39e": "저장할 수 없습니다",
-  "0a1ab3194d17d5de": "일시 중지됨",
   "7ba611847017a00a": "앱으로 필터링",
   "bf42d4d05695bbf7": "T3 모드를 불러오지 못했습니다. 새로고침하여 다시 시도하세요.",
   "fc633b09b5d1532d": "설치된 모드 관리",
@@ -7726,9 +7730,8 @@
   "4b586859a1240b50": "워크스페이스 모드를 확인할 수 없습니다.",
   "4dbfd0ee3d87bbcb": "모든 앱",
   "a7430f4be06543d5": "Featured apps",
-  "eb70b879e8ec2ab3": "{name} 보기",
+  "64473494f17be5b6": "모드 불러오는 중…",
   "1cdd46299fb03c40": "Loading apps…",
-  "45e98105ea934412": "Loading mods",
   "3f7a70262e4d0921": "Move T3 back to this tab to capture its screen.",
   "b73ea0126682a804": "T3를 표시하지 못했습니다.",
   "b4fb36caeaa6acad": "변경 사항이 없습니다.",
@@ -7757,12 +7760,10 @@
   "734f661c01040102": "Mac 앱 바로가기를 추가했습니다.",
   "27022c231ddf10c2": "Mac 앱 바로 가기 추가",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "한 줄 레이아웃에서는 프로젝트와 컴퓨터 이름이 숨겨집니다.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -8025,6 +8026,10 @@
   "b8bc30c9ad31dc6e": "Retouch photos and edit layered PSD files.",
   "7b9422dd64bde46d": "Preview motion graphics built with HTML.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
+  "7d24b98e36e2f5c2": "Simple Sidebar",
+  "948bcdc724712953": "Browser Element Picker",
+  "3791bf0bd3f659a6": "우선순위 받은편지함",
+  "1fd1f17116db677e": "Conflict Preview",
   "eee727605f4ba265": "Agent-Native could not read the folder's path.",
   "3a883fbaed8d7561": "앱",
   "3cc7159b902f36ec": "액세스",
@@ -8264,7 +8269,6 @@
   "21267c3f35e6fa31": "Prepare task proposals for you to review",
   "7f2d9821237f0189": "When you send meeting action items for review",
   "cc18e3e6397cf257": "Mail",
-  "3791bf0bd3f659a6": "우선순위 받은편지함",
   "ffb881531f547694": "주의가 필요한 대화를 먼저 확인합니다.",
   "af4546df127d3bd2": "받은편지함의 대화 및 중요도",
   "288034c26af15713": "우선순위 받은편지함 표시",
@@ -8302,7 +8306,6 @@
   "2164bf01157285dd": "The questions in the message you are replying to, and your reply draft",
   "1b10dcfa11b91dca": "Show which questions your reply has not answered, and optionally insert an answer stub you can undo",
   "62387acf12a5a27c": "When you open a reply in Mail",
-  "1fd1f17116db677e": "Conflict Preview",
   "0c8b115875d8cf6f": "See overlapping events and preview a new time before you save.",
   "db0d3c6d72908a85": "Overlapping events you can see in Calendar, and an unsent draft of the event's time",
   "ab35a1c229a0cef3": "Show overlapping events and alternative times, and preview one in an unsent draft. Nothing is saved or sent, and attendee availability is not checked",
@@ -11907,6 +11910,7 @@
   "2703e1eca8c287b6": "예약된 작업 불러오는 중…",
   "3dd2df6f4840a9cc": "\"{title}\"을(를) 삭제할까요?",
   "41284a027261e081": "예약된 작업을 업데이트할 수 없습니다",
+  "0a1ab3194d17d5de": "일시 중지됨",
   "854186eb538620c4": "수신 대기 중",
   "b30351b85d51348e": "에이전트가 생성함",
   "4be6feb63e301484": "{title} 사용",
@@ -14353,9 +14357,25 @@
   "a16b48709357a5a7": "사용량 관리",
   "a00e74aaa421c524": "남음",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" },
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
     " 후"
   ],
   "8bd6f07136317c8f": "선택한 환경에 구독 한도를 보고하는 제공자가 없습니다.",
