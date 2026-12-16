@@ -55,7 +55,7 @@ Agent Native workspaces and mod comparisons use synthetic documents and QA data.
 T3 guest and mod captures use a disposable workspace at base 38bf07b48706.
 Excalidraw shows an original diagram rendered with @excalidraw/excalidraw 0.17.6.
 HyperFrames Studio 0.10.42 shows local video projects.
-OpenCode shows its own empty project list and provider list in a disposable profile with no accounts.
+OpenCode shows its stock web interface in a disposable profile with no accounts. The conversation is a scripted example imported into an invented project; no model produced it, and the review is that project's real uncommitted git changes.
 Mermaid Live, Graphviz Online, StackEdit and SVG-Edit show editor examples.
 ArtCraft shows a torus in an empty hosted project. FontCraft shows local type samples.
 JS Paint includes an original poster. JSON Crack includes a fruit diagram.
