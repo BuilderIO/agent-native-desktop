@@ -1,3 +1,4 @@
+import { descriptionFor } from "./storeDescriptions";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
@@ -167,5 +168,55 @@ it.each([
     await Promise.all(Array.from(frames, (frame) => frame.decode()));
     await page.screenshot({ element: group, path: `test-results/frames-${id}.png` });
     expect(get).not.toHaveBeenCalled();
+  },
+);
+
+it.each([320, 980])(
+  "retains the full Picker conversation on the tile, strip and enlarged view at %i px",
+  async (width) => {
+    await page.viewport(width + 40, 900);
+    const id = "browser-element-picker";
+    const name = "Browser Element Picker";
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div style={{ width }}>
+          <ModCard
+            name={name}
+            promoId={id}
+            summary="Point at an element."
+            installed={false}
+            onGet={vi.fn()}
+          />
+        </div>
+      </GTProvider>,
+    );
+    const lead = screen.container.querySelector<HTMLImageElement>(
+      "[data-mod-card] img:not([width])",
+    )!;
+    await lead.decode();
+    expect(lead.naturalWidth / lead.naturalHeight).toBeCloseTo(1.6, 2);
+    expect(getComputedStyle(lead).objectFit).toBe("contain");
+    expect(lead.style.transform).toBe("scale(1)");
+    await screen.getByRole("button", { name, exact: true }).click();
+    const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();
+    expect(frames).toHaveLength(2);
+    const copy = screen.getByText(descriptionFor(id)!, { exact: true }).element();
+    for (const frame of frames) {
+      const rect = frame.getBoundingClientRect();
+      expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
+      expect(rect.width / rect.height).toBeCloseTo(1.6, 2);
+      expect(rect.bottom).toBeLessThan(copy.getBoundingClientRect().top);
+    }
+    expect(copy.scrollHeight).toBeLessThanOrEqual(copy.clientHeight + 1);
+    const image = frames[0]!.querySelector("img")!;
+    expect(image.src).toBe(lead.src);
+    expect(getComputedStyle(image).objectFit).toBe("contain");
+    expect(image.style.transform).toBe("scale(1)");
+    await screen.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
+    const zoom = page.getByRole("dialog").getByRole("img").element() as HTMLImageElement;
+    await zoom.decode();
+    expect(zoom.src).toBe(lead.src);
+    expect(getComputedStyle(zoom).objectFit).toBe("contain");
+    await userEvent.keyboard("{Escape}");
   },
 );

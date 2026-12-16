@@ -2,6 +2,78 @@ import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
 const descriptions: Readonly<Record<string, string>> = {
+  "forms-2": msg(
+    "Build a form for a survey, signup or request. Choose the questions, share the form and review the responses in one place.",
+  ),
+  "analytics-2": msg(
+    "Explore how people use your product. Compare activity over time and look for changes after a release.",
+  ),
+  "meeting-notes-2": msg(
+    "Keep notes from each meeting together. Revisit decisions and check which follow-up tasks you agreed to take on.",
+  ),
+  "voice-2": msg(
+    "Speak instead of typing. Dictate a message or a longer note, then check the transcript before using it.",
+  ),
+  "decks-2": msg(
+    "Turn an outline into a slide presentation. Arrange the slides, refine the text and walk through the deck in order.",
+  ),
+  "brain-2": msg(
+    "Keep project knowledge together. Find a note when you need the context behind a decision and revisit related ideas.",
+  ),
+  "browser-element-picker": msg(
+    "Open the browser beside a T3 chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.",
+  ),
+  "simple-sidebar": msg(
+    "Keep pinned chats in place as new messages arrive. Scan the sidebar for replies and open the conversation you want to continue.",
+  ),
+  "agent-inbox": msg(
+    "See questions and approvals waiting for you across projects. Open a request to respond in its original chat.",
+  ),
+  "content-promise-checklist": msg(
+    "Review the promises in your open note and jump to each one in context. Append the ones you choose as a checklist you can undo.",
+  ),
+  "original-tabs": msg(
+    "Switch between open designs using the tabs at the top of the launcher. Each file gets its own tab.",
+  ),
+  "independent-theme": msg(
+    "The editor follows the launcher when you switch between light and dark mode. Turn this off to choose the editor’s appearance separately.",
+  ),
+  "pdfcraft-ocr": msg(
+    "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
+  ),
+  "hyperframes-narration": msg(
+    "Listen to a new take before replacing the selected caption. The matching audio changes with the text.",
+  ),
+  "squoosh-batch": msg(
+    "Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.",
+  ),
+  "opencode-review": msg(
+    "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
+  ),
+  "excalidraw-dark": msg(
+    "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
+  ),
+  "posthog-dense": msg(
+    "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
+  ),
+  "super-productivity-focus3": msg(
+    "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+  ),
+  "super-productivity-alltasks": msg(
+    "See every task across Inbox, projects and backlog in one filterable master list.",
+  ),
+  "super-productivity-freshstart": msg(
+    "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
+  ),
+  "figcraft-classic": msg(
+    "Find Classic tools under View → Panels. On narrow canvases, the toolbar stays at the bottom.",
+  ),
+  "excalidraw-code": msg(
+    "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
+  ),
+  "photocraft-history": msg(
+    "Pin a state in History, then drag the divider to compare it with your current image.",
+  ),
   "super-productivity": msg(
     "Super Productivity is an open-source to-do list, time tracker and daily planner that keeps your tasks in local browser storage with no account required. Organize tasks across projects, block out your day and install reversible mods for daily focus limits, an All Tasks view and safe overdue resets. This is an unofficial local build of the MIT-licensed app that Agent Native builds on your computer.",
   ),

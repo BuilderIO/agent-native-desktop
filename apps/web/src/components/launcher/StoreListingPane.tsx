@@ -155,29 +155,16 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                   <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
                     {app?.name ?? listing?.title}
                   </h3>
-                  <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">
-                    {app?.description ?? listing?.summary}
-                  </p>
                 </div>
               </div>
               {listing ? (
-                <ScreenshotGallery
-                  name={listing.title}
-                  images={listing.screenshots}
-                  variant="mod"
-                />
+                <ScreenshotGallery name={listing.title} images={listing.screenshots} />
               ) : (
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
-                  {app?.tiles.map((src, i) => (
-                    <img
-                      key={i === 0 ? "first" : "second"}
-                      src={src}
-                      alt=""
-                      className="aspect-video w-full rounded-xl border bg-muted object-contain"
-                    />
-                  ))}
-                </div>
+                app && <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
               )}
+              <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
+                {app?.description ?? listing?.summary}
+              </p>
             </>
           ) : !error ? (
             <p role="status">{gt("Loading listing…")}</p>

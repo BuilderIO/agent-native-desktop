@@ -15075,5 +15075,21 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "490536e1c9f3550b": "Créez un formulaire de sondage, d’inscription ou de demande. Choisissez les questions, partagez le formulaire et consultez les réponses au même endroit.",
+  "43c036b66f23d69d": "Découvrez comment votre produit est utilisé. Comparez l’activité au fil du temps et repérez les changements après une mise en ligne.",
+  "562aa9fb7b95aaf5": "Rassemblez les notes de chaque réunion. Relisez les décisions et vérifiez les tâches que vous avez accepté de prendre en charge.",
+  "75fda8f2d327511a": "Parlez au lieu de taper. Dictez un message ou une note plus longue, puis relisez la transcription avant de l’utiliser.",
+  "8bf90bb66960f5b8": "Transformez un plan en présentation. Organisez les diapositives, affinez le texte et parcourez la présentation dans l’ordre.",
+  "c857e71e51e4e07a": "Regroupez les connaissances du projet. Retrouvez la note qui explique une décision et revenez sur les idées associées.",
+  "83bfedf731c48a2a": "Ouvrez le navigateur à côté d’une discussion T3 et sélectionnez un élément de la page. Son nom apparaît dans la zone de saisie pour vous permettre de décrire le changement avant l’envoi.",
+  "1259ff0b43333fb0": "Les discussions épinglées restent en place à l’arrivée de nouveaux messages. Repérez les réponses dans la barre latérale et ouvrez la discussion à poursuivre.",
+  "c98860117df18a96": "Consultez les questions et demandes d’approbation en attente dans vos projets. Ouvrez une demande pour répondre dans la discussion d’origine.",
+  "6c2d68106ae42180": "Passez en revue les engagements de la note ouverte et consultez chacun dans son contexte. Ajoutez votre sélection sous forme de liste à cocher. Vous pouvez annuler cet ajout.",
+  "d63584b70cb1d7d7": "Passez d’une création à l’autre avec les onglets en haut du lanceur. Chaque fichier a son propre onglet.",
+  "a21f4fb6021345a1": "L’éditeur suit le lanceur lorsque vous passez du mode clair au mode sombre. Désactivez cette option pour choisir son apparence séparément.",
+  "8fbb967f461b47fe": "Comparez une nouvelle numérisation au texte du PDF. Remplacez uniquement les zones où le nouveau texte est plus lisible.",
+  "2d455b80f9790415": "Écoutez une nouvelle prise avant de remplacer le sous-titre sélectionné. L’audio associé change en même temps que le texte.",
+  "f001e785d289804d": "Déposez plusieurs images dans Squoosh et comparez leurs tailles après compression. Enregistrez chaque résultat dans un fichier JPEG distinct.",
+  "cbf62330fbca04a6": "Marquez un fichier modifié comme vérifié et passez à la comparaison suivante. Les marques indiquent les fichiers qu’il reste à examiner."
 }

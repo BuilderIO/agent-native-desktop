@@ -1,3 +1,4 @@
+import { descriptionFor } from "./storeDescriptions";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -249,3 +250,43 @@ it("keeps Git and Calendar descriptions on the page without tinted panels or obs
   expect(screen.container.querySelectorAll("dd")).toHaveLength(2);
   checkDescription();
 });
+
+it.each([320, 1100])(
+  "keeps app screenshots in one scrollable row above the full description at %i px",
+  async (width) => {
+    await page.viewport(width + 40, 820);
+    const view = (id: string) => (
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div style={{ width }}>
+          <StoreGallery id={id} name={id} />
+        </div>
+      </GTProvider>
+    );
+    await using screen = await render(view("figcraft"));
+    for (const [id, count] of [
+      ["figcraft", 4],
+      ["drawdb", 1],
+      ["forms-2", 0],
+    ] as const) {
+      await screen.rerender(view(id));
+      const text = screen.getByText(descriptionFor(id)!, { exact: true }).element();
+      expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight + 1);
+      expect(screen.container.scrollWidth).toBeLessThanOrEqual(width + 40);
+      const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();
+      expect(frames).toHaveLength(count);
+      if (count === 0) continue;
+      const strip = frames[0]!.parentElement!;
+      const top = frames[0]!.getBoundingClientRect().top;
+      for (const frame of frames) {
+        const rect = frame.getBoundingClientRect();
+        expect(rect.top).toBeCloseTo(top);
+        expect(rect.width / rect.height).toBeCloseTo(1.6, 2);
+        expect(rect.bottom).toBeLessThan(text.getBoundingClientRect().top);
+      }
+      if (count > 1) {
+        expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
+        expect(getComputedStyle(strip).overflowX).toBe("auto");
+      }
+    }
+  },
+);

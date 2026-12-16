@@ -55,11 +55,17 @@ it("lists workspace apps without a badge and opens them directly from the Store"
     await expect.element(listing(entry.displayName)).not.toHaveAccessibleDescription();
     expect(listing(entry.displayName).element().textContent).not.toContain("Preview");
   }
-  await listing("Forms").click();
+  await screen.getByRole("button", { name: "Open Forms", exact: true }).click();
   expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "forms-2"));
   await expect
     .element(screen.getByRole("tab", { name: "Apps" }))
     .toHaveAttribute("aria-selected", "true");
+  open.mockClear();
+  await listing("Forms").click();
+  await expect.element(screen.getByRole("heading", { name: "About Forms" })).toBeVisible();
+  await expect.element(screen.getByText(/Build a form for a survey/)).toBeVisible();
+  expect(screen.getByRole("group", { name: "Screenshots" }).query()).toBeNull();
+  expect(open).not.toHaveBeenCalled();
 });
 
 it("opens Merge from its Store listing and shows its available review mod", async () => {
