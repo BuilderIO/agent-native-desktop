@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
@@ -64,7 +64,7 @@ type CatalogRepo = { repo: string; name: string };
 type Task =
   | { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo }
   | { action: "communityGenerate" | "githubUpdate"; id: string };
-type ChatImportResult = { status: "opened" | "failed"; message: string };
+type ChatImportResult = { status: "opened" | "failed"; detail?: string };
 function AgentSetup({
   task,
   close,
@@ -131,7 +131,7 @@ function AgentSetup({
   function fail(message: string) {
     setError(message);
     setBusy(false);
-    onSettled?.({ status: "failed", message });
+    onSettled?.({ status: "failed", detail: message });
   }
   async function run() {
     if (managed) return chooseInstaller();
@@ -163,7 +163,7 @@ function AgentSetup({
         title,
         () => {},
       );
-      onSettled?.({ status: "opened", message: "The import agent started." });
+      onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (task.action === "githubImport") startLocalApp(id);
       else setEditor("local:" + id, true);
@@ -172,14 +172,16 @@ function AgentSetup({
       fail(e instanceof Error ? e.message : gt("Could not start the agent."));
     }
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chat starts the same import once when the dialog opens.
-  useEffect(() => {
-    if (!autoRun) return;
+  const autoStart = useEffectEvent(() => {
     if (!selected)
-      onSettled?.({ status: "failed", message: gt("Connect ChatGPT or Claude to continue.") });
+      onSettled?.({ status: "failed", detail: gt("Connect ChatGPT or Claude to continue.") });
     else void run();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A chat request starts the import once when its dialog mounts, as the Import button would.
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- Same one-time start as the Import button's click.
+    if (autoRun) autoStart();
+  }, [autoRun]);
   return (
     <Dialog
       open
@@ -310,7 +312,7 @@ export function ChatGitHubImport({
       autoRun
       onSettled={onSettled}
       close={() => {
-        onSettled({ status: "failed", message: "The import dialog was closed." });
+        onSettled({ status: "failed" });
         close();
       }}
     />

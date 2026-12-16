@@ -1103,10 +1103,23 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
     })
     .pipe(Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })));
   const record = asRecord(result);
-  return {
-    status: (record?.status as typeof AppAcquireResult.Type.status) ?? "failed",
-    message: typeof record?.message === "string" ? record.message : "The launcher did not answer.",
-  };
+  const status = (record?.status as typeof AppAcquireResult.Type.status) ?? "failed";
+  const detail = typeof record?.detail === "string" ? record.detail : "";
+  const importing = input.operation === "importGithubApp";
+  const message =
+    status === "opened"
+      ? importing
+        ? "The import agent started in a new chat. Say it is importing; do not claim it finished."
+        : `${detail || "The app"} is open.`
+      : status === "busy"
+        ? "Another app is installing. Try again shortly."
+        : status === "unavailable"
+          ? "That app is unavailable here, or this chat is not visible."
+          : detail ||
+            (importing
+              ? "The import did not start. The dialog was closed or replaced."
+              : "The launcher could not finish. Use Try again in the launcher.");
+  return { status, message };
 });
 
 const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>

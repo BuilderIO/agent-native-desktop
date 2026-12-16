@@ -96,7 +96,7 @@ export function WorkspaceAppAutomation({
 }) {
   const [githubImport, setGithubImport] = useState<{
     repo: string;
-    settle: (result: { status: "opened" | "failed"; message: string }) => void;
+    settle: (result: { status: "opened" | "failed"; detail?: string }) => void;
   } | null>(null);
   const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
   const registry = useContext(RegistryContext);
@@ -182,20 +182,17 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "acquireApp") {
               response = isVisible(request.threadId)
                 ? await acquireById(input.app, input.action)
-                : { status: "unavailable", message: "Open this chat to use the launcher." };
+                : { status: "unavailable" };
             } else if (input.operation === "importGithubApp") {
               response = isVisible(request.threadId)
                 ? await new Promise((settle) => {
-                    // A second request replaces the dialog; the first reports it was closed.
+                    // A second request replaces the dialog; the first reports it as not finished.
                     setGithubImport((current) => {
-                      current?.settle({
-                        status: "failed",
-                        message: "Another import replaced this one.",
-                      });
+                      current?.settle({ status: "failed" });
                       return { repo: input.repo, settle };
                     });
                   })
-                : { status: "unavailable", message: "Open this chat to use the launcher." };
+                : { status: "unavailable" };
             } else if (input.operation === "readElements") {
               response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "liveContext") {
