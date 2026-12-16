@@ -24,7 +24,7 @@ const option = (name: string) => page.getByRole("menuitemradio", { name, exact: 
 function setup(appId: string) {
   vi.clearAllMocks();
   mocks.call.mockImplementation(async ({ action, nativeWindowMode }) =>
-    action === "nativeWindow" ? { nativeWindowMode: nativeWindowMode ?? "docked" } : {},
+    action === "nativeWindow" ? { nativeWindowMode: nativeWindowMode ?? "side-by-side" } : {},
   );
   return render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -35,19 +35,13 @@ function setup(appId: string) {
 
 const menuClosed = () => expect.element(page.getByRole("menu")).not.toBeInTheDocument();
 
-it("offers dock, side by side and separate window for native apps, sharing one mode", async () => {
+it("offers side by side and open separately for native apps, sharing one mode", async () => {
   await using view = await setup("appflowy");
   await trigger().click();
-  await expect.element(page.getByRole("menuitemradio")).toHaveLength(3);
-  await expect.element(option("Dock in window")).toHaveAttribute("aria-checked", "true");
-  await option("Side by side").click();
-  await menuClosed();
-  expect(mocks.call).toHaveBeenCalledWith(
-    expect.objectContaining({ action: "nativeWindow", nativeWindowMode: "side-by-side" }),
-  );
-  await trigger().click();
+  await expect.element(page.getByRole("menuitemradio")).toHaveLength(2);
   await expect.element(option("Side by side")).toHaveAttribute("aria-checked", "true");
-  await option("Separate window").click();
+  await expect.element(page.getByText("Dock in window")).not.toBeInTheDocument();
+  await option("Open separately").click();
   await menuClosed();
   expect(mocks.call).toHaveBeenCalledWith(
     expect.objectContaining({ action: "nativeWindow", nativeWindowMode: "off" }),
@@ -59,8 +53,8 @@ it("offers dock, side by side and separate window for native apps, sharing one m
       </GTProvider>,
     );
     await trigger().click();
-    await expect.element(page.getByRole("menuitemradio")).toHaveLength(3);
-    await expect.element(option("Separate window")).toHaveAttribute("aria-checked", "true");
+    await expect.element(page.getByRole("menuitemradio")).toHaveLength(2);
+    await expect.element(option("Open separately")).toHaveAttribute("aria-checked", "true");
     await userEvent.keyboard("{Escape}");
     await menuClosed();
   }

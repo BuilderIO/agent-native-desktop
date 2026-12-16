@@ -1,11 +1,5 @@
 import { useGT } from "gt-react";
-import {
-  AppWindowIcon,
-  Columns2Icon,
-  ExternalLinkIcon,
-  PictureInPicture2Icon,
-  type LucideIcon,
-} from "lucide-react";
+import { AppWindowIcon, Columns2Icon, ExternalLinkIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import {
@@ -20,47 +14,36 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   nativeProcessName,
-  setNativeDockHidden,
   useNativeWindowMode,
   type NativeWindowMode,
 } from "./nativeWindowClient";
 import { formatLauncherError } from "./launcherError";
 import { hasT3, source, subscribeToT3Window } from "./sourceClient";
 
-type Choice = "docked" | "side-by-side" | "off" | "embedded" | "separate";
+type Choice = "side-by-side" | "off" | "embedded" | "separate";
 
 /**
- * The one control for how an app is shown: native Mac apps dock, tile or float; embeddable apps
- * stay in the pane or pop out. Sits beside Mods in the pane header.
+ * The one control for how an app is shown: native Mac apps sit beside the chat or open
+ * separately; embeddable apps stay in the pane or pop out. Sits beside Mods in the pane header.
  */
 export function WindowModeMenu({ appId }: { readonly appId: string }) {
   const processName = nativeProcessName(appId);
-  if (processName) return <NativeModeMenu processName={processName} />;
+  if (processName) return <NativeModeMenu />;
   if (appId === "t3" && hasT3) return <EmbeddedModeMenu />;
   return null;
 }
 
-function NativeModeMenu({ processName }: { readonly processName: string }) {
+function NativeModeMenu() {
   const gt = useGT();
   const [mode, setMode] = useNativeWindowMode();
-  const [open, setOpen] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A docked native window paints over DOM menus, so it steps aside while the menu is open.
-  useEffect(() => {
-    if (!open) return;
-    void setNativeDockHidden(processName, true);
-    return () => void setNativeDockHidden(processName, false);
-  }, [open, processName]);
   const modes: readonly (readonly [NativeWindowMode, string, LucideIcon])[] = [
-    ["docked", gt("Dock in window"), PictureInPicture2Icon],
     ["side-by-side", gt("Side by side"), Columns2Icon],
-    ["off", gt("Separate window"), ExternalLinkIcon],
+    ["off", gt("Open separately"), ExternalLinkIcon],
   ];
   return (
     <ModeMenu
       label={gt("Window layout")}
       value={mode}
-      open={open}
-      onOpenChange={setOpen}
       onChange={(next) => setMode(next as NativeWindowMode)}
       options={modes.map(([id, label, icon]) => ({ id, label, icon }))}
     />
@@ -101,19 +84,15 @@ function ModeMenu({
   value,
   options,
   onChange,
-  open,
-  onOpenChange,
 }: {
   readonly label: string;
   readonly value: Choice;
   readonly options: readonly { id: Choice; label: string; icon: LucideIcon }[];
   readonly onChange: (next: Choice) => void;
-  readonly open?: boolean;
-  readonly onOpenChange?: (open: boolean) => void;
 }) {
   const Current = options.find((option) => option.id === value)?.icon ?? AppWindowIcon;
   return (
-    <Menu open={open} onOpenChange={onOpenChange}>
+    <Menu>
       <Tooltip>
         <TooltipTrigger
           render={

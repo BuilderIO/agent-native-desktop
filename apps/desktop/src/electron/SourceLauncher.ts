@@ -32,6 +32,7 @@ import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts
 import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
+import { createNativeSelectedTextReader } from "./NativeSelectedText.ts";
 import {
   createNativeWindowTiler,
   defaultNativeWindowMode,
@@ -365,6 +366,7 @@ export const sourceRequest = Schema.Struct({
     "pop",
     "dock",
     "nativeWindow",
+    "nativeSelection",
     "windowWidth",
     "shortcut",
     "shortcutPreference",
@@ -466,9 +468,8 @@ export const sourceRequest = Schema.Struct({
   appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   dbeaverParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-  nativeWindowMode: Schema.optional(Schema.Literals(["docked", "side-by-side", "off"])),
+  nativeWindowMode: Schema.optional(Schema.Literals(["side-by-side", "off"])),
   nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
-  nativeHidden: Schema.optional(Schema.Boolean),
   windowWidth: Schema.optional(Schema.Finite),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   rect: Schema.optional(
@@ -1411,6 +1412,7 @@ export function createSourceLauncher(
     mode: () => nativeWindowMode ?? defaultNativeWindowMode(),
     workAreaFor: (bounds) => screenFor(bounds),
   });
+  const readNativeSelection = createNativeSelectedTextReader();
   // Runs beside the launch so a slow or refused placement never delays or fails it.
   function tileNativeApp(owner: Electron.WebContents | undefined, processName: string) {
     if (!owner || owner.isDestroyed()) return;
@@ -1436,7 +1438,6 @@ export function createSourceLauncher(
       theme,
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
-      nativeHidden,
       windowWidth,
       mod,
       page,
@@ -2313,9 +2314,10 @@ export function createSourceLauncher(
     }
     if (action === "nativeWindow") {
       if (requestedNativeMode) nativeWindowMode = requestedNativeMode;
-      if (nativeProcess && nativeHidden !== undefined)
-        nativeTiler.setHidden(nativeProcess, nativeHidden);
       return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
+    }
+    if (action === "nativeSelection") {
+      return { nativeSelectedText: nativeProcess ? await readNativeSelection(nativeProcess) : "" };
     }
     if (action === "windowWidth") {
       const { BrowserWindow } = await import("electron");
