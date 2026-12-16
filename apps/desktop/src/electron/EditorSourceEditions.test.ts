@@ -1178,12 +1178,38 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
   expect(await editions.diff("excalidraw")).toBe(pending);
   expect((await editions.status("excalidraw")).coldBuild).toBe(true);
 
+  const appDir = NodePath.dirname(workspace);
+  const stage = async (pid: number) => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(appDir, `.node-install-${pid}-`));
+    const { dev, ino } = await NodeFSP.lstat(dir, { bigint: true });
+    await NodeFSP.mkdir(NodePath.join(dir, "node_modules"));
+    return {
+      dir,
+      marker: NodePath.join(dir, `${NodePath.basename(dir)}.${dev}.${ino}.publishing`),
+    };
+  };
+  const abandoned = await stage(2147483647);
+  const live = await stage(process.pid);
+  const unmarked = await stage(2147483647);
+  const replaced = await stage(2147483647);
+  for (const install of [abandoned, live, replaced]) {
+    await NodeFSP.writeFile(install.marker, "");
+  }
+  await NodeFSP.rename(replaced.dir, replaced.dir + ".old");
+  await NodeFSP.cp(replaced.dir + ".old", replaced.dir, { recursive: true });
+
   for (const title of ["Excalidraw first", "Excalidraw second"]) {
     await NodeFSP.writeFile(entry, title + "\n");
     const patch = await editions.diff("excalidraw");
     const { distDir } = await editions.preview("excalidraw", patch);
     expect(await NodeFSP.readFile(NodePath.join(distDir, "index.html"), "utf8")).toContain(title);
     expect(await editions.diff("excalidraw")).toBe(patch);
+  }
+  await expect(NodeFSP.lstat(abandoned.dir)).rejects.toMatchObject({ code: "ENOENT" });
+  for (const install of [live, unmarked, replaced]) {
+    expect((await NodeFSP.lstat(NodePath.join(install.dir, "node_modules"))).isDirectory()).toBe(
+      true,
+    );
   }
   expect(await NodeFSP.readFile(log, "utf8")).toBe("interrupted\ninstalled\n");
   expect((await editions.status("excalidraw")).coldBuild).toBe(false);
