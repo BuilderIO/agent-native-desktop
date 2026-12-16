@@ -51,7 +51,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
   ),
   "excalidraw-dark": msg(
-    "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
+    "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
   ),
   "posthog-dense": msg(
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",

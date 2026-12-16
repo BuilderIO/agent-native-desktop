@@ -8,6 +8,7 @@ import {
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
 import { workspaceAppName } from "./appNames";
+import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
 import { WindowModeMenu } from "./WindowModeMenu";
 import { T3MacAppMenu } from "./T3MacAppMenu";
 import {
@@ -380,6 +381,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         <TooltipPopup>{gt("New tab")}</TooltipPopup>
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
+      {current?.id === "excalidraw" && !pickerOpen && <ExcalidrawEditionMenu />}
       {current && <WindowModeMenu appId={current.id} />}
       {current?.id === "t3" && <T3MacAppMenu />}
       {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
