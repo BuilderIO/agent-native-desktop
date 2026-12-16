@@ -263,3 +263,12 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
   }
   expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localSave" }));
 });
+
+it("opens the app sharing waitlist from My Apps", async () => {
+  using _fixture = setup();
+  await using screen = await renderLauncher();
+  await screen.getByRole("button", { name: "Share", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "App sharing is coming soon" });
+  await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Join waitlist" })).toBeVisible();
+});
