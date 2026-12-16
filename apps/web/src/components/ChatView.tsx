@@ -4238,6 +4238,11 @@ export default function ChatView(props: ChatViewProps) {
                             <SourceTurnStatus
                               workspace={activeProjectCwd}
                               messageId={sourceRun.userMessageId}
+                              turn={
+                                runtimeMode === "auto" && serverProjection
+                                  ? { environmentId, run: sourceRun, projection: serverProjection }
+                                  : undefined
+                              }
                               pending={pendingApprovals.length > 0}
                               settled={latestRunSettled && !isWorking}
                               completed={sourceRun.status === "completed"}
