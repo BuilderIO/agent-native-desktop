@@ -7,7 +7,7 @@ import { TooltipProvider } from "../ui/tooltip";
 import { SidebarProvider } from "../ui/sidebar";
 import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
-import { acquire, closeEditor, editors, preferences, removeEditor } from "./library";
+import { acquire, closeEditor, editors, preferences, removeEditor, toggleMod } from "./library";
 
 const runtime = vi.hoisted(() => {
   const api = { ensure: vi.fn(), status: vi.fn(), rollback: vi.fn(), remove: vi.fn() };
@@ -73,7 +73,11 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
     expect(runtime.rollback).toHaveBeenCalledExactlyOnceWith(app.id);
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft,
-    ).toMatchObject({ version: previous.version, mods: ["alignment-grid"], schedule: "manual" });
+    ).toMatchObject({
+      version: previous.version,
+      mods: ["original-tabs", "alignment-grid"],
+      schedule: "manual",
+    });
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
@@ -93,6 +97,8 @@ it("explains a mismatched saved build even without a previous ZIP and clears the
     .mockResolvedValue(current);
   runtime.status.mockResolvedValue({ version: "0.19.0", sourceVersion, canRollback: false });
   await acquire(app, "check", "alignment-grid");
+  // Opt into launcher tabs before repair. Check now must preserve that choice.
+  toggleMod(app.id, "original-tabs", false);
   try {
     await using screen = await renderLauncher();
     await screen.getByRole("button", { name: "Store", exact: true }).click();
