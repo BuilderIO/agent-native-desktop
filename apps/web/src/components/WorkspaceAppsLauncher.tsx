@@ -2,7 +2,6 @@ import {
   AppsLauncher,
   getConnectedWorkspaces,
   getPinnedAppKeys,
-  isPreviewWorkspaceApp,
   openWorkspaceSettings,
   subscribeWorkspacePreferences,
   togglePinnedApp,
@@ -12,7 +11,6 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { useClientSettings } from "../hooks/useSettings";
-import { Badge } from "./ui/badge";
 import { Input } from "./ui/input";
 
 export function WorkspaceAppsLauncher(
@@ -61,13 +59,6 @@ export function WorkspaceAppsLauncher(
           onChange={(event) => onValueChange(event.currentTarget.value)}
         />
       )}
-      renderBadge={(entry) =>
-        isPreviewWorkspaceApp(entry) ? (
-          <Badge size="sm" variant="secondary">
-            {gt("Preview")}
-          </Badge>
-        ) : null
-      }
       labels={{
         heading: appsLabel,
         builtInApps: appsLabel,
