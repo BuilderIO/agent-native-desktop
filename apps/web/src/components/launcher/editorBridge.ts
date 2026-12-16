@@ -30,6 +30,7 @@ import {
   activeEditorChat,
   openDrawingChat,
   openPhotoCopy,
+  subscribeEditorMod,
 } from "./library";
 
 type SelectionEdit = typeof EditorSelectionRequest.Type;
@@ -335,7 +336,9 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const channel = new MessageChannel();
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
-  const roster = () => workspaceAppAssistantMentions(environment, true);
+  // Use the same gate for the visible picker and late posts from a mounted guest.
+  let mentionsEnabled = app === "posthog";
+  const roster = () => (mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null);
   const sync = () => {
     const target = roster();
     const assistants = target
@@ -565,6 +568,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const origin = url.slice(0, -1);
   const connect = () =>
     guest.postMessage({ channel: "agent-native:editor" }, origin, [channel.port2]);
+  let stopMod: (() => void) | undefined;
   if (drawing) {
     if (origin === window.location.protocol + "//excalidraw.artcraft.invalid") {
       window.addEventListener(
@@ -599,10 +603,18 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     guest.postMessage({ channel: "excalidraw:probe" }, origin);
   } else {
     connect();
-    sync();
+    if (app === "figcraft" || app === "photocraft") {
+      stopMod = subscribeEditorMod(app, "agent-mentions", (enabled) => {
+        mentionsEnabled = enabled;
+        sync();
+      });
+    } else {
+      sync();
+    }
   }
   return () => {
     lifetime.abort();
+    stopMod?.();
     stop?.();
     port.close();
     inFlight?.finish(false);
