@@ -13,8 +13,7 @@ import {
 const [, , input, output, version] = process.argv;
 NodeAssert.match(version, /^0\.2\.\d+$/);
 await NodeFSP.mkdir(output);
-async function collect(arch) {
-  const dir = NodePath.join(input, "verified-" + arch);
+async function collect(arch, dir) {
   const path = NodePath.join(dir, "latest-mac.yml");
   const manifest = parseUpdateManifest(await NodeFSP.readFile(path, "utf8"), path, "macOS");
   NodeAssert.equal(manifest.version, version);
@@ -41,10 +40,12 @@ async function collect(arch) {
   return manifest;
 }
 
-const arm = await collect("arm64");
-const merged = NodeFS.existsSync(NodePath.join(input, "verified-x64"))
-  ? mergeUpdateManifests(arm, await collect("x64"), "macOS")
-  : arm;
+// download-artifact extracts a single pattern match directly into the destination.
+const armDir = NodePath.join(input, "verified-arm64");
+const intelDir = NodePath.join(input, "verified-x64");
+const hasIntel = NodeFS.existsSync(intelDir);
+const arm = await collect("arm64", hasIntel || NodeFS.existsSync(armDir) ? armDir : input);
+const merged = hasIntel ? mergeUpdateManifests(arm, await collect("x64", intelDir), "macOS") : arm;
 const zip = arm.files.find((file) => file.url.endsWith(".zip"));
 const yaml = serializeUpdateManifest(
   {
