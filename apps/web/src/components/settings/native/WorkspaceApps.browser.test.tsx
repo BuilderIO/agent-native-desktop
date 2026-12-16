@@ -1370,6 +1370,52 @@ it("reports a named main-frame load failure but ignores subframes and aborts", a
   ).toContain(entry.displayName);
 });
 
+it("asks before App Reload discards unsaved changes in the active app", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const reload = vi.fn();
+  let dirty = true;
+  Object.assign(guest, {
+    reload,
+    executeJavaScript: vi.fn(async () => dirty),
+  });
+  const confirm = vi.spyOn(window, "confirm");
+
+  confirm.mockReturnValue(false);
+  await act(async () => {
+    expect(reloadWorkspaceApp()).toBe(true);
+  });
+  await vi.waitFor(() =>
+    expect(confirm).toHaveBeenCalledWith(
+      `Reload ${entry.displayName}? You have unsaved changes that will be lost.`,
+    ),
+  );
+  expect(reload).not.toHaveBeenCalled();
+
+  confirm.mockReturnValue(true);
+  await act(async () => {
+    reloadWorkspaceApp();
+  });
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+
+  dirty = false;
+  confirm.mockClear();
+  await act(async () => {
+    reloadWorkspaceApp();
+  });
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+  expect(confirm).not.toHaveBeenCalled();
+  confirm.mockRestore();
+});
+
 it("reloads the failed attached guest in place when Retry is pressed", async () => {
   installBridge();
   const entry = entries[0]!;
