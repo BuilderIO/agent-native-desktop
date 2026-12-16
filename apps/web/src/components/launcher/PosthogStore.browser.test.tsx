@@ -60,35 +60,51 @@ it("does not mark other apps as needing a PostHog account", async () => {
   await expect.element(screen.getByTestId("requires-account")).not.toBeInTheDocument();
 });
 
-it("gets PostHog by building its pinned source, then opens its local edition", async () => {
-  source.mockClear();
-  source.mockImplementation(async ({ action }) =>
-    action === "editorInstall"
-      ? { editionUrl: "t3code://posthog.artcraft.invalid/", activeVersion: "2026-12-15" }
-      : action === "editorStatus"
-        ? {
-            editionUrl: "t3code://posthog.artcraft.invalid/",
-            activeVersion: "2026-12-15",
-            version: "2026-12-15",
-          }
-        : { apps: [] },
+it("only opens the pinned PostHog edition after setup succeeds on Retry", async () => {
+  const edition = {
+    editionUrl: "t3code://posthog.artcraft.invalid/",
+    activeVersion: "2026-12-15",
+    version: "2026-12-15",
+  };
+  const saved = () => JSON.parse(localStorage.getItem("agent-native:launcher-library:v1") ?? "{}");
+  const failure = page.getByText(
+    /Could not set up PostHog source. Check your connection and free space/,
   );
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  let attempts = 0;
+  source.mockClear();
+  source.mockImplementation(async ({ action }) => {
+    if (action === "editorInstall") {
+      attempts++;
+      if (attempts === 1) return { setupIssue: "cancelled" };
+      if (attempts === 2) return { setupIssue: "failed" };
+      return edition;
+    }
+    if (action === "editorStatus" && attempts === 3) return edition;
+    return { apps: [] };
+  });
+  await using _screen = await openStore();
   try {
     await acquire(posthog(), "get");
-    expect(source.mock.calls.map(([call]) => call.action)).toContain("editorInstall");
-    expect(source.mock.calls.map(([call]) => call.action)).not.toContain("editorPrepare");
+    expect(attempts).toBe(1);
+    expect(activeEditor()).toBeNull();
+    expect(failure.query()).toBeNull();
+    expect(retry.query()).toBeNull();
+    expect(saved().installed?.posthog).toBeUndefined();
+    expect(saved().recent ?? []).not.toContain("posthog");
+
+    await acquire(posthog(), "get");
+    await expect.element(failure).toBeVisible();
+    expect(activeEditor()).toBeNull();
+    expect(attempts).toBe(2);
+    expect(saved().installed?.posthog).toBeUndefined();
+    expect(saved().recent ?? []).not.toContain("posthog");
+    await retry.click();
     await vi.waitFor(() => expect(activeEditor()).toBe("posthog"));
+    expect(attempts).toBe(3);
+    expect(source.mock.calls.map(([call]) => call.action)).not.toContain("editorPrepare");
+    expect(saved().installed.posthog.version).toBe(edition.version);
   } finally {
     closeEditor("posthog");
   }
-});
-
-it("stays closed when the setup prompt is declined", async () => {
-  source.mockClear();
-  source.mockResolvedValue({ setupIssue: "cancelled" });
-  await acquire(posthog(), "get");
-  expect(activeEditor()).toBeNull();
-  await expect
-    .element(page.getByText("Could not set up this app. Try again."))
-    .not.toBeInTheDocument();
 });
