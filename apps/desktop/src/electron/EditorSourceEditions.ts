@@ -301,6 +301,27 @@ async function checkDirectory(path: string) {
   }
 }
 
+function nodeBuildFailure(message: string, stderr: string) {
+  // A loader can wrap Node's original error and push the missing path outside the display tail.
+  const file = /Cannot find module '([^\r\n]+\.node)'/.exec(stderr)?.[1];
+  const error = new Error(message);
+  return file && stderr.includes("MODULE_NOT_FOUND")
+    ? Object.assign(error, { missingNativeModule: file })
+    : error;
+}
+
+const repairMarker = ".agent-native-repair";
+
+async function markMissingBinding(workspace: string, file: string) {
+  const modules = NodePath.join(workspace, "node_modules");
+  if (file !== NodePath.normalize(file) || !file.startsWith(modules + NodePath.sep)) return;
+  await checkDirectory(modules);
+  if (await exists(file)) return;
+  // Yarn Classic can publish its integrity file even if an extracted cache entry lost its binding.
+  // Mark just this installation. The next successful staged replacement drops the marker with it.
+  await NodeFSP.writeFile(NodePath.join(modules, repairMarker), "", { flag: "wx" });
+}
+
 async function publicationMarker(dir: string) {
   const stat = await NodeFSP.lstat(dir, { bigint: true });
   if (!stat.isDirectory() || stat.ino === 0n) return undefined;
@@ -645,7 +666,12 @@ export function createEditorSourceEditions(
               error.code === "ENOENT"
                 ? `Finish setting up ${spec.name} build tools and try again.`
                 : (stderr.trim() || stdout.trim() || error.message).slice(-2000);
-            reject(new Error(`${program} failed. ${message}`));
+            const detail = `${program} failed. ${message}`;
+            reject(
+              spec.kind === "node-vite" && program === "node"
+                ? nodeBuildFailure(detail, stderr)
+                : new Error(detail),
+            );
           } else {
             resolve(stdout);
           }
@@ -824,6 +850,7 @@ export function createEditorSourceEditions(
     async function hasNodeDeps(workspace: string) {
       const modules = NodePath.join(workspace, "node_modules");
       if (!(await exists(NodePath.join(modules, ".yarn-integrity")))?.isFile()) return false;
+      if (await exists(NodePath.join(modules, repairMarker))) return false;
       for (const entry of ["vite/bin/vite.js", "vite/dist/node/cli.js"]) {
         const file = await exists(NodePath.join(modules, entry));
         if (!file?.isFile() || file.size === 0) return false;
@@ -1578,6 +1605,13 @@ export function createEditorSourceEditions(
           return candidate;
         } catch (error) {
           await NodeFSP.rm(stage, { recursive: true, force: true });
+          if (
+            error instanceof Error &&
+            "missingNativeModule" in error &&
+            typeof error.missingNativeModule === "string"
+          ) {
+            await markMissingBinding(workspace, error.missingNativeModule);
+          }
           throw error;
         }
       }
