@@ -4062,15 +4062,6 @@
     " stängdes"
   ],
   "dff97202cbdaec5b": "Visa app",
-  "705cf2b2ee4e0e42": [
-    "Appen ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " lämnade sin sida och stoppades"
-  ],
   "796b81c4875c4feb": [
     "Appen ",
     {
@@ -4085,6 +4076,15 @@
       "v": "v"
     },
     "-server i den här miljön. Uppdatera servern för att använda den."
+  ],
+  "705cf2b2ee4e0e42": [
+    "Appen ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " lämnade sin sida och stoppades"
   ],
   "5ef18e4d39b398bf": [
     "Det gick inte att läsa in appen ",
@@ -6635,6 +6635,9 @@
   "60a00c2f65e1aab4": "Open an app",
   "0246f296a9647801": "Tools",
   "6d13c68fa4fce9f7": "Stäng {name}",
+  "501bb13d9f5f7b0d": "Could not switch versions.",
+  "a45e018dab9a0ce6": "Back to my version",
+  "ce0eaf54fc688569": "View original",
   "cbc4749e9e342000": "Could not restore this version.",
   "1607cd599ee7ae75": "Could not open the chat.",
   "a2f0aed8b5e1967f": "Historik",
@@ -6927,10 +6930,10 @@
   "c904157ad16a709c": "Det gick inte att öppna appens arbetsyta.",
   "cfae93a63222523a": "Det gick inte att bygga förhandsvisningen. Kontrollera ändringarna med agenten och försök igen.",
   "ef40f4b33146f012": "Det gick inte att förhandsvisa appen. Be agenten kontrollera public/index.html och försök igen.",
+  "0e47b7825d166892": "Det gick inte att öppna appen igen. Försök från Mina appar.",
   "47e857a346c288e9": "Ta bort {name} från Mina appar? Källfilerna finns kvar på den här datorn.",
   "8f6a5fe36b8980f3": "Kasta ändringarna och återställ den sparade appen?",
   "0e253329ed5a6c60": "Kasta utkastet? Källfilerna finns kvar på den här datorn.",
-  "0e47b7825d166892": "Det gick inte att öppna appen igen. Försök från Mina appar.",
   "b38da6b2296af1f3": "Det gick inte att spara den här versionen. Förhandsvisa ändringarna igen.",
   "6a27f66938ed036a": "Spara eller kasta ändringarna innan du återställer den föregående versionen.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7776,12 +7779,10 @@
   "734f661c01040102": "Genväg till Mac-appen tillagd.",
   "27022c231ddf10c2": "Lägg till en appgenväg på Mac",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "Enradslayouten döljer projekt- och datornamn.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -14402,10 +14403,26 @@
   "a16b48709357a5a7": "Hantera användning",
   "a00e74aaa421c524": "kvar",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "om ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "87f5d0c61b335f38": "Visa användning i ChatGPT med ditt anslutna konto.",

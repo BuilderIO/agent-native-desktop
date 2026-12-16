@@ -4066,14 +4066,6 @@
     " 应用已关闭"
   ],
   "dff97202cbdaec5b": "显示应用",
-  "705cf2b2ee4e0e42": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 应用离开了其页面，已被停止"
-  ],
   "796b81c4875c4feb": [
     {
       "i": 1,
@@ -4087,6 +4079,14 @@
       "v": "v"
     },
     " 服务器。请更新服务器后再使用。"
+  ],
+  "705cf2b2ee4e0e42": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 应用离开了其页面，已被停止"
   ],
   "5ef18e4d39b398bf": [
     "无法加载 ",
@@ -6640,6 +6640,9 @@
   "60a00c2f65e1aab4": "Open an app",
   "0246f296a9647801": "Tools",
   "6d13c68fa4fce9f7": "关闭 {name}",
+  "501bb13d9f5f7b0d": "Could not switch versions.",
+  "a45e018dab9a0ce6": "Back to my version",
+  "ce0eaf54fc688569": "View original",
   "cbc4749e9e342000": "Could not restore this version.",
   "1607cd599ee7ae75": "Could not open the chat.",
   "a2f0aed8b5e1967f": "历史记录",
@@ -6932,10 +6935,10 @@
   "c904157ad16a709c": "无法打开应用工作区。",
   "cfae93a63222523a": "无法构建预览。请与智能体一起检查更改，然后重试。",
   "ef40f4b33146f012": "无法预览此应用。请让智能体检查 public/index.html，然后重试。",
+  "0e47b7825d166892": "无法重新打开此应用。请从“我的应用”中重试。",
   "47e857a346c288e9": "要从“我的应用”中移除 {name} 吗？源文件会保留在这台电脑上。",
   "8f6a5fe36b8980f3": "要放弃更改并恢复已保存的应用吗？",
   "0e253329ed5a6c60": "要放弃此草稿吗？源文件会保留在这台电脑上。",
-  "0e47b7825d166892": "无法重新打开此应用。请从“我的应用”中重试。",
   "b38da6b2296af1f3": "无法保存此版本。请重新预览更改。",
   "6a27f66938ed036a": "恢复到上一版本前，请先保存或放弃更改。",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7781,12 +7784,10 @@
   "734f661c01040102": "已添加 Mac 应用快捷方式。",
   "27022c231ddf10c2": "添加 Mac 应用快捷方式",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "单行布局会隐藏项目名称和计算机名称。",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -14419,10 +14420,26 @@
   "a16b48709357a5a7": "管理用量",
   "a00e74aaa421c524": "剩余",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "还需 ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "选中的环境上没有提供方报告订阅限制。",
   "87f5d0c61b335f38": "用已连接的账户在 ChatGPT 中查看用量。",

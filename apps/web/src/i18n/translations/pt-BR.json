@@ -4062,15 +4062,6 @@
     " foi fechado"
   ],
   "dff97202cbdaec5b": "Mostrar app",
-  "705cf2b2ee4e0e42": [
-    "O app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " saiu da página e foi interrompido"
-  ],
   "796b81c4875c4feb": [
     "O app ",
     {
@@ -4085,6 +4076,15 @@
       "v": "v"
     },
     " mais recente neste ambiente. Atualize o servidor para usá-lo."
+  ],
+  "705cf2b2ee4e0e42": [
+    "O app ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " saiu da página e foi interrompido"
   ],
   "5ef18e4d39b398bf": [
     "Não foi possível carregar o app ",
@@ -6634,6 +6634,9 @@
   "60a00c2f65e1aab4": "Open an app",
   "0246f296a9647801": "Tools",
   "6d13c68fa4fce9f7": "Fechar {name}",
+  "501bb13d9f5f7b0d": "Could not switch versions.",
+  "a45e018dab9a0ce6": "Back to my version",
+  "ce0eaf54fc688569": "View original",
   "cbc4749e9e342000": "Could not restore this version.",
   "1607cd599ee7ae75": "Could not open the chat.",
   "a2f0aed8b5e1967f": "Histórico",
@@ -6926,10 +6929,10 @@
   "c904157ad16a709c": "Não foi possível abrir o espaço de trabalho do app.",
   "cfae93a63222523a": "Não foi possível gerar a prévia. Confira as alterações com seu agente e tente de novo.",
   "ef40f4b33146f012": "Não foi possível exibir a prévia. Peça ao agente para verificar public/index.html e tente de novo.",
+  "0e47b7825d166892": "Não foi possível reabrir o app. Tente de novo em Meus apps.",
   "47e857a346c288e9": "Remover {name} de Meus apps? Os arquivos de origem ficarão neste computador.",
   "8f6a5fe36b8980f3": "Descartar alterações e restaurar o app salvo?",
   "0e253329ed5a6c60": "Descartar este rascunho? Os arquivos de origem ficarão neste computador.",
-  "0e47b7825d166892": "Não foi possível reabrir o app. Tente de novo em Meus apps.",
   "b38da6b2296af1f3": "Não foi possível salvar esta versão. Confira as alterações na prévia novamente.",
   "6a27f66938ed036a": "Salve ou descarte suas alterações antes de restaurar a versão anterior.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7775,12 +7778,10 @@
   "734f661c01040102": "Atalho do app para Mac adicionado.",
   "27022c231ddf10c2": "Adicionar atalho do app no Mac",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "O layout de uma linha oculta os nomes dos projetos e dos computadores.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -14394,10 +14395,26 @@
   "a16b48709357a5a7": "Gerenciar uso",
   "a00e74aaa421c524": "restante",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "em ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "Nenhum provedor nos ambientes selecionados informa limites de assinatura.",
   "87f5d0c61b335f38": "Veja o uso no ChatGPT com sua conta conectada.",
