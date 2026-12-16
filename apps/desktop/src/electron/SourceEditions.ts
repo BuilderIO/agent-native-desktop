@@ -1,6 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
 import * as Schema from "effect/Schema";
 import { withLocalModWork } from "./LocalModActivity.ts";
+import {
+  adaptedChange,
+  adaptationFor,
+  readAdapted,
+  writeAdapted,
+  type AdaptedMod,
+} from "./AdaptedMods.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
@@ -498,7 +505,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await replace(revision, result);
       return result;
     }
-    async function build(before: string, latest?: string) {
+    async function build(before: string, latest?: string, mods: readonly AdaptedMod[] = []) {
       const text = await patch(revision, before);
       const stage = await NodeFSP.mkdtemp(NodePath.join(root, "edition-"));
       const candidate = {
@@ -515,6 +522,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
           throw new Error("The draft changed during the build. Preview it again.");
         await NodeFSP.writeFile(changes(candidate), text, { flag: "wx" });
         if (latest) await NodeFSP.writeFile(delta(candidate), latest, { flag: "wx" });
+        await writeAdapted(stage, mods);
         candidate.digest = await fingerprint(stage);
         return candidate;
       } catch (error) {
@@ -767,11 +775,14 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   async function installedPatches(patches: readonly string[]): Promise<string[]> {
     const verified = await verifiedSaved(true).catch(() => undefined);
     if (!verified) return [];
+    const adapted = await readAdapted(dir(verified.saved));
     const installed: string[] = [];
     for (const text of patches) {
       if (Buffer.byteLength(text) > maxPatch || !validPatch(text)) continue;
       try {
-        await verified.repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], text);
+        const id = "t3:" + NodeCrypto.hash("sha256", pin + text);
+        const actual = adapted.find((mod) => mod.id === id)?.patch ?? text;
+        await verified.repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], actual);
         installed.push(text);
       } catch {
         // A catalog patch need not be present in this edition.
@@ -846,8 +857,29 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const queued = serial(fn);
     return (...args: A) => withLocalModWork(() => queued(...args));
   }
+  async function applyReviewed(change: ReviewedChange, addition?: AdaptedMod) {
+    const state = await read();
+    if (state.active.revision !== pin || change.patches.some((item) => !validPatch(item.patch)))
+      throw new Error("The reviewed patch or T3 version changed.");
+    const repo = checkout(state.active);
+    await verify(state.saved);
+    const stored = await readAdapted(state.saved && dir(state.saved));
+    const resolved = adaptedChange(stored, change, addition);
+    await commitReviewed<Edition, State>(state, repo, resolved.change, {
+      verify,
+      publish,
+      build: (tree, delta) => repo.build(tree, delta, resolved.mods),
+      retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
+    });
+    const installed = (await read()).saved;
+    if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
+      await remember(installed, state.active.revision, "reviewed");
+      await refresh(repo.workspace);
+    }
+    return installed && dist(installed);
+  }
   return {
-    adapt: mutation(async (request: AdaptationRequest) => {
+    adapt: mutation(async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
       const state = await recover(await read());
       if (!state || state.preview || state.pendingTree)
         throw new Error("Finish the current source change first.");
@@ -857,27 +889,24 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         ...repo,
         replace: (...args) => history.staging(() => repo.replace(...args)),
       };
-      return adaptSource(state, marked, state.active.revision, original, request);
+      const result = await adaptSource(state, marked, state.active.revision, original, request);
+      if (request.action !== "reviewedApply") return result;
+      const target = request.mods[0];
+      if (!result.patch || !target || target.app !== "t3" || target.base !== pin)
+        throw new Error("This adaptation no longer matches T3.");
+      const addition = await adaptationFor(target, result.patch, repo, original, original);
+      const clientDir = await applyReviewed(
+        {
+          operation: "install",
+          patches: [{ id: addition.id, name: target.name, patch: target.patch }],
+          signal: new AbortController().signal,
+        },
+        addition,
+      );
+      return { applied: true, clientDir };
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
-    applyReviewed: mutation(async (change: ReviewedChange) => {
-      const state = await read();
-      if (state.active.revision !== pin || change.patches.some((item) => !validPatch(item.patch)))
-        throw new Error("The reviewed patch or T3 version changed.");
-      const repo = checkout(state.active);
-      await commitReviewed<Edition, State>(state, repo, change, {
-        verify,
-        publish,
-        build: repo.build,
-        retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
-      });
-      const installed = (await read()).saved;
-      if (change.operation !== "undo" && installed && installed.id !== state.saved?.id) {
-        await remember(installed, state.active.revision, "reviewed");
-        await refresh(repo.workspace);
-      }
-      return installed && dist(installed);
-    }),
+    applyReviewed: mutation((change: ReviewedChange) => applyReviewed(change)),
     ensureTools: mutation(ensureTools),
     reviewNeedsTools: serial(async () => {
       const { active } = await read();
