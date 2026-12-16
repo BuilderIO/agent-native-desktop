@@ -364,6 +364,11 @@ it("finds available and installed mods in the open Mail pane without leaving the
       change,
     });
     await mods.click();
+    const row = dialog.getByRole("article", { name: "Split Reading Pane", exact: true });
+    await expect.element(row.getByText("Installed", { exact: true })).toBeVisible();
+    expect(row.element().querySelector("img:not([width])")).toBeNull();
+    expect(row.getByRole("button", { name: "Pause Split Reading Pane" }).query()).toBeNull();
+    await preview.click();
     await expect
       .element(dialog.getByRole("button", { name: "Pause Split Reading Pane" }))
       .toBeEnabled();

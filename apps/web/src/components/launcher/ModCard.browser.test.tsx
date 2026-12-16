@@ -199,10 +199,22 @@ it.each([320, 980])(
     await screen.getByRole("button", { name, exact: true }).click();
     const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();
     expect(frames).toHaveLength(2);
+    const title = screen
+      .getByRole("heading", { name, exact: true })
+      .element()
+      .getBoundingClientRect();
+    const get = screen
+      .getByRole("button", { name: "Get " + name })
+      .element()
+      .getBoundingClientRect();
+    expect(get.top >= title.bottom).toBe(width === 320);
+    expect(screen.getByRole("button", { name: "Show more" }).query()).toBeNull();
     const copy = screen.getByText(descriptionFor(id)!, { exact: true }).element();
     for (const frame of frames) {
       const rect = frame.getBoundingClientRect();
-      expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
+      if (width === 320 && frame !== frames[0])
+        expect(rect.top).toBeGreaterThan(frames[0]!.getBoundingClientRect().bottom);
+      else expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
       expect(rect.width / rect.height).toBeCloseTo(1.6, 2);
       expect(rect.bottom).toBeLessThan(copy.getBoundingClientRect().top);
     }

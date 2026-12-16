@@ -221,11 +221,18 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     );
     const grid = screen.getByRole("button", { name: "Get Alignment grid" });
     const removeGrid = screen.getByRole("button", { name: "Remove Alignment grid" });
+    const alignment = mods.getByRole("button", { name: "Alignment grid", exact: true });
+    const installedGrid = mods
+      .getByRole("article", { name: "Alignment grid" })
+      .getByText("Installed", { exact: true });
+    const back = mods.getByRole("button", { name: "Back to mods" });
     await expect.element(grid).toBeEnabled();
-    await screen.getByRole("button", { name: "Alignment grid", exact: true }).click();
+    await alignment.click();
     await grid.click();
-    await screen.getByRole("button", { name: "Back to mods" }).click();
     await expect.element(removeGrid).toBeEnabled();
+    await back.click();
+    await expect.element(installedGrid).toBeVisible();
+    await expect.element(removeGrid).not.toBeInTheDocument();
     const tools = screen.getByRole("group", { name: "Design tools" });
     await expect.element(tools).toBeVisible();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
@@ -242,9 +249,13 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await screen.getByRole("button", { name: "Mods", exact: true }).click();
     await expect.element(mods).toBeVisible();
     await expect.element(controls).not.toBeVisible();
+    await expect.element(installedGrid).toBeVisible();
+    await alignment.click();
     await removeGrid.click();
     await expect.element(tools).not.toBeInTheDocument();
+    await back.click();
     await grid.click();
+    await expect.element(installedGrid).toBeVisible();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
     await expect.element(controls).toBeVisible();
     expect(screen.router?.state.location.href).toBe(original);

@@ -109,7 +109,13 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
   expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
   await button("Back to mods").click();
   await expect.element(input).toHaveValue("top bar");
+  const row = screen.getByRole("article", { name: "Classic UI" });
+  await expect.element(row.getByText("Installed", { exact: true })).toBeVisible();
+  expect(row.element().querySelector("img:not([width])")).toBeNull();
+  expect(button("Undo").query()).toBeNull();
+  await button("Classic UI").click();
   await button("Undo").click();
+  await button("Back to mods").click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: ["figcraft"] });
   await expect.element(button("Get Classic UI")).toBeVisible();
   await button("Custom mods").click();
@@ -374,6 +380,10 @@ it.each([
       <T3Editor visible drawer />
     </GTProvider>,
   );
+  await expect.element(button("Update " + name)).toBeEnabled();
+  expect(button(name).element().closest("article")!.getBoundingClientRect().height).toBeLessThan(
+    80,
+  );
   await button(name).click();
   await button("Update " + name).click();
   const card = screen.getByRole("article", { name, exact: true });
@@ -401,6 +411,7 @@ it.each([
   await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
   await button("Back to mods").click();
   await expect.element(button(name)).toBeVisible();
+  await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
   await expect.element(button("Update " + neighbor.name)).toBeEnabled();
 });
 
@@ -508,7 +519,9 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
       .toBeVisible();
   }
   await expect.element(update).not.toBeInTheDocument();
+  await button("Code window").click();
   await expect.element(button("Undo")).toBeEnabled();
+  await button("Back to mods").click();
   await button("Custom mods").click();
   await expect.element(button("Roll back")).toBeEnabled();
   expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
@@ -560,9 +573,10 @@ it("shows both installed mods and one preview notice without exposing either upd
   }
   expect(screen.getByText(disabledReason).query()).toBeNull();
   expect(screen.getByRole("alert").query()).toBeNull();
-  await expect.element(button("Undo")).toBeDisabled();
+  expect(button("Undo").query()).toBeNull();
   await page.screenshot({ path: "test-results/choice-preview-lock.png" });
   await button("Code window").click();
+  await expect.element(button("Undo")).toBeDisabled();
   await expect.element(button("Remove Code window")).toBeDisabled();
   expect(screen.getByText(disabledReason).query()).toBeNull();
   await button("Back to mods").click();
