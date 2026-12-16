@@ -848,19 +848,25 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
           { ...frames[0]!, type: "frame", name: "Saved" },
           { ...frames[1]!, type: "text", text: "Saved" },
         ] as const;
-        const addMissing = (token: unknown) =>
+        const changed = [frames[0]!, { ...frames[1]!, type: "text", text: "Welcome" }] as const;
+        const addMissing = (token: unknown, mixed = false) =>
           createVisibleContent(
             {
               operation: "createContent",
               target: String(token),
               confirm: true,
-              elements: structuredClone(missing),
+              elements: structuredClone(
+                mixed ? [...changed, ...frames.slice(2, 4), ...missing] : missing,
+              ),
             },
             "thread",
             "local",
             visible,
           );
-        expect(await addMissing(correction)).toBe(true);
+        // Only Search is unchanged. Keep the edited Home and the new Saved, in order.
+        expect(await addMissing(correction, true)).toBe(true);
+        expect(requestConfirmDialog).toHaveBeenCalledWith(expect.stringMatching(/Home · Saved$/));
+        expect(sent.at(-1)).toMatchObject({ elements: [...changed, ...missing] });
         await publishCanvas("5");
         expect(await addMissing(payload()?.createTarget)).toBe(false);
         await publishCanvas("6"); // Undo.

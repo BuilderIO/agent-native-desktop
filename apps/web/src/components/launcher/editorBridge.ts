@@ -40,7 +40,7 @@ type Editor = {
   environment: string | null;
   canvas?: string | undefined;
   lastFrames?:
-    | { threadId: string; elements: Creation["elements"]; awaitingCanvas: boolean }
+    | { threadId: string; groups: Creation["elements"][]; awaitingCanvas: boolean }
     | undefined;
   grant?:
     | {
@@ -119,6 +119,16 @@ function visibleEditorFrame(key: string) {
     : null;
 }
 
+// A FigCraft frame owns every layer up to the next frame.
+function groupFrames(elements: Creation["elements"]) {
+  const groups: Creation["elements"][number][][] = [];
+  for (const element of elements) {
+    if (element.type === "frame") groups.push([]);
+    groups.at(-1)?.push(element);
+  }
+  return groups;
+}
+
 export async function createVisibleContent(
   input: Creation,
   threadId: string,
@@ -130,8 +140,8 @@ export async function createVisibleContent(
   if (!bridge || !bridge.canvas || !bridge.grant) return false;
   if (id !== "excalidraw" && input.elements.some((element) => element.type === "arrow"))
     return false;
-  const frames = input.elements.filter((element) => element.type === "frame");
-  if (frames.length && id !== "figcraft") return false;
+  const groups = groupFrames(input.elements);
+  if (groups.length && (id !== "figcraft" || input.elements[0]?.type !== "frame")) return false;
   const { grant, canvas } = bridge;
   const live = () =>
     visible() &&
@@ -146,27 +156,25 @@ export async function createVisibleContent(
     grant.expires > Date.now() &&
     grant.capture === visibleEditorFrame(grant.capture.key);
   if (grant.confirming || !live()) return false;
-  // A correction gets a fresh target. Reject an exact replay before review,
-  // leaving that target available for the missing screens.
-  if (
-    frames.length &&
-    bridge.lastFrames?.threadId === threadId &&
-    Equal.equals(bridge.lastFrames.elements, input.elements)
-  )
-    return false;
+  // A correction can repeat entire screens alongside missing or edited ones.
+  // Review only what will be added. An all-replay request leaves the grant usable.
+  const previous = bridge.lastFrames?.threadId === threadId ? bridge.lastFrames.groups : [];
+  const additions = groups.filter((group) => !previous.some((old) => Equal.equals(old, group)));
+  if (groups.length && !additions.length) return false;
+  const elements = additions.length ? additions.flat() : input.elements;
   if (input.confirm) {
     grant.confirming = true;
     const expires = Date.now() + 50000;
     const message =
       id === "excalidraw"
         ? m(msg("Add editable objects to this Excalidraw board?"))
-        : frames.length
+        : additions.length
           ? m(msg("Add frames to this FigCraft page?"))
           : m(msg("Create a new document in {app}?", { app: grant.capture.appName }));
     const approved = await requestConfirmDialog(
       message +
         "\n" +
-        (frames.length ? frames : input.elements)
+        (additions.length ? additions.map((group) => group[0]!) : elements)
           .map((e) => e.name ?? e.text)
           .filter(Boolean)
           .join(" · ")
@@ -178,9 +186,9 @@ export async function createVisibleContent(
     }
   }
   bridge.grant = undefined;
-  const applied = await bridge.send({ ...input, target: canvas });
-  if (applied && frames.length && bridge.canvas === canvas) {
-    bridge.lastFrames = { threadId, elements: input.elements, awaitingCanvas: true };
+  const applied = await bridge.send({ ...input, elements, target: canvas });
+  if (applied && groups.length && bridge.canvas === canvas) {
+    bridge.lastFrames = { threadId, groups, awaitingCanvas: true };
   }
   return applied;
 }
