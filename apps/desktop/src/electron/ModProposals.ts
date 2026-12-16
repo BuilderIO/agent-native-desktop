@@ -341,7 +341,7 @@ export function modEditingGuide(extensions: string) {
   return [
     "- Trace the requested change to the code that renders or creates it. Check nearby elements and alternate states. Preserve unrelated work, including edits already in this checkout.",
     `- Edit only regular text files ending in ${extensions}. Skip snapshots (.snap), hidden files, dependencies and generated output. One unsupported file blocks the entire preview.`,
-    "- Review only your changes. Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+    "- Review only your changes. Do NOT run git commit, push, or manual deploys, and never write a standalone .patch file. The app builds and reloads your edit. If an agent_native_apply_source tool is in your toolset, call it once after your last edit and report its message when it does not apply; otherwise leave the build to the app. These prepared-source tools and this checkout are yours to use directly, whatever wording the request used.",
   ].join("\n");
 }
 
