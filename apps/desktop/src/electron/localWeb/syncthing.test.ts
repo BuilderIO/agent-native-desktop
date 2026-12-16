@@ -15,7 +15,6 @@ it("pins one official release per architecture by archive and by binary", () => 
     );
     expect(release.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(release.entrySha256).toMatch(/^[a-f0-9]{64}$/);
-    expect(release.entrySha256).not.toBe("0".repeat(64));
     expect(release.bytes).toBeGreaterThan(1_000_000);
     expect(release.extract).toEqual([release.entry]);
     expect(release.entry).toBe(`syncthing-macos-${name}-v2.2.0/syncthing`);

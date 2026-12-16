@@ -69,11 +69,8 @@ export const summaryScript = `(() => {
 
 export const largerTextStyle = "body { zoom: 1.12; }\n";
 
-const unverifiedDigest = "0".repeat(64);
-
 // Official syncthing/syncthing release archives, pinned by archive and by binary. Archive
-// digests come from the GitHub release API. The binary digests are filled from the archive
-// contents when verification is cleared.
+// digests come from the GitHub release API. Binary digests are the extracted `syncthing` file.
 export const syncthing: LocalWebManifest = {
   id: "syncthing",
   name: "Syncthing",
@@ -87,7 +84,7 @@ export const syncthing: LocalWebManifest = {
       sha256: "03b1a6e64ee32d953d3f4739e6e5134eb8ad6595045a55c1961427e47f3b73c4",
       extract: [`syncthing-macos-arm64-v${version}/syncthing`],
       entry: `syncthing-macos-arm64-v${version}/syncthing`,
-      entrySha256: unverifiedDigest,
+      entrySha256: "ff0f569eeb6e82a2db779d43db168b55ba3fe9af56e40147426b7519ce0f6f73",
     },
     x64: {
       url: `${base}/syncthing-macos-amd64-v${version}.zip`,
@@ -95,7 +92,7 @@ export const syncthing: LocalWebManifest = {
       sha256: "dbeed9ad6030fa4c1fbc8dd4871dd212711846346193e3ba8ff639575f60962f",
       extract: [`syncthing-macos-amd64-v${version}/syncthing`],
       entry: `syncthing-macos-amd64-v${version}/syncthing`,
-      entrySha256: unverifiedDigest,
+      entrySha256: "564ca27444bbefe3bf42493179866f322845807c519f022ee2b62343d57b34b6",
     },
   },
   run: {
