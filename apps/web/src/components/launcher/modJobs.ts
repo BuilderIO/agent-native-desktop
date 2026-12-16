@@ -36,6 +36,8 @@ export type ModJob = {
   kind: ModJobKind;
   status: ModJobStatus;
   items: ModJobItem[];
+  /** A later catalog confirmed this successful result is no longer current. */
+  superseded?: boolean;
   failure?: ModJobFailureKind | undefined;
   /** Silent conversation for this job; created without a model turn or a route change. */
   chat: ModJobChatState;
@@ -239,6 +241,7 @@ function parseJob(value: unknown): ModJob | null {
     id: job.id,
     kind: job.kind,
     status: job.status as ModJobStatus,
+    ...(job.status === "succeeded" && job.superseded === true && { superseded: true }),
     items,
     ...(job.failure ? { failure: job.failure } : {}),
     chat: thread
@@ -294,16 +297,17 @@ export function createModJobStore(
       // Newest first is useful for history, but the oldest waiting install
       // starts first. Prefer an actual build over its queued siblings.
       const running = (job: ModJob) => matches(job) && job.status === "running";
-      return (
-        jobs.find((job) => job.id === selectedId && matches(job)) ??
+      const current =
+        jobs.find((job) => job.id === selectedId && !job.superseded && matches(job)) ??
         jobs.findLast(
           (job) =>
             running(job) &&
             job.items.some((row) => row.phase === "preparing" || row.phase === "building"),
         ) ??
         jobs.findLast(running) ??
-        jobs.find(matches)
-      );
+        jobs.find(matches);
+      // Rolling back the latest Get must not resurrect an older chat banner.
+      return current?.superseded ? undefined : current;
     },
     get: (id: string) => jobs.find((job) => job.id === id),
     subscribe(listener: () => void) {
@@ -350,6 +354,22 @@ export function createModJobStore(
       for (const job of jobs) {
         if (job.status === "running" && job.kind !== "t3-update") {
           patch(job.id, (j) => observe(j, status));
+        } else if (
+          !status.busy &&
+          job.status === "succeeded" &&
+          !job.superseded &&
+          job.items.some((item) =>
+            status.items.some(
+              (row) =>
+                row.appId === item.appId &&
+                row.id === item.id &&
+                row.phase === "idle" &&
+                row.installed === false,
+            ),
+          )
+        ) {
+          // Preserve the original outcome in Recent activity, including its chat binding.
+          patch(job.id, (j) => ({ ...j, superseded: true }));
         }
       }
     },
