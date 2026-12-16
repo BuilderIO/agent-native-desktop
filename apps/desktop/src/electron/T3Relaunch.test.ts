@@ -1,0 +1,155 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise native bundle replacement with disposable files and a fake process table.
+import * as NodeVM from "node:vm";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { expect, it, vi } from "vite-plus/test";
+import { buildT3Standalone, t3StandaloneBundleId } from "./T3Standalone.ts";
+import { nativeBuild } from "./T3Native.ts";
+
+const mac = vi.hoisted(() => ({
+  exec: vi.fn<(file: string, args: string[]) => Promise<{ stdout: string }>>(),
+  stage: vi.fn<(spec: { stage: string }) => Promise<string>>(),
+}));
+vi.mock("node:child_process", async () => {
+  const { promisify } = await import("node:util");
+  return { execFile: Object.assign(() => {}, { [promisify.custom]: mac.exec }) };
+});
+vi.mock("./T3Native.ts", () => ({ nativeBuild: "2", stageNativeT3: mac.stage }));
+
+it("stages a verified native edition before asking only the running managed app to relaunch", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("arm64");
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-switch-"));
+  const appPath = NodePath.join(tmp.path, "T3 (Custom).app");
+  const root = NodePath.join(tmp.path, "data");
+  const editionsRoot = NodePath.join(tmp.path, "editions");
+  const clientDir = NodePath.join(editionsRoot, "combined", "dist");
+  await NodeFSP.mkdir(clientDir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(clientDir, "index.html"), "combined");
+  await NodeFSP.mkdir(root);
+  const profile = NodePath.join(root, "profile", "userdata");
+  await NodeFSP.mkdir(profile, { recursive: true });
+  const draft = NodePath.join(profile, "draft");
+  const session = NodePath.join(profile, "session");
+  await NodeFSP.writeFile(session, "existing session");
+  await NodeFSP.writeFile(draft, "two unsent drafts");
+  async function bundle(folder: string, edition: string) {
+    const contents = NodePath.join(folder, "Contents");
+    await NodeFSP.mkdir(NodePath.join(contents, "Frameworks"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(contents, "Info.plist"),
+      JSON.stringify({
+        CFBundleIdentifier: t3StandaloneBundleId(),
+        CFBundleExecutable: "T3 (Custom)",
+        T3StandaloneBuild: "0.1.16",
+        T3NativeDesktop: nativeBuild,
+        T3Edition: edition,
+      }),
+    );
+    return folder;
+  }
+  const installed = async () =>
+    JSON.parse(await NodeFSP.readFile(NodePath.join(appPath, "Contents", "Info.plist"), "utf8"))
+      .T3Edition;
+  await bundle(appPath, "sidebar");
+  mac.stage.mockImplementation(async ({ stage }) =>
+    bundle(NodePath.join(stage, "new.app"), "combined"),
+  );
+  let running = true;
+  let identity = "managed";
+  let active = false;
+  let fail = true;
+  const actions: string[] = [];
+  mac.exec.mockImplementation(async (file, args) => {
+    if (file === "/usr/bin/plutil") return { stdout: await NodeFSP.readFile(args.at(-1)!, "utf8") };
+    if (file === "/bin/ps") {
+      const rows = [
+        [42, appPath],
+        [71, appPath + ".other/T3 (Custom).app"],
+      ] as const;
+      return {
+        stdout: rows
+          .filter(([pid]) => pid !== 42 || running)
+          .map(([pid, dir]) => pid + " " + dir + "/Contents/MacOS/T3 (Custom)")
+          .join("\n"),
+      };
+    }
+    if (file === "/usr/bin/codesign" && args.includes("--verify") && fail)
+      throw new Error("bad signature");
+    if (file === "/usr/bin/osascript") {
+      expect(args).toContain("42");
+      expect(args).toContain(appPath);
+      expect(await installed()).toBe("sidebar");
+      const run = NodeVM.runInNewContext(args[args.indexOf("-e") + 1]! + ";run", {
+        ObjC: { import: () => {}, unwrap: (value: unknown) => value },
+        $: {
+          NSRunningApplication: {
+            runningApplicationWithProcessIdentifier: (pid: number) => {
+              expect(pid).toBe(42);
+              return {
+                bundleIdentifier: t3StandaloneBundleId(),
+                bundleURL: {
+                  path: identity === "neighbor" ? appPath + ".other/T3 (Custom).app" : appPath,
+                },
+                executableURL: { path: NodePath.join(appPath, "Contents", "MacOS", "T3 (Custom)") },
+                get terminate() {
+                  if (identity === "veto") return false;
+                  actions.push("quit");
+                  running = false;
+                  return true;
+                },
+              };
+            },
+          },
+        },
+      });
+      run(args.slice(-4));
+
+      return { stdout: "ok" };
+    }
+    if (file === "/usr/bin/open") {
+      expect(args.at(-1)).toBe(appPath);
+      expect(running).toBe(false);
+      actions.push("open " + (await installed()));
+      running = true;
+    }
+    return { stdout: "" };
+  });
+  const update = () =>
+    buildT3Standalone({
+      appPath,
+      root,
+      editionsRoot,
+      runtimeDir: NodePath.join(tmp.path, "runtime"),
+      electronApp: NodePath.join(tmp.path, "host.app"),
+      register: false,
+      native: { clientDir, canRelaunch: () => !active },
+    });
+  await expect(update()).rejects.toThrow("bad signature");
+  expect(actions).toEqual([]);
+  fail = false;
+  active = true;
+  await expect(update()).rejects.toThrow("Quit");
+  expect(actions).toEqual([]);
+  expect(await installed()).toBe("sidebar");
+  active = false;
+  for (const refusal of ["neighbor", "veto"]) {
+    identity = refusal;
+    await expect(update()).rejects.toThrow("Could not quit");
+    expect(actions).toEqual([]);
+    expect(await installed()).toBe("sidebar");
+  }
+  identity = "managed";
+  await update();
+  await update();
+  expect(actions).toEqual(["quit", "open combined"]);
+  running = false;
+  await bundle(appPath, "sidebar");
+  await update();
+  expect(await installed()).toBe("combined");
+  expect(actions).toEqual(["quit", "open combined"]);
+  expect(await NodeFSP.readFile(draft, "utf8")).toBe("two unsent drafts");
+  expect(await NodeFSP.readFile(session, "utf8")).toBe("existing session");
+});
