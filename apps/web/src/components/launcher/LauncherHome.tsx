@@ -14,7 +14,6 @@ import {
   CircleAlertIcon,
   PinIcon,
   PlusIcon,
-  StarIcon,
   XIcon,
 } from "lucide-react";
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -22,6 +21,7 @@ import {
   hasWorkspaceDetail,
   hasWorkspaceMods,
   isWorkspaceApp,
+  useWorkspaceSubtitle,
   WorkspaceAppDetail,
 } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -32,14 +32,13 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import styles from "./launcher-art.module.css";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { LaunchTile } from "./LaunchTile";
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
-import { ProjectLinks } from "./ProjectLinks";
+import { GitHubStars, ProjectLinks, repo, starCount } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
 import { storeCollections } from "./storeCollections";
-import { workspaceAppName, workspaceLine } from "./appNames";
+import { workspaceAppName } from "./appNames";
 import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
@@ -76,41 +75,10 @@ import {
   togglePin,
   useLibrary,
 } from "./library";
-import snapshot from "./stars.json";
 
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 const publisher = "ArtCraft";
-const stars: Readonly<Record<string, number>> = snapshot.stars;
-const compactCount = new Intl.NumberFormat(undefined, {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
-const repo = (app: ArtcraftApp) => app.source.replace(/^https:\/\/github\.com\//, "");
-const starCount = (app: ArtcraftApp) => stars[app.id === t3App.id ? app.id : repo(app)];
-function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
-  const gt = useGT();
-  const count = starCount(app);
-  if (count === undefined) return null;
-  const description = gt("{count} GitHub stars on {date}", {
-    count: count.toLocaleString(),
-    date: snapshot.asOf,
-  });
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums" />
-        }
-      >
-        <span className="sr-only">{description}</span>
-        <StarIcon aria-hidden="true" className="size-3" />
-        <span aria-hidden="true">{compactCount.format(count)}</span>
-      </TooltipTrigger>
-      <TooltipPopup>{description}</TooltipPopup>
-    </Tooltip>
-  );
-}
 
 type Props = {
   readonly initialPage?: import("./library").LauncherPage;
@@ -123,17 +91,6 @@ type StoreTab = "discover" | "apps" | "mods" | "installed";
 const key = (app: App) => ("appId" in app ? app.profileId : app.id);
 const label = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name);
 const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].indexOf(app.appId);
-const match = (app: App, q: string) =>
-  [
-    label(app),
-    ...(app === t3App ? ["t3 code"] : []),
-    ...("appId" in app
-      ? [app.workspaceName, app.description]
-      : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]),
-  ]
-    .join(" ")
-    .toLowerCase()
-    .includes(q);
 function Title({
   children,
   action,
@@ -770,7 +727,21 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     return diff || a.name.localeCompare(b.name);
   });
 
+  const subtitle = useWorkspaceSubtitle();
   const query = search.trim().toLowerCase();
+  const match = (app: App) =>
+    !query ||
+    [
+      label(app),
+      ...(app === t3App ? ["t3 code"] : []),
+      ...("appId" in app
+        ? [app.workspaceName, app.description, subtitle(app)]
+        : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+
   const builtin = entries
     .filter(
       (a) =>
@@ -827,18 +798,28 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           <AppTile app={app} />
-          <span className="min-w-0">
-            <span className="block truncate font-semibold tracking-tight">{label(app)}</span>
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="truncate">
-                  {"appId" in app ? workspaceLine(app) : app.category}
-                </span>
-                {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
-                {"appId" in app || isLocalApp(app) ? null : <GitHubStars app={app} />}
-              </span>
-              <RequiresAccount app={app} />
+          <span className="@container/store-copy min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+              <span className="min-w-0 truncate font-semibold tracking-tight">{label(app)}</span>
+              {"appId" in app ? (
+                isWorkspaceApp(app) ? (
+                  <GitHubStars />
+                ) : app.description ? (
+                  <span className="truncate text-xs text-muted-foreground">
+                    {app.workspaceName}
+                  </span>
+                ) : null
+              ) : isLocalApp(app) ? null : (
+                <GitHubStars app={app} />
+              )}
+              {workspaceDetails ? (
+                <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              ) : null}
             </span>
+            <span className="line-clamp-2 text-xs text-muted-foreground">
+              {"appId" in app ? subtitle(app) : isLocalApp(app) ? app.category : app.summary}
+            </span>
+            <RequiresAccount app={app} />
           </span>
         </button>
         {"appId" in app || isLocalApp(app) ? (
@@ -860,13 +841,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   function list(items: readonly App[]) {
     return (
       <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @6xl:grid-cols-3">
-        {items.filter((app) => match(app, query)).map((app) => row(app))}
+        {items.filter(match).map((app) => row(app))}
       </div>
     );
   }
   const searchApps = query ? [...localApps, ...builtin, ...available, ...savedSites] : [];
   const emptySearch =
-    query && !searchApps.some((app) => match(app, query)) ? (
+    query && !searchApps.some(match) ? (
       <p className="text-muted-foreground">
         <T>No apps found.</T>
       </p>

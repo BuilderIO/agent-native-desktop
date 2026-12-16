@@ -1,6 +1,49 @@
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
-import { CodeXmlIcon, GlobeIcon } from "lucide-react";
+import { CodeXmlIcon, GlobeIcon, StarIcon } from "lucide-react";
+
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import snapshot from "./stars.json";
+
+const frameworkRepo = "BuilderIO/agent-native";
+const stars: Readonly<Record<string, number>> = snapshot.stars;
+const compactCount = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+export const repo = (app: ArtcraftApp) => app.source.replace(/^https:\/\/github\.com\//, "");
+export const starCount = (app?: ArtcraftApp) =>
+  stars[app ? (app.id === "t3" ? app.id : repo(app)) : frameworkRepo];
+export function GitHubStars({ app }: { readonly app?: ArtcraftApp }) {
+  const gt = useGT();
+  const count = starCount(app);
+  if (count === undefined) return null;
+  const description = gt("{count} GitHub stars on {date}", {
+    count: count.toLocaleString(),
+    date: snapshot.asOf,
+  });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums" />
+        }
+      >
+        {app ? null : (
+          <span className="sr-only @min-[20rem]/store-copy:not-sr-only">{gt("Framework")}</span>
+        )}
+        <span className="sr-only">{description}</span>
+        <StarIcon aria-hidden="true" className="size-3" />
+        <span aria-hidden="true">{compactCount.format(count)}</span>
+      </TooltipTrigger>
+      <TooltipPopup>
+        {app
+          ? description
+          : gt("Framework on GitHub") + " · " + frameworkRepo + " · " + description}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
 
 // Only link to publisher landing pages we can identify. Projects without one
 // use their own README, separate from the code browser.
@@ -52,7 +95,7 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
     ? (websites.get(app.id) ??
       (craftPages.has(app.id) ? "https://getartcraft.com/apps/" + app.id : app.url))
     : "https://agent-native.com/";
-  const source = app?.source ?? "https://github.com/BuilderIO/agent-native";
+  const source = app?.source ?? "https://github.com/" + frameworkRepo;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <a
@@ -73,6 +116,7 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
         <CodeXmlIcon aria-hidden="true" className="size-3.5" />
         {app ? gt("GitHub repository") : gt("Framework on GitHub")}
       </a>
+      {app ? null : <GitHubStars />}
     </div>
   );
 }

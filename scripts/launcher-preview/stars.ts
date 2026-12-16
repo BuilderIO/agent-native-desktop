@@ -11,20 +11,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { PreviewFailure } from "./boot.ts";
 
 const t3Repository = "pingdotgg/t3code";
-const projects = [
-  t3Repository,
-  "excalidraw/excalidraw",
-  "blender/blender",
-  "Foundry376/Mailspring",
-  "jgraph/drawio",
-  "mermaid-js/mermaid-live-editor",
-  "SVG-Edit/svgedit",
-  "open-pencil/open-pencil",
-  "wrong-nebula/sculta",
-  "nexu-io/open-design",
-  "doop-design/doop",
-  "penpot/penpot",
-];
+const projects = [t3Repository, "BuilderIO/agent-native"];
 
 const serialize = Schema.encodeEffect(
   Schema.fromJsonString(
@@ -52,9 +39,11 @@ export const refreshStars = Effect.fn("launcher.refreshStars")(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const root = yield* path.fromFileUrl(new URL("../../", import.meta.url));
   const launcher = path.join(root, "apps/web/src/components/launcher");
-  const sources = [path.join(root, "agent-native/shell/artcraftCatalog.ts")];
-  const openApps = path.join(launcher, "openApps.ts");
-  if (yield* fs.exists(openApps)) sources.push(openApps);
+  const sources = [
+    path.join(root, "agent-native/shell/artcraftCatalog.ts"),
+    path.join(launcher, "openApps.ts"),
+    path.join(launcher, "library.ts"),
+  ];
 
   // Read static source URLs without loading browser-only localization modules in Node.
   const repos = new Set(projects);
