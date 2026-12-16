@@ -1371,6 +1371,44 @@ it("reports a named main-frame load failure but ignores subframes and aborts", a
   ).toContain(entry.displayName);
 });
 
+it("reloads the open launcher iframe app and asks first when it has unsaved changes", async () => {
+  const frame = document.createElement("iframe");
+  frame.title = "FigCraft";
+  frame.setAttribute("data-launcher-app-frame", "");
+  frame.src = "about:blank";
+  document.body.append(frame);
+  await vi.waitFor(() => expect(frame.contentWindow?.document.readyState).toBe("complete"));
+  const mark = () => {
+    const win = frame.contentWindow as Window & { loaded?: boolean };
+    win.loaded = true;
+    return win;
+  };
+  const loaded = () => (frame.contentWindow as Window & { loaded?: boolean }).loaded === true;
+  const confirm = vi.spyOn(window, "confirm");
+  try {
+    mark().addEventListener("beforeunload", (event) => event.preventDefault());
+    confirm.mockReturnValue(false);
+    expect(reloadWorkspaceApp()).toBe(true);
+    expect(confirm).toHaveBeenCalledWith(
+      "Reload FigCraft? You have unsaved changes that will be lost.",
+    );
+    expect(loaded()).toBe(true);
+
+    confirm.mockReturnValue(true);
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() => expect(loaded()).toBe(false));
+
+    mark();
+    confirm.mockClear();
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() => expect(loaded()).toBe(false));
+    expect(confirm).not.toHaveBeenCalled();
+  } finally {
+    confirm.mockRestore();
+    frame.remove();
+  }
+});
+
 it("asks before App Reload discards unsaved changes in the active app", async () => {
   installBridge();
   const entry = entries[0]!;

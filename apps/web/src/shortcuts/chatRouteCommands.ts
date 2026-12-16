@@ -179,7 +179,13 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     if (chatRouteShowing()) toggleChatBesideApp();
   });
 
-  const reloadAppPane = () => chatRouteShowing() && reloadWorkspaceApp();
+  // Launcher editor iframes live outside the chat route, so a visible one also counts as an app pane.
+  const launcherFrameShowing = () =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>("iframe[data-launcher-app-frame]:not([inert])"),
+    ).some((frame) => frame.checkVisibility());
+  const reloadAppPane = () =>
+    (chatRouteShowing() || launcherFrameShowing()) && reloadWorkspaceApp();
   const unregisterAppReloadMenuAction = registerMenuAction("workspaceApp.reload", reloadAppPane);
 
   // The browser guest forwards its chord as a menu action, since keys in a page never reach this window.
