@@ -143,6 +143,49 @@ it("reads only the owner's primary calendar id and rendered timezone without app
   });
 });
 
+it("distinguishes progress values from indicators that the pane is loading", async () => {
+  const snapshot = () => workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT);
+  const content = (
+    <>
+      <div role="progressbar" aria-label="Getting started" aria-valuenow={0}>
+        0 of 4 steps
+      </div>
+      <div role="progressbar" aria-label="Storage used" aria-valuenow={42}>
+        42%
+      </div>
+      <div data-event-id="review" aria-label="Design review, 3:00 PM">
+        Design review
+      </div>
+    </>
+  );
+  await using screen = await render(<main>{content}</main>);
+  expect(snapshot().busy).toBe(false);
+  expect(snapshot().contentKey).toContain("Design review, 3:00 PM");
+
+  for (const indicator of [
+    <div key="progress" role="progressbar" aria-label="Syncing">
+      Syncing
+    </div>,
+    <div key="busy" aria-busy="true">
+      Updating
+    </div>,
+    <div key="loading" data-loading="true">
+      Updating
+    </div>,
+    <div key="label" role="progressbar" aria-label="Loading rows" aria-valuenow={42}>
+      42%
+    </div>,
+  ]) {
+    await screen.rerender(
+      <main>
+        {content}
+        {indicator}
+      </main>,
+    );
+    expect(snapshot().busy).toBe(true);
+  }
+});
+
 it("returns a ready page while decorative attributes keep changing", async () => {
   await using screen = await render(
     <main>
