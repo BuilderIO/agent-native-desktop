@@ -2,15 +2,100 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { chromium } from "playwright-core";
 import { expect, it, vi } from "vite-plus/test";
-import { gatewayClient, runLocalWebE2e, runModScript, type GatewayClient } from "./localWebE2e.ts";
+import {
+  gatewayClient,
+  runLocalWebE2e,
+  runModScript,
+  type GatewayClient,
+  type OpenApp,
+} from "./localWebE2e.ts";
 import { helpScript, summaryScript, syncthing } from "./syncthing.ts";
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
 
 // Synthetic only: set LOCAL_WEB_E2E=1 and run on a machine cleared for it. It never reads a personal
 // profile, adds no device, and shares only an empty folder inside its own temporary directory.
+// The first run downloads the release, so on a slow connection pass --testTimeout=300000.
+// Set LOCAL_WEB_E2E_SCREENSHOTS to a folder to also check the mods in headless Chromium.
 const enabled = process.env.LOCAL_WEB_E2E === "1";
+const screenshots = process.env.LOCAL_WEB_E2E_SCREENSHOTS;
+const CUSTOM_COLOR = "rgb(91, 33, 182)";
+
+// The page as a person sees it: stock, then both starter mods and a custom change, then stock again.
+async function checkInBrowser(
+  folder: string,
+  open: () => Promise<OpenApp>,
+  setMod: (id: string, enabled: boolean) => Promise<void>,
+  custom: string,
+) {
+  await NodeFSP.mkdir(folder, { recursive: true });
+  await NodeFSP.mkdir(custom, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(custom, "mod.css"),
+    `nav.navbar { background-color: ${CUSTOM_COLOR} !important; }`,
+  );
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const visit = async (name: string, mods: boolean) => {
+      for (const id of ["sync-summary", "sync-help", "custom"]) await setMod(id, mods);
+      const app = await open();
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        extraHTTPHeaders: { ...app.headers },
+      });
+      try {
+        await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+          origin: app.origin,
+        });
+        const page = await context.newPage();
+        const errors: string[] = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await page.goto(app.url);
+        await page.getByText("E2E sample").first().waitFor({ timeout: 30_000 });
+        const color = await page
+          .locator("nav.navbar")
+          .first()
+          .evaluate((element) => getComputedStyle(element).backgroundColor);
+        const summary = page.getByRole("status").filter({ hasText: "folder" });
+        const help = page.getByRole("button", { name: "Copy sync status for help" });
+        if (mods) {
+          await summary.waitFor({ timeout: 15_000 });
+          await summary.filter({ hasText: "1 up to date" }).waitFor({ timeout: 15_000 });
+          // The line must not sit underneath the app's own navigation bar.
+          expect(
+            await summary.evaluate((element) => {
+              const box = element.getBoundingClientRect();
+              return element.contains(
+                document.elementFromPoint(box.left + 20, box.top + box.height / 2),
+              );
+            }),
+          ).toBe(true);
+          await help.click();
+          await page.getByRole("button", { name: /^Copied/ }).waitFor({ timeout: 15_000 });
+          const copied = await page.evaluate(() => navigator.clipboard.readText());
+          expect(copied).toContain("Folder 1: idle");
+          expect(copied).not.toContain("E2E sample");
+        } else {
+          expect(await summary.count()).toBe(0);
+          expect(await help.count()).toBe(0);
+        }
+        await page.screenshot({ path: NodePath.join(folder, `${name}.png`) });
+        expect(errors).toEqual([]);
+        return color;
+      } finally {
+        await context.close();
+        await app.stop();
+      }
+    };
+    const stock = await visit("01-stock", false);
+    expect(await visit("02-mods-on", true)).toBe(CUSTOM_COLOR);
+    expect(await visit("03-undone", false)).toBe(stock);
+  } finally {
+    await browser.close();
+  }
+}
 
 const exec = (file: string, args: readonly string[]) =>
   new Promise<string>((resolve) =>
@@ -56,7 +141,6 @@ async function waitIdle(client: GatewayClient, folder: string) {
 
 it.skipIf(!enabled)(
   "installs, opens, edits, applies both starter mods and undoes them, all synthetic",
-  { timeout: 300_000 },
   async () => {
     const evidence = await runLocalWebE2e(syncthing, async ({ open, setMod, base, log }) => {
       const home = NodePath.join(base, "syncthing", "profile", "syncthing");
@@ -117,6 +201,10 @@ it.skipIf(!enabled)(
       await app.stop();
       await setMod("sync-summary", false);
       await setMod("sync-help", false);
+      if (screenshots) {
+        await checkInBrowser(screenshots, open, setMod, NodePath.join(base, "syncthing", "custom"));
+        log.step("in Chromium: both mods and a custom change showed, then undid to stock");
+      }
       app = await open();
       client = gatewayClient(app);
       expect((await client.get("/")).text).not.toContain("/__local-web/");

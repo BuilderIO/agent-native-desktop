@@ -1,3 +1,4 @@
+// @effect-diagnostics globalFetch:off globalDate:off -- Plain Node harness that talks to the real gateway and stamps its evidence.
 // @effect-diagnostics nodeBuiltinImport:off -- Real-launch harness: a throwaway base folder, the real runner and the real pinned release.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -40,6 +41,8 @@ export function gatewayClient(app: OpenApp): GatewayClient {
       method,
       headers: {
         ...app.headers,
+        // The gateway adds mods to pages only, so ask for the front page the way a browser does.
+        ...(path === "/" ? { accept: "text/html" } : {}),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -160,9 +163,7 @@ export async function runLocalWebE2e(
       open: async () => {
         const server = await (
           app.tab as unknown as {
-            start: (
-              signal: AbortSignal,
-            ) => Promise<{
+            start: (signal: AbortSignal) => Promise<{
               origin: string;
               url: string;
               guest: { headers: Record<string, string> };
