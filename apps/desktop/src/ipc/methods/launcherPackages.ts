@@ -1,6 +1,12 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Locates the state directory beside the launcher cache.
+import * as NodePath from "node:path";
 import { readPosthogClientIds } from "../../electron/PosthogShell.ts";
 import { createPosthogAuth } from "../../electron/PosthogAuth.ts";
 import { createPosthogHost } from "../../electron/PosthogHost.ts";
+import {
+  POSTHOG_MCP_DISCOVERY_FILE,
+  startPosthogMcpProxy,
+} from "../../electron/PosthogMcpProxy.ts";
 import { posthogRequestGate } from "../../electron/PosthogRequestGate.ts";
 import { createPosthogSecretStore } from "../../electron/PosthogSecretStore.ts";
 import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
@@ -146,6 +152,17 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     configuredClients: () => readPosthogClientIds(process.env),
   });
   yield* Effect.addFinalizer(() => Effect.sync(() => posthogAuth.close()));
+  // Claude and Codex reach PostHog's MCP server through this loopback proxy, so the sign-in above
+  // is the only one. The backend finds it in the state directory, next to the launcher cache.
+  const posthogMcpProxy = yield* Effect.promise(() =>
+    startPosthogMcpProxy({
+      auth: posthogAuth,
+      discoveryFile: NodePath.join(NodePath.dirname(directory), POSTHOG_MCP_DISCOVERY_FILE),
+    }).catch(() => undefined),
+  );
+  if (posthogMcpProxy) {
+    yield* Effect.addFinalizer(() => Effect.promise(() => posthogMcpProxy.close()));
+  }
   const packages = createLauncherPackages(directory, origin, catalog, Date.now, {
     posthogHost: createPosthogHost(posthogAuth, { gate: posthogRequestGate }),
     resolveEdition: (id, packageVersion) =>
