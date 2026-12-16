@@ -1,4 +1,5 @@
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
+import { GetProgressText } from "./getProgress";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { AppGet, OptionalMods } from "./AppGet";
 import { ModActivity } from "./ModActivity";
@@ -1049,7 +1050,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               className="sticky top-2 z-10 flex items-center gap-2 rounded-lg bg-muted px-4 py-2 text-sm shadow-sm"
             >
               <Spinner size="sm" aria-hidden />
-              {gt("Preparing {app}…", { app: "AppFlowy" })}
+              <GetProgressText app="appflowy" name="AppFlowy" />
               <Button
                 size="sm"
                 variant="outline"
@@ -1067,7 +1068,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <details>
                 <summary className="flex cursor-pointer items-center gap-2">
                   <Spinner size="md" aria-hidden />
-                  {gt("Preparing {app}…", { app: preparing.name })}
+                  <GetProgressText app={preparing.id} name={preparing.name} />
                 </summary>
                 <p className="mt-2 text-xs text-muted-foreground">
                   {gt(
@@ -1091,13 +1092,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               className={
                 busyTile
                   ? "sr-only"
-                  : "pointer-events-none fixed right-4 bottom-4 z-50 flex items-center rounded-full border bg-popover p-2.5 shadow-lg/5"
+                  : "pointer-events-none fixed right-4 bottom-4 z-50 flex items-center gap-2.5 rounded-full border bg-popover py-2.5 pr-4 pl-2.5 text-sm shadow-lg/5"
               }
             >
               {!busyTile && <Spinner size="md" aria-hidden />}
-              <span className="sr-only">
-                {gt("Preparing {app}…", { app: preparing?.name ?? busy })}
-              </span>
+              <GetProgressText app={busy} name={preparing?.name ?? busy} timer={!busyTile} />
             </div>
           ) : null}
           {detail && "appId" in detail ? (

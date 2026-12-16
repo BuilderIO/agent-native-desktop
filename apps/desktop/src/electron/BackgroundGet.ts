@@ -1,7 +1,14 @@
 // A background Get owns its transfer, never a tab, guest process or editable workspace.
-type InstallRuntime = (signal: AbortSignal, beforePublish: () => void) => Promise<string>;
+export type GetStage = "downloading" | "installing" | "building";
+type InstallRuntime = (
+  signal: AbortSignal,
+  beforePublish: () => void,
+  report: (stage: GetStage) => void,
+) => Promise<string>;
 
-export function createBackgroundGets() {
+export function createBackgroundGets(
+  onStage: (app: string, stage: GetStage | null, startedAt: number) => void = () => {},
+) {
   const pending = new Map<
     string,
     {
@@ -35,12 +42,17 @@ export function createBackgroundGets() {
       signal.throwIfAborted();
       publishing = true;
     }
+    // @effect-diagnostics-next-line globalDate:off -- The elapsed timer shows wall time since the user pressed Get.
+    const startedAt = Date.now();
     pending.set(requestId, { app, owner, cancel, drained: drained.promise });
     owner.once("destroyed", cancel);
     owner.once("render-process-gone", cancel);
     owner.once("did-navigate", cancel);
     try {
-      const version = await install(signal, beforePublish);
+      onStage(app, "downloading", startedAt);
+      const version = await install(signal, beforePublish, (stage) => {
+        if (!signal.aborted) onStage(app, stage, startedAt);
+      });
       signal.throwIfAborted();
       return { version };
     } catch (error) {
@@ -48,6 +60,7 @@ export function createBackgroundGets() {
       throw error;
     } finally {
       pending.delete(requestId);
+      onStage(app, null, startedAt);
       owner.removeListener("destroyed", cancel);
       owner.removeListener("render-process-gone", cancel);
       owner.removeListener("did-navigate", cancel);

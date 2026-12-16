@@ -165,8 +165,8 @@ const focus = new Map<string, readonly Focus[]>([
   [
     "browser-element-picker",
     [
-      [2.7, 98, 47],
       [2.5, 35, 50],
+      [2.7, 98, 47],
     ],
   ],
   [

@@ -1,7 +1,7 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { activeEditor, closeEditor } from "./library";
@@ -72,6 +72,52 @@ it("offers Get on the card and the detail page, and says it is built here", asyn
   expect(actions()).not.toContain("open");
   expect(actions()).not.toContain("appflowyLaunch");
   expect(actions()).not.toContain("appflowySetAssistant");
+});
+
+it("names each setup stage on the AppFlowy banner and keeps Cancel working", async () => {
+  serve();
+  const startedAt = Date.UTC(2026, 2, 18, 9);
+  using _clock = fakeTimers({ now: startedAt });
+  let push: ((app: string, stage: string | null, startedAt: number) => void) | undefined;
+  using _bridge = stubGlobal("launcherPackages", {
+    onGetStage: (listener: typeof push) => {
+      push = listener;
+      return () => {
+        push = undefined;
+      };
+    },
+  });
+  const pending = Promise.withResolvers<{ setupIssue: string }>();
+  let id: string | undefined;
+  source.mockImplementation(
+    async ({ action, requestId }: { action: string; requestId?: string }) => {
+      if (action === "open") {
+        id = requestId;
+        return pending.promise;
+      }
+      if (action === "cancelOpen" && requestId === id) pending.resolve({ setupIssue: "cancelled" });
+      return { apps: [] };
+    },
+  );
+  await using screen = await openStore();
+  await screen.getByRole("searchbox", { name: "Search" }).fill("AppFlowy");
+  const get = screen.getByRole("button", { name: "Get AppFlowy" }).first();
+  await get.click();
+  const banner = screen.getByRole("status").filter({ hasText: "AppFlowy" });
+  await expect.poll(() => banner.element().textContent).toContain("Preparing AppFlowy…");
+  for (const [stage, text] of [
+    ["downloading", "Downloading AppFlowy…"],
+    ["installing", "Installing dependencies for AppFlowy…"],
+    ["building", "Building AppFlowy…"],
+  ] as const) {
+    await act(async () => push?.("appflowy", stage, startedAt));
+    await expect.poll(() => banner.element().textContent).toContain(text);
+  }
+  // Nothing about the stage hides the one control that stops the work.
+  await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.element(get).toBeEnabled();
+  expect(actions()).toContain("cancelOpen");
+  await expect.element(screen.getByText(/AppFlowy…/)).not.toBeInTheDocument();
 });
 
 it("cancels a pending Get and starts the edition on one retry without enabling a mod", async () => {

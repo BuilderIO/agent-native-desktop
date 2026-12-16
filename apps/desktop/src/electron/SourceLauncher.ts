@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
-import { LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
+import { LAUNCHER_GET_STAGE_CHANNEL, LAUNCHER_T3_UPDATE_CHANNEL } from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
@@ -8,7 +8,7 @@ import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
 import { isIntelMac } from "./MacToolReleases.ts";
-import { createBackgroundGets } from "./BackgroundGet.ts";
+import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
@@ -623,6 +623,7 @@ export function createSourceLauncher(
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
     onFallback: reportFallback,
+    onStage: reportGetStage,
     ...editorEditionsOptions,
   });
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
@@ -644,8 +645,13 @@ export function createSourceLauncher(
     tabs.set("opencode", opencode);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
-  const host = createT3Host(NodePath.join(root, "t3-host"));
-  const gets = createBackgroundGets();
+  let t3DownloadStartedAt = 0;
+  const host = createT3Host(NodePath.join(root, "t3-host"), undefined, undefined, (active) => {
+    // @effect-diagnostics-next-line globalDate:off -- The elapsed timer shows wall time since the download began.
+    if (active) t3DownloadStartedAt = Date.now();
+    reportGetStage("t3", active ? "downloading" : null, t3DownloadStartedAt);
+  });
+  const gets = createBackgroundGets(reportGetStage);
   const appInstalls = new Map([
     ["hyperframes", installStudioRuntime],
     ["opencode", installOpenCodeRuntime],
@@ -732,6 +738,18 @@ export function createSourceLauncher(
     if (!shellWindow || shellWindow.isDestroyed()) return;
     shellWindow.send(LAUNCHER_T3_UPDATE_CHANNEL, phase);
   }
+  // A Get reports to the window that asked for it, whether or not that window ever turned on
+  // the T3 shortcut, so a first Get from a fresh session still shows its stages.
+  const requesters = new Map<string, Electron.WebContents>();
+  function reportGetStage(app: string, stage: GetStage | null, startedAt: number) {
+    const target = requesters.get(app) ?? shellWindow;
+    if (!target || target.isDestroyed()) return;
+    try {
+      target.send(LAUNCHER_GET_STAGE_CHANNEL, { app, stage, startedAt });
+    } catch {
+      // The window can close between the check and the send. The Get itself carries on.
+    }
+  }
   let updating = false;
   let updateError: string | undefined;
   let disposed = false;
@@ -743,11 +761,13 @@ export function createSourceLauncher(
     | { clientDir: string | undefined; running: ReadonlySet<string> | undefined }
     | undefined;
   let loaded: { clientDir: string | undefined } | undefined;
+  let publishedClient: typeof loaded;
   let busy: (typeof sourceRequest.Type)["action"] | undefined;
   let closeRequested = false;
   let pendingWindow: (() => boolean) | undefined;
   async function close() {
     loaded = undefined;
+    publishedClient = undefined;
     pendingClient = undefined;
     clearTimeout(activationTimer);
     activationTimer = undefined;
@@ -1010,6 +1030,7 @@ export function createSourceLauncher(
   async function publishT3Client(clientDir: string | undefined, runningBefore?: Set<string>) {
     clearTimeout(activationTimer);
     activationTimer = undefined;
+    publishedClient = { clientDir };
     if (loaded && loaded.clientDir === clientDir) pendingClient = undefined;
     else if (loaded || busy === "open") {
       // Capture the pre-commit IDs only once. An update can replace one
@@ -1210,6 +1231,7 @@ export function createSourceLauncher(
     }
   }
   function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+    if (owner && !owner.isDestroyed()) requesters.set(request.id ?? "t3", owner);
     if (request.action === "cancelOpen") return gets.cancel(request.requestId, owner);
     if (request.action === "open" && (request.background || request.requestId !== undefined)) {
       const { id, requestId } = request;
@@ -1476,18 +1498,27 @@ export function createSourceLauncher(
       action === "reviewedRetry"
     ) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
-      const result = await installer.handle(action, ids);
+      const { reviewedStatus } = await installer.handle(action, ids);
+      // Report successful activation even while a later build holds the edition lock.
+      // Missing pending metadata alone cannot prove the requested client loaded.
+      const t3Current =
+        loaded &&
+        publishedClient &&
+        !pendingClient &&
+        !previewing &&
+        loaded.clientDir === publishedClient.clientDir;
       const running = pendingClient?.running;
-      if (!running) return result;
-      const { reviewedStatus } = result;
       return {
         reviewedStatus: {
           ...reviewedStatus,
-          items: reviewedStatus.items.map((item) =>
-            item.appId === "t3" && running.has(item.id) !== item.installed
-              ? { ...item, reopenRequired: true }
-              : item,
-          ),
+          ...(t3Current && { t3Current: true }),
+          ...(running && {
+            items: reviewedStatus.items.map((item) =>
+              item.appId === "t3" && running.has(item.id) !== item.installed
+                ? { ...item, reopenRequired: true }
+                : item,
+            ),
+          }),
         },
       };
     }
