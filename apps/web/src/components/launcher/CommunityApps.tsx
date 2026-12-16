@@ -5,10 +5,11 @@ import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { IconBrandGithubFilled } from "@tabler/icons-react";
-import { StarIcon, ArrowUpRightIcon } from "lucide-react";
+import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
+import { MenuItem } from "../ui/menu";
 import {
   Dialog,
   DialogHeader,
@@ -402,10 +403,12 @@ export function AppPublishing({
   id,
   disabled,
   onPublish,
+  children,
 }: {
   id: string;
   disabled: boolean;
   onPublish: () => void;
+  children: (actions: ReactNode) => ReactNode;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState<"update">();
@@ -430,17 +433,22 @@ export function AppPublishing({
   }, [id, open]);
   return (
     <>
-      {(status?.update || status?.pending || status?.retryUpdate) && (
-        <Button size="sm" variant="outline" disabled={disabled} onClick={() => setOpen("update")}>
-          {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
-        </Button>
+      {children(
+        <>
+          {(status?.update || status?.pending || status?.retryUpdate) && (
+            <MenuItem disabled={disabled} onClick={() => setOpen("update")}>
+              <IconBrandGithubFilled />
+              {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
+            </MenuItem>
+          )}
+          {!status?.isPrivate && (
+            <MenuItem disabled={disabled} onClick={onPublish}>
+              <UploadIcon />
+              {gt("Publish to App Store")}
+            </MenuItem>
+          )}
+        </>,
       )}
-      {!status?.isPrivate && (
-        <Button size="sm" variant="ghost" disabled={disabled} onClick={onPublish}>
-          {gt("Publish to App Store")}
-        </Button>
-      )}
-
       {open === "update" && (
         <AgentSetup task={{ action: "githubUpdate", id }} close={() => setOpen(undefined)} />
       )}

@@ -31,7 +31,7 @@ import { threadJumpIndexFromCommand } from "~/keybindings";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type Ref } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { isLauncherIndex, useLauncherPreview } from "~/lib/appLauncher";
@@ -71,7 +71,7 @@ import { WorkspaceModsButton } from "./WorkspaceAppDetail";
  * spans the window. It is mounted wherever the app pane is visible (`LauncherSurface` for editors,
  * the app column in `_chat` for workspace apps), never in both.
  */
-export function LauncherTabs() {
+export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDivElement> }) {
   const gt = useGT();
   const { active, tabs, library, panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
   const router = useRouter();
@@ -483,6 +483,9 @@ export function LauncherTabs() {
           </TooltipTrigger>
           <TooltipPopup>{drawer ? gt("Close mods") : gt("Mods")}</TooltipPopup>
         </Tooltip>
+      )}
+      {current && isLocalApp(current) && !pickerOpen && (
+        <div ref={localAppActions} className="contents" />
       )}
       {(selected || sideChat || supportsChat) && (
         <Tooltip>
