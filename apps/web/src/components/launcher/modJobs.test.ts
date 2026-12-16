@@ -55,19 +55,28 @@ describe("mod jobs", () => {
     );
   });
 
-  it("shares one job between repeats of a running request and tells updates from installs", () => {
+  it("shares one job between repeats of a running request", () => {
     const store = createModJobStore(memory());
     const items = [item({ id: "mail:a" }), item({ id: "cal:b", installed: true })];
     const first = store.begin(["mail:a"], items);
     expect(first?.kind).toBe("install");
     expect(store.begin(["mail:a"], items)?.id).toBe(first?.id);
     expect(store.list()).toHaveLength(1);
-    const update = store.begin(
-      ["cal:c"],
-      [item({ id: "cal:b", installed: true }), item({ id: "cal:c" })],
-    );
-    expect(update?.kind).toBe("update");
     expect(store.begin(["unknown"], items)).toBeUndefined();
+  });
+
+  it("reports a new Get as an install even when another mod is already installed", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const existing = item({ id: "excalidraw:code", name: "Code window", installed: true });
+    const added = item({ id: "excalidraw:dark", name: "Fixed Dark Mode" });
+    const job = store.begin([added.id], [existing, added])!;
+    expect(jobSummary(job)).toBe("Installing Fixed Dark Mode");
+    expect(store.begin([added.id], [added])?.id).toBe(job.id);
+    store.observe({ busy: false, items: [existing, { ...added, installed: true }] });
+    const restored = createModJobStore(storage);
+    expect(restored.list()).toHaveLength(1);
+    expect(jobSummary(restored.get(job.id)!)).toBe("Installed Fixed Dark Mode");
   });
 
   it("follows the installer to success, and to failure with only a fixed sentence", () => {
@@ -216,7 +225,12 @@ describe("mod jobs", () => {
     const reloadStorage = memory();
     const other = createModJobStore(reloadStorage);
     const running = other.beginT3Update();
-    expect(createModJobStore(reloadStorage).get(running.id)?.kind).toBe("t3-update");
+    expect(jobSummary(running)).toBe("Updating T3 and replaying your mods");
+    const restored = createModJobStore(reloadStorage);
+    expect(restored.get(running.id)?.kind).toBe("t3-update");
+    expect(jobSummary(restored.finishT3Update("succeeded")!)).toBe(
+      "Updated T3 and replayed your mods",
+    );
   });
 });
 
