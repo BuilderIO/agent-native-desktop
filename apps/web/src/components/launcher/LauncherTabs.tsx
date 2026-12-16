@@ -159,7 +159,7 @@ export function LauncherTabs() {
     };
   }
   const chatVisible = selected ? appMode === "panel" : panel === "chat";
-  const chatLabel = selected ? gt("Chat about {name}", { name: selected.displayName }) : gt("Chat");
+  const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
   const supportsMods =
     supportsChat &&
@@ -414,7 +414,7 @@ export function LauncherTabs() {
     >
       {!chatVisible && (selected || current) && (
         <Button
-          size={selected ? "sm" : "icon-sm"}
+          size="icon-sm"
           variant="ghost"
           title={chatLabel}
           aria-expanded={false}
@@ -427,9 +427,6 @@ export function LauncherTabs() {
           }}
         >
           <MessageCircleIcon className="size-4" />
-          {selected ? (
-            <span className="hidden max-w-44 truncate @md:block">{chatLabel}</span>
-          ) : null}
         </Button>
       )}
       <div
