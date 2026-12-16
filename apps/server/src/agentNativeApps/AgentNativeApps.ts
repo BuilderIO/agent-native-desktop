@@ -1223,11 +1223,8 @@ const make = Effect.gen(function* () {
         yield* Clock.currentTimeMillis,
         calendarTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       );
-      const pane = threadPanes.get(scope)?.view;
-      const active = pane
-        ? "\nLast observed workspace pane: " + pane.appId + " (" + pane.url + ")."
-        : "";
-      const guide = date + "\n" + context.text + active;
+      // Tool observations can predate a tab switch. The message carries the current app view.
+      const guide = date + "\n" + context.text;
       yield* Effect.logInfo("app_routing.context").pipe(
         Effect.annotateLogs({
           "app_routing.thread_id": scope,
