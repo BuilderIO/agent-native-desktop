@@ -815,3 +815,27 @@ it.each(["rollback", "upgrade"] as const)(
     }
   },
 );
+
+it("requests the exact Store digest when building a publicly selected T3 mod", async () => {
+  const state = edition();
+  using _drawer = setupDrawer();
+  const reviewedDigest = "d".repeat(64);
+  selectSourceMod(starter, reviewedDigest);
+  await using screen = await render(<Surface />);
+  await expect.element(screen.getByRole("heading", { name: starter.name })).toBeVisible();
+  state.fail = "apply";
+  await button("Build preview").click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(state.patch).toBe("");
+  expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "preview" }));
+  await expect.element(button("Keep")).not.toBeInTheDocument();
+  state.fail = "";
+  await button("Build preview").click();
+  await expect.element(button("Keep")).toBeVisible();
+  expect(mocks.call.mock.calls.filter(([request]) => request.action === "apply")).toEqual([
+    [{ action: "apply", reviewedDigest }],
+    [{ action: "apply", reviewedDigest }],
+  ]);
+  expect(state.patch).toBe(applied);
+  expect(state.savedPatch).toBe("");
+});

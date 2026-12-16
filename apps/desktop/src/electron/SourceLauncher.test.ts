@@ -1494,6 +1494,8 @@ it("stages the selected Store revision for review without a file and refuses sta
       listing: { ...listing, screenshots: [], extras: {} },
     },
   ];
+  const basePatchesDir = vi.fn(editorOpts.basePatchesDir);
+  let withdrawn = false;
   const launch = () =>
     createSourceLauncher(
       NodePath.join(tmp.path, "community"),
@@ -1502,9 +1504,9 @@ it("stages the selected Store revision for review without a file and refuses sta
       true,
       undefined,
       undefined,
-      async () => ({ status: 200, json: { mods: directory } }),
+      async () => ({ status: 200, json: { mods: withdrawn ? [] : directory } }),
       undefined,
-      editorOpts,
+      { ...editorOpts, basePatchesDir },
     );
   let community = launch();
   try {
@@ -1523,6 +1525,17 @@ it("stages the selected Store revision for review without a file and refuses sta
     await expect(
       community.handle(request, { isDestroyed: () => true } as Electron.WebContents),
     ).rejects.toThrow("Refresh the Mod Store");
+    // The author withdraws the listing while the editor prepares its source.
+    basePatchesDir.mockImplementationOnce(() => {
+      withdrawn = true;
+      return editorOpts.basePatchesDir();
+    });
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    await expect(
+      community.handle({ action: "editorReview", id: "squoosh" }, recipient),
+    ).resolves.toMatchObject({ patch: "" });
+    withdrawn = false;
     await expect(community.handle(request, recipient)).resolves.toMatchObject({
       patch: modV1.patch,
     });
@@ -2010,5 +2023,66 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
   } finally {
     proposalOnDisk.read = undefined;
     await launcher.dispose();
+  }
+});
+
+it("rechecks a public T3 revision after setup and before staging the reviewed patch", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-public-"));
+  const mod = validate(inbox);
+  const entry = {
+    repo: "example/compact",
+    revision: "a".repeat(40),
+    listing: { title: "Compact", summary: "Shorter labels", screenshots: [], extras: {} },
+    mod,
+  };
+  let mods = [entry];
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const launch = () =>
+    createSourceLauncher(
+      root.path,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { mods } }),
+    );
+  let app = launch();
+  try {
+    const { publicMods } = (await app.handle({ action: "modDirectory" }, owner)) as {
+      publicMods: { digest: string }[];
+    };
+    const request = { action: "apply" as const, reviewedDigest: publicMods[0]!.digest };
+    await app.dispose();
+    app = launch();
+    const changed = { ...mod, patch: previousInbox.patch };
+    expect(changed.patch).not.toBe(mod.patch);
+    mods = [{ ...entry, mod: changed }];
+    await expect(app.handle({ action: "modDirectory" }, owner)).resolves.toMatchObject({
+      publicMods: [{ mod: { patch: changed.patch } }],
+    });
+    await expect(app.handle(request, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.prepare).not.toHaveBeenCalled();
+    expect(desktop.apply).not.toHaveBeenCalled();
+    mods = [];
+    await expect(app.handle({ ...request, mod }, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.prepare).not.toHaveBeenCalled();
+    mods = [entry];
+    desktop.prepare.mockImplementationOnce(async () => {
+      mods = [{ ...entry, revision: "b".repeat(40) }];
+      return "managed";
+    });
+    await expect(app.handle(request, owner)).rejects.toThrow("Refresh the Mod Store");
+    expect(desktop.apply).not.toHaveBeenCalled();
+    expect(desktop.preview).not.toHaveBeenCalled();
+    mods = [entry];
+    desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("normalized Git diff");
+    await expect(app.handle(request, owner)).resolves.toMatchObject({ matchesMod: true });
+    expect(desktop.apply).toHaveBeenCalledTimes(1);
+    expect(desktop.apply).toHaveBeenCalledWith(mod.patch, true);
+    expect(desktop.preview).not.toHaveBeenCalled();
+    expect(desktop.save).not.toHaveBeenCalled();
+  } finally {
+    await app.dispose();
   }
 });
