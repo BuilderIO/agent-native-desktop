@@ -417,7 +417,10 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
             {/* One ... menu per header, after Mods. Excalidraw's also switches its editions. */}
             {!selected && current?.id === "excalidraw"
               ? !pickerOpen && <ExcalidrawEditionMenu history={history} />
-              : history && (selected || current?.id !== "t3") && <AppMoreMenu slot={history} />}
+              : history &&
+                (selected || current?.id !== "t3") && (
+                  <AppMoreMenu slot={history} appId={current?.id} />
+                )}
           </>
         )}
       </AppHistory>

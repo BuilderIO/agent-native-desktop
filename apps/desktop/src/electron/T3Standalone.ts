@@ -52,7 +52,11 @@ export interface T3StandaloneConfig {
   readonly clientDir?: string | undefined;
 }
 
-const standaloneBundleId = "com.agentnative.t3standalone";
+const profileRoot = process.env.AGENT_NATIVE_PROFILE_ROOT;
+const standaloneBundleId = profileRoot
+  ? "com.agentnative.t3standalone.qa" +
+    NodeCrypto.createHash("sha256").update(profileRoot).digest("hex").slice(0, 16)
+  : "com.agentnative.t3standalone";
 const buildMarker = "T3StandaloneBuild";
 const configFile = "standalone.json";
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,39}$/;
@@ -257,7 +261,9 @@ function validate(spec: T3StandaloneSpec) {
   for (const privateProfile of [
     NodePath.join(home, ".t3"),
     NodePath.join(home, ".agent-native-desktop"),
-    NodePath.join(home, ".agent-native-desktop-proof"),
+    ...(profileRoot && root === NodePath.join(profileRoot, "T3 (Custom)")
+      ? []
+      : [NodePath.join(home, ".agent-native-desktop-proof")]),
   ]) {
     if (root === privateProfile || isInside(privateProfile, root))
       throw new Error("The standalone profile cannot live inside another app's profile.");
@@ -297,7 +303,7 @@ function matchesEdition(
     info["T3NativeDesktop"] === nativeBuild &&
     info["T3StandaloneBuild"] === version &&
     info["T3Edition"] === (client ? NodePath.basename(NodePath.dirname(client)) : "stock") &&
-    (!client || info["T3SidebarUpdate"] === true)
+    (!client || !!profileRoot || info["T3SidebarUpdate"] === true)
   );
 }
 
@@ -393,6 +399,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
     try {
       const bundle = await stageNativeT3({
         launcher: cfg.electronApp,
+        ...(profileRoot && { isolatedId: standaloneBundleId }),
         stage,
         root: cfg.root,
         cache: NodePath.join(cfg.root, "desktop-cache"),
@@ -448,7 +455,8 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
     } finally {
       if (!keepPrevious) await NodeFSP.rm(stage, { recursive: true, force: true });
     }
-    if (spec.register !== false) await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
+    if (!profileRoot && spec.register !== false)
+      await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
     return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root, relaunched };
   }
   const replacing = await assertReplaceable(cfg.appPath, cfg.bundleId);

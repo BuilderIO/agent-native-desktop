@@ -1,4 +1,5 @@
 import "~/index.css";
+import { runAdvancedAction } from "./customModAdvanced";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { rememberThreadLayout } from "~/appChatStore";
@@ -433,13 +434,13 @@ it("clears the live chat status after T3 rollback but keeps the successful Get i
     const summary = screen.getByText("Installed New Chat in Last Project");
     await expect.element(summary).toBeVisible();
     await screen.getByRole("button", { name: "Custom mods" }).click();
-    const rollback = screen.getByRole("button", { name: "Roll back" });
-    await rollback.click();
-    await expect.element(rollback).toBeEnabled();
+    const rollback = () => vi.waitFor(() => expect(runAdvancedAction("t3", "restore")).toBe(true));
+    await rollback();
+    await vi.waitFor(() => expect(confirmRollback).toHaveBeenCalledTimes(1));
     expect(source).not.toHaveBeenCalledWith({ action: "rollback" });
     await expect.element(summary).toBeVisible();
-    await rollback.click();
-    await expect.element(rollback).not.toBeInTheDocument();
+    await rollback();
+    await vi.waitFor(() => expect(source).toHaveBeenCalledWith({ action: "rollback" }));
     await screen.getByRole("button", { name: "Back to mods" }).click();
     await expect.element(screen.getByRole("button", { name: "Get " + item.name })).toBeVisible();
     await expect.element(summary).not.toBeInTheDocument();
