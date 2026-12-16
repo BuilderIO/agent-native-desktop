@@ -304,9 +304,7 @@ export function T3Editor({
           markStoreStep("customization-kept");
           setNote(gt("Saved version"));
         }
-        if (action !== "discard") {
-          window.dispatchEvent(new Event("launcher-mods-changed"));
-        }
+        window.dispatchEvent(new Event("launcher-mods-changed"));
       },
       action === "save"
         ? gt("Could not keep this preview. Review changes and build again.")

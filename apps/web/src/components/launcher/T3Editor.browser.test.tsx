@@ -104,6 +104,46 @@ it("shows the live window or brings it back even with the mods drawer closed", a
   expect(off).toHaveBeenCalledTimes(mocks.onWindowChange.mock.calls.length);
 });
 
+it("unlocks reviewed mods in the open drawer after discarding a restored T3 preview", async () => {
+  const state = edition();
+  state.prepared = true;
+  state.patch = applied;
+  const original = mocks.call.getMockImplementation()!;
+  mocks.call.mockImplementation(async (request) => {
+    const preview = !!state.patch;
+    if (request.action === "status") return { ...(await original(request)), preview };
+    if (request.action !== "reviewedList") return original(request);
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: [
+          {
+            appId: t3App.id,
+            id: "t3:inbox",
+            name: "Inbox",
+            description: "Inbox",
+            installed: false,
+            phase: "idle",
+            ...(preview && { disabledReason: "Keep or discard your T3 preview first." }),
+          },
+        ],
+      },
+    };
+  });
+  using _drawer = setupDrawer();
+  await using screen = await render(<Surface />);
+  await expect.element(button("Get Inbox")).toBeDisabled();
+  await button("Custom mods").click();
+  await button("Review changes").click();
+  await button("Build preview").click();
+  await expect.element(button("Keep")).toBeVisible();
+  await button("Discard").click();
+  await expect.element(screen.getByText("Make your own mod")).toBeVisible();
+  await button("Back to mods").click();
+  await expect.element(button("Get Inbox")).toBeEnabled();
+});
+
 it("leaves a preview if the agent has already reverted every change", async () => {
   const state = edition();
   using _drawer = setupDrawer();
