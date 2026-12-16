@@ -170,7 +170,7 @@ import { lazy, Suspense } from "react";
 import { useSideToolBridge } from "./launcher/sideTools";
 import { setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
 import { SidebarBrand } from "./launcher/SidebarBrand";
-import { sidebarAppearance } from "./launcher/sidebarAppearance";
+import { appChatHeading, sidebarAppearance } from "./launcher/sidebarAppearance";
 import {
   LauncherSideChatContext,
   useLauncherChatStyle,
@@ -1310,9 +1310,10 @@ export default function ChatView(props: ChatViewProps) {
     !isServerThread && draftFallback
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
-  const hasAppTabs = useLauncherThreads(
-    (threads) => !!activeThreadKey && !!threads.get(activeThreadKey)?.active,
+  const appTabs = useLauncherThreads((threads) =>
+    activeThreadKey ? threads.get(activeThreadKey) : undefined,
   );
+  const hasAppTabs = !!appTabs?.active;
   const handleNewThreadInActiveProject = () => {
     if (launcherChat) {
       if (activeProjectRef)
@@ -2425,6 +2426,8 @@ export default function ChatView(props: ChatViewProps) {
 
   const workspaceApp = useWorkspaceApp();
   const workspaceAppMode = useWorkspaceAppMode();
+  // The first app names the empty shell. Switching tabs must not retitle the conversation.
+  const appChatName = brandedHeader ? (appTabs?.name ?? workspaceApp?.displayName) : undefined;
   const reopenAppKey = useThreadReopenApp(activeThreadKey, activeThread?.originApp);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
@@ -3297,6 +3300,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     launcherChat,
+    appChatName,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -3885,7 +3889,16 @@ export default function ChatView(props: ChatViewProps) {
                 isServerThread={isServerThread}
                 activeThreadTitle={alwaysOnBotDisplayName({
                   isDefault: activeThread.id === ALWAYS_ON_DEFAULT_THREAD_ID,
-                  name: activeThread.title,
+                  name: appChatHeading({
+                    title: activeThread.title,
+                    appName: appChatName,
+                    renamed: activeThreadShell?.titleRenamed,
+                    provider: selectedProviderEntry?.displayName,
+                    driver: selectedProvider,
+                    agentId: selectedProviderEntry?.acpRegistryAgentId,
+                    model: activeUsageModel,
+                    draft: !isServerThread,
+                  }),
                 })}
                 activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
                 activeProject={activeProject ?? null}

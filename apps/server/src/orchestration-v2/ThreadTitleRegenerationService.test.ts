@@ -14,6 +14,8 @@ import {
   TextGenerationError,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -335,6 +337,130 @@ describe("formatThreadTitleContext", () => {
 });
 
 describe("ThreadTitleRegenerationService", () => {
+  it.effect.each(["success", "failure", "renamed", "preset", "compact"] as const)(
+    "generates a first app chat title once on its own provider: %s",
+    (mode) =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const harness = makeHarness({
+          generateTitle: () =>
+            mode === "renamed"
+              ? Deferred.succeed(started, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.as({ title: "Late title" }),
+                )
+              : mode === "failure"
+                ? Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateThreadTitle",
+                      detail: "unavailable",
+                    }),
+                  )
+                : Effect.succeed({ title: "Signup flowchart" }),
+        });
+        yield* Effect.gen(function* () {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threadId = ThreadId.make("app-thread");
+          yield* threads.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("app-create"),
+            threadId,
+            projectId,
+            title: "Excalidraw",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+            ...(mode === "preset" ? { titleRenamed: true } : {}),
+          });
+          const send = (n: number) =>
+            Effect.gen(function* () {
+              const commandId = CommandId.make("app-send-" + n);
+              yield* threads.dispatch({
+                type: "message.dispatch",
+                commandId,
+                threadId,
+                messageId: MessageId.make("app-message-" + n),
+                text:
+                  n === 0
+                    ? "/compact"
+                    : "Draw a signup flowchart\n\n[Excalidraw](t3-context://v1/app-view/pane)",
+                titleSeed: "Excalidraw",
+                context: { version: 1, records: [], appChat: true },
+                attachments: [],
+                modelSelection,
+                dispatchMode: { type: "defer_start" },
+                createdBy: "user",
+                creationSource: "web",
+              });
+              return (yield* outbox.listByCommandId(commandId)).filter(
+                (e) => e.request.type === "thread-title.generate",
+              );
+            });
+          if (mode === "compact") assert.lengthOf(yield* send(0), 0);
+          const pending = yield* send(1);
+          if (mode === "preset") {
+            assert.lengthOf(pending, 0);
+            return;
+          }
+          assert.lengthOf(pending, 1);
+          const effect = pending[0]!;
+          if (effect.request.type !== "thread-title.generate")
+            return assert.fail("missing title request");
+          assert.deepEqual(effect.request.kind, {
+            type: "initial",
+            messageId: MessageId.make("app-message-1"),
+            appModelSelection: modelSelection,
+          });
+          const generation = yield* service
+            .execute({ threadId, requestId: effect.commandId, kind: effect.request.kind })
+            .pipe(Effect.forkChild);
+          if (mode === "renamed") {
+            yield* Deferred.await(started);
+            yield* threads.dispatch({
+              type: "thread.metadata.update",
+              threadId,
+              commandId: CommandId.make("app-rename"),
+              title: "My drawing",
+            });
+            yield* Deferred.succeed(release, undefined);
+          }
+          yield* Fiber.join(generation);
+          yield* service.execute({
+            threadId,
+            requestId: effect.commandId,
+            kind: effect.request.kind,
+          });
+          assert.lengthOf(yield* send(2), 0);
+          assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
+          assert.include(harness.generateThreadTitle.mock.calls[0]![0], {
+            message: "Draw a signup flowchart",
+            allowProviderFallback: false,
+            linkedContext: "",
+          });
+          assert.deepEqual(
+            harness.generateThreadTitle.mock.calls[0]![0]?.modelSelection,
+            modelSelection,
+          );
+          const result = yield* threads.getThreadProjection(threadId);
+          assert.equal(
+            result.thread.title,
+            mode === "renamed"
+              ? "My drawing"
+              : mode === "failure"
+                ? "Excalidraw"
+                : "Signup flowchart",
+          );
+          assert.isNotOk(result.thread.titleRegeneration);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
   it.effect("keeps a title set before the first message unless it is a placeholder", () =>
     Effect.gen(function* () {
       const seed = "work on this and pr to dev";

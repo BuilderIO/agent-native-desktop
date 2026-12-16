@@ -315,6 +315,8 @@ export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  /** An automatic app chat title must stay on the first message's provider and model. */
+  appChat: Schema.optional(Schema.Literal(true)),
   /** The app’s undo instructions, supplied to the provider without displaying them in chat. */
   actionReceiptUndoPrompt: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(400))),
   records: Schema.Array(Schema.Unknown)
