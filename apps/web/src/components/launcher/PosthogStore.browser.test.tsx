@@ -35,12 +35,19 @@ it("says a PostHog account is required on the card and on the detail page", asyn
   const row = screen.getByRole("button", { name: /^PostHog / }).first();
   await expect.element(row).toBeVisible();
   await expect
-    .element(screen.getByTestId("requires-account").first())
+    .element(row.getByTestId("requires-account"))
     .toHaveTextContent("Requires PostHog account");
   await row.click();
-  await expect
-    .element(screen.getByTestId("requires-account"))
-    .toHaveTextContent("Requires PostHog account");
+  const detail = screen.getByRole("region", { name: "PostHog", exact: true });
+  const requirement = detail.getByTestId("requires-account");
+  await expect.element(requirement).toBeVisible();
+  await expect.element(requirement).toHaveTextContent("Requires PostHog account");
+  expect(
+    screen
+      .getByTestId("requires-account")
+      .elements()
+      .filter((node) => node.checkVisibility()),
+  ).toHaveLength(1);
   await expect.element(screen.getByText("Built on this device")).toBeVisible();
   await expect.element(screen.getByRole("tab", { name: "Mods" })).toBeVisible();
   await screen.getByRole("tab", { name: "Agents" }).click();
