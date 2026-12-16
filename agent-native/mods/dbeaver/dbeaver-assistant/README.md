@@ -42,6 +42,7 @@ Then update `version`, `base`, and `metadata` in `mod.json`, regenerate `agent-n
 
 ## Tests, failure cases and Undo
 
-- Automated checks live in `apps/desktop/src/electron/DBeaverApp.test.ts` (package validation via `readModPackage`, pinned JAR SHA-256 verification, tampered package and JAR refusal, reproducible Java compilation from `changes.patch`, `Payload.class` bytecode match against committed `assistant.jar`, profile isolation, and live opt-out) plus `BridgeTest.java` via `native/dbeaver-assistant/build.ts`.
+- `apps/desktop/src/electron/DBeaverApp.test.ts` verifies the package and JAR digests, tamper refusal, profile isolation and live opt-out.
+- `scripts/build-dbeaver-assistant.test.ts` builds twice from `changes.patch` against stub APIs and compares the JAR entries and `Payload.class` bytes with the committed bundle. The full build runs `BridgeTest.java` against installed DBeaver plugins.
 - Failure cases: a missing or tampered package, mismatched `base`/`bundleId`/`bundleVersion`/`jarSha256`, or tampered `assistant.jar` fails closed before `bundles.info` is written or DBeaver is launched. Launching with `assistantEnabled: false` omits the bundle entry and bridge env vars completely.
 - Undo: turn off **Ask an assistant about SQL** (`setAssistant(false)`). While DBeaver is open, the bridge disables immediately and refuses actions; on next launch, `prepareProfile` regenerates `bundles.info` without the assistant bundle while keeping the user's workspace scripts and saved connections intact.
