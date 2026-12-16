@@ -62,9 +62,13 @@ export function reloadSavedDrawing(
   const origin = window.location.protocol + "//excalidraw.artcraft.invalid";
   const current = () => frame.isConnected && frame.src === origin + "/" && !signal.aborted;
   if (!current()) return;
+  const cancel = () =>
+    frame.contentWindow?.postMessage({ channel: "excalidraw:cancel-reload" }, origin);
+  signal.addEventListener("abort", cancel, { once: true });
   frame.addEventListener(
     "load",
     () => {
+      signal.removeEventListener("abort", cancel);
       if (!current()) return;
       const receive = (event: MessageEvent) => {
         if (

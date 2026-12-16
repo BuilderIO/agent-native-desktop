@@ -140,18 +140,18 @@ function installDrawing(origin: string, url: string) {
     // editor debounces its saves and clears the last point of linear elements.
     // Check and reload in one turn, never from an earlier snapshot in the shell.
     if (url !== "https://excalidraw.com/") {
-      window.addEventListener("message", (event) => {
-        if (
-          event.source !== window.parent ||
-          event.origin !== origin ||
-          event.data?.channel !== "excalidraw:reload-saved" ||
-          !available() ||
-          board() !== root
-        )
-          return;
+      let retry: number | undefined;
+      let navigating = false;
+      const cancel = () => {
+        if (retry !== undefined) window.clearTimeout(retry);
+        retry = undefined;
+      };
+      const reload = (deadline: number, expected?: string) => {
+        retry = undefined;
+        if (navigating || performance.now() >= deadline || !available() || board() !== root) return;
         const state = editor.state;
+        if (state.isLoading) return;
         if (
-          state.isLoading ||
           state.newElement ||
           state.multiElement ||
           state.editingTextElement ||
@@ -162,8 +162,12 @@ function installDrawing(origin: string, url: string) {
           document.querySelector(
             ".Modal, .excalidraw-wysiwyg, [contenteditable=true]:focus, textarea:focus, input:focus",
           )
-        )
+        ) {
+          // Give an in-progress edit time to finish. A new interaction while
+          // waiting for an earlier save invalidates that snapshot.
+          if (expected === undefined) retry = window.setTimeout(() => reload(deadline), 400);
           return;
+        }
         try {
           const elements = editor.scene.getNonDeletedElements();
           if (elements.some((item) => item.fileId && item.status !== "saved")) return;
@@ -173,7 +177,15 @@ function installDrawing(origin: string, url: string) {
               ? { ...item, lastCommittedPoint: null }
               : item,
           );
-          if (JSON.stringify(live) !== persisted) return;
+          const snapshot = JSON.stringify(live);
+          if (expected !== undefined && snapshot !== expected) return;
+          if (snapshot !== persisted) {
+            // LocalData saves 300 ms after an edit, including a website copy.
+            // Give that exact scene one chance to reach storage.
+            if (expected === undefined)
+              retry = window.setTimeout(() => reload(deadline, snapshot), 500);
+            return;
+          }
           // A reload sends the board's own URL as referrer, which Excalidraw
           // rejects as recursive embedding. Match the shell iframe's policy.
           const link = document.createElement("a");
@@ -181,10 +193,19 @@ function installDrawing(origin: string, url: string) {
           link.referrerPolicy = "no-referrer";
           link.rel = "noreferrer";
           link.target = "_self";
+          navigating = true;
           link.click();
         } catch {
           // Storage or the scene may be unavailable. Keep the live editor.
         }
+      };
+      window.addEventListener("pagehide", cancel);
+      window.addEventListener("message", (event) => {
+        if (event.source !== window.parent || event.origin !== origin) return;
+        if (event.data?.channel === "excalidraw:cancel-reload") return cancel();
+        if (event.data?.channel !== "excalidraw:reload-saved") return;
+        cancel();
+        reload(performance.now() + 6000);
       });
     }
     // A file picker can finish after the last trusted input, in the same frame.
