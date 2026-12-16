@@ -66,7 +66,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
   ),
   "figcraft-classic": msg(
-    "Find Classic tools under View → Panels. On narrow canvases, the toolbar stays at the bottom.",
+    "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",

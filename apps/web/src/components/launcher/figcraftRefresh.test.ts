@@ -54,7 +54,7 @@ function fixture() {
   return { original, candidate, controller, stage, activate, run, calls };
 }
 
-it("only accepts a saved Classic tools guest between two fresh document checks", async () => {
+it("only accepts a saved Classic UI guest between two fresh document checks", async () => {
   expect(isClassicTools(new Set(["figcraft:" + spec.reviewedPatchSha256]))).toBe(true);
   expect(isClassicTools(new Set(["figcraft:other"]))).toBe(false);
   const f = fixture();

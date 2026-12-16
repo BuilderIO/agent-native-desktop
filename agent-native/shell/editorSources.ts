@@ -150,7 +150,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/figcraft",
     version: "0.20.0",
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
-    reviewedPatchSha256: "5dc6e714819d8877e689ca5d96bb9914790367b266fa9b760c8e0c84d36f3b71",
+    reviewedPatchSha256: "da6dde806ce72ab618fe8cfcab525bf1c1700d63d2670fff1e62554f28e521ec",
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -344,7 +344,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
   figcraft:
-    "Move the floating tools into a labeled toolbar above the canvas, with layers docked on the left and properties on the right. Reuse the existing tool actions and flyouts. Keep the selected artwork in place, preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.",
+    "Dock the tools in a full-width top bar, with layers docked on the left and properties on the right, like classic Figma. Reuse the existing tool actions and flyouts and keep every control reachable. Preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.",
   photocraft:
     "Let me pin a History state or snapshot and drag a divider over the canvas to compare it with the live image. Align both sides through zoom and pan, including at 200%. Escape should exit comparison without changing history, layers, pixels or selection. Verify that Undo still reverses the last real edit.",
   pdfcraft:
