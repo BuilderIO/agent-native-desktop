@@ -10,6 +10,7 @@ import {
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { NativeWindowDock } from "./NativeWindowDock";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { deliverGitRequest, useGitDesktopBridge } from "./gitDesktopBridge";
@@ -167,6 +168,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <NativeWindowDock processName="Agent Native Git" visible={visible} />
             <Button
               size="sm"
               variant="outline"

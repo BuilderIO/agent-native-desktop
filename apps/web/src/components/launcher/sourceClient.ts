@@ -124,6 +124,7 @@ type Request = {
   ids?: readonly string[];
   action:
     | "productionBuild"
+    | "nativeWindow"
     | "cancelOpen"
     | "reviewedAdapt"
     | "reviewedInspect"
@@ -301,6 +302,9 @@ type Request = {
   gitParams?: Record<string, unknown>;
   gitRepo?: string;
   gitMod?: string;
+  nativeWindowMode?: "docked" | "side-by-side" | "off";
+  nativeProcess?: string;
+  nativeHidden?: boolean;
   appflowyAction?: string;
   appflowyParams?: Record<string, unknown>;
   dbeaverAction?: string;
@@ -416,6 +420,7 @@ type Reply = Partial<SourceStatus> & {
   appflowy?: AppFlowyStatus;
   appflowySource?: AppFlowySourceStatus;
   appflowyResult?: Record<string, unknown>;
+  nativeWindowMode?: "docked" | "side-by-side" | "off";
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;

@@ -93,7 +93,7 @@ it("keeps setup steps and the assistant toggle off the app surface", async () =>
   await expect
     .element(screen.getByRole("button", { name: "Set up AppFlowy" }))
     .not.toBeInTheDocument();
-  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("switch", { name: /assistant/i })).not.toBeInTheDocument();
   expect(actions()).not.toContain("open");
 });
 
