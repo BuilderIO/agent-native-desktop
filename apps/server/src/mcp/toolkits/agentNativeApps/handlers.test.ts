@@ -765,6 +765,25 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("routes Get and Open to the launcher's own acquire and reports its result", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const got = yield* call("agent_native_app_get", { app: "excalidraw", action: "get" });
+          expect(got.structuredContent).toMatchObject({ status: "opened" });
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            input: { operation: "acquireApp", app: "excalidraw", action: "get" },
+          });
+          expect(invocations).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", message: "Excalidraw is open." }) },
+    ),
+  );
+
   it.effect("does not claim an edit from an unavailable or unverified guest", () =>
     run(["preview"], (call) =>
       Effect.gen(function* () {

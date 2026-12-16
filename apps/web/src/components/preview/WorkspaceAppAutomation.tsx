@@ -29,6 +29,7 @@ import {
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
 import { readSharedGit } from "../launcher/gitReviewShare";
+import { acquireById } from "../launcher/library";
 import {
   createVisibleContent,
   editVisibleSelection,
@@ -38,6 +39,7 @@ import {
   updateVisibleScene,
 } from "../launcher/editorBridge";
 import {
+  AppAcquireRequest,
   EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
@@ -61,6 +63,7 @@ const decodeInput = Schema.decodeUnknownSync(
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
     EditorBackgroundRequest,
+    AppAcquireRequest,
     EditorSceneReadRequest,
     GitContextRequest,
     EditorChartReadRequest,
@@ -152,6 +155,10 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "acquireApp") {
+              response = isVisible(request.threadId)
+                ? await acquireById(input.app, input.action)
+                : { status: "unavailable", message: "Open this chat to use the launcher." };
             } else if (input.operation === "readElements") {
               response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "liveContext") {

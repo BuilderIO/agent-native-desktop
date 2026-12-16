@@ -574,6 +574,17 @@ export const EditorBackgroundRequest = Schema.Struct({
   color: SceneColor,
   confirm: Schema.Boolean,
 });
+/** Gets or opens a catalog app through the launcher's own acquire path. */
+export const AppAcquireRequest = Schema.Struct({
+  operation: Schema.Literal("acquireApp"),
+  app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
+  action: Schema.Literals(["get", "open"]),
+});
+export const AppAcquireResult = Schema.Struct({
+  status: Schema.Literals(["opened", "busy", "unavailable", "failed"]),
+  message: Schema.String,
+});
+
 export const EditorSceneReadRequest = Schema.Struct({
   operation: Schema.Literal("readElements"),
 });

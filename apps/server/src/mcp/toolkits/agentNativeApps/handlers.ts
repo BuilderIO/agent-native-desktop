@@ -1,6 +1,8 @@
 import {
   AppActionReceipt,
   EditorChartReadResult,
+  type AppAcquireRequest,
+  type AppAcquireResult,
   type EditorBackgroundRequest,
   type EditorContentRequest,
   type EditorSceneReadRequest,
@@ -1028,10 +1030,41 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   return asRecord(result);
 });
 
+const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
+  input: Omit<typeof AppAcquireRequest.Type, "operation">,
+) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Getting or opening apps is unavailable in plan mode.",
+    });
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: { ...input, operation: "acquireApp" },
+      // Installs download and build; the launcher reports its own progress.
+      timeoutMs: 600000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })));
+  const record = asRecord(result);
+  return {
+    status: (record?.status as typeof AppAcquireResult.Type.status) ?? "failed",
+    message: typeof record?.message === "string" ? record.message : "The launcher did not answer.",
+  };
+});
+
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
+  agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =
