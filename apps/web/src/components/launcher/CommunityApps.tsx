@@ -1,4 +1,5 @@
 import { useStoreDirectory } from "./StoreDirectory";
+import { CommunitySkeleton } from "./StoreSkeleton";
 import { StoreListingPane } from "./StoreListingPane";
 import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -353,11 +354,11 @@ export function CommunityApps({
     <section className="space-y-3" aria-label={gt("Community apps")}>
       <h2 className="text-lg font-semibold tracking-tight">{gt("Community apps")}</h2>
       {failure ??
-        (!rows?.length ? (
+        (!apps ? (
+          <CommunitySkeleton />
+        ) : !rows?.length ? (
           <p className="text-sm text-muted-foreground">
-            {apps
-              ? gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")
-              : gt("Loading apps…")}
+            {gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")}
           </p>
         ) : (
           <div className="grid gap-5 @3xl:grid-cols-2">

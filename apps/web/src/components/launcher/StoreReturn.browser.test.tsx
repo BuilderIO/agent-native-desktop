@@ -1,0 +1,186 @@
+import "~/index.css";
+import {
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+  type ShellAppEntry,
+} from "@agent-native/shell";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { act, render } from "../../../test/render";
+import { TooltipProvider } from "../ui/tooltip";
+import { acquire, editors } from "./library";
+import { LauncherHome } from "./LauncherHome";
+
+const { source, scope, ensure } = vi.hoisted(() => {
+  const ensure = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
+  return { ensure, source: vi.fn(), scope: { environment: "first" } };
+});
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: true,
+  hasSource: true,
+  source,
+}));
+vi.mock("../../state/environments", async (original) => ({
+  ...(await original<typeof import("../../state/environments")>()),
+  usePrimaryEnvironmentId: () => scope.environment,
+}));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.unstubAllGlobals();
+
+function store(entries: readonly ShellAppEntry[] = []) {
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <div style={{ height: "100vh" }}>
+          <LauncherHome
+            entries={entries}
+            initialPage="store"
+            onOpenApp={vi.fn()}
+            onOpenMods={vi.fn()}
+          />
+        </div>
+      </TooltipProvider>
+    </GTProvider>
+  );
+}
+
+function directory(catalog: () => Promise<unknown>, community = async () => ({ listings: [] })) {
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "catalog") return catalog();
+    if (action === "communityList") return community();
+    return { apps: [], reviewedStatus: { items: [], busy: false, canRetry: false } };
+  });
+}
+
+it.each(["mouse", "keyboard"])(
+  "returns from MailCraft to the same Discover rows, rail and focus by %s",
+  async (input) => {
+    await page.viewport(input === "mouse" ? 1180 : 480, 580);
+    const catalog = vi.fn().mockResolvedValue({ mods: [] });
+    const community = vi.fn().mockResolvedValue({ listings: [] });
+    directory(catalog, community);
+    await using screen = await render(store());
+    const row = screen.getByRole("button", { name: /^MailCraft / }).first();
+    await expect.element(row).toBeVisible();
+    const main = screen.getByRole("main").element();
+    const rail = screen
+      .getByRole("region", { name: "Featured" })
+      .element()
+      .querySelector("article")!.parentElement!;
+    rail.scrollTo({ left: rail.scrollWidth, behavior: "instant" });
+    const trigger = row.element() as HTMLButtonElement;
+    trigger.scrollIntoView({ block: "center", behavior: "instant" });
+    const left = rail.scrollLeft;
+    const top = main.scrollTop;
+    expect(left).toBeGreaterThan(0);
+    expect(top).toBeGreaterThan(0);
+    if (input === "keyboard") {
+      trigger.focus({ preventScroll: true });
+      await userEvent.keyboard("{Enter}");
+    } else await row.click();
+    const back = screen.getByRole("button", { name: "Back", exact: true });
+    await expect.element(back).toBeVisible();
+    expect(screen.getByRole("main").element().scrollTop).toBe(0);
+    if (input === "keyboard") {
+      if (document.activeElement !== back.element()) await userEvent.keyboard("{Tab}");
+      await expect.element(back).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+    } else await back.click();
+    await expect.element(screen.getByRole("tab", { name: "Discover" })).toBeVisible();
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(community).toHaveBeenCalledTimes(1);
+    expect(main.isConnected).toBe(true);
+    expect(main.scrollTop).toBe(top);
+    expect(rail.scrollLeft).toBe(left);
+    expect(document.activeElement).toBe(trigger);
+    expect(main.querySelector('[data-slot="skeleton"]')).toBeNull();
+  },
+);
+
+it("keeps cold placeholders out of the way of interactive rows and retains a failed directory through Back", async () => {
+  await page.viewport(1080, 640);
+  const pending = Promise.withResolvers<{ mods: never[] }>();
+  const directoryRead = Promise.withResolvers<{ listings: never[] }>();
+  const community = vi
+    .fn()
+    .mockReturnValueOnce(directoryRead.promise)
+    .mockResolvedValue({ listings: [] });
+  directory(() => pending.promise, community);
+  await using screen = await render(store());
+  const main = screen.getByRole("main").element();
+  await expect.element(screen.getByText("Loading mods…")).toBeVisible();
+  expect(main.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  const row = screen.getByRole("button", { name: /^MailCraft / }).first();
+  await expect.element(row).toBeVisible();
+  const trigger = row.element();
+  const top = trigger.getBoundingClientRect().top;
+  await act(async () => {
+    pending.resolve({ mods: [] });
+    directoryRead.reject(new Error("offline"));
+  });
+  await expect.element(screen.getByText("Could not load Community apps.")).toBeVisible();
+  expect(trigger.getBoundingClientRect().top).toBe(top);
+  expect(main.querySelector('[data-slot="skeleton"]')).toBeNull();
+  await row.click();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(screen.getByText("Could not load Community apps.")).toBeVisible();
+  expect(community).toHaveBeenCalledTimes(1);
+  await screen.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect.element(screen.getByText("Could not load Community apps.")).not.toBeInTheDocument();
+  expect(community).toHaveBeenCalledTimes(2);
+});
+
+it("discards the old directory and late replies when the environment or workspace catalog changes", async () => {
+  const old = Promise.withResolvers<{ listings: never[] }>();
+  const community = vi
+    .fn()
+    .mockReturnValueOnce(old.promise)
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValue({ listings: [] });
+  directory(async () => ({ mods: [] }), community);
+  await using screen = await render(store());
+  await screen
+    .getByRole("button", { name: /^MailCraft / })
+    .first()
+    .click();
+  scope.environment = "second";
+  await screen.rerender(store());
+  await expect.element(screen.getByText("Could not load Community apps.")).toBeVisible();
+  await act(async () => {
+    old.resolve({ listings: [] });
+  });
+  await expect.element(screen.getByText("Could not load Community apps.")).toBeVisible();
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await screen.rerender(store(entries));
+  await expect.element(screen.getByText("Could not load Community apps.")).not.toBeInTheDocument();
+  expect(community).toHaveBeenCalledTimes(3);
+  scope.environment = "first";
+});
+
+it("reflects a package installed while Discover is behind app details", async () => {
+  directory(async () => ({ mods: [] }));
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  ensure.mockResolvedValueOnce({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  await using screen = await render(store());
+  await expect.element(screen.getByRole("button", { name: "Get FigCraft" }).first()).toBeVisible();
+  await screen
+    .getByRole("button", { name: /^MailCraft / })
+    .first()
+    .click();
+  await act(async () => {
+    await acquire(app, "check");
+  });
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Open FigCraft" }).first()).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Get FigCraft" }))
+    .not.toBeInTheDocument();
+});

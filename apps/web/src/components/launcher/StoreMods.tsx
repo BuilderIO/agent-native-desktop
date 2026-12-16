@@ -1,3 +1,4 @@
+import { DiscoverSkeleton } from "./StoreSkeleton";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
@@ -127,7 +128,7 @@ export function StoreListings({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [loading]);
   const featured = loading ? (
-    <T3CatalogStatus loading />
+    <DiscoverSkeleton appsFirst={appsFirst} />
   ) : catalog && picks.length ? (
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">

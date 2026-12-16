@@ -1,3 +1,4 @@
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { AppGet } from "./AppGet";
 import { ModActivity } from "./ModActivity";
 import { CommunityMods } from "./CommunityMods";
@@ -15,7 +16,7 @@ import {
   StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useEffect, useId, useRef, type ReactNode } from "react";
+import { useState, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { hasWorkspaceDetail, isWorkspaceApp, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
@@ -579,8 +580,22 @@ function Detail({
   );
 }
 export function LauncherHome(props: Props) {
-  const { visit } = useLibrary();
-  return <LauncherPageContent key={visit} {...props} />;
+  const { visit, page } = useLibrary();
+  const environment = usePrimaryEnvironmentId();
+  // Retain a browse session only within this account and workspace catalog.
+  const scope =
+    (props.initialPage ?? page) === "home"
+      ? visit
+      : JSON.stringify([
+          visit,
+          environment,
+          props.entries.map(({ workspaceId, profileId, catalogId }) => [
+            workspaceId,
+            profileId,
+            catalogId,
+          ]),
+        ]);
+  return <LauncherPageContent key={scope} {...props} />;
 }
 function FeaturedRail({ children }: { children: ReactNode }) {
   const gt = useGT();
@@ -689,13 +704,42 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [tab, setTab] = useState<StoreTab>(
     page === "mods" ? "mods" : page === "updates" ? "installed" : "discover",
   );
-  const [selection, setDetail] = useState<ArtcraftApp | ShellAppEntry | null>(null);
+  const [selection, setSelection] = useState<App | null>(null);
+  const scroller = useRef<HTMLElement>(null);
+  const origin = useRef<{ top: number; trigger: HTMLElement | null } | null>(null);
+  function setDetail(app: App | null, trigger?: HTMLElement) {
+    if (app && scroller.current) {
+      origin.current = {
+        top: scroller.current.scrollTop,
+        trigger:
+          trigger ??
+          (document.activeElement instanceof HTMLElement ? document.activeElement : null),
+      };
+    }
+    setSelection(app);
+  }
   const detail =
     selection && "appId" in selection
       ? entries.find(
           (entry) => entry.profileId === selection.profileId && hasWorkspaceDetail(entry),
         )
       : selection;
+  const showingDetail = !!detail;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore DOM focus and scroll before the browser paints the destination.
+  useLayoutEffect(() => {
+    const main = scroller.current;
+    const saved = origin.current;
+    if (!main || !saved) return;
+    if (showingDetail) {
+      main.scrollTop = 0;
+      main.focus({ preventScroll: true });
+    } else {
+      main.scrollTop = saved.top;
+      const trigger = saved.trigger;
+      (trigger && main.contains(trigger) ? trigger : main).focus({ preventScroll: true });
+      origin.current = null;
+    }
+  }, [showingDetail, origin, scroller]);
   const reviewed = useReviewedMods(
     hasSource && (page === "store" || (!!detail && !("appId" in detail))),
   );
@@ -765,12 +809,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         <button
           aria-labelledby={description ? `${description}-name ${description}-meta` : undefined}
           aria-describedby={description}
-          onClick={() => {
+          onClick={(event) => {
             if ("appId" in app) {
-              if (workspaceDetails) setDetail(app);
+              if (workspaceDetails) setDetail(app, event.currentTarget);
               else open(app);
             } else if (isLocalApp(app)) open(app);
-            else setDetail(app);
+            else setDetail(app, event.currentTarget);
           }}
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
         >
@@ -886,7 +930,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               className={styles.feature}
               aria-labelledby={`feature-name-${id} feature-action-${id}`}
               aria-describedby={`feature-scope-${id} feature-pitch-${id}`}
-              onClick={() => setDetail(app)}
+              onClick={(event) => setDetail(app, event.currentTarget)}
             >
               <StoreCapability app={app} placement="feature" id={`feature-scope-${id}`} />
               <span id={`feature-name-${id}`} className={styles.coverName}>
@@ -933,16 +977,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </section>
     )
   ) : null;
+  const pageWidth = "mx-auto max-w-[1160px] space-y-6 px-4 @xl:px-8 @3xl:px-10";
   return (
     <div
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
       data-testid="launcher-home"
     >
       <main
-        key={detail ? key(detail) : inStore ? tab : page}
+        key={inStore ? tab : page}
+        ref={scroller}
+        tabIndex={-1}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
       >
-        <div className="mx-auto max-w-[1160px] space-y-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
+        <div className={cn(pageWidth, "pt-5 @3xl:pt-7", showingDetail && "pb-12")}>
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className={cn("font-bold", styles.title)}>
@@ -1094,7 +1141,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               reviewed={reviewed}
               back={() => setDetail(null)}
             />
-          ) : inStore && tab === "installed" ? (
+          ) : null}
+        </div>
+        {/* Keep the live directory, carousel and catalog subscriptions through a detail visit. */}
+        <div hidden={showingDetail} className={cn(pageWidth, "pt-6 pb-12")}>
+          {inStore && tab === "installed" ? (
             <Updates />
           ) : inStore && tab === "mods" ? (
             <StoreMods onManage={onOpenMods} query={query}>
@@ -1256,7 +1307,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               )}
             </>
           )}
-          {inStore && !detail ? (
+          {inStore ? (
             <footer className="pt-2 text-center text-xs text-muted-foreground">
               <T>
                 All trademarks belong to their respective owners. Listings do not imply affiliation
