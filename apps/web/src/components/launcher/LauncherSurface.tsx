@@ -382,7 +382,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const show =
     enabled &&
     ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
-  const split = !!opening || sideChat;
+  const split = opening ? opening.chat !== undefined : sideChat;
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
     (command: LauncherControl) =>

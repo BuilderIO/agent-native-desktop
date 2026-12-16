@@ -38,6 +38,7 @@ function installDrawing(origin: string, url: string) {
     type?: string;
     text?: string;
     containerId?: string | null;
+    boundElements?: readonly { id: string; type: string }[] | null;
     status?: string;
     strokeColor?: string;
     backgroundColor?: string;
@@ -272,7 +273,20 @@ function installDrawing(origin: string, url: string) {
               y: item.y,
               width: item.width,
               height: item.height,
-              ...(item.text !== undefined && { text: item.text.slice(0, 4000) }),
+              ...(item.text !== undefined && {
+                // Same 10,000-character cap as an edit, so any text read whole can be rewritten whole.
+                text: item.text.slice(0, 10000),
+                textLength: item.text.length,
+                ...(item.text.length > 10000 && { textTruncated: true }),
+              }),
+              // A Code window is a rectangle plus a text element bound to it.
+              ...(item.containerId && { containerId: item.containerId }),
+              ...(item.boundElements?.length && {
+                boundElements: item.boundElements.map((bound) => ({
+                  id: bound.id,
+                  type: bound.type,
+                })),
+              }),
               strokeColor: item.strokeColor,
               backgroundColor: item.backgroundColor,
               ...(item.customData && { customData: clean(item.customData) }),
@@ -286,6 +300,8 @@ function installDrawing(origin: string, url: string) {
             const item = byId.get(change.id);
             if (!item || next.has(change.id)) return false;
             if (change.text !== undefined && item.type !== "text") return false;
+            // Reads stop at 10,000 characters, so longer text cannot be rewritten without losing its end.
+            if (change.text !== undefined && (item.text?.length ?? 0) > 10000) return false;
             const changed: SceneElement = {
               ...item,
               ...(change.strokeColor !== undefined && { strokeColor: change.strokeColor }),
@@ -423,9 +439,11 @@ function installDrawing(origin: string, url: string) {
             ".Modal, .excalidraw-wysiwyg, [contenteditable=true]:focus, textarea:focus, input:focus",
           )
         ) {
-          // Give an in-progress edit time to finish. A new interaction while
-          // waiting for an earlier save invalidates that snapshot.
-          if (expected === undefined) retry = window.setTimeout(() => reload(deadline), 400);
+          // Wait for an in-progress edit or focused field to finish, then give the
+          // save a fresh window. A new interaction while waiting for an earlier
+          // save invalidates that snapshot.
+          if (expected === undefined)
+            retry = window.setTimeout(() => reload(performance.now() + 6000), 400);
           return;
         }
         try {

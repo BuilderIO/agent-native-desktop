@@ -1,3 +1,4 @@
+import * as Hex from "effect/encoding/Hex";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
@@ -5,6 +6,7 @@ import { toastManager } from "../ui/toast";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
 import { noteSourceSuccess } from "./sourceRecovery";
+import { noteSourceSaved, readSourceDigest } from "./sourceTurn";
 
 export async function applySourceDraft(
   id: string,
@@ -31,6 +33,7 @@ export async function applySourceDraft(
     });
     return;
   }
+  noteSourceSaved(id, workspace);
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
   noteSourceSuccess(id, workspace, changeId);
@@ -38,4 +41,57 @@ export async function applySourceDraft(
   window.dispatchEvent(new Event("launcher-source-updated"));
   toastManager.add({ type: "success", title: m(msg("Saved")) });
   return changeId;
+}
+
+// The patch must still hash to the digest that was checked.
+export async function readReview(id: string, workspace: string, digest: string) {
+  const { patch } = await source({
+    action: id === "t3" ? "review" : "editorReview",
+    id,
+    workspace,
+  });
+  if (!patch) return;
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch));
+  return Hex.encode(new Uint8Array(bytes)) === digest ? patch : undefined;
+}
+
+export type SourceBuild =
+  | { applied: true; changeId: string }
+  | { applied: false; reason: "clean" | "changed" | "failed" };
+
+type Running = { digest: Promise<string | null | undefined>; run: Promise<SourceBuild> };
+const building = new Map<string, Running>();
+
+// The digest a running build of this checkout saves, or null when none runs.
+export function runningSourceBuild(id: string, workspace: string) {
+  return building.get(JSON.stringify([id, workspace]))?.digest ?? null;
+}
+
+// Builds and saves the checkout's current edits, one build per checkout at a time. A caller joins
+// a running build only when it saves the same digest; otherwise it waits and builds again.
+export async function buildSourceEdits(
+  id: string,
+  workspace: string,
+  expected?: string,
+): Promise<SourceBuild> {
+  const key = JSON.stringify([id, workspace]);
+  for (let running = building.get(key); running; running = building.get(key)) {
+    const want = expected ?? (await readSourceDigest(id, workspace))?.digest;
+    if (want && (await running.digest) === want) return running.run;
+    await running.run.catch(() => undefined);
+  }
+  const digest = readSourceDigest(id, workspace).then((result) => result?.digest);
+  const run = (async (): Promise<SourceBuild> => {
+    const current = await digest;
+    if (current === "") return { applied: false, reason: "clean" };
+    if (!current) return { applied: false, reason: "failed" };
+    if (expected !== undefined && current !== expected)
+      return { applied: false, reason: "changed" };
+    const patch = await readReview(id, workspace, current).catch(() => undefined);
+    if (!patch) return { applied: false, reason: "changed" };
+    const changeId = await applySourceDraft(id, workspace, patch);
+    return changeId ? { applied: true, changeId } : { applied: false, reason: "failed" };
+  })().finally(() => building.delete(key));
+  building.set(key, { digest, run });
+  return run;
 }

@@ -1,7 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "~/state/queries";
-import * as Hex from "effect/encoding/Hex";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
@@ -14,7 +13,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { applySourceDraft } from "./applySourceDraft";
+import { applySourceDraft, readReview } from "./applySourceDraft";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { activeEditorChat, useLibrary } from "./library";
 import { ModReopenNotice } from "./ModReopenNotice";
@@ -26,17 +25,6 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useComposerDraftStore } from "~/composerDraftStore";
 
 type RecordRef = { environmentId: EnvironmentId; edit: FileEdit };
-
-async function readReview(id: string, workspace: string, digest: string) {
-  const { patch } = await source({
-    action: id === "t3" ? "review" : "editorReview",
-    id,
-    workspace,
-  });
-  if (!patch) return;
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch));
-  return Hex.encode(new Uint8Array(bytes)) === digest ? patch : undefined;
-}
 
 // Successful file edits omit their diff on the timeline. Fetch detail only for an
 // eligible turn, and keep regular review available if either source is incomplete.
@@ -97,7 +85,7 @@ function useRequestedPatch(id: string, workspace: string, digest: string, record
     : undefined;
 }
 
-function SavedDraft({ id, changeId }: { id: string; changeId: string }) {
+export function SavedDraft({ id, changeId }: { id: string; changeId: string }) {
   const gt = useGT();
   const { tabs } = useLibrary();
   if (!tabs.some((tab) => tab.pendingMods?.has(changeId))) return <span>{gt("Installed")}</span>;
