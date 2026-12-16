@@ -359,6 +359,10 @@
       "types": "./src/labsDesktopOnboarding.ts",
       "import": "./src/labsDesktopOnboarding.ts"
     },
+    "./appShortcutLink": {
+      "types": "./src/appShortcutLink.ts",
+      "import": "./src/appShortcutLink.ts"
+    },
     "./promptLinks": {
       "types": "./src/promptLinks.ts",
       "import": "./src/promptLinks.ts"

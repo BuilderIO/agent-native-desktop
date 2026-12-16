@@ -12,7 +12,7 @@ import { updateT3Flag } from "./T3SidebarUpdate.ts";
 const flag = "--launcher-open-t3";
 const name = "T3 (Agent Native).app";
 
-function launcherHome() {
+export function launcherHome() {
   if (
     process.env.AGENT_NATIVE_PROOF_MODE !== "1" ||
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Only Apple silicon has a supported T3 guest.
