@@ -26,16 +26,23 @@ async function upstream(currentVersion: string) {
   if (!response.ok) throw new Error(`T3 release check failed (${response.status}).`);
   const releases: unknown = await response.json();
   let newest: string | undefined;
+  let skippedNightly = false;
   if (Array.isArray(releases)) {
     for (const item of releases) {
       if (item?.draft !== false || typeof item.tag_name !== "string") continue;
       const tag = item.tag_name.slice(1);
       if (!item.tag_name.startsWith("v") || !release.test(tag)) continue;
       if (item.prerelease !== tag.includes("-nightly.")) continue;
-      if (!allowPrerelease && item.prerelease) continue;
+      if (!allowPrerelease && item.prerelease) {
+        skippedNightly = true;
+        continue;
+      }
       if (!newest || compareSemverVersions(tag, newest) > 0) newest = tag;
     }
   }
+  // Upstream publishes nightlies several times a day, so the newest page can hold no stable
+  // release at all. That means nothing newer is known, not that the check failed.
+  if (!newest && skippedNightly) return null;
   if (!newest) throw new Error("No valid T3 releases found.");
   return compareSemverVersions(newest, currentVersion) > 0 ? newest : null;
 }

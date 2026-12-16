@@ -200,3 +200,21 @@ it("ignores prerelease nightlies when pinned to a stable T3 release", async () =
     vi.unstubAllGlobals();
   }
 });
+
+it("treats a release page of only nightlies as up to date for a stable pin", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-nightly-"));
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  try {
+    const stable = createT3Updates(root.path, () => now, "0.1.16");
+    request.mockResolvedValueOnce(
+      Response.json([
+        release("0.1.17-nightly.20261216.6339"),
+        release("0.1.17-nightly.20261215.6288"),
+      ]),
+    );
+    expect((await stable.check()).available).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
