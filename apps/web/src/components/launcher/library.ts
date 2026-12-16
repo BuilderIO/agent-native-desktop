@@ -1,3 +1,4 @@
+import type { DraftId } from "~/composerDraftStore";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import { exploringWithoutAI } from "../../lib/appLauncher";
@@ -321,6 +322,7 @@ export async function readLocalApps() {
 }
 
 type Tab = {
+  buildDraft?: DraftId | undefined;
   photo?: File;
   app: ArtcraftApp;
   url: string;
@@ -599,10 +601,10 @@ export function closeEditor(id: string, error = "") {
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
 }
-export function startLocalApp(id: string) {
+export function startLocalApp(id: string, buildDraft?: DraftId) {
   const app = localApp(id, m(msg("New app")), false);
   patch({
-    tabs: [...session.tabs, { app, url: "", version: "" }],
+    tabs: [...session.tabs, { app, url: "", version: "", buildDraft }],
     active: app.id,
     sideChat: true,
     requestedMod: null,
@@ -610,6 +612,23 @@ export function startLocalApp(id: string) {
     panel: "chat",
     error: "",
   });
+}
+
+// Consume the pending reveal once. Showing the pane later is a user action.
+export function revealBuiltApp(id: string, draft: DraftId) {
+  if (
+    session.active !== id ||
+    session.appPaneHidden ||
+    session.panel !== "chat" ||
+    session.pickerOpen
+  )
+    return false;
+  const tab = session.tabs.find((item) => item.app.id === id);
+  if (tab?.buildDraft !== draft) return false;
+  patch({
+    tabs: session.tabs.map((item) => (item === tab ? { ...item, buildDraft: undefined } : item)),
+  });
+  return true;
 }
 
 export async function localAppUrl(action: "localOpen" | "localPreview", id: string) {
