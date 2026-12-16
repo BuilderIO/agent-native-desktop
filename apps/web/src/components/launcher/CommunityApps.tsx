@@ -1,3 +1,4 @@
+import { ScreenshotGallery } from "./StoreGallery";
 import { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
 import { StoreListingPane } from "./StoreListingPane";
@@ -49,17 +50,10 @@ function Listing({ app }: { app: AppListing }) {
           )}
         </div>
       </div>
-      <p className="text-sm wrap-anywhere">{app.description}</p>
-      <div className="grid grid-cols-2 gap-2">
-        {app.tiles.map((tile, i) => (
-          <img
-            key={i === 0 ? "first" : "second"}
-            alt=""
-            src={tile}
-            className="aspect-video w-full rounded-lg bg-muted object-contain"
-          />
-        ))}
-      </div>
+      <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
+      <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
+        {app.description}
+      </p>
     </div>
   );
 }

@@ -23,7 +23,7 @@ describe("desktop client analytics", () => {
       sent.push({ environmentId, input });
     });
 
-    trackDesktopEvent("onboarding.started", { stage: "plan", directToStore: true }, null);
+    trackDesktopEvent("onboarding.started", { stage: "plan" }, null);
     expect(sent).toHaveLength(0);
 
     trackDesktopEvent("onboarding.plan_selected", { plan: "claude" }, ENV_ID);
@@ -32,7 +32,7 @@ describe("desktop client analytics", () => {
       environmentId: ENV_ID,
       input: {
         event: "onboarding.started",
-        properties: { stage: "plan", directToStore: true },
+        properties: { stage: "plan" },
       },
     });
     expect(sent[1]).toEqual({

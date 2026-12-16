@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { Button } from "../ui/button";
 import { ModAction, ModListing } from "./ModListing";
 import { ReviewedProgress } from "./ReviewedProgress";
-import { ModArtwork, modImages, modSummary } from "./ModArtwork";
+import { ModArtwork, modDescription, modImages, modSummary } from "./ModArtwork";
 import { ScreenshotGallery, StoreScreenshot } from "./StoreGallery";
 import styles from "./launcher-art.module.css";
 
@@ -159,10 +159,10 @@ export function ModCard(props: ModCardProps) {
             heading={pitch}
           />
         )}
-        {(!images.length || summary !== pitch) && (
-          <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">{summary}</p>
-        )}
         {!images.length && props.fallbackGallery}
+        <p className="max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85">
+          {(promoId && modDescription(promoId)) || summary}
+        </p>
         {children}
       </article>
     );

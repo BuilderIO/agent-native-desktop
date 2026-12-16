@@ -180,11 +180,12 @@ export const appToolIsUndeclaredWrite = (
   tool: string,
 ): boolean => {
   if (PANE_TAB_TOOLS.has(tool)) return false;
-  if (tools === undefined) return true;
+  if (tools === undefined) return !READ_VERBS.has(words(tool)[0] ?? "");
   const listed = tools.find((candidate) => candidate.name === tool);
   return (
     listed !== undefined &&
     listed.annotations?.readOnlyHint !== true &&
+    listed.annotations?.destructiveHint === true &&
     listed.annotations?.["agent-native/declaresApproval"] !== true
   );
 };

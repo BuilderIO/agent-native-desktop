@@ -6,16 +6,10 @@ import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/r
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
-import {
-  setExploringWithoutAI,
-  finishStoreOnboarding,
-  hasDesktopStore,
-  readLauncherPreview,
-} from "../lib/appLauncher";
+import { setExploringWithoutAI, finishStoreOnboarding } from "../lib/appLauncher";
 import { completeOnboarding } from "../onboarding/firstRun";
 import {
   resolvePreferredModelSelectionForPlan,
@@ -67,20 +61,16 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
 
   const handleDone = async (connectedPlan?: OnboardingPlanId) => {
-    const directToStore = hasDesktopStore() && readLauncherPreview();
     trackDesktopEvent(
       "onboarding.completed",
       {
         ...(connectedPlan !== undefined ? { plan: connectedPlan } : {}),
         exploredWithoutAi: connectedPlan === undefined,
-        directToStore,
       },
       environmentId,
     );
-    if (directToStore) {
-      setExploringWithoutAI(connectedPlan === undefined);
-      markStoreStep(connectedPlan ? "ai-connected" : "explore");
-    }
+    setExploringWithoutAI(connectedPlan === undefined);
+    markStoreStep(connectedPlan ? "ai-connected" : "explore");
     await completeOnboarding().catch(() => undefined);
     if (connectedPlan !== undefined) {
       const preferredModel = resolvePreferredModelSelectionForPlan(
@@ -95,15 +85,5 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
     await navigate({ to: "/", hash: finishStoreOnboarding() ? "store" : "", replace: true });
   };
 
-  // The chat shell already provides automation when Welcome is reopened inside Settings.
-  return (
-    <>
-      <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={null} />
-      <SimpleOnboardingPage
-        environmentId={environmentId}
-        onDone={handleDone}
-        directToStore={hasDesktopStore() && readLauncherPreview()}
-      />
-    </>
-  );
+  return <SimpleOnboardingPage environmentId={environmentId} onDone={handleDone} />;
 }

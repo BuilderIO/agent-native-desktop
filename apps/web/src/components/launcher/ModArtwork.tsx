@@ -1,3 +1,4 @@
+import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { galleryImages } from "./StoreGallery";
@@ -76,6 +77,10 @@ function keyFor(id: string) {
   if (app === "figcraft" && tool === "original-tabs") return tool;
   if (tool === "alignment-grid" || tool === "layout-guides" || tool === "device-frame") return tool;
   return undefined;
+}
+
+export function modDescription(id: string) {
+  return descriptionFor(keyFor(id) ?? id);
 }
 
 export function modSummary(id: string, resolve: MessageResolver = m) {

@@ -121,36 +121,11 @@ export function SidebarModCard({
 }
 
 export function ReviewedModDetails({ listing }: { listing: ReturnType<typeof sidebarListing> }) {
-  const gt = useGT();
-  const { item, kind, capture, summary } = listing;
+  const { item, kind } = listing;
   return (
     <>
       {" "}
       {kind === "rows" && <T3ModComparison name={item.name} />}
-      {capture === "figcraft-classic" && (
-        <p className="text-sm leading-relaxed">
-          {gt(
-            "Find Classic tools under View → Panels. On narrow canvases, the toolbar stays at the bottom.",
-          )}
-        </p>
-      )}
-      {capture === "excalidraw-code" && (
-        <p className="text-sm leading-relaxed">
-          {gt(
-            "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
-          )}
-        </p>
-      )}
-      {capture === "photocraft-history" && (
-        <p className="text-sm leading-relaxed">
-          {gt(
-            "Pin a state in History, then drag the divider to compare it with your current image.",
-          )}
-        </p>
-      )}
-      {kind && item.description !== summary && (
-        <p className="text-sm leading-relaxed wrap-anywhere">{item.description}</p>
-      )}
       {kind && <StoreHighlights id={kind} />}
     </>
   );

@@ -28,7 +28,6 @@ export function ConnectAiDialogHost() {
         {request && environmentId ? (
           <SimpleOnboardingPage
             embedded
-            directToStore
             environmentId={environmentId}
             context={request.context}
             onExit={closeConnectAi}
