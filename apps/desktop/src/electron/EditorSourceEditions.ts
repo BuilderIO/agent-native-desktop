@@ -3173,7 +3173,9 @@ export function createEditorSourceEditions(
           state.saved ? state.previous : undefined,
           state.prior ? checkoutVersion(state.prior) : activeVersion,
         ],
-        [state.stock, activeVersion],
+        // Only the Angular stock build stands in for a missing kept edition. Other stock
+        // builds exist for comparing, and those editors fall back to their website.
+        [spec.kind === "node-angular" ? state.stock : undefined, activeVersion],
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
