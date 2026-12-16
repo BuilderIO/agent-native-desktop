@@ -600,12 +600,21 @@ export function createSourceLauncher(
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const warned = new Set<string>();
+  const warnings = new AbortController();
   function reportFallback(name: string) {
     if (warned.has(name)) return;
     warned.add(name);
     void Promise.all([import("electron"), import("../i18n/messages.ts")])
-      .then(([{ dialog }, { m }]) =>
-        dialog?.showMessageBox({
+      .then(([{ BrowserWindow, dialog }, { m }]) => {
+        // A parentless message box runs synchronously on macOS and cannot
+        // be cancelled during quit. Keep the launcher free to serve assets.
+        if (warnings.signal.aborted) return;
+        const parent =
+          BrowserWindow.getFocusedWindow() ??
+          BrowserWindow.getAllWindows().find((window) => window.isVisible());
+        if (!parent || parent.isDestroyed()) return;
+        return dialog.showMessageBox(parent, {
+          signal: warnings.signal,
           type: "warning",
           message: m(msg("Could not load the selected build of {name}."), { name }),
           detail: m(
@@ -613,8 +622,8 @@ export function createSourceLauncher(
               "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
             ),
           ),
-        }),
-      )
+        });
+      })
       .catch(() => {
         // The shell can close before the native warning is presented.
       })
@@ -2529,6 +2538,7 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      warnings.abort();
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
