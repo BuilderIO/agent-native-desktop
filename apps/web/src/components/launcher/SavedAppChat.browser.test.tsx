@@ -1,0 +1,119 @@
+import { renderLocalApp } from "./localAppLauncher.testkit";
+import type * as Context from "effect/Context";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { expect, it, vi } from "vite-plus/test";
+import {
+  ENVIRONMENT_ID,
+  launchFakeThread,
+  threadWithHistory,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
+import { act } from "../../../test/render";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { page } from "vite-plus/test/browser";
+import { rememberThreadLayout } from "~/appChatStore";
+import { waitForThreadShell } from "~/state/entities";
+
+vi.mock(
+  "../../../../../packages/client-runtime/src/connection/driver.ts",
+  async (importOriginal) => {
+    const [actual, { fakeDriver }, Layer] = await Promise.all([
+      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+      import("../../../test/fakeEnvironment"),
+      import("effect/Layer"),
+    ]);
+    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+  },
+);
+vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
+  ...(await original()),
+  trackRpcRequestSent: () => {},
+}));
+vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  hasSource: true,
+  hasT3: false,
+  source: async ({ action }: { action: string }) => {
+    if (action === "localOpen") return { url: "data:text/html,<h1>Saved reading list</h1>" };
+    if (action === "localList")
+      return { apps: [{ id: "reading", name: "Reading list", canRollback: false }] };
+    if (action === "localWorkspace") return { workspace: "/projects/new-app" };
+    return {};
+  },
+}));
+const startChat = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error("Expected the saved conversation to reopen");
+  }),
+);
+vi.mock(import("./useSourceChat"), async (original) => ({
+  ...(await original()),
+  useSourceChat: () => startChat,
+}));
+
+it("restores a saved app's chat and unsent attachment from Recent with the sidebar open or closed", async () => {
+  const savedThread = threadWithHistory("saved-reading-list", 3);
+  const ref = { environmentId: ENVIRONMENT_ID, threadId: savedThread.id };
+  // A cold return has only the persisted layout, without a mounted editor or build draft.
+  rememberThreadLayout(scopedThreadKey(ref), {
+    tabs: ["editor:local:reading"],
+    active: "editor:local:reading",
+    chat: true,
+  });
+  await using launcher = await renderLocalApp(savedThread);
+  const { app, router, button, editor, options, item, checkStrip } = launcher;
+  const store = useComposerDraftStore.getState();
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#a5d8ff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!)));
+  const file = new File([blob], "tile.png", { type: blob.type });
+  await act(() => {
+    launchFakeThread(savedThread);
+    store.setPrompt(ref, "Keep my book open");
+    store.addImage(ref, {
+      type: "image",
+      id: "tile",
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      previewUrl: canvas.toDataURL(),
+      file,
+    });
+  });
+  expect(await waitForThreadShell(ref)).toBe(true);
+  const path = `/${ref.environmentId}/${ref.threadId}`;
+  const recent = page.getByRole("button", { name: /^Thread saved-reading-list\b/ });
+  await recent.click();
+  const expectChat = async () => {
+    expect(startChat).not.toHaveBeenCalled();
+    await expect.element(editor).toBeVisible();
+    expect(router.state.location.pathname).toBe(path);
+    await expect.element(editor).toHaveTextContent("Keep my book open");
+    await expect.element(page.getByRole("img", { name: file.name })).toBeVisible();
+  };
+  await expectChat();
+  await checkStrip();
+  const saved = app.container.querySelector("[data-style-tab] iframe");
+  expect(saved).not.toBeNull();
+  await button("Close chat sidebar").click();
+  await expect.element(editor).not.toBeVisible();
+  await button("Chat").click();
+  await expectChat();
+  expect(app.container.querySelector("[data-style-tab] iframe")).toBe(saved);
+  await options.click();
+  await item("Hide chat").click();
+  await expect.element(editor).not.toBeVisible();
+  expect(router.state.location.pathname).toBe(path);
+  await button("My Apps").first().click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  await recent.click();
+  await checkStrip();
+  await expect.element(editor).not.toBeVisible();
+  await options.click();
+  await item("Edit with agent").click();
+  await expectChat();
+  expect(app.container.querySelector("[data-style-tab] iframe")).toBe(saved);
+});
