@@ -2,12 +2,12 @@ import { useGT } from "gt-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { source } from "./sourceClient";
 import { setTabEdition } from "./library";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { copyWebsiteDrawing, drawingIsEmpty, reloadSavedDrawing } from "./drawingPreview";
+import { publishExcalidrawEditionControls } from "./excalidrawEditionControls";
 import { EditorFrame } from "./FigcraftTabs";
 
 const websiteUrl = "https://excalidraw.com/";
@@ -144,36 +144,29 @@ export function ExcalidrawEditions({
     }
   }
 
+  const showWebsite = useStableCallback(() => {
+    setVisitedWebsite(true);
+    setOriginalAt(edition);
+  });
+  const showLocal = useStableCallback(() => setOriginalAt(null));
+  const copyNow = useStableCallback(() => void copy());
+  const canCopy = visitedWebsite && !onWebsite;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the pane header hosts the edition switch while this board is the visible tab.
+  useEffect(() => {
+    if (!visible || !hasLocal) return;
+    publishExcalidrawEditionControls({
+      onWebsite,
+      canCopy,
+      copying,
+      showWebsite,
+      showLocal,
+      copy: copyNow,
+    });
+    return () => publishExcalidrawEditionControls(null);
+  }, [visible, hasLocal, onWebsite, canCopy, copying, showWebsite, showLocal, copyNow]);
+
   return (
     <div className="absolute inset-0 flex flex-col">
-      {hasLocal && (
-        <div className="flex flex-wrap items-center gap-1 border-b px-2 py-1">
-          <Button
-            size="compact"
-            variant={onWebsite ? "secondary" : "ghost"}
-            aria-pressed={onWebsite}
-            onClick={() => {
-              setVisitedWebsite(true);
-              setOriginalAt(edition);
-            }}
-          >
-            {gt("Website drawing")}
-          </Button>
-          <Button
-            size="compact"
-            variant={onWebsite ? "ghost" : "secondary"}
-            aria-pressed={!onWebsite}
-            onClick={() => setOriginalAt(null)}
-          >
-            {gt("Local edition")}
-          </Button>
-          {visitedWebsite && !onWebsite && (
-            <Button size="compact" variant="outline" disabled={copying} onClick={copy}>
-              {gt("Copy website drawing")}
-            </Button>
-          )}
-        </div>
-      )}
       {(visitedWebsite || !hasLocal) && (
         <div className="relative min-h-0 flex-1" ref={website} hidden={!onWebsite}>
           <EditorFrame

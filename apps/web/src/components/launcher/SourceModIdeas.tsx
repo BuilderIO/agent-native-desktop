@@ -140,13 +140,13 @@ const ideas = new Map(
       },
       {
         name: msg("Fixed Dark Mode"),
-        patchSha256: "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+        patchSha256: "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
         patchSummary: msg(
-          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
+          "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
         ),
         icon: MoonIcon,
         instructions:
-          "Follow the host color scheme in the embedded editor. Use a neutral dark canvas for the default white background and show ink, swatches and images without color filters. Preserve custom backgrounds, saved colors and exports.",
+          "Follow the host color scheme in the embedded editor. Flip the board with invert(100%) hue-rotate(180deg) so white becomes true black and images stay un-inverted. In dark mode the color picker hex input shows and accepts the displayed color. Preserve saved colors and exports.",
       },
       {
         name: msg("Editable tables"),
