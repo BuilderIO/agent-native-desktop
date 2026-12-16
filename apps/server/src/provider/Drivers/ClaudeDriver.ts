@@ -451,13 +451,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       ),
     );
 
+    const invalidateCapabilities = Ref.set(lastGoodCapabilities, undefined).pipe(
+      Effect.andThen(Cache.invalidateAll(capabilitiesProbeCache)),
+    );
+
     const claudeAuth = yield* ClaudeAuth.makeClaudeAuthController({
       instanceId,
       resolveBinaryPath: resolveEffectiveBinaryPath,
       environment: processEnv,
-      onAuthChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
-        Effect.andThen(snapshot.refresh),
-      ),
+      onAuthChanged: invalidateCapabilities.pipe(Effect.andThen(snapshot.refresh)),
     });
 
     return {
@@ -472,7 +474,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       enabled,
       snapshot,
       auth: claudeAuth,
-      invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
+      invalidateCaches: invalidateCapabilities,
       workspaceRescans: Stream.fromQueue(workspaceRescans),
       snapshotForCwd: (cwd: string) =>
         Effect.all({
