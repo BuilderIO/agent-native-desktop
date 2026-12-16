@@ -1,9 +1,9 @@
 diff --git a/apps/figcraft-web/agent-native.js b/apps/figcraft-web/agent-native.js
 new file mode 100644
-index 0000000..287dde6
+index 0000000..1d0e6a6
 --- /dev/null
 +++ b/apps/figcraft-web/agent-native.js
-@@ -0,0 +1,370 @@
+@@ -0,0 +1,387 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -14,6 +14,7 @@ index 0000000..287dde6
 +        api.assistants.filter((b) => b.name.toLowerCase() === a.name.toLowerCase()).length === 1,
 +    );
 +  }
++  const imageSources = new Map();
 +  const suggestions = new Map();
 +  const frames = new Map();
 +  const replies = new Map();
@@ -34,6 +35,7 @@ index 0000000..287dde6
 +  let lastSnapshot = "";
 +  function publishCanvas(key) {
 +    const sameSnapshot = !key || lastSnapshot === key;
++    if (!sameSnapshot) imageSources.clear();
 +    if (key) lastSnapshot = key;
 +    canvas = key;
 +    target = key && inView && document.visibilityState === "visible" ? crypto.randomUUID() : null;
@@ -43,26 +45,32 @@ index 0000000..287dde6
 +    return target && request.target === target && Number.isSafeInteger(request.expires) &&
 +      Date.now() < request.expires && document.visibilityState === "visible";
 +  }
-+  function validElement(item) {
++  function validElement(item, inFrame) {
 +    if (!item || typeof item !== "object") return false;
 +    const { type, x, y, width, height, color, text } = item;
 +    if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 ||
 +        width < 1 || height < 1 || x + width > 4096 || y + height > 4096 ||
 +        typeof color !== "string" || !/^#[a-f0-9]{6}$/i.test(color)) return false;
-+    if (type === "frame") {
-+      return Object.keys(item).length === 7 && typeof item.name === "string" &&
-+        !!item.name.trim() && item.name.length <= 96 && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(item.name);
++    const named = Object.hasOwn(item, "name");
++    if (named && (typeof item.name !== "string" || !item.name.trim() ||
++        item.name.length > 96 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(item.name))) return false;
++    const fields = Object.keys(item).length - Number(named);
++    if (type === "frame") return named && fields === 6;
++    if (!inFrame && (named || item.imageRef !== undefined)) return false;
++    if (item.imageRef !== undefined) {
++      return fields === 7 && imageSources.has(item.imageRef) &&
++        (type === "rectangle" || type === "ellipse");
 +    }
 +    return type === "text"
-+      ? Object.keys(item).length === 7 && typeof text === "string" && text.length <= 512 &&
++      ? fields === 7 && typeof text === "string" && text.length <= 512 &&
 +        !!text.trim() && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text.replaceAll("\n", ""))
-+      : Object.keys(item).length === 6 && (type === "rectangle" || type === "ellipse");
++      : fields === 6 && (type === "rectangle" || type === "ellipse");
 +  }
 +  function validBatch(items) {
 +    if (!Array.isArray(items) || !items.length || items.length > 64) return false;
 +    let frame;
 +    for (const item of items) {
-+      if (!validElement(item)) return false;
++      if (!validElement(item, !!frame)) return false;
 +      if (item.type === "frame") {
 +        // Only a visible, open page can receive frames. Never edit a document behind Home.
 +        if (!canvas.startsWith("false:") || items[0].type !== "frame") return false;
@@ -74,6 +82,7 @@ index 0000000..287dde6
 +    return true;
 +  }
 +  function prepare(item) {
++    if (item.imageRef !== undefined) return { ...item, imageRef: imageSources.get(item.imageRef) };
 +    if (item.type !== "text") return item;
 +    const lines = item.text.split("\n");
 +    const columns = Math.max(...lines.map(line => Array.from(line).length));
@@ -119,7 +128,7 @@ index 0000000..287dde6
 +    takeContent(key) {
 +      if (key !== canvas) publishCanvas(key);
 +      if (!creation || creation.started) return;
-+      if (!current(creation)) return api.finishContent(false, key);
++      if (!current(creation) || !validBatch(creation.elements)) return api.finishContent(false, key);
 +      creation.started = true;
 +      return JSON.stringify(creation.elements.map(prepare));
 +    },
@@ -210,7 +219,15 @@ index 0000000..287dde6
 +      return true;
 +    },
 +    selection(item) {
++      if (item !== selected) imageSources.clear();
 +      selected = item;
++      if (item?.metadata.imageSources) {
++        for (const id of item.metadata.imageSources) imageSources.set(crypto.randomUUID(), id);
++        delete item.metadata.imageSources;
++        delete item.metadata.imageRevision;
++        if (imageSources.size) item.metadata.imageRefs =
++          Array.from(imageSources, ([ref, id]) => id + "=" + ref).join(",");
++      }
 +      if (item?.metadata.count === 1) {
 +        item.metadata.editTarget = crypto.randomUUID();
 +        item.metadata.editTool = "agent_native_edit_selection";
@@ -388,10 +405,10 @@ index 9d55537..955e388 100644
    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
    <title>FigCraft</title>
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index b741a54..c9edb5d 100644
+index b741a54..90f3fb8 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
-@@ -5,6 +5,209 @@ use figcraft_engine::cmd::file::FileSnapshot;
+@@ -5,6 +5,239 @@ use figcraft_engine::cmd::file::FileSnapshot;
  use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services, TextFuture};
  use wasm_bindgen::JsCast as _;
 
@@ -497,6 +514,20 @@ index b741a54..c9edb5d 100644
 +    ctx.request_repaint();
 +}
 +
++fn selected_image(ds: &figcraft_engine::DocState, id: figcraft_engine::doc::NodeId) -> Option<&figcraft_engine::doc::color::Paint> {
++    use figcraft_engine::doc::color::PaintKind;
++    if !ds.selection.iter().take(10).any(|&source| source == id) || ds.doc.page_of(id) != Some(ds.page) {
++        return None;
++    }
++    let node = ds.doc.node(id)?;
++    if !node.visible || node.opacity <= 0.0 || ds.doc.ancestors(id).iter().any(|&parent| {
++        ds.doc.node(parent).is_none_or(|n| !n.visible || n.opacity <= 0.0)
++    }) { return None; }
++    let paint = node.fills.iter().rev().find(|p| p.visible && p.opacity > 0.0)?;
++    let PaintKind::Image(image) = &paint.kind else { return None };
++    ds.doc.images.contains_key(&image.image).then_some(paint)
++}
++
 +fn create_design(s: &mut figcraft_engine::Session, raw: &str) -> Option<()> {
 +    use figcraft_engine::BatchStep;
 +    use serde_json::{Value, json};
@@ -526,6 +557,14 @@ index b741a54..c9edb5d 100644
 +            node["props"]["y"] = json!(item["y"].as_f64()? + offset.1);
 +        } else if let Some(index) = parent {
 +            node["parent"] = json!({"$step": index});
++            if let Some(name) = item.get("name") { node["name"] = json!(name.as_str()?); }
++        }
++        if let Some(source) = item.get("imageRef") {
++            if !screens || !matches!(kind, "rectangle" | "ellipse") { return None; }
++            let id = figcraft_engine::doc::NodeId(source.as_str()?.parse().ok()?);
++            let paint = selected_image(s.ds().ok()?, id)?;
++            node["props"].as_object_mut()?.remove("fill");
++            node["props"]["fills"] = json!([paint]);
 +        }
 +        if kind == "text" {
 +            node["characters"] = item["text"].clone();
@@ -558,8 +597,16 @@ index b741a54..c9edb5d 100644
 +        let count = ds.selection.len();
 +        let kind = n.kind.type_name().to_lowercase();
 +        let title = if count>1 { format!("{count} layers") } else if n.name.is_empty() { kind.clone() } else { n.name.chars().take(96).collect() };
-+        Some(serde_json::json!({"documentId": ds.uid.to_string(), "id": id.0.to_string(), "title": title, "kind":kind,
-+            "metadata":{"count":count, "width":n.width, "height":n.height,"ids":ds.selection.iter().take(10).map(|x|x.0.to_string()).collect::<Vec<_>>().join(",")}}))
++        let mut metadata = serde_json::json!({"count":count, "width":n.width, "height":n.height,
++            "ids":ds.selection.iter().take(10).map(|x|x.0.to_string()).collect::<Vec<_>>().join(",")});
++        // Four id=UUID pairs fit the shell's 256-character metadata field.
++        let sources: Vec<_> = ds.selection.iter().take(10).filter(|&&id| selected_image(ds, id).is_some())
++            .take(4).map(|id| id.0.to_string()).collect();
++        if !sources.is_empty() {
++            metadata["imageSources"] = serde_json::json!(sources);
++            metadata["imageRevision"] = serde_json::json!(canvas_key(fig));
++        }
++        Some(serde_json::json!({"documentId": ds.uid.to_string(), "id": id.0.to_string(), "title": title, "kind":kind, "metadata":metadata}))
 +    }).unwrap_or_default().to_string();
 +    LAST.with(|last| {
 +        if *last.borrow()!=selection { report_selection(&selection); *last.borrow_mut()=selection; }
@@ -601,7 +648,7 @@ index b741a54..c9edb5d 100644
  const CANVAS_ID: &str = "figcraft_canvas";
  const LOADING_ID: &str = "figcraft_loading";
  /// What the page shows once it stopped on an internal error (styled in `index.html`).
-@@ -69,6 +272,9 @@ pub fn start() {
+@@ -69,6 +302,9 @@ pub fn start() {
                  options,
                  Box::new(move |cc| {
                      // The UI runtime FigCraft's egui UI is hosted by; the page owns the canvas, so it has no window system.
@@ -611,7 +658,7 @@ index b741a54..c9edb5d 100644
                      figcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
                      if let Some(rs) = &cc.wgpu_render_state {
                          log::info!("figcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
-@@ -275,6 +481,7 @@ impl eframe::App for WebShell {
+@@ -275,6 +511,7 @@ impl eframe::App for WebShell {
      /// so hidden tabs still advance autosave, live and control deadlines without painting, and
      /// report unsaved changes to the host. `FigApp::ui` does not repeat it.
      fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -619,7 +666,7 @@ index b741a54..c9edb5d 100644
          // Every frame, hidden or not, starts here: what the last one left is what a panic keeps.
          UNSAVED.with(|u| u.try_borrow_mut().map(|mut u| u.follow(&self.fig.session))).ok();
          // Files the host sent join the app's own open queue (a dropped file's), and its answers to
-@@ -317,6 +524,9 @@ impl eframe::App for WebShell {
+@@ -317,6 +554,9 @@ impl eframe::App for WebShell {
      fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
          self.fig.control_queue.extend(crate::api::take_requests());
          self.fig.ui(ui);
@@ -629,7 +676,7 @@ index b741a54..c9edb5d 100644
          // The fonts on this computer that text asked for this frame are read; once one is in,
          // auto-sizing text measured in a fallback fits it.
          crate::local_fonts::load_wanted(ui.ctx());
-@@ -380,11 +590,36 @@ impl Services for WebServices {
+@@ -380,11 +620,36 @@ impl Services for WebServices {
          if let Some(bridge) = &self.host {
              return bridge.post_document(name, bytes, file, now_ms(), &self.ctx);
          }

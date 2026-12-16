@@ -142,6 +142,42 @@ it.each(editors)(`%s fails closed without a host and ignores late success`, (id)
   expect(e.result()).toBe("");
 });
 
+it("uses only current selected image references on new FigCraft frame children", () => {
+  const { api, receive, postMessage } = editor("figcraft").connect();
+  const canvas = "false:0:1:1:1";
+  api.takeContent(canvas);
+  const target = postMessage.mock.calls.at(-1)![0].target;
+  const select = () => {
+    api.selection({
+      documentId: "1",
+      id: "7",
+      metadata: { count: 2, imageSources: ["7", "8"] },
+    });
+    const metadata = postMessage.mock.calls.at(-1)![0].item.metadata;
+    expect(metadata).not.toHaveProperty("imageSources");
+    return String(metadata.imageRefs).split(",")[0]!.split("=")[1]!;
+  };
+  const imageRef = select();
+  const box = { x: 0, y: 0, width: 80, height: 80, color: "#FFFFFF" };
+  const send = (ref: string) =>
+    receive({
+      type: "createContent",
+      id: "create",
+      target,
+      expires: 200,
+      elements: [
+        { ...box, type: "frame", name: "Home" },
+        { ...box, type: "ellipse", name: "Avatar", imageRef: ref },
+      ],
+    });
+  send(imageRef);
+  const fresh = select();
+  expect(api.takeContent(canvas)).toBeUndefined();
+  send(imageRef);
+  expect(api.takeContent(canvas)).toBeUndefined();
+  send(fresh);
+  expect(JSON.parse(api.takeContent(canvas)!)[1]).toMatchObject({ name: "Avatar", imageRef: "7" });
+});
 it("revokes queued FigCraft changes on a close prompt and requires fresh targets after Cancel", () => {
   const { select, send, postMessage, request, api, receive } = editor("figcraft").connect();
   api.takeContent("canvas");
@@ -462,7 +498,7 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
   };
   const screens = ["Home", "Search", "Profile"].flatMap((name, i) => [
     { ...frame, name, x: i * 420 },
-    title,
+    { ...title, name: "Heading" },
   ]);
   api.takeContent("true:0:1:1:1");
   send(screens);
@@ -472,6 +508,9 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
   for (const invalid of [
     [{ ...frame, name: " " }],
     [{ ...frame, command: "file.new" }],
+    [{ ...title, name: "Unframed" }],
+    [frame, { ...title, name: " " }],
+    [frame, { ...title, name: "Heading", command: "file.new" }],
     [title, frame],
     [frame, { ...title, x: 380 }],
   ]) {
