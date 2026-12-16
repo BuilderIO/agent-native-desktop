@@ -67,7 +67,3 @@ export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
 const illustrations = new Map([["agent-native-git", gitArt]]);
 
 export const featureImage = (id: string) => galleryImages(id)?.[0] ?? illustrations.get(id);
-
-export function FeatureArt({ id }: { readonly id: string }) {
-  return <img className={styles.screen} src={featureImage(id)} alt="" />;
-}

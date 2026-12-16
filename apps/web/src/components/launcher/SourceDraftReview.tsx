@@ -102,9 +102,12 @@ export function SourceDraftReview({
   workspace,
   digest,
   record,
+  owner,
   onSaved,
 }: {
   onSaved?: () => void;
+  // The chat message whose turn made these edits, credited when they save.
+  owner?: string | undefined;
   record?: RecordRef | undefined;
   id: string;
   workspace: string;
@@ -177,7 +180,7 @@ export function SourceDraftReview({
       }
     }
     let failure: unknown;
-    const saved = await applySourceDraft(id, workspace, reviewed, undefined, (error) => {
+    const saved = await applySourceDraft(id, workspace, reviewed, owner, undefined, (error) => {
       failure = error;
     }).finally(() => setBusy(false));
     if (!saved && failure !== undefined && record) await recover(failure);

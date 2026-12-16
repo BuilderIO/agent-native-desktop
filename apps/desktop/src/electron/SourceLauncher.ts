@@ -353,6 +353,7 @@ export const sourceRequest = Schema.Struct({
     "editorCheckpoints",
     "editorCheckpointSave",
     "editorCheckpointRestore",
+    "editorViewOriginal",
     "editorUpgrade",
     "editorShare",
     "editorExport",
@@ -684,6 +685,10 @@ export function createSourceLauncher(
   }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    bundledStock: (id) => {
+      const dir = resolveBundledEditorDir("editor-defaults", id);
+      return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? dir : undefined;
+    },
     onFallback: reportFallback,
     onStage: reportGetStage,
     ...editorEditionsOptions,
@@ -2221,6 +2226,7 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus":
+          void editorEditions.ensureOriginal(id!).catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorPrepare":
           return prepareEditorSource();
@@ -2274,6 +2280,8 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorViewOriginal":
+          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true));
         case "editorCheckpoints":
           return await editorEditions.checkpoints(id);
         case "editorCheckpointSave":
@@ -2829,6 +2837,22 @@ export function createSourceLauncher(
       checkingUpdate = false;
     }
   }
+  // Rebuild kept editions made against an older bundled native patch, once per launch, so
+  // they get the guest fixes this release ships. The update replays the user's edits and
+  // mods onto the new base. A failure leaves the last good edition serving, and Mods keeps
+  // offering the update.
+  async function refreshStaleEditions() {
+    for (const { id } of editorSourceSpecs) {
+      if (disposed) return;
+      if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) continue;
+      if (installer.active(id) || (await builds.paused(id))) continue;
+      if (!(await editorEditions.nativeBaseChanged(id).catch(() => false))) continue;
+      await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
+    }
+  }
+  // @effect-diagnostics-next-line globalTimers:off -- The launcher owns this one-shot timer and clears it on disposal.
+  const staleRefresh = setTimeout(() => void refreshStaleEditions(), 30_000);
+  staleRefresh.unref();
   const unsubscribe = listenForT3Shortcut(openWindow, (enabled) => {
     void requestT3Update(enabled).catch(() => {});
   });
@@ -2931,6 +2955,7 @@ export function createSourceLauncher(
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
+      clearTimeout(staleRefresh);
       installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(
