@@ -363,6 +363,7 @@ export const sourceRequest = Schema.Struct({
     "pop",
     "dock",
     "nativeWindow",
+    "windowWidth",
     "shortcut",
     "shortcutPreference",
     "desktopShortcut",
@@ -466,6 +467,7 @@ export const sourceRequest = Schema.Struct({
   nativeWindowMode: Schema.optional(Schema.Literals(["docked", "side-by-side", "off"])),
   nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   nativeHidden: Schema.optional(Schema.Boolean),
+  windowWidth: Schema.optional(Schema.Finite),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   rect: Schema.optional(
     Schema.NullOr(
@@ -1396,6 +1398,7 @@ export function createSourceLauncher(
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
       nativeHidden,
+      windowWidth,
       mod,
       page,
       retryStartup,
@@ -2274,6 +2277,16 @@ export function createSourceLauncher(
       if (nativeProcess && nativeHidden !== undefined)
         nativeTiler.setHidden(nativeProcess, nativeHidden);
       return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
+    }
+    if (action === "windowWidth") {
+      const { BrowserWindow } = await import("electron");
+      const shell = owner && BrowserWindow.fromWebContents(owner);
+      if (!shell || windowWidth === undefined || shell.isFullScreen() || shell.isMaximized())
+        return {};
+      const bounds = shell.getBounds();
+      const [minimum] = shell.getMinimumSize();
+      shell.setBounds({ ...bounds, width: Math.max(Math.round(windowWidth), minimum ?? 0) }, true);
+      return { windowWidth: bounds.width };
     }
     if (action === "dock") {
       view?.dock();
