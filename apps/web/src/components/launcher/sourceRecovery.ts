@@ -61,3 +61,9 @@ export function sourceRecoveryBrief(failure: SourceFailure, currentDigest: strin
     ].join("\n"),
   };
 }
+
+/** Keep any unsent text the user already typed; add the brief after it once. */
+export function withRecoveryBrief(draft: string, brief: string) {
+  if (draft.includes(brief)) return draft;
+  return draft.trim() ? `${draft.trimEnd()}\n\n${brief}` : brief;
+}

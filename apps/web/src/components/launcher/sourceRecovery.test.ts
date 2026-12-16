@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { noteSourceSuccess, scopeError, sourceRecoveryBrief } from "./sourceRecovery";
+import {
+  noteSourceSuccess,
+  scopeError,
+  sourceRecoveryBrief,
+  withRecoveryBrief,
+} from "./sourceRecovery";
 
 const failure = { app: "t3", workspace: "/w/t3", editDigest: "abcdef1234567890", error: "TS2304" };
 
@@ -43,5 +48,13 @@ describe("source recovery", () => {
     expect(
       sourceRecoveryBrief({ ...failure, error: scopeError(raw, "/w/t3") }, null).text,
     ).toContain("Recovery:");
+  });
+});
+
+describe("withRecoveryBrief", () => {
+  it("keeps an unsent draft, appends once, and fills an empty composer", () => {
+    expect(withRecoveryBrief("", "BRIEF")).toBe("BRIEF");
+    expect(withRecoveryBrief("my note\n", "BRIEF")).toBe("my note\n\nBRIEF");
+    expect(withRecoveryBrief("my note\n\nBRIEF", "BRIEF")).toBe("my note\n\nBRIEF");
   });
 });

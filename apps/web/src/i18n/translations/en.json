@@ -4062,15 +4062,6 @@
     " app was closed"
   ],
   "dff97202cbdaec5b": "Show app",
-  "705cf2b2ee4e0e42": [
-    "The ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " app left its page and was stopped"
-  ],
   "796b81c4875c4feb": [
     "The ",
     {
@@ -4085,6 +4076,15 @@
       "v": "v"
     },
     " server on this environment. Update the server to use it."
+  ],
+  "705cf2b2ee4e0e42": [
+    "The ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " app left its page and was stopped"
   ],
   "5ef18e4d39b398bf": [
     "Unable to load the ",
@@ -6928,10 +6928,10 @@
   "c904157ad16a709c": "Could not open the app workspace.",
   "cfae93a63222523a": "Could not build this preview. Check your changes with your agent and try again.",
   "ef40f4b33146f012": "Could not preview this app. Ask the agent to check public/index.html and try again.",
+  "0e47b7825d166892": "Could not reopen this app. Try again from My Apps.",
   "47e857a346c288e9": "Remove {name} from My Apps? Its source files will stay on this computer.",
   "8f6a5fe36b8980f3": "Discard changes and restore the saved app?",
   "0e253329ed5a6c60": "Discard this draft? Its source files will stay on this computer.",
-  "0e47b7825d166892": "Could not reopen this app. Try again from My Apps.",
   "b38da6b2296af1f3": "Could not save this version. Preview your changes again.",
   "6a27f66938ed036a": "Save or discard your changes before restoring the previous version.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7063,6 +7063,7 @@
   "ca0801059c6c9172": "Joining…",
   "12c12f98d0083c89": "Join waitlist",
   "3577d47f3778daee": "Could not check source changes.",
+  "693044557340c22d": "Could not build this change. Send the prepared message to your agent to fix it.",
   "86522c53dd8e09d1": "Working…",
   "91ad768bf4bccd93": "Apply",
   "66c5b50c7eeeb105": "View code",
@@ -7777,12 +7778,10 @@
   "734f661c01040102": "Mac app shortcut added.",
   "27022c231ddf10c2": "Add Mac app shortcut",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "The single-line layout hides project and computer names.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -14403,10 +14402,26 @@
   "a16b48709357a5a7": "Manage usage",
   "a00e74aaa421c524": "left",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "in ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "87f5d0c61b335f38": "View usage in ChatGPT with your connected account.",

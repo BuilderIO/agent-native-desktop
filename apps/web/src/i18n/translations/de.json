@@ -4063,15 +4063,6 @@
     " wurde geschlossen"
   ],
   "dff97202cbdaec5b": "App anzeigen",
-  "705cf2b2ee4e0e42": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " hat ihre Seite verlassen und wurde gestoppt"
-  ],
   "796b81c4875c4feb": [
     "Die App ",
     {
@@ -4086,6 +4077,15 @@
       "v": "v"
     },
     "-Server in dieser Umgebung. Aktualisiere den Server, um sie zu nutzen."
+  ],
+  "705cf2b2ee4e0e42": [
+    "Die App ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " hat ihre Seite verlassen und wurde gestoppt"
   ],
   "5ef18e4d39b398bf": [
     "Die App ",
@@ -6927,10 +6927,10 @@
   "c904157ad16a709c": "Der Arbeitsbereich der App konnte nicht geöffnet werden.",
   "cfae93a63222523a": "Die Vorschau konnte nicht erstellt werden. Prüfe die Änderungen mit deinem Agenten und versuche es erneut.",
   "ef40f4b33146f012": "Keine Vorschau möglich. Bitte den Agenten, public/index.html zu prüfen, und versuche es erneut.",
+  "0e47b7825d166892": "Die App konnte nicht erneut geöffnet werden. Versuche es über „Meine Apps“.",
   "47e857a346c288e9": "{name} aus „Meine Apps“ entfernen? Die Quelldateien bleiben auf diesem Computer.",
   "8f6a5fe36b8980f3": "Änderungen verwerfen und die gespeicherte App wiederherstellen?",
   "0e253329ed5a6c60": "Entwurf verwerfen? Die Quelldateien bleiben auf diesem Computer.",
-  "0e47b7825d166892": "Die App konnte nicht erneut geöffnet werden. Versuche es über „Meine Apps“.",
   "b38da6b2296af1f3": "Diese Version konnte nicht gespeichert werden. Prüfe die Änderungen erneut in der Vorschau.",
   "6a27f66938ed036a": "Speichere oder verwirf deine Änderungen, bevor du die vorherige Version wiederherstellst.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7062,6 +7062,7 @@
   "ca0801059c6c9172": "Wird angemeldet…",
   "12c12f98d0083c89": "Auf die Warteliste",
   "3577d47f3778daee": "Could not check source changes.",
+  "693044557340c22d": "Diese Änderung konnte nicht erstellt werden. Sende die vorbereitete Nachricht an deinen Agenten, um sie zu beheben.",
   "86522c53dd8e09d1": "Wird ausgeführt…",
   "91ad768bf4bccd93": "Anwenden",
   "66c5b50c7eeeb105": "Code anzeigen",
@@ -7776,12 +7777,10 @@
   "734f661c01040102": "Mac-App-Verknüpfung hinzugefügt.",
   "27022c231ddf10c2": "App-Verknüpfung auf dem Mac hinzufügen",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "Das einzeilige Layout blendet Projekt- und Computernamen aus.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -14398,10 +14397,26 @@
   "a16b48709357a5a7": "Nutzung verwalten",
   "a00e74aaa421c524": "übrig",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "in ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "Kein Anbieter in den ausgewählten Umgebungen meldet Abo-Limits.",
   "87f5d0c61b335f38": "Nutzung in ChatGPT mit deinem verbundenen Konto ansehen.",
