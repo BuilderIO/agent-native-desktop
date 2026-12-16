@@ -243,7 +243,7 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   await expect.element(button("New tab")).toHaveFocus();
 });
 
-it("opens History from the app's More menu and restores a version from it", async () => {
+it("opens History from the app's own ... menu and restores a version from it", async () => {
   bridge.selected = null;
   bridge.guests = [];
   const checkpoints = [
@@ -259,7 +259,9 @@ it("opens History from the app's More menu and restores a version from it", asyn
   order(tabKey(editor));
   await using _ = await render(<Pane />);
   await expect.element(button("History")).not.toBeInTheDocument();
-  await button("More").click();
+  // Excalidraw already has a ... menu, so History joins it instead of adding a second one.
+  await expect.element(button("More")).not.toBeInTheDocument();
+  await button("Drawing options").click();
   await page.getByRole("menuitem", { name: "History" }).click();
   await expect.element(page.getByText("Added dark canvas")).toBeVisible();
   expect(bridge.source).toHaveBeenCalledWith({ action: "editorCheckpoints", id: editor.id });

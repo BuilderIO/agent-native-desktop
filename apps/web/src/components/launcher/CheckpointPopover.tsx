@@ -328,10 +328,12 @@ function CustomAppHistory({
 export function AppHistory({
   current,
   selected,
+  enabled,
   children,
 }: {
   readonly current: ArtcraftApp | undefined;
   readonly selected: ShellAppEntry | null | undefined;
+  readonly enabled: boolean;
   readonly children: (slot: HistorySlot | null) => ReactNode;
 }) {
   const environmentId = usePrimaryEnvironmentId();
@@ -340,6 +342,7 @@ export function AppHistory({
   const state = useEnvironmentQuery(
     environmentId && appId ? customAppsState({ environmentId, input: {} }) : null,
   );
+  if (!enabled) return children(null);
   if (selected) {
     return environmentId && appId && state.data?.apps[appId] ? (
       <CustomAppHistory
