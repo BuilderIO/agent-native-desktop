@@ -30,6 +30,7 @@ import {
   makeClaudeRestartReplayHarness,
 } from "../Adapters/ClaudeAdapterV2.testkit.ts";
 import { CodexOrchestratorReplayHarness } from "../Adapters/CodexAdapterV2.testkit.ts";
+import * as EffectOutbox from "../EffectOutbox.ts";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
@@ -404,9 +405,18 @@ const readFinishedAgentTranscript = Effect.gen(function* () {
  * reaches a thread lock. Only that service reads exactly these records.
  */
 const holdFollowUp =
-  (reached: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
+  (
+    reached: Deferred.Deferred<void>,
+    release: Deferred.Deferred<void>,
+    queueChecked: Deferred.Deferred<void>,
+  ) =>
   (store: ProjectionStore.ProjectionStoreV2Shape): ProjectionStore.ProjectionStoreV2Shape => ({
     ...store,
+    // The root checkpoint emits a run update. Its queue check runs under the command lock.
+    canStartQueuedRun: (threadId) =>
+      store
+        .canStartQueuedRun(threadId)
+        .pipe(Effect.tap(() => Deferred.succeed(queueChecked, undefined))),
     getThreadRecords: (threadId, fields, filter) =>
       Effect.gen(function* () {
         if (fields.join() === "messages,runs,providerTurns") {
@@ -470,6 +480,7 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
       const rootRunId = idAllocator.derive.run({ threadId, ordinal: 1 });
       const reached = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
+      const queueChecked = yield* Deferred.make<void>();
       const commandHeld = yield* Deferred.make<void>();
       const layerCommandExecutor = Layer.effect(
         ThreadCommandExecutor.ThreadCommandExecutor,
@@ -490,7 +501,7 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
         const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
         const advance = (steps: ReadonlyArray<OrchestratorV2ScenarioStep>) =>
           runOrchestratorV2Scenario({ ...scenario, steps });
         const projection = orchestrator.getThreadProjection(threadId);
@@ -501,7 +512,11 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
         ]);
         yield* Deferred.await(reached);
         yield* advance([{ type: "await_no_background_work", threadId }]);
-        yield* worker.drain();
+        // The daemon can already own the root checkpoint when drain finds nothing to claim.
+        yield* outbox.awaitSettled(`effect:checkpoint.capture:${rootRunId}`);
+        // Join the separate run-update reaction before probing the pause.
+        yield* Deferred.await(queueChecked);
+        yield* executor.withLock(threadId, Effect.void);
         const saved = yield* projection;
         assert.deepEqual(
           saved.runs.map((run) => run.status),
@@ -518,11 +533,17 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
         if (Option.isSome(idle)) yield* idle.value;
 
         const token = yield* safety.prepare;
-        if (arrivesDuringPause && token !== null) {
+        if (arrivesDuringPause) {
+          assert.isNotNull(token, "without the queue the idle executor must grant a pause");
           assert.isFalse(yield* executor.pauseHeldWork);
           yield* Deferred.succeed(release, undefined);
           // The real dispatch is now waiting at the real lock.
           yield* Deferred.await(commandHeld);
+          assert.lengthOf(
+            (yield* projection).runs,
+            1,
+            "the follow-up is still waiting to dispatch",
+          );
         }
         const allowed = token !== null && (yield* safety.confirm(token));
         if (arrivesDuringPause) {
@@ -557,7 +578,7 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
                 databaseLayer: layerDatabase,
                 runContinuationWorker: true,
                 commandExecutorLayer: layerCommandExecutor,
-                wrapProjectionStore: holdFollowUp(reached, release),
+                wrapProjectionStore: holdFollowUp(reached, release, queueChecked),
               },
             ),
             // The same executor as the replay runtime: one pause and one command lock.
