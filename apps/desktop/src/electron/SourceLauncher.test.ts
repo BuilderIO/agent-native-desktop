@@ -1294,9 +1294,11 @@ it("keeps Picker pending through busy work, a close veto and a failed load until
     expect(desktop.load.mock.calls).toEqual([["sidebar"], ["combined", "combined"], ["sidebar"]]);
     expect(desktop.rollback).not.toHaveBeenCalled();
     expect(await pending()).toEqual([id]);
+    expect(await list()).not.toMatchObject({ t3Current: true });
     await expect(reopen()).resolves.toMatchObject({ reopened: true });
     expect(desktop.load).toHaveBeenLastCalledWith("combined", "combined");
     expect(await pending()).toEqual([]);
+    expect(await list()).toMatchObject({ t3Current: true });
   } finally {
     desktop.current.mockResolvedValue(undefined);
     desktop.installedPatches.mockResolvedValue([]);
@@ -2400,9 +2402,10 @@ it("rechecks a public T3 revision after setup and before staging the reviewed pa
 it("reserves the filtered Excalidraw setup cost for either stock mod without changing sibling plans", async () => {
   await using app = await fixture();
   const result = await app.handle({ action: "reviewedList" }, windowOwner());
-  if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+  const items = "reviewedStatus" in result && result.reviewedStatus?.items;
+  if (!items) throw new Error("Missing catalog");
   const costs = (appId: string) =>
-    result.reviewedStatus.items.filter((row) => row.appId === appId).map((row) => row.setupGB);
+    items.filter((row) => row.appId === appId).map((row) => row.setupGB);
   expect(costs("excalidraw")).toEqual([4, 4]);
   expect(costs("squoosh")).toEqual([5]);
 });
@@ -2712,7 +2715,7 @@ it("retries only the latest saved native edition when standalone work finishes",
 it("activates a reviewed T3 mod after commit without a renderer event", async () => {
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
-  desktop.cached.mockResolvedValueOnce([validate(sidebar)]);
+  desktop.cached.mockResolvedValueOnce([validate(sidebar), validate(picker)]);
   await app.handle({ action: "open" }, owner);
   const list = async () => {
     const result = await app.handle({ action: "reviewedList" }, owner);
@@ -2722,14 +2725,33 @@ it("activates a reviewed T3 mod after commit without a renderer event", async ()
   const id = (await list()).items.find((item) => item.name === sidebar.name)!.id;
   desktop.applyReviewed.mockResolvedValueOnce("edition");
   desktop.current.mockResolvedValue("edition");
+  const finish = Promise.withResolvers<string>();
   try {
     await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
     await vi.waitFor(async () => expect((await list()).busy).toBe(false));
     expect(desktop.load.mock.calls).toEqual([["stock"], ["edition", "edition"]]);
+    expect(await list()).toMatchObject({ t3Current: true });
     expect(desktop.closeForReopen).toHaveBeenCalledTimes(1);
     await app.handle({ action: "reopenT3" }, owner);
     expect(desktop.open).toHaveBeenCalledTimes(2);
+    desktop.installedPatches.mockResolvedValue([sidebar.patch]);
+    const next = (await list()).items.find((item) => item.name === picker.name)!;
+    desktop.applyReviewed.mockImplementationOnce(() => finish.promise);
+    await app.handle({ action: "reviewedInstall", ids: [next.id] }, owner);
+    await vi.waitFor(() => expect(desktop.applyReviewed).toHaveBeenCalledTimes(2));
+    expect(await list()).toMatchObject({
+      busy: true,
+      t3Current: true,
+      items: expect.arrayContaining([
+        expect.objectContaining({ id, installed: true }),
+        expect.objectContaining({ id: next.id, phase: "building" }),
+      ]),
+    });
   } finally {
+    desktop.current.mockResolvedValue("combined");
+    finish.resolve("combined");
+    await vi.waitFor(async () => expect((await list()).busy).toBe(false));
+    desktop.installedPatches.mockResolvedValue([]);
     desktop.current.mockResolvedValue(undefined);
   }
 });

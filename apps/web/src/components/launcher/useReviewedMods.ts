@@ -50,7 +50,7 @@ export type ReviewedMods = {
 import { useSyncExternalStore } from "react";
 import { msg, useMessages } from "gt-react";
 import { m as message } from "~/i18n/messages";
-import { noteModChanges, useLibrary } from "./library";
+import { didReloadT3, noteModChanges, useLibrary } from "./library";
 import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
@@ -61,7 +61,7 @@ import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 export type ReviewedStatus = Pick<
   ReviewedMods,
   "items" | "busy" | "canRetry" | "error" | "loading"
->;
+> & { t3Current?: boolean };
 type Command =
   | "reviewedList"
   | "reviewedInstall"
@@ -241,11 +241,16 @@ async function request(
       update({ ...state, items: previousItems, busy: wasBusy, loading: false });
       return;
     }
+    // T3 can activate each saved edition before the rest of the queue settles.
+    if (reviewedStatus.t3Current) didReloadT3();
     if (state.busy) {
       const previous = new Map(state.items.map((item) => [item.id, item.installed]));
       noteModChanges(
         reviewedStatus.items.filter(
-          (item) => previous.has(item.id) && previous.get(item.id) !== item.installed,
+          (item) =>
+            !(reviewedStatus.t3Current && item.appId === "t3") &&
+            previous.has(item.id) &&
+            previous.get(item.id) !== item.installed,
         ),
       );
     }
