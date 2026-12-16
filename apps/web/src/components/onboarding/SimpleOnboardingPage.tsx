@@ -284,7 +284,7 @@ export function SimpleOnboardingPage({
                   onClick={() => {
                     trackDesktopEvent(
                       "onboarding.plan_selected",
-                      { plan: "more_providers", alreadyConnected: false, directToStore },
+                      { plan: "more_providers", alreadyConnected: false },
                       environmentId,
                     );
                     onExit?.();
