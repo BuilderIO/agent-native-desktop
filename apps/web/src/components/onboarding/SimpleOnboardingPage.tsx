@@ -133,12 +133,22 @@ function usePlanCopy(plan: OnboardingPlanId) {
 }
 
 interface SimpleOnboardingPageProps {
+  /** Render inside a dialog: no page chrome, no full-height shell. */
+  readonly embedded?: boolean;
+  /** One line shown under the heading, replacing the default sub-copy. */
+  readonly context?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly onExit?: (() => void | Promise<void>) | undefined;
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
 }
 
-export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOnboardingPageProps) {
+export function SimpleOnboardingPage({
+  environmentId,
+  onDone,
+  onExit,
+  embedded = false,
+  context,
+}: SimpleOnboardingPageProps) {
   const gt = useGT();
   const navigate = useNavigate();
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
@@ -209,121 +219,141 @@ export function SimpleOnboardingPage({ environmentId, onDone, onExit }: SimpleOn
     setActivePlan(summary.id);
   };
 
+  const body = (
+    <div
+      ref={(node) => {
+        if (node) markStoreStep("setup");
+      }}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background",
+        embedded && "rounded-2xl",
+      )}
+    >
+      {!embedded && (isElectron || onExit) ? (
+        <WorkspacePageHeader electron={isElectron} className="pl-(--workspace-controls-left)">
+          {onExit ? (
+            <Button size="sm" variant="ghost-muted" onClick={onExit}>
+              <ArrowLeftIcon className="size-3.5" />
+              {gt("Settings")}
+            </Button>
+          ) : null}
+        </WorkspacePageHeader>
+      ) : null}
+      <div
+        className={cn(
+          "flex flex-1 flex-col items-center justify-center px-6",
+          embedded ? "py-8" : "py-10",
+        )}
+      >
+        <div className="w-full max-w-md">
+          {activePlan === null ? (
+            <>
+              <div className="flex flex-col items-center text-center">
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                  <T>Connect your AI</T>
+                </h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  {context ? (
+                    context
+                  ) : (
+                    <>
+                      <T>Connect an account to start chatting.</T>
+                      <br />
+                      <T>You can connect more than one.</T>
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="mt-7 flex flex-col gap-3">
+                {summaries.map((summary) => (
+                  <PlanChoiceButton
+                    key={summary.id}
+                    summary={summary}
+                    disabled={finishing}
+                    onClick={() => handleSelectPlan(summary)}
+                  />
+                ))}
+
+                {/* Other harnesses use the same provider setup as Settings. */}
+                <Button
+                  className="self-center"
+                  size="xs"
+                  variant="ghost-subtle"
+                  disabled={finishing}
+                  onClick={() => {
+                    onExit?.();
+                    void navigate({ to: "/settings/providers" });
+                  }}
+                >
+                  <T>More providers</T>
+                  <ChevronRightIcon className="size-3" />
+                </Button>
+
+                <Button
+                  className="self-center"
+                  size="sm"
+                  variant="ghost-muted"
+                  disabled={finishing}
+                  onClick={() => advanceAfterPlan()}
+                >
+                  <T>Explore without AI</T>
+                </Button>
+              </div>
+            </>
+          ) : null}
+          {(
+            [
+              ["chatgpt", chatgpt],
+              ["claude", claude],
+            ] as const
+          ).map(([plan, summary]) => {
+            if (!startedCliPlans.has(plan)) return null;
+            return (
+              <div
+                key={plan + ":" + summary.instanceId}
+                className="mt-6"
+                hidden={activePlan !== plan}
+              >
+                <CliPlanConnectStep
+                  environmentId={environmentId}
+                  plan={plan}
+                  summary={summary}
+                  instanceConfig={providerInstances[summary.instanceId]}
+                  onBack={() => setActivePlan(null)}
+                  onCancel={() => {
+                    setStartedCliPlans((plans) => {
+                      const remaining = new Set(plans);
+                      remaining.delete(plan);
+                      return remaining;
+                    });
+                    setActivePlan(null);
+                  }}
+                  onConnected={() => advanceAfterPlan(plan)}
+                  onChooseAnother={activePlan === plan ? undefined : () => setActivePlan(null)}
+                />
+              </div>
+            );
+          })}
+          {finishStatus === "failed" ? (
+            <p role="alert" className="mt-3 text-center text-sm text-destructive">
+              {gt("Setup did not finish. Please try again.")}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+
+  if (embedded) return body;
+
   return (
     <SidebarInset
       {...contentArea}
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div
-        ref={(node) => {
-          if (node) markStoreStep("setup");
-        }}
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background"
-      >
-        {isElectron || onExit ? (
-          <WorkspacePageHeader electron={isElectron} className="pl-(--workspace-controls-left)">
-            {onExit ? (
-              <Button size="sm" variant="ghost-muted" onClick={onExit}>
-                <ArrowLeftIcon className="size-3.5" />
-                {gt("Settings")}
-              </Button>
-            ) : null}
-          </WorkspacePageHeader>
-        ) : null}
-        <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
-          <div className="w-full max-w-md">
-            {activePlan === null ? (
-              <>
-                <div className="flex flex-col items-center text-center">
-                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                    <T>Connect your AI</T>
-                  </h1>
-                  <p className="mt-1.5 text-sm text-muted-foreground">
-                    <T>Connect an account to start chatting.</T>
-                    <br />
-                    <T>You can connect more than one.</T>
-                  </p>
-                </div>
-
-                <div className="mt-7 flex flex-col gap-3">
-                  {summaries.map((summary) => (
-                    <PlanChoiceButton
-                      key={summary.id}
-                      summary={summary}
-                      disabled={finishing}
-                      onClick={() => handleSelectPlan(summary)}
-                    />
-                  ))}
-
-                  {/* Other harnesses use the same provider setup as Settings. */}
-                  <Button
-                    className="self-center"
-                    size="xs"
-                    variant="ghost-subtle"
-                    disabled={finishing}
-                    onClick={() => {
-                      onExit?.();
-                      void navigate({ to: "/settings/providers" });
-                    }}
-                  >
-                    <T>More providers</T>
-                    <ChevronRightIcon className="size-3" />
-                  </Button>
-
-                  <Button
-                    className="self-center"
-                    size="sm"
-                    variant="ghost-muted"
-                    disabled={finishing}
-                    onClick={() => advanceAfterPlan()}
-                  >
-                    <T>Explore without AI</T>
-                  </Button>
-                </div>
-              </>
-            ) : null}
-            {(
-              [
-                ["chatgpt", chatgpt],
-                ["claude", claude],
-              ] as const
-            ).map(([plan, summary]) => {
-              if (!startedCliPlans.has(plan)) return null;
-              return (
-                <div
-                  key={plan + ":" + summary.instanceId}
-                  className="mt-6"
-                  hidden={activePlan !== plan}
-                >
-                  <CliPlanConnectStep
-                    environmentId={environmentId}
-                    plan={plan}
-                    summary={summary}
-                    instanceConfig={providerInstances[summary.instanceId]}
-                    onBack={() => setActivePlan(null)}
-                    onCancel={() => {
-                      setStartedCliPlans((plans) => {
-                        const remaining = new Set(plans);
-                        remaining.delete(plan);
-                        return remaining;
-                      });
-                      setActivePlan(null);
-                    }}
-                    onConnected={() => advanceAfterPlan(plan)}
-                    onChooseAnother={activePlan === plan ? undefined : () => setActivePlan(null)}
-                  />
-                </div>
-              );
-            })}
-            {finishStatus === "failed" ? (
-              <p role="alert" className="mt-3 text-center text-sm text-destructive">
-                {gt("Setup did not finish. Please try again.")}
-              </p>
-            ) : null}
-          </div>
-        </div>
-      </div>
+      {body}
     </SidebarInset>
   );
 }

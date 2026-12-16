@@ -178,6 +178,7 @@ import {
   useLauncherChatStyle,
   useLauncherPreview,
 } from "../lib/appLauncher";
+import { requestConnectAi } from "../lib/connectAi";
 import { resolvePreferredModelSelectionForPlan } from "../onboarding/simpleOnboarding.logic";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
@@ -3311,7 +3312,6 @@ export default function ChatView(props: ChatViewProps) {
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
-    connectAiStable,
     openProviderSetupStable,
   } = useComposerSelection({
     environmentId,
@@ -3332,8 +3332,20 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
-  const [connectingThread, setConnectingThread] = useState<string | null>(null);
-  const connectInApp = useStableCallback(() => setConnectingThread(routeThreadKey));
+  const connectAi = useStableCallback(() =>
+    requestConnectAi({
+      onConnected: (plan) => {
+        if (currentRouteThreadKeyRef.current !== routeThreadKey) return;
+        setExploringWithoutAI(false);
+        const selection = resolvePreferredModelSelectionForPlan(
+          plan,
+          providerStatuses,
+          settings.providerInstances,
+        );
+        if (selection) onProviderModelSelectStable(selection.instanceId, selection.model);
+      },
+    }),
+  );
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -4468,7 +4480,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 onProviderModelSelect={onProviderModelSelectStable}
                                 onOpenProviderSetup={openProviderSetupStable}
-                                onConnectAi={initialAppChat ? connectInApp : connectAiStable}
+                                onConnectAi={connectAi}
                                 getModelDisabledReason={getModelDisabledReason}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}
                                 focusComposer={focusComposerStable}
@@ -4809,24 +4821,6 @@ export default function ChatView(props: ChatViewProps) {
         onConfirm={onConfirmRevertStable}
       />
       {embedded ? null : <LinkPullRequestDialogHost />}
-      {connectingThread === routeThreadKey && initialAppChat && (
-        <Suspense fallback={null}>
-          <WelcomeDialog
-            environmentId={environmentId}
-            onConnect={(plan) => {
-              setConnectingThread(null);
-              if (!plan || currentRouteThreadKeyRef.current !== routeThreadKey) return;
-              setExploringWithoutAI(false);
-              const selection = resolvePreferredModelSelectionForPlan(
-                plan,
-                providerStatuses,
-                settings.providerInstances,
-              );
-              if (selection) onProviderModelSelectStable(selection.instanceId, selection.model);
-            }}
-          />
-        </Suspense>
-      )}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost threadKey={routeThreadKey} />
     </div>
@@ -4855,9 +4849,6 @@ function PreviewSessionSync(props: { readonly threadRef: ScopedThreadRef }) {
 }
 
 const StorePreview = lazy(() => import("./launcher/StorePreview"));
-const WelcomeDialog = lazy(async () => ({
-  default: (await import("./settings/WelcomeSettingsDialog")).WelcomeSettingsDialog,
-}));
 const SourceTurnStatus = lazy(async () => ({
   default: (await import("./launcher/SourceTurnStatus")).SourceTurnStatus,
 }));

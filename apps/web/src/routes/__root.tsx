@@ -23,6 +23,7 @@ import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
+import { ConnectAiDialogHost } from "../components/ConnectAiDialogHost";
 import { ModTransferDialogHost } from "../components/customApps/ModTransfer";
 import { SaveAsModDialogHost } from "../components/customApps/SaveAsModItem";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
@@ -238,6 +239,7 @@ function RootRouteBranch() {
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
       <ConfirmDialogHost />
+      <ConnectAiDialogHost />
       {isElectron ? <SaveAsModDialogHost /> : null}
       {isElectron ? <ModTransferDialogHost /> : null}
       <WorktreeLayoutApprovalDialogHost />

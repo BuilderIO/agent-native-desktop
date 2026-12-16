@@ -27,6 +27,7 @@ import { canGet, editors, setEditor, startLocalApp } from "./library";
 import { source, type AppListing, type CommunityListing } from "./sourceClient";
 import { choices, startSourceAgent } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
+import { requestConnectAi } from "~/lib/connectAi";
 
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
 function Listing({ app }: { app: AppListing }) {
@@ -262,7 +263,7 @@ function AgentSetup({
                     : gt("Continue")}
             </Button>
           ) : (
-            <Button onClick={() => void nav({ to: "/settings/providers" })}>
+            <Button onClick={() => requestConnectAi({ context: gt("Connect AI to continue") })}>
               {gt("Connect AI")}
             </Button>
           )}
