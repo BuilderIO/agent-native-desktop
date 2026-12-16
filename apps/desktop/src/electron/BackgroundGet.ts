@@ -7,7 +7,12 @@ type InstallRuntime = (
 ) => Promise<string>;
 
 export function createBackgroundGets(
-  onStage: (app: string, stage: GetStage | null, startedAt: number) => void = () => {},
+  onStage: (
+    app: string,
+    stage: GetStage | null,
+    startedAt: number,
+    owner: Electron.WebContents,
+  ) => void = () => {},
 ) {
   const pending = new Map<
     string,
@@ -49,9 +54,9 @@ export function createBackgroundGets(
     owner.once("render-process-gone", cancel);
     owner.once("did-navigate", cancel);
     try {
-      onStage(app, "downloading", startedAt);
+      onStage(app, "downloading", startedAt, owner);
       const version = await install(signal, beforePublish, (stage) => {
-        if (!signal.aborted) onStage(app, stage, startedAt);
+        if (!signal.aborted) onStage(app, stage, startedAt, owner);
       });
       signal.throwIfAborted();
       return { version };
@@ -60,7 +65,7 @@ export function createBackgroundGets(
       throw error;
     } finally {
       pending.delete(requestId);
-      onStage(app, null, startedAt);
+      onStage(app, null, startedAt, owner);
       owner.removeListener("destroyed", cancel);
       owner.removeListener("render-process-gone", cancel);
       owner.removeListener("did-navigate", cancel);
@@ -70,6 +75,12 @@ export function createBackgroundGets(
 
   return {
     start,
+    has(app: string) {
+      return Array.from(pending.values()).some((job) => job.app === app);
+    },
+    ownerOf(app: string) {
+      return Array.from(pending.values()).find((job) => job.app === app)?.owner;
+    },
     async cancel(requestId: string | undefined, owner: Electron.WebContents | undefined) {
       const job = requestId && pending.get(requestId);
       if (!job || job.owner !== owner) return { cancelled: false };

@@ -17,6 +17,7 @@ export interface ReviewedChange {
     replacement?: { id: string; patch: string };
   }[];
   signal: AbortSignal;
+  beforePublish?: () => void;
 }
 
 interface Repo<E> {
@@ -167,6 +168,7 @@ export async function commitReviewed<
     if ((await repo.snapshot()) !== after)
       throw new Error("The draft changed during installation.");
     signal.throwIfAborted();
+    change.beforePublish?.();
     await ops.publish(pending, {
       ...current,
       saved: undo ? current.previous : candidate,

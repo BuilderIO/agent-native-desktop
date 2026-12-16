@@ -321,9 +321,10 @@ it("replays the entire saved tree with a three-way merge and rolls back across r
   expect(await restored.diff()).toBe("");
   expect(await restored.current()).toBe(original);
   expect((await restored.status()).updatePending).toBe(true);
-  await restored.upgrade(true);
+  expect((await restored.status()).skipAutomatic).toBe(true);
+  expect(await restored.upgrade(true)).toBe("skipped");
   expect(await restored.current()).toBe(original);
-  await restored.upgrade();
+  expect(await restored.upgrade()).toBe("updated");
   expect((await restored.status()).updatePending).toBeFalsy();
   expect(await restored.current()).not.toBe(original);
 });
@@ -1009,4 +1010,105 @@ it("automatic adaptation activates the local T3 build and removes its exact chan
   } finally {
     await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
   }
+});
+
+it("carries adapted mod receipts through unrelated Keep edits and drops them on overlapping edits", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-keep-"));
+  const { engine, pin, css, cwd } = await setup(root.path);
+  const patch =
+    "diff --git a/apps/web/src/index.css b/apps/web/src/index.css\n--- a/apps/web/src/index.css\n+++ b/apps/web/src/index.css\n@@ -1 +1 @@\n-body {}\n+body { color: blue; }\n";
+  const target = {
+    version: 1 as const,
+    app: "t3" as const,
+    base: pin,
+    name: "Colors",
+    instructions: "Change the color.",
+    patch,
+  };
+  const mods = [target];
+  const { candidate } = await engine.adapt({ action: "reviewedAdapt", mods });
+  if (!candidate) throw new Error("No candidate");
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(candidate.workspace, "apps/web/src/index.css"),
+      "body { color: green; }\n",
+    );
+    const { patch: expected } = await engine.adapt({ action: "reviewedInspect", mods, candidate });
+    expect(
+      (await engine.adapt({ action: "reviewedApply", mods, candidate, expected })).applied,
+    ).toBe(true);
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
+
+  // An unrelated second-file edit followed by Preview -> Keep must preserve the adapted receipt.
+  const other = NodePath.join(cwd, "apps/web/src/other.ts");
+  await NodeFSP.writeFile(other, "export const kept = true;\n");
+  await engine.preview();
+  await engine.save();
+
+  const cold = createSourceEditions(root.path, pin);
+  expect(await cold.installedPatches([patch])).toEqual([patch]);
+  const signal = new AbortController().signal;
+  await cold.applyReviewed({
+    operation: "remove",
+    patches: [{ id: "t3:" + sourceModKey(target), name: target.name, patch }],
+    signal,
+  });
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
+  expect(await NodeFSP.readFile(other, "utf8")).toBe("export const kept = true;\n");
+
+  // Restore the adapted edition, then make an overlapping edit to index.css -> Keep must drop the stale receipt.
+  await cold.applyReviewed({ operation: "undo", patches: [], signal });
+  expect(await cold.installedPatches([patch])).toEqual([patch]);
+  await NodeFSP.writeFile(css, "body { color: purple; }\n");
+  await cold.preview();
+  await cold.save();
+  expect(await createSourceEditions(root.path, pin).installedPatches([patch])).toEqual([]);
+});
+
+it("applies, recognizes, and removes an adapted mod on a drifted T3 revision", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "adapt-drift-"),
+  );
+  const { cwd, css, update } = await setup(root.path);
+  const newerPin = await update("body { margin: 0; }\n");
+  const drifted = createSourceEditions(root.path, newerPin);
+  expect((await drifted.status()).updatePending).toBe(true);
+  const patch =
+    "diff --git a/apps/web/src/index.css b/apps/web/src/index.css\n--- a/apps/web/src/index.css\n+++ b/apps/web/src/index.css\n@@ -1 +1 @@\n-body { margin: 0; }\n+body { margin: 0; color: blue; }\n";
+  const target = {
+    version: 1 as const,
+    app: "t3" as const,
+    base: newerPin,
+    name: "Colors",
+    instructions: "Change the color.",
+    patch,
+  };
+  const mods = [target];
+  const { candidate } = await drifted.adapt({ action: "reviewedAdapt", mods });
+  if (!candidate) throw new Error("No candidate");
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(candidate.workspace, "apps/web/src/index.css"),
+      "body { color: teal; }\n",
+    );
+    const { patch: expected } = await drifted.adapt({ action: "reviewedInspect", mods, candidate });
+    const result = await drifted.adapt({ action: "reviewedApply", mods, candidate, expected });
+    expect(result.applied).toBe(true);
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
+  expect(await NodeFSP.readFile(NodePath.join(cwd, "apps/web/src/index.css"), "utf8")).toBe(
+    "body { color: teal; }\n",
+  );
+  expect(await createSourceEditions(root.path, newerPin).installedPatches([patch])).toEqual([
+    patch,
+  ]);
+  await drifted.applyReviewed({
+    operation: "remove",
+    patches: [{ id: "t3:" + sourceModKey(target), name: target.name, patch }],
+    signal: new AbortController().signal,
+  });
+  expect(await NodeFSP.readFile(css, "utf8")).toBe("body {}\n");
 });

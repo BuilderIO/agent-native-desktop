@@ -3184,3 +3184,34 @@ it("automatic adaptation preserves an overlapping Excalidraw draft and index acr
     await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
   }
 });
+
+it("preserves adapted mod receipts across an unrelated Preview and Keep in a managed editor", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "adapt-fig-keep-"),
+  );
+  const { fixture, mgr, id, cwd, menu, one } = await figAdaptationFixture(tmp.path);
+  try {
+    expect(await one.apply()).toEqual({ applied: true });
+  } finally {
+    await NodeFSP.rm(one.workspace, { recursive: true, force: true });
+  }
+  const secondFile = NodePath.join(cwd, "apps/figcraft-web/src/web.rs");
+  const originalSecond = await NodeFSP.readFile(secondFile, "utf8");
+  await NodeFSP.writeFile(secondFile, originalSecond + "\n// user edit\n");
+  const patch = await mgr.diff(id);
+  await mgr.preview(id, patch);
+  await mgr.save(id);
+
+  const cold = fixture.makeManager();
+  const entry = (await cold.batchPatch(id))!;
+  expect(entry.installed).toBe(true);
+  await cold.applyReviewed(id, {
+    operation: "remove",
+    patches: [
+      { id: `${id}:${NodeCrypto.hash("sha256", entry.text)}`, name: "Test", patch: entry.text },
+    ],
+    signal: new AbortController().signal,
+  });
+  expect(await NodeFSP.readFile(NodePath.join(cwd, menu), "utf8")).toContain("Default");
+  expect(await NodeFSP.readFile(secondFile, "utf8")).toContain("// user edit");
+});

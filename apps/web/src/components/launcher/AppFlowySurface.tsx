@@ -113,6 +113,13 @@ function BuildSection({
             disabled={!!busy || (!source?.changed && !previewReady)}
             onClick={() =>
               void run("discard", async () => {
+                if (
+                  !(await requestConfirmDialog(
+                    gt("Discard all unsaved source changes to {name}?", { name: "AppFlowy" }),
+                    { variant: "destructive" },
+                  ))
+                )
+                  return;
                 await appflowySourceDiscard();
                 setPatch("");
                 await refresh();
@@ -145,9 +152,15 @@ function BuildSection({
         <Button
           size="sm"
           variant="ghost"
-          disabled={!!busy || !source?.canRollback}
+          disabled={!!busy || !source?.canRollback || !!source?.changed || previewReady}
           onClick={() =>
             void run("rollback", async () => {
+              if (
+                !(await requestConfirmDialog(
+                  gt("Restore the previous version of {name}?", { name: "AppFlowy" }),
+                ))
+              )
+                return;
               await appflowySourceRollback();
               setPatch("");
               await refresh();

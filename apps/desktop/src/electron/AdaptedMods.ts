@@ -28,6 +28,28 @@ export async function writeAdapted(dir: string, mods: readonly AdaptedMod[]) {
       flag: "wx",
     });
 }
+export async function carryAdapted(
+  saved: readonly AdaptedMod[],
+  repo: {
+    indexed(args: string[], input?: string): Promise<string>;
+    tree(): Promise<string>;
+  },
+  tree: string,
+): Promise<AdaptedMod[]> {
+  if (!saved.length) return [];
+  const kept: AdaptedMod[] = [];
+  for (const mod of saved) {
+    try {
+      await repo.indexed(["read-tree", tree]);
+      await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "--reverse", "-"], mod.patch);
+      await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], mod.patch);
+      if ((await repo.tree()) === tree) kept.push(mod);
+    } catch {
+      // Overlapping edits invalidate an adapted receipt; drop it so removal never reverts user work.
+    }
+  }
+  return kept;
+}
 export function adaptedChange(
   saved: readonly AdaptedMod[],
   change: ReviewedChange,

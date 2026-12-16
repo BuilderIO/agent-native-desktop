@@ -1,6 +1,7 @@
 import { T, useGT } from "gt-react";
 import { ExternalLinkIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import {
   gitLaunchPreview,
@@ -162,6 +163,15 @@ export function GitDesktopSourceEditor() {
                 disabled={!!busy || (!state.changed && !state.previewReady)}
                 onClick={() =>
                   void run("discard", async () => {
+                    if (
+                      !(await requestConfirmDialog(
+                        gt("Discard all unsaved source changes to {name}?", {
+                          name: "Agent Native Git",
+                        }),
+                        { variant: "destructive" },
+                      ))
+                    )
+                      return;
                     const reply = await gitSourceDiscard();
                     if (reply.status) setState(reply.status);
                     setPatch("");
@@ -173,9 +183,17 @@ export function GitDesktopSourceEditor() {
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={!!busy || !state.canRollback}
+                disabled={!!busy || !state.canRollback || state.changed || state.previewReady}
                 onClick={() =>
                   void run("rollback", async () => {
+                    if (
+                      !(await requestConfirmDialog(
+                        gt("Restore the previous version of {name}?", {
+                          name: "Agent Native Git",
+                        }),
+                      ))
+                    )
+                      return;
                     const reply = await gitSourceRollback();
                     if (reply.status) setState(reply.status);
                     setPatch("");

@@ -677,38 +677,6 @@ function SourceSession({
                 {gt("Discard")}
               </Button>
             </div>
-            {pendingSwitch ? (
-              <div
-                role={pendingSwitch.kind === "failed" ? "alert" : "status"}
-                className="space-y-2 rounded-lg border bg-muted/40 p-3 text-xs"
-              >
-                <p className="leading-relaxed text-muted-foreground">
-                  {pendingSwitch.kind === "failed"
-                    ? gt(
-                        "Could not check the {name} edition status. Your live board was kept open.",
-                        {
-                          name,
-                        },
-                      )
-                    : pendingSwitch.toLocal
-                      ? gt(
-                          "Your local {name} build is ready. Export any unsaved work on {host}, then switch when ready.",
-                          { name, host: pendingSwitch.host },
-                        )
-                      : gt(
-                          "{name} was reset to the website. Export any unsaved local work, then switch back to {host} when ready.",
-                          { name, host: pendingSwitch.host },
-                        )}
-                </p>
-                <Button size="compact" variant="outline" onClick={onEditionChange}>
-                  {pendingSwitch.kind === "failed"
-                    ? gt("Retry switch")
-                    : pendingSwitch.toLocal
-                      ? gt("Switch to local edition")
-                      : gt("Switch to website")}
-                </Button>
-              </div>
-            ) : null}
           </>
         ) : status?.previewing ? (
           <div className="space-y-3 rounded-xl border bg-muted/40 p-3">

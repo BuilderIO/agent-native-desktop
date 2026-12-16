@@ -8,6 +8,7 @@ import {
   Undo2Icon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { useDBeaverBridge } from "./dbeaverBridge";
@@ -148,6 +149,13 @@ function SourceSection({
               disabled={!!busy || (!state.changed && !state.previewReady)}
               onClick={() =>
                 void run("discard", async () => {
+                  if (
+                    !(await requestConfirmDialog(
+                      gt("Discard all unsaved source changes to {name}?", { name: "DBeaver" }),
+                      { variant: "destructive" },
+                    ))
+                  )
+                    return;
                   await dbeaverSourceDiscard();
                   setPatch("");
                   await refresh();
@@ -159,9 +167,15 @@ function SourceSection({
             <Button
               size="sm"
               variant="ghost"
-              disabled={!!busy || !state.canRollback}
+              disabled={!!busy || !state.canRollback || state.changed || state.previewReady}
               onClick={() =>
                 void run("rollback", async () => {
+                  if (
+                    !(await requestConfirmDialog(
+                      gt("Restore the previous version of {name}?", { name: "DBeaver" }),
+                    ))
+                  )
+                    return;
                   await dbeaverSourceRollback();
                   setPatch("");
                   await refresh();

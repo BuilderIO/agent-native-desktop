@@ -77,9 +77,13 @@ const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
 /** Maps the installer's message to a fixed kind; the message itself is never kept. */
 export function classifyFailure(error: string | undefined): ModJobFailureKind {
   const text = (error ?? "").toLowerCase();
-  if (text.includes("conflicts with the other changes")) return "conflict";
+  if (
+    text.includes("conflicts with the other changes") ||
+    text.includes("overlaps your saved changes")
+  )
+    return "conflict";
   if (text.includes("cannot be safely reversed")) return "irreversible";
-  if (text.includes("your draft changed during installation")) return "draft-changed";
+  if (text.includes("draft changed during installation")) return "draft-changed";
   return "unknown";
 }
 

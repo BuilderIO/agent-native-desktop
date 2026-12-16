@@ -391,6 +391,44 @@ describe("Agent Native Git edit, preview, keep and discard", () => {
     await expect(NodeFSP.stat(NodePath.join(repo, UI, "new.tsx"))).rejects.toThrow();
     expect(await source.previewEdition()).toBeNull();
   });
+
+  it("refuses rollback with dirty checkout, pending preview, or missing target commit", async () => {
+    const { source, repo, base } = await prepared();
+    await NodeFSP.writeFile(NodePath.join(repo, UI, "home.tsx"), "export const home = 'one';\n");
+    await source.preview(await source.diff());
+    await source.save();
+    await NodeFSP.writeFile(NodePath.join(repo, UI, "home.tsx"), "export const home = 'two';\n");
+    await source.preview(await source.diff());
+    await source.save();
+    const activeBefore = (await source.edition())!.appPath;
+
+    await NodeFSP.writeFile(NodePath.join(repo, UI, "home.tsx"), "export const home = 'draft';\n");
+    await NodeFSP.writeFile(NodePath.join(repo, UI, "untracked.tsx"), "export const u = 1;\n");
+    expect((await source.status()).canRollback).toBe(false);
+    await expect(source.rollback()).rejects.toThrow(/unsaved source changes/);
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    expect(await NodeFSP.readFile(NodePath.join(repo, UI, "home.tsx"), "utf8")).toContain("draft");
+    expect(await NodeFSP.readFile(NodePath.join(repo, UI, "untracked.tsx"), "utf8")).toContain(
+      "u = 1",
+    );
+
+    await source.preview(await source.diff());
+    expect((await source.status()).canRollback).toBe(false);
+    await expect(source.rollback()).rejects.toThrow(/preview before rolling back/);
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    await source.discard();
+
+    const editionsFile = NodePath.join(base, "editions.json");
+    const saved = JSON.parse(await NodeFSP.readFile(editionsFile, "utf8")) as {
+      previous: string | null;
+      commits: Record<string, string>;
+    };
+    saved.commits[saved.previous!] = "deadbeef".repeat(5);
+    await NodeFSP.writeFile(editionsFile, JSON.stringify(saved));
+    await expect(source.rollback()).rejects.toThrow();
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    expect(await NodeFSP.readFile(NodePath.join(repo, UI, "home.tsx"), "utf8")).toContain("two");
+  });
 });
 
 describe("Agent Native Git source gating", () => {
