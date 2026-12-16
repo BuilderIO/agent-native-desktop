@@ -13,7 +13,7 @@ vi.mock("./sourceClient", () => ({
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 
-it.each(["Agent Native Git", "PostHog"])("shows only Overview and Mods on %s", async (name) => {
+it.each(["GitHub Desktop", "PostHog"])("shows only Overview and Mods on %s", async (name) => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
