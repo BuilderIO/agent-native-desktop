@@ -4,7 +4,13 @@ import { source } from "./sourceClient";
 // The outgoing message survives draft promotion. Keep only digests, never patches or replies.
 const baselines = new Map<
   string,
-  { id: string; workspace: string; digest: string | null; stamp: string | undefined }
+  {
+    id: string;
+    prepared: boolean;
+    workspace: string;
+    digest: string | null;
+    stamp: string | undefined;
+  }
 >();
 
 async function readSourceDigest(id: string, workspace: string) {
@@ -19,8 +25,9 @@ async function readSourceDigest(id: string, workspace: string) {
 export async function rememberSourceDraft(
   workspace: string,
   messageId: string,
-  id = activeSourceChat(workspace),
+  preparedApp?: string,
 ) {
+  const id = preparedApp ?? activeSourceChat(workspace);
   if (!id) return;
   // A long preview can hold the checkout lock. Send normally with an unknown baseline in that case.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -30,11 +37,17 @@ export async function rememberSourceDraft(
       timer = setTimeout(() => resolve(null), 1500);
     }),
   ]).finally(() => clearTimeout(timer));
-  if (!before) {
+  if (!before && !preparedApp) {
     baselines.delete(messageId);
     return;
   }
-  baselines.set(messageId, { id, workspace, ...before });
+  baselines.set(messageId, {
+    id,
+    workspace,
+    prepared: !!preparedApp,
+    digest: before?.digest ?? null,
+    stamp: before?.stamp,
+  });
   if (baselines.size > 32) {
     const oldest = baselines.keys().next().value;
     if (oldest) baselines.delete(oldest);
@@ -44,4 +57,9 @@ export async function rememberSourceDraft(
 export function sourceBaseline(messageId: string, id: string, workspace: string) {
   const entry = baselines.get(messageId);
   return entry?.id === id && entry.workspace === workspace ? entry : null;
+}
+
+export function preparedSourceWorkspace(messageId: string, id: string) {
+  const entry = baselines.get(messageId);
+  return entry?.prepared && entry.id === id ? entry.workspace : null;
 }

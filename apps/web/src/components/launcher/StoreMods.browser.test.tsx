@@ -24,6 +24,11 @@ const source = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
   return vi.fn();
 });
+// Isolate card behavior from app acquisition. AppGet covers the real readiness handshake.
+vi.mock("./library", async (load) => ({
+  ...(await load<typeof import("./library")>()),
+  acquireForMod: async () => true,
+}));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.unstubAllGlobals();
 
@@ -167,12 +172,13 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
     await expect.element(add).toBeEnabled();
     await add.click();
   }
-  expect([...started]).toEqual(items.map((i) => i.id));
+  await vi.waitFor(() => expect([...started]).toEqual([items[0]!.id, items[2]!.id]));
   await expect.element(screen.getByRole("button", { name: "Cancel" }).first()).toBeVisible();
   await screen.rerender(<div />);
   finished = true;
   await screen.rerender(view());
   await expect.element(screen.getByRole("button", { name: "Remove Compact rows" })).toBeVisible();
+  await vi.waitFor(() => expect([...started]).toEqual([items[0]!.id, items[2]!.id, items[1]!.id]));
   const group = screen.getByRole("button", { name: "Undo last change" });
   const single = screen.getByRole("button", { name: "Undo", exact: true });
   await expect.element(group).toBeEnabled();

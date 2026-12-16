@@ -7,7 +7,7 @@ import { toastManager } from "../ui/toast";
 import { rememberSourceDraft } from "./sourceTurn";
 import { showThreadTab } from "~/launcherThreadTabs";
 import { appViewContextForSend } from "~/lib/appViewContext";
-import { activeEditor, setEditor } from "./library";
+import { activeEditor, setEditor, visibleChatEditor } from "./library";
 import { startBoundSourceTurn, type SourceChatTarget } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 
@@ -74,7 +74,8 @@ export function usePreparedSourceChat() {
     try {
       if (current()) {
         showThreadTab(key, `editor:${appId}`, true, title);
-        setEditor(appId, true, { source: workspace });
+        // Only this message targets source. Keep follow-up drawing and selection tools active.
+        if (visibleChatEditor() !== appId) setEditor(appId, true);
       }
     } catch {
       toastManager.add({

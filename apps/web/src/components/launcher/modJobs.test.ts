@@ -292,6 +292,21 @@ describe("mod job conversation", () => {
     expect(store.get(job.id)?.asked).toBe(true);
   });
 
+  it("restores an on-demand job without a scratch chat and still handles explicit Ask", async () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const job = store.begin(["a:1"], [item({ id: "a:1" })])!;
+    store.patch(job.id, (value) => ({ ...value, chat: "on-demand", status: "succeeded" }));
+    const restored = createModJobStore(storage);
+    const api = gateway();
+    resumeModJobChats(restored, api);
+    expect(api.createThread).not.toHaveBeenCalled();
+    await askModJobAgent(restored, job.id, "Where is the tool?", api);
+    expect(api.createThread).toHaveBeenCalledOnce();
+    expect(api.sendTurn).toHaveBeenCalledOnce();
+    expect(restored.get(job.id)).toMatchObject({ chat: "ready", asked: true });
+  });
+
   it("answers questions and approvals in the job's thread, and resumes pending chats on reload", async () => {
     const storage = memory();
     const store = createModJobStore(storage);

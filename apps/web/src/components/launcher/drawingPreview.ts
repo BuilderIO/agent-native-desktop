@@ -23,9 +23,11 @@ export async function copyWebsiteDrawing(
   website: HTMLIFrameElement,
   preview: HTMLIFrameElement,
   confirm: () => Promise<boolean> | undefined,
+  isCurrent: () => boolean = () => true,
 ) {
   const local = window.location.protocol + "//excalidraw.artcraft.invalid";
   const current = () =>
+    isCurrent() &&
     website.isConnected &&
     website.src === "https://excalidraw.com/" &&
     preview.src === local + "/" &&
@@ -40,4 +42,12 @@ export async function copyWebsiteDrawing(
   const drawing = await exchange(website, "https://excalidraw.com", { action: "read" });
   if (!current() || typeof drawing !== "string") return false;
   return exchange(preview, local, { action: "insert", drawing });
+}
+
+// Check for a blank board separately. An unanswered message or an in-progress
+// edit must never be mistaken for an empty scene.
+export function drawingIsEmpty(frame: HTMLIFrameElement) {
+  const local = window.location.protocol + "//excalidraw.artcraft.invalid";
+  if (frame.src !== "https://excalidraw.com/" && frame.src !== local + "/") return false;
+  return exchange(frame, frame.src.slice(0, -1), { action: "empty" });
 }
