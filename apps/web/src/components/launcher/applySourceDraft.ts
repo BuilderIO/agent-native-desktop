@@ -26,11 +26,12 @@ export async function applySourceDraft(
         msg("Could not build this preview. Check your changes with your agent and try again."),
       ),
     });
-    return false;
+    return;
   }
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
-  noteModChanges([{ appId: id, id: randomUUID() }]);
+  const changeId = randomUUID();
+  noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
-  toastManager.add({ type: "success", title: m(msg("Installed")) });
-  return true;
+  toastManager.add({ type: "success", title: m(msg("Saved")) });
+  return changeId;
 }

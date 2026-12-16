@@ -16,7 +16,8 @@ import {
 } from "../ui/dialog";
 import { applySourceDraft } from "./applySourceDraft";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { activeEditorChat } from "./library";
+import { activeEditorChat, useLibrary } from "./library";
+import { ModReopenNotice } from "./ModReopenNotice";
 import { matchesRequestedEdit, type FileEdit } from "./requestedSourceEdit";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { source } from "./sourceClient";
@@ -93,6 +94,18 @@ function useRequestedPatch(id: string, workspace: string, digest: string, record
     : undefined;
 }
 
+function SavedDraft({ id, changeId }: { id: string; changeId: string }) {
+  const gt = useGT();
+  const { tabs } = useLibrary();
+  if (!tabs.some((tab) => tab.pendingMods?.has(changeId))) return <span>{gt("Installed")}</span>;
+  return (
+    <>
+      <span>{gt("Saved")}</span>
+      <ModReopenNotice appId={id} />
+    </>
+  );
+}
+
 export function SourceDraftReview({
   id,
   workspace,
@@ -108,7 +121,7 @@ export function SourceDraftReview({
   const [patch, setPatch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [applied, setApplied] = useState(false);
+  const [changeId, setChangeId] = useState<string>();
   const [fullReview, setFullReview] = useState(false);
   const requested = useRequestedPatch(id, workspace, digest, fullReview ? undefined : record);
   const controls = useRef<HTMLDivElement>(null);
@@ -154,9 +167,9 @@ export function SourceDraftReview({
       }
     }
     const saved = await applySourceDraft(id, workspace, reviewed).finally(() => setBusy(false));
-    setApplied(saved);
+    setChangeId(saved);
   }
-  if (applied) return <span>{gt("Installed")}</span>;
+  if (changeId) return <SavedDraft id={id} changeId={changeId} />;
   return (
     <>
       {requested && !error ? (
