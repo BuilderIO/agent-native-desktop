@@ -9,7 +9,6 @@ import { Button } from "../ui/button";
 import { ModCard, ModCollection } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { GitDesktopDetailMods } from "./GitDesktopMods";
-import { BlenderDetailMods } from "./BlenderSurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
@@ -225,13 +224,7 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
   if (isNativeApp(app) && canLaunch(app)) {
     if (isGitDesktopApp(app)) return <GitDesktopDetailMods />;
     if (app.id === "mailspring") return <MailspringDetailMods />;
-    return app.id === "appflowy" ? (
-      <AppFlowyDetailMods />
-    ) : app.id === "dbeaver" ? (
-      <DBeaverDetailMods />
-    ) : (
-      <BlenderDetailMods />
-    );
+    return app.id === "appflowy" ? <AppFlowyDetailMods /> : <DBeaverDetailMods />;
   }
   const included =
     fig || photo ? (

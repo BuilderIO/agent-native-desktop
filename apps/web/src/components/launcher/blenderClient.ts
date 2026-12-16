@@ -85,33 +85,6 @@ export interface BlenderStatus {
   readonly bridge: BlenderBridgeContext | null;
 }
 
-export async function blenderStatus(): Promise<BlenderStatus> {
-  const reply = await source({ action: "blenderStatus" });
-  if (!reply.blender) throw new Error("Missing Blender status.");
-  return reply.blender;
-}
-
-export async function blenderInstall(): Promise<BlenderStatus> {
-  const reply = await source({ action: "blenderInstall" });
-  if (!reply.blender) throw new Error("Missing Blender install result.");
-  return reply.blender;
-}
-
-export async function blenderLaunch(modEnabled?: boolean): Promise<BlenderStatus> {
-  const reply = await source({
-    action: "blenderLaunch",
-    ...(modEnabled === undefined ? {} : { enabled: modEnabled }),
-  });
-  if (!reply.blender) throw new Error("Missing Blender launch result.");
-  return reply.blender;
-}
-
-export async function blenderSetMod(enabled: boolean): Promise<BlenderStatus> {
-  const reply = await source({ action: "blenderSetMod", enabled });
-  if (!reply.blender) throw new Error("Missing Blender mod result.");
-  return reply.blender;
-}
-
 export async function blenderAction(
   action: string,
   params?: Record<string, unknown>,

@@ -276,13 +276,6 @@ const focus = new Map<string, readonly Focus[]>([
     ],
   ],
   [
-    "blender:agent-native-studio",
-    [
-      [1.9, 78, 10],
-      [1.9, 78, 10],
-    ],
-  ],
-  [
     "figcraft:alignment-grid",
     [
       [1.5, 15, 45],

@@ -74,7 +74,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           "Mods run in a local copy. Save your file before switching from the website, then reopen it.",
         );
       case "native":
-        return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+        return gt("This app opens separately. Check the Mods tab for add-on availability.");
       case "git":
         return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":
