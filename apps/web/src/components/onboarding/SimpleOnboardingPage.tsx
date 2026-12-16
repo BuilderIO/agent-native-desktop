@@ -26,6 +26,7 @@ import {
   ChevronRightIcon,
   ExternalLinkIcon,
 } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
 import { isElectron } from "../../env";
@@ -197,6 +198,7 @@ export function SimpleOnboardingPage({
   directToStore = false,
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
+  const navigate = useNavigate();
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
@@ -393,9 +395,24 @@ export function SimpleOnboardingPage({
                   />
                 ))}
 
+                {/* Other harnesses use the same provider setup as Settings. */}
+                <Button
+                  className="self-center"
+                  size="xs"
+                  variant="ghost-subtle"
+                  disabled={finishing}
+                  onClick={() => {
+                    onExit?.();
+                    void navigate({ to: "/settings/providers" });
+                  }}
+                >
+                  <T>More providers</T>
+                  <ChevronRightIcon className="size-3" />
+                </Button>
+
                 {directToStore ? (
                   <Button
-                    className="mt-2 self-center"
+                    className="self-center"
                     size="sm"
                     variant="ghost-muted"
                     disabled={finishing}

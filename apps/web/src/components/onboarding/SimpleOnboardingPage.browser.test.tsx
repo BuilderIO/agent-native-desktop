@@ -976,6 +976,22 @@ it("opens the desktop store without checking an account or requesting permission
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
+it("hands other harnesses to the Settings provider setup without finishing onboarding", async () => {
+  const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage directToStore environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+    { router: "/welcome" },
+  );
+  await screen.getByRole("button", { name: "More providers" }).click();
+  await vi.waitFor(() =>
+    expect(screen.router?.state.location.pathname).toBe("/settings/providers"),
+  );
+  expect(onDone).not.toHaveBeenCalled();
+});
+
 function setupConnectedPlans() {
   const bridge = setup();
   appAtomRegistry.set(bridge.providers, [

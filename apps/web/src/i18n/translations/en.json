@@ -15090,5 +15090,6 @@
   ],
   "f6a91589456cca50": "Approved",
   "c92657bb7f2293ff": "Needs approval",
-  "fcb5f3c4d4753326": "This connection cannot approve commands. Use a client that can use the terminal."
+  "fcb5f3c4d4753326": "This connection cannot approve commands. Use a client that can use the terminal.",
+  "26cea7c025b1dea9": "More providers"
 }
