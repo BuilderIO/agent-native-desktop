@@ -23,6 +23,7 @@ vi.mock("../launcher/sourceClient", () => ({
   hasT3: true,
   hasT3Shortcut: false,
   supportsProductionBuild: () => false,
+  productionBuild: vi.fn(),
   subscribeToT3Window: () => () => {},
   hasSource: true,
   source: async () => ({ dbeaver: { version: "26.3.0" } }),

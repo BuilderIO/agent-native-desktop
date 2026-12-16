@@ -24,7 +24,7 @@ type Action = "install" | "update" | "remove";
 export function ManagedAppMenu({
   appId,
   showMacActions = false,
-  history,
+  history = null,
 }: {
   readonly appId: string;
   readonly showMacActions?: boolean;
