@@ -92,7 +92,7 @@ export function T3Editor({
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const [separate, setSeparate] = useState(false);
-  const { requestedMod: selected, sideChat } = useLibrary();
+  const { requestedMod: selected, requestedModDigest, sideChat } = useLibrary();
   const chat = useSourceChat(true);
   const [status, setStatus] = useState<Partial<SourceStatus>>({});
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
@@ -353,7 +353,11 @@ export function T3Editor({
         let patch = review?.patch;
         if (mod) {
           if (!(await checkDraft())) return;
-          const applied = await source({ action: "apply", mod });
+          const applied = await source(
+            mod === selected && requestedModDigest !== undefined
+              ? { action: "apply", reviewedDigest: requestedModDigest }
+              : { action: "apply", mod },
+          );
           if (setupInterrupted(applied)) return;
           if (applied.item && applied.installedPatches?.includes(applied.item.patch)) {
             choose(applied.item);
