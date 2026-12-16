@@ -166,7 +166,11 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await act(start);
     await at("/draft/chat-5");
     drafts.setPrompt(created[4]!, "keep this canvas draft");
-    await act(() => toggleDrawer());
+    // Hide the chat beside the drawer, as an explicit choice.
+    await act(() => {
+      toggleDrawer();
+      toggleEditorChat();
+    });
     await act(start);
     await at("/draft/chat-6");
     await act(() => setEditor(photo.id, true, "/source"));
