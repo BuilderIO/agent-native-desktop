@@ -8,11 +8,18 @@ import { exportManifest, readManifest } from "./CommunityManifest.ts";
 import { checkListing, createGitHubApps, parseRepo } from "./GitHubApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 
-const observe = vi.hoisted(() => ({ rename: vi.fn<(to: string) => Promise<void>>() }));
+const observe = vi.hoisted(() => ({
+  rename: vi.fn<(to: string) => Promise<void>>(),
+  copy: vi.fn<(to: string) => void>(),
+}));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...real,
+    async cp(from: string, to: string, options?: Parameters<typeof NodeFSP.cp>[2]) {
+      await real.cp(from, to, options);
+      observe.copy(to);
+    },
     async rename(from: string, to: string) {
       await real.rename(from, to);
       await observe.rename(to);
@@ -265,7 +272,7 @@ it("does not list an import until its source and Git revision are both in place"
   }
 });
 
-it.each(["source-previous", "source", "update.diff"])(
+it.each(["backup", "source-previous", "source", "update.diff"])(
   "resumes an interrupted update after moving %s without losing source edits",
   async (cut) => {
     await using root = await temp();
@@ -276,7 +283,12 @@ it.each(["source-previous", "source", "update.diff"])(
     await NodeFSP.writeFile(join(workspace, "source/notes.txt"), "notes");
     const second = await repo.commit({ "lib.txt": "b" });
     observe.rename.mockImplementation(async (to) => {
-      if (to === join(workspace, cut)) throw new Error("Interrupted");
+      if (
+        cut === "backup"
+          ? /^s[a-f0-9]{24}$/.test(NodePath.basename(to))
+          : to === join(workspace, cut)
+      )
+        throw new Error("Interrupted");
     });
     try {
       await expect(hub.prepareUpdate(id)).rejects.toThrow("Interrupted");
@@ -295,6 +307,8 @@ it.each(["source-previous", "source", "update.diff"])(
     );
     expect(await NodeFSP.readFile(join(workspace, "source/lib.txt"), "utf8")).toBe("b");
     expect(await NodeFSP.readFile(join(workspace, "update.diff"), "utf8")).toContain("+b");
+    await cold.discard(id);
+    expect(await NodeFSP.readFile(join(workspace, "source/notes.txt"), "utf8")).toBe("notes");
   },
 );
 
@@ -514,6 +528,62 @@ it("stages an update without advancing the kept revision and keeps edits and rol
   await cold.hub.discard(id);
   await expect(NodeFSP.lstat(join(workspace, "source-previous"))).rejects.toThrow();
 });
+
+it.each(["Discard", "Keep then Undo"])(
+  "retains pre-update source edits separately from saved output across %s and restart",
+  async (action) => {
+    await using root = await temp();
+    const repo = await fixture(root.path, {
+      "app.json": '{"name":"Studio"}',
+      "public/index.html": "A",
+      "lib.txt": "upstream A",
+    });
+    const { hub, local } = setup(root.path);
+    const { id } = await hub.importRepo("acme/tool");
+    const workspace = await local.workspace(id);
+    const source = join(workspace, "source");
+    const output = join(workspace, "public/index.html");
+    await NodeFSP.writeFile(join(source, "lib.txt"), "edited A");
+    await NodeFSP.writeFile(output, "saved A");
+    await hub.save(id, await local.preview(id));
+    await NodeFSP.writeFile(join(source, "notes.txt"), "my notes");
+
+    const second = await repo.commit({ "lib.txt": "upstream B" });
+    observe.copy.mockClear();
+    await hub.prepareUpdate(id);
+    await NodeFSP.writeFile(join(workspace, "source-previous/lib.txt"), "changed during review");
+    await NodeFSP.writeFile(output, "draft B");
+    const preview = await local.preview(id);
+    const saved = await local.open(id);
+    expect(await (await local.serve(new Request(saved))).text()).toBe("saved A");
+    expect(await (await local.serve(new Request(preview))).text()).toBe("draft B");
+    const restarted = setup(root.path);
+    if (action === "Discard") {
+      await restarted.hub.discard(id);
+    } else {
+      await restarted.hub.save(id, preview);
+      const kept = setup(root.path);
+      expect((await kept.hub.metadata(id))?.revision).toBe(second);
+      expect(await (await kept.local.serve(new Request(saved))).text()).toBe("draft B");
+      await kept.hub.rollback(id);
+    }
+
+    // Only these per-app journals are recovered on restart. A copy in an
+    // anonymous Git staging folder would leave local edits behind on quit.
+    const dir = NodePath.dirname(workspace);
+    expect(observe.copy.mock.calls).toEqual([
+      [join(dir, "github-update", "comparison")],
+      [join(dir, "edition-change", "source")],
+    ]);
+    const cold = setup(root.path);
+    expect(await cold.hub.metadata(id)).toMatchObject({ revision: repo.first, update: second });
+    expect(await (await cold.local.serve(new Request(saved))).text()).toBe("saved A");
+    expect(await NodeFSP.readFile(output, "utf8")).toBe("saved A");
+    expect((await cold.local.serve(new Request(new URL("notes.txt", saved)))).status).toBe(404);
+    expect(await NodeFSP.readFile(join(source, "lib.txt"), "utf8")).toBe("edited A");
+    await expect(NodeFSP.readFile(join(source, "notes.txt"), "utf8")).resolves.toBe("my notes");
+  },
+);
 
 it("restores source when canceling even if the agent changed it", async () => {
   await using root = await temp();
