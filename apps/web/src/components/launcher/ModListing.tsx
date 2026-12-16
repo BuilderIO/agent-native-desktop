@@ -107,7 +107,7 @@ export function ModListing({
       >
         {icon}
         <span className="min-w-0">
-          <span className="block text-sm leading-tight font-semibold tracking-tight wrap-anywhere group-hover:underline">
+          <span className="block text-sm leading-tight font-semibold tracking-tight wrap-anywhere group-hover:text-foreground/80">
             {name}
           </span>
           {summary && (

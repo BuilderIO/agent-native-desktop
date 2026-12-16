@@ -1,5 +1,4 @@
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
-import { ModRowsSkeleton } from "./StoreSkeleton";
 import { cn } from "~/lib/utils";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -27,6 +26,7 @@ import { CommentPreview, useCommentPreview } from "./CommentPreview";
 import { ModCard, ModCollection } from "./ModCard";
 import { ModAction } from "./ModListing";
 import { ModReopenNotice } from "./ModReopenNotice";
+import { ModRowsSkeleton } from "./StoreSkeleton";
 
 const RecipeTools = lazy(async () => ({
   default: (await import("./overlays/DesignMods")).RecipeTools,

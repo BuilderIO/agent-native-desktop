@@ -1147,13 +1147,13 @@ it("uninstalls an app from its My Apps right-click menu and keeps cancel harmles
   }
 });
 
-it("opens the same menu from the hover options button and closes the running editor on uninstall", async () => {
+it("opens the app menu with a right click and closes the running editor on uninstall", async () => {
   const app = await installFigCraft(true);
   try {
     await page.viewport(1100, 700);
     await using screen = await renderStore("home");
     expect(activeEditor()).toBe(app.id);
-    await screen.getByRole("button", { name: "More options for FigCraft" }).click();
+    await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
     confirmRemoval.mockResolvedValueOnce(true);
     await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
     await expect

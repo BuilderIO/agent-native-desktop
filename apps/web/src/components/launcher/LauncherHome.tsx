@@ -15,7 +15,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
-  EllipsisIcon,
   PinIcon,
   PlusIcon,
   XIcon,
@@ -1186,10 +1185,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         !("appId" in app) &&
                         !isLocalApp(app) &&
                         canUninstall(app, !!library.installed[app.id]);
-                      const menu = (event: ReactMouseEvent, anchor?: { x: number; y: number }) => {
+                      const menu = (event: ReactMouseEvent) => {
                         if (!removable) return;
                         event.preventDefault();
-                        void showAppMenu(event, app, gt, () => open(app), anchor);
+                        void showAppMenu(event, app, gt, () => open(app));
                       };
                       return (
                         <div key={key(app)} className="group/app relative w-full min-w-0 max-w-36">
@@ -1209,20 +1208,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                               {label(app)}
                             </span>
                           </button>
-                          {removable ? (
-                            <button
-                              type="button"
-                              aria-label={gt("More options for {name}", { name: label(app) })}
-                              disabled={!!busy}
-                              className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-background/80 text-muted-foreground opacity-0 shadow-xs/5 transition-opacity hover:text-foreground focus-visible:opacity-100 group-focus-within/app:opacity-100 group-hover/app:opacity-100 [@media(hover:none)]:opacity-100"
-                              onClick={(event) => {
-                                const box = event.currentTarget.getBoundingClientRect();
-                                menu(event, { x: box.left, y: box.bottom + 4 });
-                              }}
-                            >
-                              <EllipsisIcon className="size-4" />
-                            </button>
-                          ) : null}
                         </div>
                       );
                     })}

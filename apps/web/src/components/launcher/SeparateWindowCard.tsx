@@ -81,7 +81,7 @@ export function NativeSeparateWindow({ app }: { readonly app: ArtcraftApp }) {
       <SeparateWindowCard
         app={app}
         onBringToFront={() => source({ action: "open", id: app.id })}
-        onOpenHere={() => setMode("docked")}
+        onOpenHere={() => setMode("side-by-side")}
       />
     </div>
   );
