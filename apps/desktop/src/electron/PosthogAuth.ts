@@ -15,16 +15,14 @@ const posthogRegions = {
 } as const satisfies Record<PosthogRegion, string>;
 
 // Read and write: PostHog here is a working app, and `x:write` also allows `x:read`.
-// Never the `*` wildcard; billing and conversations stay out; `query` has no write scope upstream.
-// See docs/internals/posthog-sign-in.md.
+// Every product scope the app's tabs call (checked against PostHog's OpenAPI schema; an unknown scope
+// is silently dropped at registration). Never the `*` wildcard; billing, org members, access control
+// and internal scopes stay out. See docs/internals/posthog-sign-in.md.
 export const posthogScopes = [
   "user:write",
-  "organization:read",
-  "project:read",
   "dashboard:write",
   "insight:write",
   "insight_variable:write",
-  "query:read",
   "event_definition:write",
   "property_definition:write",
   "action:write",
@@ -35,7 +33,56 @@ export const posthogScopes = [
   "file_system:write",
   "file_system_shortcut:write",
   "health_issue:write",
+  "conversation:write",
+  "session_recording:write",
+  "session_recording_playlist:write",
+  "error_tracking:write",
+  "feature_flag:write",
+  "experiment:write",
+  "experiment_holdout:write",
+  "experiment_saved_metric:write",
+  "survey:write",
+  "early_access_feature:write",
+  "notebook:write",
+  "alert:write",
+  "hog_function:write",
+  "hog_flow:write",
+  "warehouse_table:write",
+  "warehouse_view:write",
+  "external_data_source:write",
+  "export:write",
+  "batch_export:write",
+  "endpoint:write",
+  "subscription:write",
+  "sharing_configuration:write",
+  "comment:write",
+  "heatmap:write",
+  "dashboard_template:write",
+  "integration:write",
+  "logs:write",
+  "llm_analytics:write",
+  "web_analytics:write",
+  "marketing_analytics:write",
+  "customer_analytics:write",
+  "evaluation:write",
+  "dataset:write",
+  "llm_prompt:write",
+  "tracing:write",
+  "metrics:write",
+  "event_filter:write",
+  "usage_metric:write",
+  "organization:read",
+  "project:read",
+  "query:read",
+  "activity_log:read",
+  "plugin:read",
+  "event:read",
+  "ingestion_warning:read",
+  "element:read",
+  "uploaded_media:read",
 ] as const;
+
+const requestedScope = posthogScopes.join(" ");
 
 /** PostHog treats `x:write` as also allowing `x:read`, so either grants a read. */
 function posthogGrantsRead(granted: ReadonlySet<string>, object: string): boolean {
@@ -102,6 +149,8 @@ interface Session {
   readonly region: PosthogRegion;
   readonly refreshToken: string;
   readonly scope: string;
+  /** The scope list asked for at sign-in. A different list means this grant is out of date. */
+  readonly requested?: string;
 }
 
 interface Stored {
@@ -186,6 +235,18 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
 
   const ready = (async () => {
     stored = parseStored(await deps.store.load().catch(() => null));
+    const session = stored.session;
+    if (session && session.requested !== requestedScope) {
+      // Signed in before the scope list changed. Scopes never grow on refresh and the old registration
+      // caps them, so forget both and ask the person to sign in again with the full list.
+      const { session: _old, ...rest } = stored;
+      stored = rest as Stored;
+      const clientId = deps.configuredClients?.()[session.region] ?? stored.clients[session.region];
+      if (!deps.configuredClients?.()[session.region]) forgetClient(session.region);
+      lastError = "PostHog needs new permissions. Sign in again.";
+      await persist();
+      if (clientId) void revokeOld(session, clientId);
+    }
   })();
 
   // Writes go one at a time, each saving the state as it is when its turn comes, so the file always
@@ -278,7 +339,7 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         token_endpoint_auth_method: "none",
-        scope: posthogScopes.join(" "),
+        scope: requestedScope,
       }),
     });
     const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
@@ -302,6 +363,11 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
   function forgetClient(region: PosthogRegion) {
     const { [region]: _dropped, ...rest } = stored.clients;
     stored = { ...stored, clients: rest };
+  }
+
+  async function revokeOld(session: Session, clientId: string) {
+    const meta = await discover(session.region).catch(() => null);
+    if (meta) await revoke(meta, clientId, [[session.refreshToken, "refresh_token"]]);
   }
 
   // Best effort: a failure to revoke never holds up a sign-out.
@@ -512,7 +578,12 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
       access = { token: tokens.access, expiresAt: now() + tokens.expiresInMs };
       stored = {
         ...stored,
-        session: { region, refreshToken: tokens.refresh, scope: tokens.scope },
+        session: {
+          region,
+          refreshToken: tokens.refresh,
+          scope: tokens.scope,
+          requested: requestedScope,
+        },
       };
       lastError = null;
       await persist();
@@ -556,7 +627,7 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
           redirect_uri: redirectUri,
           code_challenge: challenge,
           code_challenge_method: "S256",
-          scope: posthogScopes.join(" "),
+          scope: requestedScope,
           state,
         }).toString();
         if (!(await deps.openExternal(url.href))) {
