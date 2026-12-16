@@ -1129,8 +1129,9 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     test ! -e examples/next/package.json || { echo "install included example apps" >&2; exit 1; }
     test ! -f "$INSTALL_LOG.fail" || { echo "repair interrupted" >&2; exit 1; }
     test -f yarn.lock && test -f package.json && test -f excalidraw-app/package.json && test -f packages/utils/package.json || exit 1
-    /bin/mkdir -p node_modules/vite/bin packages/utils/node_modules
-    if [ ! -f "$INSTALL_LOG.incomplete" ]; then : > node_modules/vite/bin/vite.js; fi
+    /bin/mkdir -p node_modules/vite/bin node_modules/vite/dist/node packages/utils/node_modules
+    : > node_modules/vite/bin/vite.js
+    if [ ! -f "$INSTALL_LOG.incomplete" ]; then : > node_modules/vite/dist/node/cli.js; fi
     : > packages/utils/node_modules/needed
     : > node_modules/.yarn-integrity
     if [ ! -e "$INSTALL_LOG" ]; then
@@ -1146,6 +1147,7 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     `
     if [ "$1" = "-v" ]; then echo v22.24.0; exit; fi
     test -f ../packages/utils/node_modules/needed
+    test -f ../node_modules/vite/dist/node/cli.js
     while [ "$1" != "--outDir" ]; do shift; done
     /bin/mkdir -p "$2"
     /bin/cp index.html "$2/index.html"
@@ -1207,8 +1209,13 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
   );
   expect(await editions.diff("excalidraw")).toBe(reviewed);
   expect((await editions.status("excalidraw")).coldBuild).toBe(false);
+  await NodeFSP.unlink(NodePath.join(workspace, "node_modules/vite/dist/node/cli.js"));
+  expect((await editions.status("excalidraw")).coldBuild).toBe(true);
+  await editions.preview("excalidraw", reviewed);
+  expect((await editions.status("excalidraw")).coldBuild).toBe(false);
+  await editions.preview("excalidraw", reviewed);
   expect(await NodeFSP.readFile(log, "utf8")).toBe(
-    "interrupted\ninstalled\ninstalled\ninstalled\n",
+    "interrupted\ninstalled\ninstalled\ninstalled\ninstalled\n",
   );
   expect(
     await NodeFSP.readFile(NodePath.join(workspace, "examples/next/package.json"), "utf8"),

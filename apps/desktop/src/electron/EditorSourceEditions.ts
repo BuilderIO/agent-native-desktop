@@ -797,7 +797,8 @@ export function createEditorSourceEditions(
     async function hasNodeDeps(workspace: string) {
       return (
         (await exists(NodePath.join(workspace, "node_modules/.yarn-integrity")))?.isFile() &&
-        (await exists(NodePath.join(workspace, "node_modules/vite/bin/vite.js")))?.isFile()
+        (await exists(NodePath.join(workspace, "node_modules/vite/bin/vite.js")))?.isFile() &&
+        (await exists(NodePath.join(workspace, "node_modules/vite/dist/node/cli.js")))?.isFile()
       );
     }
 
