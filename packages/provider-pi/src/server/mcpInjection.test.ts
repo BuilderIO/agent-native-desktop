@@ -32,6 +32,17 @@ const mcpSession = {
   browserToolsAvailable: true,
 };
 
+it("preserves Auto for the owned workspace tool bridge", () => {
+  const launch = buildPiRpcLaunch({
+    launchArgs: [],
+    environment: {},
+    mcpSession,
+    extensionPath: "/tmp/pi-bridge.ts",
+    runtimeMode: "auto",
+  });
+  assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "auto");
+});
+
 describe("pi T3 MCP injection", () => {
   it.each([
     ["/state/launcher-packages/editor-source/excalidraw/workspace", "editor"],
