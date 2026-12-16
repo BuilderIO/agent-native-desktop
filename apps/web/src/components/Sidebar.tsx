@@ -1956,10 +1956,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     })();
   };
 
-  // The launcher already has a Pinned heading above the list. Reserving another
-  // label during drag pushes the top drop point past the first slim row's center.
-  const hasPinnedHeading = IS_AGENT_NATIVE && launcherPreview && pinnedThreads.length > 0;
-  const pinnedHeaderHeight = hasPinnedHeading ? 0 : SIDEBAR_DRAG_LABEL_HEIGHT;
+  // Reuse the launcher heading. Extra drag labels would cover the first slim row.
+  const launcherHeading = IS_AGENT_NATIVE && launcherPreview;
+  const recentOnly = launcherHeading && pinnedThreads.length === 0;
+  const showDivider = !recentOnly || dragTargetSection === "pinned";
+  const pinnedHeaderHeight = launcherHeading ? 0 : SIDEBAR_DRAG_LABEL_HEIGHT;
   const handleThreadDragStart = (event: DragStartEvent) => {
     const activeKey = String(event.active.id);
     contextDragKeyRef.current = activeKey;
@@ -2086,7 +2087,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
     enabled: !isContextDrag,
-    boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
+    boundaryLabelHeight: showDivider ? SIDEBAR_DRAG_LABEL_HEIGHT : 0,
     pinnedHeaderHeight,
     settledOrder: draggedSettledOrder,
     settledExpanded: settledShelfExpanded,
@@ -2126,6 +2127,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {
         items: sidebarListItems,
         activationY: dragActivationY ?? null,
+        recentOnly,
       },
     );
   })();
@@ -3363,7 +3365,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         <SidebarSectionTitle
           label={
             launcherPreview
-              ? pinnedThreads.length
+              ? pinnedThreads.length || dragTargetSection === "pinned"
                 ? gt("Pinned", { $context: "sidebar section" })
                 : gt("Recent")
               : gt("Chats")
@@ -3756,7 +3758,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 key="pinned-header"
                                 marker="pinned-header"
                                 label={gt("Pinned", { $context: "sidebar section" })}
-                                visible={!hasPinnedHeading && from !== null}
+                                visible={!launcherHeading && from !== null}
                                 isDropTarget={dragTargetSection === "pinned"}
                               />,
                             );
@@ -3776,7 +3778,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   pinnedThreads.length > 0 &&
                                   activeThreads.length > 0
                                 }
-                                visible={from !== null}
+                                visible={showDivider && from !== null}
                                 isDropTarget={dragTargetSection === "active"}
                               />,
                             );

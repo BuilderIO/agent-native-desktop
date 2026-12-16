@@ -66,7 +66,8 @@ vi.mock("./sourceClient", async (original) => ({
   },
 }));
 const draft = DraftId.make("reading-list");
-vi.mock("./useSourceChat", () => ({
+vi.mock(import("./useSourceChat"), async (original) => ({
+  ...(await original()),
   useSourceChat: () => {
     const router = useRouter();
     return async (workspace: string) => {

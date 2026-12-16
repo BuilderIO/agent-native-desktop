@@ -6,7 +6,6 @@ import { canGet, canImportEditor, canLaunch, editors } from "./library";
 export const emptyDiscoverIds = [
   "excalidraw",
   "t3",
-  "agent-native-git",
   "photocraft",
   "hyperframes",
   "figcraft",
@@ -18,7 +17,6 @@ const pitches: Readonly<Record<string, string | undefined>> = {
   "content-2": msg("Write notes and build a team wiki."),
   excalidraw: msg("Sketch a diagram and share it with your team."),
   t3: msg("Run coding agents side by side in one workspace."),
-  "agent-native-git": msg("Review changes, switch branches and commit on your Mac."),
   photocraft: msg("Retouch photos and edit layered PSD files."),
   hyperframes: msg("Preview motion graphics built with HTML."),
   figcraft: msg("Design screens with reusable components."),

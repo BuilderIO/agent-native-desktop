@@ -1966,10 +1966,13 @@ export function createSourceLauncher(
           validateSourceModPackage(pkg, { expectedApp: id as SourceModAppId });
           if (pkg.base !== editorBase.base) throw new Error("This mod targets another version.");
           // Team mods only ever land in the draft for review. They carry no review status.
+          if (disposed || owner?.isDestroyed()) return setupReply("cancelled");
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
+          if (disposed || owner?.isDestroyed()) return setupReply("cancelled");
           // Setup waits on the person for minutes. The author may have withdrawn or replaced it.
           await requireCurrent();
+          if (disposed || owner?.isDestroyed()) return setupReply("cancelled");
           const patch = await editorEditions.stageImported(
             id,
             pkg.patch,

@@ -29,12 +29,12 @@ const collections = [
   {
     id: "communication",
     title: msg("Communication"),
-    apps: ["mail-2", "slack-2", "skyline", "clips", "mailcraft"],
+    apps: ["mail-2", "slack-2", "clips", "mailcraft"],
   },
   {
     id: "development",
     title: msg("Developer tools"),
-    apps: ["agent-native-git", "opencode", "t3", "drawdb", "plannotator", "jsoncrack", "marimo"],
+    apps: ["merge-2", "opencode", "t3", "drawdb", "plannotator", "jsoncrack", "marimo"],
   },
   {
     id: "data",

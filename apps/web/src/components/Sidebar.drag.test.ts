@@ -120,13 +120,14 @@ describe("sidebar collision detection", () => {
   );
 
   it.each([
-    { sourceSection: "active", pins: 0 },
-    { sourceSection: "active", pins: 1 },
-    { sourceSection: "pinned", pins: 1 },
-    { sourceSection: "settled", pins: 1 },
+    { sourceSection: "active", pins: 0, recentOnly: true },
+    { sourceSection: "active", pins: 0, recentOnly: false },
+    { sourceSection: "active", pins: 1, recentOnly: false },
+    { sourceSection: "pinned", pins: 1, recentOnly: false },
+    { sourceSection: "settled", pins: 1, recentOnly: false },
   ] as const)(
-    "switches on crossing the divider row from $sourceSection with $pins pins",
-    ({ sourceSection, pins }) => {
+    "switches on crossing the divider row from $sourceSection with $pins pins (recentOnly=$recentOnly)",
+    ({ sourceSection, pins, recentOnly }) => {
       const items = [
         pinnedHeader,
         ...(pins ? [thread("p", "pinned")] : []),
@@ -137,7 +138,7 @@ describe("sidebar collision detection", () => {
         settledHeader,
         ...(sourceSection === "settled" ? [thread("source", "settled")] : []),
       ];
-      const { rects, activeIndex } = layout(items, "source", "a");
+      const { rects, activeIndex } = layout(items, "source", "a", 1, recentOnly ? 36 : 82);
       const sourceRect = rects[activeIndex]!;
       let boundaryTop = 300;
       const boundaryNode = {
@@ -152,6 +153,7 @@ describe("sidebar collision detection", () => {
       } as unknown as HTMLElement;
       const detector = createSidebarCollisionDetection(() => true, {
         items,
+        recentOnly,
         activationY: sourceSection === "pinned" ? 200 : 600,
       });
       const at = (center: number) => {
@@ -191,6 +193,16 @@ describe("sidebar collision detection", () => {
         const over = detector(args)[0];
         return over ? resolveSidebarDropTarget(items, "source", String(over.id))?.section : null;
       };
+      if (recentOnly) {
+        const first = rects[activeIndex - 1]!;
+        boundaryTop = first.top + 24;
+        expect(at(first.top + first.height / 2)).toBe("active");
+        expect(at(first.top + 7)).toBe("active");
+        expect(at(first.top - 5)).toBe("pinned");
+        boundaryTop += first.height;
+        expect(at(first.top + 7)).toBe("active");
+        return;
+      }
       expect(at(330)).toBe("active");
       expect(at(317)).toBe("active");
       expect(at(316)).toBe("pinned");

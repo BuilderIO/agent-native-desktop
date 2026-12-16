@@ -2131,12 +2131,14 @@ export function createEditorSourceEditions(
         if (!team || !(await revisions.canReplace(team, kept, next)))
           throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
-      if (team) await revisions.add(team, next);
+      let review: string;
       try {
-        return await repo.stageReviewedPatch(recovered, text, before);
+        review = await repo.stageReviewedPatch(recovered, text, before);
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
       }
+      if (team) await revisions.add(team, next);
+      return review;
     }
 
     async function preview(reviewedPatch: string, applyWorkspace?: string) {

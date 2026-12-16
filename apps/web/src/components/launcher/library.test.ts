@@ -49,20 +49,28 @@ it("retires Craft Anything from the Store without dropping local preferences on 
   expect(ensure).not.toHaveBeenCalled();
 });
 
-it("lists Agent Native Git as a native Store app with no preview flag", async () => {
-  setup();
-  vi.stubGlobal("launcherPackages", { source: async () => ({}), t3Supported: true });
-  const { editors, isNativeApp, canGet } = await import("./library");
-  const git = editors.find((app) => app.id === "agent-native-git");
-  expect(git).toMatchObject({
-    name: "GitHub Desktop",
-    source: "https://github.com/desktop/desktop",
-  });
-  expect(isNativeApp(git!)).toBe(true);
-  expect(canGet(git!)).toBe(true);
-  expect(editors.findIndex((app) => app.id === "agent-native-git")).toBeLessThan(
-    editors.findIndex((app) => app.id === "appflowy"),
+it("hides GitHub Desktop without disabling installed copies", async () => {
+  const { saved } = setup();
+  const id = "agent-native-git";
+  const previous = { version: "4.0.0", checkedAt: 123, mods: [], schedule: "manual" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: { [id]: previous }, pins: [], recent: [] }),
   );
+  const source = vi.fn(async () => ({ git: { installed: true, version: previous.version } }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const git = library.editors.find((app) => app.id === id)!;
+  expect(library.canGet(git)).toBe(false);
+  await library.acquire(git, "get");
+  expect(source).not.toHaveBeenCalled();
+  await library.acquire(git, "open");
+  expect(source).toHaveBeenCalledWith({ action: "gitStatus" });
+  expect(saved().installed[id].version).toBe(previous.version);
+  library.closeEditor(id);
+  await library.removeEditor(git);
+  expect(source).toHaveBeenLastCalledWith({ action: "gitRemove" });
+  expect(saved().installed[id]).toBeUndefined();
 });
 
 it("offers theme matching only for the compatible local editor and remembers opt-out per app", async () => {
