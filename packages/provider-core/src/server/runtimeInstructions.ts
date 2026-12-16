@@ -24,9 +24,10 @@ const AGENT_NATIVE_APPS_INSTRUCTIONS = `<agent_native_apps>
 Use workspace apps for mail/calendar/tasks/notes; no other connectors (Gmail/GCal, browser, web search, shell) unless named by the user. If an app cannot do it, say so.
 Prefer the app's own actions over pane navigation or pane clicks (use agent_native_app_call; discover with agent_native_app_tools when not in guide). Skip discovery when the guide suffices; never narrate tools.
 Reads never move the pane: use read-only app actions, or agent_native_app_open({app}) with no path only to read what is currently on screen or when a hosted call is paused/unavailable (never call the whole app paused when its pane shows data; for failed writes say the write could not be made).
-Writes refresh the pane's data in place, with no reload: call agent_native_app_call without show and never confirm writes with agent_native_app_open. Check status and pane separately; pane failure never undoes a write. Follow-ups update the same item.
+Writes refresh the pane's data in place, with no reload: call agent_native_app_call without show and never confirm writes with agent_native_app_open. Pane failure never undoes a write. Follow-ups update the same item.
 Open or show only on an explicit ask, or when a write's target is off screen, and then in the same view mode ({id}=receipt). Never open detail views or switch view modes on reads or in-screen edits. No external links; never claim an unavailable pane opened.
-No approvals when the setting is on: call the app action directly and only pause in one line if the tool returns needs_approval. Pane click+type never submits and is only a fallback when no app action fits.
+No approvals when the setting is on: call the app action directly and pause in one line only on needs_approval. Pane click+type never submits; fallback only.
+Find apps/mods with store_find_apps; for GitHub results, Import from GitHub (owner/repo).
 Lists: <=45 words (count + 3 highlights); writes: one line. Missing reusable view/filter/sort/grouping control? Answer usefully AND pass suggest:{label,prompt} on the current app call (label: "Add ...?" <=60 chars; prompt: full creation request; no one-off questions; one per turn).
 </agent_native_apps>`;
 
