@@ -56,6 +56,45 @@ describe("mod jobs", () => {
     );
   });
 
+  it("retires only a confirmed stale result without reviving an older chat banner", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const thread = { environmentId: "local", threadId: "t3" };
+    const inbox = item({ id: "t3:inbox", name: "Inbox" });
+    const latest = item({ id: "t3:last-project", name: "New Chat in Last Project" });
+    const install = (row: InstallerItem, createdAt: number) => {
+      const job = store.begin([row.id], [row])!;
+      store.patch(job.id, (j) => ({ ...j, thread, createdAt }));
+      store.observe({ busy: false, items: [{ ...row, installed: true, phase: "installed" }] });
+      return job.id;
+    };
+    const previous = install(inbox, 1);
+    const id = install(latest, 2);
+    store.select(id);
+    const current = () => store.forThread("local", "t3");
+    const result = current();
+    expect(result?.id).toBe(id);
+    store.observe({ busy: false, items: [] });
+    store.observe({ busy: false, items: [{ ...inbox, installed: true }] });
+    store.observe({ busy: false, items: [item({ id: "t3:other" })] });
+    store.observe({ busy: false, items: [{ ...latest, appId: "other" }] });
+    store.observe({ busy: true, items: [latest] });
+    store.observe({ busy: false, items: [{ ...latest, phase: "failed" }] });
+    expect(current()).toBe(result);
+    store.observe({ busy: false, items: [latest] });
+    expect(current()).toBeUndefined();
+    const restored = createModJobStore(storage);
+    expect(restored.forThread("local", "t3")).toBeUndefined();
+    expect(restored.get(id)).toMatchObject({ status: "succeeded", thread });
+    expect(jobSummary(restored.get(id)!)).toBe("Installed New Chat in Last Project");
+    restored.select(previous);
+    expect(restored.forThread("local", "t3")?.id).toBe(previous);
+    expect(current()).toBeUndefined();
+    const fresh = store.begin([latest.id], [latest])!;
+    store.patch(fresh.id, (j) => ({ ...j, thread }));
+    expect(current()?.id).toBe(fresh.id);
+  });
+
   it("shows the active install before queued siblings unless the user chose a job", () => {
     const store = createModJobStore(memory());
     const thread = { environmentId: "local", threadId: "app" };
