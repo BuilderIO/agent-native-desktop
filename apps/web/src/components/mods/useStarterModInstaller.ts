@@ -28,13 +28,16 @@ import { changeModStatus, allowsRemoteActivation, modStatus, type ModState } fro
 
 type Status = ReturnType<typeof modStatus>;
 type ModChange = { readonly id: string; readonly status: Status };
+type Activity = ModChange & { phase: "queued" | "saving" | "failed" | "done" };
 type RemoteState = {
   readonly overrides: DispatchStarterSetupOverrides;
   readonly available?: readonly DispatchStarterSetupId[] | undefined;
   readonly resolved: boolean;
   readonly checking: boolean;
   readonly saving: boolean;
-  readonly activity?: (ModChange & { phase: "saving" | "failed" | "done" }) | undefined;
+  readonly activity: readonly Activity[];
+  readonly sessionChanged?: boolean;
+  readonly errorDuringSave?: boolean;
   readonly error?: "sign-in-required" | "unavailable" | undefined;
 };
 
@@ -44,7 +47,9 @@ const EMPTY_REMOTE_STATE: RemoteState = {
   checking: false,
   saving: false,
   available: undefined,
-  activity: undefined,
+  activity: [],
+  sessionChanged: false,
+  errorDuringSave: false,
 };
 const remoteStates = new Map<EnvironmentId, RemoteState>();
 const listeners = new Set<() => void>();
@@ -72,7 +77,12 @@ async function refreshRemoteState(
   reason: "focus" | "session" | "refresh" = "refresh",
 ) {
   const current = getRemoteState(environmentId);
-  if (current.saving || (current.checking && reason !== "session")) return;
+  if (current.saving) {
+    // Never carry a queued write across a change of workspace session.
+    if (reason === "session") setRemoteState(environmentId, { sessionChanged: true, activity: [] });
+    return;
+  }
+  if (current.checking && reason !== "session") return;
   const pending = setRemoteState(environmentId, {
     // Keep the current rows read-only on focus. A new session must start empty.
     ...(reason === "focus" && current.resolved ? {} : EMPTY_REMOTE_STATE),
@@ -155,7 +165,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
     return false;
   };
 
-  async function save(updates: readonly ModChange[]): Promise<boolean> {
+  async function write(updates: readonly ModChange[]): Promise<boolean> {
     if (updates.length === 0) return true;
     if (
       !ready ||
@@ -168,7 +178,12 @@ export function useStarterModInstaller({ observe = false } = {}) {
     const change = updates.length === 1 ? updates[0] : undefined;
     setRemoteState(environmentId, {
       saving: true,
-      activity: change && { ...change, phase: "saving" },
+      activity: change
+        ? [
+            ...current.activity.filter((entry) => entry.id !== change.id),
+            { ...change, phase: "saving" },
+          ]
+        : [],
     });
     const applyAndConfirm = async () => {
       const local = appAtomRegistry.get(primaryServerConfigAtom)?.settings;
@@ -198,12 +213,21 @@ export function useStarterModInstaller({ observe = false } = {}) {
         // drops the clicked row and clamps the Store scroll position. A lost
         // session must still clear account-specific state immediately.
         if (error === "sign-in-required") {
-          setRemoteState(environmentId, { ...EMPTY_REMOTE_STATE, saving: true, error });
+          setRemoteState(environmentId, {
+            ...EMPTY_REMOTE_STATE,
+            saving: true,
+            error,
+            errorDuringSave: true,
+          });
         } else if (!error || Object.keys(applied).length) {
           setRemoteState(environmentId, { overrides: { ...current.overrides, ...applied } });
         }
       }
-      if (readPrimaryEnvironmentId() !== environmentId) return fail();
+      if (
+        readPrimaryEnvironmentId() !== environmentId ||
+        getRemoteState(environmentId).sessionChanged
+      )
+        return fail();
       const confirmed = updates.filter(
         ({ id }) => !isDispatchStarterSetupId(id) || applied[id] !== undefined,
       );
@@ -274,11 +298,62 @@ export function useStarterModInstaller({ observe = false } = {}) {
       return true;
     };
     const saved = await applyAndConfirm().catch(() => fail());
-    setRemoteState(environmentId, {
-      saving: false,
-      activity: change && { ...change, phase: saved ? "done" : "failed" },
-    });
+    const latest = getRemoteState(environmentId);
+    if (latest.sessionChanged || readPrimaryEnvironmentId() !== environmentId) {
+      setRemoteState(environmentId, EMPTY_REMOTE_STATE);
+      if (readPrimaryEnvironmentId() === environmentId)
+        void refreshRemoteState(environmentId, "session");
+      return false;
+    }
+    const activity = latest.activity.map((entry): Activity =>
+      entry.id === change?.id ? { ...entry, phase: saved ? "done" : "failed" } : entry,
+    );
+    setRemoteState(environmentId, { saving: false, activity });
     return saved;
+  }
+
+  async function save(updates: readonly ModChange[]) {
+    const result = await write(updates);
+    // Re-read after each write. A waiting choice can be cancelled, or a new
+    // workspace session can invalidate the entire queue while a write runs.
+    while (ready && readPrimaryEnvironmentId() === environmentId) {
+      const current = getRemoteState(environmentId);
+      if (current.saving || current.checking || current.error || !current.resolved) break;
+      const next = current.activity.find((entry) => entry.phase === "queued");
+      if (!next) break;
+      await write([{ id: next.id, status: next.status }]);
+    }
+    return result;
+  }
+
+  function queueInstall(id: string) {
+    if (!ready || readPrimaryEnvironmentId() !== environmentId) return;
+    const current = getRemoteState(environmentId);
+    if (!current.resolved || current.checking || current.error || current.sessionChanged) return;
+    if (!current.saving) {
+      void save([{ id, status: "installed" }]);
+      return;
+    }
+    if (
+      current.activity.some(
+        (entry) => entry.id === id && (entry.phase === "saving" || entry.phase === "queued"),
+      )
+    )
+      return;
+    setRemoteState(environmentId, {
+      activity: [
+        ...current.activity.filter((entry) => entry.id !== id),
+        { id, status: "installed", phase: "queued" },
+      ],
+    });
+  }
+
+  function cancelQueued(id: string) {
+    if (!ready) return;
+    const current = getRemoteState(environmentId);
+    setRemoteState(environmentId, {
+      activity: current.activity.filter((entry) => entry.id !== id || entry.phase !== "queued"),
+    });
   }
 
   return {
@@ -288,8 +363,11 @@ export function useStarterModInstaller({ observe = false } = {}) {
     resolved: remote.resolved,
     saving: remote.saving,
     activity: remote.activity,
-    checking: remote.checking,
+    queueInstall,
+    cancelQueued,
+    checking: remote.checking || !!remote.sessionChanged,
     error: remote.error,
+    errorDuringSave: remote.errorDuringSave,
     refresh: () => {
       if (ready) void refreshRemoteState(environmentId);
     },

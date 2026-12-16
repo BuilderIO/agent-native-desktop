@@ -96,7 +96,7 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
   );
   const pause = screen.getByRole("button", { name: "Pause Focus Blocks" });
   await expect.element(pause).toBeEnabled();
-  const row = screen.getByRole("button", { name: "Priority Feed", exact: true });
+  const row = screen.getByRole("button", { name: "Priority Inbox", exact: true });
   const top = row.element().getBoundingClientRect().top;
   const focus = () =>
     act(async () => {
@@ -121,7 +121,7 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
   await act(async () => previousSession.resolve(ready));
   await act(async () => stale.resolve(ready));
   await expect.element(screen.getByText("Focus Blocks")).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("button", { name: "Get Priority Feed" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Get Priority Inbox" })).toBeDisabled();
   expect(read).toHaveBeenCalledTimes(5);
   expect(apply).not.toHaveBeenCalled();
 });
@@ -197,7 +197,7 @@ it.each([
     if (mode === "sign-out") {
       await expect.element(get).not.toBeInTheDocument();
       await expect
-        .element(screen.getByRole("button", { name: "Get Priority Feed" }))
+        .element(screen.getByRole("button", { name: "Get Priority Inbox" }))
         .toBeDisabled();
       expect(persist).not.toHaveBeenCalled();
       return;
@@ -220,6 +220,86 @@ it.each([
       expect(row.textContent).toContain("Installed");
       expect(main.scrollTop).toBe(top);
     }
+  } finally {
+    config.mockRestore();
+  }
+});
+
+it("workspace Get queues distinct rows, cancels only the waiting choice and keeps the first result", async () => {
+  onGuest.mockReturnValue(() => {});
+  read.mockResolvedValue(catalog);
+  const held = Promise.withResolvers<unknown>();
+  apply
+    .mockReset()
+    .mockReturnValueOnce(held.promise)
+    .mockResolvedValueOnce([{ status: "applied", id: "calendar-meeting-briefs", enabled: true }]);
+  persist
+    .mockReset()
+    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  const config = vi
+    .spyOn(appAtomRegistry, "get")
+    .mockReturnValue({ settings: { enabledStarterMods: [], pausedStarterMods: [] } });
+  try {
+    await page.viewport(1060, 650);
+    await using screen = await render(listing);
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    await button("Get Focus Blocks").click();
+    await button("Get Conflict Preview").click();
+    await button("Get Pre-Meeting Briefs").click();
+    await expect
+      .element(screen.getByRole("progressbar", { name: "Queued Pre-Meeting Briefs" }))
+      .toBeVisible();
+    await button("Cancel Conflict Preview").click();
+    await expect.element(button("Get Conflict Preview")).toBeEnabled();
+    expect(apply).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      held.resolve([{ status: "applied", id: "calendar-focus-blocks", enabled: true }]),
+    );
+    await expect.element(button("Pause Focus Blocks")).toBeEnabled();
+    await expect.element(button("Pause Pre-Meeting Briefs")).toBeEnabled();
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenLastCalledWith("focus-test", [
+      { id: "calendar-meeting-briefs", enabled: true },
+    ]);
+    expect(persist).toHaveBeenCalledTimes(2);
+  } finally {
+    config.mockRestore();
+  }
+});
+
+it("workspace Get exposes shared Assistant Mentions without opening or acquiring Team Chat", async () => {
+  onGuest.mockReturnValue(() => {});
+  read.mockResolvedValue(catalog);
+  const open = vi.fn();
+  apply
+    .mockReset()
+    .mockResolvedValueOnce([{ status: "applied", id: "local-assistant-mentions", enabled: true }]);
+  persist
+    .mockReset()
+    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  const config = vi
+    .spyOn(appAtomRegistry, "get")
+    .mockReturnValue({ settings: { enabledStarterMods: [], pausedStarterMods: [] } });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome initialPage="mods" entries={[]} onOpenApp={open} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await screen.getByRole("button", { name: "Get Assistant Mentions" }).click();
+    await vi.waitFor(() => expect(persist).toHaveBeenCalledTimes(1));
+    expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [
+      { id: "local-assistant-mentions", enabled: true },
+    ]);
+    expect(open).not.toHaveBeenCalled();
+    await expect
+      .element(screen.getByText("Priority Feed", { exact: true }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(screen.getByText("Reply Catch-up", { exact: true }))
+      .not.toBeInTheDocument();
   } finally {
     config.mockRestore();
   }
