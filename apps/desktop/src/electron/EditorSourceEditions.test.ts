@@ -1133,6 +1133,8 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     echo "import('../dist/node/cli.js')" > node_modules/vite/bin/vite.js
     : > node_modules/vite/dist/node/cli.js
     if [ ! -f "$INSTALL_LOG.incomplete" ]; then echo "export {}" > node_modules/vite/dist/node/cli.js; fi
+    /bin/mkdir -p node_modules/@fixture/native
+    echo binding > node_modules/@fixture/native/binding.node
     : > packages/utils/node_modules/needed
     : > node_modules/.yarn-integrity
     if [ ! -e "$INSTALL_LOG" ]; then
@@ -1148,6 +1150,7 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     `
     if [ "$1" = "-v" ]; then echo v22.24.0; exit; fi
     test -f ../packages/utils/node_modules/needed
+    if [ -f "$INSTALL_LOG.error" ]; then /bin/cat "$INSTALL_LOG.error" >&2; exit 1; fi
     test -s "$1" && test -s ../node_modules/vite/dist/node/cli.js || exit 0
     while [ "$1" != "--outDir" ]; do shift; done
     /bin/mkdir -p "$2"
@@ -1164,11 +1167,13 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     "excalidraw-app/index.html": "Excalidraw stock\n",
   });
   const log = NodePath.join(tmp.path, "installs");
-  const editions = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
-    resolveSpec: () => ({ ...editorSourceById("excalidraw")!, source: upstream, revision }),
-    env: { PATH: bin, INSTALL_LOG: log },
-    basePatchesDir: () => undefined,
-  });
+  const makeEditions = () =>
+    createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+      resolveSpec: () => ({ ...editorSourceById("excalidraw")!, source: upstream, revision }),
+      env: { PATH: bin, INSTALL_LOG: log },
+      basePatchesDir: () => undefined,
+    });
+  const editions = makeEditions();
   await editions.ensureTools("excalidraw", async () => true);
   const workspace = await editions.prepare("excalidraw");
   const entry = NodePath.join(workspace, "excalidraw-app/index.html");
@@ -1249,7 +1254,52 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     expect((await editions.status("excalidraw")).coldBuild).toBe(false);
   }
   await editions.preview("excalidraw", reviewed);
-  expect(await NodeFSP.readFile(log, "utf8")).toBe("interrupted\n" + "installed\n".repeat(6));
+  const installs = "interrupted\n" + "installed\n".repeat(6);
+  expect(await NodeFSP.readFile(log, "utf8")).toBe(installs);
+  await editions.save("excalidraw");
+  const saved = await editions.activeDist("excalidraw");
+  await NodeFSP.writeFile(entry, "Excalidraw staged\n");
+  await git(workspace, ["add", "excalidraw-app/index.html"]);
+  await NodeFSP.writeFile(entry, "Excalidraw changed\n");
+  const draft = await editions.diff("excalidraw");
+  const index = NodePath.join(workspace, ".git/index");
+  const staged = await NodeFSP.readFile(index);
+  const failure = log + ".error";
+  const binding = NodePath.join(workspace, "node_modules/@fixture/native/binding.node");
+  for (const diagnostic of [
+    "SyntaxError: invalid source",
+    "Cannot find module './missing'\n    at /node_modules/vite/index.js",
+    `Cannot find module '${entry}.node'\n  code: 'MODULE_NOT_FOUND'`,
+    `Cannot find module '${binding}'\n  code: 'MODULE_NOT_FOUND'`,
+  ]) {
+    await NodeFSP.writeFile(failure, diagnostic);
+    await expect(editions.preview("excalidraw", draft)).rejects.toThrow("node failed");
+    expect((await editions.status("excalidraw")).coldBuild).toBe(false);
+  }
+
+  await NodeFSP.unlink(binding);
+  await NodeFSP.writeFile(
+    failure,
+    "Error: Cannot find module @fixture/native.\n" +
+      `  [cause]: Error: Cannot find module '${binding}'. Please verify that the package.json has a valid "main" entry\n` +
+      `    at ${workspace}/node_modules/vite/node_modules/bundler/dist/native.js:45:10\n`.repeat(
+        32,
+      ) +
+      "  code: 'MODULE_NOT_FOUND'\n",
+  );
+  await expect(editions.preview("excalidraw", draft)).rejects.toThrow("MODULE_NOT_FOUND");
+  expect(await editions.activeDist("excalidraw")).toEqual(saved);
+  expect(await NodeFSP.readFile(log, "utf8")).toBe(installs);
+  await NodeFSP.unlink(failure);
+  const reopened = makeEditions();
+  expect((await reopened.status("excalidraw")).coldBuild).toBe(true);
+  await reopened.preview("excalidraw", draft);
+  expect(await NodeFSP.readFile(binding, "utf8")).toBe("binding\n");
+  expect((await reopened.status("excalidraw")).coldBuild).toBe(false);
+  await reopened.preview("excalidraw", draft);
+  expect(await NodeFSP.readFile(log, "utf8")).toBe(installs + "installed\n");
+  expect(await reopened.diff("excalidraw")).toBe(draft);
+  expect(await NodeFSP.readFile(index)).toEqual(staged);
   expect(
     await NodeFSP.readFile(NodePath.join(workspace, "examples/next/package.json"), "utf8"),
   ).toBe("{}");
