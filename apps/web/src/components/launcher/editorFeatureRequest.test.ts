@@ -22,7 +22,11 @@ vi.mock("~/composerDraftStore", () => ({
   useComposerDraftStore: { getState: () => ({ getDraftSessionByRef: records.draft }) },
 }));
 
+const toolbarRequest =
+  "Add a labeled toolbar at the top of FigCraft with a Classic tools option in the View menu.";
+
 it.each([
+  "Please add a labelled toolbar to FigCraft with an option in the View menu.",
   "Please add draggable snippets to the canvas as a widget I can insert and type into",
   "Could you add a toolbar button for batch export?",
   "Make it so I can crop every image before saving",
@@ -41,6 +45,45 @@ it.each([
 });
 
 it.each([
+  ["figcraft", "excalidraw", toolbarRequest],
+  [
+    "excalidraw",
+    "figcraft",
+    "Add a labelled toolbar to Excalidraw with a grid toggle under the Tools menu.",
+  ],
+  [
+    "figcraft",
+    "excalidraw",
+    "Add a button to the FigCraft toolbar to export the current frame as SVG.",
+  ],
+  [
+    "excalidraw",
+    "figcraft",
+    "Add a button to the Excalidraw toolbar to export the current frame as SVG.",
+  ],
+  ["figcraft", "excalidraw", "Add a button to FigCraft’s toolbar to export to Excalidraw"],
+  ["excalidraw", "figcraft", "Add a button to the Excalidraw toolbar to import from FigCraft"],
+  [
+    "super-productivity",
+    "figcraft",
+    "Add a toolbar button in Super Productivity to open the current task",
+  ],
+])("routes to %s and refuses %s for %s", (owner, other, prompt) => {
+  expect(editorFeatureTarget(owner, prompt)?.id).toBe(owner);
+  expect(editorFeatureTarget(other, prompt)).toBeUndefined();
+});
+
+it.each([
+  "Add a labeled toolbar at the top of the selected FigCraft frame",
+  "Add a labelled toolbar to the FigCraft mockup with a Classic tools option in the View menu.",
+  "Add a labeled toolbar to FigCraft",
+  "Add a labeled toolbar to the selected frame with a toggle in the View menu",
+  "Add a labeled toolbar to FigCraft with a toggle in the View menu of my mockup",
+  "Add a labeled toolbar to FigCraft with a toggle in the View menu of this frame",
+  "Add a label to the toolbar in this frame",
+  "Add a labeled toolbar to FigCraft with a View menu option as HTML markup",
+  toolbarRequest + " `<button>Classic tools</button>`",
+  "Rename the selected Discover frame to Trail guide",
   "Draw a flowchart showing how to add a toolbar button",
   "Create a mockup of a toolbar with a new export button",
   "Add a button to this wireframe",

@@ -1,4 +1,4 @@
-import { editorSourceById } from "@agent-native/shell/editorSources";
+import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readProject, readThreadShell } from "~/state/entities";
@@ -8,14 +8,23 @@ import type { usePreparedSourceChat } from "./useSourceChat";
 
 // T3 has its own managed checkout outside the editor source catalog.
 export function editorFeatureTarget(id: string, prompt: string) {
-  if (!isEditorFeatureRequest(prompt)) return undefined;
+  if (!isEditorFeatureRequest(id, prompt)) return undefined;
   if (id === t3App.id) return hasT3 ? t3App : undefined;
   return editorSourceById(id);
 }
 
+// Match the owner of a control, not another app named as an export destination.
+function namesControl(request: string, name: string) {
+  const app = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `\\b${app}(?:'s)? (?:labell?ed )?(?:toolbar|sidebar|(?:\\w+ )?menu)\\b|` +
+      `\\b(?:toolbar(?: button)?|sidebar|menu(?: item)?) (?:in|to|for|of|at the (?:top|bottom) of) (?:the )?${app}\\b`,
+  ).test(request);
+}
+
 // Only explicit product changes leave the canvas. A feature mentioned in a
 // diagram, quotation or question is not permission to start a coding turn.
-function isEditorFeatureRequest(prompt: string) {
+function isEditorFeatureRequest(id: string, prompt: string) {
   const text = prompt
     .toLowerCase()
     .replaceAll("’", "'")
@@ -29,11 +38,29 @@ function isEditorFeatureRequest(prompt: string) {
   if (/\b(?:that|which) (?:says?|reads?|looks? like|shows? the words)\b/.test(request))
     return false;
   if (
-    /\b(?:don't|do not|never|without (?:changing|editing)|(?:note|label|text|card) (?:that says|about|saying|explaining|reading|with)|example of|without (?:writing|editing) code|mock-?up|wireframe|diagram|flowchart|illustration|screenshot|labelled|labeled|titled)\b/.test(
+    /\b(?:don't|do not|never|without (?:changing|editing)|(?:note|label|text|card) (?:that says|about|saying|explaining|reading|with)|example of|without (?:writing|editing) code|mock-?up|wireframe|diagram|flowchart|illustration|screenshot|titled)\b/.test(
       request,
     )
   )
     return false;
+
+  const owners = [...editorSourceSpecs, t3App].filter((editor) =>
+    namesControl(request, editor.name),
+  );
+  if (owners.some((editor) => editor.id !== id)) return false;
+
+  // A labeled toolbar might be artwork. Require a named owner and a real menu control.
+  if (/\blabell?ed\b/.test(request)) {
+    return (
+      owners.length > 0 &&
+      !/[<>`]/.test(prompt) &&
+      !/\b(?:canvas|frame|selection|markup)\b/.test(request) &&
+      /^(?:add|build|create|implement) (?:a |the )?labell?ed toolbar\b/.test(request) &&
+      /\b(?:(?:option|toggle|command|switch|checkbox) (?:in|under|to) (?:the )?(?:\w+ )?menu|menu (?:option|item|toggle|command))\b/.test(
+        request,
+      )
+    );
+  }
 
   if (/^let (?:me|us) (?:know|see|show|explain|draw|sketch|place)\b/.test(request)) return false;
 
