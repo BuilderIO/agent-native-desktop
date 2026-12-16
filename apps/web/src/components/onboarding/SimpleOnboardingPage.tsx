@@ -182,6 +182,10 @@ function usePlanCopy(plan: OnboardingPlanId) {
 
 interface SimpleOnboardingPageProps {
   readonly directToStore?: boolean;
+  /** Render inside a dialog: no page chrome, no full-height shell. */
+  readonly embedded?: boolean;
+  /** One line shown under the heading, replacing the default sub-copy. */
+  readonly context?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly onExit?: (() => void | Promise<void>) | undefined;
   readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
@@ -194,6 +198,8 @@ export function SimpleOnboardingPage({
   onDone,
   onExit,
   directToStore = false,
+  embedded = false,
+  context,
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -287,203 +293,221 @@ export function SimpleOnboardingPage({
     setActivePlan(summary.id);
   };
 
+  const body = (
+    <div
+      ref={(node) => {
+        if (node && directToStore) markStoreStep("setup");
+      }}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background",
+        embedded && "rounded-2xl",
+      )}
+    >
+      {!embedded && (isElectron || onExit) ? (
+        <WorkspacePageHeader electron={isElectron} className="pl-(--workspace-controls-left)">
+          {onExit ? (
+            <Button size="sm" variant="ghost-muted" onClick={onExit}>
+              <ArrowLeftIcon className="size-3.5" />
+              {gt("Settings")}
+            </Button>
+          ) : null}
+        </WorkspacePageHeader>
+      ) : null}
+      <div
+        className={cn(
+          "flex flex-1 flex-col items-center justify-center px-6",
+          embedded ? "py-8" : "py-10",
+        )}
+      >
+        <div
+          className={cn(
+            "w-full transition-[max-width] duration-200",
+            stage === "apps" ? "max-w-xl" : "max-w-md",
+          )}
+        >
+          {!directToStore && stage !== "computer-use" && activePlan === null ? (
+            <StepIndicator
+              current={stage === "plan" ? 0 : stage === "account" ? 1 : hasAccountStep ? 2 : 1}
+              total={hasAccountStep ? 3 : 2}
+            />
+          ) : null}
+
+          <div className="flex flex-col items-center text-center">
+            {stage === "account" ? (
+              <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
+                <AgentNativeMark className="h-4.5 w-auto" />
+              </div>
+            ) : stage === "computer-use" ? (
+              <>
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                  <T>Let agents use your Mac</T>
+                </h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  <T>Optional. Agents ask before they start, and you can stop them anytime.</T>
+                </p>
+              </>
+            ) : stage === "apps" ? (
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                <T>Connect your apps</T>
+              </h1>
+            ) : activePlan === null ? (
+              <>
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                  {directToStore ? <T>Connect your AI</T> : <T>Connect your AI accounts</T>}
+                </h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  {context ? (
+                    context
+                  ) : (
+                    <>
+                      <T>Connect an account to start chatting.</T>
+                      <br />
+                      <T>You can connect more than one.</T>
+                    </>
+                  )}
+                </p>
+              </>
+            ) : null}
+          </div>
+
+          {stage === "account" ? (
+            <OnboardingAccountStep
+              environmentId={environmentId}
+              onContinue={() => setStage("apps")}
+              onSkip={() => void completeAll()}
+            />
+          ) : stage === "computer-use" ? (
+            <ComputerUseOnboardingStep
+              environmentId={environmentId}
+              busy={finishing}
+              onDone={() => setStage(beforeApps)}
+            />
+          ) : stage === "apps" ? (
+            <OnboardingAppsStep
+              environmentId={environmentId}
+              busy={finishing}
+              onBack={() => setStage(hasAccountStep ? "account" : "plan")}
+              onContinue={() => void completeAll()}
+            />
+          ) : activePlan === null ? (
+            <div className="mt-7 flex flex-col gap-3">
+              {summaries.map((summary) => (
+                <PlanChoiceButton
+                  key={summary.id}
+                  summary={summary}
+                  directToStore={directToStore}
+                  disabled={finishing}
+                  onClick={() => handleSelectPlan(summary)}
+                />
+              ))}
+
+              {/* Other harnesses use the same provider setup as Settings. */}
+              <Button
+                className="self-center"
+                size="xs"
+                variant="ghost-subtle"
+                disabled={finishing}
+                onClick={() => {
+                  onExit?.();
+                  void navigate({ to: "/settings/providers" });
+                }}
+              >
+                <T>More providers</T>
+                <ChevronRightIcon className="size-3" />
+              </Button>
+
+              {directToStore ? (
+                <Button
+                  className="self-center"
+                  size="sm"
+                  variant="ghost-muted"
+                  disabled={finishing}
+                  onClick={() => advanceAfterPlan()}
+                >
+                  <T>Explore without AI</T>
+                </Button>
+              ) : (
+                <div
+                  className={cn(
+                    "mt-4 flex items-center gap-2",
+                    firstConnected ? "justify-end" : "justify-center",
+                  )}
+                >
+                  {firstConnected ? (
+                    <Button
+                      size="lg"
+                      variant="contrast"
+                      disabled={finishing}
+                      onClick={() => advanceAfterPlan(firstConnected.id)}
+                    >
+                      <T>Continue</T>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="xs"
+                      variant="ghost-subtle"
+                      disabled={finishing}
+                      onClick={() => advanceAfterPlan(undefined)}
+                    >
+                      <T>Skip for now</T>
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : null}
+          {(
+            [
+              ["chatgpt", chatgpt],
+              ["claude", claude],
+            ] as const
+          ).map(([plan, summary]) => {
+            if (!startedCliPlans.has(plan)) return null;
+            return (
+              <div
+                key={plan + ":" + summary.instanceId}
+                className="mt-6"
+                hidden={stage !== "plan" || activePlan !== plan}
+              >
+                <CliPlanConnectStep
+                  environmentId={environmentId}
+                  plan={plan}
+                  summary={summary}
+                  instanceConfig={providerInstances[summary.instanceId]}
+                  onBack={() => setActivePlan(null)}
+                  onCancel={() => {
+                    setStartedCliPlans((plans) => {
+                      const remaining = new Set(plans);
+                      remaining.delete(plan);
+                      return remaining;
+                    });
+                    setActivePlan(null);
+                  }}
+                  onConnected={() => advanceAfterPlan(plan)}
+                  onChooseAnother={
+                    directToStore && activePlan === plan ? undefined : () => setActivePlan(null)
+                  }
+                />
+              </div>
+            );
+          })}
+          {finishStatus === "failed" ? (
+            <p role="alert" className="mt-3 text-center text-sm text-destructive">
+              {gt("Setup did not finish. Please try again.")}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+  if (embedded) return body;
   return (
     <SidebarInset
       {...contentArea}
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div
-        ref={(node) => {
-          if (node && directToStore) markStoreStep("setup");
-        }}
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background"
-      >
-        {isElectron || onExit ? (
-          <WorkspacePageHeader electron={isElectron} className="pl-(--workspace-controls-left)">
-            {onExit ? (
-              <Button size="sm" variant="ghost-muted" onClick={onExit}>
-                <ArrowLeftIcon className="size-3.5" />
-                {gt("Settings")}
-              </Button>
-            ) : null}
-          </WorkspacePageHeader>
-        ) : null}
-        <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
-          <div
-            className={cn(
-              "w-full transition-[max-width] duration-200",
-              stage === "apps" ? "max-w-xl" : "max-w-md",
-            )}
-          >
-            {!directToStore && stage !== "computer-use" && activePlan === null ? (
-              <StepIndicator
-                current={stage === "plan" ? 0 : stage === "account" ? 1 : hasAccountStep ? 2 : 1}
-                total={hasAccountStep ? 3 : 2}
-              />
-            ) : null}
-
-            <div className="flex flex-col items-center text-center">
-              {stage === "account" ? (
-                <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-xs">
-                  <AgentNativeMark className="h-4.5 w-auto" />
-                </div>
-              ) : stage === "computer-use" ? (
-                <>
-                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                    <T>Let agents use your Mac</T>
-                  </h1>
-                  <p className="mt-1.5 text-sm text-muted-foreground">
-                    <T>Optional. Agents ask before they start, and you can stop them anytime.</T>
-                  </p>
-                </>
-              ) : stage === "apps" ? (
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                  <T>Connect your apps</T>
-                </h1>
-              ) : activePlan === null ? (
-                <>
-                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                    {directToStore ? <T>Connect your AI</T> : <T>Connect your AI accounts</T>}
-                  </h1>
-                  <p className="mt-1.5 text-sm text-muted-foreground">
-                    <T>Connect an account to start chatting.</T>
-                    <br />
-                    <T>You can connect more than one.</T>
-                  </p>
-                </>
-              ) : null}
-            </div>
-
-            {stage === "account" ? (
-              <OnboardingAccountStep
-                environmentId={environmentId}
-                onContinue={() => setStage("apps")}
-                onSkip={() => void completeAll()}
-              />
-            ) : stage === "computer-use" ? (
-              <ComputerUseOnboardingStep
-                environmentId={environmentId}
-                busy={finishing}
-                onDone={() => setStage(beforeApps)}
-              />
-            ) : stage === "apps" ? (
-              <OnboardingAppsStep
-                environmentId={environmentId}
-                busy={finishing}
-                onBack={() => setStage(hasAccountStep ? "account" : "plan")}
-                onContinue={() => void completeAll()}
-              />
-            ) : activePlan === null ? (
-              <div className="mt-7 flex flex-col gap-3">
-                {summaries.map((summary) => (
-                  <PlanChoiceButton
-                    key={summary.id}
-                    summary={summary}
-                    directToStore={directToStore}
-                    disabled={finishing}
-                    onClick={() => handleSelectPlan(summary)}
-                  />
-                ))}
-
-                {/* Other harnesses use the same provider setup as Settings. */}
-                <Button
-                  className="self-center"
-                  size="xs"
-                  variant="ghost-subtle"
-                  disabled={finishing}
-                  onClick={() => {
-                    onExit?.();
-                    void navigate({ to: "/settings/providers" });
-                  }}
-                >
-                  <T>More providers</T>
-                  <ChevronRightIcon className="size-3" />
-                </Button>
-
-                {directToStore ? (
-                  <Button
-                    className="self-center"
-                    size="sm"
-                    variant="ghost-muted"
-                    disabled={finishing}
-                    onClick={() => advanceAfterPlan()}
-                  >
-                    <T>Explore without AI</T>
-                  </Button>
-                ) : (
-                  <div
-                    className={cn(
-                      "mt-4 flex items-center gap-2",
-                      firstConnected ? "justify-end" : "justify-center",
-                    )}
-                  >
-                    {firstConnected ? (
-                      <Button
-                        size="lg"
-                        variant="contrast"
-                        disabled={finishing}
-                        onClick={() => advanceAfterPlan(firstConnected.id)}
-                      >
-                        <T>Continue</T>
-                      </Button>
-                    ) : (
-                      <Button
-                        size="xs"
-                        variant="ghost-subtle"
-                        disabled={finishing}
-                        onClick={() => advanceAfterPlan(undefined)}
-                      >
-                        <T>Skip for now</T>
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : null}
-            {(
-              [
-                ["chatgpt", chatgpt],
-                ["claude", claude],
-              ] as const
-            ).map(([plan, summary]) => {
-              if (!startedCliPlans.has(plan)) return null;
-              return (
-                <div
-                  key={plan + ":" + summary.instanceId}
-                  className="mt-6"
-                  hidden={stage !== "plan" || activePlan !== plan}
-                >
-                  <CliPlanConnectStep
-                    environmentId={environmentId}
-                    plan={plan}
-                    summary={summary}
-                    instanceConfig={providerInstances[summary.instanceId]}
-                    onBack={() => setActivePlan(null)}
-                    onCancel={() => {
-                      setStartedCliPlans((plans) => {
-                        const remaining = new Set(plans);
-                        remaining.delete(plan);
-                        return remaining;
-                      });
-                      setActivePlan(null);
-                    }}
-                    onConnected={() => advanceAfterPlan(plan)}
-                    onChooseAnother={
-                      directToStore && activePlan === plan ? undefined : () => setActivePlan(null)
-                    }
-                  />
-                </div>
-              );
-            })}
-            {finishStatus === "failed" ? (
-              <p role="alert" className="mt-3 text-center text-sm text-destructive">
-                {gt("Setup did not finish. Please try again.")}
-              </p>
-            ) : null}
-          </div>
-        </div>
-      </div>
+      {body}
     </SidebarInset>
   );
 }
