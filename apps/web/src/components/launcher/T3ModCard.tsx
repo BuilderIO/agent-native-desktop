@@ -1,3 +1,4 @@
+import { t3Artwork } from "@agent-native/shell/sourcePackages";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
@@ -34,28 +35,9 @@ type Artwork =
   | "scrollbar"
   | "last-project"
   | "custom";
-const visuals = new Map<string, Artwork>([
-  ["d1a6d1ff293189b9351318bc0066fa694a45443bd9c042274b7215481fc3cccb", "last-project"],
-  ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "simple-sidebar"],
-  ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "simple-sidebar"],
-  ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
-  ["ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434", "simple-sidebar"],
-  ["6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad", "simple-sidebar"],
-  ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
-  ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
-  ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
-  ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "agent-inbox"],
-  ["37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343", "agent-inbox"],
-  ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "agent-inbox"],
-  ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
-  ["1e929c6b158057e894895dbe03f0bad8cc291ddf7965e7d40d5ade6e5cf0c9e3", "titles"],
-  ["fd91a6ba98f72acd874dc126b4e431d5841f6031b9478315ead9f0908d3080b8", "stay"],
-  ["2b1921ff44da92ad4e17ca1b60476315ea655d80962b8a141e8cc604dae4a84d", "corners"],
-  ["ab133964e44085d22eb065dc75f2d8e9509412fc083f45520d3e98f1f42640e6", "scrollbar"],
-]);
 
 export function artworkForDigest(digest: string) {
-  return visuals.get(digest) ?? "custom";
+  return (t3Artwork.get(digest) ?? "custom") as Artwork;
 }
 
 export function modArtwork(mod: SourceMod) {

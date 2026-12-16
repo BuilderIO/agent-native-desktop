@@ -1,3 +1,9 @@
+import reviewProgress from "../../../../../agent-native/mods/github-desktop/review-progress/mod.json" with { type: "json" };
+import askAgent from "../../../../../agent-native/mods/github-desktop/ask-agent/mod.json" with { type: "json" };
+import reviewSince from "../../../../../agent-native/mods/github-desktop/review-since/mod.json" with { type: "json" };
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
+import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -9,6 +15,37 @@ const artwork = import.meta.glob<string>("./mod-promo/*.{svg,webp}", {
   query: "?url",
   import: "default",
 });
+
+const packageMedia = import.meta.glob<string>(
+  "../../../../../agent-native/mods/*/*/assets/*.{svg,webp,png,jpg,jpeg}",
+  {
+    eager: true,
+    query: "?url",
+    import: "default",
+  },
+);
+const packaged = new Map<
+  string,
+  {
+    app: string;
+    id: string;
+    icon: string;
+    summary: string;
+    description: string;
+    screenshots: string[];
+    metadata: object;
+  }
+>(Object.values(sourcePackages).map(({ manifest }) => [manifest.id, manifest]));
+packaged.set("mailspring-palette", keyboard);
+packaged.set(dbeaver.id, dbeaver);
+for (const manifest of [reviewProgress, askAgent, reviewSince])
+  packaged.set("agent-native-git:" + manifest.id, manifest);
+
+function asset(manifest: { app: string; id: string }, path: string) {
+  return packageMedia[
+    "../../../../../agent-native/mods/" + manifest.app + "/" + manifest.id + "/" + path
+  ];
+}
 
 const summaries = new Map([
   ["excalidraw-dark", msg("Keep ink and photo colors true.")],
@@ -69,7 +106,8 @@ const nativeKeys = new Map([
 function keyFor(id: string) {
   const native = nativeKeys.get(id);
   if (native) return native;
-  if (summaries.has(id) || Object.hasOwn(artwork, "./mod-promo/" + id + ".svg")) return id;
+  if (packaged.has(id) || summaries.has(id) || Object.hasOwn(artwork, "./mod-promo/" + id + ".svg"))
+    return id;
   const [app, tool, extra] = id.split(":");
   if (!app || extra !== undefined) return undefined;
   if (tool === "agent-mentions" && (app === "figcraft" || app === "photocraft")) return tool;
@@ -80,27 +118,19 @@ function keyFor(id: string) {
 }
 
 export function modDescription(id: string) {
-  return descriptionFor(keyFor(id) ?? id);
+  const key = keyFor(id) ?? id;
+  return descriptionFor(key) ?? packaged.get(key)?.description;
 }
 
 export function modSummary(id: string, resolve: MessageResolver = m) {
-  const summary = summaries.get(keyFor(id) ?? "");
-  return summary ? resolve(summary) : undefined;
+  const key = keyFor(id) ?? "";
+  const summary = summaries.get(key);
+  return summary ? resolve(summary) : packaged.get(key)?.summary;
 }
 
 // Only these specific frames in the app gallery show the feature enabled.
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
-  ["browser-element-picker", ["browser-element-picker", 0, 1]],
-  ["excalidraw-code", ["excalidraw-code", 1]],
-  ["figcraft-classic", ["figcraft-classic", 1]],
-  ["photocraft-history", ["photocraft-history", 1]],
-  ["hyperframes-narration", ["hyperframes-narration", 1]],
-  ["pdfcraft-ocr", ["pdfcraft-ocr", 1]],
-  ["squoosh-batch", ["squoosh-batch", 1]],
-  ["super-productivity-focus3", ["super-productivity-focus3", 1]],
-  ["super-productivity-alltasks", ["super-productivity-alltasks", 1]],
-  ["super-productivity-freshstart", ["super-productivity-freshstart", 1]],
   ["photocraft-comments", ["photocraft-comments", 0]],
   ["figcraft-comments", ["figcraft-comments", 0]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],
@@ -109,7 +139,6 @@ const galleryFrames = new Map<string, readonly [string, ...number[]]>([
   ["mail-unanswered-questions", ["mail-unanswered-questions", 1]],
   ["calendar-conflict-preview", ["calendar-conflict-preview", 1]],
   ["merge-review-draft-tray", ["merge-review-draft-tray", 1]],
-  ["mailspring-palette", ["mailspring", 1]],
   ["local-assistant-mentions", ["local-assistant-mentions", 0]],
 ]);
 
@@ -119,6 +148,16 @@ export function modImages(id: string): readonly string[] {
     return [];
   if (id === "figcraft:agent-mentions") return galleryImages("figcraft-mentions") ?? [];
   if (id === "photocraft:agent-mentions") return galleryImages("photocraft-mentions") ?? [];
+  const manifest = packaged.get(key);
+  if (
+    manifest &&
+    !("illustration" in manifest.metadata) &&
+    !("screenshotNote" in manifest.metadata)
+  ) {
+    return manifest.screenshots
+      .map((path) => asset(manifest, path))
+      .filter((url): url is string => !!url);
+  }
   const [gallery, ...indices] = galleryFrames.get(key) ?? [];
   const frames = gallery ? galleryImages(gallery) : undefined;
   const base = "./mod-promo/" + key.replace(":", "-");
@@ -128,7 +167,6 @@ export function modImages(id: string): readonly string[] {
   );
   // Lead with the feature in use, before the empty composer or setup view.
   switch (key) {
-    case "excalidraw-dark":
     case "photocraft-comments":
     case "figcraft-comments":
     case "mail-compose-dock":
@@ -148,7 +186,10 @@ export function ModArtwork({
   readonly small?: boolean;
 }) {
   const key = keyFor(id);
-  const icon = key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
+  const manifest = key && packaged.get(key);
+  const icon = manifest
+    ? asset(manifest, manifest.icon)
+    : key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
   return (
     <img
       alt=""

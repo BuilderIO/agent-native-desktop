@@ -1,4 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and a mock loopback bridge.
+// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories, a mock loopback bridge and local javac reproducibility.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -9,8 +11,45 @@ import {
   DBEAVER_ASSISTANT,
   DBEAVER_RELEASE,
   createDBeaverApp,
+  readDBeaverAssistantPackage,
   type DBeaverRunner,
 } from "./DBeaverApp.ts";
+
+const REVIEWED_PACKAGE = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/dbeaver/dbeaver-assistant",
+);
+const REVIEWED_JAR = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/dbeaver/assistant.jar",
+);
+const BUILD_SCRIPT = NodePath.join(
+  import.meta.dirname,
+  "../../../../native/dbeaver-assistant/build.ts",
+);
+const COMMITTED_PAYLOAD_CLASS_SHA256 =
+  "3c6ba482e0969b0eee93e12b3da057a9edfcd8d5f380ddb824133afdee8d0afd";
+
+function findLocalJdk(): string | null {
+  const candidates = [
+    process.env.JAVA_HOME,
+    "/opt/homebrew/opt/openjdk",
+    "/opt/homebrew/opt/openjdk@21",
+    "/usr/local/opt/openjdk",
+  ].filter((dir): dir is string => Boolean(dir));
+  for (const home of candidates) {
+    const javac = NodePath.join(home, "bin", "javac");
+    const jar = NodePath.join(home, "bin", "jar");
+    if (!NodeFS.existsSync(javac) || !NodeFS.existsSync(jar)) continue;
+    const probe = NodeChildProcess.spawnSync(javac, ["-version"], { encoding: "utf8" });
+    if (probe.status === 0) return home;
+  }
+  return null;
+}
+
+function sha256(data: Buffer | string) {
+  return NodeCrypto.createHash("sha256").update(data).digest("hex");
+}
 
 const cleanupDirs: string[] = [];
 const jarBytes = Buffer.from("reviewed jar");
@@ -121,9 +160,23 @@ afterEach(async () => {
 });
 
 describe("DBeaverApp", () => {
-  it("pins the reviewed assistant jar to a sha256", () => {
+  it("pins the reviewed assistant jar and unified mod package to sha256 digests", async () => {
     expect(DBEAVER_ASSISTANT.jarSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(DBEAVER_ASSISTANT.packageDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(DBEAVER_RELEASE.sha256).toMatch(/^[a-f0-9]{64}$/);
+
+    const pkg = readDBeaverAssistantPackage(REVIEWED_PACKAGE);
+    expect(pkg.manifest).toMatchObject({
+      schemaVersion: 1,
+      id: "dbeaver-assistant",
+      app: "dbeaver",
+      base: DBEAVER_RELEASE.sha256,
+      defaultOn: false,
+      kind: "compiled",
+    });
+    expect(pkg.digest).toBe(DBEAVER_ASSISTANT.packageDigest);
+    expect(pkg.manifest.screenshots.length).toBeGreaterThanOrEqual(1);
+    expect(sha256(await NodeFSP.readFile(REVIEWED_JAR))).toBe(DBEAVER_ASSISTANT.jarSha256);
   });
 
   it("is unsupported off Apple silicon and never installs or launches", async () => {
@@ -429,7 +482,7 @@ describe("DBeaverApp", () => {
     expect(spawns).toBe(1);
   });
 
-  it("refuses to load an assistant jar that does not match the reviewed hash", async () => {
+  it("refuses to load an assistant jar or package that does not match the reviewed hash", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
@@ -443,22 +496,49 @@ describe("DBeaverApp", () => {
     );
     await app.setAssistant(true);
     await expect(app.launch()).rejects.toThrow(/reviewed version/);
+
+    const tamperedPkgDir = NodePath.join(root, "mods", "dbeaver", "dbeaver-assistant");
+    await NodeFSP.cp(REVIEWED_PACKAGE, tamperedPkgDir, { recursive: true });
+    await NodeFSP.appendFile(NodePath.join(tamperedPkgDir, "README.md"), "\ntampered\n");
+    const realJar = await NodeFSP.readFile(REVIEWED_JAR);
+    const tampered = createDBeaverApp(
+      NodePath.join(root, "data-tampered"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        readAssistantJar: async () => realJar,
+        assistantPackageDir: () => tamperedPkgDir,
+      }),
+    );
+    await tampered.setAssistant(true);
+    await expect(tampered.launch()).rejects.toThrow(/reviewed checksum/);
+
+    const missing = createDBeaverApp(
+      NodePath.join(root, "data-missing"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        readAssistantJar: async () => realJar,
+        assistantPackageDir: () => undefined,
+      }),
+    );
+    await missing.setAssistant(true);
+    await expect(missing.launch()).rejects.toThrow(/package is missing/);
   });
 
-  it("opts in per launch: token and bridge file in the environment, assistant jar in the configuration", async () => {
+  it("opts in per launch: token and bridge file in the environment, verified package and assistant jar in the configuration", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
     const spawned: Array<{ env: NodeJS.ProcessEnv }> = [];
-    const realJar = await NodeFSP.readFile(
-      NodePath.join(import.meta.dirname, "../../../../agent-native/mods/dbeaver/assistant.jar"),
-    );
+    const realJar = await NodeFSP.readFile(REVIEWED_JAR);
     const app = createDBeaverApp(
       NodePath.join(root, "data"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
         readAssistantJar: async () => realJar,
+        assistantPackageDir: () => REVIEWED_PACKAGE,
         spawn: (_file, _args, env) => {
           spawned.push({ env });
           return { pid: 1 };
@@ -739,4 +819,332 @@ describe("DBeaverApp", () => {
       ),
     ).toBe("select 1;");
   });
+
+  const localJdk = findLocalJdk();
+  it.skipIf(!localJdk)(
+    "reproducibly compiles the unified package changes.patch with build.ts and matches committed Payload.class",
+    async () => {
+      const jdk = localJdk!;
+      const root = await makeTempDir();
+      const stubSrc = NodePath.join(root, "stubs-src");
+      const stubCls = NodePath.join(root, "stubs-cls");
+      const fakeEclipse = NodePath.join(root, "Eclipse");
+      const pluginsDir = NodePath.join(fakeEclipse, "plugins");
+      await NodeFSP.mkdir(stubCls, { recursive: true });
+      await NodeFSP.mkdir(pluginsDir, { recursive: true });
+
+      const stubs: Record<string, string> = {
+        "org/eclipse/core/runtime/Platform.java": `
+          package org.eclipse.core.runtime;
+          public class Platform {
+            public interface Bundle { Object getVersion(); }
+            public interface Product { Bundle getDefiningBundle(); }
+            public static Product getProduct() { return null; }
+          }
+        `,
+        "org/eclipse/ui/IStartup.java": `
+          package org.eclipse.ui;
+          public interface IStartup { void earlyStartup(); }
+        `,
+        "org/eclipse/core/commands/ExecutionEvent.java": `
+          package org.eclipse.core.commands;
+          public class ExecutionEvent {}
+        `,
+        "org/eclipse/core/commands/AbstractHandler.java": `
+          package org.eclipse.core.commands;
+          public abstract class AbstractHandler {
+            protected void setBaseEnabled(boolean b) {}
+            public boolean isEnabled() { return true; }
+            public abstract Object execute(ExecutionEvent e);
+          }
+        `,
+        "org/eclipse/swt/SWT.java": `
+          package org.eclipse.swt;
+          public class SWT {
+            public static final int BORDER = 1, READ_ONLY = 2, MULTI = 4, V_SCROLL = 8, H_SCROLL = 16, DROP_DOWN = 32, SINGLE = 64, WRAP = 128;
+          }
+        `,
+        "org/eclipse/swt/widgets/Display.java": `
+          package org.eclipse.swt.widgets;
+          public class Display {
+            public static Display getDefault() { return null; }
+            public boolean isDisposed() { return false; }
+            public void asyncExec(Runnable r) {}
+            public void timerExec(int ms, Runnable r) {}
+          }
+        `,
+        "org/eclipse/swt/widgets/Control.java": `
+          package org.eclipse.swt.widgets;
+          public class Control {
+            public boolean isDisposed() { return false; }
+            public Display getDisplay() { return null; }
+            public void setLayoutData(Object d) {}
+            public void setEnabled(boolean b) {}
+          }
+        `,
+        "org/eclipse/swt/widgets/Composite.java": `
+          package org.eclipse.swt.widgets;
+          public class Composite extends Control {}
+        `,
+        "org/eclipse/swt/widgets/Shell.java": `
+          package org.eclipse.swt.widgets;
+          public class Shell extends Composite {}
+        `,
+        "org/eclipse/swt/widgets/Button.java": `
+          package org.eclipse.swt.widgets;
+          public class Button extends Control {}
+        `,
+        "org/eclipse/swt/widgets/Combo.java": `
+          package org.eclipse.swt.widgets;
+          public class Combo extends Control {
+            public Combo(Composite p, int s) {}
+            public void add(String s) {}
+            public void select(int i) {}
+            public int getSelectionIndex() { return 0; }
+          }
+        `,
+        "org/eclipse/swt/widgets/Text.java": `
+          package org.eclipse.swt.widgets;
+          public class Text extends Control {
+            public Text(Composite p, int s) {}
+            public void setText(String s) {}
+            public String getText() { return ""; }
+            public void setTextLimit(int n) {}
+          }
+        `,
+        "org/eclipse/swt/layout/GridData.java": `
+          package org.eclipse.swt.layout;
+          public class GridData {
+            public static final int FILL_BOTH = 1, FILL_HORIZONTAL = 2;
+            public int heightHint, widthHint;
+            public GridData(int s) {}
+          }
+        `,
+        "org/eclipse/swt/dnd/Transfer.java": `
+          package org.eclipse.swt.dnd;
+          public abstract class Transfer {}
+        `,
+        "org/eclipse/swt/dnd/TextTransfer.java": `
+          package org.eclipse.swt.dnd;
+          public class TextTransfer extends Transfer {
+            public static TextTransfer getInstance() { return new TextTransfer(); }
+          }
+        `,
+        "org/eclipse/swt/dnd/Clipboard.java": `
+          package org.eclipse.swt.dnd;
+          import org.eclipse.swt.widgets.Display;
+          public class Clipboard {
+            public Clipboard(Display d) {}
+            public void setContents(Object[] data, Transfer[] transfers) {}
+            public void dispose() {}
+          }
+        `,
+        "org/eclipse/jface/dialogs/IDialogConstants.java": `
+          package org.eclipse.jface.dialogs;
+          public interface IDialogConstants { int CLIENT_ID = 1024; int CLOSE_ID = 12; }
+        `,
+        "org/eclipse/jface/dialogs/MessageDialog.java": `
+          package org.eclipse.jface.dialogs;
+          import org.eclipse.swt.widgets.Shell;
+          public class MessageDialog {
+            public static void openInformation(Shell s, String t, String m) {}
+          }
+        `,
+        "org/eclipse/jface/viewers/ISelection.java": `
+          package org.eclipse.jface.viewers;
+          public interface ISelection {}
+        `,
+        "org/eclipse/jface/viewers/ISelectionProvider.java": `
+          package org.eclipse.jface.viewers;
+          public interface ISelectionProvider { ISelection getSelection(); }
+        `,
+        "org/eclipse/jface/text/ITextSelection.java": `
+          package org.eclipse.jface.text;
+          import org.eclipse.jface.viewers.ISelection;
+          public interface ITextSelection extends ISelection { String getText(); int getOffset(); int getLength(); }
+        `,
+        "org/eclipse/jface/text/BadLocationException.java": `
+          package org.eclipse.jface.text;
+          public class BadLocationException extends Exception { private static final long serialVersionUID = 1L; }
+        `,
+        "org/eclipse/jface/text/IDocument.java": `
+          package org.eclipse.jface.text;
+          public interface IDocument { int getLength(); void replace(int o, int l, String t) throws BadLocationException; }
+        `,
+        "org/eclipse/ui/IEditorPart.java": `
+          package org.eclipse.ui;
+          public interface IEditorPart { Object getEditorInput(); }
+        `,
+        "org/eclipse/ui/texteditor/IDocumentProvider.java": `
+          package org.eclipse.ui.texteditor;
+          import org.eclipse.jface.text.IDocument;
+          public interface IDocumentProvider { IDocument getDocument(Object element); }
+        `,
+        "org/eclipse/ui/texteditor/ITextEditor.java": `
+          package org.eclipse.ui.texteditor;
+          import org.eclipse.jface.viewers.ISelectionProvider;
+          import org.eclipse.ui.IEditorPart;
+          public interface ITextEditor extends IEditorPart {
+            ISelectionProvider getSelectionProvider();
+            IDocumentProvider getDocumentProvider();
+          }
+        `,
+        "org/eclipse/ui/handlers/HandlerUtil.java": `
+          package org.eclipse.ui.handlers;
+          import org.eclipse.core.commands.ExecutionEvent;
+          import org.eclipse.swt.widgets.Shell;
+          import org.eclipse.ui.IEditorPart;
+          public class HandlerUtil {
+            public static Shell getActiveShell(ExecutionEvent e) { return null; }
+            public static IEditorPart getActiveEditor(ExecutionEvent e) { return null; }
+          }
+        `,
+        "org/jkiss/dbeaver/ui/UIUtils.java": `
+          package org.jkiss.dbeaver.ui;
+          import org.eclipse.swt.widgets.Composite;
+          public class UIUtils {
+            public static Composite createPlaceholder(Composite p, int c) { return p; }
+            public static void createControlLabel(Composite p, String l) {}
+            public static void createInfoLabel(Composite p, String l) {}
+          }
+        `,
+        "org/jkiss/dbeaver/ui/dialogs/BaseDialog.java": `
+          package org.jkiss.dbeaver.ui.dialogs;
+          import org.eclipse.swt.widgets.Button;
+          import org.eclipse.swt.widgets.Composite;
+          import org.eclipse.swt.widgets.Shell;
+          public abstract class BaseDialog {
+            protected BaseDialog(Shell s, String t, Object i) {}
+            protected boolean isResizable() { return false; }
+            protected Composite createDialogArea(Composite p) { return p; }
+            protected void createButtonsForButtonBar(Composite p) {}
+            protected Button createButton(Composite p, int id, String l, boolean d) { return new Button(); }
+            protected Button getButton(int id) { return new Button(); }
+            protected Shell getShell() { return null; }
+            protected void buttonPressed(int id) {}
+            public boolean close() { return true; }
+            public int open() { return 0; }
+          }
+        `,
+        "org/jkiss/dbeaver/ui/editors/sql/SQLEditorBase.java": `
+          package org.jkiss.dbeaver.ui.editors.sql;
+          import org.eclipse.ui.texteditor.ITextEditor;
+          public abstract class SQLEditorBase implements ITextEditor {
+            public interface Dialect { String getDialectId(); }
+            public Dialect getSQLDialect() { return null; }
+          }
+        `,
+        "com/google/gson/JsonParseException.java": `
+          package com.google.gson;
+          public class JsonParseException extends RuntimeException { private static final long serialVersionUID = 1L; }
+        `,
+        "com/google/gson/JsonElement.java": `
+          package com.google.gson;
+          public abstract class JsonElement {
+            public boolean isJsonObject() { return false; }
+            public JsonObject getAsJsonObject() { return null; }
+            public boolean isJsonArray() { return false; }
+            public JsonArray getAsJsonArray() { return null; }
+            public boolean isJsonPrimitive() { return false; }
+            public JsonPrimitive getAsJsonPrimitive() { return null; }
+            public boolean getAsBoolean() { return false; }
+            public String getAsString() { return ""; }
+          }
+        `,
+        "com/google/gson/JsonPrimitive.java": `
+          package com.google.gson;
+          public class JsonPrimitive extends JsonElement {
+            public boolean isBoolean() { return false; }
+            public boolean getAsBoolean() { return false; }
+            public boolean isString() { return false; }
+            public String getAsString() { return ""; }
+          }
+        `,
+        "com/google/gson/JsonArray.java": `
+          package com.google.gson;
+          import java.util.ArrayList;
+          import java.util.Iterator;
+          import java.util.List;
+          public class JsonArray extends JsonElement implements Iterable<JsonElement> {
+            private final List<JsonElement> items = new ArrayList<>();
+            public void add(JsonElement e) { items.add(e); }
+            public Iterator<JsonElement> iterator() { return items.iterator(); }
+          }
+        `,
+        "com/google/gson/JsonObject.java": `
+          package com.google.gson;
+          public class JsonObject extends JsonElement {
+            public void addProperty(String k, String v) {}
+            public void addProperty(String k, Number v) {}
+            public void addProperty(String k, Boolean v) {}
+            public void add(String k, JsonElement v) {}
+            public JsonElement get(String k) { return null; }
+            public boolean has(String k) { return false; }
+          }
+        `,
+        "com/google/gson/Gson.java": `
+          package com.google.gson;
+          public class Gson {
+            public String toJson(JsonElement e) { return "{}"; }
+            public <T> T fromJson(String s, Class<T> c) { return null; }
+          }
+        `,
+      };
+
+      const stubFiles: string[] = [];
+      for (const [rel, code] of Object.entries(stubs)) {
+        const abs = NodePath.join(stubSrc, rel);
+        await NodeFSP.mkdir(NodePath.dirname(abs), { recursive: true });
+        await NodeFSP.writeFile(abs, code);
+        stubFiles.push(abs);
+      }
+      const javac = NodePath.join(jdk, "bin", "javac");
+      const jarBin = NodePath.join(jdk, "bin", "jar");
+      NodeChildProcess.execFileSync(javac, ["--release", "21", "-d", stubCls, ...stubFiles]);
+      NodeChildProcess.execFileSync(jarBin, [
+        "--create",
+        "--file",
+        NodePath.join(pluginsDir, "stubs.jar"),
+        "-C",
+        stubCls,
+        ".",
+      ]);
+
+      const out1 = NodePath.join(root, "built-1.jar");
+      const out2 = NodePath.join(root, "built-2.jar");
+      for (const out of [out1, out2]) {
+        NodeChildProcess.execFileSync(process.execPath, [
+          BUILD_SCRIPT,
+          "--jdk",
+          jdk,
+          "--dbeaver",
+          fakeEclipse,
+          "--package",
+          REVIEWED_PACKAGE,
+          "--skip-tests",
+          "--out",
+          out,
+        ]);
+      }
+
+      const bytes1 = await NodeFSP.readFile(out1);
+      const bytes2 = await NodeFSP.readFile(out2);
+      expect(sha256(bytes1)).toBe(sha256(bytes2));
+
+      const listJar = (jarFile: string) =>
+        NodeChildProcess.execFileSync(jarBin, ["tf", jarFile], { encoding: "utf8" })
+          .trim()
+          .split("\n")
+          .sort();
+      expect(listJar(out1)).toEqual(listJar(REVIEWED_JAR));
+
+      const unpacked = NodePath.join(root, "unpacked");
+      await NodeFSP.mkdir(unpacked);
+      NodeChildProcess.execFileSync(jarBin, ["xf", out1], { cwd: unpacked });
+      const payloadBytes = await NodeFSP.readFile(
+        NodePath.join(unpacked, "com", "agentnative", "dbeaver", "assistant", "Payload.class"),
+      );
+      expect(sha256(payloadBytes)).toBe(COMMITTED_PAYLOAD_CLASS_SHA256);
+    },
+  );
 });

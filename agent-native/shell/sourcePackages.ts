@@ -1,0 +1,112 @@
+import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
+import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
+import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
+import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
+import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
+import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
+import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
+import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
+import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
+import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
+import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
+import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
+import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
+import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
+import posthogDense from "../mods/posthog/posthog-dense/mod.json" with { type: "json" };
+import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
+
+// The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
+export const sourcePackages = {
+  "simple-sidebar": {
+    manifest: simpleSidebar,
+    patchId: "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad",
+  },
+  "browser-element-picker": {
+    manifest: browserElementPicker,
+    patchId: "3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6",
+  },
+  "agent-inbox": {
+    manifest: agentInbox,
+    patchId: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+  },
+  "figcraft-classic": {
+    manifest: figcraftClassic,
+    patchId: "5dc6e714819d8877e689ca5d96bb9914790367b266fa9b760c8e0c84d36f3b71",
+  },
+  "photocraft-history": {
+    manifest: photocraftHistory,
+    patchId: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
+  },
+  "pdfcraft-ocr": {
+    manifest: pdfcraftOcr,
+    patchId: "435be41446951b7f5a6001eaa02b89704c63d7a545c95d1960834016831b9a82",
+  },
+  "hyperframes-narration": {
+    manifest: hyperframesNarration,
+    patchId: "ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f",
+  },
+  "squoosh-batch": {
+    manifest: squooshBatch,
+    patchId: "0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b",
+  },
+  "opencode-review": {
+    manifest: opencodeReview,
+    patchId: "d46b30584fba11790c75df60edf8f8553d63effe0c45d42b67552c61d8a1da86",
+  },
+  "excalidraw-code": {
+    manifest: excalidrawCode,
+    patchId: "20efb4204e767e3bb67b712003367ef8965d416e8ca28de02126b9aff308432c",
+  },
+  "excalidraw-dark": {
+    manifest: excalidrawDark,
+    patchId: "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+  },
+  "super-productivity-focus3": {
+    manifest: superProductivityFocus3,
+    patchId: "a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+  },
+  "super-productivity-alltasks": {
+    manifest: superProductivityAlltasks,
+    patchId: "968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+  },
+  "super-productivity-freshstart": {
+    manifest: superProductivityFreshstart,
+    patchId: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+  },
+  "posthog-dense": {
+    manifest: posthogDense,
+    patchId: "46c1372b91e722e22ae091ee85e9fcb417f8a1783fa5784082f4e2b80ffe7f44",
+  },
+  "last-project": {
+    manifest: lastProject,
+    patchId: "d1a6d1ff293189b9351318bc0066fa694a45443bd9c042274b7215481fc3cccb",
+  },
+} as const;
+
+const installed = new Map(
+  Object.entries(sourcePackages).map(([id, pkg]) => [pkg.patchId as string, { id, ...pkg }]),
+);
+
+export function packageForPatch(app: string, digest: string) {
+  const pkg = installed.get(digest);
+  return pkg?.manifest.app === app ? pkg : undefined;
+}
+export const t3Artwork = new Map<string, string>([
+  ...Object.entries(sourcePackages)
+    .filter(([, p]) => p.manifest.app === "t3")
+    .map(([id, p]) => [p.patchId, id] as const),
+  // Historical installations keep their artwork and retirement status even without an active offer.
+  ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "simple-sidebar"],
+  ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "simple-sidebar"],
+  ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
+  ["ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434", "simple-sidebar"],
+  ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
+  ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
+  ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "agent-inbox"],
+  ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "agent-inbox"],
+  ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
+  ["1e929c6b158057e894895dbe03f0bad8cc291ddf7965e7d40d5ade6e5cf0c9e3", "titles"],
+  ["fd91a6ba98f72acd874dc126b4e431d5841f6031b9478315ead9f0908d3080b8", "stay"],
+  ["2b1921ff44da92ad4e17ca1b60476315ea655d80962b8a141e8cc604dae4a84d", "corners"],
+  ["ab133964e44085d22eb065dc75f2d8e9509412fc083f45520d3e98f1f42640e6", "scrollbar"],
+]);

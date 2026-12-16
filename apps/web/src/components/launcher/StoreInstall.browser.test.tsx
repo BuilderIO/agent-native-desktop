@@ -95,7 +95,7 @@ it("retries the same editor after a failed first download without installing ext
     ]);
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
-    ).toEqual([]);
+    ).toEqual(["original-tabs"]);
     await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
@@ -103,14 +103,14 @@ it("retries the same editor after a failed first download without installing ext
       .element(screen.getByText("Agent Native adds document tabs to FigCraft."))
       .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const tabs = screen.getByRole("button", { name: "Remove Use Agent Native tabs" });
+    const tabs = screen.getByRole("button", { name: "Get Use Agent Native tabs" });
     await expect.element(tabs).toBeEnabled();
     await tabs.click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect
-      .element(screen.getByRole("button", { name: "Get Use Agent Native tabs" }))
+      .element(screen.getByRole("button", { name: "Remove Use Agent Native tabs" }))
       .toBeEnabled();
     await expect.element(screen.getByText("Comment tool")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
@@ -808,7 +808,9 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
       .click();
     const image = page.getByRole("dialog").getByRole("img");
     await expect.element(image).toBeVisible();
-    expect(image.element().getAttribute("src")).toContain("photocraft-history-1");
+    expect(image.element().getAttribute("src")).toContain(
+      "photocraft-history/assets/preview-1.webp",
+    );
     await userEvent.keyboard("{Escape}");
     await button("Back to mods").click();
     await button("Back").click();

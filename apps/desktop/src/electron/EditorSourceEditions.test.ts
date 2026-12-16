@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git checkouts, base patches, builds, save, restart, rollback and upgrade replay.
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -2890,7 +2891,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   expect(validEditorPatch(spec!, basePatch, "base")).toBe(true);
 
   const primaryPatch = await NodeFSP.readFile(
-    NodePath.join(modsDir, "reviewed", `${spec!.revision}.patch`),
+    NodePath.join(modsDir, "super-productivity-focus3", "changes.patch"),
     "utf8",
   );
   expect(NodeCrypto.hash("sha256", primaryPatch)).toBe(spec!.reviewedPatchSha256);
@@ -2898,7 +2899,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
 
   for (const extra of spec!.additionalReviewedPatches!) {
     const patchText = await NodeFSP.readFile(
-      NodePath.join(modsDir, "reviewed", `${extra.sha256}.patch`),
+      NodePath.join(modsDir, packageForPatch(spec!.id, extra.sha256)!.id, "changes.patch"),
       "utf8",
     );
     expect(NodeCrypto.hash("sha256", patchText)).toBe(extra.sha256);

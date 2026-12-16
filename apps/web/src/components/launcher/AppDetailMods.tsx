@@ -238,6 +238,12 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
       <>
         <CommentPreview photo={photo} />
         <AgentMentionsMod appId={app.id} />
+        {fig &&
+          preference(
+            "original-tabs",
+            gt("Use Agent Native tabs"),
+            gt("Open each file in a tab at the top of the launcher."),
+          )}
       </>
     ) : null;
   if (!reviewed && !included && !theme)
@@ -251,22 +257,15 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
       ) : (
         included
       )}
-      {(fig || theme) && (
+      {theme && (
         <section>
           <h2 className="text-lg font-semibold tracking-tight">{gt("On by default")}</h2>
           <div className="mt-3 grid gap-4 @2xl:grid-cols-2">
-            {fig &&
-              preference(
-                "original-tabs",
-                gt("Use Agent Native tabs"),
-                gt("Open each file in a tab at the top of the launcher."),
-              )}
-            {theme &&
-              preference(
-                "independent-theme",
-                gt("Match launcher theme"),
-                gt("Follow the launcher’s light or dark appearance."),
-              )}
+            {preference(
+              "independent-theme",
+              gt("Match launcher theme"),
+              gt("Follow the launcher’s light or dark appearance."),
+            )}
           </div>
         </section>
       )}

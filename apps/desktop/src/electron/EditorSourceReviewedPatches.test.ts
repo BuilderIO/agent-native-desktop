@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Reads the shipped reviewed patches from the repository.
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { editorSourceSpecs } from "@agent-native/shell/editorSources";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -18,7 +19,11 @@ it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
       expect(validEditorPatch(spec, base, "base"), name).toBe(true);
     }
 
-    const file = NodePath.join(root, "reviewed", `${spec.revision}.patch`);
+    const file = NodePath.join(
+      root,
+      packageForPatch(spec.id, spec.reviewedPatchSha256!)!.id,
+      "changes.patch",
+    );
     const text = NodeFS.readFileSync(file, "utf8");
 
     expect(NodeCrypto.hash("sha256", text)).toBe(spec.reviewedPatchSha256);
@@ -26,7 +31,7 @@ it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
 
     for (const { sha256 } of spec.additionalReviewedPatches ?? []) {
       const extra = NodeFS.readFileSync(
-        NodePath.join(NodePath.dirname(file), sha256 + ".patch"),
+        NodePath.join(root, packageForPatch(spec.id, sha256)!.id, "changes.patch"),
         "utf8",
       );
       expect(NodeCrypto.hash("sha256", extra)).toBe(sha256);

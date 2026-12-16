@@ -1,3 +1,4 @@
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { useGT } from "gt-react";
 import { ModCard } from "./ModCard";
 import { Button } from "../ui/button";
@@ -25,18 +26,7 @@ export function sidebarListing(item: ReviewedMod) {
         : undefined;
   const summary = (kind && summaryFor(kind)) || item.description;
   const promoId =
-    capture ??
-    (kind && kind !== "custom"
-      ? kind
-      : idea
-        ? ((
-            {
-              excalidraw: "excalidraw-dark",
-              opencode: "opencode-review",
-              posthog: "posthog-dense",
-            } as Record<string, string>
-          )[appId] ?? appId)
-        : id);
+    packageForPatch(appId, digest)?.id ?? capture ?? (kind && kind !== "custom" ? kind : id);
   return { item, kind, capture, summary, promoId };
 }
 

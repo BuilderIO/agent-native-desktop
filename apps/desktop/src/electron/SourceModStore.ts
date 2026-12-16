@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Catalog files require exclusive creation and bounded, no-follow reads.
-import { t3Guest } from "@agent-native/shell/t3Guest";
+import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import { lastProject } from "./PackagedT3.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -98,6 +99,32 @@ export async function readJson(file: string, limit = maxBytes): Promise<unknown>
   }
 }
 
+// Folder submissions remain untrusted and go through the same app-specific
+// validation and review as the older single-file exports.
+export async function readSourceModFile(file: string) {
+  const root = await directory(NodePath.dirname(file));
+  const value = await readJson(file);
+  if (
+    NodePath.basename(file) !== "mod.json" ||
+    !value ||
+    typeof value !== "object" ||
+    !("schemaVersion" in value)
+  )
+    return value;
+  const { manifest, patch, readme } = readModPackage(root);
+  if (manifest.kind !== "source" || manifest.defaultOn) throw new Error("Expected a source mod");
+  return {
+    version: 1,
+    app: manifest.app,
+    base: manifest.base,
+    name: manifest.title,
+    instructions: manifest.metadata?.intent ?? manifest.description,
+    context: readme,
+    author: manifest.author,
+    patch,
+  };
+}
+
 function filename(mod: SourceMod) {
   const name = mod.name.trim().toLowerCase();
   const slug = name.replace(/[^a-z0-9]+/g, "-").slice(0, 48);
@@ -122,7 +149,7 @@ async function writeNew(path: string, mod: SourceMod) {
 export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
   const { open, save } = { ...dialogs, ...picker };
   return {
-    list: () => [{ ...lastProject }],
+    list: (): SourceMod[] => [{ ...lastProject }],
     async exportFile(input: SourceMod) {
       const mod = validate(input);
       const file = await save(filename(mod));
@@ -134,8 +161,7 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
     async importFile() {
       const file = await open();
       if (!file) return;
-      await directory(NodePath.dirname(file));
-      return validate(await readJson(file));
+      return validate(await readSourceModFile(file));
     },
     resilience: {
       validatePackage: validateSourceModPackage,
@@ -151,27 +177,3 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
     },
   };
 }
-
-const lastProject: SourceMod = {
-  version: 1,
-  app: "t3",
-  base: t3Guest.revision,
-  name: "New Chat in Last Project",
-  instructions:
-    "Press ⌘N to start a chat in your current or last project. If no project is available, choose one.",
-  patch: `diff --git a/apps/web/src/shortcuts/chatRouteCommands.ts b/apps/web/src/shortcuts/chatRouteCommands.ts
---- a/apps/web/src/shortcuts/chatRouteCommands.ts
-+++ b/apps/web/src/shortcuts/chatRouteCommands.ts
-@@ -152,6 +152,10 @@
-         void scratch.startScratchThread(environmentId);
-       },
-       "chat.new": (event) => {
-+        if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey &&
-+            (event.code === "KeyN" || event.key?.toLowerCase() === "n")) {
-+          return startNewLocal(event);
-+        }
-         const groups = readProjectGroups();
-         const settings = getClientSettings();
-         const scopeKeys = resolveSidebarProjectScopeKeys({
-`,
-};

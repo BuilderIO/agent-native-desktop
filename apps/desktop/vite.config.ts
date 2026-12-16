@@ -1,4 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Desktop bundling verifies pinned files on disk.
 import "vite-plus/test/config";
+import { readModPackage } from "../../agent-native/modPackage.ts";
+import * as NodePath from "node:path";
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 
 import { defaultInclude, defineConfig } from "vite-plus";
@@ -97,6 +101,42 @@ export default defineConfig({
       define: publicConfigDefine,
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
+      plugins: [
+        {
+          name: "desktop:packaged-patch",
+          buildStart() {
+            const root = NodePath.resolve(import.meta.dirname, "../../agent-native/mods");
+            const lock = NodePath.join(root, "source-lock.json");
+            this.addWatchFile(lock);
+            const pins: Record<string, string> = JSON.parse(NodeFS.readFileSync(lock, "utf8"));
+            for (const [path, pin] of Object.entries(pins)) {
+              const dir = NodePath.join(root, path);
+              const { manifest, digest } = readModPackage(dir);
+              if (
+                digest !== pin ||
+                manifest.kind !== "source" ||
+                path !== manifest.app + "/" + manifest.id
+              )
+                throw new Error("Review updated mod package " + path);
+              for (const file of [
+                "README.md",
+                "changes.patch",
+                "mod.json",
+                manifest.icon,
+                manifest.promoTile,
+                ...manifest.screenshots,
+              ])
+                this.addWatchFile(NodePath.join(dir, file));
+            }
+          },
+          load(id) {
+            if (!id.endsWith(".patch?raw") && !id.endsWith("/README.md?raw")) return null;
+            const file = id.slice(0, -4);
+            this.addWatchFile(file);
+            return "export default " + JSON.stringify(NodeFS.readFileSync(file, "utf8"));
+          },
+        },
+      ],
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
