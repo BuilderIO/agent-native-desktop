@@ -32,6 +32,9 @@ const COMMITTED_PAYLOAD_CLASS_SHA256 =
 
 function findLocalJdk(): string | null {
   const candidates = [
+    // The reviewed JAR was built with JDK 25. The Linux runner defaults to 17.
+    process.env.JAVA_HOME_25_X64,
+    process.env.JAVA_HOME_21_X64,
     process.env.JAVA_HOME,
     "/opt/homebrew/opt/openjdk",
     "/opt/homebrew/opt/openjdk@21",
@@ -42,7 +45,7 @@ function findLocalJdk(): string | null {
     const jar = NodePath.join(home, "bin", "jar");
     if (!NodeFS.existsSync(javac) || !NodeFS.existsSync(jar)) continue;
     const probe = NodeChildProcess.spawnSync(javac, ["-version"], { encoding: "utf8" });
-    if (probe.status === 0) return home;
+    if (probe.status === 0 && Number(/^javac (\d+)/.exec(probe.stdout)?.[1]) >= 21) return home;
   }
   return null;
 }
@@ -821,10 +824,11 @@ describe("DBeaverApp", () => {
   });
 
   const localJdk = findLocalJdk();
-  it.skipIf(!localJdk)(
+  it.skipIf(!localJdk && process.env.RUNNER_OS !== "Linux")(
     "reproducibly compiles the unified package changes.patch with build.ts and matches committed Payload.class",
     async () => {
-      const jdk = localJdk!;
+      if (!localJdk) throw new Error("DBeaver package verification requires JDK 21 or newer.");
+      const jdk = localJdk;
       const root = await makeTempDir();
       const stubSrc = NodePath.join(root, "stubs-src");
       const stubCls = NodePath.join(root, "stubs-cls");
