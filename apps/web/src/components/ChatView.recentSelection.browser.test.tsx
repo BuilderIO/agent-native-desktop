@@ -42,7 +42,9 @@ it("keeps an unchanged Docs selection dismissed across Recent visits until the u
       store.setPrompt(threadRef, prompt);
     });
     expect(await waitForThreadShell(threadRef)).toBe(true);
-    const row = page.getByRole("button", { name: new RegExp("^Thread " + name + "\\b") });
+    const row = page
+      .getByRole("button", { name: new RegExp("^Thread " + name + "\\b") })
+      .and(page.getByTestId("sidebar-row-slim"));
     await expect.element(row).toBeVisible();
     return {
       scope,
