@@ -4,12 +4,14 @@ import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
+import { noteSourceSuccess } from "./sourceRecovery";
 
 export async function applySourceDraft(
   id: string,
   workspace: string,
   reviewedPatch: string,
   request = source,
+  onFailure?: (error: unknown) => void,
 ) {
   try {
     const reply = await request({
@@ -19,7 +21,8 @@ export async function applySourceDraft(
       reviewedPatch,
     });
     if (!reply.applied) throw new Error("The change was not applied.");
-  } catch {
+  } catch (error) {
+    onFailure?.(error);
     toastManager.add({
       type: "error",
       title: m(
@@ -30,6 +33,7 @@ export async function applySourceDraft(
   }
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
+  noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
   toastManager.add({ type: "success", title: m(msg("Saved")) });
