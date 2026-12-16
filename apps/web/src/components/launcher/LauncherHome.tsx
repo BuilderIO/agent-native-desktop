@@ -61,6 +61,7 @@ import { BuiltInMods, StoreListings, StoreMods } from "./StoreMods";
 import { hiddenFromStore } from "./storeHidden";
 import {
   acquire,
+  onStoreOpen,
   canGet,
   canImportEditor,
   canLaunch,
@@ -100,6 +101,23 @@ type Props = {
 };
 type App = ArtcraftApp | ShellAppEntry;
 type StoreTab = "discover" | "apps" | "mods" | "installed";
+type StoreSort = "category" | "stars" | "name";
+type StorePosition = {
+  catalog: string;
+  tab: StoreTab;
+  sort: StoreSort;
+  search: string;
+  collection: string | null;
+  top: number;
+};
+// Only the next Store visit in this window can resume a launch.
+let storeReturn: StorePosition | undefined;
+function storeCatalog(environment: string | null, entries: Props["entries"]) {
+  return JSON.stringify([
+    environment,
+    entries.map(({ workspaceId, profileId, catalogId }) => [workspaceId, profileId, catalogId]),
+  ]);
+}
 const key = (app: App) => ("appId" in app ? app.profileId : app.id);
 const label = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name);
 const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].indexOf(app.appId);
@@ -528,15 +546,7 @@ export function LauncherHome(props: Props) {
   const scope =
     (props.initialPage ?? page) === "home"
       ? visit
-      : JSON.stringify([
-          visit,
-          environment,
-          props.entries.map(({ workspaceId, profileId, catalogId }) => [
-            workspaceId,
-            profileId,
-            catalogId,
-          ]),
-        ]);
+      : visit + storeCatalog(environment, props.entries);
   return <LauncherPageContent key={scope} {...props} />;
 }
 function FeaturedRail({ children }: { children: ReactNode }) {
@@ -664,8 +674,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
   const inStore = page !== "home";
+  const [back] = useState(() =>
+    page === "store" &&
+    !requestedDetail &&
+    storeReturn?.catalog === storeCatalog(primaryEnvironment, entries)
+      ? storeReturn
+      : undefined,
+  );
   const [tab, setTab] = useState<StoreTab>(
-    page === "mods" ? "mods" : page === "updates" ? "installed" : "discover",
+    back?.tab ?? (page === "mods" ? "mods" : page === "updates" ? "installed" : "discover"),
   );
   const [selection, setSelection] = useState<App | null>(
     () => editors.find((app) => app.id === requestedDetail) ?? null,
@@ -713,10 +730,26 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const reviewed = useReviewedMods(
     hasSource && (page === "store" || (!!detail && !("appId" in detail))),
   );
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<"category" | "stars" | "name">("category");
+  const [search, setSearch] = useState(back?.search ?? "");
+  const [sort, setSort] = useState<StoreSort>(back?.sort ?? "category");
   const appSort = sort === "category" ? "stars" : sort;
-  const [collection, setCollection] = useState<string | null>(null);
+  const [collection, setCollection] = useState<string | null>(back?.collection ?? null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app route unmounts the Store. Restore its listing before paint.
+  useLayoutEffect(() => {
+    if (back && scroller.current) scroller.current.scrollTop = back.top;
+    storeReturn = undefined;
+  }, [back, scroller]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read scroll before the loader hides the page, commit it only if the app opens.
+  useLayoutEffect(() => {
+    if (page !== "store") return;
+    return onStoreOpen(() => {
+      const top = origin.current?.top ?? scroller.current?.scrollTop ?? 0;
+      const catalog = storeCatalog(primaryEnvironment, entries);
+      return () => {
+        storeReturn = { catalog, tab, sort, search, collection, top };
+      };
+    });
+  }, [page, primaryEnvironment, entries, tab, sort, search, collection, origin, scroller]);
   // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
   const listed = editors.filter(
     (app) => canGet(app) || (canImportEditor(app) && !library.installed[app.id]),

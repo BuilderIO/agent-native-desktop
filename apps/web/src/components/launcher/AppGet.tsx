@@ -43,7 +43,7 @@ export function AppGet({
   function start() {
     if (busyAppId || choice) return;
     if (installed) {
-      void acquire(app, "open");
+      void acquire(app, "storeOpen");
       return;
     }
     const loadingChoices =
