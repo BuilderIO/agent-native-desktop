@@ -6,7 +6,6 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  CUSTOM_APP_SIGN_IN_PROMPT,
   customAppUsesLabs,
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
@@ -406,6 +405,9 @@ function CustomAppVersionSubmenu({
         <MenuSeparator />
         {usesLabs && github && !github.signedIn ? (
           <>
+            <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
+              <T>Sign in to GitHub to customize this app's code and install mods.</T>
+            </p>
             {deviceCode ? (
               <p role="status" className="max-w-64 px-2 py-1.5 text-xs">
                 <T>
@@ -423,7 +425,32 @@ function CustomAppVersionSubmenu({
               title={!canSignIn ? permissionReason : undefined}
               onClick={() => void signIn()}
             >
-              {CUSTOM_APP_SIGN_IN_PROMPT}
+              <T>Sign in with GitHub</T>
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        ) : null}
+        {github?.signedIn && github.labsAccess === "denied" ? (
+          <>
+            <div role="status" className="max-w-64 space-y-1 px-2 py-1.5 text-xs">
+              <p className="font-medium text-foreground">
+                <T>You can't customize this app</T>
+              </p>
+              <p className="text-muted-foreground">
+                <T>
+                  You don't have access to the private repository for this app, so you can't
+                  customize its code or install mods.
+                </T>
+              </p>
+              <p className="text-muted-foreground">
+                <T>
+                  If you're on the Builder team, check your GitHub org / SSO authorization and
+                  retry.
+                </T>
+              </p>
+            </div>
+            <MenuItem closeOnClick={false} onClick={() => void refreshGithub()}>
+              <T>Check access</T>
             </MenuItem>
             <MenuSeparator />
           </>

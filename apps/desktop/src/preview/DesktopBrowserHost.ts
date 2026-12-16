@@ -459,6 +459,10 @@ export const make = Effect.gen(function* () {
 
   const dropRelay = (tab: AttachedTab) => {
     tab.relay = null;
+    // A transport can disappear without sending a final stop for its shared stream.
+    if (tab.screencasts.size > 0) {
+      void tab.debuggee.debugger.sendCommand("Page.stopScreencast").catch(() => {});
+    }
     tab.screencasts.clear();
     tab.agentUsed = false;
     dropFocusHolds(tab);
@@ -507,12 +511,23 @@ export const make = Effect.gen(function* () {
     // person's at this window, so relayed input waits until they finish.
     const annotated = (method: string) =>
       method.startsWith("Input.") && tab.debuggee.annotating?.() === true;
-    const send = async (method: string, params: Record<string, unknown>, sessionId?: string) => {
-      // Asked again at each dispatch: an annotation can start while the input waits its turn.
-      const refuseAnnotated = () => {
+    const send = async (
+      method: string,
+      params: Record<string, unknown>,
+      sessionId?: string,
+      owner?: string,
+    ) => {
+      // A viewer can leave while its input waits for an earlier pointer or a focus change.
+      const beforeDispatch = () => {
+        if (
+          method.startsWith("Input.") &&
+          (tab.relay !== relay || (owner !== undefined && detachedOwners.has(owner)))
+        ) {
+          throw new Error("The preview input source disconnected.");
+        }
         if (annotated(method)) throw new Error(ANNOTATING_MESSAGE);
       };
-      refuseAnnotated();
+      beforeDispatch();
       const result = await sendPageCommand(
         webContents,
         debuggee,
@@ -520,7 +535,7 @@ export const make = Effect.gen(function* () {
         params,
         sessionId,
         routeMouse,
-        refuseAnnotated,
+        beforeDispatch,
       );
       if (method === "Network.clearBrowserCookies") await cookiesCleared?.();
       return result;
@@ -563,7 +578,7 @@ export const make = Effect.gen(function* () {
             const sendUnlessStale = () =>
               stale()
                 ? Promise.reject(new Error("The page this screenshot was for has moved on."))
-                : send(method, params, sessionId);
+                : send(method, params, sessionId, owner);
             const run = () =>
               current === undefined || stale()
                 ? sendUnlessStale()

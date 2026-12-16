@@ -78,9 +78,15 @@ it("only opens the pinned PostHog edition after setup succeeds on Retry", async 
       attempts++;
       if (attempts === 1) return { setupIssue: "cancelled" };
       if (attempts === 2) return { setupIssue: "failed" };
+      if (attempts === 3) {
+        const pipe = "/private/tmp/" + "p".repeat(118) + "/editor-source/tmp/tsx-501/42.pipe";
+        throw new Error(
+          `pnpm failed. Error: listen EINVAL: invalid argument ${pipe}\n    at createIpcServer`,
+        );
+      }
       return edition;
     }
-    if (action === "editorStatus" && attempts === 3) return edition;
+    if (action === "editorStatus" && attempts === 4) return edition;
     return { apps: [] };
   });
   await using _screen = await openStore();
@@ -100,8 +106,23 @@ it("only opens the pinned PostHog edition after setup succeeds on Retry", async 
     expect(saved().installed?.posthog).toBeUndefined();
     expect(saved().recent ?? []).not.toContain("posthog");
     await retry.click();
+    await vi.waitFor(() => expect(attempts).toBe(3));
+    await expect.element(retry).toBeEnabled();
+    for (const width of [1460, 390]) {
+      await page.viewport(width, 800);
+      const rect = retry.element().getBoundingClientRect();
+      expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+      expect(rect.left).toBeGreaterThanOrEqual(0);
+    }
+    await expect
+      .element(page.getByText("Could not prepare PostHog source. Try again."))
+      .toBeVisible();
+    expect(document.body.textContent).not.toMatch(/private\/tmp|createIpcServer|pnpm failed/);
+    expect(saved().installed?.posthog).toBeUndefined();
+    expect(saved().recent ?? []).not.toContain("posthog");
+    await retry.click();
     await vi.waitFor(() => expect(activeEditor()).toBe("posthog"));
-    expect(attempts).toBe(3);
+    expect(attempts).toBe(4);
     expect(source.mock.calls.map(([call]) => call.action)).not.toContain("editorPrepare");
     expect(saved().installed.posthog.version).toBe(edition.version);
   } finally {

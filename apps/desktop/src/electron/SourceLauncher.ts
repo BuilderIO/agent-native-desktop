@@ -64,11 +64,13 @@ import {
   buildT3Standalone,
   hostElectronApp,
   isT3Standalone,
+  standaloneUpdatePending,
   writeT3StandaloneConfig,
 } from "./T3Standalone.ts";
 import { createT3Updates } from "./T3Updates.ts";
 import { createT3Host, guestWorkActive, type T3OpenOptions, version } from "./T3Host.ts";
 import { createT3View } from "./T3View.ts";
+import { bindSidebarUpdate, sidebarUpdateScript } from "./T3SidebarUpdate.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
@@ -363,6 +365,7 @@ export const sourceRequest = Schema.Struct({
     "pop",
     "dock",
     "nativeWindow",
+    "windowWidth",
     "shortcut",
     "shortcutPreference",
     "desktopShortcut",
@@ -466,6 +469,7 @@ export const sourceRequest = Schema.Struct({
   nativeWindowMode: Schema.optional(Schema.Literals(["docked", "side-by-side", "off"])),
   nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   nativeHidden: Schema.optional(Schema.Boolean),
+  windowWidth: Schema.optional(Schema.Finite),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   rect: Schema.optional(
     Schema.NullOr(
@@ -693,50 +697,59 @@ export function createSourceLauncher(
   // An idle retry can overlap another commit. Stage one bundle at a time
   // and resolve the saved edition only when this request reaches the front.
   let standaloneSync = Promise.resolve();
-  const syncStandalone = (canRelaunch?: () => boolean) => {
+  function whenIdle(): boolean {
+    if (disposed || !standaloneRoot) return false;
+    if (!guestWorkActive(standaloneRoot)) return true;
+    if (!standaloneRetry) {
+      // @effect-diagnostics-next-line globalTimers:off -- A newer publication or launcher shutdown cancels this check.
+      standaloneRetry = setTimeout(() => {
+        standaloneRetry = undefined;
+        if (whenIdle()) void withLocalModWork(() => refreshStandalone(true));
+      }, 2000);
+      standaloneRetry.unref();
+    }
+    return false;
+  }
+  const syncStandalone = (relaunch = false) => {
+    let relaunched = false;
     const next = standaloneSync.then(async () => {
       if (disposed) return;
       if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
       const clientDir = await editions.current();
-      if (canRelaunch && (await editions.status({ clientDir })).reopenRequired)
+      if ((await editions.status({ clientDir })).reopenRequired)
         throw new Error("The saved T3 edition is unavailable.");
-      await buildT3Standalone({
+      const result = await buildT3Standalone({
         appPath: standaloneAppPath(),
         root: standaloneRoot,
         electronApp: hostElectronApp(),
         runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
         editionsRoot: NodePath.join(root, "t3-source"),
-        native: { clientDir, ...(canRelaunch && { canRelaunch }) },
+        native: { clientDir, ...(relaunch && { canRelaunch: whenIdle }) },
       });
+      relaunched = "relaunched" in result && result.relaunched === true;
       await writeT3StandaloneConfig(standaloneRoot, { clientDir });
+      clearTimeout(standaloneRetry);
+      standaloneRetry = undefined;
     });
     standaloneSync = next.catch(() => {});
-    return next;
+    return next.then(() => relaunched);
   };
+  async function standaloneStatus() {
+    const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
+    if (!enabled) return { enabled };
+    const clientDir = await editions.current();
+    const updatePending = await standaloneUpdatePending(standaloneAppPath(), clientDir);
+    return { enabled, updatePending, reopenBlocked: !!standaloneRetry };
+  }
   const refreshStandalone = async (relaunch = false): Promise<void> => {
-    if (
-      disposed ||
-      !t3Supported ||
-      !standaloneRoot ||
-      !NodeFS.existsSync(NodePath.join(standaloneRoot, "standalone.json"))
-    )
-      return;
+    // The installed native bundle owns its edition marker. The launcher sidecar
+    // can be missing after an interrupted write and is recreated by a good sync.
+    if (disposed || !t3Supported || !standaloneRoot) return;
     clearTimeout(standaloneRetry);
     standaloneRetry = undefined;
-    const dataRoot = standaloneRoot;
-    function whenIdle() {
-      if (disposed) return false;
-      if (!guestWorkActive(dataRoot)) return true;
-      // @effect-diagnostics-next-line globalTimers:off -- A newer publication or launcher shutdown cancels this check.
-      standaloneRetry = setTimeout(() => {
-        if (whenIdle()) void withLocalModWork(() => refreshStandalone(true));
-      }, 2000);
-      standaloneRetry.unref();
-      return false;
-    }
     try {
       if (!(await isT3Standalone(standaloneAppPath()))) return;
-      await syncStandalone(relaunch ? whenIdle : undefined);
+      await syncStandalone(relaunch);
     } catch {
       if (standaloneRetry || disposed) return;
       updateError =
@@ -746,7 +759,7 @@ export function createSourceLauncher(
   };
   const launched = (current: NodeFS.Stats, previous: NodeFS.Stats) => {
     if (current.mtimeMs > previous.mtimeMs && shellWindow && !disposed)
-      void updates.onOpen(() => upgrade(true));
+      void updates.onOpen(() => withLocalModWork(() => upgrade(true)));
   };
   const store = createSourceModStore();
   const editorFiles = createEditorModFile();
@@ -809,13 +822,30 @@ export function createSourceLauncher(
     await Promise.all([host.stop(), closing]);
     await appearance.drain();
   }
+  let openingCustomClient = false;
   async function load(
     path?: string,
     options: T3OpenOptions = {},
     onClientFailure?: (error: unknown) => Promise<void>,
   ) {
     if (closeRequested) return;
-    view ??= createT3View(appearance);
+    openingCustomClient = !!path;
+    view ??= createT3View({
+      async bind(contents, guestOrigin) {
+        await appearance.bind(contents, guestOrigin);
+        if (!openingCustomClient || contents.isDestroyed()) return;
+        const available = await Promise.all([editions.status(), updates.status()]).then(
+          ([status, release]) => !!status.updatePending || !!release.available,
+          () => false,
+        );
+        if (contents.isDestroyed()) return;
+        bindSidebarUpdate(contents, guestOrigin, sidebarUpdateScript(available), () =>
+          requestT3Update(
+            () => !contents.isDestroyed() && contents.getURL().startsWith(guestOrigin + "/"),
+          ),
+        );
+      },
+    });
     loaded = undefined;
     // A download or server failure happens before the client runs. Switching editions cannot fix it.
     const url = await host.open(path, options).catch(async (error: unknown) => {
@@ -842,8 +872,8 @@ export function createSourceLauncher(
       if (!path || closeRequested || disposed) throw error;
       // Only an unmodified replay with a verified predecessor may move the pointer back.
       const previous = await editions.rollback(path).catch(() => undefined);
-      await refreshStandalone();
       await load(previous, { deferMacAgents: options.deferMacAgents === true });
+      if (previous) await refreshStandalone(true);
       if (loaded && !previous) pendingClient = { clientDir: path, running: new Set() };
       updateError = "Could not open the saved edition.";
     });
@@ -1242,19 +1272,30 @@ export function createSourceLauncher(
     updateError = undefined;
     try {
       const current = automatic ? await editions.status() : undefined;
-      if (!automatic || (current?.updatePending && !current.skipAutomatic)) {
-        if (automatic) reportReplay("running");
+      if (!automatic || (current?.updatePending && !current.preview && !current.skipAutomatic)) {
+        if (automatic || checkingUpdate) reportReplay("running");
         try {
           const outcome = await editions.upgrade(automatic);
           if (outcome === "skipped") return false;
-          await refreshStandalone();
         } catch (error) {
           if (automatic) reportReplay("failed");
           throw error;
         }
-        if (automatic) reportReplay("succeeded");
-        // The running guest may have a live agent turn. Only an explicit request may restart it.
-        if (!automatic && loaded && !disposed) await production();
+        // Only an explicit request restarts the embedded guest. Work can start during the build.
+        if (!automatic && loaded && view && !disposed && !closeRequested) {
+          if (host.workActive()) {
+            const clientDir = await editions.current();
+            pendingClient = { clientDir, running: pendingClient?.running };
+          } else if (await view.closeForReopen()) {
+            await appearance.drain();
+            await production({ deferMacAgents: true });
+          } else {
+            updateError = "Reopen T3 to use your updated edition.";
+          }
+        }
+        // A failed first load may already have restored the verified predecessor.
+        if (!updateError) await refreshStandalone(true);
+        if (automatic && !updateError) reportReplay("succeeded");
       }
       return true;
     } catch (error) {
@@ -1396,6 +1437,7 @@ export function createSourceLauncher(
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
       nativeHidden,
+      windowWidth,
       mod,
       page,
       retryStartup,
@@ -1674,7 +1716,7 @@ export function createSourceLauncher(
       return {};
     }
     if (action === "standaloneStatus") {
-      return { enabled: t3Supported && (await isT3Standalone(standaloneAppPath())) };
+      return standaloneStatus();
     }
     if (action === "desktopShortcut") {
       const standalone =
@@ -2275,6 +2317,16 @@ export function createSourceLauncher(
         nativeTiler.setHidden(nativeProcess, nativeHidden);
       return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
     }
+    if (action === "windowWidth") {
+      const { BrowserWindow } = await import("electron");
+      const shell = owner && BrowserWindow.fromWebContents(owner);
+      if (!shell || windowWidth === undefined || shell.isFullScreen() || shell.isMaximized())
+        return {};
+      const bounds = shell.getBounds();
+      const [minimum] = shell.getMinimumSize();
+      shell.setBounds({ ...bounds, width: Math.max(Math.round(windowWidth), minimum ?? 0) }, true);
+      return { windowWidth: bounds.width };
+    }
     if (action === "dock") {
       view?.dock();
       return {};
@@ -2337,19 +2389,26 @@ export function createSourceLauncher(
           const appPath = standaloneAppPath();
           if (action === "standaloneOpen" && !(await isT3Standalone(appPath)))
             throw new Error("Install the Mac app first.");
-          await syncStandalone();
-          if (action === "standaloneOpen") {
+          const open = action === "standaloneOpen";
+          const relaunched = await syncStandalone(open).catch((error: unknown) => {
+            if (open && standaloneRetry) return false;
+            throw error;
+          });
+          if (open && standaloneRetry) return { enabled: true, reopenBlocked: true };
+          if (open && !relaunched && !disposed) {
             const { shell } = await import("electron");
             if (await shell.openPath(appPath)) throw new Error("Could not open the Mac app.");
           }
           return { enabled: true };
         }
         case "upgrade": {
-          if (previewing) throw new Error("Keep or discard the preview before updating.");
-          if (!(await editions.status()).updatePending) break;
+          if (previewing) throw new Error("Finish your changes before updating.");
+          const status = await editions.status();
+          if (status.preview) throw new Error("Finish your changes before updating.");
+          if (!status.updatePending) break;
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
-          await upgrade(false);
+          appliedDraft = await upgrade(false);
           break;
         }
         case "reopenT3": {
@@ -2577,7 +2636,114 @@ export function createSourceLauncher(
       );
     });
   }
-  const unsubscribe = listenForT3Shortcut(openWindow);
+  let checkingUpdate = false;
+  async function requestT3Update(stillEnabled: () => boolean) {
+    const owner = shellWindow;
+    if (
+      !t3Supported ||
+      checkingUpdate ||
+      !owner ||
+      owner.isDestroyed() ||
+      disposed ||
+      !stillEnabled()
+    )
+      return;
+    checkingUpdate = true;
+    const current = () =>
+      !disposed &&
+      !closeRequested &&
+      !owner.isDestroyed() &&
+      shellWindow === owner &&
+      stillEnabled();
+    try {
+      const { BrowserWindow, dialog } = await import("electron");
+      const parent = BrowserWindow.fromWebContents(owner);
+      if (!parent || parent.isDestroyed()) return;
+      const ask = async (message: string, detail: string, confirm = false) => {
+        if (!current() || parent.isDestroyed()) return false;
+        const options: Electron.MessageBoxOptions = {
+          message,
+          detail,
+          buttons: confirm ? ["Update with mods", "Cancel"] : ["OK"],
+          defaultId: 0,
+          cancelId: confirm ? 1 : 0,
+        };
+        const result = await dialog.showMessageBox(parent, options);
+        return current() && !parent.isDestroyed() && result.response === 0;
+      };
+      const blocked = () =>
+        busy || updating || previewing || installer.active("t3") || host.workActive();
+      try {
+        const status = await editions.status();
+        if (!current()) return;
+        if (blocked() || status.preview) {
+          await ask("T3 is busy", "Finish your current task or changes before updating.");
+          return;
+        }
+        if (!status.updatePending) {
+          const installed = await standaloneStatus();
+          if (installed.reopenBlocked) {
+            await ask("Update queued", "T3 (Custom) will restart when its work finishes.");
+            return;
+          }
+          if (installed.updatePending) {
+            if (
+              !(await ask(
+                "Update T3 (Custom)?",
+                "Use your latest saved edition. The Mac app will restart when idle.",
+                true,
+              )) ||
+              blocked()
+            )
+              return;
+            const result = await handle({ action: "standaloneOpen" }, owner);
+            if ("reopenBlocked" in result && result.reopenBlocked)
+              await ask("Update queued", "T3 (Custom) will restart when its work finishes.");
+            return;
+          }
+          const { available } = await updates.check();
+          await ask(
+            available ? `T3 ${available} has been released` : "T3 is up to date",
+            available
+              ? "You can rebuild with your mods when Agent-Native includes this version."
+              : "You have the latest version available in Agent-Native.",
+          );
+          return;
+        }
+        if (
+          !(await ask(
+            "Update T3 with your mods?",
+            "Download the latest available version and rebuild with your mods. T3 will restart when idle.",
+            true,
+          ))
+        )
+          return;
+        if (blocked()) return;
+        const result = await handle({ action: "upgrade" }, owner);
+        if ("setupIssue" in result && result.setupIssue === "cancelled") {
+          return;
+        }
+        if (
+          ("setupIssue" in result && result.setupIssue) ||
+          ("updatePending" in result && result.updatePending) ||
+          updateError
+        )
+          throw new Error("Update incomplete");
+        reportReplay("succeeded");
+      } catch {
+        if (updateError) reportReplay("failed");
+        await ask(
+          "Could not update T3",
+          "Check your connection and save your changes, then try again.",
+        );
+      }
+    } finally {
+      checkingUpdate = false;
+    }
+  }
+  const unsubscribe = listenForT3Shortcut(openWindow, (enabled) => {
+    void requestT3Update(enabled).catch(() => {});
+  });
   return {
     handle,
     serve: (request: Request) => apps.serve(request),
