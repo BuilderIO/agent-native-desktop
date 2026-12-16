@@ -189,8 +189,13 @@ async function verifyHash(path: string, expected: string) {
     throw new Error("The editor build tool checksum did not match.");
 }
 
-async function downloadVerified(url: string, maxBytes: number, expectedHash: string, dest: string) {
-  const signal = AbortSignal.timeout(300_000);
+export async function downloadVerified(
+  url: string,
+  maxBytes: number,
+  expectedHash: string,
+  dest: string,
+  signal = AbortSignal.timeout(300_000),
+) {
   // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned build tool archives independent of Electron sessions.
   const response = await fetch(url, { credentials: "omit", signal });
   if (!response.ok || !response.body)

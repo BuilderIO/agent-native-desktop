@@ -77,7 +77,7 @@ async function upstream() {
   return { repo, commit, patches, digest };
 }
 
-async function fixture() {
+async function fixture(onVerify?: () => void) {
   const up = await upstream();
   const base = NodePath.join(await temp(), "source");
   const tools = NodePath.join(base, "..", "tools");
@@ -118,6 +118,7 @@ async function fixture() {
         return { stdout: "", stderr: "" };
       }
       if (file === "/usr/bin/codesign") {
+        if (args.includes("--verify")) onVerify?.();
         signed.push(args.at(-1)!);
         return { stdout: "", stderr: "" };
       }
@@ -385,5 +386,75 @@ describe("AppFlowySource edit, rebuild, keep and roll back", () => {
     expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "home.dart"), "utf8")).toBe(
       "const home = 'a';\n",
     );
+  });
+});
+
+describe("AppFlowy Get", () => {
+  it("activates a verified first build once and reuses it without replacing a later preview", async () => {
+    const f = await fixture();
+    let published = 0;
+    const get = () => f.source.install(new AbortController().signal, () => published++);
+    expect(await get()).toBe(APPFLOWY_SOURCE.version);
+    expect(published).toBe(1);
+    const edition = await f.source.edition();
+    expect(edition).toBeTruthy();
+    expect(f.signed).toEqual([edition!.appPath, edition!.appPath]);
+    expect(await f.source.previewEdition()).toBeNull();
+    await f.source.preview(await editAndReview(f.repo, f.source, "draft"));
+    const preview = await f.source.previewEdition();
+    await get();
+    expect(await f.source.edition()).toEqual(edition);
+    expect(await f.source.previewEdition()).toEqual(preview);
+    expect(await f.source.diff()).toContain("draft");
+    expect(f.builds).toHaveLength(2);
+  });
+
+  it("cancels at the publication boundary without installing or touching a sibling and can retry", async () => {
+    const f = await fixture();
+    const signal = new AbortController().signal;
+    const sibling = NodePath.join(f.base, "editions", "other", "draft");
+    await NodeFSP.mkdir(NodePath.dirname(sibling), { recursive: true });
+    await NodeFSP.writeFile(sibling, "unchanged");
+    await expect(
+      f.source.install(signal, () => {
+        throw new Error("cancelled");
+      }),
+    ).rejects.toThrow("cancelled");
+    expect(await f.source.edition()).toBeNull();
+    expect(await NodeFSP.readdir(NodePath.dirname(NodePath.dirname(sibling)))).toEqual(["other"]);
+    await f.source.install(signal, () => {});
+    expect(await f.source.edition()).toBeTruthy();
+    expect(await NodeFSP.readFile(sibling, "utf8")).toBe("unchanged");
+  });
+
+  it("drops only the failed build on signature rejection and accepts a verified retry", async () => {
+    let reject = true;
+    const f = await fixture(() => {
+      if (reject) throw new Error("signature rejected");
+    });
+    const install = () => f.source.install(new AbortController().signal, () => {});
+    await expect(install()).rejects.toThrow("signature rejected");
+    expect(await f.source.edition()).toBeNull();
+    expect(await NodeFSP.readdir(NodePath.join(f.base, "editions"))).toEqual([]);
+    reject = false;
+    expect(await install()).toBe(APPFLOWY_SOURCE.version);
+  });
+
+  it("fails before checkout when full Xcode is unavailable", async () => {
+    const f = await fixture();
+    await NodeFSP.rm(NodePath.join(f.tools, "xcodebuild"));
+    await expect(f.source.install(new AbortController().signal, () => {})).rejects.toThrow(/Xcode/);
+    expect((await f.source.status()).prepared).toBe(false);
+    expect(f.builds).toHaveLength(0);
+  });
+
+  it("never builds or saves an unreviewed draft on Get", async () => {
+    const f = await prepared();
+    await editAndReview(f.repo, f.source, "private draft");
+    await expect(f.source.install(new AbortController().signal, () => {})).rejects.toThrow(
+      /changes/,
+    );
+    expect(await f.source.diff()).toContain("private draft");
+    expect(f.builds).toHaveLength(0);
   });
 });

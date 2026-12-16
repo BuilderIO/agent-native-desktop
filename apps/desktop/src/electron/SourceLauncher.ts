@@ -22,6 +22,7 @@ import {
 } from "./GitDesktopApp.ts";
 import { createGitDesktopSource } from "./GitDesktopSource.ts";
 import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
+import { appFlowyTools } from "./AppFlowyTools.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
 import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
@@ -528,9 +529,12 @@ export function createSourceLauncher(
     NodePath.join(appflowyRoot, "tool-git"),
     process.env,
   );
+  const buildTools = appFlowyTools(appflowyRoot);
   const appflowySource = createAppFlowySource({
     root: NodePath.join(appflowyRoot, "source"),
-    env: process.env,
+    env: buildTools.env,
+    toolDirs: [],
+    prepareTools: buildTools.prepare,
     findGit: () => appflowyTools.gitCommand(),
     installGit: async () => {
       await NodeFS.promises.mkdir(NodePath.join(appflowyRoot, "tool-git"), {
@@ -1136,6 +1140,8 @@ export function createSourceLauncher(
         return Promise.reject(new Error("Invalid background Get request."));
       if (id === undefined && t3Supported)
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
+      if (id === "appflowy" && t3Supported)
+        return withLocalModWork(() => gets.start(id, requestId, owner, appflowySource.install));
       const install = id && macToolsSupported && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
       return withLocalModWork(() =>

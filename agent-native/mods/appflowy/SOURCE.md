@@ -10,8 +10,8 @@ endorsed or supported by AppFlowy.IO.
 
 ## How it runs
 
-Desktop checks out the pinned revision on your Mac, applies both patches and builds it there with your Flutter,
-Rust and Xcode tools. The build never leaves your Mac. The patch and every edit you keep are your corresponding
+Desktop checks out the pinned revision on your Mac, applies both patches and builds it there with Xcode and
+private, pinned Flutter, Rust and CocoaPods tools. The build never leaves your Mac. The patch and every edit you keep are your corresponding
 source, available under the same license to anyone who receives that build. The edition is renamed "AppFlowy
 (modified)" and uses its own bundle identifier.
 

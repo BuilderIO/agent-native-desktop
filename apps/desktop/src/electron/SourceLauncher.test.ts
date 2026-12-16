@@ -337,6 +337,22 @@ it("requires a reviewed patch before preview and an active preview before saving
   await app.handle({ action: "pop" });
   expect(desktop.popOut).toHaveBeenCalledOnce();
 });
+it("routes AppFlowy Get through owner cancellation without launching or prompting", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  const request = Schema.decodeSync(sourceRequest)({
+    action: "open",
+    id: "appflowy",
+    background: true,
+    requestId: "flowy",
+  });
+  const pending = app.handle(request, owner);
+  owner.emit("render-process-gone");
+  expect(await pending).toEqual({ setupIssue: "cancelled" });
+  expect(desktop.showMessageBox).not.toHaveBeenCalled();
+  expect(desktop.open).not.toHaveBeenCalled();
+});
+
 it("builds AppFlowy from the pinned source with no edits, but never without a reviewed patch", async () => {
   await using app = await fixture();
   await expect(app.handle({ action: "appflowySourcePreview" })).rejects.toThrow(

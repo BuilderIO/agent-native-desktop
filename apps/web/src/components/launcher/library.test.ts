@@ -884,3 +884,45 @@ it("keeps a failed native install out of Recent and exposes readiness before the
     "dbeaverInstall",
   ]);
 });
+it("publishes only a real AppFlowy edition, retries and opens it again after restart", async () => {
+  const { saved } = setup();
+  const edition = { installed: true, source: "edition", version: "0.16.1" };
+  const source = vi
+    .fn()
+    .mockResolvedValueOnce({ setupIssue: "cancelled" })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ version: edition.version })
+    .mockResolvedValueOnce({ appflowy: { ...edition, source: "system" } })
+    .mockResolvedValueOnce({ version: edition.version })
+    .mockResolvedValueOnce({ appflowy: edition })
+    .mockRejectedValueOnce(new Error("launch failed"))
+    .mockImplementation(async ({ action }: { action: string }) =>
+      action === "open" ? { version: edition.version } : { appflowy: edition },
+    );
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find((item) => item.id === "appflowy")!;
+  for (let i = 0; i < 4; i++) {
+    await library.acquire(app, "get");
+    expect(saved().installed?.appflowy).toBeUndefined();
+    expect(saved().recent ?? []).not.toContain(app.id);
+    expect(library.activeEditor()).not.toBe(app.id);
+  }
+  await library.acquire(app, "get");
+  expect(saved().installed.appflowy.version).toBe(edition.version);
+  expect(saved().recent).toEqual([app.id]);
+  expect(library.activeEditor()).toBe(app.id);
+  await library.acquire(app, "open");
+  expect(source.mock.calls.at(-1)?.[0]).toEqual({ action: "appflowyLaunch" });
+  library.closeEditor(app.id);
+  expect(library.activeEditor()).not.toBe(app.id);
+  vi.resetModules();
+  const after = await import("./library");
+  await after.acquire(app, "open");
+  expect(source.mock.calls.slice(-3).map(([request]) => request.action)).toEqual([
+    "open",
+    "appflowyStatus",
+    "appflowyLaunch",
+  ]);
+  expect(saved().recent).toEqual([app.id]);
+});

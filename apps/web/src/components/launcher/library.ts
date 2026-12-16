@@ -12,6 +12,7 @@ import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
 import { openApps } from "./openApps";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
@@ -897,8 +898,10 @@ export async function acquire(
 ) {
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
+  // AppFlowy's external window can close independently of its retained launcher tab.
+  const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.
-  if (current) {
+  if (current && !reopenAppFlowy) {
     if (modId) toggleMod(app.id, modId, true);
     if (action !== "open" && app.id !== t3App.id) return;
     recordLaunch(app.id);
@@ -939,14 +942,21 @@ export async function acquire(
     const nativeGit = isGitDesktopApp(app)
       ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
       : null;
+    const appFlowyVersion =
+      app.id === appflowyApp.id
+        ? action === "check"
+          ? await appflowyEditionVersion()
+          : await ensureAppFlowy()
+        : undefined;
     // A declined native download returns the original uninstalled status.
-    if (nativeGit && action === "get" && (!nativeGit.git?.installed || !nativeGit.git.version)) {
+    if (
+      appFlowyVersion === null ||
+      (nativeGit && action === "get" && (!nativeGit.git?.installed || !nativeGit.git.version))
+    ) {
       trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
       patch({ busy: null });
       return;
     }
-    const nativeAppFlowy =
-      app.id === appflowyApp.id ? await source({ action: "appflowyStatus" }) : null;
     const nativeMailspring =
       app.id === mailspringApp.id ? await source({ action: "mailspringStatus" }) : null;
     const nativeDBeaver =
@@ -981,14 +991,12 @@ export async function acquire(
     }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : nativeBlender || nativeAppFlowy || nativeDBeaver
+      : nativeBlender || appFlowyVersion || nativeDBeaver
         ? {
             url: "",
             version: nativeBlender
               ? (nativeBlender.blender?.version ?? "5.3.1")
-              : app.id === appflowyApp.id
-                ? (nativeAppFlowy?.appflowy?.version ?? "0.15.3")
-                : (nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
+              : (appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
             checkedAt: Date.now(),
           }
         : nativeGit
@@ -1016,6 +1024,15 @@ export async function acquire(
     // Hold only presentation. The user's choice never waits for a mod build.
     readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
     if (beforeOpen && requestedFrom === selection) await beforeOpen();
+    if (appFlowyVersion && action !== "check" && requestedFrom === selection) {
+      const launched = await appflowyLaunch();
+      if (
+        !launched.installed ||
+        launched.source !== "edition" ||
+        launched.version !== appFlowyVersion
+      )
+        throw new Error(m(msg("Could not open this app. Try again.")));
+    }
     rememberInstall(app, result);
     if (action === "get") {
       trackDesktopEvent("desktop.app.installed", {
@@ -1034,7 +1051,10 @@ export async function acquire(
     const openAfterGet =
       action === "get" && (localPackage(app) || isNativeApp(app) || appTab || sourceEditable);
     if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
-      openTab(app, result);
+      if (reopenAppFlowy) {
+        recordLaunch(app.id);
+        setEditor(app.id);
+      } else openTab(app, result);
     }
   } catch (error) {
     trackDesktopEvent(action === "get" ? "desktop.app.install_failed" : "desktop.app.open_failed", {

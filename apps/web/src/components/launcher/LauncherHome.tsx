@@ -1,3 +1,4 @@
+import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { AppGet } from "./AppGet";
 import { ModActivity } from "./ModActivity";
@@ -173,8 +174,7 @@ function AppAction({
   const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
-  // AppFlowy has nothing to download: the first step opens its page, where it is built on this Mac.
-  const action = open ? gt("Open") : app.id === "appflowy" ? gt("Set up") : gt("Get");
+  const action = open ? gt("Open") : gt("Get");
   return (
     <AppGet app={app} reviewed={reviewed} installed={open} actionLabel={action} busyAppId={busy} />
   );
@@ -656,6 +656,7 @@ function FeaturedRail({ children }: { children: ReactNode }) {
 function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Props) {
   const gt = useGT();
   const { library, busy, error, active, retry } = useLibrary();
+  const appFlowyRequest = useAppFlowyInstall();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [localIssue, setLocalIssue] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop library is authoritative after edits and restarts.
@@ -1072,7 +1073,23 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </div>
             </div>
           ) : null}
-          {busy && preparing?.web ? (
+          {appFlowyRequest ? (
+            <div
+              role="status"
+              className="sticky top-2 z-10 flex items-center gap-2 rounded-lg bg-muted px-4 py-2 text-sm shadow-sm"
+            >
+              <Spinner size="sm" aria-hidden />
+              {gt("Preparing {app}…", { app: "AppFlowy" })}
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-auto"
+                onClick={() => void cancelAppFlowyInstall(appFlowyRequest)}
+              >
+                <T>Cancel</T>
+              </Button>
+            </div>
+          ) : busy && preparing?.web ? (
             <div
               role="status"
               className="sticky top-2 z-10 rounded-lg bg-muted px-4 py-2 text-sm shadow-sm"

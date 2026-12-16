@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- AppFlowy source editing runs pinned Git and the user's own Flutter and Rust toolchains inside the isolated launcher profile.
+// @effect-diagnostics nodeBuiltinImport:off -- AppFlowy source editing runs pinned Git and private Flutter and Rust toolchains inside the isolated launcher profile.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -38,7 +38,7 @@ const BUILD_TIMEOUT_MS = 120 * 60_000;
 const BASE_TAG = "agent-native-base";
 const UPSTREAM_TAG = "agent-native-upstream";
 
-/** A build tool this Mac needs. The Store names and explains each one; Agent Native installs none. */
+/** A build tool this Mac needs. Only Xcode must be provided by the Mac. */
 export type AppFlowyTool = "xcode" | "flutter" | "rust" | "cargo-make" | "duckscript" | "cocoapods";
 
 const TOOL_NAMES: Record<AppFlowyTool, string> = {
@@ -68,7 +68,7 @@ export interface AppFlowySourceStatus {
   readonly previewReady: boolean;
   readonly canRollback: boolean;
   readonly editableRoots: readonly string[];
-  /** Build tools this Mac still needs. Setup downloads none of them. */
+  /** Missing build tools before acquisition or rebuild. */
   readonly missingTools: readonly AppFlowyTool[];
 }
 
@@ -86,7 +86,12 @@ export interface AppFlowySourceExec {
   readonly run: (
     file: string,
     args: readonly string[],
-    options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv; readonly timeout: number },
+    options: {
+      readonly cwd: string;
+      readonly env: NodeJS.ProcessEnv;
+      readonly timeout: number;
+      readonly signal?: AbortSignal | undefined;
+    },
   ) => Promise<{ readonly stdout: string; readonly stderr: string }>;
 }
 
@@ -109,6 +114,11 @@ export interface AppFlowySourceOptions {
   /** The bundled folder holding the reviewed patches (agent-native/mods/appflowy). */
   readonly patchesDir: () => string | undefined;
   readonly exec?: AppFlowySourceExec;
+  readonly prepareTools?: (
+    exec: AppFlowySourceExec,
+    signal: AbortSignal,
+    developerDir?: string,
+  ) => Promise<void>;
   /** Folders searched for build tools after PATH. Defaults to the usual install folders. */
   readonly toolDirs?: readonly string[];
   /** Where Xcode is looked for when the selected developer directory cannot build. */
@@ -172,7 +182,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     );
   }
 
-  async function git(cwd: string, args: readonly string[]) {
+  async function git(cwd: string, args: readonly string[], signal?: AbortSignal) {
     const found = await options.findGit();
     if (!found) throw new Error("Set up AppFlowy source editing to install Git.");
     const identity = [
@@ -186,6 +196,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     const { stdout } = await exec.run(found.program, [...identity, ...args], {
       cwd,
       env: found.env,
+      signal,
       timeout: 600_000,
     });
     return stdout;
@@ -314,38 +325,35 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     };
   }
 
-  async function checkOut() {
+  async function checkOut(signal?: AbortSignal) {
     if (await checkoutReady()) return;
     const upstream = options.upstream ?? APPFLOWY_SOURCE;
     const patches = await readReviewedPatches(options.patchesDir(), options.reviewedPatchesSha256);
-    await NodeFSP.rm(repoDir, { recursive: true, force: true });
-    await NodeFSP.mkdir(repoDir, { recursive: true, mode: 0o700 });
-    await git(repoDir, ["init", "-q"]);
-    await git(repoDir, ["remote", "add", "origin", upstream.url]);
-    await git(repoDir, ["fetch", "-q", "--depth", "1", "origin", upstream.commit]);
-    await git(repoDir, ["checkout", "-q", "--detach", "FETCH_HEAD"]);
-    const head = (await git(repoDir, ["rev-parse", "HEAD"])).trim();
-    if (head !== upstream.commit) {
-      await NodeFSP.rm(repoDir, { recursive: true, force: true });
-      throw new Error("AppFlowy did not match its pinned source.");
-    }
-    await git(repoDir, ["tag", "-f", UPSTREAM_TAG, head]);
-    // The reviewed mod is applied once and committed, so later edits and the review diff sit on top of it.
-    const patchDir = await NodeFSP.mkdtemp(NodePath.join(base, ".patch-"));
+    // A failed fetch must never leave a .git/HEAD that looks like a prepared checkout.
+    const stage = await NodeFSP.mkdtemp(NodePath.join(base, ".checkout-"));
+    const dir = NodePath.join(stage, "src");
+    const run = (...args: string[]) => git(dir, args, signal);
     try {
+      await NodeFSP.mkdir(dir, { mode: 0o700 });
+      await run("init", "-q");
+      await run("remote", "add", "origin", upstream.url);
+      await run("fetch", "-q", "--depth", "1", "origin", upstream.commit);
+      await run("checkout", "-q", "--detach", "FETCH_HEAD");
+      const head = (await run("rev-parse", "HEAD")).trim();
+      if (head !== upstream.commit) throw new Error("AppFlowy did not match its pinned source.");
+      await run("tag", UPSTREAM_TAG, head);
       for (const patch of patches) {
-        const file = NodePath.join(patchDir, patch.name);
+        const file = NodePath.join(stage, patch.name);
         await NodeFSP.writeFile(file, patch.text, { mode: 0o600 });
-        await git(repoDir, ["apply", "--index", file]);
+        await run("apply", "--index", file);
       }
-    } catch (error) {
-      await NodeFSP.rm(repoDir, { recursive: true, force: true });
-      throw error;
+      await run("commit", "-q", "-m", "Reviewed Agent Native mod");
+      await run("tag", BASE_TAG, "HEAD");
+      signal?.throwIfAborted();
+      await NodeFSP.rename(dir, repoDir);
     } finally {
-      await NodeFSP.rm(patchDir, { recursive: true, force: true });
+      await NodeFSP.rm(stage, { recursive: true, force: true });
     }
-    await git(repoDir, ["commit", "-q", "-m", "Reviewed Agent Native mod"]);
-    await git(repoDir, ["tag", "-f", BASE_TAG, "HEAD"]);
   }
 
   /** Fetches the pinned source and applies the reviewed mod after the user agrees to the plan. */
@@ -411,8 +419,17 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     if (touched.length) await git(repoDir, ["checkout", "HEAD", "--", ...touched]);
   }
 
-  async function build(): Promise<string> {
-    const tools = await probeTools();
+  async function build(signal?: AbortSignal): Promise<string> {
+    let tools = await probeTools();
+    if (
+      !signal &&
+      options.prepareTools &&
+      !tools.missing.includes("xcode") &&
+      tools.missing.length
+    ) {
+      await options.prepareTools(exec, new AbortController().signal, tools.env.DEVELOPER_DIR);
+      tools = await probeTools();
+    }
     if (tools.missing.length) {
       throw new Error(
         `Install ${tools.missing.map((tool) => TOOL_NAMES[tool]).join(", ")} to build AppFlowy.`,
@@ -423,15 +440,21 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       await exec.run(
         tools.dart!,
         ["pub", "global", "activate", "protoc_plugin", APPFLOWY_SOURCE.protocPluginVersion],
-        { cwd: base, env: tools.env, timeout: 600_000 },
+        { cwd: base, env: tools.env, signal, timeout: 600_000 },
       );
     }
-    await exec.run(tools.cargo!, [...APPFLOWY_SOURCE.buildArgs], {
-      cwd: frontendDir,
-      env: tools.env,
-      timeout: BUILD_TIMEOUT_MS,
-    });
-    await restoreBuildChurn();
+    signal?.throwIfAborted();
+    try {
+      await exec.run(tools.cargo!, [...APPFLOWY_SOURCE.buildArgs], {
+        cwd: frontendDir,
+        env: tools.env,
+        timeout: BUILD_TIMEOUT_MS,
+        signal,
+      });
+    } finally {
+      await restoreBuildChurn();
+    }
+    signal?.throwIfAborted();
     const built = NodePath.join(repoDir, APPFLOWY_SOURCE.productApp);
     if (!(await isFile(NodePath.join(built, "Contents", "MacOS", "AppFlowy")))) {
       throw new Error("The AppFlowy build finished without an app.");
@@ -443,8 +466,8 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
    * Copies the build, gives it its own bundle id and a visible "modified" name so it never mixes with
    * the official app's settings or passes for it, and re-signs it locally.
    */
-  async function finalizeEdition(built: string, target: string) {
-    const quiet = { cwd: base, env: { PATH: "/usr/bin:/bin" }, timeout: 300_000 };
+  async function finalizeEdition(built: string, target: string, signal?: AbortSignal) {
+    const quiet = { cwd: base, signal, env: { PATH: "/usr/bin:/bin" }, timeout: 300_000 };
     await exec.run("/usr/bin/ditto", [built, target], quiet);
     const plist = NodePath.join(target, "Contents", "Info.plist");
     const set = (key: string, value: string) =>
@@ -455,6 +478,77 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     await set("CFBundleShortVersionString", APPFLOWY_SOURCE.version);
     await set("CFBundleVersion", APPFLOWY_SOURCE.version);
     await exec.run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", target], quiet);
+  }
+
+  /** Store Get publishes only an unchanged reviewed build. No preview or draft is consumed. */
+  async function install(signal: AbortSignal, beforePublish: () => void) {
+    return serialize(async () => {
+      signal.throwIfAborted();
+      const state = await readEditions();
+      const active = await editionAt(state.active);
+      const verify = (target: string) =>
+        exec.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", target], {
+          cwd: base,
+          env: { PATH: "/usr/bin:/bin" },
+          timeout: 300_000,
+          signal,
+        });
+      if (active) {
+        await verify(active.appPath);
+        return APPFLOWY_SOURCE.version;
+      }
+      const tools = await probeTools();
+      if (tools.missing.includes("xcode"))
+        throw new Error(
+          "AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup, then retry.",
+        );
+      if (options.prepareTools) {
+        await exec
+          .run("/usr/bin/xcodebuild", ["-checkFirstLaunchStatus"], {
+            cwd: "/",
+            env: tools.env,
+            timeout: 60_000,
+            signal,
+          })
+          .catch(() => {
+            throw new Error("Open Xcode and finish its setup before getting AppFlowy.");
+          });
+      }
+      if (!(await options.findGit())) await options.installGit();
+      await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+      await checkOut(signal);
+      const head = async () => (await git(repoDir, ["rev-parse", "HEAD"], signal)).trim();
+      const commit = await head();
+      if (
+        state.preview ||
+        (await diff()) ||
+        commit !== (await git(repoDir, ["rev-parse", BASE_TAG], signal)).trim()
+      ) {
+        throw new Error("Review your AppFlowy changes before building a new edition.");
+      }
+      await options.prepareTools?.(exec, signal, tools.env.DEVELOPER_DIR);
+      signal.throwIfAborted();
+      if ((await head()) !== commit || (await diff()))
+        throw new Error("AppFlowy changes moved during setup.");
+      const built = await build(signal);
+      const id = NodeCrypto.randomUUID();
+      const dir = NodePath.join(editionsDir, id);
+      const target = NodePath.join(dir, "AppFlowy.app");
+      await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+      try {
+        await finalizeEdition(built, target, signal);
+        await verify(target);
+        if ((await head()) !== commit || (await diff()))
+          throw new Error("AppFlowy changes moved during the build.");
+        signal.throwIfAborted();
+        beforePublish();
+        await writeEditions({ ...state, active: id, commits: { ...state.commits, [id]: commit } });
+      } catch (error) {
+        await NodeFSP.rm(dir, { recursive: true, force: true });
+        throw error;
+      }
+      return APPFLOWY_SOURCE.version;
+    });
   }
 
   /** Builds the reviewed mod plus your edits as a separate edition; the installed app is not touched. */
@@ -572,5 +666,17 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     return editionAt((await readEditions()).preview);
   }
 
-  return { plan, prepare, status, diff, preview, save, discard, rollback, edition, previewEdition };
+  return {
+    install,
+    plan,
+    prepare,
+    status,
+    diff,
+    preview,
+    save,
+    discard,
+    rollback,
+    edition,
+    previewEdition,
+  };
 }
