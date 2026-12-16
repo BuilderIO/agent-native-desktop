@@ -145,6 +145,52 @@ it.each(["source", "before commit", "after commit"])(
   },
 );
 
+it("retains edits made between interrupted Undo and restart without changing the saved app", async () => {
+  await using root = await temp();
+  const { apps, id, workspace, index, metadata } = await setup(root.path);
+  const dir = NodePath.dirname(workspace);
+  const stage = join(dir, "edition-change");
+  const old = join(stage, "old");
+  const custom = join(workspace, "public/custom.txt");
+  const feature = join(workspace, "public/feature.txt");
+  await NodeFSP.writeFile(custom, "first edit");
+  await apps.save(id, await apps.preview(id));
+  const first = await NodeFSP.readFile(join(dir, "editions.json"));
+  await NodeFSP.writeFile(index, "second");
+  await NodeFSP.writeFile(custom, "second edit");
+  await NodeFSP.writeFile(feature, "second only");
+  await apps.save(id, await apps.preview(id));
+
+  // The replacement is visible on disk, but the edition commit has not happened.
+  await NodeFSP.mkdir(old, { recursive: true });
+  await NodeFSP.writeFile(join(stage, "next"), first);
+  await NodeFSP.rename(metadata, join(old, "app.json"));
+  await NodeFSP.rename(join(workspace, "public"), join(old, "public"));
+  await NodeFSP.mkdir(join(workspace, "public"));
+  await NodeFSP.writeFile(index, "first");
+  await NodeFSP.writeFile(metadata, '{"name":"Later"}');
+  await NodeFSP.writeFile(custom, "later edit");
+  await NodeFSP.writeFile(join(workspace, "public/new.txt"), "new file");
+  await NodeFSP.mkdir(feature);
+  await NodeFSP.writeFile(join(feature, "draft.txt"), "conflicting folder");
+
+  const cold = launcher(root.path);
+  const url = await cold.open(id);
+  expect(await (await cold.serve(new Request(url + "custom.txt"))).text()).toBe("second edit");
+  expect(await NodeFSP.readFile(index, "utf8")).toBe("second");
+  expect(await NodeFSP.readFile(feature, "utf8")).toBe("second only");
+  expect(await NodeFSP.readFile(custom, "utf8")).toBe("later edit");
+  expect(await NodeFSP.readFile(metadata, "utf8")).toBe('{"name":"Later"}');
+  expect(await NodeFSP.readFile(join(workspace, "public/new.txt"), "utf8")).toBe("new file");
+  const recovered = (await NodeFSP.readdir(workspace)).find((name) =>
+    name.endsWith("-feature.txt"),
+  );
+  expect(await NodeFSP.readFile(join(workspace, recovered!, "draft.txt"), "utf8")).toBe(
+    "conflicting folder",
+  );
+  await expect(cold.rollback(id)).rejects.toThrow("Discard or save");
+});
+
 it("rejects a previous preview even when another window has previewed the latest draft", async () => {
   await using root = await temp();
   const { apps, id, index } = await setup(root.path);

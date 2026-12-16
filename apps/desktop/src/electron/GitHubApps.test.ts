@@ -3,10 +3,22 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { exportManifest, readManifest } from "./CommunityManifest.ts";
 import { checkListing, createGitHubApps, parseRepo } from "./GitHubApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
+
+const observe = vi.hoisted(() => ({ rename: vi.fn<(to: string) => Promise<void>>() }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    async rename(from: string, to: string) {
+      await real.rename(from, to);
+      await observe.rename(to);
+    },
+  };
+});
 
 const join = NodePath.join;
 const temp = () => NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "github apps "));
@@ -229,6 +241,81 @@ it("imports a private repo through the signed-in CLI and keeps using it for upda
   expect(await hub.checkUpdates()).toEqual([
     { id, repo: "acme/tool", revision: repo.first, update: next },
   ]);
+});
+
+it("does not list an import until its source and Git revision are both in place", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, {
+    "app.json": '{"name":"Studio"}',
+    "public/index.html": "one",
+  });
+  const { hub, local } = setup(root.path);
+  let during: Awaited<ReturnType<typeof local.list>> | undefined;
+  observe.rename.mockImplementation(async (to) => {
+    if (to.endsWith(join("github", "repo.git"))) during = await local.list();
+  });
+  try {
+    const { id, workspace } = await hub.importRepo("acme/tool");
+    expect(during).toEqual([]);
+    expect(await local.list()).toMatchObject([{ id, draft: true }]);
+    expect(await local.workspace(id)).toBe(workspace);
+    expect(await hub.metadata(id)).toMatchObject({ revision: repo.first });
+  } finally {
+    observe.rename.mockReset();
+  }
+});
+
+it.each(["source-previous", "source", "update.diff"])(
+  "resumes an interrupted update after moving %s without losing source edits",
+  async (cut) => {
+    await using root = await temp();
+    const repo = await fixture(root.path, { "lib.txt": "a" });
+    const { hub } = setup(root.path);
+    const { id, workspace } = await hub.importRepo("acme/tool");
+    await NodeFSP.writeFile(join(workspace, "source/lib.txt"), "local edit");
+    await NodeFSP.writeFile(join(workspace, "source/notes.txt"), "notes");
+    const second = await repo.commit({ "lib.txt": "b" });
+    observe.rename.mockImplementation(async (to) => {
+      if (to === join(workspace, cut)) throw new Error("Interrupted");
+    });
+    try {
+      await expect(hub.prepareUpdate(id)).rejects.toThrow("Interrupted");
+    } finally {
+      observe.rename.mockReset();
+    }
+    await repo.commit({ "lib.txt": "c" });
+    const cold = setup(root.path, { remote: () => join(root.path, "offline.git") }).hub;
+    expect(await cold.metadata(id)).toMatchObject({ revision: repo.first, pending: second });
+    expect((await cold.prepareUpdate(id)).prompt).toContain(second);
+    expect(await NodeFSP.readFile(join(workspace, "source-previous/lib.txt"), "utf8")).toBe(
+      "local edit",
+    );
+    expect(await NodeFSP.readFile(join(workspace, "source-previous/notes.txt"), "utf8")).toBe(
+      "notes",
+    );
+    expect(await NodeFSP.readFile(join(workspace, "source/lib.txt"), "utf8")).toBe("b");
+    expect(await NodeFSP.readFile(join(workspace, "update.diff"), "utf8")).toContain("+b");
+  },
+);
+
+it("keeps the displaced source left by an older client when retrying", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, { "lib.txt": "a" });
+  const { hub } = setup(root.path);
+  const { id, workspace } = await hub.importRepo("acme/tool");
+  await repo.commit({ "lib.txt": "b" });
+  await NodeFSP.rename(join(workspace, "source"), join(workspace, "source-previous"));
+  await NodeFSP.writeFile(join(workspace, "source-previous/notes.txt"), "edited");
+  await NodeFSP.mkdir(join(workspace, "source"));
+  await NodeFSP.writeFile(join(workspace, "source/lib.txt"), "new draft");
+  await hub.prepareUpdate(id);
+  expect(await NodeFSP.readFile(join(workspace, "source-previous/notes.txt"), "utf8")).toBe(
+    "edited",
+  );
+  const recovered = (await NodeFSP.readdir(workspace)).find((name) =>
+    name.startsWith("recovered-"),
+  );
+  expect(await NodeFSP.readFile(join(workspace, recovered!, "lib.txt"), "utf8")).toBe("new draft");
 });
 
 it("imports a static draft with listing files and reopens the saved app after restart", async () => {
