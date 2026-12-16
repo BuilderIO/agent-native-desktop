@@ -16,6 +16,11 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
+vi.mock("../electron/ElectronProtocol.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../electron/ElectronProtocol.ts")>()),
+  launcherEnabled: true,
+}));
+
 vi.mock("electron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("electron")>()),
   session: {
@@ -47,7 +52,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import { SNAP_SHOT_EVENT_CHANNEL, WEB_LINK_OPEN_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import {
@@ -1805,20 +1810,27 @@ describe("DesktopWindow", () => {
           "allow",
         );
         assert.deepEqual(openedExternalUrls, []);
-        // A connect URL is not a popup entry: it opens in the browser like any other link, never in a window.
+        // A connect URL is not a popup entry: it opens in the in-app browser like any other link, never in a window.
         const connect = "https://builder.io/cli-auth?client_id=x";
         assert.equal(analytics({ url: connect }).action, "deny");
-        assert.deepEqual(openedExternalUrls, [connect]);
+        assert.deepEqual(openedExternalUrls, []);
+        assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.calls, [
+          [WEB_LINK_OPEN_CHANNEL, connect],
+        ]);
 
         // A page that isn't a mounted workspace app gets no blank popup.
         const unmounted = yield* attachGuest(`${labs}/`, 32);
         assert.equal(unmounted({ url: "about:blank" }).action, "deny");
         const other = yield* attachGuest(`${labs}/analytics-2/settings`, 33);
-        // Another app's waiting page is just a link: the browser opens it, never a window of ours.
+        // Another app's waiting page is just a link: the in-app browser opens it, never a window of ours.
         const otherWaiting = `${labs}/mail-2/_agent-native/oauth/popup?x=1`;
         assert.equal(other({ url: otherWaiting }).action, "deny");
         assert.equal(other({ url: "javascript:void(0)" }).action, "deny");
-        assert.deepEqual(openedExternalUrls, [connect, otherWaiting]);
+        assert.deepEqual(openedExternalUrls, []);
+        assert.deepEqual(
+          vi.mocked(fakeWindow.window.webContents.send).mock.calls.map(([, url]) => url),
+          [connect, otherWaiting],
+        );
         // The two refusals that went nowhere tell the guest's page; admitted popups and browser links don't.
         assert.equal(fakeWindow.executeJavaScript.mock.calls.length, 2);
       }).pipe(Effect.provide(layer));
@@ -1932,6 +1944,53 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("opens external links from embedded app frames in the in-app browser", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const openedExternalUrls: unknown[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        openedExternalUrls,
+      });
+      const app = "agentnative-app://squoosh.artcraft.invalid/";
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const willFrameNavigate = fakeWindow.webContentsListeners.get("will-frame-navigate");
+        if (!willFrameNavigate) return yield* Effect.die("will-frame-navigate was not registered");
+        const navigate = (url: string, initiator = app) => {
+          const preventDefault = vi.fn();
+          willFrameNavigate({ url, initiator: { url: initiator }, preventDefault });
+          return preventDefault.mock.calls.length;
+        };
+
+        assert.equal(navigate("https://github.com/GoogleChromeLabs/squoosh"), 1);
+        assert.equal(navigate(`${app}editor`), 0);
+        assert.equal(navigate("https://example.com/", "https://example.com/other"), 0);
+        assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.calls, [
+          [WEB_LINK_OPEN_CHANNEL, "https://github.com/GoogleChromeLabs/squoosh"],
+        ]);
+
+        const openHandler = vi.mocked(fakeWindow.window.webContents.setWindowOpenHandler).mock
+          .lastCall?.[0];
+        if (!openHandler) return yield* Effect.die("window open handler was not registered");
+        const popup = (url: string, frameUrl: string) =>
+          openHandler({ url, referrer: { url: frameUrl } } as Electron.HandlerDetails);
+        assert.equal(popup("https://github.com/login", app).action, "deny");
+        assert.equal(popup("https://example.com/docs", "http://127.0.0.1:3773/").action, "deny");
+        yield* Effect.promise(() => Promise.resolve());
+        assert.deepEqual(
+          vi.mocked(fakeWindow.window.webContents.send).mock.calls.map(([, url]) => url),
+          ["https://github.com/GoogleChromeLabs/squoosh", "https://github.com/login"],
+        );
+        assert.deepEqual(openedExternalUrls, ["https://example.com/docs"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("opens only web links from popups and declines external-protocol navigations", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
@@ -1961,7 +2020,10 @@ describe("DesktopWindow", () => {
           "https://example.com/docs",
         ]) {
           assert.deepEqual(
-            openHandler({ url } as Electron.HandlerDetails),
+            openHandler({
+              url,
+              referrer: { url: "http://127.0.0.1:3773/" },
+            } as Electron.HandlerDetails),
             { action: "deny" },
             url,
           );
