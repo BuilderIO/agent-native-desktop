@@ -5,7 +5,7 @@ import { useAdaptationHost } from "./useAdaptationHost";
 import {
   cancelGet,
   enqueueGet,
-  getRevision,
+  getQueueSnapshot,
   getRow,
   hasGet,
   observeGets,
@@ -159,7 +159,7 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
   }
 }
 
-async function request(action: Command, ids: readonly string[] = []) {
+async function request(action: Command, ids: readonly string[] = [], queuedJobId?: string) {
   if (!hasSource) return;
   if (
     (action === "reviewedInstall" || action === "reviewedRetry" || action === "reviewedUpdate") &&
@@ -173,18 +173,18 @@ async function request(action: Command, ids: readonly string[] = []) {
   const previousItems = state.items;
   if (action === "reviewedList" && !state.items.length && !state.loading)
     update({ ...state, loading: true });
-  // An explicit install (or retry of a failed one) is a job with its own conversation.
-  const job =
-    action === "reviewedInstall"
-      ? modJobStore.begin(ids, state.items)
-      : action === "reviewedRetry" &&
-          !previousItems.some((item) => item.operation === "update" && ids.includes(item.id))
-        ? modJobStore.resume(ids)
-        : undefined;
+  // Reuse the click-time identity. A sibling can finish before dispatch and
+  // change how the catalog would classify this same install.
+  const job = queuedJobId
+    ? modJobStore.get(queuedJobId)
+    : action === "reviewedRetry" &&
+        !previousItems.some((item) => item.operation === "update" && ids.includes(item.id))
+      ? modJobStore.resume(ids)
+      : undefined;
   if (job) {
     // A retry reuses the failed job ID, but its new attempt has its own outcome.
     if (action === "reviewedRetry") trackedFinishedJobs.delete(job.id);
-    if (!ids.some(hasGet)) void attachModJobChat(modJobStore, job.id, modJobGateway);
+    if (!queuedJobId) void attachModJobChat(modJobStore, job.id, modJobGateway);
     for (const item of job.items) {
       trackDesktopEvent("desktop.mod.install_started", {
         modId: item.id,
@@ -299,12 +299,12 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
   const router = useRouter();
   const { tabs } = useLibrary();
   const host = useAdaptationHost(null);
-  useSyncExternalStore(subscribeToGets, getRevision);
+  const queue = useSyncExternalStore(subscribeToGets, getQueueSnapshot);
   const current = useSyncExternalStore(enabled ? subscribe : skip, () => state);
 
   const m = useMessages();
   const items = (enabled ? current.items : []).map((row) => {
-    const saved = getRow(row);
+    const saved = getRow(row, queue);
     const stale =
       saved.installed &&
       tabs?.some(
@@ -338,7 +338,7 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
           router,
           host,
           latest: () => state.items.find((row) => row.id === id),
-          install: (selected) => request("reviewedInstall", [selected]),
+          install: (selected, jobId) => request("reviewedInstall", [selected], jobId),
           refresh,
         });
       }),
@@ -347,6 +347,11 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
   return {
     ...actions,
     ...current,
+    canRetry:
+      current.canRetry ||
+      items.some(
+        (item) => queue.has(item.id) && (item.phase === "failed" || item.phase === "cancelled"),
+      ),
     items,
     install,
     retry: (id?: string) =>

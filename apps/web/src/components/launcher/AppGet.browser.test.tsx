@@ -52,7 +52,7 @@ function fixture() {
     actions.push(action);
     if (action === "open") return retryStartup ? { version: "1" } : opening.promise;
     if (action === "reviewedInstall") added.add(ids[0]);
-    if (action === "reviewedRetry" && failed && ids[0] === failed) {
+    if (action === "reviewedInstall" && failed && ids[0] === failed) {
       added.delete(failed);
       added.add(failed);
       failed = undefined;
@@ -61,7 +61,7 @@ function fixture() {
       const active = [...added].filter((id) => id !== failed);
       const items = suggestions.map(([digest, name]) => {
         const id = "t3:" + digest;
-        const installed = finished && added.has(id);
+        const installed = finished && added.has(id) && failed !== id;
         return {
           id,
           appId: "t3",
@@ -129,11 +129,11 @@ it("offers real mod cards on first Get, starts two background adds and opens onc
   expect(job.added.size).toBe(0);
   await action("Get Simple Sidebar").click();
   await action("Get Inbox").click();
-  expect([...job.added]).toEqual(
-    [suggestions[0], suggestions[2]].map(([digest]) => "t3:" + digest),
-  );
+  expect(job.added.size).toBe(0);
   await expect.element(action("Get Browser Element Picker")).toBeEnabled();
-  await expect.element(dialog().getByText("Queued")).toBeVisible();
+  await expect
+    .element(dialog().getByRole("article", { name: "Inbox" }).getByText("Queued"))
+    .toBeVisible();
   await action("Continue").click();
   await expect.element(dialog()).not.toBeInTheDocument();
   expect(activeEditor()).toBeNull();
@@ -146,7 +146,13 @@ it("offers real mod cards on first Get, starts two background adds and opens onc
   expect(job.actions.filter((action) => action === "open")).toHaveLength(1);
   expect(job.actions).not.toContain("prepare");
   expect(job.actions).not.toContain("editorPrepare");
+  await vi.waitFor(() => expect([...job.added]).toEqual(["t3:" + suggestions[0][0]]));
   await act(() => job.finish());
+  await vi.waitFor(() =>
+    expect([...job.added]).toEqual(
+      [suggestions[0], suggestions[2]].map(([digest]) => "t3:" + digest),
+    ),
+  );
 });
 
 it("retries the app download after Skip without adding a mod or repeating onboarding", async () => {
@@ -173,6 +179,11 @@ it("keeps a failed download recoverable while another Get is pending", async () 
   await expect.element(dialog().getByText("Preparing T3…")).toBeVisible();
   await action("Get Inbox").click();
   const inbox = "t3:" + suggestions[2][0];
+  await act(async () => {
+    job.opening.resolve({ version: "1" });
+    await job.opening.promise;
+  });
+  await vi.waitFor(() => expect(job.added.has(inbox)).toBe(true));
   await act(() => job.fail(inbox));
   await expect
     .element(dialog().getByRole("alert"))
@@ -181,17 +192,22 @@ it("keeps a failed download recoverable while another Get is pending", async () 
   await action("Get Browser Element Picker").click();
   await expect.element(dialog().getByText("Adding…")).toBeVisible();
   await action("Retry Inbox").click();
-  expect(source).toHaveBeenCalledWith({ action: "reviewedRetry", ids: [inbox] });
+  expect(job.actions.filter((action) => action === "reviewedInstall")).toHaveLength(2);
   await expect.element(dialog().getByRole("alert")).not.toBeInTheDocument();
-  await expect.element(dialog().getByText("Queued")).toBeVisible();
-  await action("Continue").click();
+  await expect
+    .element(dialog().getByRole("article", { name: "Inbox" }).getByText("Queued"))
+    .toBeVisible();
+  await action("Open T3").click();
   await expect.element(dialog()).not.toBeInTheDocument();
-  job.opening.resolve({ version: "1" });
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
   expect(job.actions.filter((a) => a === "open")).toHaveLength(1);
   expect(job.actions).not.toContain("prepare");
   expect(job.actions).not.toContain("editorPrepare");
   await act(() => job.finish());
+  await vi.waitFor(() =>
+    expect(job.actions.filter((a) => a === "reviewedInstall")).toHaveLength(3),
+  );
+  expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [inbox] });
 });
 
 it("keeps the choice open if both app and mod finish first and bypasses it for an existing install", async () => {

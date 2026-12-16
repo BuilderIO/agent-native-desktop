@@ -18,6 +18,7 @@ type Entry = {
   connectAI?: boolean;
   failure?: string;
   native?: PromiseWithResolvers<ReviewedMod>;
+  submitted?: PromiseWithResolvers<void>;
   done: Promise<void>;
 };
 
@@ -26,9 +27,11 @@ const entries = new Map<string, Entry>();
 // subsequent work until the writer has settled, even if the user retries.
 const active = new Set<Entry>();
 const listeners = new Set<() => void>();
-let revision = 0;
+// Render from a snapshot, not the mutable queue. A failure or cancellation
+// can arrive between catalog replies while the catalog rows retain identity.
+let snapshot: ReadonlyMap<string, Readonly<Entry>> = new Map();
 function notify() {
-  revision++;
+  snapshot = new Map(Array.from(entries, ([id, entry]) => [id, { ...entry }]));
   for (const listener of listeners) listener();
 }
 
@@ -38,7 +41,7 @@ export function subscribeToGets(listener: () => void) {
     listeners.delete(listener);
   };
 }
-export const getRevision = () => revision;
+export const getQueueSnapshot = () => snapshot;
 export function hasPendingGets(appId: string) {
   return [...active].some((entry) => entry.item.appId === appId);
 }
@@ -47,8 +50,8 @@ function pending(entry: Entry) {
   return entry.phase !== "failed" && entry.phase !== "cancelled";
 }
 
-export function getRow(item: ReviewedMod): ReviewedMod {
-  const entry = entries.get(item.id);
+export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
+  const entry = queue.get(item.id);
   if (item.installed) return item;
   if (!entry) {
     if (!item.canAdapt) return item;
@@ -91,7 +94,7 @@ export function observeGets(status: ReviewedStatus) {
   }
   return {
     ...status,
-    items: status.items.map(getRow),
+    items: status.items.map((item) => getRow(item, entries)),
     busy: status.busy || [...entries.values()].some(pending),
   };
 }
@@ -132,7 +135,7 @@ export function enqueueGet(input: {
   router: AnyRouter;
   host: ReturnType<typeof useAdaptationHost>;
   catalog: readonly ReviewedMod[];
-  install: (id: string) => Promise<void>;
+  install: (id: string, jobId: string) => Promise<void>;
   refresh: () => Promise<void>;
   latest: () => ReviewedMod | undefined;
 }) {
@@ -175,13 +178,29 @@ export function enqueueGet(input: {
   };
   const target = ref ? captureChat(ref) : null;
   const useAgent = !!target && connected(host, target);
+  // The installer combines compatible patches that arrive while the first
+  // Excalidraw checkout is preparing. Keep agent turns and warm builds serial.
+  if (appId === "excalidraw" && item.setupGB && !useAgent && !item.canAdapt)
+    entry.submitted = Promise.withResolvers<void>();
   if (ref) {
     bind(ref, false);
     if (useAgent) void openModChat(router, ref).catch(() => undefined);
+  } else {
+    // Unbound stock installs need no scratch thread. Open chat and Ask
+    // can still attach one explicitly, even after a reload.
+    modJobStore.patch(job.id, (value) => (value.thread ? value : { ...value, chat: "on-demand" }));
   }
   notify();
   async function execute() {
-    await Promise.all(previous.map((other) => other.done));
+    await Promise.all(
+      previous.map(async (other) => {
+        if (entry.submitted && other.submitted && other.item.id !== id) {
+          await other.submitted.promise;
+          if (other.native && !other.controller.signal.aborted) return;
+        }
+        await other.done;
+      }),
+    );
     signal.throwIfAborted();
     entry.phase = "preparing";
     notify();
@@ -197,7 +216,11 @@ export function enqueueGet(input: {
     if (!useAgent && !current.canAdapt) {
       entry.native = Promise.withResolvers<ReviewedMod>();
       const result = entry.native.promise;
-      const [row] = await Promise.all([result, input.install(id)]);
+      notify();
+      const [row] = await Promise.all([
+        result,
+        input.install(id, entry.jobId).then(() => entry.submitted?.resolve()),
+      ]);
       delete entry.native;
       if (row.installed) return;
       if (row.phase === "cancelled") controller.abort();
@@ -208,6 +231,8 @@ export function enqueueGet(input: {
         throw new Error("The install did not finish.");
       }
     }
+    // A native conflict must re-read the state left by any earlier adaptation.
+    if (entry.submitted) await Promise.all(previous.map((other) => other.done));
     signal.throwIfAborted();
     if ((inApp && !useAgent) || (!inApp && !connected(host, null))) {
       entry.connectAI = true;
@@ -244,6 +269,7 @@ export function enqueueGet(input: {
       },
     )
     .finally(() => {
+      entry.submitted?.resolve();
       active.delete(entry);
       notify();
     });

@@ -885,7 +885,10 @@ export function createSourceLauncher(
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
-            ...(!entry.prepared ? { setupGB: 5 } : {}),
+            // The pinned Excalidraw install excludes Next.js examples. About
+            // 3.1 GB for tools, checkout, modules, cache and one output, plus
+            // staging headroom. Keep both the reservation and pre-build check.
+            ...(!entry.prepared ? { setupGB: spec.id === "excalidraw" ? 4 : 5 } : {}),
             ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
           });
         }

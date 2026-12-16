@@ -2238,6 +2238,16 @@ it("rechecks a public T3 revision after setup and before staging the reviewed pa
   }
 });
 
+it("reserves the filtered Excalidraw setup cost for either stock mod without changing sibling plans", async () => {
+  await using app = await fixture();
+  const result = await app.handle({ action: "reviewedList" }, windowOwner());
+  if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+  const costs = (appId: string) =>
+    result.reviewedStatus.items.filter((row) => row.appId === appId).map((row) => row.setupGB);
+  expect(costs("excalidraw")).toEqual([4, 4]);
+  expect(costs("squoosh")).toEqual([5]);
+});
+
 it("automatic adaptation prepares a cold trusted Get and binds Apply to the requesting window and inspected result", async () => {
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;

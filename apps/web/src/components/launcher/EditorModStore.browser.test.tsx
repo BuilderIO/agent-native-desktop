@@ -10,6 +10,11 @@ import { EditorSourceMod } from "./EditorSourceMod";
 import { editors } from "./library";
 import type { ReviewedMod } from "./useReviewedMods";
 const source = vi.hoisted(() => vi.fn());
+// Isolate card behavior from app acquisition. AppGet covers the real readiness handshake.
+vi.mock("./library", async (load) => ({
+  ...(await load<typeof import("./library")>()),
+  acquireForMod: async () => true,
+}));
 vi.mock("./sourceClient", () => ({
   hasSource: true,
   hasT3: true,
@@ -118,15 +123,16 @@ it("queues another T3 Get while the first is building and retries only the faile
   source.mockReset().mockImplementation(async ({ action, ids }) => {
     if (action === "reviewedInstall") {
       if (ids[0] === first.id) first.phase = "building";
-      else second.phase = "waiting";
+      else if (second.phase !== "failed")
+        Object.assign(second, { phase: "failed", error: "Free space and retry." });
+      else
+        Object.assign(second, {
+          phase: "installed",
+          installed: true,
+          canUndo: true,
+          error: undefined,
+        });
     }
-    if (action === "reviewedRetry")
-      Object.assign(second, {
-        phase: "installed",
-        installed: true,
-        canUndo: true,
-        error: undefined,
-      });
     return {
       reviewedStatus: {
         items: structuredClone(items),
@@ -149,16 +155,20 @@ it("queues another T3 Get while the first is building and retries only the faile
   await expect.element(screen.getByText("Queued")).toBeVisible();
   expect(source.mock.calls.filter(([request]) => request.action === "reviewedInstall")).toEqual([
     [{ action: "reviewedInstall", ids: [first.id] }],
-    [{ action: "reviewedInstall", ids: [second.id] }],
   ]);
   Object.assign(first, { phase: "installed", installed: true, canUndo: true });
-  Object.assign(second, { phase: "failed", error: "Free space and retry." });
   await act(() => {
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Free space and retry.");
   await button("Retry Short titles").click();
-  expect(source).toHaveBeenCalledWith({ action: "reviewedRetry", ids: [second.id] });
+  await vi.waitFor(() =>
+    expect(
+      source.mock.calls
+        .filter(([request]) => request.action === "reviewedInstall")
+        .map(([request]) => request.ids),
+    ).toEqual([[first.id], [second.id], [second.id]]),
+  );
   await screen.getByRole("searchbox").fill("short");
   await expect.element(button("Undo last change")).toBeVisible();
   await expect.element(screen.getByText("Clean tabs, Short titles")).toBeVisible();

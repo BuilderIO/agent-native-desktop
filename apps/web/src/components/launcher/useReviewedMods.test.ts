@@ -11,7 +11,7 @@ vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: [] }),
   pendingAppSetup: () => undefined,
   activeEditor: () => null,
-  editors: [{ id: "t3" }],
+  editors: [{ id: "t3" }, { id: "excalidraw" }],
   acquireForMod: async () => true,
 }));
 vi.mock("@tanstack/react-router", async (load) => ({
@@ -92,3 +92,61 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
     vi.unstubAllGlobals();
   }
 });
+
+it.each([true, false])(
+  "keeps one job per selection and shares only a cold Excalidraw build (cold=%s)",
+  async (cold) => {
+    const rows = ["code", "dark"].map((name): ReviewedMod => ({
+      id: "excalidraw:" + name + String(cold),
+      appId: "excalidraw",
+      name,
+      description: name,
+      phase: "idle",
+      installed: false,
+      canUndo: false,
+      ...(cold && { setupGB: 4 }),
+    }));
+    const dispatched: string[] = [];
+    source.mockImplementation(async ({ action, ids }) => {
+      if (action === "reviewedInstall") {
+        dispatched.push(ids[0]);
+        const item = rows.find((row) => row.id === ids[0])!;
+        item.phase = "preparing";
+      }
+      return {
+        reviewedStatus: {
+          items: structuredClone(rows),
+          busy: rows.some((row) => row.phase === "preparing"),
+          canRetry: false,
+        },
+      };
+    });
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+      await snapshot().refresh();
+      const ids = rows.map((row) => row.id);
+      const jobs = () =>
+        modJobStore
+          .list()
+          .filter((job) => job.items.some((item) => ids.includes(item.id)))
+          .map((job) => job.id)
+          .toSorted();
+      const work = snapshot().install([...ids, ids[0]!]);
+      const original = jobs();
+      expect(original).toHaveLength(2);
+      await vi.waitFor(() => expect(dispatched).toEqual(cold ? ids : [ids[0]]));
+      Object.assign(rows[0]!, { installed: true, phase: "installed" });
+      await snapshot().refresh();
+      await vi.waitFor(() => expect(dispatched).toEqual(ids));
+      Object.assign(rows[1]!, { installed: true, phase: "installed" });
+      await snapshot().refresh();
+      await work;
+      expect(jobs()).toEqual(original);
+      for (const id of original)
+        expect(modJobStore.get(id)).toMatchObject({ status: "succeeded", chat: "on-demand" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

@@ -19,7 +19,7 @@ export type ModJobPhase =
   | "failed"
   | "cancelled";
 export type ModJobFailureKind = "conflict" | "irreversible" | "draft-changed" | "unknown";
-export type ModJobChatState = "pending" | "ready" | "unavailable";
+export type ModJobChatState = "pending" | "ready" | "unavailable" | "on-demand";
 
 export type ModJobItem = {
   id: string;
@@ -240,7 +240,11 @@ function parseJob(value: unknown): ModJob | null {
     status: job.status as ModJobStatus,
     items,
     ...(job.failure ? { failure: job.failure } : {}),
-    chat: thread ? "ready" : job.chat === "unavailable" ? "unavailable" : "pending",
+    chat: thread
+      ? "ready"
+      : job.chat === "unavailable" || job.chat === "on-demand"
+        ? job.chat
+        : "pending",
     ...(thread ? { thread } : {}),
     asked: job.asked === true,
     createdAt: job.createdAt,

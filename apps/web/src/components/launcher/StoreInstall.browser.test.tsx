@@ -22,6 +22,11 @@ const { source, ensure, remove } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure, remove });
   return { source: vi.fn().mockResolvedValue({ apps: [] }), ensure, remove };
 });
+// Isolate card behavior from app acquisition. AppGet covers the real readiness handshake.
+vi.mock("./library", async (load) => ({
+  ...(await load<typeof import("./library")>()),
+  acquireForMod: async () => true,
+}));
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: true,
@@ -762,7 +767,8 @@ it("opens Mods from uninstalled store entries, keeps other Adds usable, and rest
     const id = ids?.[0];
     if (id) {
       commands.push([action, id]);
-      if (action === "reviewedInstall") phases.set(id, "building");
+      if (action === "reviewedInstall")
+        phases.set(id, phases.get(id) === "failed" ? "installed" : "building");
       if (action === "reviewedCancel") phases.set(id, "cancelled");
       if (action === "reviewedRetry") phases.set(id, "installed");
       if (action === "reviewedUndo") phases.set(first, "idle");
@@ -828,7 +834,6 @@ it("opens Mods from uninstalled store entries, keeps other Adds usable, and rest
     await button("Add History wipe").click();
     expect(commands).toEqual([
       ["reviewedInstall", first],
-      ["reviewedInstall", second],
       ["reviewedInstall", photo],
     ]);
     await button("Cancel History wipe").click();
@@ -854,16 +859,15 @@ it("opens Mods from uninstalled store entries, keeps other Adds usable, and rest
     await act(() => {
       window.dispatchEvent(new Event("launcher-mods-changed"));
     });
-    await button("Add Browser Element Picker").click();
+    await button("Retry Browser Element Picker").click();
     await expect.element(screen.getByText("Ready")).toBeVisible();
     await expect.element(button("Remove Simple Sidebar")).toBeDisabled();
     await button("Cancel Browser Element Picker").click();
     await button("Undo").click();
     await expect.element(button("Add Simple Sidebar")).toBeVisible();
-    expect(commands.slice(3)).toEqual([
+    expect(commands.slice(2)).toEqual([
       ["reviewedCancel", photo],
-      ["reviewedCancel", second],
-      ["reviewedRetry", first],
+      ["reviewedInstall", first],
       ["reviewedInstall", second],
       ["reviewedCancel", second],
       ["reviewedUndo", "t3"],

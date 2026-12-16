@@ -8,6 +8,11 @@ import { act, render, stubGlobal } from "../../../test/render";
 import { ModsStore } from "./ModsPage";
 import { changeModStatus, type ModState } from "./modState";
 
+// The waitlist tests supply their own offline transport, independent of local provider discovery.
+vi.mock("../launcher/useAdaptationHost", () => ({
+  useAdaptationHost: () => ({ local: { ready: false } }),
+}));
+
 vi.mock("../onboarding/starterCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../onboarding/starterCatalog")>()),
   STARTER_MODS: (await import("./catalog.test-fixtures")).FIXTURE_MODS,

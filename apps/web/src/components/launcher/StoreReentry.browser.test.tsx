@@ -12,6 +12,11 @@ const { source, refresh } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
   return { source: vi.fn(), refresh: vi.fn() };
 });
+// Isolate card behavior from app acquisition. AppGet covers the real readiness handshake.
+vi.mock("./library", async (load) => ({
+  ...(await load<typeof import("./library")>()),
+  acquireForMod: async () => true,
+}));
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: true,

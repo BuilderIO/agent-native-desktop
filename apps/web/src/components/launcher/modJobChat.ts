@@ -34,7 +34,7 @@ export function attachModJobChat(
   const job = store.get(jobId);
   if (!job) return Promise.resolve(null);
   if (job.thread) return Promise.resolve(job.thread);
-  if (job.chat === "unavailable" && trigger === "background") return Promise.resolve(null);
+  if (job.chat !== "pending" && trigger === "background") return Promise.resolve(null);
   const pending = inFlight.get(jobId);
   if (pending) return pending;
   const attach = gateway

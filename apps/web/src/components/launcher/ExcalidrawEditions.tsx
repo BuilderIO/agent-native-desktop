@@ -26,12 +26,12 @@ export function ExcalidrawEditions({
   const gt = useGT();
   const website = useRef<HTMLDivElement>(null);
   const local = useRef<HTMLDivElement>(null);
-  const [startedOnWebsite] = useState(url === websiteUrl);
+  const [visitedWebsite, setVisitedWebsite] = useState(url === websiteUrl);
   const [originalAt, setOriginalAt] = useState<number | null>(null);
   const [copying, setCopying] = useState(false);
   const hasLocal = url !== websiteUrl;
-  const both = startedOnWebsite && hasLocal;
-  const onWebsite = !hasLocal || (both && originalAt === edition);
+
+  const onWebsite = !hasLocal || originalAt === edition;
 
   const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets("excalidraw"));
   const [candidate, stage] = useState<{
@@ -131,13 +131,16 @@ export function ExcalidrawEditions({
 
   return (
     <div className="absolute inset-0 flex flex-col">
-      {both && (
+      {hasLocal && (
         <div className="flex flex-wrap items-center gap-1 border-b px-2 py-1">
           <Button
             size="compact"
             variant={onWebsite ? "secondary" : "ghost"}
             aria-pressed={onWebsite}
-            onClick={() => setOriginalAt(edition)}
+            onClick={() => {
+              setVisitedWebsite(true);
+              setOriginalAt(edition);
+            }}
           >
             {gt("Website drawing")}
           </Button>
@@ -149,14 +152,14 @@ export function ExcalidrawEditions({
           >
             {gt("Local edition")}
           </Button>
-          {!onWebsite && (
+          {visitedWebsite && !onWebsite && (
             <Button size="compact" variant="outline" disabled={copying} onClick={copy}>
               {gt("Copy website drawing")}
             </Button>
           )}
         </div>
       )}
-      {(startedOnWebsite || !hasLocal) && (
+      {(visitedWebsite || !hasLocal) && (
         <div className="relative min-h-0 flex-1" ref={website} hidden={!onWebsite}>
           <EditorFrame
             editorId="excalidraw"
