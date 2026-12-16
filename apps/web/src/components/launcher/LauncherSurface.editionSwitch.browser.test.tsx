@@ -539,6 +539,47 @@ it("reloads HyperFrames Studio via close/open AppTab lifecycle without a website
   }
 });
 
+it("lends Advanced actions to the ... menu before the Mods drawer is ever opened", async () => {
+  vi.clearAllMocks();
+  const hyperframes = editors.find((app) => app.id === "hyperframes")!;
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "open" && request.id === "hyperframes") return { version: "0.10.42" };
+    if (request.action === "editorStatus" && request.id === "hyperframes")
+      return { prepared: true, saved: true, canRollback: true, version: "0.10.42" };
+    if (request.action === "editorReview") return { patch: "diff --git a/a.ts b/a.ts\n" };
+    return {};
+  });
+  await acquire(hyperframes, "open");
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <LauncherSurface>
+        <div>home</div>
+      </LauncherSurface>
+    </GTProvider>,
+  );
+  try {
+    // Cold, drawer never opened.
+    await lent("hyperframes", "review");
+    await lent("hyperframes", "restore");
+    await advanced("hyperframes", "review");
+    await vi.waitFor(() =>
+      expect(mocks.source).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "editorReview" }),
+      ),
+    );
+    // Review opens the drawer so the result is visible.
+    await expect.element(screen.getByRole("button", { name: "Build preview" })).toBeVisible();
+    // Opening and closing Mods keeps them, and so does switching away and back.
+    toggleDrawer();
+    await lent("hyperframes", "review");
+    setEditor(null);
+    setEditor("hyperframes");
+    await lent("hyperframes", "restore");
+  } finally {
+    closeEditor("hyperframes");
+  }
+});
+
 it("keeps the editor chat pane resizable by keyboard within its limits and remembers the width", async () => {
   vi.clearAllMocks();
   const key = "agent-native:launcher-chat-width:v1";

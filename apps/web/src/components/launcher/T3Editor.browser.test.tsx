@@ -17,7 +17,7 @@ import {
 import { SourceMods } from "./StoreMods";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { T3Editor } from "./T3Editor";
-import { runAdvancedAction, type AdvancedAction } from "./customModAdvanced";
+import { hasAdvancedAction, runAdvancedAction, type AdvancedAction } from "./customModAdvanced";
 import type { SourceMod } from "./sourceClient";
 
 const mocks = vi.hoisted(() => ({
@@ -53,6 +53,8 @@ const starter: SourceMod = {
   patch: "index 1234567..abc1234 100644\n+compact",
 };
 const applied = "index 123456789..abc123456 100644\n+compact";
+const lent = (action: AdvancedAction) =>
+  vi.waitFor(() => expect(hasAdvancedAction("t3", action)).toBe(true));
 const advanced = (action: AdvancedAction) =>
   vi.waitFor(() => expect(runAdvancedAction("t3", action)).toBe(true));
 const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -778,4 +780,21 @@ it("shows only a quiet Create a mod prompt, with rare actions kept out of Custom
   await button("Create a mod").click();
   await expect.element(button("Reopen mods")).toBeVisible();
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", "");
+});
+
+it("lends Advanced actions from a cold T3 before the Mods drawer is opened", async () => {
+  const state = edition();
+  state.prepared = true;
+  state.updatePending = true;
+  vi.clearAllMocks();
+  setEditor("t3");
+  try {
+    await using _screen = await render(<Surface />);
+    await lent("latest");
+    await lent("review");
+    await advanced("review");
+    await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith({ action: "review" }));
+  } finally {
+    setEditor(null);
+  }
 });

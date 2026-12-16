@@ -112,7 +112,9 @@ export function EditorModStore(props: Props) {
   const selectedId = requested?.id ?? (t3 && currentT3Revision(selected, reviewed)?.id) ?? selected;
   const listing = listings.find(({ item }) => item.id === selectedId);
   const custom =
-    selected === "tools" || !!(t3?.requested && !requested && (!reviewed.loading || t3.privateMod));
+    selected === "tools" ||
+    !!t3?.review ||
+    !!(t3?.requested && !requested && (!reviewed.loading || t3.privateMod));
   const detail = mods.find((mod) => mod.id === selected);
   const browsing = !custom && !listing && !detail;
   const title = gt("{name} mods", { name: app.name });
