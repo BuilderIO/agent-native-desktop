@@ -1514,7 +1514,7 @@ it("keeps Open app pane clickable beside the full-width chat controls", async ()
     await expect.element(panel).toBeVisible();
     for (const width of [1460, 760, 390]) {
       await page.viewport(width, 760);
-      const title = page.getByRole("navigation", { name: "Chats", exact: true }).element();
+      const title = page.getByRole("heading", { level: 2 }).first().element();
       const actions = open.element().closest("[data-panel-layout-controls]")!;
       expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
         actions.getBoundingClientRect().left,
