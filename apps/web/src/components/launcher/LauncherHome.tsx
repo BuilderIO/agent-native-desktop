@@ -10,8 +10,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
-  FolderInputIcon,
-  LayoutGridIcon,
   PinIcon,
   PlusIcon,
   StarIcon,
@@ -664,22 +662,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     };
   }, [active]);
   const [creating, setCreating] = useState(false);
-  const [creationError, setCreationError] = useState<"create" | "import" | null>(null);
+  const [creationError, setCreationError] = useState(false);
   const chat = useSourceChat();
-  async function createApp(action: "create" | "localImport" = "create") {
+  async function createApp() {
     if (creating || busy) return;
     setCreating(true);
-    setCreationError(null);
+    setCreationError(false);
     try {
-      const { workspace, id } = await source({ action });
+      const { workspace, id } = await source({ action: "create" });
       if (!workspace || !id) {
-        if (action === "create") setCreationError("create");
+        setCreationError(true);
       } else {
         await chat(workspace, "");
         startLocalApp(id);
       }
     } catch {
-      setCreationError(action === "create" ? "create" : "import");
+      setCreationError(true);
     }
     setCreating(false);
   }
@@ -951,12 +949,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {inStore ? gt("Store") : gt("My Apps")}
               </h1>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
-                {inStore ? (
-                  <Button variant="ghost-muted" onClick={() => selectLauncherPage("home")}>
-                    <LayoutGridIcon />
-                    {gt("My Apps")}
-                  </Button>
-                ) : null}
                 {hasSource && page === "home" ? (
                   <Button
                     variant="outline"
@@ -967,18 +959,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     {creating ? gt("Creating…") : gt("Create new app")}
                   </Button>
                 ) : null}
-                {hasSource && page === "home" ? (
-                  <Button
-                    variant="outline"
-                    disabled={creating || !!busy}
-                    onClick={() => void createApp("localImport")}
-                  >
-                    <FolderInputIcon />
-                    {gt("Import app")}
-                  </Button>
-                ) : null}
-                {hasSource && inStore && (tab === "discover" || tab === "apps") ? (
-                  <GitHubImport showInstaller={setDetail} />
+                {hasSource && (!inStore || tab === "discover" || tab === "apps") ? (
+                  <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
                 {tab !== "installed" || !inStore ? (
                   <div className="w-52 max-w-full">
@@ -1017,11 +999,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : null}
           {creationError ? (
             <p role="alert" className="text-sm text-destructive">
-              {creationError === "create"
-                ? gt("Could not start a new app. Try again.")
-                : gt(
-                    "Could not import that folder. It needs an app.json and a public/index.html, and no links or hidden files.",
-                  )}
+              {gt("Could not start a new app. Try again.")}
             </p>
           ) : null}
           {localIssue && page === "home" ? (
