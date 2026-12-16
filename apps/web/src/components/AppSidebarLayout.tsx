@@ -36,7 +36,7 @@ import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import { cn, isMacPlatform } from "../lib/utils";
+import { cn } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
@@ -87,11 +87,6 @@ function renderWorkspaceAppTooltip(
   );
 }
 
-const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
-// Fullscreen hides the traffic lights, so the controls return to the corner. Inline style beats
-// the .electron-macos rule in index.css, so the fullscreen value must be set here too.
-const MACOS_FULLSCREEN_LEFT_INSET = "calc(env(safe-area-inset-left) + 0.75rem)";
-
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
   return () => window.removeEventListener("resize", onChange);
@@ -99,43 +94,6 @@ function subscribeToViewportWidth(onChange: () => void): () => void {
 
 function readViewportWidth(): number {
   return window.innerWidth;
-}
-
-// Cache the synchronous fullscreen IPC read until subscription.
-let windowFullscreenSnapshot: boolean | null = null;
-
-function macosDesktopBridge() {
-  if (!isElectron || !isMacPlatform(navigator.platform)) return null;
-  return window.desktopBridge ?? null;
-}
-
-function subscribeToWindowFullscreen(onChange: () => void): () => void {
-  const bridge = macosDesktopBridge();
-  if (
-    typeof bridge?.getWindowFullscreenState !== "function" ||
-    typeof bridge.onWindowFullscreenStateChange !== "function"
-  ) {
-    return () => {};
-  }
-  const unsubscribe = bridge.onWindowFullscreenStateChange((fullscreen) => {
-    windowFullscreenSnapshot = fullscreen;
-    onChange();
-  });
-  // The window may have changed state between the first render and this subscription.
-  windowFullscreenSnapshot = bridge.getWindowFullscreenState();
-  return () => {
-    unsubscribe();
-    windowFullscreenSnapshot = null;
-  };
-}
-
-function readWindowFullscreen(): boolean {
-  if (windowFullscreenSnapshot === null) {
-    const getWindowFullscreenState = macosDesktopBridge()?.getWindowFullscreenState;
-    windowFullscreenSnapshot =
-      typeof getWindowFullscreenState === "function" ? getWindowFullscreenState() : false;
-  }
-  return windowFullscreenSnapshot;
 }
 
 function readInitialThreadSidebarWidth(): number {
@@ -470,7 +428,6 @@ export function AppSidebarLayout({
   const pathname = useLocation({ select: (location) => location.pathname });
   const panelAnimationsSuppressed = usePanelNavigationSuppression(pathname);
   const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
-  const isMacosDesktop = isElectron && isMacPlatform(navigator.platform);
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
@@ -483,23 +440,9 @@ export function AppSidebarLayout({
     }
     setSidebarWidth(resolveInitialThreadSidebarWidth(null));
   };
-  const isWindowFullscreen = useSyncExternalStore(
-    subscribeToWindowFullscreen,
-    readWindowFullscreen,
-  );
-  const windowControlsInsetStyle = (
-    isMacosDesktop
-      ? {
-          "--workspace-controls-left": isWindowFullscreen
-            ? MACOS_FULLSCREEN_LEFT_INSET
-            : MACOS_TRAFFIC_LIGHTS_LEFT_INSET,
-        }
-      : {}
-  ) as CSSProperties;
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, THREAD_SIDEBAR_MIN_WIDTH, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
-    ...windowControlsInsetStyle,
   } as CSSProperties;
 
   return (
@@ -509,7 +452,6 @@ export function AppSidebarLayout({
         data-launcher={launcherPreview ? "" : undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
-        data-window-fullscreen={isWindowFullscreen || undefined}
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
@@ -527,7 +469,6 @@ export function AppSidebarLayout({
                 storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
                 onResize: setSidebarWidth,
               }}
-              style={windowControlsInsetStyle}
             >
               <ThreadSidebar routeReveal={sidebarRouteReveal} />
               <SidebarRail onDoubleClick={resetSidebarWidth} />

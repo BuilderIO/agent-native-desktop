@@ -493,3 +493,80 @@ it("standalone server falls back to a new port when the saved one is taken", asy
     taken.close();
   }
 });
+
+it("clears the macOS traffic-light inset in fullscreen and restores it on exit", () => {
+  let fullscreen = false;
+  let destroyed = false;
+  const insertedCss: string[] = [];
+  const executedScripts: string[] = [];
+  const winEvents = new NodeEvents.EventEmitter();
+  const contentEvents = new NodeEvents.EventEmitter();
+  const fakeContents = Object.assign(contentEvents, {
+    insertCSS: vi.fn((css: string) => {
+      insertedCss.push(css);
+      return Promise.resolve("key");
+    }),
+    executeJavaScript: vi.fn((script: string) => {
+      executedScripts.push(script);
+      return Promise.resolve();
+    }),
+    setWindowOpenHandler: vi.fn(),
+    isDestroyed: () => destroyed,
+    session: {
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn(),
+    },
+  });
+  const fakeWindow = Object.assign(winEvents, {
+    webContents: fakeContents,
+    isFullScreen: () => fullscreen,
+    isDestroyed: () => destroyed,
+    show: vi.fn(),
+  });
+  const openWindow = NodeVM.runInNewContext(
+    "let window;\n" +
+      t3StandaloneMain.slice(
+        t3StandaloneMain.indexOf("function openWindow()"),
+        t3StandaloneMain.indexOf("async function pair("),
+      ) +
+      "\nopenWindow",
+    {
+      BrowserWindow: function BrowserWindow() {
+        return fakeWindow;
+      },
+      baked: { name: "T3" },
+      path: NodePath,
+      __dirname: "/tmp/t3-standalone",
+      host: "127.0.0.1",
+      server: { port: 1234 },
+      safeExternal: () => null,
+      shell: { openExternal: vi.fn() },
+      URL,
+    },
+  ) as () => typeof fakeWindow;
+
+  openWindow();
+  contentEvents.emit("dom-ready");
+  expect(insertedCss).toHaveLength(1);
+  expect(insertedCss[0]).toContain(
+    'html:not([data-window-fullscreen]) [data-slot="sidebar-wrapper"] { --workspace-controls-left: 90px; }',
+  );
+  expect(executedScripts.at(-1)).toContain('removeAttribute("data-window-fullscreen")');
+
+  fullscreen = true;
+  winEvents.emit("enter-full-screen");
+  expect(executedScripts.at(-1)).toContain('setAttribute("data-window-fullscreen"');
+
+  // Reloading while already in fullscreen must keep the corner inset immediately on dom-ready.
+  contentEvents.emit("dom-ready");
+  expect(executedScripts.at(-1)).toContain('setAttribute("data-window-fullscreen"');
+
+  fullscreen = false;
+  winEvents.emit("leave-full-screen");
+  expect(executedScripts.at(-1)).toContain('removeAttribute("data-window-fullscreen")');
+
+  const countBeforeDestroy = executedScripts.length;
+  destroyed = true;
+  winEvents.emit("enter-full-screen");
+  expect(executedScripts).toHaveLength(countBeforeDestroy);
+});
