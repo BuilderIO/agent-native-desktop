@@ -3197,8 +3197,14 @@ export function WorkspaceAppSurface({
     if (!active || !visible || !current?.partition || !guest?.getURL || !guest.executeJavaScript)
       return;
     if (settingsMounted || foreignSignInKey === key) return;
-    const updateHighlight = (text: string) =>
-      publishHighlightedText(appKey, workspaceRpcAppId(entry), entry.displayName, text);
+    const updateHighlight = (text: string, suspend = false) =>
+      publishHighlightedText(
+        appKey,
+        workspaceRpcAppId(entry),
+        entry.displayName,
+        text,
+        suspend ? { suspend: true } : undefined,
+      );
     return attachLivePaneView(
       guest as Parameters<typeof attachLivePaneView>[0],
       entry.url,
@@ -3208,9 +3214,9 @@ export function WorkspaceAppSurface({
         liveWorkspaceViews.set(guest, view);
         updateHighlight(highlight);
       },
-      () => {
+      (reason) => {
         liveWorkspaceViews.delete(guest);
-        updateHighlight("");
+        updateHighlight("", reason === "attach" || reason === "detach");
       },
     );
   }, [entry, appKey, current?.partition, active, visible, settingsMounted, foreignSignInKey, key]);

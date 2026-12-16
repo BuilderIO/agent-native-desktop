@@ -41,6 +41,7 @@ export function readAppSelection(value: unknown): AppSelection | null {
 // undefined means the guest has not identified its context.
 const contexts = new Map<string, { documentId: string | null; item: SelectedItem | null }>();
 const highlights = new Map<string, SelectedItem>();
+const suspendedHighlights = new Map<string, SelectedItem>();
 const listeners = new Set<() => void>();
 export function subscribeAppSelection(listener: () => void) {
   listeners.add(listener);
@@ -53,30 +54,56 @@ export function currentAppSelection(key: string) {
 }
 
 // A text range temporarily takes precedence over an app's selected object. Repeated pane
-// snapshots must keep the same identity so they cannot restore a dismissed chip.
-export function publishHighlightedText(key: string, appId: string, appName: string, value: string) {
+// snapshots must keep the same identity so they cannot restore a dismissed chip; hiding a
+// retained pane suspends that identity until the guest clears or changes its highlight.
+export function publishHighlightedText(
+  key: string,
+  appId: string,
+  appName: string,
+  value: string,
+  options?: { readonly suspend?: boolean },
+) {
   const text = value.slice(0, 2000).trim();
   const previous = highlights.get(key);
   if (!text) {
-    if (!highlights.delete(key)) return;
+    if (options?.suspend) {
+      if (!previous) return;
+      suspendedHighlights.set(key, previous);
+      highlights.delete(key);
+    } else {
+      suspendedHighlights.delete(key);
+      if (!highlights.delete(key)) return;
+    }
   } else {
     if (
       previous?.metadata.text === text &&
       previous.appId === appId &&
       previous.appName === appName
-    )
+    ) {
+      suspendedHighlights.delete(key);
       return;
-    const excerpt = text.replace(/\s+/g, " ");
-    highlights.set(key, {
-      appId,
-      appName,
-      key,
-      kind: "text",
-      id: "highlight",
-      documentId: key,
-      title: excerpt.length > 60 ? excerpt.slice(0, 59) + "…" : excerpt,
-      metadata: { text },
-    });
+    }
+    const suspended = suspendedHighlights.get(key);
+    suspendedHighlights.delete(key);
+    if (
+      suspended?.metadata.text === text &&
+      suspended.appId === appId &&
+      suspended.appName === appName
+    ) {
+      highlights.set(key, suspended);
+    } else {
+      const excerpt = text.replace(/\s+/g, " ");
+      highlights.set(key, {
+        appId,
+        appName,
+        key,
+        kind: "text",
+        id: "highlight",
+        documentId: key,
+        title: excerpt.length > 60 ? excerpt.slice(0, 59) + "…" : excerpt,
+        metadata: { text },
+      });
+    }
   }
   for (const listener of listeners) listener();
 }
