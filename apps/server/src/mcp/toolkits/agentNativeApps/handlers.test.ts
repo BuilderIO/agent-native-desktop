@@ -506,7 +506,9 @@ describe("agent_native_create_content", () => {
             [{ ...frame, name: "bad\nname" }],
             [title, frame],
             [frame, { ...title, x: 380 }],
-            [frame, { ...title, name: "nested" }],
+            [{ ...title, name: "Outside a frame" }],
+            [frame, { ...title, name: " " }],
+            [frame, { ...title, name: "bad\nname" }],
             [frame, { ...title, type: "arrow", text: undefined }],
           ]) {
             const rejected = yield* call("agent_native_create_content", {
@@ -516,6 +518,35 @@ describe("agent_native_create_content", () => {
             expect(Option.isNone(rejected) || rejected.value.isError).toBe(true);
           }
           expect(invocations).toHaveLength(1);
+          // A single design request named all 61 children, including the visible text layers.
+          const pine = { type: "rectangle", x: 0, y: 100, width: 8, height: 160, color: "#184533" };
+          const screen = [
+            { ...frame, name: "Pine Lake", color: "#FFF5DD" },
+            ...Array.from({ length: 54 }, (_, i) => ({ ...pine, x: i * 7, name: `Pine ${i + 1}` })),
+            { ...pine, name: "Lake", y: 260, width: 390, color: "#467BAC" },
+            {
+              ...pine,
+              type: "ellipse",
+              name: "Sun",
+              x: 240,
+              y: 20,
+              width: 60,
+              height: 60,
+              color: "#FF8030",
+            },
+            { ...title, name: "Heading", text: "Pine Lake", y: 440 },
+            { ...title, name: "Summary", text: "Walk along the lake", y: 500 },
+            { ...title, name: "Distance and time", text: "3 km · 1 hr", y: 560 },
+            { ...pine, name: "Button", y: 720, width: 360, height: 64 },
+            { ...title, name: "Button label", text: "Save trail", y: 736 },
+          ];
+          expect(screen).toHaveLength(62);
+          const created = yield* call("agent_native_create_content", { target, elements: screen });
+          expect(created.structuredContent).toMatchObject({ applied: true });
+          expect(invocations).toHaveLength(2);
+          expect(invocations[1]).toMatchObject({
+            input: { target, elements: screen, operation: "createContent" },
+          });
         }),
       [],
       undefined,
