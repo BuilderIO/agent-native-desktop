@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Tests exercise temp directories, stdio streams, and loopback HTTP.
+import { resolveDesktopAppControlAddress } from "@t3tools/shared/desktopAppControl";
+import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -247,6 +250,73 @@ it("keeps local Desktop requests off HTTP, isolated by profile and cancelled on 
     expect(await pending).toBeNull();
   } finally {
     await close();
+  }
+});
+
+it("recovers from a stale Unix socket after a crash without stealing a live listener or non-socket", async () => {
+  const profile = await makeTempDir();
+  const { directory, address } = resolveDesktopAppControlAddress({
+    stateDir: NodePath.join(await NodeFSP.realpath(profile), "external-mcp"),
+    platform: "darwin",
+    userId: process.getuid?.(),
+    tempDir: "/tmp",
+    joinPath: NodePath.join,
+  });
+  if (!directory) throw new Error("Expected Unix socket directory");
+  const core = createHostConnectorCore({
+    desktop: true,
+    hostId: "claude-desktop",
+    launcherRoot: profile,
+    consentFilePath: NodePath.join(profile, "host-consent.json"),
+  });
+  const call = (id: number) =>
+    core.handleMessage({
+      id,
+      method: "tools/call",
+      params: { name: "desktop_catalog", arguments: {} },
+    });
+
+  // Keep the socket inode around when Node closes its original path.
+  await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
+  const deadBind = address + ".fixture";
+  const deadServer = NodeNet.createServer();
+  deadServer.listen(deadBind);
+  await NodeEvents.EventEmitter.once(deadServer, "listening");
+  try {
+    await NodeFSP.chmod(deadBind, 0o600);
+    await NodeFSP.link(deadBind, address);
+  } finally {
+    await new Promise<void>((resolve) => deadServer.close(() => resolve()));
+  }
+
+  expect(await call(1)).toMatchObject({
+    result: { isError: true, structuredContent: { status: "desktop_unavailable" } },
+  });
+
+  const start = () => listenDesktop(profile, async () => ({ status: "ok", apps: [] }));
+  const attempts = await Promise.allSettled([start(), start()]);
+  const listeners = attempts.filter((attempt) => attempt.status === "fulfilled");
+  try {
+    expect(listeners).toHaveLength(1);
+    expect((await NodeFSP.lstat(address)).mode & 0o777).toBe(0o600);
+    expect(await call(2)).toMatchObject({
+      result: { isError: false, structuredContent: { status: "ok", apps: [] } },
+    });
+    await expect(start()).rejects.toMatchObject({ code: "EADDRINUSE" });
+    expect(await call(3)).toMatchObject({
+      result: { isError: false, structuredContent: { status: "ok", apps: [] } },
+    });
+  } finally {
+    await Promise.all(listeners.map((listener) => listener.value()));
+  }
+  await expect(NodeFSP.lstat(address)).rejects.toMatchObject({ code: "ENOENT" });
+
+  await NodeFSP.writeFile(address, "not-a-socket", { mode: 0o600, flag: "wx" });
+  try {
+    await expect(start()).rejects.toThrow("Unsafe local Desktop socket");
+    expect(await NodeFSP.readFile(address, "utf8")).toBe("not-a-socket");
+  } finally {
+    await NodeFSP.unlink(address);
   }
 });
 
