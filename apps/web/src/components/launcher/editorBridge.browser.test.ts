@@ -71,6 +71,7 @@ const edit = {
   confirm: false,
 } as const;
 const visible = () => true;
+type MentionDelivery = { response: { send(text: string): void } };
 
 it.each(["figcraft", "photocraft", "photo-copy-1"])(
   "edits only the live selected document in %s side chat",
@@ -284,6 +285,17 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
         app,
         "editor:" + id,
         expect.objectContaining({ editorProvider: "pi", prompt: "What color?" }),
+      );
+      const { response } = (
+        deliver.mock.calls[0] as unknown as [string, string, MentionDelivery]
+      )[2];
+      response.send("It is **85%** of `240x240`.");
+      await vi.waitFor(() =>
+        expect(received).toContainEqual({
+          type: "reply",
+          deliveryId: "post",
+          text: "It is 85% of 240x240.",
+        }),
       );
       received.length = 0;
       toggleMod(app, "agent-mentions", false);

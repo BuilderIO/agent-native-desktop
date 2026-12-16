@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise the serialized guest in a separate context.
 import type { WebContents } from "electron";
 import * as NodeVM from "node:vm";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { allowDrawingCopy, excalidrawGuestScript } from "./ExcalidrawGuest.ts";
 
 const origin = "t3code-dev://app";
@@ -828,4 +828,90 @@ it("reads and edits existing elements and the background through the live editor
 
   expect(ask({ type: "readElements", target: "stale" })).toMatchObject({ ok: false });
   expect(ask({ type: "readElements", expires: 0 })).toMatchObject({ ok: false });
+});
+
+describe("bound code windows", () => {
+  type Item = Record<string, unknown> & { id: string; version: number };
+  const windowPair = (n: string, text: string): Item[] => [
+    {
+      id: `rect-${n}`,
+      type: "rectangle",
+      version: 1,
+      strokeColor: "#000000",
+      backgroundColor: "#eeeeee",
+      boundElements: [{ id: `text-${n}`, type: "text" }],
+    },
+    {
+      id: `text-${n}`,
+      type: "text",
+      version: 1,
+      containerId: `rect-${n}`,
+      text,
+      originalText: text,
+      fontSize: 16,
+      strokeColor: "#000000",
+      backgroundColor: "transparent",
+    },
+  ];
+  const setup = (initial: Item[]) => {
+    let elements = initial;
+    const updateScene = vi.fn((options: { elements?: Item[] }) => {
+      if (options.elements) elements = options.elements;
+    });
+    const { port, target } = drawingGuest(
+      { getNonDeletedElements: () => elements },
+      () => {},
+      url,
+      { updateScene },
+    );
+    const token = target();
+    const ask = (message: object) => {
+      port.postMessage.mockClear();
+      port.onmessage({
+        data: { id: "r", target: token, expires: Number.MAX_SAFE_INTEGER, ...message },
+      });
+      return port.postMessage.mock.calls.at(-1)?.[0];
+    };
+    return { ask, updateScene, get: () => elements };
+  };
+
+  it("reads the text-to-container link and edits only the targeted bound text", () => {
+    const s = setup([...windowPair("a", "const a = 1;"), ...windowPair("b", "const b = 2;")]);
+    const read = s.ask({ type: "readElements" }).data.elements;
+    expect(read.find((e: { id: string }) => e.id === "text-a")).toMatchObject({
+      containerId: "rect-a",
+      textLength: 12,
+    });
+    expect(read.find((e: { id: string }) => e.id === "rect-b")).toMatchObject({
+      boundElements: [{ id: "text-b", type: "text" }],
+    });
+
+    expect(
+      s.ask({ type: "updateElements", elements: [{ id: "text-b", text: "const b = 3;" }] }),
+    ).toMatchObject({ ok: true });
+    const after = s.get();
+    expect(after.map((e) => e.version)).toEqual([1, 1, 1, 2]);
+    expect(after[3]).toMatchObject({ text: "const b = 3;", containerId: "rect-b" });
+    expect(after[1]).toMatchObject({ text: "const a = 1;" });
+  });
+
+  it("never overwrites text longer than a read can return", () => {
+    const long = `${"x".repeat(10_000)}UNIQUE_SUFFIX`;
+    const s = setup(windowPair("a", long));
+    const read = s.ask({ type: "readElements" }).data.elements[1];
+    expect(read).toMatchObject({ textTruncated: true, textLength: long.length });
+    expect(read.text).not.toContain("UNIQUE_SUFFIX");
+
+    expect(
+      s.ask({ type: "updateElements", elements: [{ id: "text-a", text: "short" }] }),
+    ).toMatchObject({ ok: false });
+    expect(s.updateScene).not.toHaveBeenCalled();
+    expect(s.get()[1]).toMatchObject({ text: long });
+
+    // Style-only edits on the same long text are still allowed.
+    expect(
+      s.ask({ type: "updateElements", elements: [{ id: "text-a", strokeColor: "#ff0000" }] }),
+    ).toMatchObject({ ok: true });
+    expect(s.get()[1]).toMatchObject({ text: long, strokeColor: "#ff0000" });
+  });
 });
