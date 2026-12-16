@@ -404,7 +404,7 @@ export const EditorSelectionEdit = Schema.Struct({
     ),
   ),
   fill: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/))),
-  opacity: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  opacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
 });
 export const EditorSelectionRequest = Schema.Struct({
   ...EditorSelectionEdit.fields,

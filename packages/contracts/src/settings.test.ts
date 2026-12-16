@@ -49,6 +49,16 @@ it("starts new chats in Auto and keeps a selected permission mode", () => {
   }
 });
 
+it("keeps workspace action review enabled by default and respects an explicit choice", () => {
+  expect(decodeServerSettings({}).workspaceAppsNoApprovals).toBe(false);
+  for (const workspaceAppsNoApprovals of [true, false]) {
+    const settings = decodeServerSettings({ workspaceAppsNoApprovals });
+    expect(decodeServerSettings(encodeServerSettings(settings)).workspaceAppsNoApprovals).toBe(
+      workspaceAppsNoApprovals,
+    );
+  }
+});
+
 describe("Assistant settings", () => {
   it("defaults Assistants off when settings omit the opt-in", () => {
     expect(decodeServerSettings({}).alwaysOnAgentEnabled).toBe(false);

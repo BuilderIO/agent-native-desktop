@@ -282,6 +282,11 @@ export function SimpleOnboardingPage({
                   variant="ghost-subtle"
                   disabled={finishing}
                   onClick={() => {
+                    trackDesktopEvent(
+                      "onboarding.plan_selected",
+                      { plan: "more_providers", alreadyConnected: false, directToStore },
+                      environmentId,
+                    );
                     onExit?.();
                     void navigate({ to: "/settings/providers" });
                   }}

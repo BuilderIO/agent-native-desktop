@@ -33,7 +33,6 @@ import {
 import { useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
-import { InboxPreview } from "./InboxPreview";
 import { orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 type LocalCatalog = Awaited<ReturnType<typeof source>>;
@@ -347,9 +346,6 @@ function SourceList({
                 onSelect: () => void acquire(t3App, "open").then(() => selectSourceMod(mod)),
               };
               const key = mod.name + mod.patch;
-              if ((kind === "inbox" || kind === "sidebar") && !reviewedT3Item(mod, reviewed)) {
-                return <InboxPreview key={key} kind={kind} {...props} />;
-              }
               return (
                 <T3ModCard
                   featured={active !== "all"}

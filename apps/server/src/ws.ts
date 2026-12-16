@@ -871,7 +871,18 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
     isMobile && deviceModel !== "" && deviceModel.length <= MAX_CLIENT_DEVICE_MODEL_LENGTH;
 
   return {
-    ...(isClientSurface(surface) ? { surface } : {}),
+    ...(isClientSurface(surface)
+      ? {
+          surface,
+          // The public Agent-Native apps' names for the same dimensions (`client_platform`).
+          app_surface: surface,
+          ...(surface === "desktop"
+            ? { client_platform: "electron" }
+            : surface === "web" || surface === "mobile"
+              ? { client_platform: surface }
+              : {}),
+        }
+      : {}),
     ...(appVersion !== "" && appVersion.length <= MAX_CLIENT_APP_VERSION_LENGTH
       ? { appVersion, clientAppVersion: appVersion }
       : {}),

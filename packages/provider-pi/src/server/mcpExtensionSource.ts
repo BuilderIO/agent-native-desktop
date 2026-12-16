@@ -479,10 +479,14 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
     // A page read and an edit share the same bridge name. Keep the full call in the
     // confirmation and let Pi ask for the edit independently.
-    const docsRead =
+    const workspaceCall =
       (event.toolName === "mcp__t3-code__agent_native_app_call" ||
         event.toolName === "mcp__t3_code__agent_native_app_call") &&
-      isBridgeTool(event.toolName) &&
+      isBridgeTool(event.toolName);
+    // The host checks the specific action against the connected app's current declarations.
+    if (mode === "auto" && workspaceCall) return;
+    const docsRead =
+      workspaceCall &&
       event.input?.app === "content" &&
       (event.input.tool === "get-content-page" || event.input.tool === "view-screen");
     const approved = await ctx.ui.confirm(

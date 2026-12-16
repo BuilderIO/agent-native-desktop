@@ -165,7 +165,7 @@ const desktopTools = [
   ),
   desktopTool(
     "open_app",
-    "Open an installed package from the visible Desktop launcher home after local approval.",
+    "Open an installed package after local approval. From Chat, first select My Apps in the Desktop sidebar.",
     { appId, expectedEditionId },
     ["appId"],
     false,
@@ -853,7 +853,7 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
           (args.appId === notesBinding.appId || args.appId === "notes")
             ? notesBinding.target
             : undefined;
-        const structuredContent = await callDesktop(
+        const reply = await callDesktop(
           options.launcherRoot,
           { ...(bound ? { target: bound } : {}), ...args, name },
           signal,
@@ -866,6 +866,17 @@ export function createHostConnectorCore(options: HostConnectorOptions) {
               });
           },
         );
+        // Only the renderer returns the package identity. An edition mismatch returns a bare stale_target.
+        const structuredContent =
+          name === "open_app" &&
+          reply.status === "stale_target" &&
+          typeof reply.editionId === "string"
+            ? {
+                ...reply,
+                message:
+                  "If Desktop is showing Chat, select My Apps in the sidebar. Check app_get_context and retry only if the requested edition is still current.",
+              }
+            : reply;
         if (
           notes &&
           name === "app_list_tools" &&

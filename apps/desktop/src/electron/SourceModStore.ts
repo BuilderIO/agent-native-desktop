@@ -6,20 +6,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import {
   extractPatchFiles,
-  formatModPackageMarkdown,
-  sourceModIdentity,
-  sourceModKey,
   validateSourceModPackage,
   type SourceModPackage,
 } from "./SourceModPackage.ts";
-import {
-  applyComposedTree,
-  buildModAdaptationBrief,
-  composeSourceMods,
-  resolveModAdaptationModel,
-  rollbackWorkspaceTree,
-  verifyAdaptedWorkspace,
-} from "./SourceModResilience.ts";
 
 export type SourceMod = SourceModPackage & { readonly app: "t3" };
 
@@ -136,18 +125,6 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
       if (!file) return;
       await directory(NodePath.dirname(file));
       return validate(await readJson(file));
-    },
-    resilience: {
-      validatePackage: validateSourceModPackage,
-      key: sourceModKey,
-      identity: sourceModIdentity,
-      formatMarkdown: formatModPackageMarkdown,
-      composeMods: composeSourceMods,
-      applyComposedTree,
-      rollbackWorkspaceTree,
-      resolveAdaptationModel: resolveModAdaptationModel,
-      buildAdaptationBrief: buildModAdaptationBrief,
-      verifyAdaptedWorkspace,
     },
   };
 }
