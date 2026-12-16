@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { bindSelectedItem } from "~/lib/selectedItem";
 import { Button } from "../ui/button";
-import { useLibrary } from "../launcher/library";
+import { isChatShown, useLibrary } from "../launcher/library";
 
 export function AppSelectionChip({
   scope,
@@ -27,9 +27,9 @@ export function AppSelectionChip({
   workspaceKey: string | null;
   launcher: boolean;
 }) {
-  const { active, panel, styleWorkspace } = useLibrary();
+  const { active, panel, modsBesideChat, styleWorkspace } = useLibrary();
   const key =
-    launcher && active && panel === "chat"
+    launcher && active && isChatShown({ panel, modsBesideChat })
       ? styleWorkspace
         ? null
         : "editor:" + active

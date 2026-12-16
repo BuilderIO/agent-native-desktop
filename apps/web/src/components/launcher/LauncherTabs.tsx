@@ -47,6 +47,7 @@ import {
   closeEditor,
   supportsCanvasRecipes,
   canMatchTheme,
+  isChatShown,
   isLocalApp,
   setAppPaneHidden,
   setEditor,
@@ -68,7 +69,7 @@ import { WorkspaceModsButton } from "./WorkspaceAppDetail";
  */
 export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDivElement> }) {
   const gt = useGT();
-  const { panel, sideChat, styleWorkspace, pickerOpen } = useLibrary();
+  const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen } = useLibrary();
   const { thread, owner, owned, selected, activeTab, current, selectedKey, figcraft, ordered } =
     useLauncherTabOrder();
   const router = useRouter();
@@ -148,7 +149,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       unsubscribe();
     };
   }
-  const chatVisible = selected ? appMode === "panel" : panel === "chat";
+  const chatVisible = selected ? appMode === "panel" : isChatShown({ panel, modsBesideChat });
   const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
   const supportsMods =
@@ -424,15 +425,22 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       {current && <WindowModeMenu appId={current.id} />}
       {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
       {supportsMods && (
-        <Button
-          size="sm"
-          variant={drawer ? "secondary" : "ghost"}
-          aria-expanded={drawer}
-          onClick={toggleDrawer}
-        >
-          <PuzzleIcon className="size-4" />
-          {gt("Mods")}
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant={drawer ? "secondary" : "ghost"}
+                aria-label={gt("Mods")}
+                aria-expanded={drawer}
+                onClick={toggleDrawer}
+              />
+            }
+          >
+            <PuzzleIcon className="size-4" />
+          </TooltipTrigger>
+          <TooltipPopup>{gt("Mods")}</TooltipPopup>
+        </Tooltip>
       )}
       {current && isLocalApp(current) && !pickerOpen && (
         <div ref={localAppActions} className="contents" />
