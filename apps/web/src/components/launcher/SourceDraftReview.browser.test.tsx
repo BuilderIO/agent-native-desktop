@@ -16,13 +16,16 @@ import {
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
-import { setEditor } from "./library";
+import { act, render } from "../../../test/render";
+import { acquire, closeEditor, editors, noteModChanges, setEditor, setTabEdition } from "./library";
+import { SourceDraftReview } from "./SourceDraftReview";
 import { rememberSourceDraft } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
 const source = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("../ui/toast", () => ({ toastManager: { add: toast } }));
 const detail = vi.hoisted(() => vi.fn());
 vi.mock("~/state/queries", () => ({
   useTurnItemDetail: (target: unknown) => (target ? detail(target) : { isSuccess: false }),
@@ -102,6 +105,44 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     window.removeEventListener("launcher-source-updated", updated);
     setEditor(null);
     building.resolve({ applied: false });
+  }
+});
+
+it("keeps a saved change pending until the open FigCraft tab activates it", async () => {
+  const id = "figcraft";
+  const app = editors.find((entry) => entry.id === id)!;
+  const patch =
+    "diff --git a/web.ts b/web.ts\n--- a/web.ts\n+++ b/web.ts\n@@ -1 +1 @@\n-old\n+new\n";
+  const digest = Hex.encode(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch))),
+  );
+  await acquire({ ...app, url: "about:blank" }, "open");
+  try {
+    toast.mockClear();
+    source.mockReset().mockResolvedValueOnce({ patch }).mockResolvedValueOnce({ applied: true });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <SourceDraftReview id={id} workspace="/managed/figcraft" digest={digest} />
+      </GTProvider>,
+    );
+    await screen.getByRole("button", { name: "Review changes" }).click();
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+    expect(toast.mock.calls).toEqual([[{ type: "success", title: "Saved" }]]);
+    expect(screen.container.textContent).toContain(
+      "Save your work, then close and reopen FigCraft",
+    );
+    expect(screen.container.textContent).not.toContain("Installed");
+    expect(source).toHaveBeenCalledTimes(2);
+    await act(() => {
+      setTabEdition(id, "about:blank");
+      noteModChanges([{ appId: id, id: "another-change" }]);
+    });
+    await expect.element(screen.getByText("Installed")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("reopen");
+  } finally {
+    closeEditor(id);
+    source.mockReset();
   }
 });
 
