@@ -20,6 +20,7 @@ import pixelorama from "./icons/hosted/pixelorama.png";
 import posthog from "./icons/hosted/posthog.svg";
 import plannotator from "./icons/hosted/plannotator.png";
 import readest from "./icons/hosted/readest.png";
+import sculta from "./icons/hosted/sculta.png";
 import solidcraft from "./icons/hosted/solidcraft.svg";
 import skyline from "./icons/hosted/skyline.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
@@ -38,6 +39,7 @@ const artwork = new Map([
   ["drawdb", drawdb],
   ["worldmonitor", worldmonitor],
   ["blender", blender],
+  ["sculta", sculta],
   ["agent-native-git", agentNativeGit],
   ["appflowy", appflowy],
   ["dbeaver", dbeaver],
