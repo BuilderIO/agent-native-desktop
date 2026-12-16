@@ -20,7 +20,13 @@ type Props = {
 export function SourceTurnStatus(props: Props) {
   const gt = useGT();
   const { active, sourceChat, styleWorkspace, sideChat } = useLibrary();
-  if (!sideChat || !sourceChat || !active || styleWorkspace !== props.workspace) return null;
+  if (!sideChat || !sourceChat || !active || !styleWorkspace) return null;
+  // A prepared source turn can run beside the original chat's scratch project.
+  if (
+    styleWorkspace !== props.workspace &&
+    !sourceBaseline(props.messageId, active, styleWorkspace)
+  )
+    return null;
   if (props.pending)
     return (
       <div role="status" className="mb-2 text-xs text-muted-foreground">
@@ -33,6 +39,7 @@ export function SourceTurnStatus(props: Props) {
       key={JSON.stringify([active, props.workspace, props.messageId])}
       id={active}
       {...props}
+      workspace={styleWorkspace}
     />
   );
 }

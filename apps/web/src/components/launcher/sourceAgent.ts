@@ -4,13 +4,19 @@ import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   type DesktopAppActivationPlatform,
   type ScopedThreadRef,
+  type ModelSelection,
+  type RuntimeMode,
+  type OrchestrationMessageContext,
 } from "@t3tools/contracts";
 import { newThreadId, newMessageId, randomUUID } from "~/lib/utils";
 import {
   providerInstanceEntriesFor,
+  isProviderInstanceHealthy,
   sourceModModel,
   type ProviderInstanceEntry,
 } from "~/providerInstances";
+import { useComposerDraftStore, markPromotedDraftThreadByRef } from "~/composerDraftStore";
+import { readThreadShell } from "~/state/entities";
 import type { useAdaptationHost } from "./useAdaptationHost";
 function accountName(entry: ProviderInstanceEntry) {
   const { endpoint, email, label } = entry.snapshot.auth;
@@ -97,4 +103,88 @@ export async function startSourceAgent(
 
   if (!ref) throw new Error("The agent could not start.");
   return ref;
+}
+
+export type SourceChatTarget = {
+  ref: ScopedThreadRef;
+  modelSelection: ModelSelection;
+  runtimeMode: RuntimeMode;
+};
+
+// An in-app request belongs to the existing chat. A local draft already owns
+// its future server thread ID. Bootstrap that ID without touching the composer.
+export async function startBoundSourceTurn(
+  host: ReturnType<typeof useAdaptationHost>,
+  target: SourceChatTarget,
+  title: string,
+  text: string,
+  context: OrchestrationMessageContext,
+  messageId = newMessageId(),
+) {
+  const { ref, modelSelection, runtimeMode } = target;
+  const { environmentId, threadId } = ref;
+  const shell = readThreadShell(ref);
+  const draft = shell ? null : useComposerDraftStore.getState().getDraftSessionByRef(ref);
+  const chat = shell ?? draft;
+  if (
+    !chat ||
+    shell?.archivedAt ||
+    shell?.deletedAt ||
+    draft?.promotedTo ||
+    environmentId !== host.localId ||
+    !host.local.ready
+  )
+    throw new Error("The original local chat is no longer available.");
+  const connection = (config: typeof host.config) =>
+    config
+      ? providerInstanceEntriesFor(config.providers, config.settings, chat.projectId).find(
+          (entry) => entry.instanceId === modelSelection.instanceId,
+        )
+      : undefined;
+  const before = connection(host.config);
+  const now = connection(host.currentConfig());
+  if (
+    !before ||
+    !now ||
+    !isProviderInstanceHealthy(now) ||
+    !now.installed ||
+    now.snapshot.auth.status !== "authenticated" ||
+    !now.models.some((m) => m.slug === modelSelection.model) ||
+    accountName(before) !== accountName(now) ||
+    before.snapshot.auth.profileId !== now.snapshot.auth.profileId ||
+    before.snapshot.auth.workspaceId !== now.snapshot.auth.workspaceId
+  )
+    throw new Error("The connected model changed. Try again.");
+  const response = await host.start({
+    environmentId,
+    input: {
+      threadId,
+      modelSelection,
+      runtimeMode,
+      interactionMode: chat.interactionMode,
+      createdAt: new Date().toISOString(),
+      message: { messageId, role: "user", text, context, attachments: [] },
+      ...(draft
+        ? {
+            titleSeed: title,
+            bootstrap: {
+              createThread: {
+                projectId: draft.projectId,
+                title,
+                modelSelection,
+                runtimeMode,
+                interactionMode: draft.interactionMode,
+                branch: draft.branch,
+                worktreePath: draft.worktreePath,
+                createdAt: draft.createdAt,
+                ...(draft.originApp ? { originApp: draft.originApp } : {}),
+              },
+            },
+          }
+        : {}),
+    },
+  });
+  if (response._tag === "Failure") throw new Error("The chat could not start. Try again.");
+  if (draft) markPromotedDraftThreadByRef(ref);
+  return messageId;
 }
