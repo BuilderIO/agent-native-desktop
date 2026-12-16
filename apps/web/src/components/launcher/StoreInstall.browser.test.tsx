@@ -286,14 +286,12 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     await expect.element(hosted).not.toBeInTheDocument();
     await expect.element(open).toBeVisible();
     confirmRemoval.mockResolvedValueOnce(true);
-    await screen.getByRole("button", { name: "Remove from My Apps" }).click();
+    await screen.getByRole("button", { name: "Uninstall" }).click();
     expect(confirmRemoval).toHaveBeenCalledWith(
-      "Remove Excalidraw from My Apps?",
-      expect.anything(),
+      expect.stringMatching(/^Uninstall Excalidraw\?\n/),
+      expect.objectContaining({ variant: "destructive" }),
     );
-    await expect
-      .element(screen.getByRole("button", { name: "Remove from My Apps" }))
-      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Uninstall" })).not.toBeInTheDocument();
     expect(ensure).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
     expect(
@@ -1103,5 +1101,68 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     closeEditor(app.id);
     await removeEditor(app);
     source.mockResolvedValue({ apps: [] });
+  }
+});
+
+async function installFigCraft(keepOpen = false) {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  ensure.mockResolvedValueOnce({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  await acquire(app, "get");
+  if (!keepOpen) closeEditor(app.id);
+  return app;
+}
+
+const installedIds = () =>
+  Object.keys(JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed);
+
+it("uninstalls an app from its My Apps right-click menu and keeps cancel harmless", async () => {
+  const app = await installFigCraft();
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home");
+    const tile = screen.getByRole("button", { name: "FigCraft", exact: true });
+    await tile.click({ button: "right" });
+    await expect.element(screen.getByRole("menuitem", { name: "Open" })).toBeVisible();
+    confirmRemoval.mockResolvedValueOnce(false);
+    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    expect(confirmRemoval).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^Uninstall FigCraft\?\n.+local files/),
+      expect.objectContaining({ variant: "destructive" }),
+    );
+    expect(remove).not.toHaveBeenCalled();
+    expect(installedIds()).toContain(app.id);
+    await tile.click({ button: "right" });
+    confirmRemoval.mockResolvedValueOnce(true);
+    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    await expect.element(tile).not.toBeInTheDocument();
+    expect(remove).toHaveBeenCalledWith(app.id);
+    expect(installedIds()).not.toContain(app.id);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("opens the same menu from the hover options button and closes the running editor on uninstall", async () => {
+  const app = await installFigCraft(true);
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home");
+    expect(activeEditor()).toBe(app.id);
+    await screen.getByRole("button", { name: "More options for FigCraft" }).click();
+    confirmRemoval.mockResolvedValueOnce(true);
+    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "FigCraft", exact: true }))
+      .not.toBeInTheDocument();
+    expect(activeEditor()).toBeNull();
+    expect(installedIds()).not.toContain(app.id);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
   }
 });

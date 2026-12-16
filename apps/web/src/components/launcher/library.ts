@@ -1364,7 +1364,8 @@ export async function restorePackage(app: ArtcraftApp, version: string, sourceVe
 }
 
 export async function removeEditor(app: ArtcraftApp) {
-  if (session.busy || packageTab(session.tabs, app.id)) return;
+  if (session.busy) return;
+  closeEditor(app.id);
   patch({ busy: app.id, error: "" });
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });

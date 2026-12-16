@@ -325,9 +325,7 @@ it("keeps open documents on one release until close, including manual checks and
   library.setEditor(null);
   await library.acquire(editor, "check");
   await library.acquire(editor, "get", "alignment-grid");
-  await library.removeEditor(editor);
   expect(library.activeEditor()).toBeNull();
-  expect(remove).not.toHaveBeenCalled();
   await library.acquire(editor, "open");
   expect(library.activeEditor()).toBe(editor.id);
   expect(ensure).toHaveBeenCalledTimes(1);
