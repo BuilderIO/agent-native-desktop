@@ -26,6 +26,7 @@ import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily; importing it keeps its first transform out of the timeout.
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import {
@@ -103,6 +104,8 @@ async function renderLauncher() {
     applyDispatchCatalog(null);
     localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
+    // Unmounting AppRoot leaves the fake environment's thread shells alive.
+    appAtomRegistry.reset();
   });
   applyDispatchCatalog(catalog);
   const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
@@ -124,8 +127,21 @@ async function renderLauncher() {
     await userEvent.keyboard(text);
     await vi.waitFor(() => expect(draft(id)).toBe(text));
   }
+  async function waitForRouteCommit() {
+    // The URL updates before React commits. Only subscribe if the click returned mid-transition.
+    if (router.state.status === "pending") {
+      await new Promise<void>((resolve) => {
+        const unsubscribe = router.subscribe("onResolved", () => {
+          unsubscribe();
+          resolve();
+        });
+      });
+    }
+    expect(router.state.status).toBe("idle");
+    expect(router.state.resolvedLocation?.pathname).toBe(router.state.location.pathname);
+  }
   async function showChat() {
-    await vi.waitFor(() => expect(router.state.status).toBe("idle"));
+    await waitForRouteCommit();
     if (currentWorkspaceAppMode() !== "panel") {
       await page
         .getByRole("navigation", { name: "Open apps", exact: true })
@@ -145,16 +161,17 @@ async function renderLauncher() {
       expect(router.state.location.pathname).toContain("/" + ENVIRONMENT_ID + "/"),
     );
     if (chat) await showChat();
-    else await vi.waitFor(() => expect(router.state.status).toBe("idle"));
+    else await waitForRouteCommit();
     return ThreadId.make(router.state.location.pathname.split("/").at(-1)!);
   }
-  async function openMailThreeTimes(existing?: ThreadId) {
+  async function openMailThreeTimes(existing?: { id: ThreadId; prompt: string }) {
     const before = created().length;
     for (let i = 0; i < 3; i++) {
       await openFromHome("Mail", false);
       expect(created()).toHaveLength(existing ? before : 1);
-      const id = existing ?? created()[0]!.threadId;
+      const id = existing?.id ?? created()[0]!.threadId;
       expectThread(id);
+      expect(draft(id)).toBe(existing?.prompt ?? "");
       await vi.waitFor(() => {
         const rows = Array.from(app.container.querySelectorAll("[data-thread-item]")).filter(
           (row) => row.textContent?.includes("Mail"),
@@ -186,16 +203,20 @@ async function renderLauncher() {
 
   async function clickRecent(id: ThreadId) {
     const key = scopedThreadKey(ref(id));
-    const row = app.container.querySelector<HTMLElement>('[data-sidebar-row="' + key + '"]')!;
-    const rect = row.getBoundingClientRect();
-    expect(
-      document
-        .elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-        ?.closest("[data-sidebar-row]"),
-    ).toBe(row);
+    // Recent rows can still slide past each other after the route commits.
+    const row = await vi.waitFor(() => {
+      const target = app.container.querySelector<HTMLElement>('[data-sidebar-row="' + key + '"]')!;
+      const rect = target.getBoundingClientRect();
+      expect(
+        document
+          .elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+          ?.closest("[data-sidebar-row]"),
+      ).toBe(target);
+      return target;
+    });
     await page.elementLocator(row).click();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(path(id)));
-    await vi.waitFor(() => expect(router.state.status).toBe("idle"));
+    await waitForRouteCommit();
     await vi.waitFor(() =>
       expect(
         app.container
@@ -270,8 +291,9 @@ it("reuses Mail on three opens after restoring independent Mail and Calendar dra
   expect(calendar).not.toBe(mail);
   await typePrompt(calendar, "blue");
   const beforeRestore = created();
+  expect(beforeRestore.map((command) => command.threadId)).toEqual([mail, calendar]);
   await launcher.restoreDrafts();
-  await openMailThreeTimes(mail);
+  await openMailThreeTimes({ id: mail, prompt: "teal" });
   await showChat();
   await expect.element(editor).toHaveTextContent("teal");
   expect([draft(mail), draft(calendar)]).toEqual(["teal", "blue"]);
