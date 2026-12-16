@@ -624,7 +624,7 @@ async function launch(
 
 // The standalone guest runs in serve mode, outside DesktopBackendPool. Read only
 // activity flags in its own profile when an automatic restart is being considered.
-function guestWorkActive(root: string): boolean {
+export function guestWorkActive(root: string): boolean {
   try {
     const db = new NodeSqlite.DatabaseSync(
       NodePath.join(root, "profile", "userdata", "statev2.sqlite"),

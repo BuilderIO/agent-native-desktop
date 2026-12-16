@@ -55,7 +55,7 @@ import {
   writeT3StandaloneConfig,
 } from "./T3Standalone.ts";
 import { createT3Updates } from "./T3Updates.ts";
-import { createT3Host, type T3OpenOptions, version } from "./T3Host.ts";
+import { createT3Host, guestWorkActive, type T3OpenOptions, version } from "./T3Host.ts";
 import { createT3View } from "./T3View.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
@@ -655,30 +655,56 @@ export function createSourceLauncher(
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const standaloneRoot = standaloneDataRoot();
   const signalPath = standaloneRoot && NodePath.join(standaloneRoot, "launched");
-  const syncStandalone = async () => {
-    if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
-    const clientDir = await editions.current();
-    await buildT3Standalone({
-      appPath: standaloneAppPath(),
-      root: standaloneRoot,
-      electronApp: hostElectronApp(),
-      runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
-      editionsRoot: NodePath.join(root, "t3-source"),
-      native: { clientDir },
+  let standaloneRetry: NodeJS.Timeout | undefined;
+  // An idle retry can overlap another commit. Stage one bundle at a time
+  // and resolve the saved edition only when this request reaches the front.
+  let standaloneSync = Promise.resolve();
+  const syncStandalone = (canRelaunch?: () => boolean) => {
+    const next = standaloneSync.then(async () => {
+      if (disposed) return;
+      if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
+      const clientDir = await editions.current();
+      if (canRelaunch && (await editions.status({ clientDir })).reopenRequired)
+        throw new Error("The saved T3 edition is unavailable.");
+      await buildT3Standalone({
+        appPath: standaloneAppPath(),
+        root: standaloneRoot,
+        electronApp: hostElectronApp(),
+        runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
+        editionsRoot: NodePath.join(root, "t3-source"),
+        native: { clientDir, ...(canRelaunch && { canRelaunch }) },
+      });
+      await writeT3StandaloneConfig(standaloneRoot, { clientDir });
     });
-    await writeT3StandaloneConfig(standaloneRoot, { clientDir });
+    standaloneSync = next.catch(() => {});
+    return next;
   };
-  const refreshStandalone = async () => {
+  const refreshStandalone = async (relaunch = false): Promise<void> => {
     if (
+      disposed ||
       !t3Supported ||
       !standaloneRoot ||
       !NodeFS.existsSync(NodePath.join(standaloneRoot, "standalone.json"))
     )
       return;
+    clearTimeout(standaloneRetry);
+    standaloneRetry = undefined;
+    const dataRoot = standaloneRoot;
+    function whenIdle() {
+      if (disposed) return false;
+      if (!guestWorkActive(dataRoot)) return true;
+      // @effect-diagnostics-next-line globalTimers:off -- A newer publication or launcher shutdown cancels this check.
+      standaloneRetry = setTimeout(() => {
+        if (whenIdle()) void withLocalModWork(() => refreshStandalone(true));
+      }, 2000);
+      standaloneRetry.unref();
+      return false;
+    }
     try {
       if (!(await isT3Standalone(standaloneAppPath()))) return;
-      await syncStandalone();
+      await syncStandalone(relaunch ? whenIdle : undefined);
     } catch {
+      if (standaloneRetry || disposed) return;
       updateError =
         "Could not sync your Mac app. Quit T3 (Custom) and reopen it from Agent Native.";
       reportReplay("failed");
@@ -713,7 +739,9 @@ export function createSourceLauncher(
   let previewing = false;
   // The installer describes the saved edition. Keep the open guest's original
   // membership across successive builds so undoing a change cancels its notice.
-  let pendingClient: { clientDir: string | undefined; running: ReadonlySet<string> } | undefined;
+  let pendingClient:
+    | { clientDir: string | undefined; running: ReadonlySet<string> | undefined }
+    | undefined;
   let loaded: { clientDir: string | undefined } | undefined;
   let busy: (typeof sourceRequest.Type)["action"] | undefined;
   let closeRequested = false;
@@ -721,6 +749,8 @@ export function createSourceLauncher(
   async function close() {
     loaded = undefined;
     pendingClient = undefined;
+    clearTimeout(activationTimer);
+    activationTimer = undefined;
     const closing = view?.dispose();
     view = undefined;
     previewing = false;
@@ -949,14 +979,45 @@ export function createSourceLauncher(
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
   }
-  async function publishT3Client(clientDir: string | undefined, runningBefore: Set<string>) {
+  // A saved edition is already committed. Failure to activate it must not turn
+  // the install into a failure or discard the working client.
+  let activationTimer: NodeJS.Timeout | undefined;
+  async function activatePending(): Promise<void> {
+    const target = pendingClient;
+    if (
+      !target ||
+      disposed ||
+      closeRequested ||
+      previewing ||
+      !shellWindow ||
+      shellWindow.isDestroyed()
+    )
+      return;
+    if (!busy && !updating && view && loaded) {
+      const result = await dispatch({ action: "reopenT3" }, shellWindow, target).catch(
+        () => undefined,
+      );
+      if (!result || !("reopenBlocked" in result)) return;
+    }
+    if (activationTimer || pendingClient !== target || (!loaded && busy !== "open")) return;
+    // @effect-diagnostics-next-line globalTimers:off -- Retry only while the same tab has an unapplied edition.
+    activationTimer = setTimeout(() => {
+      activationTimer = undefined;
+      void withLocalModWork(activatePending);
+    }, 2000);
+    activationTimer.unref();
+  }
+  async function publishT3Client(clientDir: string | undefined, runningBefore?: Set<string>) {
+    clearTimeout(activationTimer);
+    activationTimer = undefined;
     if (loaded && loaded.clientDir === clientDir) pendingClient = undefined;
     else if (loaded || busy === "open") {
       // Capture the pre-commit IDs only once. An update can replace one
       // installed ID with another while both rows have installed=true.
       pendingClient = { clientDir, running: pendingClient?.running ?? runningBefore };
     }
-    await refreshStandalone();
+    if (busy !== "applyDraft") await activatePending();
+    await refreshStandalone(true);
     installing = undefined;
   }
   async function freeBytes() {
@@ -1237,6 +1298,7 @@ export function createSourceLauncher(
       guestWebContentsId,
     }: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
+    target?: typeof pendingClient,
   ) {
     if (disposed) throw new Error("Launcher closed.");
     async function currentStoreMod(app: string) {
@@ -2061,6 +2123,7 @@ export function createSourceLauncher(
     if (busy || (updating && action !== "close" && action !== "pop" && action !== "open"))
       throw new Error("Another T3 operation is in progress.");
     busy = action;
+    let appliedDraft = false;
     async function setup(): Promise<"cancelled" | "failed" | undefined> {
       let cancelled = false;
       try {
@@ -2119,13 +2182,14 @@ export function createSourceLauncher(
             previewing
           )
             throw new Error("T3 cannot reopen right now.");
-          if (installer.active("t3")) return { reopenBlocked: true };
+          if (!target && installer.active("t3")) return { reopenBlocked: true };
           const prior = loaded;
           const clientDir = await editions.current();
           // current() may have recovered a previous build. Never acknowledge
           // that fallback as the requested edition or close the working tab.
           if (
             (await editions.status({ clientDir })).reopenRequired ||
+            (target && (pendingClient !== target || target.clientDir !== clientDir)) ||
             closeRequested ||
             disposed ||
             !view ||
@@ -2214,9 +2278,9 @@ export function createSourceLauncher(
             throw new Error("Review the changes before building.");
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
-          await editions.applyDraft(expectedWorkspace, reviewedPatch);
-          installing = undefined;
-          await refreshStandalone();
+          const clientDir = await editions.applyDraft(expectedWorkspace, reviewedPatch);
+          await publishT3Client(clientDir);
+          appliedDraft = true;
           return { applied: true };
         }
         case "preview": {
@@ -2238,7 +2302,7 @@ export function createSourceLauncher(
         case "save":
           if (!previewing) throw new Error("Preview this change before saving.");
           await editions.save();
-          await refreshStandalone();
+          await refreshStandalone(true);
           if (installing) await team.installed(installing.item);
           installing = undefined;
           // Keep promotes the running preview in place. Preserve its live thread and scroll position.
@@ -2246,7 +2310,7 @@ export function createSourceLauncher(
           break;
         case "rollback":
           await editions.rollback();
-          await refreshStandalone();
+          await refreshStandalone(true);
           installing = undefined;
           await production();
           break;
@@ -2299,6 +2363,7 @@ export function createSourceLauncher(
         const cancelled = disposed || closeRequested || action === "close";
         closeRequested = false;
         busy = undefined;
+        if (!cancelled && appliedDraft && pendingClient) await activatePending();
         if (!cancelled && request?.()) {
           if (view && loaded) view.popOut();
           else if (action !== "open") openWindow(request);
@@ -2418,6 +2483,7 @@ export function createSourceLauncher(
       disposed = true;
       const draining = gets.dispose();
       clearInterval(appUpdates);
+      clearTimeout(standaloneRetry);
       installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(
