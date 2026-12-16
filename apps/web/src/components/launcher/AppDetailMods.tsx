@@ -1,24 +1,28 @@
+import { AgentMentionsMod } from "./AgentMentionsMod";
 import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
-import { Badge } from "../ui/badge";
+import { CommentPreview } from "./CommentPreview";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
+import { ModCard, ModCollection } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { GitDesktopDetailMods } from "./GitDesktopMods";
 import { BlenderDetailMods } from "./BlenderSurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { DBeaverDetailMods } from "./DBeaverSurface";
-import { summaryFor } from "./storeDescriptions";
-import { ModIcon } from "./ModListing";
-import { ModScreenshot, type ModCapture } from "./ModScreenshot";
-import { artworkForDigest, artworkRank, T3ModArtwork } from "./T3ModCard";
+import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
+import { artworkForDigest, artworkRank } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
-import { AdaptationAction, ReviewedGroupUndo, useReviewedAction } from "./ReviewedAction";
+import {
+  ReviewedButton,
+  useReviewedError,
+  ReviewedGroupUndo,
+  ReviewedPreviewNotice,
+  useReviewedAction,
+} from "./ReviewedAction";
 import {
   canLaunch,
   canMatchTheme,
@@ -29,26 +33,6 @@ import {
   toggleMod,
   useLibrary,
 } from "./library";
-
-const screenshots = new Map<string, ModCapture>([
-  ["figcraft", "figcraft-classic"],
-  ["photocraft", "photocraft-history"],
-  ["squoosh", "squoosh-batch"],
-  ["excalidraw", "excalidraw-code"],
-  ["pdfcraft", "pdfcraft-ocr"],
-  ["hyperframes", "hyperframes-narration"],
-  ["super-productivity", "super-productivity-focus3"],
-]);
-const modScreenshots = new Map<string, ModCapture>([
-  [
-    "super-productivity:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
-    "super-productivity-alltasks",
-  ],
-  [
-    "super-productivity:8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
-    "super-productivity-freshstart",
-  ],
-]);
 
 function FullCatalog() {
   const gt = useGT();
@@ -90,29 +74,19 @@ function ReviewedCards({
 }) {
   const gt = useGT();
   const items = reviewedCardsForApp(mods, app);
-  const cost = !items.some((item) => item.installed)
-    ? items.find((item) => !item.installed && !item.disabledReason && item.setupGB)?.setupGB
-    : undefined;
   const undoable = items.filter((item) => item.canUndo);
   return (
     <>
       {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
       <ModReopenNotice appId={app.id} items={items} />
+      <ReviewedPreviewNotice items={items} />
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-          <span className="min-w-0 wrap-anywhere">{mods.error}</span>
+          <span className="min-w-0 wrap-anywhere">{gt("Could not load mods.")}</span>
           <Button size="sm" variant="outline" onClick={() => void mods.refresh()}>
             {gt("Refresh")}
           </Button>
         </div>
-      )}
-      {cost !== undefined && (
-        <p className="text-sm text-muted-foreground">
-          {gt(
-            "Adding your first mod downloads tools and builds {app} locally. Allow {size} GB of free space.",
-            { app: app.name, size: cost },
-          )}
-        </p>
       )}
       {!children && !items.length && !mods.error && !mods.loading && (
         <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>
@@ -130,11 +104,13 @@ function ReviewedCards({
 
 export function ReviewedCard({
   onboarding = false,
+  onDetailChange,
   item,
   mods,
   singleUndo,
 }: {
   onboarding?: boolean;
+  onDetailChange?: (showing: boolean) => void;
   item: ReviewedMod;
   mods: ReviewedMods;
   singleUndo: boolean;
@@ -143,163 +119,81 @@ export function ReviewedCard({
   const { id, appId, name, phase, installed, disabledReason } = item;
   const action = useReviewedAction(item, mods)!;
   const working = action.pending;
-  const pin = editorSourceById(appId)?.reviewedPatchSha256;
-  const retry = phase === "cancelled" || phase === "failed";
-  const canQueueRetry = onboarding && phase === "failed" && item.operation === "install";
-  const kind = appId === "t3" ? guestArt(id) : null;
-  const capture =
-    kind === "simple-sidebar" ||
-    kind === "browser-element-picker" ||
-    kind === "inbox" ||
-    kind === "sidebar"
-      ? kind
-      : (modScreenshots.get(id) ??
-        (pin && id === appId + ":" + pin ? screenshots.get(appId) : undefined));
-  const summary = (kind && summaryFor(kind)) || item.description;
+  const listing = sidebarListing(item);
+  const error = useReviewedError(item);
+  const controls = (
+    <div
+      className={
+        onboarding
+          ? "flex shrink-0 flex-col-reverse items-end gap-1"
+          : "flex flex-wrap items-center gap-2"
+      }
+    >
+      <span
+        role="status"
+        className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
+      >
+        {working || action.adapt ? null : phase === "cancelled" ? (
+          gt("Cancelled")
+        ) : phase === "failed" ? (
+          gt("Failed")
+        ) : action.reopen ? (
+          action.label
+        ) : action.ready ? (
+          <>
+            {!disabledReason && <CheckIcon className="size-4 text-success" />}
+            {action.label}
+          </>
+        ) : null}
+      </span>
+      {action.run || working ? (
+        <ReviewedButton item={item} action={action} />
+      ) : installed && !action.adapt && !working && !onboarding ? (
+        <Button
+          size="sm-pill"
+          variant="outline"
+          disabled={mods.busy || !!disabledReason}
+          aria-label={gt("Remove {name}", { name })}
+          onClick={() => void mods.remove(id)}
+        >
+          {gt("Remove")}
+        </Button>
+      ) : null}
+      {appId !== "t3" && singleUndo && item.canUndo && !working && !action.adapt && (
+        <Button
+          size="sm-pill"
+          variant="secondary"
+          disabled={mods.busy || !!disabledReason}
+          onClick={() => void mods.undo(appId)}
+        >
+          {gt("Undo")}
+        </Button>
+      )}
+    </div>
+  );
   return (
-    <article className="min-w-0 space-y-2.5" aria-label={name}>
-      {capture && !onboarding && <ModScreenshot id={capture} name={name} />}
-      <div className={onboarding ? "flex items-center gap-3" : "flex flex-wrap items-center gap-2"}>
-        {kind && (onboarding || !capture) && <T3ModArtwork kind={kind} />}
-        <div className="mr-auto min-w-0">
-          <h3 className="font-semibold wrap-anywhere">{name}</h3>
-          {onboarding && (
-            <p className="mt-0.5 text-sm wrap-anywhere text-muted-foreground">{summary}</p>
-          )}
-        </div>
-        <div className={onboarding ? "flex shrink-0 flex-col-reverse items-end gap-1" : "contents"}>
-          <span
-            role="status"
-            className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
-          >
-            {working || item.submitting ? (
-              phase === "waiting" ? (
-                gt("Queued")
-              ) : (
-                action.label
-              )
-            ) : phase === "cancelled" ? (
-              gt("Cancelled")
-            ) : phase === "failed" ? (
-              gt("Failed")
-            ) : installed ? (
-              <>
-                {!disabledReason && <CheckIcon className="size-4 text-success" />}
-                {disabledReason ? gt("Installed") : action.label}
-              </>
-            ) : null}
-          </span>
-          {working ? (
-            <Button
-              size="sm-pill"
-              variant="outline"
-              aria-label={gt("Cancel {name}", { name })}
-              onClick={() => void mods.cancel(id)}
-            >
-              {gt("Cancel")}
-            </Button>
-          ) : action.run ? (
-            <Button
-              size="sm-pill"
-              variant={retry ? "outline" : "default"}
-              disabled={
-                !!disabledReason || (retry && (!mods.canRetry || (mods.busy && !canQueueRetry)))
-              }
-              aria-label={
-                retry
-                  ? gt("Retry {name}", { name })
-                  : onboarding
-                    ? gt("Get {name}", { name })
-                    : gt("Add {name}", { name })
-              }
-              onClick={action.run}
-            >
-              {onboarding && !retry ? gt("Get") : action.label}
-            </Button>
-          ) : installed && !onboarding ? (
-            <Button
-              size="sm-pill"
-              variant="outline"
-              disabled={mods.busy || !!disabledReason}
-              aria-label={gt("Remove {name}", { name })}
-              onClick={() => void mods.remove(id)}
-            >
-              {gt("Remove")}
-            </Button>
-          ) : null}
-          {singleUndo && item.canUndo && !working && (
-            <Button
-              size="sm-pill"
-              variant="secondary"
-              disabled={mods.busy || !!disabledReason}
-              onClick={() => void mods.undo(appId)}
-            >
-              {gt("Undo")}
-            </Button>
-          )}
-        </div>
-      </div>
-      {!onboarding && (
-        <p className="line-clamp-1 text-sm leading-relaxed wrap-anywhere text-muted-foreground">
-          {summary}
-        </p>
-      )}
-      {capture === "figcraft-classic" && (
-        <p className="text-xs text-muted-foreground">
-          {gt(
-            "Find Classic tools under View → Panels. On narrow canvases, the toolbar stays at the bottom.",
-          )}
-        </p>
-      )}
-      <AdaptationAction item={item} controller={mods} />
-      {item.error && !item.submitting ? (
-        <p role="alert" className="text-sm wrap-anywhere text-destructive">
-          {!onboarding
-            ? item.error
-            : /download|fetch failed|network/i.test(item.error)
-              ? gt("Check your connection and try again.")
-              : gt("The install did not finish.")}
-        </p>
-      ) : (
-        disabledReason && (
-          <p className="text-sm wrap-anywhere text-muted-foreground">{disabledReason}</p>
-        )
-      )}
-    </article>
+    <ModCard
+      onDetailChange={onDetailChange}
+      name={name}
+      summary={listing.summary}
+      promoId={listing.promoId}
+      action={controls}
+      error={error}
+    >
+      <ReviewedModDetails listing={listing} />
+    </ModCard>
   );
 }
 
-function CommentPreview({ photo }: { photo: boolean }) {
-  const gt = useGT();
-  const title = photo ? gt("Layer comments") : gt("Comment tool");
+export function AppDetailMods(props: { app: ArtcraftApp; reviewed: ReviewedMods | undefined }) {
   return (
-    <article className="min-w-0 space-y-3">
-      <ModScreenshot id={photo ? "photocraft-comments" : "figcraft-comments"} name={title} />
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-semibold">{title}</h3>
-        <Badge variant="secondary">{gt("Included")}</Badge>
-      </div>
-      <p className="text-sm leading-relaxed text-muted-foreground">
-        {photo
-          ? gt(
-              "Open Layers → Layer comments to leave a note on the selected layer. Comments last for this session.",
-            )
-          : gt(
-              "Choose Comment in the toolbar, then click the canvas to start a thread there.",
-            )}{" "}
-        {gt("An @agent reply requires a ready provider.")}
-      </p>
-    </article>
+    <ModCollection>
+      <AppModList {...props} />
+    </ModCollection>
   );
 }
 
-export function AppDetailMods({
-  app,
-  reviewed,
-}: {
-  app: ArtcraftApp;
-  reviewed: ReviewedMods | undefined;
-}) {
+function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMods | undefined }) {
   const gt = useGT();
   const { library, tabs } = useLibrary();
   const installed = library.installed[app.id];
@@ -316,20 +210,15 @@ export function AppDetailMods({
 
   function preference(id: "original-tabs" | "independent-theme", name: string, summary: string) {
     return (
-      <article className="flex min-w-0 items-center gap-3 py-4">
-        <ModIcon id={id} />
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold">{name}</h3>
-          <p className="line-clamp-1 text-sm text-muted-foreground">{summary}</p>
-        </div>
-        {installed ? (
-          <Switch
-            aria-label={name}
-            checked={!installed.mods.includes(id)}
-            onCheckedChange={(enabled) => toggleMod(app.id, id, !enabled)}
-          />
-        ) : null}
-      </article>
+      <ModCard
+        name={name}
+        summary={summary}
+        promoId={app.id + ":" + id}
+        installed={!!installed && !installed.mods.includes(id)}
+        disabled={!installed}
+        onGet={() => toggleMod(app.id, id, false)}
+        onRemove={() => toggleMod(app.id, id, true)}
+      />
     );
   }
 
@@ -344,7 +233,13 @@ export function AppDetailMods({
       <BlenderDetailMods />
     );
   }
-  const included = fig || photo ? <CommentPreview photo={photo} /> : null;
+  const included =
+    fig || photo ? (
+      <>
+        <CommentPreview photo={photo} />
+        <AgentMentionsMod appId={app.id} />
+      </>
+    ) : null;
   if (!reviewed && !included && !theme)
     return <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>;
   return (
@@ -359,7 +254,7 @@ export function AppDetailMods({
       {(fig || theme) && (
         <section>
           <h2 className="text-lg font-semibold tracking-tight">{gt("On by default")}</h2>
-          <div className="divide-y">
+          <div className="mt-3 grid gap-4 @2xl:grid-cols-2">
             {fig &&
               preference(
                 "original-tabs",

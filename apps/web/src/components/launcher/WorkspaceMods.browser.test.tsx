@@ -70,7 +70,19 @@ it("opens Merge from its Store listing and shows its available review mod", asyn
   await listing("Merge").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Review draft tray")).toBeVisible();
+  open.mockClear();
   await page.getByRole("button", { name: "Open Merge" }).click();
+  const picker = page.getByRole("dialog", {
+    name: "Want to install any extensions as well?",
+    exact: true,
+  });
+  await expect
+    .element(picker.getByRole("button", { name: "Get Review draft tray", exact: true }))
+    .toBeEnabled();
+  expect(open).not.toHaveBeenCalled();
+  await picker.getByRole("button", { name: "Open Merge" }).click();
+  await expect.element(picker).not.toBeInTheDocument();
+  expect(open).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "merge-2"));
 });
 
@@ -86,6 +98,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
     resolved: true,
     available: [],
     change,
+    queueInstall: (id: string) => void change(id, "installed"),
   }));
   await page.viewport(1120, 800);
   await using screen = await render(store());
@@ -94,20 +107,32 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await expect.element(screen.getByText(/use existing workspace services/)).toBeVisible();
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
+  await screen.getByRole("button", { name: "Split Reading Pane", exact: true }).click();
   await expect.element(page.getByText("Requested permissions")).toBeVisible();
-  const detail = page.getByRole("dialog");
+  const detail = page.getByRole("article", { name: "Split Reading Pane" });
   await expect.element(detail.getByRole("link")).not.toBeInTheDocument();
   expect(detail.element().querySelectorAll("ul li")).toHaveLength(2);
   expect(change).not.toHaveBeenCalled();
-  await userEvent.keyboard("{Escape}");
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await detail.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(page.getByText("Requested permissions")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Split Reading Pane", exact: true }))
+    .toHaveFocus();
   expect(change).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
-  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await screen.getByRole("button", { name: "Split Reading Pane", exact: true }).click();
+  await page.getByRole("button", { name: "Get Split Reading Pane", exact: true }).click();
   expect(change).toHaveBeenCalledWith("mail-split-pane", "installed");
-  await userEvent.keyboard("{Escape}");
+  await detail.getByRole("button", { name: "Back to mods" }).click();
+  open.mockClear();
   await screen.getByRole("button", { name: "Open Mail" }).click();
+  const picker = page.getByRole("dialog", {
+    name: "Want to install any extensions as well?",
+    exact: true,
+  });
+  await expect.element(picker).toBeVisible();
+  expect(open).not.toHaveBeenCalled();
+  await picker.getByRole("button", { name: "Open Mail" }).click();
+  expect(open).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "mail-2"));
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await listing("Mail").click();
@@ -115,6 +140,42 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await screen.getByRole("button", { name: "Pause Split Reading Pane" }).click();
   expect(state.enabledStarterMods).toEqual(["slack-priority-feed"]);
   expect(state.pausedStarterMods).toEqual(["mail-split-pane"]);
+});
+
+it("offers Calendar mods before first navigation, then opens directly on return", async () => {
+  const queueInstall = vi.fn();
+  installer.mockReturnValue({
+    state: { enabledStarterMods: [], pausedStarterMods: [] },
+    ready: true,
+    resolved: true,
+    available: ["calendar-focus-blocks", "calendar-meeting-briefs", "calendar-conflict-preview"],
+    change: vi.fn(),
+    queueInstall,
+  });
+  await using screen = await render(store());
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  await listing("Calendar").click();
+  open.mockClear();
+  const launch = screen.getByRole("button", { name: "Open Calendar", exact: true });
+  await launch.click();
+  const picker = page.getByRole("dialog", {
+    name: "Want to install any extensions as well?",
+    exact: true,
+  });
+  for (const name of ["Focus Blocks", "Pre-Meeting Briefs", "Conflict Preview"])
+    await picker.getByRole("button", { name: "Get " + name }).click();
+  expect(queueInstall.mock.calls).toEqual([
+    ["calendar-focus-blocks"],
+    ["calendar-meeting-briefs"],
+    ["calendar-conflict-preview"],
+  ]);
+  expect(open).not.toHaveBeenCalled();
+  await picker.getByRole("button", { name: "Open Calendar" }).click();
+  await expect.element(picker).not.toBeInTheDocument();
+  expect(open).toHaveBeenCalledExactlyOnceWith(entries.find((e) => e.catalogId === "calendar-2"));
+  await launch.click();
+  expect(open).toHaveBeenCalledTimes(2);
+  await expect.element(picker).not.toBeInTheDocument();
 });
 
 it("scopes shared mentions, Calendar and Mail to the live listing", async () => {
@@ -133,26 +194,26 @@ it("scopes shared mentions, Calendar and Mail to the live listing", async () => 
   const back = screen.getByRole("button", { name: "Back", exact: true });
   await listing("Calendar").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Preview Focus Blocks" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Get Focus Blocks" })).toBeVisible();
   await expect.element(screen.getByText("Pre-Meeting Briefs")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Conflict Preview")).not.toBeInTheDocument();
   await back.click();
   await listing("Team Chat").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Preview Priority Feed" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Get Priority Feed" })).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: "Preview Assistant Mentions" }))
+    .element(screen.getByRole("button", { name: "Assistant Mentions", exact: true }))
     .toBeVisible();
   await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
   await back.click();
   await listing("Docs").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Preview Assistant Mentions" }).click();
-  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await screen.getByRole("button", { name: "Assistant Mentions", exact: true }).click();
+  await expect.element(page.getByText("Requested permissions")).toBeVisible();
   installer.mockReturnValue({ ...current, available: [] });
   await screen.rerender(store());
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Requested permissions")).not.toBeInTheDocument();
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   await back.click();
   await listing("Mail").click();
@@ -161,20 +222,21 @@ it("scopes shared mentions, Calendar and Mail to the live listing", async () => 
   await expect.element(screen.getByText("Unanswered questions")).not.toBeInTheDocument();
   installer.mockReturnValue({ ...current, available: ["mail-unanswered-questions"] });
   await screen.rerender(store());
-  await screen.getByRole("button", { name: "Preview Unanswered questions" }).click();
-  const sheet = page.getByRole("dialog");
-  const enlarge = sheet.getByRole("button", {
-    name: /Show full window|Enlarge Unanswered questions/,
-  });
+  await screen.getByRole("button", { name: "Unanswered questions", exact: true }).click();
+  const sheet = page.getByRole("article", { name: "Unanswered questions" });
+  const enlarge = sheet
+    .getByRole("button", { name: /Show full window|Enlarge Unanswered questions/ })
+    .first();
   await enlarge.click();
   const viewer = page.getByRole("dialog", { name: /^Unanswered questions/ }).last();
-  await expect.element(viewer.getByRole("img")).toBeVisible();
+  await expect.element(viewer.getByRole("img").first()).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(enlarge).toHaveFocus();
-  await userEvent.keyboard("{Escape}");
-  await expect.element(sheet).not.toBeInTheDocument();
-  await page.getByRole("button", { name: "Open Mail" }).click();
-  expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "mail-2"));
+  await sheet.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(sheet.getByRole("button", { name: "Back to mods" })).not.toBeInTheDocument();
+  await expect
+    .element(sheet.getByRole("button", { name: "Unanswered questions", exact: true }))
+    .toHaveFocus();
   expect(change).not.toHaveBeenCalled();
 });
 
@@ -199,8 +261,10 @@ it("disables saving while the workspace is unavailable and hides stale opt-in li
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await listing("Mail").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
-  await screen.getByRole("button", { name: "Preview Split Reading Pane" }).click();
-  await expect.element(page.getByRole("button", { name: "Install", exact: true })).toBeDisabled();
+  await screen.getByRole("button", { name: "Split Reading Pane", exact: true }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Get Split Reading Pane", exact: true }))
+    .toBeDisabled();
   expect(change).not.toHaveBeenCalled();
 });
 
@@ -264,14 +328,14 @@ it("finds available and installed mods in the open Mail pane without leaving the
     );
     const mods = screen.getByRole("button", { name: "Mods", exact: true });
     const dialog = page.getByRole("dialog", { name: "Mail mods" });
-    const preview = dialog.getByRole("button", { name: "Preview Split Reading Pane" });
+    const preview = dialog.getByRole("button", { name: "Split Reading Pane", exact: true });
     await mods.click();
     await expect.element(dialog).toBeVisible();
     await expect.element(dialog.getByText("Priority Feed")).not.toBeInTheDocument();
     await preview.click();
-    await expect.element(page.getByRole("dialog", { name: "Split Reading Pane" })).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(preview).toHaveFocus();
+    await expect.element(dialog.getByText("Requested permissions")).toBeVisible();
+    await dialog.getByRole("button", { name: "Back to mods" }).click();
+    await expect.element(preview).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(mods).toHaveFocus();
     await expect.element(dialog).not.toBeInTheDocument();

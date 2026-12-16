@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "../ui/button";
 import grid from "./icons/mods/alignment-grid.svg";
 import guides from "./icons/mods/layout-guides.svg";
@@ -64,17 +64,20 @@ export function ModListing({
   icon,
   action,
   onSelect,
+  triggerRef,
 }: {
   name: string;
   summary: string;
   icon: ReactNode;
   action: ReactNode;
   onSelect: () => void;
+  triggerRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <article className="flex min-w-0 flex-wrap items-center gap-2 py-3.5">
       <button
         type="button"
+        ref={triggerRef}
         aria-label={name}
         onClick={onSelect}
         className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring"

@@ -100,13 +100,14 @@ function MailspringCards({
         {
           id: "local-agents",
           name: gt("Local agents"),
-          summary: state.agentsConnected
+          status: state.agentsConnected
             ? gt(
                 "Connected. Agent Native's agents can search and read your mail while Mailspring is open. Turn it off to disconnect right away.",
               )
-            : gt(
-                "Let Agent Native's agents on this Mac read your mail through Mailspring's own local MCP server. They can search and read but never send, move or delete.",
-              ),
+            : undefined,
+          summary: gt(
+            "Let Agent Native's agents on this Mac read your mail through Mailspring's own local MCP server. They can search and read but never send, move or delete.",
+          ),
           installed: state.agentsEnabled,
           unavailable: !state.installed
             ? gt("Mailspring is not installed.")
