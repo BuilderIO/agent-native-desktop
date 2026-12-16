@@ -18,6 +18,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useAllEnvironmentShellsBootstrapped } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { workspaceAppName } from "./appNames";
 import { appThread } from "./appThread";
 import { bindOpeningModJobs } from "./modJobChat";
 import { modJobStore } from "./modJobs";
@@ -45,12 +46,14 @@ export function LauncherLanding() {
 
   if (activeApp) {
     const key = shellAppKey(activeApp);
+    // Keep the saved launch name in sync with the initial title used by the first prompt.
+    const name = workspaceAppName(activeApp);
     return (
       <AppRecent
         key={key}
         tab={`workspace:${key}`}
-        name={activeApp.displayName}
-        entry={activeApp}
+        name={name}
+        entry={{ ...activeApp, displayName: name }}
       />
     );
   }

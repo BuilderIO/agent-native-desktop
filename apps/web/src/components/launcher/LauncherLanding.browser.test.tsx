@@ -143,7 +143,7 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     const path = router.state.location.pathname;
     const created = dispatchedCommands().filter((command) => command.type === "thread.create");
     expect(created).toHaveLength(1);
-    expect(created[0]).toMatchObject({ originApp: shellAppKey(docs), title: "Docs" });
+    expect(created[0]).toMatchObject({ originApp: shellAppKey(docs), title: "Agent Native Docs" });
     expect(path).toBe("/" + ENVIRONMENT_ID + "/" + created[0]!.threadId);
     expect(sent()).toEqual([]);
     expect(launches).toEqual([]);
@@ -208,9 +208,9 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     });
     expect(workspaceAppEntries().some((app) => app.displayName === "Docs")).toBe(false);
     expect(useLauncherThreads.getState().has(key)).toBe(false);
-    expect(
-      app.container.querySelectorAll('[data-thread-item="' + key + '"] [data-app-icon]'),
-    ).toHaveLength(1);
+    const row = app.container.querySelector('[data-sidebar-row="' + key + '"]');
+    expect(row?.getAttribute("aria-label")).toMatch(/^Agent Native Docs(,|$)/);
+    expect(row?.querySelectorAll("[data-app-icon]")).toHaveLength(1);
     await act(() => {
       applyDispatchCatalog(catalog);
     });
@@ -231,7 +231,7 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
           {
             text: "Summarize this document",
             threadId: created[0]!.threadId,
-            titleSeed: "Docs",
+            titleSeed: "Agent Native Docs",
             context: { appChat: true },
             modelSelection: {
               instanceId: CLAUDE_PROVIDER.instanceId,
