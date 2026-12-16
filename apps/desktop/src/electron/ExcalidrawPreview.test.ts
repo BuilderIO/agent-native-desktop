@@ -11,7 +11,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function drawing(url: string) {
+function drawing(url: string, isLoading = false) {
+  const changes = new EventTarget();
   const parent = { postMessage: vi.fn() };
   const frame = Object.assign(new EventTarget(), { parent, setTimeout, clearTimeout });
   const root = { querySelector: () => ({}) };
@@ -23,8 +24,14 @@ function drawing(url: string) {
   );
   const editor = {
     excalidrawContainerRef: { current: root },
-    state: { isLoading: false, isResizing: false, editingTextElement: false },
-    scene: { getNonDeletedElements: () => elements },
+    state: { isLoading, isResizing: false, editingTextElement: false },
+    scene: {
+      getNonDeletedElements: () => elements,
+      onUpdate: (fn: () => void) => changes.addEventListener("scene", fn),
+    },
+    onChangeEmitter: {
+      once: (fn: () => void) => changes.addEventListener("commit", fn, { once: true }),
+    },
     files: { used: { id: "used" }, other: { id: "other" } },
     addElementsFromPasteOrLibrary: insert,
   };
@@ -72,6 +79,7 @@ function drawing(url: string) {
     request,
     insert,
     state: editor.state,
+    changes,
     frame,
     probe,
     link,
@@ -79,6 +87,23 @@ function drawing(url: string) {
     announced: parent.postMessage,
   };
 }
+
+it("announces an empty staged board after loading commits without another probe or interaction", () => {
+  const local = drawing(preview, true);
+  local.announced.mockClear();
+  local.changes.dispatchEvent(new Event("scene"));
+  expect(local.announced).not.toHaveBeenCalled();
+  local.state.isLoading = false;
+  local.changes.dispatchEvent(new Event("commit"));
+  expect(local.announced).toHaveBeenCalledExactlyOnceWith(
+    { channel: "excalidraw:preview-ready" },
+    shell,
+  );
+  local.changes.dispatchEvent(new Event("scene"));
+  expect(local.announced).toHaveBeenCalledOnce();
+  expect(local.request("empty")).toBe(true);
+  expect(local.insert).not.toHaveBeenCalled();
+});
 
 it("answers a late readiness probe only for a ready board and its own shell", () => {
   const local = drawing(preview);
