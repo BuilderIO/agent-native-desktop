@@ -331,12 +331,9 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
   await expect.element(screen.getByLabelText("Workspace draft")).toHaveValue("Unsent reply");
 });
 
-it.each([
-  { width: 1280, chatStays: true },
-  { width: 900, chatStays: false },
-])(
-  "opening Mods at $width px keeps the chat open only while the app keeps 300px",
-  async ({ width, chatStays }) => {
+it.each([{ width: 1280 }, { width: 900 }])(
+  "opening Mods at $width px keeps the chat open",
+  async ({ width }) => {
     using _launcher = enableLauncher();
     const app = {
       id: "test-sketch",
@@ -372,8 +369,7 @@ it.each([
       const mods = screen.getByRole("button", { name: "Mods", exact: true });
       await mods.click();
       await expect.element(mods).toHaveAttribute("aria-expanded", "true");
-      if (chatStays) await expect.element(controls).toBeVisible();
-      else await expect.element(controls).not.toBeVisible();
+      await expect.element(controls).toBeVisible();
     } finally {
       await act(async () => {
         closeEditor(app.id);

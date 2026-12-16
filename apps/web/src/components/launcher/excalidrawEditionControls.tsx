@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { AdvancedMenuItems } from "./customModAdvanced";
 import { CopyIcon, EllipsisIcon, GlobeIcon, HardDriveIcon } from "lucide-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "../ui/button";
@@ -120,6 +121,7 @@ export function ExcalidrawEditionMenu({
             {history.item}
           </>
         )}
+        <AdvancedMenuItems appId="excalidraw" />
       </MenuPopup>
     </Menu>
   );

@@ -4,6 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { MenuItem } from "../ui/menu";
+import { registerAdvancedActions } from "./customModAdvanced";
 import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
 import { publishExcalidrawEditionControls } from "./excalidrawEditionControls";
@@ -111,6 +112,27 @@ it("retains version history in the same menu as Mac app and build actions", asyn
   expect(page.getByRole("menu").elements()).toHaveLength(1);
   await userEvent.keyboard("{Escape}");
   await menuClosed();
+});
+
+it("keeps upstream updates separate from rebuilding and updating the Mac app", async () => {
+  const latest = vi.fn();
+  const off = registerAdvancedActions("t3", [{ action: "latest", run: latest }]);
+  try {
+    await using _view = await setup("t3", { installed: true, onDesktop: false });
+    await trigger().click();
+    await expect.element(item("Rebuild")).toBeVisible();
+    await expect.element(item("Update Mac app")).toBeVisible();
+    await item("Advanced").click();
+    await item("Get latest version").click();
+    expect(latest).toHaveBeenCalledOnce();
+    expect(mocks.build.mock.calls).toEqual([["t3", "status"]]);
+    expect(mocks.call.mock.calls.map(([request]) => request.action)).toEqual([
+      "standaloneStatus",
+      "desktopShortcut",
+    ]);
+  } finally {
+    off();
+  }
 });
 
 it("distinguishes a pending Mac update from an active session waiting for idle", async () => {

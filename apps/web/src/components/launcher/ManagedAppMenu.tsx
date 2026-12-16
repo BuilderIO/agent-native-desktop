@@ -15,6 +15,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatLauncherError } from "./launcherError";
 import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
+import { AdvancedMenuItems } from "./customModAdvanced";
 import { OriginalMark, type HistorySlot } from "./historySlot";
 import { source, supportsProductionBuild, productionBuild } from "./sourceClient";
 
@@ -80,6 +81,7 @@ export function ManagedAppMenu({
             {history.item}
           </>
         )}
+        <AdvancedMenuItems appId={appId} />
       </MenuPopup>
     </Menu>
   );

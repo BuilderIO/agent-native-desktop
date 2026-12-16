@@ -1,4 +1,5 @@
 import type { ShellAppEntry } from "@agent-native/shell";
+import { AdvancedMenuItems } from "./customModAdvanced";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -257,7 +258,13 @@ export function CheckpointHistoryHost({
 }
 
 /** The `...` menu for apps whose header has no menu of its own. History is its only item. */
-export function AppMoreMenu({ slot }: { readonly slot: HistorySlot }) {
+export function AppMoreMenu({
+  slot,
+  appId,
+}: {
+  readonly slot: HistorySlot;
+  readonly appId?: string | undefined;
+}) {
   const gt = useGT();
   const { anchor, item, compare, onOpen } = slot;
   return (
@@ -286,6 +293,7 @@ export function AppMoreMenu({ slot }: { readonly slot: HistorySlot }) {
       <MenuPopup align="end">
         {compare}
         {item}
+        {appId && <AdvancedMenuItems appId={appId} />}
       </MenuPopup>
     </Menu>
   );
