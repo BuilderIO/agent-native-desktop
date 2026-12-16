@@ -264,7 +264,7 @@ export const CustomAppGithubSignIn = Schema.Struct({
   url: Schema.String,
 });
 export type CustomAppGithubSignIn = typeof CustomAppGithubSignIn.Type;
-export const CUSTOM_APP_SIGN_IN_PROMPT = "Sign in to GitHub to make your own version";
+const CUSTOM_APP_SIGN_IN_PROMPT = "Sign in to GitHub to make your own version";
 
 export class CustomAppError extends Schema.TaggedError<CustomAppError>()("CustomAppError", {
   operation: Schema.String,
@@ -313,7 +313,7 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
       case "github_not_signed_in":
         return `${CUSTOM_APP_SIGN_IN_PROMPT}. Ask the user to sign in from the app menu; never ask for a token in chat. Retry once they have.`;
       case "labs_access_denied":
-        return "This GitHub account does not have access to the Labs repository.";
+        return "You don't have access to the private repository for this app, so you can't customize its code or install mods.";
       case "unknown_mod":
         return "No curated mod has that id. Call custom_app_list_mods to see the recipes.";
       case "local_editing_disabled":
