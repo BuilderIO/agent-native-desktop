@@ -2652,3 +2652,147 @@ it("prepares local stock edition for node-angular and falls back to local stock 
   const restoredDist = await restarted.activeDist("super-productivity");
   expect(restoredDist?.id).toBe(stockDist!.id);
 });
+
+async function figAdaptationFixture(root: string) {
+  const fixture = await createTestHarness(root);
+  const mgr = fixture.makeManager();
+  const id = "figcraft";
+  await mgr.ensureReviewed(id, async () => true);
+  const cwd = await mgr.prepare(id);
+  const menu = "crates/ui-egui/src/menus.rs";
+  async function suggest(file: string, from: string, to: string, digest?: string) {
+    const entry = (await mgr.batchPatch(id, digest))!;
+    const mods = [
+      {
+        version: 1 as const,
+        app: "figcraft" as const,
+        base: fixture.revision(),
+        name: "Test",
+        instructions: "Change the label.",
+        patch: entry.text,
+      },
+    ];
+    const { candidate } = await mgr.adapt(id, { action: "reviewedAdapt", mods });
+    if (!candidate) throw new Error("No candidate");
+    const copy = NodePath.join(candidate.workspace, file);
+    await NodeFSP.writeFile(copy, (await NodeFSP.readFile(copy, "utf8")).replace(from, to));
+    const { patch } = await mgr.adapt(id, { action: "reviewedInspect", mods, candidate });
+    return {
+      workspace: candidate.workspace,
+      apply: (manager = mgr) =>
+        manager.adapt(id, { action: "reviewedApply", mods, candidate, expected: patch }),
+    };
+  }
+  const one = await suggest(menu, "Default", "Local");
+  return { fixture, mgr, id, cwd, menu, suggest, one };
+}
+
+it("automatic adaptation keeps the original FigCraft checkout on build failure and accepts a retry", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-fail-"));
+  const { fixture, mgr, id, one } = await figAdaptationFixture(tmp.path);
+  try {
+    const fail = fixture.makeManager(async () => {
+      throw new Error("offline");
+    });
+    await expect(one.apply(fail)).rejects.toThrow("offline");
+    expect(await mgr.activeDist(id)).toBeUndefined();
+    expect(await mgr.diff(id)).toBe("");
+    expect(await one.apply()).toEqual({ applied: true });
+    const active = (await fixture.makeManager().activeDist(id))!;
+    expect(await NodeFSP.readFile(NodePath.join(active.dir, "figcraft-web.js"), "utf8")).toContain(
+      "Local",
+    );
+    expect((await mgr.batchPatch(id))?.installed).toBe(true);
+  } finally {
+    await NodeFSP.rm(one.workspace, { recursive: true, force: true });
+  }
+});
+
+it("automatic adaptation starts the next FigCraft change on the published edition and restores it on Undo", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-fig-"));
+  const { fixture, mgr, id, cwd, menu, suggest, one } = await figAdaptationFixture(tmp.path);
+  const title = "apps/figcraft-web/src/web.rs";
+  try {
+    await one.apply();
+    const active = (await mgr.activeDist(id))!;
+    const two = await suggest(title, "Stock", "New title", fixture.extra);
+    try {
+      expect(await NodeFSP.readFile(NodePath.join(two.workspace, menu), "utf8")).toContain("Local");
+      expect(await two.apply()).toEqual({ applied: true });
+      const second = (await mgr.batchPatch(id, fixture.extra))!;
+      expect(second.installed).toBe(true);
+      await mgr.applyReviewed(id, {
+        operation: "undo",
+        patches: [{ id: second.undo![0]!, name: "Title", patch: second.text }],
+        signal: new AbortController().signal,
+      });
+      expect((await mgr.activeDist(id))?.dir).toBe(active.dir);
+      expect(await NodeFSP.readFile(NodePath.join(cwd, title), "utf8")).toContain("Stock");
+      expect((await mgr.batchPatch(id, fixture.extra))?.installed).toBe(false);
+      expect((await mgr.batchPatch(id))?.installed).toBe(true);
+    } finally {
+      await NodeFSP.rm(two.workspace, { recursive: true, force: true });
+    }
+  } finally {
+    await NodeFSP.rm(one.workspace, { recursive: true, force: true });
+  }
+});
+
+it("automatic adaptation preserves an overlapping Excalidraw draft and index across cold Undo and rejects stale edits", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-ex-"));
+  const { makeMgr, wsDir, appFile, mgr1, rev, change } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  const feature = "excalidraw-app/codeWindow.ts";
+  const note = "excalidraw-app/note.ts";
+  await NodeFSP.writeFile(appFile, "export const title = 'More tools';\n");
+  await NodeFSP.writeFile(NodePath.join(wsDir, feature), "export const code = 'custom';\n");
+  await NodeFSP.writeFile(NodePath.join(wsDir, note), "// unrelated\n");
+  await git(wsDir, ["add", note]);
+  const index = () => NodeFSP.readFile(NodePath.join(wsDir, ".git/index"));
+  const before = await index();
+  const original = await mgr1.diff(id);
+  const mods = [
+    {
+      version: 1 as const,
+      app: "excalidraw" as const,
+      base: rev,
+      name: "Code window",
+      instructions: "Add the toolbar.",
+      patch: change.patches[0]!.patch,
+    },
+  ];
+  const { candidate } = await mgr1.adapt(id, { action: "reviewedAdapt", mods });
+  if (!candidate) throw new Error("No candidate");
+  try {
+    const copy = NodePath.join(candidate.workspace, feature);
+    await NodeFSP.appendFile(copy, "export const toolbar = true;\n");
+    const inspect = async () =>
+      (await mgr1.adapt(id, { action: "reviewedInspect", mods, candidate })).patch;
+    const apply = (expected?: string) =>
+      mgr1.adapt(id, { action: "reviewedApply", candidate, mods, expected });
+    const expected = await inspect();
+    const proposed = await NodeFSP.readFile(copy, "utf8");
+    await NodeFSP.writeFile(copy, proposed.replace("custom", "overwritten"));
+    await expect(apply(await inspect())).rejects.toThrow("replace part of your draft");
+    await NodeFSP.writeFile(copy, proposed);
+    const outside = NodePath.join(candidate.workspace, note);
+    await NodeFSP.appendFile(outside, "// unexpected\n");
+    await expect(apply(expected)).rejects.toThrow("suggestion changed");
+    await expect(apply(await inspect())).rejects.toThrow("outside");
+    await NodeFSP.writeFile(outside, "// unrelated\n");
+    await NodeFSP.appendFile(NodePath.join(wsDir, note), "// new work\n");
+    await expect(apply(expected)).rejects.toThrow("source changed");
+    await NodeFSP.writeFile(NodePath.join(wsDir, note), "// unrelated\n");
+    expect(await apply(expected)).toEqual({ applied: true });
+    const cold = makeMgr();
+    expect((await cold.batchPatch(id))?.installed).toBe(true);
+    expect(await cold.diff(id)).toContain("unrelated");
+    expect(await NodeFSP.readFile(NodePath.join(wsDir, feature), "utf8")).toContain("toolbar");
+    await cold.applyReviewed(id, { ...change, operation: "undo" });
+    expect(await cold.activeDist(id)).toBeUndefined();
+    expect(await cold.diff(id)).toBe(original);
+    expect(await index()).toEqual(before);
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
+});

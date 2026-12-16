@@ -12,7 +12,7 @@ import {
 } from "./SourceModPackage.ts";
 
 export type AdaptationRequest = {
-  action: "reviewedAdapt" | "reviewedInspect" | "reviewedStage";
+  action: "reviewedAdapt" | "reviewedInspect" | "reviewedStage" | "reviewedApply";
   mods: readonly SourceModPackage[];
   candidate?: Candidate | undefined;
   expected?: string | undefined;
@@ -23,6 +23,7 @@ type Candidate = {
   original: string;
   revision: string;
   key: string;
+  edition?: string | undefined;
 };
 type Result = {
   workspace?: string;
@@ -30,18 +31,20 @@ type Result = {
   prompt?: string;
   patch?: string;
   staged?: boolean;
+  applied?: boolean;
+  clientDir?: string | undefined;
 };
 
 // Reuse the edition's serialized Git runner and private index. Never share a working
 // directory, Git config, dependency tree or user documents with the model.
-export async function adaptSource<S>(
+export async function adaptSource<S extends { saved?: { id: string } | undefined }>(
   state: S,
   repo: {
     workspace: string;
     indexed(args: string[], input?: string): Promise<string>;
     tree(): Promise<string>;
     patch(from: string, to: string): Promise<string>;
-    replace(from: string, to: string, state: S): Promise<void>;
+    replace(from: string, to: string, state: NoInfer<S>): Promise<void>;
   },
   revision: string,
   original: string,
@@ -77,7 +80,10 @@ export async function adaptSource<S>(
       },
       mods.map((m) => ({ id: sourceModKey(m), patch: m.patch })),
     );
-    let prompt = brief.prompt;
+    let prompt = [
+      "For automatic installation, adapt the first mod only. Limit your edits to files in its reference diff. Do not delete files or overwrite user edits. Preserve the other mods as context.",
+      brief.prompt,
+    ].join("\n\n");
     // Large briefs exceed a composer record. Pin the whole reference in the private
     // copy's base tree so modifying or removing it fails the normal path check.
     if (JSON.stringify(prompt).length > 60_000) {
@@ -91,7 +97,10 @@ export async function adaptSource<S>(
     const workspace = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-adaptation-"));
     try {
       await repo.indexed(["checkout-index", "--all", "--prefix=" + workspace + NodePath.sep]);
-      return { candidate: { workspace, tree, original, revision, key }, prompt };
+      return {
+        candidate: { workspace, tree, original, revision, key, edition: state.saved?.id },
+        prompt,
+      };
     } catch (err) {
       await NodeFSP.rm(workspace, { recursive: true, force: true });
       throw err;
@@ -100,6 +109,7 @@ export async function adaptSource<S>(
   if (
     !candidate ||
     candidate.original !== original ||
+    candidate.edition !== state.saved?.id ||
     candidate.revision !== revision ||
     candidate.key !== key
   )
@@ -126,6 +136,7 @@ export async function adaptSource<S>(
   const next = await repo.tree();
   if ((await repo.patch(original, next)) !== result.patch)
     throw new Error("The suggestion no longer matches.");
+  if (action === "reviewedApply") return { patch: result.patch };
   await repo.replace(original, next, state);
   return { staged: true, workspace: repo.workspace };
 }
