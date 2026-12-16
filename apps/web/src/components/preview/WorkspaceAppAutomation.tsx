@@ -30,6 +30,7 @@ import {
 import { captureVisibleApp } from "./captureVisibleApp";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
+import { reopenRecentApp } from "../launcher/reopenRecent";
 import { acquireById, visibleChatEditor, visibleSourceWorkspace } from "../launcher/library";
 import { latestSourceDigest, preparedSourceCheckout } from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
@@ -44,6 +45,7 @@ import {
 import {
   AppAcquireRequest,
   AppImportRequest,
+  AppRecentRequest,
   EditorApplySourceRequest,
   EditorBackgroundRequest,
   EditorChartReadRequest,
@@ -59,6 +61,7 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { useRouter } from "@tanstack/react-router";
 import { useContext, useEffect, useEffectEvent, useState } from "react";
 import { previewEnvironment } from "~/state/preview";
 
@@ -66,6 +69,7 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
     AppImportRequest,
+    AppRecentRequest,
     EditorContentRequest,
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
@@ -100,6 +104,10 @@ export function WorkspaceAppAutomation({
   } | null>(null);
   const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
   const registry = useContext(RegistryContext);
+  const router = useRouter();
+  const openThread = useEffectEvent((params: { environmentId: EnvironmentId; threadId: string }) =>
+    router.navigate({ to: "/$environmentId/$threadId", params }),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
   useEffect(() => {
     if (!window.desktopBridge || environmentId === null) return;
@@ -183,6 +191,11 @@ export function WorkspaceAppAutomation({
               response = isVisible(request.threadId)
                 ? await acquireById(input.app, input.action)
                 : { status: "unavailable" };
+            } else if (input.operation === "openRecentApp") {
+              response =
+                isVisible(request.threadId) && environmentId
+                  ? await reopenRecentApp(input, environmentId, openThread)
+                  : { status: "unavailable" };
             } else if (input.operation === "importGithubApp") {
               response = isVisible(request.threadId)
                 ? await new Promise((settle) => {

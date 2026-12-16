@@ -1,6 +1,7 @@
 import {
   type AppAcquireRequest,
   type AppImportRequest,
+  type AppRecentRequest,
   type AppAcquireResult,
   AppActionReceipt,
   EditorChartReadResult,
@@ -1080,7 +1081,10 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
 });
 
 const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
-  input: typeof AppAcquireRequest.Type | typeof AppImportRequest.Type,
+  input:
+    | typeof AppAcquireRequest.Type
+    | typeof AppImportRequest.Type
+    | typeof AppRecentRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
@@ -1106,20 +1110,32 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
   const status = (record?.status as typeof AppAcquireResult.Type.status) ?? "failed";
   const detail = typeof record?.detail === "string" ? record.detail : "";
   const importing = input.operation === "importGithubApp";
+  const choices = Array.isArray(record?.choices)
+    ? record.choices.flatMap((choice) => {
+        const item = asRecord(choice);
+        return typeof item?.id === "string" && typeof item.name === "string"
+          ? [{ id: item.id, name: item.name }]
+          : [];
+      })
+    : [];
   const message =
-    status === "opened"
-      ? importing
-        ? "The import agent started in a new chat. Say it is importing; do not claim it finished."
-        : `${detail || "The app"} is open.`
-      : status === "busy"
-        ? "Another app is installing. Try again shortly."
-        : status === "unavailable"
-          ? "That app is unavailable here, or this chat is not visible."
-          : detail ||
-            (importing
-              ? "The import did not start. The dialog was closed or replaced."
-              : "The launcher could not finish. Use Try again in the launcher.");
-  return { status, message };
+    status === "choose"
+      ? "More than one Recent item matches. Ask which one in a sentence, then call again with its id."
+      : status === "none"
+        ? "Nothing in Recent matches. Say so; never list files or ask for a link."
+        : status === "opened"
+          ? importing
+            ? "The import agent started in a new chat. Say it is importing; do not claim it finished."
+            : `${detail || "The app"} is open.`
+          : status === "busy"
+            ? "Another app is installing. Try again shortly."
+            : status === "unavailable"
+              ? "That app is unavailable here, or this chat is not visible."
+              : detail ||
+                (importing
+                  ? "The import did not start. The dialog was closed or replaced."
+                  : "The launcher could not finish. Use Try again in the launcher.");
+  return { status, message, ...(choices.length > 0 ? { choices } : {}) };
 });
 
 const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>
@@ -1127,12 +1143,23 @@ const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>
 const importGithubApp = (input: Omit<typeof AppImportRequest.Type, "operation">) =>
   launcherRequest({ ...input, operation: "importGithubApp" });
 
+const openRecentApp = (input: {
+  readonly query?: string | undefined;
+  readonly id?: string | undefined;
+}) =>
+  launcherRequest({
+    operation: "openRecentApp",
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(input.id === undefined ? {} : { id: input.id }),
+  });
+
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
   agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),
+  agent_native_app_open_recent: McpToolAccess.actsAsCaller(openRecentApp),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =

@@ -587,9 +587,17 @@ export const AppImportRequest = Schema.Struct({
   operation: Schema.Literal("importGithubApp"),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
+export const AppRecentRequest = Schema.Struct({
+  operation: Schema.Literal("openRecentApp"),
+  query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
+  id: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
+});
 export const AppAcquireResult = Schema.Struct({
-  status: Schema.Literals(["opened", "busy", "unavailable", "failed"]),
+  status: Schema.Literals(["opened", "busy", "unavailable", "failed", "choose", "none"]),
   message: Schema.String,
+  choices: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  ),
 });
 
 export const EditorSceneReadRequest = Schema.Struct({
