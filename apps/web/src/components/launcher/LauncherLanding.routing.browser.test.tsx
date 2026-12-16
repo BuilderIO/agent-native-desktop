@@ -306,53 +306,57 @@ it("reuses Mail on three opens after restoring independent Mail and Calendar dra
   launcher.expectNoSends();
 });
 
-it("shares New tab in Clips but reopens the independent Docs conversation from My Apps", async () => {
-  await using launcher = await renderLauncher();
-  const {
-    created,
-    draft,
-    editor,
-    openFromHome,
-    selectRecent,
-    shareDocsTab,
-    typePrompt,
-    expectThread,
-  } = launcher;
-  await openFromHome("Clips");
-  expect(created()).toHaveLength(1);
-  const clips = created()[0]!.threadId;
-  await typePrompt(clips, "amber");
-  await shareDocsTab(clips);
-  expect(created()).toHaveLength(1);
+it.each(["live", "restored"])(
+  "shares New tab in Clips but reopens the independent Docs conversation from My Apps (%s)",
+  async (session) => {
+    await using launcher = await renderLauncher();
+    const {
+      created,
+      draft,
+      editor,
+      openFromHome,
+      selectRecent,
+      shareDocsTab,
+      typePrompt,
+      expectThread,
+    } = launcher;
+    await openFromHome("Clips");
+    expect(created()).toHaveLength(1);
+    const clips = created()[0]!.threadId;
+    await typePrompt(clips, "amber");
+    await shareDocsTab(clips);
+    expect(created()).toHaveLength(1);
 
-  await openFromHome("Docs");
-  expect(created()).toHaveLength(2);
-  const docs = created()[1]!.threadId;
-  expect(docs).not.toBe(clips);
-  expectThread(docs);
-  expect(draft(docs)).toBe("");
-  await expect.element(editor).not.toHaveTextContent("amber");
-  await typePrompt(docs, "violet");
+    await openFromHome("Docs");
+    expect(created()).toHaveLength(2);
+    const docs = created()[1]!.threadId;
+    expect(docs).not.toBe(clips);
+    expectThread(docs);
+    expect(draft(docs)).toBe("");
+    await expect.element(editor).not.toHaveTextContent("amber");
+    await typePrompt(docs, "violet");
 
-  await selectRecent(clips, "amber");
-  await shareDocsTab(clips);
-  await openFromHome("Docs");
-  expectThread(docs);
-  await expect.element(editor).toHaveTextContent("violet");
-  await selectRecent(clips, "amber");
-  await selectRecent(docs, "violet");
-
-  await launcher.restoreDrafts();
-  await selectRecent(docs, "violet");
-  await selectRecent(clips, "amber");
-  await openFromHome("Docs");
-  expectThread(docs);
-  await expect.element(editor).toHaveTextContent("violet");
-
-  expect([draft(clips), draft(docs)]).toEqual(["amber", "violet"]);
-  expect(created()).toHaveLength(2);
-  launcher.expectNoSends();
-});
+    if (session === "live") {
+      await selectRecent(clips, "amber");
+      await shareDocsTab(clips);
+      await openFromHome("Docs");
+      expectThread(docs);
+      await expect.element(editor).toHaveTextContent("violet");
+      await selectRecent(clips, "amber");
+      await selectRecent(docs, "violet");
+    } else {
+      await launcher.restoreDrafts();
+      await selectRecent(docs, "violet");
+      await selectRecent(clips, "amber");
+      await openFromHome("Docs");
+      expectThread(docs);
+      await expect.element(editor).toHaveTextContent("violet");
+    }
+    expect([draft(clips), draft(docs)]).toEqual(["amber", "violet"]);
+    expect(created()).toHaveLength(2);
+    launcher.expectNoSends();
+  },
+);
 
 it("switches full-page apps and ordinary chats through Recent without changing the outgoing layout", async () => {
   await using launcher = await renderLauncher();
