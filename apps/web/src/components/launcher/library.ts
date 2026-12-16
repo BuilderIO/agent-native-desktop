@@ -137,6 +137,18 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const syncthingApp: ArtcraftApp = {
+  id: "syncthing",
+  name: "Syncthing",
+  get summary() {
+    return m(msg("Keep folders in step with your other devices, privately and only once you choose to connect one."));
+  },
+  get category() {
+    return m(msg("Productivity"));
+  },
+  url: "",
+  source: "https://github.com/syncthing/syncthing",
+};
 const blenderApp: ArtcraftApp = {
   id: "blender",
   name: "Blender",
@@ -226,6 +238,7 @@ export const editors = [
   skylineApp,
   opencodeApp,
   memosApp,
+  syncthingApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];

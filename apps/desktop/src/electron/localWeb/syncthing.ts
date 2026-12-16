@@ -67,7 +67,48 @@ export const summaryScript = `(() => {
 })();
 `;
 
-export const largerTextStyle = "body { zoom: 1.12; }\n";
+// One explicit button. It reads folder and device state from the app's own origin, writes a short
+// summary of counts and states with no names, paths, device IDs or error text, and copies it so the person can paste it to an assistant.
+export const helpScript = `(() => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Copy sync status for help";
+  button.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:2147483647;padding:6px 10px;font-size:13px;";
+  const read = async (path) => {
+    const response = await fetch(path, { credentials: "same-origin" });
+    if (!response.ok) throw new Error(String(response.status));
+    return response.json();
+  };
+  const report = async () => {
+    const [folders, connections, errors] = await Promise.all([
+      read("/rest/config/folders"),
+      read("/rest/system/connections"),
+      read("/rest/system/error"),
+    ]);
+    const lines = ["Syncthing status for sync help:"];
+    for (const [index, folder] of folders.entries()) {
+      const status = await read("/rest/db/status?folder=" + encodeURIComponent(folder.id)).catch(() => ({}));
+      lines.push("Folder " + (index + 1) + ": " + (status.state || "unknown") + ", " + (status.needFiles || 0) + " files to sync, " + (status.errors || 0) + " errors");
+    }
+    const remote = Object.values(connections.connections || {});
+    const online = remote.filter((device) => device.connected).length;
+    lines.push("Other devices: " + remote.length + " listed, " + online + " connected.");
+    lines.push("Recent system errors: " + (errors.errors || []).length + ".");
+    return lines.join("\\n");
+  };
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(await report());
+      button.textContent = "Copied. Paste it into the assistant chat.";
+    } catch {
+      button.textContent = "Could not read sync status.";
+    }
+  });
+  const mount = () => document.body.appendChild(button);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
+  else mount();
+})();
+`;
 
 // Official syncthing/syncthing release archives, pinned by archive and by binary. Archive
 // digests come from the GitHub release API. Binary digests are the extracted `syncthing` file.
@@ -122,10 +163,10 @@ export const syncthing: LocalWebManifest = {
       script: summaryScript,
     },
     {
-      id: "larger-text",
-      name: "Larger text",
-      description: "Scale the page up about 12 percent.",
-      style: largerTextStyle,
+      id: "sync-help",
+      name: "Sync help",
+      description: "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs.",
+      script: helpScript,
     },
   ],
 };

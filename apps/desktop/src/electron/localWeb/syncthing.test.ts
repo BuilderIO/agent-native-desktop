@@ -2,7 +2,7 @@
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
-import { privateConfig, summaryScript, syncthing } from "./syncthing.ts";
+import { helpScript, privateConfig, summaryScript, syncthing } from "./syncthing.ts";
 
 const context = { socket: "/tmp/anw-x/s", profile: "/profile", secret: "secret" };
 
@@ -59,11 +59,15 @@ it("registers a manifest id the launcher knows, with Get hidden until it can be 
 });
 
 it("ships two starter mods that only add to the page", () => {
-  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-summary", "larger-text"]);
+  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-summary", "sync-help"]);
   expect(syncthing.mods?.[0]?.script).toBe(summaryScript);
-  expect(summaryScript).not.toMatch(/https?:\/\//);
-  expect(summaryScript).not.toContain("innerHTML");
-  expect(summaryScript).not.toMatch(/method:\s*["'](?!GET)/);
+  expect(syncthing.mods?.[1]?.script).toBe(helpScript);
+  for (const script of [summaryScript, helpScript]) {
+    expect(script).not.toMatch(/https?:\/\//);
+    expect(script).not.toContain("innerHTML");
+    expect(script).not.toMatch(/method:\s*["']/);
+  }
+  expect(syncthing.mods?.every((mod) => mod.style === undefined)).toBe(true);
 });
 
 async function summary(states: Record<string, string>, fail = false) {
@@ -118,4 +122,51 @@ it("summarizes folder health with read-only requests to its own origin", async (
 it("says so when nothing is shared or the status cannot be read", async () => {
   expect((await summary({})).line.textContent).toBe("No folders are shared yet.");
   expect((await summary({ a: "idle" }, true)).line.textContent).toBe("Sync status is not available right now.");
+});
+
+it("copies a count-only status for an assistant only when the button is clicked", async () => {
+  let click: () => Promise<void> = async () => {};
+  let copied = "";
+  const button = {
+    type: "",
+    textContent: "",
+    style: {},
+    addEventListener: (_: string, handler: () => Promise<void>) => {
+      click = handler;
+    },
+  };
+  const requests: string[] = [];
+  const document = {
+    readyState: "complete",
+    createElement: () => button,
+    body: { appendChild: () => {} },
+    addEventListener: () => {},
+  };
+  const answers: Record<string, unknown> = {
+    "/rest/config/folders": [{ id: "secret-folder-id", label: "Taxes", path: "/Users/x/Taxes" }],
+    "/rest/db/status?folder=secret-folder-id": { state: "idle", needFiles: 2, errors: 1, error: "/Users/x/Taxes/a.pdf" },
+    "/rest/system/connections": { connections: { ABCDEFG: { connected: true }, HIJKLMN: { connected: false } } },
+    "/rest/system/error": { errors: [{ message: "/Users/x/Taxes failed" }] },
+  };
+  const fetch = async (path: string) => {
+    requests.push(path);
+    return { ok: path in answers, json: async () => answers[path] };
+  };
+  NodeVM.runInNewContext(helpScript, {
+    document,
+    fetch,
+    navigator: { clipboard: { writeText: async (text: string) => (copied = text) } },
+    Promise,
+    Error,
+    String,
+    Object,
+    encodeURIComponent,
+  });
+  expect(requests).toEqual([]);
+  await click();
+  expect(copied).toBe(
+    "Syncthing status for sync help:\nFolder 1: idle, 2 files to sync, 1 errors\nOther devices: 2 listed, 1 connected.\nRecent system errors: 1.",
+  );
+  for (const private_ of ["Taxes", "secret-folder-id", "ABCDEFG", "/Users"]) expect(copied).not.toContain(private_);
+  expect(button.textContent).toBe("Copied. Paste it into the assistant chat.");
 });

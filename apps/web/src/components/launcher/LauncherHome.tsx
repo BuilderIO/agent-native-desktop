@@ -406,7 +406,9 @@ function Detail({
             ? gt("Remove Plannotator? Your local plan will be kept.")
             : app.id === "opencode"
               ? gt("Remove OpenCode? Your sessions and provider keys stay in this app's folder.")
-              : app.id === "memos"
+              : app.id === "syncthing"
+                ? gt("Remove Syncthing? Your synced folders stay where they are on this Mac.")
+                : app.id === "memos"
                 ? gt("Remove Memos? Your notes stay in this app's folder on this Mac.")
                 : app.id === "appflowy"
                   ? gt(

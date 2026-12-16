@@ -14,6 +14,7 @@ const collections = [
     apps: [
       "appflowy",
       "memos",
+      "syncthing",
       "calendar-2",
       "content-2",
       "tasks-2",

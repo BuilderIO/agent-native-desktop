@@ -920,6 +920,23 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Sign in with your PostHog account. Your project data stays in PostHog Cloud."),
     ],
   ],
+  syncthing: [
+    [
+      msg("Your devices, no cloud"),
+      msg("Folders copy straight between your own computers and phones, end to end encrypted."),
+      msg("Choose what to share and what each device may change."),
+    ],
+    [
+      msg("Private until you say so"),
+      msg("A new copy shares nothing, and no discovery, relay or usage report is switched on."),
+      msg("Turn each of them on from Syncthing's own settings when you want them."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("The Sync help mod writes a short, path-free summary of your folders for an assistant."),
+      msg("The Sync summary mod shows how many folders are up to date at the top of the page."),
+    ],
+  ],
   memos: [
     [
       msg("Quick notes"),
