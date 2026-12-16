@@ -1,6 +1,6 @@
-import { waitForProject } from "~/state/entities";
+import { waitForProject, waitForThreadShell } from "~/state/entities";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ThreadId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, it, vi } from "vite-plus/test";
@@ -15,6 +15,8 @@ import {
   PROJECT_ID,
   dispatchedCommands,
   installFakeEnvironment,
+  launchFakeThread,
+  threadWithHistory,
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
 import { enableLauncherPreview } from "~/lib/appLauncher";
@@ -118,7 +120,9 @@ function loadedGuest(container: HTMLElement, entry: (typeof entries)[number]): E
 }
 
 import { userEvent } from "vite-plus/test/browser";
-import { hasSelectionChip } from "~/lib/selectedItem";
+import { rememberThreadLayout } from "~/appChatStore";
+import { appViewContextForSend } from "~/lib/appViewContext";
+import { hasSelectionChip, selectedItemForSend } from "~/lib/selectedItem";
 it("keeps Content's attached text across a delayed switch, draft restore and an intentional clear", async () => {
   using _environment = installFakeEnvironment([], { acceptCommands: true });
   // Browser test files share one origin, and subscribeLocalStorageKey reacts to storage events from
@@ -221,9 +225,9 @@ it("keeps Content's attached text across a delayed switch, draft restore and an 
     const view = (highlight: string) => ({
       url,
       title: "Doc",
-      selection: highlight,
+      selection: "",
       highlight,
-      liveState: highlight || "none",
+      liveState: "Doc",
       tabId: "doc",
     });
     const publish = async (value: unknown) => {
@@ -320,6 +324,58 @@ it("keeps Content's attached text across a delayed switch, draft restore and an 
     expect(currentAppSelection(key)?.metadata.text).toBe(first);
     await expect.element(editor).toHaveTextContent("Docs private draft");
     expect(draft(ids[1]!)).toBe("");
+    // Recent remounts the composer while the guest keeps its native selection.
+    const mail = entries.find((e) => e.displayName === "Mail")!;
+    const savedChat = async (name: string, app: typeof entry, prompt: string) => {
+      const thread = threadWithHistory(name, 1);
+      const threadRef = { environmentId: ENVIRONMENT_ID, threadId: thread.id };
+      const scope = scopedThreadKey(threadRef);
+      const tab = `workspace:${shellAppKey(app)}` as const;
+      await act(() => {
+        rememberThreadLayout(scope, { tabs: [tab], active: tab, chat: true });
+        launchFakeThread(thread);
+        store.setPrompt(threadRef, prompt);
+      });
+      expect(await waitForThreadShell(threadRef)).toBe(true);
+      return {
+        scope,
+        async open() {
+          await page.getByRole("button", { name: new RegExp("^Thread " + name + "\\b") }).click();
+          await expect.element(editor).toHaveTextContent(prompt);
+          await vi.waitFor(() => expect(selectedWorkspaceAppKey()).toBe(shellAppKey(app)));
+        },
+      };
+    };
+    const docsChat = await savedChat("saved-docs", entry, "Draft for Docs");
+    const mailChat = await savedChat("saved-mail", mail, "Draft for Mail");
+    await docsChat.open();
+    await publish(view(second));
+    const docsPayload = () =>
+      appViewContextForSend("Summarize", null, docsChat.scope, new Set(), {
+        selectedItem: selectedItemForSend(docsChat.scope),
+      })?.record.payload;
+    const selection = selectedItemForSend(docsChat.scope);
+    expect(selection?.metadata.text).toBe(second);
+    await btn("Remove Selected text from context").click();
+    expect(selectedItemForSend(docsChat.scope)).toBeNull();
+    for (let visit = 0; visit < 2; visit++) {
+      await mailChat.open();
+      expect(chip()).toBeNull();
+      expect(selectedItemForSend(mailChat.scope)).toBeNull();
+      await docsChat.open();
+      await publish(view(second));
+      expect(currentAppSelection(key)).toBe(selection);
+      expect(chip()).toBeNull();
+      expect(selectedItemForSend(docsChat.scope)).toBeNull();
+      expect(docsPayload()).toMatchObject({ appId: "content", selection: "" });
+    }
+    await publish(view(""));
+    await publish(view(second));
+    expect(docsPayload()).toMatchObject({
+      appId: "content",
+      selection: expect.stringContaining(second),
+    });
+    expect(chip()?.textContent?.trim()).toBe("Selected text");
     expect(
       dispatchedCommands().filter((c) =>
         ["message.dispatch", "turn.start", "thread.turn.start"].includes(c.type),
