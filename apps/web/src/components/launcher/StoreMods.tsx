@@ -8,6 +8,8 @@ import { RefreshCwIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { ReviewedProgress } from "./ReviewedProgress";
+import { hiddenFromStore, modHiddenFromStore } from "./storeHidden";
 import { ModAction, ModListing } from "./ModListing";
 import { guestCrops, StoreModArt } from "./StoreModArt";
 import { modStatus, discoverMods } from "../mods/modState";
@@ -459,14 +461,19 @@ export function BuiltInMods({
   const mods = useStarterModInstaller({ observe: true });
   const uninstall = useModUninstall(mods.change);
   const [preview, setPreview] = useState<string | null>(null);
-  const disabled = !mods.ready || !mods.resolved || mods.saving || mods.checking || !!mods.error;
+  const blocked = !mods.ready || !mods.resolved || mods.checking || !!mods.error;
+  const disabled = blocked || mods.saving;
   const [filter, setFilter] = useState("all");
   const available = discoverMods("all").filter(
     (item) =>
-      (!store || item.appCatalogId !== "merge-2") &&
+      (!store || !modHiddenFromStore(item)) &&
       (!item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id))),
   );
-  const apps = new Map(available.map((item) => [item.appCatalogId, m(item.appName)]));
+  const apps = new Map(
+    available
+      .filter((item) => !store || !hiddenFromStore(item.appCatalogId))
+      .map((item) => [item.appCatalogId, m(item.appName)]),
+  );
   const sourceState = useSourceCatalog(store && hasMacTools);
   const sourceApps = new Map<string, (typeof editors)[number]>();
   if (hasMacTools) {
@@ -526,7 +533,14 @@ export function BuiltInMods({
         </p>
       ) : null}
       {mods.error &&
-      !(mods.error === "sign-in-required" && store && showSource && active === "all") ? (
+      !(
+        mods.error === "sign-in-required" &&
+        !mods.activity?.length &&
+        !mods.errorDuringSave &&
+        store &&
+        showSource &&
+        active === "all"
+      ) ? (
         <div
           role="status"
           className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
@@ -548,8 +562,36 @@ export function BuiltInMods({
       >
         {catalog.map((mod) => {
           const status = modStatus(mods.state, mod.id);
+          const name = m(mod.title);
+          const activity = mods.activity?.find((entry) => entry.id === mod.id);
           const action =
-            catalogId && status === "available" ? (
+            activity?.phase === "queued" ? (
+              <ReviewedProgress
+                label={gt("Queued")}
+                name={name}
+                onCancel={() => mods.cancelQueued(mod.id)}
+              />
+            ) : activity?.phase === "saving" ? (
+              <ReviewedProgress
+                label={activity.status === "installed" ? gt("Installing…") : gt("Updating…")}
+                name={name}
+              />
+            ) : activity?.phase === "failed" && !mods.error ? (
+              <div className="flex items-center gap-2">
+                <span role="status" className="text-xs text-muted-foreground">
+                  {gt("Could not save")}
+                </span>
+                <Button
+                  size="sm-pill"
+                  variant="outline"
+                  aria-label={gt("Retry {name}", { name })}
+                  disabled={disabled}
+                  onClick={() => void mods.change(mod.id, activity.status)}
+                >
+                  {gt("Retry")}
+                </Button>
+              </div>
+            ) : catalogId && status === "available" ? (
               <Button
                 variant="secondary"
                 size="sm-pill"
@@ -559,13 +601,25 @@ export function BuiltInMods({
                 {gt("Preview")}
               </Button>
             ) : (
-              <ModAction
-                name={m(mod.title)}
-                pause={status !== "available"}
-                installed={status === "installed"}
-                disabled={disabled}
-                onChange={(v) => void mods.change(mod.id, v ? "installed" : "paused")}
-              />
+              <>
+                {activity?.phase === "done" &&
+                  activity.status === status &&
+                  status !== "available" && (
+                    <span role="status" className="text-xs text-muted-foreground">
+                      {status === "installed" ? gt("Installed") : gt("Paused")}
+                    </span>
+                  )}
+                <ModAction
+                  name={name}
+                  pause={status !== "available"}
+                  installed={status === "installed"}
+                  disabled={store && status === "available" ? blocked : disabled}
+                  onChange={(v) => {
+                    if (store && status === "available") mods.queueInstall(mod.id);
+                    else void mods.change(mod.id, v ? "installed" : "paused");
+                  }}
+                />
+              </>
             );
           if (store)
             return (

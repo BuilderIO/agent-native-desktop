@@ -196,7 +196,13 @@ it("filters the Mod Store by required app and restores all features", async () =
     state: { enabledStarterMods: [], pausedStarterMods: [] },
     ready: true,
     resolved: true,
-    available: ["merge-review-draft-tray"],
+    available: [
+      "merge-review-draft-tray",
+      "slack-priority-feed",
+      "slack-new-replies",
+      "local-assistant-mentions",
+      "calendar-focus-blocks",
+    ],
     change: vi.fn(),
   });
   await page.viewport(1120, 800);
@@ -207,19 +213,26 @@ it("filters the Mod Store by required app and restores all features", async () =
       </TooltipProvider>
     </GTProvider>,
   );
-  await expect.element(screen.getByText("Priority Feed")).toBeVisible();
+  await expect.element(screen.getByText("Meeting Follow-ups")).toBeVisible();
   await expect.element(screen.getByText("Review draft tray")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Assistant Mentions")).toBeVisible();
+  await expect.element(screen.getByText("Focus Blocks")).toBeVisible();
   const filter = page.getByRole("combobox", { name: "Filter by app" });
   await expect.element(filter).toHaveTextContent("All apps");
   await expect.element(page.getByRole("button", { name: "Filter by app" })).not.toBeInTheDocument();
   await filter.click();
+  await expect
+    .element(page.getByRole("option", { name: "Team Chat", exact: true }))
+    .not.toBeInTheDocument();
   await page.getByRole("option", { name: "Mail", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Mail");
   await expect.element(screen.getByText("Priority Inbox")).toBeVisible();
-  await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Meeting Follow-ups")).not.toBeInTheDocument();
   await filter.click();
   await page.getByRole("option", { name: "All apps", exact: true }).click();
-  await expect.element(screen.getByText("Priority Feed")).toBeVisible();
+  await expect.element(screen.getByText("Meeting Follow-ups")).toBeVisible();
 });
 
 it("finds available and installed mods in the open Mail pane without leaving the inbox", async () => {
