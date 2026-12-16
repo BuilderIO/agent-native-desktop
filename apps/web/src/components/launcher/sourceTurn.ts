@@ -1,4 +1,4 @@
-import { activeSourceChat, visibleChatEditor } from "./library";
+import { activeSourceChat, subscribeActiveEditor, visibleChatEditor } from "./library";
 import { source } from "./sourceClient";
 
 export type SourceDigest = { digest: string | null; stamp: string | undefined };
@@ -8,8 +8,10 @@ const baselines = new Map<
   string,
   SourceDigest & { id: string; prepared: boolean; workspace: string; at: number }
 >();
-// Prepared checkouts stay the source target for follow-up turns in the same editor chat.
-const preparedCheckouts = new Map<string, string>();
+// Prepared checkouts stay the source target for follow-up turns in the same editor chat. Closing
+// or switching the editor ends that chat, and a recorded thread must match the caller's.
+const preparedCheckouts = new Map<string, { workspace: string; thread: string | undefined }>();
+let watching = false;
 const saved = new Map<string, number>();
 // Orders baselines and saves without relying on distinct clock readings.
 let clock = 0;
@@ -33,15 +35,21 @@ export async function rememberSourceDraft(
   messageId: string,
   preparedApp?: string,
   known?: SourceDigest,
+  thread?: string,
 ) {
   const editor = visibleChatEditor();
-  const followUp = !preparedApp && editor ? preparedCheckouts.get(editor) : undefined;
+  const followUp = !preparedApp && editor ? preparedSourceCheckout(editor, thread) : null;
   const fromSource = preparedApp ? null : activeSourceChat(workspace);
   const id = preparedApp ?? fromSource ?? (followUp ? editor : null);
   if (!id) return;
   const checkout = fromSource || !followUp ? workspace : followUp;
   const prepared = !!preparedApp || (!fromSource && !!followUp);
-  if (preparedApp) preparedCheckouts.set(preparedApp, workspace);
+  if (preparedApp) {
+    preparedCheckouts.set(preparedApp, { workspace, thread });
+    watching ||= !!subscribeActiveEditor((active) => {
+      for (const app of preparedCheckouts.keys()) if (app !== active) preparedCheckouts.delete(app);
+    });
+  }
   // A long build can hold the checkout lock. Send without waiting: a late read may
   // already include this turn's edits, so the baseline stays unknown unless the
   // caller read it before sending.
@@ -82,8 +90,18 @@ export function preparedSourceWorkspace(messageId: string, id: string) {
   return entry?.prepared && entry.id === id ? entry.workspace : null;
 }
 
-export function preparedSourceCheckout(id: string) {
-  return preparedCheckouts.get(id) ?? null;
+export function preparedSourceCheckout(id: string, thread?: string) {
+  const entry = preparedCheckouts.get(id);
+  return entry && (!entry.thread || !thread || entry.thread === thread) ? entry.workspace : null;
+}
+
+// The digest the checkout had before its most recent turn, or null when no turn recorded one.
+export function latestSourceDigest(id: string, workspace: string) {
+  let latest: { digest: string | null; at: number } | undefined;
+  for (const entry of baselines.values())
+    if (entry.id === id && entry.workspace === workspace && (!latest || entry.at > latest.at))
+      latest = entry;
+  return latest?.digest ?? null;
 }
 
 export function noteSourceSaved(id: string, workspace: string) {

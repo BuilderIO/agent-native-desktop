@@ -410,6 +410,15 @@ function subscribe(fn: () => void) {
 function snapshot() {
   return session;
 }
+/** Calls `listener` whenever the active editor changes or closes. */
+export function subscribeActiveEditor(listener: (id: string | null) => void) {
+  let previous = session.active;
+  return subscribe(() => {
+    if (session.active === previous) return;
+    previous = session.active;
+    listener(previous);
+  });
+}
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
   function update() {

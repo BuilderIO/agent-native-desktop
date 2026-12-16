@@ -30,7 +30,7 @@ import {
 import { captureVisibleApp } from "./captureVisibleApp";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { visibleChatEditor, visibleSourceWorkspace } from "../launcher/library";
-import { preparedSourceCheckout } from "../launcher/sourceTurn";
+import { latestSourceDigest, preparedSourceCheckout } from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -135,14 +135,18 @@ export function WorkspaceAppAutomation({
               // asks for the conversation it bound to the calling discussion.
               response = await readSharedGit(input.conversationId);
             } else if (input.operation === "applySource") {
-              // Builds the visible side chat's checkout: its mod workspace, or the checkout its
-              // first turn prepared.
+              // Builds the visible side chat's checkout (its mod workspace, or the checkout this
+              // chat's first turn prepared) only when the turn started clean; earlier unsaved
+              // edits fall back to Review.
               const id = visibleThread ? visibleChatEditor() : null;
-              const workspace = id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id));
+              const workspace =
+                id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
               response =
-                id && workspace
-                  ? await buildSourceEdits(id, workspace)
-                  : { applied: false, reason: "failed" };
+                !id || !workspace
+                  ? { applied: false, reason: "failed" }
+                  : latestSourceDigest(id, workspace) === ""
+                    ? await buildSourceEdits(id, workspace)
+                    : { applied: false, reason: "changed" };
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {

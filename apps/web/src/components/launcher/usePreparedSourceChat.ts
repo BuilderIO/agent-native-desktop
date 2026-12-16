@@ -60,7 +60,7 @@ export function usePreparedSourceChat() {
     starting.add(key);
     const context = { version: 1 as const, records: [record], appChat: true };
     const messageId = newMessageId();
-    await rememberSourceDraft(workspace, messageId, appId, baseline)
+    await rememberSourceDraft(workspace, messageId, appId, baseline, ref.threadId)
       .then(() => {
         if (!current()) throw new Error("The active chat changed.");
         return startBoundSourceTurn(

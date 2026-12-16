@@ -1,5 +1,5 @@
 import { SavedDraft, SourceDraftReview } from "./SourceDraftReview";
-import { buildSourceEdits, sourceBuildRunning, type SourceBuild } from "./applySourceDraft";
+import { buildSourceEdits, runningSourceBuild, type SourceBuild } from "./applySourceDraft";
 import { Button } from "../ui/button";
 import { source } from "./sourceClient";
 import { useGT } from "gt-react";
@@ -83,19 +83,17 @@ function SourceResult({
   const [check, setCheck] = useState<{
     digest: string | null;
     detail?: string;
-    joined?: boolean;
+    running?: string | null;
   }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
     void source({ action: "sourceDraft", id, workspace }).then(
-      (result) => {
+      async (result) => {
+        // A turn that settles while a build of this checkout runs may join it, if it saves the same edit.
+        const running = (await runningSourceBuild(id, workspace)) ?? null;
         if (current) {
-          // A turn that settles while an earlier build of this checkout runs joins that build.
-          setCheck({
-            digest: result.draftDigest ?? null,
-            joined: sourceBuildRunning(id, workspace),
-          });
+          setCheck({ digest: result.draftDigest ?? null, running });
           if (result.hasProposal || result.proposalStamp) {
             const changed =
               baseline?.digest != null &&
@@ -119,13 +117,12 @@ function SourceResult({
   const after = check?.digest;
   const listingOnly = !failed && proposal === "changed" && before !== null && before === after;
   const canReview = completed && !failed && !!after && proposal !== "changed";
-  // Build only edits this turn made on top of a known baseline, or join a build that is
-  // still running. An unknown baseline or earlier edits alone keep the Review option.
+  // Build only edits made on top of a clean checkout, or join a running build of this same edit.
+  // Earlier unsaved edits or an unknown baseline keep the Review option.
   const build =
     canReview &&
     baseline &&
-    before !== null &&
-    (before !== after || check?.joined) &&
+    (before === "" || (!!after && check?.running === after)) &&
     autoTurn(turn, messageId)
       ? baseline
       : undefined;

@@ -55,28 +55,39 @@ export type SourceBuild =
   | { applied: true; changeId: string }
   | { applied: false; reason: "clean" | "changed" | "failed" };
 
-const building = new Map<string, Promise<SourceBuild>>();
+type Running = { digest: Promise<string | null | undefined>; run: Promise<SourceBuild> };
+const building = new Map<string, Running>();
 
-// Whether a build of this checkout is still running.
-export function sourceBuildRunning(id: string, workspace: string) {
-  return building.has(JSON.stringify([id, workspace]));
+// The digest a running build of this checkout saves, or null when none runs.
+export function runningSourceBuild(id: string, workspace: string) {
+  return building.get(JSON.stringify([id, workspace]))?.digest ?? null;
 }
 
-// Builds and saves the checkout's current edits. One build per checkout at a time.
-export function buildSourceEdits(id: string, workspace: string, expected?: string) {
+// Builds and saves the checkout's current edits, one build per checkout at a time. A caller joins
+// a running build only when it saves the same digest; otherwise it waits and builds again.
+export async function buildSourceEdits(
+  id: string,
+  workspace: string,
+  expected?: string,
+): Promise<SourceBuild> {
   const key = JSON.stringify([id, workspace]);
-  const running = building.get(key);
-  if (running) return running;
+  for (let running = building.get(key); running; running = building.get(key)) {
+    const want = expected ?? (await readSourceDigest(id, workspace))?.digest;
+    if (want && (await running.digest) === want) return running.run;
+    await running.run.catch(() => undefined);
+  }
+  const digest = readSourceDigest(id, workspace).then((result) => result?.digest);
   const run = (async (): Promise<SourceBuild> => {
-    const digest = (await readSourceDigest(id, workspace))?.digest;
-    if (digest === "") return { applied: false, reason: "clean" };
-    if (!digest) return { applied: false, reason: "failed" };
-    if (expected !== undefined && digest !== expected) return { applied: false, reason: "changed" };
-    const patch = await readReview(id, workspace, digest).catch(() => undefined);
+    const current = await digest;
+    if (current === "") return { applied: false, reason: "clean" };
+    if (!current) return { applied: false, reason: "failed" };
+    if (expected !== undefined && current !== expected)
+      return { applied: false, reason: "changed" };
+    const patch = await readReview(id, workspace, current).catch(() => undefined);
     if (!patch) return { applied: false, reason: "changed" };
     const changeId = await applySourceDraft(id, workspace, patch);
     return changeId ? { applied: true, changeId } : { applied: false, reason: "failed" };
   })().finally(() => building.delete(key));
-  building.set(key, run);
+  building.set(key, { digest, run });
   return run;
 }

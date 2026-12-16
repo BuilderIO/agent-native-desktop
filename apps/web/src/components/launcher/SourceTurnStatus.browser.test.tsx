@@ -11,11 +11,11 @@ import "~/index.css";
 const source = vi.hoisted(() => vi.fn<() => Promise<{ draftDigest?: string }>>());
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source }));
 const build = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<SourceBuild>>());
-const running = vi.hoisted(() => vi.fn(() => false));
+const running = vi.hoisted(() => vi.fn<() => Promise<string> | null>(() => null));
 vi.mock("./applySourceDraft", async (original) => ({
   ...(await original<typeof import("./applySourceDraft")>()),
   buildSourceEdits: build,
-  sourceBuildRunning: running,
+  runningSourceBuild: running,
 }));
 const workspace = "/managed/figcraft";
 function open(id = "figcraft", path = workspace) {
@@ -25,7 +25,7 @@ function open(id = "figcraft", path = workspace) {
       setEditor(null);
       source.mockReset();
       build.mockReset();
-      running.mockReturnValue(false);
+      running.mockReturnValue(null);
     },
   };
 }
@@ -274,7 +274,7 @@ it("keeps building and then shows Installed for a follow-up sent before the firs
   await using screen = await render(view("first", finished("first")));
   await expect.element(screen.getByText("Building preview…")).toBeVisible();
 
-  running.mockReturnValue(true);
+  running.mockReturnValue(Promise.resolve("edited"));
   await rememberSourceDraft(workspace, "follow");
   await screen.rerender(view("follow", finished("follow")));
   await expect.poll(() => build.mock.calls.length).toBe(2);
