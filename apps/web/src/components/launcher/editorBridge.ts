@@ -533,7 +533,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                 {
                   type: "reply",
                   deliveryId: message.deliveryId,
-                  text: app === "figcraft" ? plainTextReply(text) : text,
+                  text: app === "figcraft" || app === "photocraft" ? plainTextReply(text) : text,
                 },
                 [],
               );
