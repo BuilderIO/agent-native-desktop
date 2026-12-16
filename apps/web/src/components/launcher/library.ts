@@ -364,6 +364,8 @@ type Session = {
   pickerOpen: boolean;
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
   appPaneHidden: boolean;
+  // A saved app is starting. The pane and chat layout show at once, before the tab exists.
+  opening: { id: string; name: string; chat: boolean } | null;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -409,6 +411,7 @@ let session: Session = {
   requestedDetail: null,
   pickerOpen: false,
   appPaneHidden: false,
+  opening: null,
 };
 // A download may finish after the user switches tabs or goes back to their chats.
 let selection = 0;
@@ -474,6 +477,8 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.sourceChat ??= false;
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
+    // A saved app keeps its placeholder until its own tab takes over.
+    if (session.opening && next.active !== session.opening.id) next.opening = null;
     next.proposalMessage = undefined;
     next.proposalWorkspace = undefined;
   }
@@ -550,18 +555,24 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
     if (!app || !session.library.installed[id]) return;
     const opening = pendingRestore;
     pendingRestore = { id, selection, chat, hidden };
+    // Show the saved layout now so the chat never fills the window while the app starts.
+    if (!hidden) patch({ opening: { id, name: app.name, chat } });
     if (opening) return;
 
     const requestedFrom = selection;
     void acquire(app, "open").then(() => {
       const latest = pendingRestore;
       pendingRestore = undefined;
-      if (!latest) return;
+      const settled = () => {
+        if (session.opening?.id === id) patch({ opening: null });
+      };
+      if (!latest) return settled();
       if (latest.selection === requestedFrom) {
-        if (session.active !== id || !session.tabs.some((tab) => tab.app.id === id)) return;
+        if (session.active !== id || !session.tabs.some((tab) => tab.app.id === id))
+          return settled();
       } else {
         // A different selection cancelled this open. Only retry the still-current Recent.
-        if (latest.selection !== selection) return;
+        if (latest.selection !== selection) return settled();
       }
       restoreEditorTab(latest.id, latest.chat, latest.hidden);
     });
@@ -575,6 +586,7 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   setEditor(id, true);
   if (hidden) setAppPaneHidden(true);
   else if (!chat) toggleEditorChat();
+  if (session.opening) patch({ opening: null });
 }
 export async function openEditorMods(app: ArtcraftApp) {
   await acquire(app, "open");
