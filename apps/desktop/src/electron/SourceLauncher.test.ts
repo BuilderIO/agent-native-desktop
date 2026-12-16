@@ -1998,6 +1998,28 @@ it("reports source preparation only after approval and only to the requesting wi
   const channel = "desktop:launcher-source-preparing";
   const reports = () => vi.mocked(owner.send).mock.calls.filter(([name]) => name === channel);
   try {
+    const stages = () =>
+      vi
+        .mocked(owner.send)
+        .mock.calls.filter(([name]) => name === "desktop:launcher-get-stage")
+        .map(([, update]) => update);
+    let atPrompt: unknown;
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      atPrompt = stages();
+      return { response: 1 };
+    });
+    expect(await app.handle({ action: "editorInstall", id: request.id }, owner)).toMatchObject({
+      setupIssue: "cancelled",
+    });
+    expect(atPrompt).toEqual([
+      { app: request.id, stage: "approval", startedAt: expect.any(Number) },
+    ]);
+    expect(reports()).toEqual([]);
+    expect(stages()).toEqual([
+      expect.objectContaining({ app: request.id, stage: "approval" }),
+      expect.objectContaining({ app: request.id, stage: null }),
+    ]);
+
     desktop.showMessageBox.mockImplementationOnce(async () => {
       expect(reports()).toEqual([]);
       return { response: 1 };
