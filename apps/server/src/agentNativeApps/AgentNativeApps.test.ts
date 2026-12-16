@@ -55,6 +55,9 @@ const toolListing = [
     name,
     annotations: { destructiveHint: true },
   })),
+  { name: "create-note" },
+  { name: "update-note", annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "list-notes" },
   { name: "list-resource-shares", annotations: { readOnlyHint: true } },
   { name: "read", annotations: { readOnlyHint: true } },
 ];
@@ -586,32 +589,49 @@ describe("injected app schemas", () => {
 });
 
 describe("undeclared app writes", () => {
-  it.effect("asks before an action the app lists without a read-only or approval declaration", () =>
-    Effect.gen(function* () {
-      yield* declareTools(entry);
-      using outbound = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async () => response(success));
-      const apps = yield* AgentNativeApps.AgentNativeApps;
-      const held = yield* apps.call(entry, connection, "rename-channel", { name: "x" }, caller);
-      expect(held.actionApproval).toBeDefined();
-      expect(outbound).not.toHaveBeenCalled();
-      const read = yield* apps.call(entry, connection, "read", {}, caller);
-      expect(read.actionApproval).toBeUndefined();
-      expect(outbound).toHaveBeenCalledTimes(1);
-    }).pipe(Effect.provide(testLayer)),
+  it.effect(
+    "asks only for explicitly destructive tools without app-declared approval while allowing routine writes and reads",
+    () =>
+      Effect.gen(function* () {
+        yield* declareTools(entry);
+        using outbound = vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async () => response(success));
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const held = yield* apps.call(entry, connection, "rename-channel", { name: "x" }, caller);
+        expect(held.actionApproval).toBeDefined();
+        expect(outbound).not.toHaveBeenCalled();
+
+        const created = yield* apps.call(entry, connection, "create-note", { title: "a" }, caller);
+        expect(created.actionApproval).toBeUndefined();
+        const updated = yield* apps.call(entry, connection, "update-note", { title: "b" }, caller);
+        expect(updated.actionApproval).toBeUndefined();
+        const listed = yield* apps.call(entry, connection, "list-notes", {}, caller);
+        expect(listed.actionApproval).toBeUndefined();
+        const read = yield* apps.call(entry, connection, "read", {}, caller);
+        expect(read.actionApproval).toBeUndefined();
+        expect(outbound).toHaveBeenCalledTimes(4);
+      }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("asks when the app's tool listing was never read", () =>
-    Effect.gen(function* () {
-      using outbound = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async () => response(success));
-      const apps = yield* AgentNativeApps.AgentNativeApps;
-      const held = yield* apps.call(entry, connection, "rename-channel", {}, caller);
-      expect(held.actionApproval).toBeDefined();
-      expect(outbound).not.toHaveBeenCalled();
-    }).pipe(Effect.provide(testLayer)),
+  it.effect(
+    "allows cold read verbs without a listing while failing closed for uncached non-read tools",
+    () =>
+      Effect.gen(function* () {
+        using outbound = vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async () => response(success));
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const coldList = yield* apps.call(entry, connection, "list-notes", {}, caller);
+        expect(coldList.actionApproval).toBeUndefined();
+        const coldRead = yield* apps.call(entry, connection, "read-note", { id: "1" }, caller);
+        expect(coldRead.actionApproval).toBeUndefined();
+        expect(outbound).toHaveBeenCalledTimes(2);
+
+        const held = yield* apps.call(entry, connection, "rename-channel", {}, caller);
+        expect(held.actionApproval).toBeDefined();
+        expect(outbound).toHaveBeenCalledTimes(2);
+      }).pipe(Effect.provide(testLayer)),
   );
 });
 

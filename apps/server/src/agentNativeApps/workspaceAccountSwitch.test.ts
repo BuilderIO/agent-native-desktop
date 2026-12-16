@@ -134,6 +134,12 @@ class SyntheticWorkspace {
                     description: "Create a note",
                     inputSchema: { type: "object", properties: { title: { type: "string" } } },
                   },
+                  {
+                    name: "rename-notebook",
+                    description: "Rename a notebook destructively",
+                    inputSchema: { type: "object", properties: { title: { type: "string" } } },
+                    annotations: { destructiveHint: true },
+                  },
                 ]
               : []),
           ],
@@ -348,7 +354,7 @@ describe("workspace account switch isolation through real handlers", () => {
           // Pending desktop approval + in-flight approved write returning delayed app_review
           const writePendingArgs = {
             app: alphaKey,
-            tool: "create-note",
+            tool: "rename-notebook",
             arguments: { title: "acct1-pending" },
           };
           expect(
@@ -363,7 +369,7 @@ describe("workspace account switch isolation through real handlers", () => {
 
           const writeInFlightArgs = {
             app: alphaKey,
-            tool: "create-note",
+            tool: "rename-notebook",
             arguments: { title: "acct1-inflight" },
           };
           expect(
@@ -380,7 +386,7 @@ describe("workspace account switch isolation through real handlers", () => {
               threadId,
               id: oldInFlightApproval.id,
               app: alphaKey,
-              tool: "create-note",
+              tool: "rename-notebook",
               arguments: { title: "acct1-inflight" },
               decision: "approve",
             },
@@ -414,7 +420,7 @@ describe("workspace account switch isolation through real handlers", () => {
 
           const acct2Write = {
             app: alphaKey,
-            tool: "create-note",
+            tool: "rename-notebook",
             arguments: { title: "acct2-fresh" },
           };
           expect(
@@ -437,7 +443,7 @@ describe("workspace account switch isolation through real handlers", () => {
                   threadId,
                   id: oldPending!.id,
                   app: alphaKey,
-                  tool: "create-note",
+                  tool: "rename-notebook",
                   arguments: { title: "acct1-pending" },
                   decision: "approve",
                 },
@@ -461,7 +467,7 @@ describe("workspace account switch isolation through real handlers", () => {
               threadId,
               id: acct2Approval!.id,
               app: alphaKey,
-              tool: "create-note",
+              tool: "rename-notebook",
               arguments: { title: "acct2-fresh" },
               decision: "approve",
             },
@@ -777,7 +783,11 @@ describe("workspace account switch isolation through real handlers", () => {
 
           // Seed a pending approval under Account 1 before the racing store.set starts
           seed(secrets, alpha);
-          const writeArgs = { app: alphaKey, tool: "create-note", arguments: { title: "race" } };
+          const writeArgs = {
+            app: alphaKey,
+            tool: "rename-notebook",
+            arguments: { title: "race" },
+          };
           yield* tool("agent_native_app_call", writeArgs);
           expect((yield* tool("agent_native_app_call", writeArgs)).structuredContent).toMatchObject(
             { status: "needs_approval" },
