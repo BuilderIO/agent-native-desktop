@@ -24,7 +24,11 @@ import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
-  buildMac: vi.fn(async () => ({})),
+  buildMac: vi.fn(
+    async (_spec: { native: { clientDir?: string; canRelaunch?: () => boolean } }) => ({}),
+  ),
+  dataRoot: vi.fn(() => "/fixture/app-data"),
+  nativeBusy: vi.fn(() => false),
   macExists: vi.fn(async () => false),
   syncMac: vi.fn(async () => {}),
   workActive: vi.fn(() => false),
@@ -55,7 +59,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
-  applyDraft: vi.fn(async () => {}),
+  applyDraft: vi.fn(async (): Promise<string | undefined> => undefined),
   applyReviewed: vi.fn(async (): Promise<string | undefined> => undefined),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
   adapt: vi.fn(async (_request: import("./ModAdaptation.ts").AdaptationRequest) => ({})),
@@ -93,7 +97,11 @@ vi.mock("./ModProposals.ts", async (importOriginal) => {
 });
 const catalogFactory = vi.hoisted(() => vi.fn(() => desktop));
 vi.mock("./ModCatalog.ts", () => ({ createModCatalog: catalogFactory }));
-vi.mock("./T3Host.ts", () => ({ version: "fixture", createT3Host: () => desktop }));
+vi.mock("./T3Host.ts", () => ({
+  version: "fixture",
+  createT3Host: () => desktop,
+  guestWorkActive: desktop.nativeBusy,
+}));
 vi.mock("./T3View.ts", () => ({ createT3View: () => desktop }));
 vi.mock("./T3Updates.ts", () => ({ createT3Updates: () => desktop }));
 vi.mock("./T3Standalone.ts", () => ({
@@ -103,7 +111,7 @@ vi.mock("./T3Standalone.ts", () => ({
   writeT3StandaloneConfig: desktop.syncMac,
 }));
 vi.mock("./T3Shortcut.ts", () => ({
-  standaloneDataRoot: () => "/fixture/app-data",
+  standaloneDataRoot: desktop.dataRoot,
   standaloneAppPath: () => "/fixture/Applications/T3 (Custom).app",
   setT3ShortcutPreference: vi.fn(),
   listenForT3Shortcut: (open: (stillEnabled: () => boolean) => void) => {
@@ -931,7 +939,7 @@ it("uses the advertised picker capability for catalog discovery", async () => {
   });
 });
 
-it("applies the authorized patch without reloading an open guest or swallowing a denied setup", async () => {
+it("skips a reload for an unchanged edition and reports a denied setup", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });
   desktop.load.mockClear();
@@ -1259,6 +1267,8 @@ it("keeps Picker pending through busy work, a close veto and a failed load until
   desktop.installedPatches.mockResolvedValueOnce([sidebar.patch]);
   const id = (await list()).items.find((item) => item.name === picker.name)!.id;
   desktop.applyReviewed.mockResolvedValueOnce("combined");
+  desktop.current.mockResolvedValueOnce("combined");
+  desktop.workActive.mockReturnValueOnce(true);
   desktop.installedPatches.mockResolvedValue([sidebar.patch, picker.patch]);
   try {
     await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
@@ -2566,5 +2576,160 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     );
   } finally {
     await launcher.dispose();
+  }
+});
+
+it("activates a committed T3 edition once, even if the renderer requests Reopen too", async () => {
+  await using data = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "native-data-"),
+  );
+  await NodeFSP.writeFile(NodePath.join(data.path, "standalone.json"), "{}");
+  desktop.dataRoot.mockReturnValueOnce(data.path);
+  desktop.macExists.mockResolvedValueOnce(true);
+  await using app = await fixture();
+  const owner = windowOwner();
+  desktop.current.mockResolvedValueOnce("sidebar");
+  await app.handle({ action: "open" }, owner);
+  const apply = () =>
+    app.handle(
+      { action: "applyDraft", id: "t3", workspace: "managed", reviewedPatch: "exact diff" },
+      owner,
+    );
+  desktop.applyDraft.mockRejectedValueOnce(new Error("build failed"));
+  await expect(apply()).rejects.toThrow("build failed");
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  expect(desktop.closeForReopen).not.toHaveBeenCalled();
+  desktop.current.mockResolvedValue("combined");
+  desktop.applyDraft.mockResolvedValueOnce("combined");
+  try {
+    await expect(apply()).resolves.toEqual({ applied: true });
+    expect(desktop.load.mock.calls).toEqual([["sidebar"], ["combined", "combined"]]);
+    expect(desktop.buildMac).toHaveBeenCalledTimes(1);
+    const native = desktop.buildMac.mock.calls[0]![0].native;
+    expect(native.clientDir).toBe("combined");
+    expect(native.canRelaunch?.()).toBe(true);
+    expect(desktop.nativeBusy).toHaveBeenCalledWith(data.path);
+    expect(desktop.syncMac).toHaveBeenCalledWith(data.path, { clientDir: "combined" });
+    await expect(app.handle({ action: "reopenT3" }, owner)).resolves.toMatchObject({
+      reopened: true,
+    });
+    expect(desktop.closeForReopen).toHaveBeenCalledTimes(1);
+    expect(desktop.open).toHaveBeenCalledTimes(2);
+  } finally {
+    desktop.current.mockResolvedValue(undefined);
+  }
+});
+
+it("waits for a busy guest and switches only to the last saved edition, unless the tab closed", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  await app.handle({ action: "open" }, owner);
+  const apply = async (dir: string) => {
+    desktop.current.mockResolvedValue(dir);
+    desktop.applyDraft.mockResolvedValueOnce(dir);
+    await app.handle(
+      { action: "applyDraft", id: "t3", workspace: "managed", reviewedPatch: "patch" },
+      owner,
+    );
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    desktop.workActive.mockReturnValue(true);
+    await apply("first");
+    await apply("last");
+    expect(desktop.closeForReopen).not.toHaveBeenCalled();
+    const closing = Promise.withResolvers<boolean>();
+    desktop.closeForReopen.mockImplementationOnce(() => closing.promise);
+    const loaded = Promise.withResolvers<boolean>();
+    desktop.load.mockImplementationOnce(async () => loaded.resolve(localModWorkActive()));
+    desktop.workActive.mockReturnValue(false);
+    expect(localModWorkActive()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    const protectedClose = localModWorkActive();
+    closing.resolve(true);
+    expect(protectedClose).toBe(true);
+    expect(await loaded.promise).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(localModWorkActive()).toBe(false);
+    expect(desktop.load.mock.calls).toEqual([["stock"], ["last", "last"]]);
+    expect(desktop.closeForReopen).toHaveBeenCalledTimes(1);
+    desktop.workActive.mockReturnValue(true);
+    await apply("next");
+    await app.handle({ action: "close" }, owner);
+    desktop.workActive.mockReturnValue(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(desktop.open).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    desktop.current.mockResolvedValue(undefined);
+    desktop.workActive.mockReturnValue(false);
+  }
+});
+it("retries only the latest saved native edition when standalone work finishes", async () => {
+  await using data = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "native-busy-"),
+  );
+  await NodeFSP.writeFile(NodePath.join(data.path, "standalone.json"), "{}");
+  desktop.dataRoot.mockReturnValueOnce(data.path);
+  await using app = await fixture();
+  desktop.macExists.mockResolvedValue(true);
+  desktop.nativeBusy.mockReturnValue(true);
+  const applied = Promise.withResolvers<boolean>();
+  const stage = async (spec: { native: { canRelaunch?: () => boolean } }) => {
+    if (!spec.native.canRelaunch?.()) throw new Error("busy");
+    return {};
+  };
+  desktop.buildMac
+    .mockImplementationOnce(stage)
+    .mockImplementationOnce(stage)
+    .mockImplementationOnce(stage);
+  desktop.syncMac.mockImplementationOnce(async () => applied.resolve(localModWorkActive()));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    for (const dir of ["first", "last"]) {
+      desktop.current.mockResolvedValue(dir);
+      desktop.applyDraft.mockResolvedValueOnce(dir);
+      await app.handle(
+        { action: "applyDraft", id: "t3", workspace: "managed", reviewedPatch: "patch" },
+        windowOwner(),
+      );
+    }
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(desktop.syncMac).not.toHaveBeenCalled();
+    desktop.nativeBusy.mockReturnValue(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await applied.promise).toBe(true);
+    expect(desktop.syncMac).toHaveBeenCalledExactlyOnceWith(data.path, { clientDir: "last" });
+    expect(desktop.open).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    desktop.macExists.mockResolvedValue(false);
+    desktop.current.mockResolvedValue(undefined);
+    desktop.nativeBusy.mockReturnValue(false);
+  }
+});
+
+it("activates a reviewed T3 mod after commit without a renderer event", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  desktop.cached.mockResolvedValueOnce([validate(sidebar)]);
+  await app.handle({ action: "open" }, owner);
+  const list = async () => {
+    const result = await app.handle({ action: "reviewedList" }, owner);
+    if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+    return result.reviewedStatus;
+  };
+  const id = (await list()).items.find((item) => item.name === sidebar.name)!.id;
+  desktop.applyReviewed.mockResolvedValueOnce("edition");
+  desktop.current.mockResolvedValue("edition");
+  try {
+    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    await vi.waitFor(async () => expect((await list()).busy).toBe(false));
+    expect(desktop.load.mock.calls).toEqual([["stock"], ["edition", "edition"]]);
+    expect(desktop.closeForReopen).toHaveBeenCalledTimes(1);
+    await app.handle({ action: "reopenT3" }, owner);
+    expect(desktop.open).toHaveBeenCalledTimes(2);
+  } finally {
+    desktop.current.mockResolvedValue(undefined);
   }
 });

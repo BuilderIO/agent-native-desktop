@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Generating a real macOS bundle needs file copies, hashes and the system signing tools.
+import * as NodeTimersPromises from "node:timers/promises";
 import { guestIcon, t3Guest } from "@agent-native/shell/t3Guest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
@@ -35,7 +36,10 @@ export interface T3StandaloneSpec {
   readonly editionsRoot: string;
   readonly pin?: T3StandalonePin;
   /** A verified, kept edition from SourceEditions.current(). Never a preview. */
-  readonly native?: { readonly clientDir: string | undefined };
+  readonly native?: {
+    readonly clientDir: string | undefined;
+    readonly canRelaunch?: () => boolean;
+  };
   /** Dock and Spotlight name. Defaults to the bundle file name without `.app`. */
   readonly name?: string;
   readonly bundleId?: string;
@@ -284,9 +288,70 @@ async function assertReplaceable(appPath: string, bundleId: string) {
   return plist as Record<string, unknown>;
 }
 
+// Ask the exact running bundle to quit normally. Never address an app by name,
+// send a signal to an unverified PID, or force a vetoed shutdown.
+const quitManagedApp = `
+ObjC.import("AppKit");
+function run([pid, bundle, executable, identifier]) {
+  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
+  if (!app || ObjC.unwrap(app.bundleIdentifier) !== identifier ||
+      ObjC.unwrap(app.bundleURL.path) !== bundle ||
+      ObjC.unwrap(app.executableURL.path) !== executable || !app.terminate)
+    throw new Error("Could not quit the running T3 app.");
+  return "ok";
+}`;
+
+async function bundleProcesses(appPath: string) {
+  const { stdout } = await execFile("/bin/ps", ["-axww", "-o", "pid=,comm="]);
+  return stdout.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(.+)$/.exec(line);
+    return match && match[2]!.startsWith(appPath + "/Contents/")
+      ? [{ pid: match[1]!, executable: match[2]! }]
+      : [];
+  });
+}
+
+async function quitForReplacement(
+  appPath: string,
+  info: Record<string, unknown>,
+  canRelaunch?: () => boolean,
+) {
+  const processes = await bundleProcesses(appPath);
+  if (processes.length === 0) return false;
+  const executable = NodePath.join(appPath, "Contents", "MacOS", "T3 (Custom)");
+  const owners = processes.filter((row) => row.executable === executable);
+  if (
+    owners.length !== 1 ||
+    info.CFBundleExecutable !== "T3 (Custom)" ||
+    (info.T3NativeDesktop !== nativeBuild && info.T3StandaloneEditionSwitch !== true) ||
+    !canRelaunch?.()
+  )
+    throw new Error("Quit T3 (Custom) before updating its Mac app.");
+  await execFile(
+    "/usr/bin/osascript",
+    [
+      "-l",
+      "JavaScript",
+      "-e",
+      quitManagedApp,
+      owners[0]!.pid,
+      appPath,
+      executable,
+      standaloneBundleId,
+    ],
+    { timeout: 5000 },
+  );
+  // Termination is asynchronous and Electron helpers may outlive the main window.
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (!(await bundleProcesses(appPath)).length) return true;
+    await NodeTimersPromises.setTimeout(200);
+  }
+  throw new Error("Quit T3 (Custom) before updating its Mac app.");
+}
+
 /**
  * Builds the standalone app. Never touches the source Electron app, an existing unrelated app, or any profile.
- * Replacing an earlier standalone build swaps the whole bundle; quit a running copy first.
+ * Only a committed edition may request a normal quit of a verified, idle copy.
  */
 export async function buildT3Standalone(spec: T3StandaloneSpec) {
   const cfg = validate(spec);
@@ -332,18 +397,22 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
       await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
       await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
       const previous = NodePath.join(stage, "previous.app");
-      if (await assertReplaceable(cfg.appPath, cfg.bundleId)) {
-        // The running Electron process may still open resources by bundle path.
-        const { stdout } = await execFile("/bin/ps", ["-ax", "-o", "comm="]);
-        if (stdout.split("\n").some((path) => path.trim().startsWith(cfg.appPath + "/Contents/")))
-          throw new Error("Quit T3 (Custom) before updating its Mac app.");
-        await NodeFSP.rename(cfg.appPath, previous);
-      }
+      const existing = await assertReplaceable(cfg.appPath, cfg.bundleId);
+      if (spec.native.canRelaunch && !existing)
+        throw new Error("The installed T3 app was removed.");
+      const reopen =
+        existing && (await quitForReplacement(cfg.appPath, existing, spec.native.canRelaunch));
       try {
-        await NodeFSP.rename(bundle, cfg.appPath);
-      } catch (error) {
-        if (await exists(previous)) await NodeFSP.rename(previous, cfg.appPath);
-        throw error;
+        if (existing) await NodeFSP.rename(cfg.appPath, previous);
+        try {
+          await NodeFSP.rename(bundle, cfg.appPath);
+        } catch (error) {
+          if (existing) await NodeFSP.rename(previous, cfg.appPath);
+          throw error;
+        }
+      } finally {
+        if (reopen && (await assertReplaceable(cfg.appPath, cfg.bundleId)))
+          await execFile("/usr/bin/open", ["-g", cfg.appPath]);
       }
     } finally {
       await NodeFSP.rm(stage, { recursive: true, force: true });
