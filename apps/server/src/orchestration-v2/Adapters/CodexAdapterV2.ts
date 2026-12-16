@@ -1071,6 +1071,9 @@ const codexMcpStartupNeedsSignIn = (payload: {
   payload.failureReason === "reauthenticationRequired" ||
   (payload.error ?? "").includes("mcp login");
 
+const namesMcpServer = (prompt: string, name: string) =>
+  new RegExp(`(?:^|[^\\w-])(?:mcp__)?${RegExp.escape(name)}(?:__|$|[^\\w-])`, "iu").test(prompt);
+
 /** A sign-in Codex started, waiting for its callback page on this machine to be opened. */
 interface CodexMcpSignIn {
   readonly redirectUri: string;
@@ -1446,6 +1449,8 @@ function failureResetAt(
 }
 
 interface ActiveCodexTurnContext {
+  mcpStartupFailures?: Map<string, CodexMcpStartupFailure>;
+  calledMcpServers?: Set<string>;
   hookStopReason?: string;
   appliedServiceTier?: string;
   capacityRetryAttempt?: number;
@@ -2481,7 +2486,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         );
         const activeTurns = yield* Ref.make(new Map<string, ActiveCodexTurnContext>());
         // Codex reports MCP startup on thread start, usually before the turn context exists.
-        const mcpStartupFailures = new Map<string, Map<string, CodexMcpStartupFailure>>();
+        const pendingMcpStartupFailures = new Map<string, Map<string, CodexMcpStartupFailure>>();
         // By server name: the shared app-server signs a server in for every thread at once.
         const mcpSignIns = new Map<string, CodexMcpSignIn>();
         const turnTokenUsageByThread = new Map<string, CodexTurnTokenUsageState>();
@@ -2831,13 +2836,22 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
         const emitMcpStartupFailures = Effect.fn("CodexAdapterV2.emitMcpStartupFailures")(
           function* (context: ActiveCodexTurnContext) {
-            const nativeThreadId = context.providerThread.nativeThreadRef?.nativeId;
-            if (nativeThreadId == null) return;
-            const failures = mcpStartupFailures.get(nativeThreadId);
+            const failures = context.mcpStartupFailures;
             if (failures === undefined) return;
-            mcpStartupFailures.delete(nativeThreadId);
             for (const [name, failure] of failures) {
+              // Codex starts every configured server. Keep idle sign-ins and app handshakes
+              // local to this turn until it actually needs that server.
+              if (
+                (failure.signIn ||
+                  (name.startsWith("agent-native-") &&
+                    failure.message.includes("handshaking with MCP server failed"))) &&
+                !context.calledMcpServers?.has(name) &&
+                !namesMcpServer(context.input.message.text, name)
+              )
+                continue;
+              failures.delete(name);
               const nativeItemId = `mcp-startup-failed:${context.providerTurnId}:${name}`;
+              if (context.itemPositions.has(nativeItemId)) continue;
               const { ordinal, startedAt } = yield* resolveItemPosition(context, nativeItemId);
               yield* emitProviderEvent({
                 type: "turn_item.updated",
@@ -2967,6 +2981,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           });
           beginTurnTokenUsage(context);
           endSessionApprovalsOnModeChange(context);
+          if (nativeThreadId != null) {
+            const pending = pendingMcpStartupFailures.get(nativeThreadId);
+            if (pending !== undefined) {
+              context.mcpStartupFailures = pending;
+              pendingMcpStartupFailures.delete(nativeThreadId);
+            }
+          }
           yield* Ref.update(activeTurns, (current) => {
             const updated = new Map(current);
             updated.set(input.nativeTurnId, context);
@@ -4762,6 +4783,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
         const buildDynamicToolArtifacts = Effect.fn("CodexAdapterV2.buildDynamicToolArtifacts")(
           function* (context: ActiveCodexTurnContext, item: CodexDynamicToolItem) {
+            if (item.type === "mcpToolCall") {
+              (context.calledMcpServers ??= new Set()).add(item.server);
+              if (context.mcpStartupFailures?.has(item.server))
+                yield* emitMcpStartupFailures(context);
+            }
             const updatedAt = yield* DateTime.now;
             const status = codexItemStatus(item.status);
             const completedAt = status.completed ? updatedAt : null;
@@ -5606,21 +5632,23 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (starting.size === 0 || turnOpen) startingMcpServers.delete(payload.threadId);
             else startingMcpServers.set(payload.threadId, starting);
             yield* reportStartupPhase();
+            const context = yield* findActiveTurnByNativeThreadId(payload.threadId);
             const failures =
-              mcpStartupFailures.get(payload.threadId) ?? new Map<string, CodexMcpStartupFailure>();
-            if (payload.status === "failed") {
-              failures.set(payload.name, {
-                message: payload.error?.trim() || `MCP server ${payload.name} failed to start.`,
-                signIn: codexMcpStartupNeedsSignIn(payload),
-              });
-              mcpStartupFailures.set(payload.threadId, failures);
-            } else {
+              context === undefined
+                ? (pendingMcpStartupFailures.get(payload.threadId) ??
+                  new Map<string, CodexMcpStartupFailure>())
+                : (context.mcpStartupFailures ??= new Map());
+            if (payload.status !== "failed") {
               failures.delete(payload.name);
-              if (failures.size === 0) mcpStartupFailures.delete(payload.threadId);
+              if (failures.size === 0) pendingMcpStartupFailures.delete(payload.threadId);
               return;
             }
-            const context = yield* findActiveTurnByNativeThreadId(payload.threadId);
-            if (context !== undefined) yield* emitMcpStartupFailures(context);
+            failures.set(payload.name, {
+              message: payload.error?.trim() || `MCP server ${payload.name} failed to start.`,
+              signIn: codexMcpStartupNeedsSignIn(payload),
+            });
+            if (context === undefined) pendingMcpStartupFailures.set(payload.threadId, failures);
+            else yield* emitMcpStartupFailures(context);
           }),
         );
 

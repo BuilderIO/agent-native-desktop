@@ -942,6 +942,7 @@ function codexReplayPreamble(input: {
   readonly nativeTurnId: string;
   readonly prompt: string;
   readonly sentPrompt?: string;
+  readonly turnRequestId?: number;
   readonly effort?: string;
   readonly turnPolicy?: Pick<
     typeof CodexClient.V2TurnStartParams.Type,
@@ -1034,7 +1035,7 @@ function codexReplayPreamble(input: {
       type: "expect_outbound",
       label: "turn/start",
       frame: {
-        id: 3,
+        id: input.turnRequestId ?? 3,
         method: "turn/start",
         params: {
           threadId: input.nativeThreadId,
@@ -1061,7 +1062,7 @@ function codexReplayPreamble(input: {
       type: "emit_inbound",
       label: "turn/start",
       frame: {
-        id: 3,
+        id: input.turnRequestId ?? 3,
         result: { turn: makeCodexReplayTurn({ id: input.nativeTurnId, status: "inProgress" }) },
       },
     },
@@ -4231,106 +4232,169 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   );
 
   it.effect.each(["before", "during"] as const)(
-    "surfaces a user MCP server that fails to start %s the turn, with a sign-in when it needs one",
+    "reports only relevant MCP startup failures %s the turn and clears them before the next",
     (timing) =>
       Effect.gen(function* () {
         const nativeThreadId = "mcp-startup-failed-thread";
         const nativeTurnId = "mcp-startup-failed-turn";
-        const startupError =
-          "MCP client for `example_mcp` failed to start: MCP startup failed: handshaking with MCP server failed";
-        const startup: Array<CodexReplay.CodexAppServerReplayEntry> = [
-          {
+        const failed = (name: string, error: string, reauth = false) =>
+          ({
             type: "emit_inbound",
-            label: "mcp-starting",
+            label: "mcp-failed-" + name,
             frame: {
               method: "mcpServer/startupStatus/updated",
               params: {
                 threadId: nativeThreadId,
-                name: "example_mcp",
-                status: "starting",
-                error: null,
-                failureReason: null,
-              },
-            },
-          },
-          {
-            type: "emit_inbound",
-            label: "mcp-failed",
-            frame: {
-              method: "mcpServer/startupStatus/updated",
-              params: {
-                threadId: nativeThreadId,
-                name: "example_mcp",
+                name,
                 status: "failed",
-                error: startupError,
-                failureReason: null,
+                error,
+                failureReason: reauth ? "reauthenticationRequired" : null,
               },
             },
-          },
-          {
+          }) satisfies CodexReplay.CodexAppServerReplayEntry;
+        const login = (name: string) =>
+          failed(name, `The ${name} MCP server is not logged in. Run \`codex mcp login ${name}\`.`);
+        const transport = (name: string) =>
+          failed(
+            name,
+            `MCP client for ${name} failed to start: MCP startup failed: handshaking with MCP server failed: HTTP request failed sending initialize`,
+          );
+        const complete = (id: string) =>
+          ({
             type: "emit_inbound",
-            label: "mcp-not-logged-in",
+            label: "complete-" + id,
             frame: {
-              method: "mcpServer/startupStatus/updated",
+              method: "turn/completed",
               params: {
                 threadId: nativeThreadId,
-                name: "login_mcp",
-                status: "failed",
-                // Verbatim from codex-cli 0.171.0, which sets no failureReason for it.
-                error:
-                  "The login_mcp MCP server is not logged in. Run `codex mcp login login_mcp`.",
-                failureReason: null,
+                turn: makeCodexReplayTurn({ id, status: "completed" }),
               },
             },
-          },
-        ];
-        const preamble = codexReplayPreamble({
-          nativeThreadId,
-          nativeTurnId,
-          prompt: "use example_mcp",
-        });
-        const turnStart = preamble.findIndex(
-          (entry) => entry.type === "expect_outbound" && entry.label === "turn/start",
-        );
-        const transcript = makeCodexReplayTranscript({
-          scenario: "codex-mcp-startup-failed",
-          entries: [
-            ...(timing === "before"
-              ? [...preamble.slice(0, turnStart), ...startup, ...preamble.slice(turnStart)]
-              : [...preamble, ...startup]),
-            {
-              type: "emit_inbound",
-              label: "complete",
-              frame: {
-                method: "turn/completed",
-                params: {
-                  threadId: nativeThreadId,
-                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+          }) satisfies CodexReplay.CodexAppServerReplayEntry;
+        const replay = (
+          prompt: string,
+          startup: Array<CodexReplay.CodexAppServerReplayEntry>,
+          options: { nextPrompt?: string; call?: string } = {},
+        ) =>
+          Effect.gen(function* () {
+            const preamble = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt });
+            const turnStart = preamble.findIndex(
+              (entry) => entry.type === "expect_outbound" && entry.label === "turn/start",
+            );
+            const nextTurn = "mcp-next-turn";
+            const after: Array<CodexReplay.CodexAppServerReplayEntry> = [];
+            if (options.call) {
+              after.push({
+                type: "emit_inbound",
+                label: "failed-tool",
+                frame: {
+                  method: "item/completed",
+                  params: {
+                    item: {
+                      type: "mcpToolCall",
+                      id: "requested-tool",
+                      server: options.call,
+                      tool: "list",
+                      status: "failed",
+                      arguments: {},
+                      error: { message: "Sign in required" },
+                    },
+                    threadId: nativeThreadId,
+                    turnId: nativeTurnId,
+                    completedAtMs: 1782622441500,
+                  },
                 },
-              },
-            },
-          ],
-        });
-        const harness = yield* makeCodexReplayHarness(transcript);
-        yield* harness.runtime.startTurn(
-          makeCodexTestTurnInput({
-            threadId: harness.threadId,
-            providerThread: harness.providerThread,
-            now: yield* DateTime.now,
-            attemptId: RunAttemptId.make("mcp-startup-failed-attempt"),
-            text: "use example_mcp",
-          }),
+              });
+            }
+            after.push(complete(nativeTurnId));
+            if (options.nextPrompt) {
+              after.push(
+                ...codexReplayPreamble({
+                  nativeThreadId,
+                  nativeTurnId: nextTurn,
+                  prompt: options.nextPrompt,
+                  turnRequestId: 4,
+                }).slice(-3),
+                complete(nextTurn),
+              );
+            }
+            const transcript = makeCodexReplayTranscript({
+              scenario: "codex-mcp-startup-failed",
+              entries: [
+                ...(timing === "before"
+                  ? [...preamble.slice(0, turnStart), ...startup, ...preamble.slice(turnStart)]
+                  : [...preamble, ...startup]),
+                ...after,
+              ],
+            });
+            const harness = yield* makeCodexReplayHarness(transcript);
+            const prompts = options.nextPrompt ? [prompt, options.nextPrompt] : [prompt];
+            for (const [i, text] of prompts.entries()) {
+              yield* harness.runtime.startTurn({
+                ...makeCodexTestTurnInput({
+                  threadId: harness.threadId,
+                  providerThread: harness.providerThread,
+                  now: yield* DateTime.now,
+                  attemptId: RunAttemptId.make(`mcp-startup-failed-attempt-${i}`),
+                  text,
+                }),
+                runOrdinal: i + 1,
+                providerTurnOrdinal: i + 1,
+              });
+              yield* harness.awaitTerminal(i + 1);
+            }
+            if (options.call) {
+              assert.isTrue(
+                harness.events.some(
+                  (event) =>
+                    event.type === "turn_item.updated" &&
+                    event.turnItem.type === "dynamic_tool" &&
+                    event.turnItem.toolName === `${options.call}.list` &&
+                    event.turnItem.status === "failed",
+                ),
+              );
+            }
+            return harness.events.flatMap((event) =>
+              event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
+                ? [[event.turnItem.title, event.turnItem.mcpSignIn?.server ?? null]]
+                : [],
+            );
+          });
+        assert.deepEqual(
+          yield* replay("use example_mcp", [transport("example_mcp"), login("login_mcp")]),
+          [["MCP server example_mcp failed to start", null]],
         );
-        yield* harness.firstTerminal;
-        const notices = harness.events.flatMap((event) =>
-          event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
-            ? [[event.turnItem.title, event.turnItem.mcpSignIn?.server ?? null]]
-            : [],
-        );
-        assert.deepEqual(notices, [
-          ["MCP server example_mcp failed to start", null],
+        assert.deepEqual(yield* replay("use login_mcp", [login("login_mcp"), login("login")]), [
           ["MCP server login_mcp failed to start", "login_mcp"],
         ]);
+        assert.deepEqual(
+          yield* replay(
+            "Draw Start and Finish in Excalidraw",
+            [
+              login("agent-native-mail"),
+              ...Array.from({ length: 10 }, (_, i) => login(`agent-native-idle-${i}`)),
+              failed("agent-native-calendar", "Sign in again", true),
+              transport("agent-native-mail-local"),
+              transport("agent-native-analytics-local"),
+              transport("agent-native-videos"),
+            ],
+            { nextPrompt: "use agent-native-mail" },
+          ),
+          [],
+        );
+        assert.deepEqual(
+          yield* replay("List my items", [login("login_mcp"), login("login_mcp")], {
+            call: "login_mcp",
+          }),
+          [["MCP server login_mcp failed to start", "login_mcp"]],
+        );
+        assert.deepEqual(
+          yield* replay("use agent-native-mail-local", [
+            login("agent-native-mail"),
+            transport("agent-native-mail-local"),
+          ]),
+          [["MCP server agent-native-mail-local failed to start", null]],
+        );
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -11351,21 +11415,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const secondPrompt = "Wait for the sub-agent.";
       const secondTurn = "native-codex-resume-root-turn-2";
       const { spawned, rootFinished } = lateChildPrefix();
-      // Reuse the preamble's turn/start exchange under the session's next request id.
       const secondTurnStart = codexReplayPreamble({
         nativeThreadId: RESUME_NATIVE_THREAD,
         nativeTurnId: secondTurn,
         prompt: secondPrompt,
-      })
-        .slice(-3)
-        .map((entry) =>
-          entry.type !== "runtime_exit" &&
-          typeof entry.frame === "object" &&
-          entry.frame !== null &&
-          "id" in entry.frame
-            ? { ...entry, frame: { ...entry.frame, id: 4 } }
-            : entry,
-        );
+        turnRequestId: 4,
+      }).slice(-3);
       const harness = yield* makeCodexReplayHarness(
         makeCodexReplayTranscript({
           scenario: RESUME_SCENARIO,
