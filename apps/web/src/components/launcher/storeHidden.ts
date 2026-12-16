@@ -3,7 +3,7 @@ import { DISPATCH_STARTER_SETUP_APPS, isDispatchStarterSetupId } from "@agent-na
 import type { StarterModOption } from "../onboarding/starterCatalog";
 
 // Workspace apps the Store does not list. My Apps and installed access are unaffected.
-const hiddenCatalogIds: ReadonlySet<string> = new Set(["merge-2", "slack-2"]);
+const hiddenCatalogIds: ReadonlySet<string> = new Set(["slack-2"]);
 
 export const hiddenFromStore = (catalogId: string | undefined) =>
   catalogId !== undefined && hiddenCatalogIds.has(catalogId);

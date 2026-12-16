@@ -455,7 +455,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       instanceId,
       resolveBinaryPath: resolveEffectiveBinaryPath,
       environment: processEnv,
-      onAuthChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
+      onAuthChanged: Ref.set(lastGoodCapabilities, undefined).pipe(
+        Effect.andThen(Cache.invalidateAll(capabilitiesProbeCache)),
         Effect.andThen(snapshot.refresh),
       ),
     });

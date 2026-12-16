@@ -42,6 +42,24 @@ describe("PostHog standalone shell", () => {
     expect(posthogConfigScript("us")).not.toMatch(/client|token/i);
   });
 
+  it("sends a signed-out page to the sign-in screen, which the frontend never does itself", () => {
+    const run = (signedIn: "us" | null, pathname: string, search = "", hash = "") => {
+      const replaced: string[] = [];
+      const scope = {
+        location: { pathname, search, hash, replace: (to: string) => replaced.push(to) },
+      };
+      new Function("window", "location", posthogConfigScript(signedIn))(scope, scope.location);
+      return replaced;
+    };
+    expect(run(null, "/")).toEqual(["/login"]);
+    expect(run(null, "/home")).toEqual(["/login?next=%2Fhome"]);
+    expect(run(null, "/dashboard/1", "?a=1", "#b")).toEqual([
+      "/login?next=%2Fdashboard%2F1%3Fa%3D1%23b",
+    ]);
+    expect(run(null, "/login")).toEqual([]);
+    expect(run("us", "/home")).toEqual([]);
+  });
+
   it("keeps the page's network on the shell, so no cloud host is a page origin", () => {
     const policy = posthogContentSecurityPolicy(
       "default-src 'self'; connect-src 'self' blob:; img-src 'self' blob: data:",

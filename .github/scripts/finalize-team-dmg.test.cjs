@@ -67,10 +67,14 @@ test("team feed selects the verified app for each Mac and preserves the arm64 fa
       ["version: " + version, "files:", ...files, "releaseDate: '2026-12-15T00:00:00Z'"].join("\n"),
     );
   }
-  function assemble(out) {
-    execFileSync(process.execPath, [join(__dirname, "assemble-team-dmg.mjs"), root, out, version], {
-      stdio: "pipe",
-    });
+  function assemble(out, input = root) {
+    execFileSync(
+      process.execPath,
+      [join(__dirname, "assemble-team-dmg.mjs"), input, out, version],
+      {
+        stdio: "pipe",
+      },
+    );
     const base = new URL("https://example.invalid/v" + version + "/");
     const info = parseUpdateInfo(
       readFileSync(join(out, "latest-mac.yml"), "utf8"),
@@ -87,7 +91,18 @@ test("team feed selects the verified app for each Mac and preserves the arm64 fa
   const arm = assemble(join(root, "single"));
   assert.equal(arm.length, 2);
   assert.deepEqual(MacUpdater.filterFilesForArch(arm, false), []);
+  // A single pattern match is extracted directly into the download destination.
+  const flat = join(root, "flat");
+  assert.deepEqual(assemble(flat, join(root, "verified-arm64")), arm);
+  assert.equal(
+    readFileSync(join(flat, "Agent-Native-arm64.dmg"), "utf8"),
+    "Agent-Native-" + version + "-arm64.dmg",
+  );
   stage("x64");
+  assert.throws(
+    () => assemble(join(root, "intel-only"), join(root, "verified-x64")),
+    /Missing Agent-Native-.*-arm64\.zip/,
+  );
   const out = join(root, "both");
   const files = assemble(out);
   assert.equal(files.length, 4);

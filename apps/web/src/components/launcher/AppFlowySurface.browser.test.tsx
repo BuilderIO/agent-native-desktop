@@ -7,6 +7,8 @@ import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 
 const { source, confirm } = vi.hoisted(() => ({ source: vi.fn(), confirm: vi.fn() }));
 
+const rememberNativeInstall = vi.hoisted(() => vi.fn());
+vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
 vi.mock("@agent-native/shell", () => ({ registerAppCaptureTarget: () => () => {} }));
@@ -195,17 +197,46 @@ it("says so on an Intel Mac and offers no build", async () => {
     .not.toBeInTheDocument();
 });
 
-it("tells the Mods tab the assistant needs the build you make, not the official app", async () => {
-  serve(none, fresh);
+it("gets the local AppFlowy edition first and never builds user edits", async () => {
+  const current = serve(none, fresh);
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <AppFlowyDetailMods />
     </GTProvider>,
   );
+  await expect.element(screen.getByText("Installs AppFlowy first")).toBeVisible();
+  const get = screen.getByRole("button", { name: "Get Ask an assistant about selected text" });
+  await get.click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Install the build tools");
+  current.sourceStatus = { ...ready, changed: true };
+  await get.click();
   await expect
-    .element(screen.getByText(/comes with the AppFlowy you build on this Mac/))
-    .toBeVisible();
-  await expect
-    .element(screen.getByRole("switch", { name: "Ask an assistant about selected text" }))
-    .toBeDisabled();
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Open AppFlowy to finish setup.");
+  expect(actions()).not.toContain("appflowySourcePreview");
+  current.sourceStatus = { ...fresh, missingTools: [] };
+  await get.click();
+  await expect.element(get).toBeEnabled();
+  expect(actions().slice(-5)).toEqual([
+    "appflowySourceStatus",
+    "appflowySourcePrepare",
+    "appflowySourcePreview",
+    "appflowySourceSave",
+    "appflowySetAssistant",
+  ]);
+  expect(source).toHaveBeenCalledWith({ action: "appflowySourcePreview", reviewedPatch: "" });
+  expect(rememberNativeInstall).toHaveBeenCalledWith("appflowy", "0.15.3");
+});
+
+it("turns the assistant on and off from a Store card once a built AppFlowy exists", async () => {
+  serve({ ...none, installed: true, source: "edition", assistantAvailable: true }, ready);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppFlowyDetailMods />
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", { name: "Get Ask an assistant about selected text" });
+  await expect.element(get).toBeEnabled();
+  await get.click();
+  expect(source).toHaveBeenCalledWith({ action: "appflowySetAssistant", enabled: true });
 });

@@ -293,7 +293,12 @@ const otherOrigin = {
 function loadView(
   editionId: string,
   bytes: Buffer,
-  host: { origin?: string; top?: { document: object } } = {},
+  host: {
+    origin?: string;
+    top?: { document: object };
+    setTimeout?: (fn: () => void, ms: number) => unknown;
+    clearTimeout?: (handle: unknown) => void;
+  } = {},
 ) {
   const html = renderFigcraftView({
     editionId,
@@ -303,35 +308,46 @@ function loadView(
     module: "",
   });
   const script = html.split('<script type="module">')[1]!.split("</script>")[0]!;
-  const sent: { id: string; method: string; params: { uri?: string } }[] = [];
+  const sent: { id: string; method?: string; result?: unknown; params?: { uri?: string } }[] = [];
   const parent = {
     postMessage: (message: { id?: string }) => {
       if (message.id !== undefined) sent.push(message as (typeof sent)[number]);
     },
   };
-  const loading = { textContent: "" };
+  const loading = { textContent: "Loading FigCraft…" };
   const frame = {
     origin: host.origin ?? "null",
     top: host.top ?? otherOrigin,
     figcraftBytes: undefined as Uint8Array | undefined,
+    figcraftInit: undefined as ((ok: boolean) => void) | undefined,
     addEventListener: (_: string, handler: (event: unknown) => void) => {
       receive = handler;
     },
   };
   let receive!: (event: unknown) => void;
   let appended = 0;
+  let cleared = false;
+  let lastScript: { textContent?: string } | undefined;
   NodeVM.runInNewContext(script, {
     parent,
     self: frame,
     window: frame,
-    setTimeout,
-    clearTimeout,
+    setTimeout: host.setTimeout ?? setTimeout,
+    clearTimeout: host.clearTimeout ?? clearTimeout,
     atob,
     WebAssembly: { compile: async () => ({}) },
     document: {
       getElementById: () => loading,
       createElement: () => ({}),
-      body: { append: () => appended++, replaceChildren: () => {} },
+      body: {
+        append: (element?: { textContent?: string }) => {
+          lastScript = element;
+          appended++;
+        },
+        replaceChildren: () => {
+          cleared = true;
+        },
+      },
     },
   });
   const reply = (data: object) => receive({ source: parent, data: { jsonrpc: "2.0", ...data } });
@@ -341,12 +357,15 @@ function loadView(
   const until = async (count: number) => {
     for (let wait = 0; sent.length < count && wait < 100; wait++) await flush();
   };
-  const open = async () => {
+  const initialize = async () => {
     reply({
       id: sent[0]!.id,
       result: { protocolVersion: "2026-01-26", hostCapabilities: { serverResources: {} } },
     });
     await flush();
+  };
+  const open = async () => {
+    await initialize();
     reply({
       method: "ui/notifications/tool-result",
       params: { structuredContent: { appId: "figcraft", editionId } },
@@ -364,6 +383,7 @@ function loadView(
   return {
     sent,
     loading,
+    initialize,
     open,
     host: reply,
     frame,
@@ -371,6 +391,8 @@ function loadView(
     until,
     chunk,
     appended: () => appended,
+    cleared: () => cleared,
+    lastScript: () => lastScript?.textContent ?? "",
     loaded: () => frame.figcraftBytes && Buffer.from(frame.figcraftBytes),
   };
 }
@@ -434,4 +456,108 @@ it("refuses a FigCraft view that can reach the host page", async () => {
   await view.flush();
   expect(view.sent).toHaveLength(0);
   expect(view.loading.textContent).toContain("could not open");
+});
+
+it("ignores a late previous-edition tool-result on reconnect and stops on timeout", async () => {
+  const bytes = Buffer.alloc(4, 71);
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const fakeTimers = {
+    setTimeout: (fn: () => void) => {
+      const handle = nextTimer++;
+      timers.set(handle, fn);
+      return handle;
+    },
+    clearTimeout: (handle: unknown) => {
+      timers.delete(handle as number);
+    },
+  };
+
+  const fresh = loadView("edition-other1", bytes, fakeTimers);
+  await fresh.initialize();
+  fresh.host({
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { appId: "figcraft", editionId: id } },
+  });
+  await fresh.flush();
+  expect(fresh.loading.textContent).not.toContain("could not open");
+  expect(fresh.sent).toHaveLength(1);
+
+  fresh.host({
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { appId: "figcraft", editionId: "edition-other1" } },
+  });
+  await fresh.until(2);
+  fresh.host({ id: fresh.sent[1]!.id, result: fresh.chunk(0) });
+  await fresh.flush();
+  expect(fresh.appended()).toBe(1);
+  expect(fresh.loaded()).toEqual(bytes);
+
+  const errorResult = loadView("edition-other1", bytes, fakeTimers);
+  await errorResult.initialize();
+  errorResult.host({
+    method: "ui/notifications/tool-result",
+    params: { isError: true, structuredContent: { status: "stale_target" } },
+  });
+  await errorResult.flush();
+  expect(errorResult.loading.textContent).toContain("could not open");
+
+  timers.clear();
+  const stuck = loadView("edition-other1", bytes, fakeTimers);
+  await stuck.initialize();
+  stuck.host({
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { appId: "figcraft", editionId: id } },
+  });
+  await stuck.flush();
+  expect(timers.size).toBe(1);
+  for (const fire of timers.values()) fire();
+  expect(stuck.loading.textContent).toContain("could not open");
+});
+
+it("ignores a late tool-cancelled notification once the FigCraft module has loaded", async () => {
+  const bytes = Buffer.alloc(4, 72);
+  const view = loadView(id, bytes);
+  await view.open();
+  view.host({ id: view.sent[1]!.id, result: view.chunk(0) });
+  await view.flush();
+  expect(view.appended()).toBe(1);
+  expect(typeof view.frame.figcraftInit).toBe("function");
+
+  view.frame.figcraftInit!(true);
+  expect(view.frame.figcraftBytes).toBeUndefined();
+  expect(view.frame.figcraftInit).toBeUndefined();
+
+  view.host({ method: "ui/notifications/tool-cancelled", params: { reason: "stale" } });
+  await view.flush();
+  expect(view.loading.textContent).not.toContain("could not open");
+
+  view.host({ method: "ui/resource-teardown", id: "td-1" });
+  expect(view.cleared()).toBe(true);
+  expect(view.sent.at(-1)).toEqual({ jsonrpc: "2.0", id: "td-1", result: {} });
+});
+
+it("stops and clears buffered bytes if WebAssembly startup fails after download", async () => {
+  const bytes = Buffer.alloc(4, 73);
+  const view = loadView(id, bytes);
+  await view.open();
+  view.host({ id: view.sent[1]!.id, result: view.chunk(0) });
+  await view.flush();
+  expect(view.appended()).toBe(1);
+  expect(view.frame.figcraftBytes).not.toBeUndefined();
+
+  const tail = view.lastScript().split("\n").at(-1)!;
+  await NodeVM.runInNewContext(`(async () => {\n${tail}\n})()`, {
+    window: view.frame,
+    __wbg_init: async () => {
+      throw new RangeError("out of memory");
+    },
+  });
+  expect(view.loading.textContent).toContain("could not open");
+  expect(view.frame.figcraftBytes).toBeUndefined();
+  expect(view.frame.figcraftInit).toBeUndefined();
+
+  view.host({ method: "ui/resource-teardown", id: "td-2" });
+  expect(view.cleared()).toBe(true);
+  expect(view.sent.at(-1)).toEqual({ jsonrpc: "2.0", id: "td-2", result: {} });
 });

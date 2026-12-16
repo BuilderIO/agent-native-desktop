@@ -559,6 +559,25 @@ describe("launching an edition", () => {
     await expect(reopened.install()).rejects.toThrow(/Quit/);
   });
 
+  it("can open a mod installed before the base app", async () => {
+    const root = await tempDir();
+    const kept = await edition(root, "mod-first");
+    const log = spawnLog();
+    const app = appleSiliconApp(
+      root,
+      runner({ spawn: log.spawn, edition: async () => ({ appPath: kept.appPath }) }),
+    );
+    expect(await app.status()).toMatchObject({
+      installed: true,
+      edition: true,
+      appPath: kept.appPath,
+      version: githubDesktopSource.version,
+      outdated: false,
+    });
+    await app.launch();
+    expect(log.calls[0]?.file).toBe(kept.executable);
+  });
+
   it("opens the kept edition with your settings instead of the Store build", async () => {
     const root = await tempDir();
     await installed(root);

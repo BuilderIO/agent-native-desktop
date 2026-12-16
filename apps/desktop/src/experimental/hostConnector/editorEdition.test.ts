@@ -481,3 +481,130 @@ it("routes one external stdio connector to the scoped Desktop authority and rech
     await close();
   }
 });
+
+it("normalizes bundled default editor editions to stock across active-connection rollback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "desktop-default-stock-"),
+  );
+  const root = NodePath.join(tmp.path, "launcher");
+  const appId = "figcraft";
+  const hostId = "claude-desktop";
+  const version = "0.20.0";
+  const consent = createConsentStore(NodePath.join(root, "host-consent.json"));
+  await consent.grant({ hostId, appId, scopes: ["read", "launch"] });
+  const { editions } = await keepSyntheticEdition(root, tmp.path);
+  const ed1 = (await editions.activeDist(appId))!.id;
+  let served: { editionId: string; generation: number; theme: boolean } = {
+    editionId: ed1,
+    generation: 1,
+    theme: true,
+  };
+  let fallbackToDefault = false;
+  const opens: Array<{ editionId: string; generation: number }> = [];
+  const handler = createDesktopHandler({
+    root,
+    runtime: {
+      t3Supported: false,
+      packages: {
+        status: async () => ({ version, canRollback: false }),
+        version: () => version,
+        servedEditor: () => served,
+        ensure: async () => ({ url: "t3code://figcraft.artcraft.invalid/", version, checkedAt: 1 }),
+        rollback: async () => {
+          throw new Error("Unexpected rollback");
+        },
+      },
+      source: {
+        handle: async () => (await editions.status(appId)) as unknown as Record<string, unknown>,
+        editorEdition: async () => {
+          if (fallbackToDefault) return { id: "default" };
+          const active = await editions.activeDist(appId);
+          return active ? { id: active.id } : { id: "default" };
+        },
+      },
+    },
+    approve: async () => true,
+    renderer: async (request) => {
+      if (request.action === "open") {
+        opens.push({ editionId: request.editionId, generation: request.generation });
+        return { status: request.generation ? "opened" : "stale_target" };
+      }
+      return { status: "ok", target: "current", matchTheme: true, canUndo: false };
+    },
+  });
+  const run = (request: Record<string, unknown>) =>
+    handler(request, new AbortController().signal, () => {});
+
+  // Saved edition still on disk while Desktop fell back to bundled default stays unverified.
+  fallbackToDefault = true;
+  expect(await run({ name: "app_get_context", appId })).toMatchObject({
+    status: "ok",
+    verified: false,
+    editionId: "stock",
+    edition: { kind: "saved", editionId: ed1 },
+  });
+  fallbackToDefault = false;
+
+  // Verified saved edition before rollback.
+  expect(await run({ name: "app_get_context", appId, expectedEditionId: ed1 })).toMatchObject({
+    status: "ok",
+    verified: true,
+    editionId: ed1,
+    edition: { kind: "saved", editionId: ed1 },
+  });
+
+  // Roll back to stock while Desktop serves bundled editor-defaults ({ id: "default" }).
+  await editions.rollback(appId);
+  expect(await run({ name: "app_get_context", appId, expectedEditionId: ed1 })).toEqual({
+    status: "stale_target",
+  });
+  expect(await run({ name: "app_get_context", appId, expectedEditionId: "default" })).toEqual({
+    status: "stale_target",
+  });
+  const stockContext = await run({ name: "app_get_context", appId, expectedEditionId: "stock" });
+  expect(stockContext).toMatchObject({
+    status: "ok",
+    verified: true,
+    editionId: "stock",
+    edition: { kind: "stock", editionId: "stock" },
+  });
+  expect("servedId" in stockContext).toBe(false);
+
+  // Stale tab (still serving ed1) hides tools and refuses open_app with generation 0.
+  expect(await run({ name: "app_list_tools", appId })).toMatchObject({
+    status: "ok",
+    editionId: "stock",
+    tools: [],
+  });
+  expect(await run({ name: "open_app", appId, expectedEditionId: "stock" })).toMatchObject({
+    status: "stale_target",
+    editionId: "stock",
+  });
+  expect(opens.at(-1)).toEqual({ editionId: "stock", generation: 0 });
+
+  // Once the tab loads bundled default, tools and open_app match the served generation and report stock.
+  served = { editionId: "default", generation: 2, theme: true };
+  expect(await run({ name: "app_list_tools", appId })).toMatchObject({
+    status: "ok",
+    editionId: "stock",
+    tools: [
+      { name: "get_launcher_theme", readOnly: true },
+      { name: "set_launcher_theme", targetRequired: true, arguments: { enabled: "boolean" } },
+    ],
+  });
+  expect(await run({ name: "app_call_tool", appId, tool: "get_launcher_theme" })).toMatchObject({
+    status: "ok",
+    editionId: "stock",
+    matchTheme: true,
+  });
+  expect(await run({ name: "open_app", appId, expectedEditionId: "stock" })).toMatchObject({
+    status: "opened",
+    editionId: "stock",
+  });
+  expect(opens.at(-1)).toEqual({ editionId: "stock", generation: 2 });
+
+  // Revocation blocks all subsequent reads and opens.
+  await consent.revoke(hostId, appId);
+  expect(await run({ name: "app_get_context", appId })).toMatchObject({ status: "needs_consent" });
+  expect(await run({ name: "open_app", appId })).toMatchObject({ status: "needs_consent" });
+});

@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- One bounded request per local Unix socket.
 import { resolveDesktopAppControlAddress } from "@t3tools/shared/desktopAppControl";
+import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
@@ -28,12 +30,51 @@ async function endpoint(root: string, create: boolean) {
   const dir = await NodeFSP.lstat(directory);
   if (!dir.isDirectory() || dir.uid !== userId || (dir.mode & 0o077) !== 0)
     throw new Error("Unsafe local Desktop IPC directory.");
-  if (!create) {
-    const socket = await NodeFSP.lstat(address);
-    if (!socket.isSocket() || socket.uid !== userId || (socket.mode & 0o077) !== 0)
-      throw new Error("Unsafe local Desktop socket.");
-  }
+  if (!create) await privateSocket(address);
   return address;
+}
+
+async function privateSocket(address: string) {
+  const socket = await NodeFSP.lstat(address);
+  if (!socket.isSocket() || socket.uid !== process.getuid?.() || (socket.mode & 0o077) !== 0)
+    throw new Error("Unsafe local Desktop socket.");
+  return socket;
+}
+
+async function connectionRefused(address: string) {
+  const probe = NodeNet.createConnection(address);
+  try {
+    await NodeEvents.EventEmitter.once(probe, "connect", { signal: AbortSignal.timeout(500) });
+    return false;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ECONNREFUSED";
+  } finally {
+    probe.destroy();
+  }
+}
+
+async function bindDesktop(server: NodeNet.Server, address: string) {
+  const bind = async () => {
+    server.listen(address);
+    await NodeEvents.EventEmitter.once(server, "listening");
+  };
+  try {
+    await bind();
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EADDRINUSE")) throw error;
+    const existing = await privateSocket(address);
+    if (!(await connectionRefused(address))) throw error;
+    // Another restart may have claimed this path while the probe was in flight.
+    const current = NodeFS.lstatSync(address);
+    if (
+      current.dev !== existing.dev ||
+      current.ino !== existing.ino ||
+      current.ctimeMs !== existing.ctimeMs
+    )
+      throw error;
+    NodeFS.unlinkSync(address);
+    await bind();
+  }
 }
 
 function readLines(socket: NodeNet.Socket, limit: number, accept: (value: unknown) => void) {
@@ -82,10 +123,7 @@ export async function listenDesktop(root: string, handle: DesktopHandler) {
     });
   });
   server.maxConnections = 12;
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(address, () => resolve());
-  });
+  await bindDesktop(server, address);
   const close = () => {
     for (const socket of sockets) socket.destroy();
     return new Promise<void>((resolve) => server.close(() => resolve()));

@@ -49,20 +49,61 @@ it("retires Craft Anything from the Store without dropping local preferences on 
   expect(ensure).not.toHaveBeenCalled();
 });
 
-it("lists Agent Native Git as a native Store app with no preview flag", async () => {
-  setup();
-  vi.stubGlobal("launcherPackages", { source: async () => ({}), t3Supported: true });
-  const { editors, isNativeApp, canGet } = await import("./library");
-  const git = editors.find((app) => app.id === "agent-native-git");
-  expect(git).toMatchObject({
-    name: "GitHub Desktop",
-    source: "https://github.com/desktop/desktop",
+it("records an app installed by a mod without opening it or replacing user settings", async () => {
+  const { saved, ensure } = setup();
+  const { rememberNativeInstall, preferences, activeEditor } = await import("./library");
+  rememberNativeInstall("dbeaver", "26.3");
+  preferences("dbeaver", { schedule: "manual", mods: ["sql"] });
+  rememberNativeInstall("dbeaver", "26.4");
+  expect(saved().installed.dbeaver).toMatchObject({
+    version: "26.4",
+    schedule: "manual",
+    mods: ["sql"],
   });
-  expect(isNativeApp(git!)).toBe(true);
-  expect(canGet(git!)).toBe(true);
-  expect(editors.findIndex((app) => app.id === "agent-native-git")).toBeLessThan(
-    editors.findIndex((app) => app.id === "appflowy"),
+  expect(ensure).not.toHaveBeenCalled();
+  expect(activeEditor()).toBeNull();
+});
+
+it("keeps the current download active when a mod finishes installing another app", async () => {
+  const { ensure, saved } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const photo = library.editors.find((app) => app.id === "photocraft")!;
+  const pending = Promise.withResolvers<{ url: string; version: string; checkedAt: number }>();
+  ensure.mockReturnValueOnce(pending.promise);
+  const download = library.acquire(fig, "get");
+  library.rememberNativeInstall("dbeaver", "26.4");
+  await library.acquire(photo, "open");
+  expect(ensure).toHaveBeenCalledOnce();
+  pending.resolve({ url: "t3code://figcraft.artcraft.invalid/", version: "1", checkedAt: 1000 });
+  await download;
+  expect(library.activeEditor()).toBe("figcraft");
+  expect(saved().installed.dbeaver.version).toBe("26.4");
+  expect(saved().installed.figcraft.version).toBe("1");
+});
+
+it("hides GitHub Desktop without disabling installed copies", async () => {
+  const { saved } = setup();
+  const id = "agent-native-git";
+  const previous = { version: "4.0.0", checkedAt: 123, mods: [], schedule: "manual" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: { [id]: previous }, pins: [], recent: [] }),
   );
+  const source = vi.fn(async () => ({ git: { installed: true, version: previous.version } }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const git = library.editors.find((app) => app.id === id)!;
+  expect(library.canGet(git)).toBe(false);
+  await library.acquire(git, "get");
+  expect(source).not.toHaveBeenCalled();
+  await library.acquire(git, "open");
+  expect(source).toHaveBeenCalledWith({ action: "gitStatus" });
+  expect(saved().installed[id].version).toBe(previous.version);
+  library.closeEditor(id);
+  await library.removeEditor(git);
+  expect(source).toHaveBeenLastCalledWith({ action: "gitRemove" });
+  expect(saved().installed[id]).toBeUndefined();
 });
 
 it("offers theme matching only for the compatible local editor and remembers opt-out per app", async () => {
@@ -989,3 +1030,36 @@ it.each([
     }
   },
 );
+
+it("keeps a failed native install out of Recent and exposes readiness before the picker closes on retry", async () => {
+  const { saved } = setup();
+  const source = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Download interrupted"))
+    .mockResolvedValueOnce({ dbeaver: { version: "26.3.0" } });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const { acquire, editors, pendingAppSetup, activeEditor } = await import("./library");
+  const app = editors.find((a) => a.id === "dbeaver")!;
+  const gate = Promise.withResolvers<void>();
+  const beforeOpen = vi.fn(() => gate.promise);
+  const first = acquire(app, "get", undefined, false, beforeOpen);
+  await expect(pendingAppSetup(app.id)).resolves.toBe(false);
+  await first;
+  expect(beforeOpen).not.toHaveBeenCalled();
+  expect(saved().installed?.[app.id]).toBeUndefined();
+  expect(saved().recent ?? []).not.toContain(app.id);
+  expect(activeEditor()).toBeNull();
+  const retry = acquire(app, "get", undefined, false, beforeOpen);
+  await expect(pendingAppSetup(app.id)).resolves.toBe(true);
+  expect(beforeOpen).toHaveBeenCalledOnce();
+  expect(activeEditor()).toBeNull();
+  gate.resolve();
+  await retry;
+  expect(activeEditor()).toBe(app.id);
+  expect(saved().recent).toEqual([app.id]);
+  expect(pendingAppSetup(app.id)).toBeUndefined();
+  expect(source.mock.calls.map(([req]) => req.action)).toEqual([
+    "dbeaverInstall",
+    "dbeaverInstall",
+  ]);
+});

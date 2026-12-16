@@ -810,6 +810,25 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ),
       ),
     );
+    if (
+      primaryState === "disabled" ||
+      primaryState === "exhausted" ||
+      primaryState === "cannot generate text" ||
+      primaryState === "ready"
+    ) {
+      const restricted = yield* service
+        .generateThreadTitle({
+          cwd: "/tmp",
+          message: "app title",
+          linkedContext: "",
+          modelSelection: selection,
+          projectId,
+          allowProviderFallback: false,
+        })
+        .pipe(Effect.exit);
+      expect(Exit.isSuccess(restricted)).toBe(primaryState === "ready");
+      expect(calls.splice(0)).toEqual(primaryState === "ready" ? [selection] : []);
+    }
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",

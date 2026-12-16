@@ -169,6 +169,77 @@ async function readState(dir: string): Promise<State> {
   return state;
 }
 
+// A prepared update already contains the exact fetched source, diff and pending
+// revision. Resume only the remaining renames, even if upstream has since moved.
+async function finishGithubUpdate(dir: string) {
+  const stage = join(dir, "github-update");
+  if (!(await stat(stage))) return;
+  await directory(stage);
+  const next = join(stage, "next");
+  if (await stat(next)) {
+    const workspace = await directory(join(dir, "workspace"));
+    for (const name of ["source", "update.diff"]) {
+      const incoming = join(stage, name);
+      if (!(await stat(incoming))) continue;
+      const current = join(workspace, name);
+      if (await stat(current)) {
+        const previous = join(workspace, "source-previous");
+        // An interrupted older client can already have displaced the only edited copy.
+        const keep =
+          name === "source" && !(await stat(previous))
+            ? previous
+            : join(workspace, `recovered-${token()}-${name}`);
+        await NodeFSP.rename(current, keep);
+      }
+      await NodeFSP.rename(incoming, current);
+    }
+    await NodeFSP.rename(next, join(dir, "editions.json"));
+  }
+  await NodeFSP.rm(stage, { recursive: true, force: true });
+}
+
+// The replacement can be edited after a crash. Carry just those edits into
+// the displaced draft, without copying unchanged files from the Undo target.
+async function carryEdits(
+  workspace: string,
+  current: string,
+  target: string | undefined,
+  displaced: string,
+) {
+  const currentInfo = await stat(current);
+  if (!currentInfo) return;
+  const targetInfo = target ? await stat(target) : undefined;
+  if (
+    currentInfo.isFile() &&
+    target &&
+    targetInfo?.isFile() &&
+    currentInfo.size === targetInfo.size &&
+    (await readFile(current)).equals(await readFile(target))
+  )
+    return;
+
+  const old = await stat(displaced);
+  if (old && old.isDirectory() !== currentInfo.isDirectory()) {
+    // A file and a directory cannot share the same name. Keep both outside the served edition.
+    await NodeFSP.rename(
+      current,
+      join(workspace, `recovered-${token()}-${NodePath.basename(current)}`),
+    );
+  } else if (currentInfo.isDirectory()) {
+    if (!old) await NodeFSP.mkdir(displaced);
+    for (const name of await NodeFSP.readdir(current)) {
+      await carryEdits(
+        workspace,
+        join(current, name),
+        target && targetInfo?.isDirectory() ? join(target, name) : undefined,
+        join(displaced, name),
+      );
+    }
+  } else {
+    await NodeFSP.rename(current, displaced);
+  }
+}
+
 // The rename of next to editions.json commits the workspace swap. If the app quit
 // before that rename, put the displaced paths back before exposing the workspace.
 async function recoverEdition(dir: string) {
@@ -179,6 +250,18 @@ async function recoverEdition(dir: string) {
   if ((await stat(join(stage, "next"))) && (await stat(old))) {
     await directory(old);
     const workspace = await directory(join(dir, "workspace"));
+    const { previous } = await readState(dir);
+    if (previous && ((await stat(join(old, "app.json"))) || (await stat(join(old, "public"))))) {
+      const next: State = JSON.parse((await readFile(join(stage, "next"), 16 * 1024)).toString());
+      if (next.saved?.id === previous.id) {
+        const target = await directory(join(dir, previous.id));
+        for (const name of ["app.json", "public"]) {
+          const backup = join(old, name);
+          if (await stat(backup))
+            await carryEdits(workspace, join(workspace, name), join(target, name), backup);
+        }
+      }
+    }
     for (const name of ["source", "app.json", "public", "source-previous", "update.diff"]) {
       const backup = join(old, name);
       if (!(await stat(backup))) continue;
@@ -302,10 +385,12 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     const dir = await directory(join(await directory(base), id));
     let ready = opened.get(id);
     if (!ready) {
-      ready = recoverEdition(dir).catch((error) => {
-        opened.delete(id);
-        throw error;
-      });
+      ready = finishGithubUpdate(dir)
+        .then(() => recoverEdition(dir))
+        .catch((error) => {
+          opened.delete(id);
+          throw error;
+        });
       opened.set(id, ready);
     }
     await ready;
@@ -396,6 +481,22 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     setGithub: change((dir, state, _id, github: GitHubImport) =>
       publish(dir, state, { ...state, github }),
     ),
+
+    stageGithubUpdate: change(async (dir, state, id, github: GitHubImport, stage: string) => {
+      await NodeFSP.access(join(dir, "workspace"), NodeFSP.constants.W_OK);
+      await NodeFSP.writeFile(join(stage, "next"), JSON.stringify({ ...state, github }), {
+        flag: "wx",
+        flush: true,
+      });
+      await NodeFSP.rename(stage, join(dir, "github-update"));
+      try {
+        await finishGithubUpdate(dir);
+      } catch (error) {
+        // A retry in this process must recover first, just like a cold launch.
+        opened.delete(id);
+        throw error;
+      }
+    }),
 
     async draftDigest(id: string) {
       const { dir } = await project(id);

@@ -14,7 +14,10 @@ vi.mock("./sourceClient", () => ({
   source,
 }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: vi.fn() }));
-vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.mock(import("./useSourceChat"), async (original) => ({
+  ...(await original()),
+  useSourceChat: () => vi.fn(),
+}));
 
 const appflowy = () => editors.find((editor) => editor.id === "appflowy")!;
 const actions = () => source.mock.calls.map(([call]) => call.action);
@@ -58,9 +61,12 @@ it("offers Set up on the card and the detail page, and says it is built here", a
     .element(screen.getByText(/AppFlowy is built on this Mac, then opens separately/))
     .toBeVisible();
   await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect
-    .element(screen.getByText(/comes with the AppFlowy you build on this Mac/))
-    .toBeVisible();
+  const name = "Ask an assistant about selected text";
+  await expect.element(screen.getByRole("button", { name: `Get ${name}` })).toBeEnabled();
+  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name, exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
+  expect(actions()).not.toContain("appflowySourcePrepare");
 });
 
 // Runs last: opening AppFlowy records it in the shared launcher session.

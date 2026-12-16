@@ -62,6 +62,8 @@ export interface BranchNameGenerationResult {
 }
 
 export interface ThreadTitleGenerationInput {
+  /** A first app prompt is scoped to the selected chat provider, even on failure. */
+  allowProviderFallback?: boolean | undefined;
   linkedContext?: string | undefined;
   cwd: string;
   message: string;

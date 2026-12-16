@@ -17,6 +17,7 @@ import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
+import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
@@ -1029,7 +1030,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434";
+    const newId = "t3:6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -1139,6 +1140,7 @@ it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
 });
 
 it.each([
+  [sidebarV4, sidebar],
   [sidebarV3, sidebar],
   [previousSidebar, sidebar],
   [sidebarV2, sidebar],
@@ -2056,6 +2058,137 @@ it("reviews a release after a skipped one, and never one withdrawn during setup"
     await author.dispose();
     await recipient.dispose();
     await late.dispose();
+    await tmp.remove();
+  }
+});
+
+it("cancels editorStageTeam without staging if the launcher quits or window closes during recheck", async () => {
+  const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-recheck-"));
+  const { editorOpts, teamDir } = await squooshTestSource(tmp);
+  const directory = createDirectoryTeamService({
+    root: teamDir,
+    identity: { email: "author@example.test", name: "Author" },
+  });
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  const label = (value: string) => `export const LABEL = "${value}";\n`;
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", teamDir);
+  vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", "author@example.test");
+  const author = createSourceLauncher(
+    NodePath.join(tmp.path, "author"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  vi.unstubAllEnvs();
+
+  let listCalls = 0;
+  let onList: ((call: number) => Promise<void>) | undefined;
+  const recipientService = (): TeamModService => ({
+    submit: (input) => directory.submit(input),
+    get: (key) => directory.get(key),
+    withdraw: (key) => directory.withdraw(key),
+    async list(query) {
+      listCalls += 1;
+      await onList?.(listCalls);
+      return directory.list(query);
+    },
+  });
+  const makeRecipient = (name: string) => {
+    vi.stubEnv("AGENT_NATIVE_ISOLATED", undefined);
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_DIR", undefined);
+    vi.stubEnv("AGENT_NATIVE_TEAM_MODS_AS", undefined);
+    try {
+      return createSourceLauncher(
+        NodePath.join(tmp.path, name),
+        "t3code://app",
+        () => undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        recipientService,
+        editorOpts,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  const bob = makeRecipient("bob");
+  const carol = makeRecipient("carol");
+  try {
+    const { workspace } = (await author.handle({ action: "editorPrepare", id: "squoosh" })) as {
+      workspace: string;
+    };
+    await NodeFSP.writeFile(NodePath.join(workspace, file), label("V1"));
+    const { patch } = (await author.handle({ action: "editorReview", id: "squoosh" })) as {
+      patch: string;
+    };
+    await author.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: patch });
+    await author.handle({ action: "editorSave", id: "squoosh" });
+    const { share } = (await author.handle({ action: "editorShare", id: "squoosh" })) as {
+      share: { patch: string; base: string };
+    };
+    const { key } = await directory.submit({
+      package: {
+        version: 1,
+        app: "squoosh",
+        base: share.base,
+        id: "label",
+        name: "Label",
+        instructions: "Rename the label.",
+        patch: share.patch,
+      },
+      listing: { title: "Label", summary: "Renames the label." },
+    });
+
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    onList = async (call) => {
+      if (call !== 2) return;
+      reached.resolve();
+      await release.promise;
+    };
+    const inflight = bob.handle({ action: "editorStageTeam", id: "squoosh", teamKey: key });
+    await reached.promise;
+    const quitting = bob.dispose();
+    release.resolve();
+    await expect(inflight).resolves.toMatchObject({ setupIssue: "cancelled" });
+    await quitting;
+    const bobApp = NodePath.join(tmp.path, "bob", "editor-source", "squoosh");
+    expect(await NodeFSP.readFile(NodePath.join(bobApp, "workspace", file), "utf8")).toBe(
+      label("Stock Squoosh"),
+    );
+    await expect(NodeFSP.stat(NodePath.join(bobApp, "team-revisions.json"))).rejects.toThrow(
+      "ENOENT",
+    );
+
+    let destroyed = false;
+    listCalls = 0;
+    onList = async (call) => {
+      if (call === 2) destroyed = true;
+    };
+    await expect(
+      carol.handle({ action: "editorStageTeam", id: "squoosh", teamKey: key }, {
+        isDestroyed: () => destroyed,
+      } as never),
+    ).resolves.toMatchObject({ setupIssue: "cancelled" });
+    const carolApp = NodePath.join(tmp.path, "carol", "editor-source", "squoosh");
+    expect(await NodeFSP.readFile(NodePath.join(carolApp, "workspace", file), "utf8")).toBe(
+      label("Stock Squoosh"),
+    );
+    await expect(NodeFSP.stat(NodePath.join(carolApp, "team-revisions.json"))).rejects.toThrow(
+      "ENOENT",
+    );
+  } finally {
+    await author.dispose();
+    await bob.dispose();
+    await carol.dispose();
     await tmp.remove();
   }
 });

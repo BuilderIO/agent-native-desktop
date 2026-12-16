@@ -9,6 +9,7 @@ import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppPublishing, GitHubGet, AppListingPane } from "./CommunityApps";
+import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarProvider } from "../ui/sidebar";
 import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
@@ -214,11 +215,19 @@ it("retries an unavailable GitHub update after reopening the saved app", async (
   });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <AppPublishing id="studio" disabled={false} onPublish={vi.fn()} />
+      <AppPublishing id="studio" disabled={false} onPublish={vi.fn()}>
+        {(actions) => (
+          <Menu>
+            <MenuTrigger>App options</MenuTrigger>
+            <MenuPopup>{actions}</MenuPopup>
+          </Menu>
+        )}
+      </AppPublishing>
     </GTProvider>,
   );
   try {
-    await screen.getByRole("button", { name: "Retry update" }).click();
+    await screen.getByRole("button", { name: "App options" }).click();
+    await page.getByRole("menuitem", { name: "Retry update" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect.element(page.getByRole("alert")).toHaveTextContent("Repository unavailable");
     expect(start).not.toHaveBeenCalled();

@@ -9,7 +9,8 @@ import {
   useWorkspaceAppMode,
   workspaceAppHoldsKeyboard,
 } from "@agent-native/shell";
-import { useThreadReopenApp } from "../appChatStore";
+import { useAppLaunch, useThreadReopenApp } from "../appChatStore";
+import { resolveOriginAppLabel } from "../lib/originAppLabel";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { m } from "../i18n/messages";
@@ -168,9 +169,9 @@ import {
 } from "react";
 import { lazy, Suspense } from "react";
 import { useSideToolBridge } from "./launcher/sideTools";
-import { setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
+import { editors, setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
 import { SidebarBrand } from "./launcher/SidebarBrand";
-import { sidebarAppearance } from "./launcher/sidebarAppearance";
+import { appChatHeading, sidebarAppearance } from "./launcher/sidebarAppearance";
 import {
   LauncherSideChatContext,
   setExploringWithoutAI,
@@ -541,7 +542,11 @@ export default function ChatView(props: ChatViewProps) {
   const embedded = parentPanel !== undefined;
   const launcherChat = use(LauncherSideChatContext) && !embedded;
   // A library editor whose app pane is hidden leaves this chat as the only pane.
-  const editorPaneHidden = useLibrary().appPaneHidden && launcherChat;
+  const library = useLibrary();
+  const buildDraft = launcherChat
+    ? library.tabs.find((tab) => tab.app.id === library.active)?.buildDraft
+    : undefined;
+  const editorPaneHidden = launcherChat && library.appPaneHidden;
   const compactComposer = workspaceCompact || (launcherChat && !editorPaneHidden);
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -1313,9 +1318,10 @@ export default function ChatView(props: ChatViewProps) {
     !isServerThread && draftFallback
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
-  const hasAppTabs = useLauncherThreads(
-    (threads) => !!activeThreadKey && !!threads.get(activeThreadKey)?.active,
+  const appTabs = useLauncherThreads((threads) =>
+    activeThreadKey ? threads.get(activeThreadKey) : undefined,
   );
+  const hasAppTabs = !!appTabs?.active;
   const handleNewThreadInActiveProject = () => {
     if (launcherChat) {
       if (activeProjectRef)
@@ -1873,15 +1879,18 @@ export default function ChatView(props: ChatViewProps) {
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
-  const isDraftHeroState = resolveDraftHeroState({
-    isLocalDraftThread,
-    hasTimelineEntries: !timelineEmpty,
-    isWorking,
-    draftHeroDockRequested,
-    backgroundSubmissionPending,
-    hasWorktreeSetupCard: worktreeSetup !== null,
-    appPanelCompact: compactComposer || browserChatBeside,
-  });
+  const buildHero = buildDraft === draftId && timelineEmpty && !isWorking;
+  const isDraftHeroState =
+    !buildDraft &&
+    resolveDraftHeroState({
+      isLocalDraftThread,
+      hasTimelineEntries: !timelineEmpty,
+      isWorking,
+      draftHeroDockRequested,
+      backgroundSubmissionPending,
+      hasWorktreeSetupCard: worktreeSetup !== null,
+      appPanelCompact: compactComposer || browserChatBeside,
+    });
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
     composerAnchorRef: draftHeroComposerAnchorRef,
@@ -2448,6 +2457,18 @@ export default function ChatView(props: ChatViewProps) {
 
   const workspaceApp = useWorkspaceApp();
   const workspaceAppMode = useWorkspaceAppMode();
+  // A cold restore can select a different tab or leave the app pane closed.
+  // The original launch still owns the empty thread's provisional title.
+  const launch = useAppLaunch(activeThreadKey ?? "");
+  const launchedName =
+    launch &&
+    ("workspace" in launch
+      ? launch.workspace.displayName
+      : editors.find((editor) => editor.id === launch.editor)?.name);
+  const appChatName =
+    launchedName ??
+    resolveOriginAppLabel(workspaceAppEntryList, activeThread?.originApp)?.displayName ??
+    (brandedHeader ? (appTabs?.name ?? workspaceApp?.displayName) : undefined);
   const reopenAppKey = useThreadReopenApp(activeThreadKey, activeThread?.originApp);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
@@ -3322,6 +3343,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     launcherChat,
+    appChatName,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -3787,8 +3809,8 @@ export default function ChatView(props: ChatViewProps) {
   const appChatActions = launcherChat
     ? {
         onNewChatBesideApp: handleNewThreadInActiveProjectStable,
-        onCloseChatBesideApp: editorPaneHidden ? undefined : toggleEditorChat,
-        onOpenAppPane: editorPaneHidden ? () => setAppPaneHidden(false) : undefined,
+        onCloseChatBesideApp: editorPaneHidden || buildDraft ? undefined : toggleEditorChat,
+        onOpenAppPane: editorPaneHidden && !buildDraft ? () => setAppPaneHidden(false) : undefined,
       }
     : workspaceCompact
       ? { onNewChatBesideApp: startNewChatBesideApp, onCloseChatBesideApp: toggleWorkspaceAppChat }
@@ -3910,7 +3932,16 @@ export default function ChatView(props: ChatViewProps) {
                 isServerThread={isServerThread}
                 activeThreadTitle={alwaysOnBotDisplayName({
                   isDefault: activeThread.id === ALWAYS_ON_DEFAULT_THREAD_ID,
-                  name: activeThread.title,
+                  name: appChatHeading({
+                    title: activeThread.title,
+                    appName: appChatName,
+                    renamed: activeThreadShell?.titleRenamed,
+                    provider: selectedProviderEntry?.displayName,
+                    driver: selectedProvider,
+                    agentId: selectedProviderEntry?.acpRegistryAgentId,
+                    model: activeUsageModel,
+                    draft: !isServerThread,
+                  }),
                 })}
                 activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
                 activeProject={activeProject ?? null}
@@ -4083,7 +4114,9 @@ export default function ChatView(props: ChatViewProps) {
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
                   onScrollToEnd={scrollToEnd}
-                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading || compactComposer}
+                  hideEmptyPlaceholder={
+                    buildHero || isDraftHeroState || threadDetailLoading || compactComposer
+                  }
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined
@@ -4115,7 +4148,7 @@ export default function ChatView(props: ChatViewProps) {
               data-chat-composer-overlay="true"
               className={cn(
                 "scrollbar-gutter-both",
-                isDraftHeroState
+                isDraftHeroState || buildHero
                   ? "pointer-events-none absolute inset-0 z-20 flex min-h-0 items-start overflow-auto"
                   : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2",
               )}
@@ -4128,6 +4161,11 @@ export default function ChatView(props: ChatViewProps) {
                   data-chat-composer-stack="true"
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
+                  {buildHero ? (
+                    <h1 className="mb-6 text-center font-semibold text-2xl tracking-tight text-foreground sm:text-3xl">
+                      {gt("What would you like to build?")}
+                    </h1>
+                  ) : null}
                   {isDraftHeroState ? (
                     <div
                       className={
@@ -4196,6 +4234,7 @@ export default function ChatView(props: ChatViewProps) {
                           </Suspense>
                         )}
                       {launcherChat &&
+                      !buildDraft &&
                       composerMounted &&
                       !isWorking &&
                       !queuedRunEdit.isEditing &&
@@ -4505,6 +4544,19 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
+                      {buildHero && composerMounted ? (
+                        <Suspense fallback={null}>
+                          <EditorSuggestions
+                            buildIdeas
+                            workspaceRoot={activeProjectCwd}
+                            target={composerDraftTarget}
+                            last={undefined}
+                            onPick={(prompt) =>
+                              void deliverAppChat({ prompt, submit: false, reveal: true })
+                            }
+                          />
+                        </Suspense>
+                      ) : null}
                       {isDraftHeroState && composerBannerItems.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows pin the composer to the bottom, where an out-of-flow notice

@@ -10,23 +10,26 @@ import {
   PanelLeftIcon,
   PanelsTopLeftIcon,
   RotateCcwIcon,
+  SaveIcon,
   Trash2Icon,
 } from "lucide-react";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useComposerDraftStore } from "~/composerDraftStore";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import {
   closeEditor,
   forgetLocalApp,
   localAppUrl,
   readLocalApps,
+  revealBuiltApp,
   setEditor,
   updateLocalApp,
   type LocalApp,
@@ -39,11 +42,15 @@ type Change = "localSave" | "localDiscard" | "localRollback" | "localRemove";
 export function LocalAppEditor({
   app,
   url,
+  buildDraft,
+  actionsHost,
   visible = true,
   chatVisible,
 }: {
   app: LocalApp;
   url: string;
+  buildDraft?: DraftId | undefined;
+  actionsHost: HTMLDivElement | null;
   visible?: boolean;
   chatVisible: boolean;
 }) {
@@ -53,7 +60,7 @@ export function LocalAppEditor({
   const router = useRouter();
   const target = useThreadRouteTarget();
   const [draft, setDraft] = useState(
-    chatVisible && target?.kind === "draft" ? target.draftId : null,
+    buildDraft ?? (chatVisible && target?.kind === "draft" ? target.draftId : null),
   );
   const promoted = useComposerDraftStore((store) =>
     draft
@@ -71,6 +78,45 @@ export function LocalAppEditor({
   const [error, setError] = useState("");
   const writing = threadRuntimeIsActive(thread?.runtime);
   const id = app.localId;
+
+  // A completed turn can be a question or a plan. Only a validated snapshot
+  // from this draft's own promoted thread may open the preview.
+  const buildRun =
+    buildDraft &&
+    chatVisible &&
+    !writing &&
+    target?.kind === "server" &&
+    promoted?.threadId === target.threadRef.threadId &&
+    promoted.environmentId === target.threadRef.environmentId &&
+    !thread?.hasPendingApprovals &&
+    !thread?.hasPendingUserInput &&
+    thread?.latestRun?.status === "completed"
+      ? thread.latestRun.runId
+      : null;
+  const requested = useRef<{ run: string; url: Promise<string> } | null>(null);
+  const [ready, setReady] = useState<{ run: string; url: string } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Snapshot the local workspace once per settled build turn, even across route changes.
+  useEffect(() => {
+    if (!buildRun) return;
+    let current = true;
+    if (requested.current?.run !== buildRun)
+      requested.current = { run: buildRun, url: localAppUrl("localPreview", id) };
+    void requested.current.url.then(
+      (url) => {
+        if (current) setReady({ run: buildRun, url });
+      },
+      () => {}, // No index yet. The next completed turn can try again.
+    );
+    return () => {
+      current = false;
+    };
+  }, [buildRun, id]);
+  const staged = buildDraft && ready?.run === buildRun ? ready.url : "";
+  function revealPreview() {
+    if (!buildDraft || !staged || !revealBuiltApp(app.id, buildDraft)) return;
+    setPreview(staged);
+    setCanSave(true);
+  }
 
   const lastListing = useRef<{ id: string; stamp: string } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check listing metadata when a local source turn settles, without reading app content.
@@ -189,11 +235,12 @@ export function LocalAppEditor({
     );
   }
 
-  const activeUrl = preview || url;
+  const activeUrl = staged || preview || url;
+  const viewingListing = listing && chatVisible && !writing;
   const emptyReason = gt("Preview the app before capturing its screen.");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
   useLayoutEffect(() => {
-    if (!visible || (listing && chatVisible)) return;
+    if (!visible || viewingListing) return;
     if (!activeUrl) {
       return registerAppCaptureTarget({
         key: "editor:" + app.id,
@@ -214,7 +261,7 @@ export function LocalAppEditor({
       token: `${app.id}:${activeUrl}:${revision}`,
       getElement: () => frameRef.current,
     });
-  }, [visible, app.id, app.name, activeUrl, revision, emptyReason, listing, chatVisible]);
+  }, [visible, app.id, app.name, activeUrl, revision, emptyReason, viewingListing]);
 
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
@@ -222,139 +269,137 @@ export function LocalAppEditor({
       if (!busy) void run(toggleChat, gt("Could not open the app workspace."));
     });
   }
-  if (listing && chatVisible && !writing)
-    return <AppListingPane id={id} close={() => showListing(false)} />;
-  return (
-    <div ref={bindChat} className="flex size-full min-w-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Button
-          size="sm"
-          variant="ghost"
+  function options(publishing?: ReactNode) {
+    return (
+      <Menu>
+        <MenuTrigger
           disabled={busy}
-          onClick={() => void run(toggleChat, gt("Could not open the app workspace."))}
+          render={<Button size="icon-sm" variant="ghost" aria-label={gt("App options")} />}
         >
-          <PanelLeftIcon />
-          {chatVisible ? gt("Hide chat") : gt("Edit with agent")}
-        </Button>
-        <span role="status" className="flex-1 text-xs text-muted-foreground">
-          {writing
-            ? gt("Working…")
-            : preview
-              ? gt("Unsaved preview")
-              : app.saved
-                ? url
-                  ? gt("Saved version")
-                  : gt("Could not reopen this app. Try again from My Apps.")
-                : null}
-        </span>
-        <Button
-          size="sm"
-          variant={preview || app.saved ? "outline" : "default"}
-          disabled={busy || writing}
-          onClick={() => void inspect()}
-        >
-          <EyeIcon />
-          {preview ? gt("Refresh preview") : gt("Preview")}
-        </Button>
-        {preview ? (
-          <Button
-            size="sm"
-            disabled={busy || writing || !canSave}
-            onClick={() => void change("localSave")}
-          >
-            {app.saved ? gt("Save changes") : gt("Keep in My Apps")}
-          </Button>
-        ) : null}
-        {app.saved && !preview ? (
-          <AppPublishing
-            onPublish={() =>
-              void run(async () => {
-                if (!chatVisible) await toggleChat();
-                showListing(true);
-              }, gt("Could not open the app workspace."))
-            }
-            key={revision}
-            id={id}
-            disabled={busy || writing}
-          />
-        ) : null}
-        <Menu>
-          <MenuTrigger
-            disabled={busy}
-            render={<Button size="icon-sm" variant="ghost" aria-label={gt("App options")} />}
-          >
-            <EllipsisIcon />
-          </MenuTrigger>
-          <MenuPopup align="end">
+          <EllipsisIcon />
+        </MenuTrigger>
+        <MenuPopup align="end" width="content">
+          <MenuItem onClick={() => void run(toggleChat, gt("Could not open the app workspace."))}>
+            <PanelLeftIcon />
+            {chatVisible ? gt("Hide chat") : gt("Edit with agent")}
+          </MenuItem>
+          {(!activeUrl || preview || chatVisible) && (
+            <MenuItem disabled={writing} onClick={() => void inspect()}>
+              <EyeIcon />
+              {activeUrl ? gt("Refresh preview") : gt("Preview")}
+            </MenuItem>
+          )}
+          {preview && (
+            <MenuItem disabled={writing || !canSave} onClick={() => void change("localSave")}>
+              <SaveIcon />
+              {app.saved ? gt("Save changes") : gt("Keep in My Apps")}
+            </MenuItem>
+          )}
+          {publishing}
+          <MenuSeparator />
+          {(!app.saved || preview || chatVisible) && (
             <MenuItem disabled={writing} onClick={() => void change("localDiscard")}>
               <RotateCcwIcon />
               {app.saved ? gt("Discard changes") : gt("Discard draft")}
             </MenuItem>
-            {app.canRollback && !preview ? (
-              <MenuItem disabled={writing} onClick={() => void change("localRollback")}>
-                <RotateCcwIcon />
-                {gt("Undo last save")}
-              </MenuItem>
-            ) : null}
-            {app.saved ? (
-              <MenuItem
-                disabled={writing}
-                onClick={() =>
+          )}
+          {app.canRollback && !preview ? (
+            <MenuItem disabled={writing} onClick={() => void change("localRollback")}>
+              <RotateCcwIcon />
+              {gt("Undo last save")}
+            </MenuItem>
+          ) : null}
+          {app.saved ? (
+            <MenuItem
+              disabled={writing}
+              onClick={() =>
+                void run(async () => {
+                  await source({ action: "localExport", id });
+                }, gt("Could not export this app. Choose another folder and try again."))
+              }
+            >
+              <FolderOutputIcon />
+              {gt("Export to folder…")}
+            </MenuItem>
+          ) : null}
+          {app.saved ? (
+            <MenuItem
+              variant="destructive"
+              disabled={writing}
+              onClick={() => void change("localRemove")}
+            >
+              <Trash2Icon />
+              {gt("Remove from My Apps")}
+            </MenuItem>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+    );
+  }
+
+  // Keep the same browsing context under the listing, including unsaved in-app fields.
+  return (
+    <>
+      {viewingListing && <AppListingPane id={id} close={() => showListing(false)} />}
+      <div ref={bindChat} className={viewingListing ? "hidden" : "flex size-full min-w-0 flex-col"}>
+        {visible &&
+          !viewingListing &&
+          actionsHost &&
+          createPortal(
+            app.saved && !preview ? (
+              <AppPublishing
+                onPublish={() =>
                   void run(async () => {
-                    await source({ action: "localExport", id });
-                  }, gt("Could not export this app. Choose another folder and try again."))
+                    if (!chatVisible) await toggleChat();
+                    showListing(true);
+                  }, gt("Could not open the app workspace."))
                 }
+                key={revision}
+                id={id}
+                disabled={busy || writing}
               >
-                <FolderOutputIcon />
-                {gt("Export to folder…")}
-              </MenuItem>
-            ) : null}
-            {app.saved ? (
-              <MenuItem
-                variant="destructive"
-                disabled={writing}
-                onClick={() => void change("localRemove")}
-              >
-                <Trash2Icon />
-                {gt("Remove from My Apps")}
-              </MenuItem>
-            ) : null}
-          </MenuPopup>
-        </Menu>
+                {options}
+              </AppPublishing>
+            ) : (
+              options()
+            ),
+            actionsHost,
+          )}
+        {error || (app.saved && !activeUrl) ? (
+          <p role="alert" className="border-b px-4 py-2 text-sm text-destructive">
+            {error || gt("Could not reopen this app. Try again from My Apps.")}
+          </p>
+        ) : null}
+        {activeUrl ? (
+          <iframe
+            ref={frameRef}
+            key={revision}
+            title={app.name}
+            className="min-h-0 w-full flex-1 border-0"
+            // oxlint-disable-next-line react/iframe-missing-sandbox -- Desktop serves each local app and each preview on a separate isolated origin.
+            sandbox="allow-scripts allow-same-origin allow-forms"
+            referrerPolicy="no-referrer"
+            src={activeUrl}
+            onLoad={staged ? revealPreview : undefined}
+          />
+        ) : (
+          <div className="flex min-h-0 flex-1 overflow-y-auto">
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <PanelsTopLeftIcon />
+                </EmptyMedia>
+                <EmptyTitle>{gt("Your app preview")}</EmptyTitle>
+                <EmptyDescription>
+                  {gt(
+                    "Describe your app in chat. When the agent finishes, choose Preview to try it here.",
+                  )}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </div>
+        )}
       </div>
-      {error ? (
-        <p role="alert" className="border-b px-4 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      {preview || url ? (
-        <iframe
-          ref={frameRef}
-          key={revision}
-          title={app.name}
-          className="min-h-0 w-full flex-1 border-0"
-          // oxlint-disable-next-line react/iframe-missing-sandbox -- Desktop serves each local app and each preview on a separate isolated origin.
-          sandbox="allow-scripts allow-same-origin allow-forms"
-          referrerPolicy="no-referrer"
-          src={preview || url}
-        />
-      ) : (
-        <div className="flex min-h-0 flex-1 overflow-y-auto">
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <PanelsTopLeftIcon />
-              </EmptyMedia>
-              <EmptyTitle>{gt("Your app preview")}</EmptyTitle>
-              <EmptyDescription>
-                {gt(
-                  "Describe your app in chat. When the agent finishes, choose Preview to try it here.",
-                )}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </div>
-      )}
-    </div>
+    </>
   );
 }
