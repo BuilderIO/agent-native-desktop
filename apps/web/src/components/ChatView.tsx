@@ -1537,11 +1537,12 @@ export default function ChatView(props: ChatViewProps) {
     autoUpdateEnvironments,
   });
   const launcherPreview = useLauncherPreview();
-  // Opening an app creates an empty thread with a placeholder model even on a Mac without AI.
+  const launch = useAppLaunch(activeThreadKey ?? "");
+  // Closing the last editor tab leaves its unsent chat with the same placeholder model.
   const initialAppChat =
     launcherPreview &&
     !embedded &&
-    (launcherChat || workspaceCompact || !!activeThread?.originApp) &&
+    (launcherChat || workspaceCompact || !!activeThread?.originApp || !!launch) &&
     environmentId === primaryEnvironment?.environmentId &&
     !threadHasStarted(activeThread) &&
     !composerModelSelectionExplicit &&
@@ -2461,7 +2462,6 @@ export default function ChatView(props: ChatViewProps) {
   const workspaceAppMode = useWorkspaceAppMode();
   // A cold restore can select a different tab or leave the app pane closed.
   // The original launch still owns the empty thread's provisional title.
-  const launch = useAppLaunch(activeThreadKey ?? "");
   const launchedName =
     launch &&
     ("workspace" in launch
