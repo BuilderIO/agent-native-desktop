@@ -31,7 +31,9 @@ import {
   readLocalApps,
   revealBuiltApp,
   setEditor,
+  toggleEditorChat,
   updateLocalApp,
+  useLibrary,
   type LocalApp,
 } from "./library";
 import { source } from "./sourceClient";
@@ -59,6 +61,8 @@ export function LocalAppEditor({
   const chat = useSourceChat();
   const router = useRouter();
   const target = useThreadRouteTarget();
+  const { active, sideChat } = useLibrary();
+  const attached = active === app.id && sideChat;
   const [draft, setDraft] = useState(
     buildDraft ?? (chatVisible && target?.kind === "draft" ? target.draftId : null),
   );
@@ -68,7 +72,7 @@ export function LocalAppEditor({
       : null,
   );
   const thread = useQuietThreadShell(
-    chatVisible && target?.kind === "server" ? target.threadRef : promoted,
+    attached && target?.kind === "server" ? target.threadRef : promoted,
   );
   const [listing, showListing] = useState(false);
   const [preview, setPreview] = useState("");
@@ -151,11 +155,8 @@ export function LocalAppEditor({
   }
 
   async function toggleChat() {
-    if (chatVisible) {
-      setEditor(app.id);
-      await router.navigate({ to: "/", search: {} });
-      return;
-    }
+    // Recent can restore a conversation without the draft that first opened it.
+    if (attached) return toggleEditorChat();
     if (promoted && thread && !thread.archivedAt) {
       await router.navigate({
         to: "/$environmentId/$threadId",

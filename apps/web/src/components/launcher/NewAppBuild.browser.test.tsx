@@ -1,5 +1,5 @@
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -55,6 +55,7 @@ vi.mock("./sourceClient", async (original) => ({
   hasT3: false,
   source: async ({ action }: { action: string }) => {
     if (action === "create") return { workspace: "/projects/new-app", id: "reading" };
+    if (action === "localWorkspace") return { workspace: "/projects/new-app" };
     if (action === "localPreview") return mock.preview();
     if (action === "localSave") mock.saved = true;
     if (action === "localOpen") return { url: "data:text/html,<h1>Saved reading list</h1>" };
@@ -243,6 +244,67 @@ it("starts a new app with just chat, opens the first working preview and respect
     await item("Publish to App Store").click();
     await button("Close listing").click();
     await checkStrip();
+
+    // Return through Recent without a mounted editor that remembers the build draft.
+    await page.viewport(1280, 832);
+    const goHome = async () => {
+      await button("My Apps").first().click();
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    };
+    await goHome();
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#a5d8ff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!)));
+    const file = new File([blob], "tile.png", { type: blob.type });
+    await act(() => {
+      closeEditor("local:reading");
+      store.setPrompt(ref, "Keep my book open");
+      store.addImage(ref, {
+        type: "image",
+        id: "tile",
+        name: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        previewUrl: canvas.toDataURL(),
+        file,
+      });
+    });
+    const path = `/${ref.environmentId}/${ref.threadId}`;
+    const recent = () =>
+      page.elementLocator(
+        app.container.querySelector<HTMLElement>(`[data-sidebar-row="${scopedThreadKey(ref)}"]`)!,
+      );
+    await recent().click();
+    const expectChat = async () => {
+      await expect.element(editor).toBeVisible();
+      expect(router.state.location.pathname).toBe(path);
+      await expect.element(editor).toHaveTextContent("Keep my book open");
+      await expect.element(page.getByRole("img", { name: file.name })).toBeVisible();
+    };
+    await expectChat();
+    await checkStrip();
+    const saved = app.container.querySelector("[data-style-tab] iframe");
+    expect(saved).not.toBeNull();
+    await button("Close chat sidebar").click();
+    await expect.element(editor).not.toBeVisible();
+    await button("Chat").click();
+    await expectChat();
+    expect(app.container.querySelector("[data-style-tab] iframe")).toBe(saved);
+    await options.click();
+    await item("Hide chat").click();
+    await expect.element(editor).not.toBeVisible();
+    expect(router.state.location.pathname).toBe(path);
+    await goHome();
+    await recent().click();
+    await checkStrip();
+    await expect.element(editor).not.toBeVisible();
+    await options.click();
+    await item("Edit with agent").click();
+    await expectChat();
+    expect(app.container.querySelector("[data-style-tab] iframe")).toBe(saved);
+    await page.screenshot({ path: "test-results/new-app-chat-restored.png" });
   } finally {
     mock.saved = false;
     closeEditor("local:reading");
