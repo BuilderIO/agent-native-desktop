@@ -12,6 +12,7 @@ import { AppImageUpdater, autoUpdater } from "electron-updater";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { configureQaUpdater, type QaUpdaterResult } from "./QaUpdateConfiguration.ts";
+import { drainT3Writes } from "./T3AppearanceStore.ts";
 import { drivePlatformInstall } from "./PlatformInstallFallback.ts";
 import { qaRelaunchMarkerPath } from "./QaUpdateRelaunch.ts";
 
@@ -78,6 +79,7 @@ function schedulePlatformInstallFallback(
     } else {
       yield* Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS);
     }
+    yield* Effect.promise(drainT3Writes);
     const result = drivePlatformInstall(platform, autoUpdater);
     if (result.error !== undefined || result.driven === "unavailable") {
       const error = new Error(result.error ?? "Platform installer unavailable");
@@ -284,6 +286,7 @@ export const make = ElectronUpdater.of({
   }) {
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
+    yield* Effect.promise(drainT3Writes);
     const { marked, pending } = yield* Effect.try({
       try: () => {
         const applied = applyQaUpdaterConfig();
