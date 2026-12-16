@@ -212,25 +212,24 @@ export function ReviewedAction({
       role="status"
     >
       {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
-      {item.installed && !action.pending && !action.adapt && !action.reopen && !action.connectAI ? (
+      {(!management || item.installed || item.phase !== "idle") &&
+      !(item.installed && !item.updateAvailable && action.ready) ? (
+        <ReviewedButton action={action} item={item} />
+      ) : null}
+      {(item.installed || singleUndo) && !action.pending && !action.adapt && !action.connectAI ? (
         <ModManageMenu
           name={item.name}
           disabled={disabled}
           items={[
-            ...(item.updateAvailable
-              ? [{ label: gt("Update"), onSelect: () => void controller.update(item.id) }]
-              : []),
             ...(singleUndo
               ? [{ label: gt("Undo"), onSelect: () => void controller.undo(item.appId) }]
               : []),
-            { label: gt("Remove"), onSelect: () => void controller.remove(item.id) },
+            ...(item.installed
+              ? [{ label: gt("Remove"), onSelect: () => void controller.remove(item.id) }]
+              : []),
           ]}
         />
-      ) : (
-        (!management || item.installed || item.phase !== "idle") && (
-          <ReviewedButton action={action} item={item} />
-        )
-      )}
+      ) : null}
     </div>
   );
 }

@@ -231,7 +231,7 @@ function subscribeNetwork(notify: () => void) {
 export function T3CatalogStatus({ loading }: { loading: boolean }) {
   const gt = useGT();
   const online = useSyncExternalStore(subscribeNetwork, () => navigator.onLine);
-  if (loading && online) return <ModRowsSkeleton />;
+  if (loading) return <ModRowsSkeleton />;
   if (online) return null;
   return (
     <p role="status" className="text-sm text-muted-foreground">

@@ -103,9 +103,10 @@ it("retries the same editor after a failed first download without installing ext
       .element(screen.getByText("Agent Native adds document tabs to FigCraft."))
       .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const tabs = screen.getByRole("button", { name: "Remove Use Agent Native tabs" });
+    const tabs = screen.getByRole("button", { name: "Manage Use Agent Native tabs" });
     await expect.element(tabs).toBeEnabled();
     await tabs.click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
@@ -204,7 +205,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
       </GTProvider>,
     );
     await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
-    const cards = [...screen.container.querySelectorAll("article [data-art]")];
+    const cards = [...screen.container.querySelectorAll("article [data-art]")].slice(0, 5);
     expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
       "excalidraw",
       "t3",

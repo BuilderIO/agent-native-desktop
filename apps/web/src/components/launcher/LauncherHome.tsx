@@ -823,24 +823,29 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         ? ["calendar-2", "excalidraw", "content-2", "t3"]
         : ["t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
   const promoIds = [
-    "t3",
-    "excalidraw",
-    "mail-2",
-    "calendar-2",
-    "content-2",
-    "photocraft",
-    "figcraft",
-    "hyperframes",
-    "clips",
-    "design",
-    "slack-2",
-    "merge-2",
+    ...new Set([
+      ...featuredIds,
+      "mail-2",
+      "calendar-2",
+      "content-2",
+      "photocraft",
+      "figcraft",
+      "hyperframes",
+      "clips",
+      "design",
+      "slack-2",
+      "merge-2",
+    ]),
   ];
-  const picks = featuredIds.flatMap((id) => {
+  const featuredApp = (id: string) => {
     const app =
       (inStore ? available : listed).find((entry) => entry.id === id) ??
       workspace.find((entry) => entry.catalogId === id && hasWorkspaceDetail(entry));
-    return app && (inStore || (!("appId" in app) && editableSource(app))) ? [{ id, app }] : [];
+    return app && (inStore || (!("appId" in app) && editableSource(app))) ? app : undefined;
+  };
+  const picks = featuredIds.flatMap((id) => {
+    const app = featuredApp(id);
+    return app ? [{ id, app }] : [];
   });
   const discovery = groups
     .map(({ items, ...group }) => ({
@@ -915,8 +920,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     tab === "mods"
       ? []
       : promoIds.flatMap((id) => {
-          const app = available.find((entry) => entry.id === id);
-          return app && featureImage(id) && featuredPitch(id)
+          const app = featuredApp(id);
+          return app && (featuredIds.includes(id) || (featureImage(id) && featuredPitch(id)))
             ? [{ kind: "app" as const, key: `app:${id}`, id, app }]
             : [];
         });
@@ -1228,14 +1233,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {discovery[0] && discoverySection(discovery[0], true)}
                 {modPromos.length ? (
                   <section aria-label={gt("Featured mods")} className="space-y-1">
-                    <Title
-                      action={
-                        <Button variant="ghost-muted" size="sm" onClick={() => viewMod("")}>
-                          {gt("See all mods")}
-                          <ChevronRightIcon />
-                        </Button>
-                      }
-                    >
+                    <Title>
                       <T>Featured mods</T>
                     </Title>
                     <div className="grid gap-x-9 @2xl:grid-cols-2">
