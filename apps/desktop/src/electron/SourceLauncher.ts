@@ -69,6 +69,7 @@ import {
   writeT3StandaloneConfig,
 } from "./T3Standalone.ts";
 import { createT3Updates } from "./T3Updates.ts";
+import { describeT3UpdateFailure, logT3UpdateFailure } from "./T3UpdateFailure.ts";
 import { createT3Host, guestWorkActive, type T3OpenOptions, version } from "./T3Host.ts";
 import { createT3View } from "./T3View.ts";
 import { bindSidebarUpdate, sidebarUpdateScript } from "./T3SidebarUpdate.ts";
@@ -1300,6 +1301,7 @@ export function createSourceLauncher(
       }
       return true;
     } catch (error) {
+      logT3UpdateFailure(error);
       updateError = "Could not update the saved edition.";
       if (!automatic) throw error;
       return false;
@@ -2732,12 +2734,10 @@ export function createSourceLauncher(
         )
           throw new Error("Update incomplete");
         reportReplay("succeeded");
-      } catch {
+      } catch (error) {
+        logT3UpdateFailure(error);
         if (updateError) reportReplay("failed");
-        await ask(
-          "Could not update T3",
-          "Check your connection and save your changes, then try again.",
-        );
+        await ask("Could not update T3", describeT3UpdateFailure(error, updateError));
       }
     } finally {
       checkingUpdate = false;
