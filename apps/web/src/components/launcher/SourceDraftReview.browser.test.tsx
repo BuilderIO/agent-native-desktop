@@ -1,3 +1,18 @@
+import {
+  NodeId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
+  RuntimeRequestId,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts";
+import * as Hex from "effect/encoding/Hex";
+import {
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  launchFakeThread,
+  threadWithHistory,
+} from "../../../test/fakeEnvironment";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -8,6 +23,10 @@ import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
 const source = vi.hoisted(() => vi.fn());
+const detail = vi.hoisted(() => vi.fn());
+vi.mock("~/state/queries", () => ({
+  useTurnItemDetail: (target: unknown) => (target ? detail(target) : { isSuccess: false }),
+}));
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source }));
 it("offers only a completed clean-start turn, checks the patch again, and keeps applying after leaving chat", async () => {
   const workspace = "/managed/figcraft";
@@ -83,5 +102,156 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     window.removeEventListener("launcher-source-updated", updated);
     setEditor(null);
     building.resolve({ applied: false });
+  }
+});
+
+it("offers Apply only for this Auto turn’s exact edit and rechecks the target before building", async () => {
+  using _environment = installFakeEnvironment([]);
+  const workspace = "/managed/excalidraw";
+  const id = "excalidraw";
+  const name = "excalidraw-app/App.tsx";
+  const hunks = "@@ -1 +1 @@\n-light\n+dark\n";
+  const patch = `diff --git a/${name} b/${name}\nindex ${"1".repeat(40)}..${"2".repeat(40)} 100644\n--- a/${name}\n+++ b/${name}\n${hunks}`;
+  const digest = Hex.encode(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch))),
+  );
+  const thread = threadWithHistory("requested", 1);
+  const providerThreadId = ProviderThreadId.make("provider");
+  const providerTurnId = ProviderTurnId.make("turn");
+  const activeAttemptId = RunAttemptId.make("attempt");
+  const run = { ...thread.runs[0]!, activeAttemptId, providerThreadId };
+  const item = {
+    ...thread.items[1]!,
+    type: "file_change" as const,
+    providerThreadId,
+    providerTurnId,
+    fileName: `${workspace}/${name}`,
+  };
+  const { projection } = launchFakeThread({ ...thread, runs: [run], items: [item] });
+  const attempt = {
+    id: activeAttemptId,
+    runId: run.id,
+    providerThreadId,
+    providerTurnId,
+    providerInstanceId: run.providerInstanceId,
+    rootNodeId: NodeId.make("root"),
+    startedAt: run.startedAt,
+    completedAt: run.completedAt,
+    reason: "initial" as const,
+    status: "completed" as const,
+    attemptOrdinal: 1,
+    startedModes: { runtimeMode: "auto" as const, interactionMode: "default" as const },
+  };
+  const turn = {
+    environmentId: ENVIRONMENT_ID,
+    run,
+    projection: {
+      ...projection,
+      thread: { ...projection.thread, runtimeMode: "auto" as const },
+      attempts: [attempt],
+    },
+  };
+  detail.mockReset().mockReturnValue({ isSuccess: false });
+  const apply = vi.fn();
+  const delayed = Promise.withResolvers<{ draftDigest: string }>();
+  const read = vi.fn(async () => ({ draftDigest: digest }));
+  source.mockReset().mockImplementation(({ action, reviewedPatch }) => {
+    if (action === "sourceDraft") return read();
+    if (action === "editorReview") return Promise.resolve({ patch });
+    if (action === "editorApplyDraft") apply(reviewedPatch);
+    return Promise.resolve({ applied: true });
+  });
+  setEditor(id, true);
+  try {
+    read.mockResolvedValueOnce({ draftDigest: "" });
+    await rememberSourceDraft(workspace, run.userMessageId, id);
+    const view = (overrides: Partial<OrchestrationV2ThreadProjection> = {}) => (
+      <GTProvider translations={{ en: {} }} locale="en">
+        <SourceTurnStatus
+          workspace="/scratch"
+          messageId={run.userMessageId}
+          pending={false}
+          settled
+          completed
+          failed={false}
+          turn={{ ...turn, projection: { ...turn.projection, ...overrides } }}
+        />
+      </GTProvider>
+    );
+    await using screen = await render(
+      view({
+        attempts: [
+          {
+            ...attempt,
+            startedModes: { runtimeMode: "approval-required", interactionMode: "default" },
+          },
+        ],
+      }),
+    );
+    const button = screen.getByRole("status").getByRole("button", { name: "Apply", exact: true });
+    await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeEnabled();
+    expect(button.query()).toBeNull();
+    expect(detail).not.toHaveBeenCalled();
+    await screen.rerender(view());
+    expect(detail).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: thread.id, itemId: item.id }),
+    );
+    expect(button.query()).toBeNull();
+    detail.mockReturnValue({ isSuccess: true, data: { item: { ...item, diffStr: hunks } } });
+    await screen.rerender(view({ turnItems: [{ ...item }] }));
+    await expect.element(button).toBeEnabled();
+    await screen.rerender(
+      view({
+        runtimeRequests: [
+          {
+            id: RuntimeRequestId.make("approval"),
+            nodeId: attempt.rootNodeId,
+            providerTurnId,
+            nativeRequestRef: null,
+            kind: "file-change",
+            status: "resolved",
+            responseCapability: { type: "message" },
+            createdAt: run.requestedAt,
+            resolvedAt: run.completedAt,
+          },
+        ],
+      }),
+    );
+    expect(button.query()).toBeNull();
+    await screen.rerender(view({ turnItems: [item, item] }));
+    expect(button.query()).toBeNull();
+    await screen.rerender(view());
+    await expect.element(button).toBeEnabled();
+    await screen.getByRole("button", { name: "View code" }).click();
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    read.mockResolvedValueOnce({ draftDigest: "changed" });
+    await button.click();
+    await expect
+      .element(screen.getByRole("alert"))
+      .toHaveTextContent("Your edits changed. Review them again before building.");
+    expect(apply).not.toHaveBeenCalled();
+    expect(button.query()).toBeNull();
+    await screen.rerender(<div />);
+    await screen.rerender(view());
+    await expect.element(button).toBeEnabled();
+    read.mockReturnValueOnce(delayed.promise);
+    await button.click();
+    expect(source).toHaveBeenLastCalledWith({ action: "sourceDraft", id, workspace });
+    setEditor("figcraft", true);
+    await vi.waitFor(() => expect(button.query()).toBeNull());
+    delayed.resolve({ draftDigest: digest });
+    await delayed.promise;
+    expect(apply).not.toHaveBeenCalled();
+    setEditor(id, true);
+    await expect.element(button).toBeEnabled();
+    await button.click();
+    await expect.element(screen.getByText("Installed")).toBeVisible();
+    expect(apply.mock.calls).toEqual([[patch]]);
+  } finally {
+    delayed.resolve({ draftDigest: digest });
+    setEditor(null);
+    source.mockReset();
   }
 });
