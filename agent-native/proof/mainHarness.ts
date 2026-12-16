@@ -1,6 +1,7 @@
 // @effect-diagnostics globalTimers:off nodeBuiltinImport:off -- the proof harness schedules retries and reads argv outside the Effect runtime.
 import { app, autoUpdater, BrowserWindow, globalShortcut, powerMonitor } from "electron";
 
+import { createRelayProof } from "../../apps/desktop/src/preview/RelayProof";
 import { createUpdateProof } from "../../apps/desktop/src/updates/UpdateProof";
 import { proofProjectActivationRequest, proofProjectRoot } from "./proofProject";
 import * as NodeInspector from "node:inspector";
@@ -113,6 +114,7 @@ export function installMainHarness(): void {
     String(port("agent-native-cdp-port", 9419)),
   );
   NodeInspector.open(port("agent-native-inspector-port", 9418), "127.0.0.1", false);
+  const relayProof = createRelayProof();
   const updateProof = process.argv.includes("--agent-native-proof-update")
     ? createUpdateProof(autoUpdater, () => powerMonitor.getSystemIdleTime())
     : undefined;
@@ -121,6 +123,7 @@ export function installMainHarness(): void {
     writable: false,
     value: Object.freeze({
       inspect,
+      previewRelay: relayProof.previewRelay,
       ...(updateProof && { updates: updateProof.updates }),
       toggleOwnedWindow: (id: number) => toggle("direct", id),
       attachAppShortcuts: (driver: AppShortcutsProofDriver) => {
@@ -143,6 +146,7 @@ export function installMainHarness(): void {
     }),
   });
   const cleanup = () => {
+    relayProof.dispose();
     updateProof?.dispose();
     if (registration === "registered") globalShortcut.unregister(accelerator);
     registration = "cleaned";
