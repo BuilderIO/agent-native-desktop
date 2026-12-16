@@ -11,6 +11,7 @@ import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
+import { StoreActionButton } from "./StoreActionButton";
 import { MenuItem } from "../ui/menu";
 import {
   Dialog,
@@ -299,21 +300,16 @@ export function GitHubImport({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button
-        variant="outline"
-        size={app || catalog ? "sm" : "default"}
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-      >
-        {app || catalog ? (
-          gt("Get")
-        ) : (
-          <>
-            <IconBrandGithubFilled aria-hidden="true" />
-            {gt("Import")}
-          </>
-        )}
-      </Button>
+      {app || catalog ? (
+        <StoreActionButton installed={false} disabled={disabled} onClick={() => setOpen(true)}>
+          {gt("Get")}
+        </StoreActionButton>
+      ) : (
+        <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
+          <IconBrandGithubFilled aria-hidden="true" />
+          {gt("Import")}
+        </Button>
+      )}
       {open && (
         <AgentSetup
           showInstaller={showInstaller}

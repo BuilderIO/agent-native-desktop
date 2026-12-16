@@ -1,6 +1,7 @@
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText } from "./getProgress";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { StoreActionButton } from "./StoreActionButton";
 import { AppGet, OptionalMods } from "./AppGet";
 import { ModActivity } from "./ModActivity";
 import { CommunityMods } from "./CommunityMods";
@@ -824,15 +825,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           </span>
         </button>
         {"appId" in app || isLocalApp(app) ? (
-          <Button
-            size="sm-pill"
-            variant="outline"
+          <StoreActionButton
+            installed
             disabled={!("appId" in app) && !!busy}
             onClick={() => open(app)}
             aria-label={gt("Open {name}", { name: label(app) })}
           >
             <T>Open</T>
-          </Button>
+          </StoreActionButton>
         ) : (
           <AppAction app={app} reviewed={reviewed} />
         )}
@@ -910,14 +910,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             {(!inStore || tab !== "apps") && (
               <div className={styles.action}>
                 {"appId" in app ? (
-                  <Button
-                    size="sm-pill"
-                    variant="outline"
+                  <StoreActionButton
+                    installed
                     onClick={() => open(app)}
                     aria-label={gt("Open {name}", { name: label(app) })}
                   >
                     <T>Open</T>
-                  </Button>
+                  </StoreActionButton>
                 ) : (
                   <AppAction app={app} reviewed={reviewed} />
                 )}
