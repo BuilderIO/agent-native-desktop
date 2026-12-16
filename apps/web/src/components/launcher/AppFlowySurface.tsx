@@ -1,15 +1,7 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
-import {
-  CircleAlertIcon,
-  CircleCheckIcon,
-  CircleIcon,
-  DatabaseIcon,
-  ExternalLinkIcon,
-  RefreshCwIcon,
-  Undo2Icon,
-} from "lucide-react";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { DatabaseIcon, ExternalLinkIcon, RefreshCwIcon, Undo2Icon } from "lucide-react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -22,7 +14,7 @@ import {
   appflowyRemove,
   appflowySetAssistant,
   appflowySourceDiscard,
-  appflowySourcePrepare,
+  ensureAppFlowy,
   appflowySourcePreview,
   appflowySourceReview,
   appflowySourceRollback,
@@ -31,75 +23,7 @@ import {
   appflowyStatus,
   type AppFlowySourceStatus,
   type AppFlowyStatus,
-  type AppFlowyTool,
 } from "./appflowyClient";
-
-const TOOL_NAMES: Record<AppFlowyTool, string> = {
-  xcode: "Xcode",
-  flutter: "Flutter 3.27.4",
-  rust: "Rust",
-  "cargo-make": "cargo-make",
-  duckscript: "duckscript",
-  cocoapods: "CocoaPods",
-};
-
-function ToolHint({ tool }: { readonly tool: AppFlowyTool }) {
-  switch (tool) {
-    case "xcode":
-      return <T>Install Xcode from the Mac App Store, then open it once to accept its license.</T>;
-    case "flutter":
-      return (
-        <T>
-          Install exactly this version from docs.flutter.dev/release/archive. Other versions do not
-          build this AppFlowy.
-        </T>
-      );
-    case "rust":
-      return <T>Install Rust with rustup from rustup.rs.</T>;
-    case "cargo-make":
-      return (
-        <T>
-          Run <code>cargo install --locked cargo-make</code> in Terminal.
-        </T>
-      );
-    case "duckscript":
-      return (
-        <T>
-          Run <code>cargo install --locked duckscript_cli</code> in Terminal.
-        </T>
-      );
-    case "cocoapods":
-      return (
-        <T>
-          Run <code>brew install cocoapods</code> in Terminal.
-        </T>
-      );
-  }
-}
-
-function Step({
-  done,
-  title,
-  children,
-}: {
-  readonly done: boolean;
-  readonly title: ReactNode;
-  readonly children: ReactNode;
-}) {
-  return (
-    <li className="flex gap-3">
-      {done ? (
-        <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success-foreground" />
-      ) : (
-        <CircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      )}
-      <div className="min-w-0 flex-1 space-y-2">
-        <h3 className="text-sm font-medium">{title}</h3>
-        {children}
-      </div>
-    </li>
-  );
-}
 
 function BuildSection({
   state,
@@ -118,249 +42,137 @@ function BuildSection({
 }) {
   const gt = useGT();
   const [patch, setPatch] = useState("");
-  const prepared = Boolean(source?.prepared);
-  const missing = source?.missingTools ?? [];
-  const toolsReady = source !== null && missing.length === 0;
+  if (!source?.prepared) return null;
   const kept = state?.source === "edition";
   const previewReady = Boolean(source?.previewReady);
   const needsReview = Boolean(source?.changed) && !patch;
   return (
-    <section className="space-y-4 rounded-xl border p-4">
-      <div className="space-y-1">
-        <h2 className="font-semibold">
-          <T>Build AppFlowy on this Mac</T>
-        </h2>
+    <details open={source.changed || previewReady} className="space-y-3 rounded-xl border p-4">
+      <summary className="cursor-pointer text-sm font-medium">
+        <T>Edit AppFlowy&apos;s source (optional)</T>
+      </summary>
+      <Button
+        size="sm"
+        variant={previewReady || kept ? "outline" : "default"}
+        disabled={!!busy || needsReview}
+        onClick={() =>
+          void run("preview", async () => {
+            await appflowySourcePreview(patch);
+            await refresh();
+            setNotice(gt("Built AppFlowy. Try it, then keep or discard it."));
+          })
+        }
+      >
+        {busy === "preview" ? (
+          <T>Building… this takes a long time</T>
+        ) : previewReady || kept ? (
+          <T>Build again</T>
+        ) : (
+          <T>Build AppFlowy</T>
+        )}
+      </Button>
+      {needsReview ? (
         <p className="text-sm text-muted-foreground">
-          <T>
-            Agent Native builds AppFlowy 0.15.3 from its open source with a small reviewed change,
-            so it has its own settings and workspace. You do not need to edit anything. The build
-            takes a long time and several GB of disk space.
-          </T>
+          <T>You changed the source. Review your changes below before building.</T>
         </p>
-      </div>
-      <ol className="space-y-4">
-        <Step
-          done={toolsReady}
-          title={toolsReady ? <T>Build tools are ready</T> : <T>Install the build tools</T>}
-        >
-          {source === null ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              <T>Could not check this Mac&apos;s build tools. Try Refresh.</T>
-            </p>
-          ) : missing.length > 0 ? (
-            <div role="status" className="space-y-2">
-              <p className="text-sm text-muted-foreground">
-                <T>Agent Native installs none of these. Install them, then press Check again.</T>
-              </p>
-              <ul className="space-y-1.5 text-sm">
-                {missing.map((tool) => (
-                  <li key={tool} className="flex gap-2">
-                    <CircleAlertIcon
-                      aria-hidden
-                      className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-                    />
-                    <span className="min-w-0">
-                      <span className="font-medium">{TOOL_NAMES[tool]}</span>
-                      {" · "}
-                      <span className="text-muted-foreground">
-                        <ToolHint tool={tool} />
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!!busy}
-                onClick={() => void run("check", refresh)}
-              >
-                <RefreshCwIcon className={busy === "check" ? "animate-spin" : ""} />
-                <T>Check again</T>
-              </Button>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              <T>Xcode, Flutter, Rust, cargo-make, duckscript and CocoaPods were found.</T>
-            </p>
-          )}
-        </Step>
-        <Step
-          done={prepared}
-          title={
-            prepared ? <T>AppFlowy source is on this Mac</T> : <T>Get AppFlowy&apos;s source</T>
-          }
-        >
-          {prepared ? (
-            <p className="break-all text-xs text-muted-foreground">
-              {gt("Source folder: {path}", { path: source?.workspace ?? "" })}
-            </p>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">
-                <T>
-                  Downloads about 90 MB from AppFlowy&apos;s GitHub at the exact commit that built
-                  0.15.3, then applies the reviewed change. You are asked before anything downloads.
-                </T>
-              </p>
-              <Button
-                size="sm"
-                disabled={!!busy}
-                onClick={() =>
-                  void run("prepare", async () => {
-                    const reply = await appflowySourcePrepare();
-                    if (reply.setupIssue === "failed")
-                      throw new Error(gt("Could not set up source editing. Try again."));
-                    await refresh();
-                  })
-                }
-              >
-                {busy === "prepare" ? <T>Setting up…</T> : <T>Set up AppFlowy</T>}
-              </Button>
-            </>
-          )}
-        </Step>
-        <Step
-          done={previewReady || kept}
-          title={previewReady || kept ? <T>AppFlowy is built</T> : <T>Build AppFlowy</T>}
-        >
+      ) : null}
+      {kept && !previewReady && !source?.changed ? null : (
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
-            variant={previewReady || kept ? "outline" : "default"}
-            disabled={!!busy || !prepared || !toolsReady || needsReview}
+            variant="outline"
+            disabled={!!busy || !previewReady}
             onClick={() =>
-              void run("preview", async () => {
-                await appflowySourcePreview(patch);
-                await refresh();
-                setNotice(gt("Built AppFlowy. Try it, then keep or discard it."));
+              void run("try", async () => {
+                await appflowyLaunchPreview();
+                setNotice(gt("Opened the new build. Your pages stay in its own private folder."));
               })
             }
           >
-            {busy === "preview" ? (
-              <T>Building… this takes a long time</T>
-            ) : previewReady || kept ? (
-              <T>Build again</T>
-            ) : (
-              <T>Build AppFlowy</T>
-            )}
+            <ExternalLinkIcon />
+            <T>Try the new build</T>
           </Button>
-          {needsReview ? (
-            <p className="text-sm text-muted-foreground">
-              <T>You changed the source. Review your changes below before building.</T>
-            </p>
-          ) : null}
-        </Step>
-        <Step done={kept} title={kept ? <T>Kept as your AppFlowy</T> : <T>Try it, then keep it</T>}>
-          {kept && !previewReady && !source?.changed ? null : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!!busy || !previewReady}
-                onClick={() =>
-                  void run("try", async () => {
-                    await appflowyLaunchPreview();
-                    setNotice(
-                      gt("Opened the new build. Your pages stay in its own private folder."),
-                    );
-                  })
-                }
-              >
-                <ExternalLinkIcon />
-                <T>Try the new build</T>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!!busy || !previewReady}
-                onClick={() =>
-                  void run("keep", async () => {
-                    await appflowySourceSave();
-                    setPatch("");
-                    await refresh();
-                    setNotice(gt("Kept. Launch now opens your AppFlowy."));
-                  })
-                }
-              >
-                <T>Keep</T>
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!!busy || (!source?.changed && !previewReady)}
-                onClick={() =>
-                  void run("discard", async () => {
-                    await appflowySourceDiscard();
-                    setPatch("");
-                    await refresh();
-                  })
-                }
-              >
-                <T>Discard</T>
-              </Button>
-            </div>
-          )}
-        </Step>
-      </ol>
-      {prepared ? (
-        <div className="space-y-3 border-t pt-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-medium">
-              <T>Edit AppFlowy&apos;s source (optional)</T>
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              {gt(
-                "Ask your assistant to change Dart files under frontend/appflowy_flutter/lib/ in {path}, review the changes here, then build again.",
-                { path: source?.workspace ?? "" },
-              )}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!!busy || !source?.changed}
-              onClick={() =>
-                void run("review", async () => {
-                  setPatch(await appflowySourceReview());
-                })
-              }
-            >
-              <T>Review changes</T>
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!!busy || !source?.canRollback}
-              onClick={() =>
-                void run("rollback", async () => {
-                  await appflowySourceRollback();
-                  setPatch("");
-                  await refresh();
-                  setNotice(gt("Rolled back."));
-                })
-              }
-            >
-              <Undo2Icon className="size-3.5" />
-              <T>Roll back</T>
-            </Button>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            <T>
-              Roll back returns to the AppFlowy you kept before this one. If there is none, it
-              removes this one and the source goes back to the reviewed starting point, so there is
-              nothing to launch until you build again. It does not change your pages, and it does
-              not bring back the official app.
-            </T>
-          </p>
-          {patch ? (
-            <pre className="max-h-72 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs">
-              {patch}
-            </pre>
-          ) : null}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!!busy || !previewReady}
+            onClick={() =>
+              void run("keep", async () => {
+                await appflowySourceSave();
+                setPatch("");
+                await refresh();
+                setNotice(gt("Kept. Launch now opens your AppFlowy."));
+              })
+            }
+          >
+            <T>Keep</T>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!!busy || (!source?.changed && !previewReady)}
+            onClick={() =>
+              void run("discard", async () => {
+                await appflowySourceDiscard();
+                setPatch("");
+                await refresh();
+              })
+            }
+          >
+            <T>Discard</T>
+          </Button>
         </div>
+      )}
+      <p className="text-sm text-muted-foreground">
+        {gt(
+          "Ask your assistant to change Dart files under frontend/appflowy_flutter/lib/ in {path}, review the changes here, then build again.",
+          { path: source?.workspace ?? "" },
+        )}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!!busy || !source?.changed}
+          onClick={() =>
+            void run("review", async () => {
+              setPatch(await appflowySourceReview());
+            })
+          }
+        >
+          <T>Review changes</T>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!!busy || !source?.canRollback}
+          onClick={() =>
+            void run("rollback", async () => {
+              await appflowySourceRollback();
+              setPatch("");
+              await refresh();
+              setNotice(gt("Rolled back."));
+            })
+          }
+        >
+          <Undo2Icon className="size-3.5" />
+          <T>Roll back</T>
+        </Button>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        <T>
+          Roll back returns to the AppFlowy you kept before this one. If there is none, it removes
+          this one and the source goes back to the reviewed starting point, so there is nothing to
+          launch until you build again. It does not change your pages, and it does not bring back
+          the official app.
+        </T>
+      </p>
+      {patch ? (
+        <pre className="max-h-72 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs">
+          {patch}
+        </pre>
       ) : null}
-    </section>
+    </details>
   );
 }
 
@@ -452,25 +264,9 @@ function AppFlowyCards({
   const gt = useGT();
   async function enable() {
     if (!state?.assistantAvailable) {
-      const status = await appflowySourceStatus();
-      if (status.missingTools.length) throw new Error(gt("Install the build tools"));
-      const prepared = status.prepared
-        ? { status, setupIssue: undefined }
-        : await appflowySourcePrepare();
-      if (prepared.setupIssue === "cancelled") return "cancelled" as const;
-      if (
-        !prepared.status?.prepared ||
-        prepared.status.changed ||
-        prepared.status.previewReady ||
-        prepared.status.hasSaved
-      )
-        throw new Error(gt("Open AppFlowy to finish setup."));
-      // An empty patch lets the host reject any concurrent change to the user's files.
-      const built = await appflowySourcePreview("");
-      if (!built.status?.previewReady) throw new Error(gt("Could not build AppFlowy."));
-      const saved = await appflowySourceSave();
-      if (!saved.status?.hasSaved) throw new Error(gt("Could not build AppFlowy."));
-      rememberNativeInstall("appflowy", saved.status.version);
+      const version = await ensureAppFlowy();
+      if (!version) return "cancelled" as const;
+      rememberNativeInstall("appflowy", version);
     }
     setState(await appflowySetAssistant(true));
   }

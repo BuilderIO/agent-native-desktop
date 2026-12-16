@@ -87,7 +87,7 @@ export interface AppFlowyRunner {
     file: string,
     args: readonly string[],
     env: NodeJS.ProcessEnv,
-  ) => { readonly pid?: number | undefined };
+  ) => { readonly pid?: number | undefined } | Promise<{ readonly pid?: number | undefined }>;
   readonly fetchImpl: typeof fetch;
   readonly systemSearchPaths: readonly string[];
   /** A kept source build, when the user has one. */
@@ -103,8 +103,13 @@ const defaultRunner: AppFlowyRunner = {
     execFileAsync(file, [...args], { maxBuffer: 4 * 1024 * 1024, timeout: 120_000 }),
   spawn: (file, args, env) => {
     const child = NodeChildProcess.spawn(file, [...args], { detached: true, stdio: "ignore", env });
-    child.unref();
-    return child;
+    return new Promise<{ pid: number | undefined }>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("spawn", () => {
+        child.unref();
+        resolve({ pid: child.pid });
+      });
+    });
   },
   fetchImpl: fetch,
   systemSearchPaths: [
@@ -423,7 +428,7 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       }
 
       if ((await runningPid()) !== undefined) {
-        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]);
         return statusImpl();
       }
 
@@ -439,8 +444,9 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
         env.AGENT_NATIVE_APPFLOWY_TOKEN = NodeCrypto.randomBytes(32).toString("hex");
         env.AGENT_NATIVE_APPFLOWY_BRIDGE_FILE = bridgeFilePath;
       }
-      const pid = runner.spawn(detected.execPath, [], env).pid;
-      if (pid !== undefined) await NodeFSP.writeFile(pidFilePath, String(pid), { mode: 0o600 });
+      const { pid } = await runner.spawn(detected.execPath, [], env);
+      if (pid === undefined) throw new Error("AppFlowy did not start.");
+      await NodeFSP.writeFile(pidFilePath, String(pid), { mode: 0o600 });
 
       if (assistantEnabled) {
         const deadline = Date.now() + (runner.readyTimeoutMs ?? 20_000);
