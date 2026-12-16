@@ -85,8 +85,11 @@ export const make = Effect.gen(function* () {
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
+    allowProviderFallback = true,
   ) {
-    const textGenerator = yield* textGenerators.runner(selection.instanceId);
+    const textGenerator = allowProviderFallback
+      ? yield* textGenerators.runner(selection.instanceId)
+      : undefined;
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
     const textGeneratorId = selection.instanceId;
     const textGeneratorCannotRun =
@@ -115,7 +118,32 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+    if (!allowProviderFallback) {
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(
+          (cause) =>
+            new TextGenerationError({
+              operation,
+              detail: "Could not read chat provider settings.",
+              cause,
+            }),
+        ),
+      );
+      if (
+        !selected ||
+        unusable ||
+        !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, selection.instanceId) ||
+        !selected.installed ||
+        selected.auth.status === "unauthenticated" ||
+        selected.status === "error" ||
+        exhaustedUsageWindow(selected, now, selection.model)
+      ) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "The chat provider is unavailable for title generation.",
+        });
+      }
+    } else if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -238,6 +266,7 @@ export const make = Effect.gen(function* () {
               modelSelection,
             });
           }),
+        input.allowProviderFallback,
       );
     }),
   });

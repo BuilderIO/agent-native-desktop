@@ -82,20 +82,28 @@ it("keeps the current download active when a mod finishes installing another app
   expect(saved().installed.figcraft.version).toBe("1");
 });
 
-it("lists Agent Native Git as a native Store app with no preview flag", async () => {
-  setup();
-  vi.stubGlobal("launcherPackages", { source: async () => ({}), t3Supported: true });
-  const { editors, isNativeApp, canGet } = await import("./library");
-  const git = editors.find((app) => app.id === "agent-native-git");
-  expect(git).toMatchObject({
-    name: "GitHub Desktop",
-    source: "https://github.com/desktop/desktop",
-  });
-  expect(isNativeApp(git!)).toBe(true);
-  expect(canGet(git!)).toBe(true);
-  expect(editors.findIndex((app) => app.id === "agent-native-git")).toBeLessThan(
-    editors.findIndex((app) => app.id === "appflowy"),
+it("hides GitHub Desktop without disabling installed copies", async () => {
+  const { saved } = setup();
+  const id = "agent-native-git";
+  const previous = { version: "4.0.0", checkedAt: 123, mods: [], schedule: "manual" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: { [id]: previous }, pins: [], recent: [] }),
   );
+  const source = vi.fn(async () => ({ git: { installed: true, version: previous.version } }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const git = library.editors.find((app) => app.id === id)!;
+  expect(library.canGet(git)).toBe(false);
+  await library.acquire(git, "get");
+  expect(source).not.toHaveBeenCalled();
+  await library.acquire(git, "open");
+  expect(source).toHaveBeenCalledWith({ action: "gitStatus" });
+  expect(saved().installed[id].version).toBe(previous.version);
+  library.closeEditor(id);
+  await library.removeEditor(git);
+  expect(source).toHaveBeenLastCalledWith({ action: "gitRemove" });
+  expect(saved().installed[id]).toBeUndefined();
 });
 
 it("offers theme matching only for the compatible local editor and remembers opt-out per app", async () => {
@@ -844,15 +852,15 @@ it("blocks new Mailspring installs but keeps existing copies openable and remova
   expect(saved().installed.mailspring).toBeUndefined();
 });
 
-it("leaves Git out of Recent on cancellation and exposes readiness before the picker closes on retry", async () => {
+it("keeps a failed native install out of Recent and exposes readiness before the picker closes on retry", async () => {
   const { saved } = setup();
   const source = vi
     .fn()
-    .mockResolvedValueOnce({ git: { installed: false, version: null } })
-    .mockResolvedValueOnce({ git: { installed: true, version: "4.0.0" } });
+    .mockRejectedValueOnce(new Error("Download interrupted"))
+    .mockResolvedValueOnce({ dbeaver: { version: "26.3.0" } });
   vi.stubGlobal("launcherPackages", { source, t3Supported: true });
   const { acquire, editors, pendingAppSetup, activeEditor } = await import("./library");
-  const app = editors.find((a) => a.id === "agent-native-git")!;
+  const app = editors.find((a) => a.id === "dbeaver")!;
   const gate = Promise.withResolvers<void>();
   const beforeOpen = vi.fn(() => gate.promise);
   const first = acquire(app, "get", undefined, false, beforeOpen);
@@ -871,5 +879,8 @@ it("leaves Git out of Recent on cancellation and exposes readiness before the pi
   expect(activeEditor()).toBe(app.id);
   expect(saved().recent).toEqual([app.id]);
   expect(pendingAppSetup(app.id)).toBeUndefined();
-  expect(source.mock.calls.map(([req]) => req.action)).toEqual(["gitInstall", "gitInstall"]);
+  expect(source.mock.calls.map(([req]) => req.action)).toEqual([
+    "dbeaverInstall",
+    "dbeaverInstall",
+  ]);
 });

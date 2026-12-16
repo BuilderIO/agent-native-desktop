@@ -1,0 +1,194 @@
+import { expect, it, vi } from "vite-plus/test";
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  editorChatMatchesProject,
+  isEditorFeatureRequest,
+  startEditorFeature,
+} from "./editorFeatureRequest";
+import { source } from "./sourceClient";
+
+vi.mock("./sourceClient", () => ({ source: vi.fn() }));
+const records = vi.hoisted(() => ({
+  shell: vi.fn(),
+  draft: vi.fn(),
+  project: vi.fn(),
+}));
+vi.mock("~/state/entities", () => ({
+  readThreadShell: records.shell,
+  readProject: records.project,
+}));
+vi.mock("~/composerDraftStore", () => ({
+  useComposerDraftStore: { getState: () => ({ getDraftSessionByRef: records.draft }) },
+}));
+
+it.each([
+  "Please add draggable snippets to the canvas as a widget I can insert and type into",
+  "Could you add a toolbar button for batch export?",
+  "Make it so I can crop every image before saving",
+  "Let me drop several images into the app and compress them in one go",
+  "Add a button to export the selection as PNG",
+  "I’d like an option to remove transparency from all future exports",
+  "Add support for custom page sizes",
+  "I want a reusable annotation tool that snaps to the grid",
+  "Please add drag and drop to this editor",
+  "Implement a keyboard shortcut to flip a layer",
+  "Can you make the editor remember my last brush size?",
+  "Add a new feature to automatically number the pages",
+  "Build a plugin that converts selections into components",
+])("recognizes an editor change: %s", (prompt) => {
+  expect(isEditorFeatureRequest(prompt)).toBe(true);
+});
+
+it.each([
+  "Draw a flowchart showing how to add a toolbar button",
+  "Create a mockup of a toolbar with a new export button",
+  "Add a button to this wireframe",
+  "Add a code block to the board",
+  "Make this widget blue",
+  "Write code for a draggable widget",
+  "Can I add a reusable widget?",
+  "How do I add a keyboard shortcut?",
+  "Do not implement a new toolbar feature",
+  "Please add a label that says ‘Add a new feature’",
+  'Add a card titled "Build a plugin"',
+  "Can you explain how to add a button to the toolbar?",
+  "Could this support plugins?",
+  "Add two text boxes so I can label the arrows",
+  "Make a diagram of a reusable tool",
+  "Add a widget",
+  "Add a text label about a keyboard shortcut",
+  "Add a note explaining support for plugins",
+  "Let me know if you can make a new tool",
+  "Let me draw one rectangle",
+  "Let me draw several rectangles",
+  "Add a button that says Close",
+  "Add a widget that looks like a dashboard",
+  "Add 'Implement a new feature' at the top of the page",
+  "Let me see a few examples of plugins",
+])("keeps canvas content and unresolved intent in chat: %s", (prompt) => {
+  expect(isEditorFeatureRequest(prompt)).toBe(false);
+});
+
+function setup() {
+  const workspace = "/fixture/managed";
+  const prompt = "  Add support for exporting multiple selections.\nPreserve the original.  ";
+  const ref = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("original") };
+  const send = vi.fn(async () => ref);
+  const request = {
+    ref,
+    appId: "figcraft",
+    title: "FigCraft",
+    prompt,
+    modelSelection: { instanceId: ProviderInstanceId.make("local-selected"), model: "selected" },
+    runtimeMode: "approval-required" as const,
+  };
+  const call = vi.mocked(source).mockReset();
+  call.mockResolvedValueOnce({ workspace });
+  return { send, request, call, workspace };
+}
+
+it("rejects a moved chat or workspace before the composer has rerendered", () => {
+  const { request } = setup();
+  const projectId = ProjectId.make("original");
+  const workspaceRoot = "/fixture/scratch";
+  const current = () => editorChatMatchesProject(request.ref, projectId, workspaceRoot);
+  records.project.mockReturnValue({ workspaceRoot });
+  records.draft.mockReturnValue({ projectId });
+  expect(current()).toBe(true);
+  records.draft.mockReturnValue({ projectId: "other" });
+  expect(current()).toBe(false);
+  records.shell.mockReturnValue({ projectId });
+  expect(current()).toBe(true);
+  records.shell.mockReturnValue({ projectId: "other" });
+  expect(current()).toBe(false);
+  records.shell.mockReturnValue({ projectId });
+  records.project.mockReturnValue({ workspaceRoot: "/fixture/other" });
+  expect(current()).toBe(false);
+});
+
+it("starts one turn with the original request and only the verified workspace", async () => {
+  const { request, workspace, call, send } = setup();
+  call.mockResolvedValueOnce({ draftDigest: "" });
+  const current = () => true;
+  expect(await startEditorFeature(request, current, send)).toBe("started");
+  expect(call.mock.calls).toEqual([
+    [{ action: "editorPrepare", id: "figcraft" }],
+    [{ action: "sourceDraft", id: "figcraft", workspace }],
+  ]);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent: current });
+});
+
+it("preserves the current model, permission mode and thread on a failed start and retry", async () => {
+  const { request, call, send, workspace } = setup();
+  const original = { ...request, runtimeMode: "auto" as const };
+  call
+    .mockResolvedValueOnce({ draftDigest: "" })
+    .mockResolvedValueOnce({ workspace })
+    .mockResolvedValueOnce({ draftDigest: "" });
+  send.mockRejectedValueOnce(new Error("offline"));
+  const isCurrent = () => true;
+  const attempt = () => startEditorFeature(original, isCurrent, send);
+  await expect(attempt()).rejects.toThrow("offline");
+  expect(await attempt()).toBe("started");
+  expect(send.mock.calls).toEqual([
+    [{ ...original, workspace, isCurrent }],
+    [{ ...original, workspace, isCurrent }],
+  ]);
+});
+
+it("reuses the same source session for follow-up features after verifying its folder", async () => {
+  const { request, send, call, workspace } = setup();
+  call.mockReset().mockResolvedValueOnce({ draftDigest: "" });
+  const isCurrent = () => true;
+  await startEditorFeature(request, isCurrent, send, workspace);
+  expect(call).toHaveBeenCalledExactlyOnceWith({
+    action: "sourceDraft",
+    id: request.appId,
+    workspace,
+  });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent });
+});
+
+it("refuses to edit an unreviewed draft and never discards or stages changes", async () => {
+  const { request, call, send } = setup();
+  call.mockResolvedValueOnce({ draftDigest: "existing" });
+  expect(await startEditorFeature(request, () => true, send)).toBe("dirty");
+  expect(send).not.toHaveBeenCalled();
+  expect(call).toHaveBeenCalledTimes(2);
+});
+
+it("stops when the app, project or composer changes during preparation or inspection", async () => {
+  const { request, call, send, workspace } = setup();
+  let current = true;
+  const preparing = startEditorFeature(request, () => current, send);
+  current = false;
+  expect(await preparing).toBe("stale");
+  expect(call).toHaveBeenCalledOnce();
+
+  current = true;
+  call.mockResolvedValueOnce({ workspace }).mockImplementationOnce(async () => {
+    current = false;
+    return { draftDigest: "" };
+  });
+  expect(await startEditorFeature(request, () => current, send)).toBe("stale");
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("preserves a declined setup, refuses an unverified workspace and permits retry", async () => {
+  const { request, call, send, workspace } = setup();
+  call
+    .mockReset()
+    .mockResolvedValueOnce({ setupIssue: "cancelled" })
+    .mockResolvedValueOnce({ setupIssue: "failed" })
+    .mockResolvedValueOnce({ workspace })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ workspace })
+    .mockResolvedValueOnce({ draftDigest: "" });
+  const attempt = () => startEditorFeature(request, () => true, send);
+  expect(await attempt()).toBe("cancelled");
+  expect(await attempt()).toBe("failed");
+  expect(await attempt()).toBe("failed");
+  expect(send).not.toHaveBeenCalled();
+  expect(await attempt()).toBe("started");
+  expect(send).toHaveBeenCalledOnce();
+});

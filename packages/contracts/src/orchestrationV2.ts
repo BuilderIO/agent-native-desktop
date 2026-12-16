@@ -2409,6 +2409,7 @@ export type OrchestrationV2LatestVisibleMessageSummary =
 
 export const OrchestrationV2ThreadShell = Schema.Struct({
   ...OrchestrationV2CreationFields,
+  titleRenamed: Schema.optional(Schema.Boolean),
   id: ThreadId,
   projectId: ProjectId,
   title: Schema.String,

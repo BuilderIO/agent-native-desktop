@@ -14,7 +14,10 @@ vi.mock("./sourceClient", () => ({
   source,
 }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: vi.fn() }));
-vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.mock(import("./useSourceChat"), async (original) => ({
+  ...(await original()),
+  useSourceChat: () => vi.fn(),
+}));
 
 const appflowy = () => editors.find((editor) => editor.id === "appflowy")!;
 const actions = () => source.mock.calls.map(([call]) => call.action);

@@ -1,3 +1,4 @@
+import type { DraftId } from "~/composerDraftStore";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import { exploringWithoutAI } from "../../lib/appLauncher";
@@ -265,8 +266,8 @@ export function localPackage(app: ArtcraftApp) {
 // Get must put something on this device: a package, a native or guest app, or a managed
 // source checkout. A hosted site that only opens a URL is a bookmark and never gets Get.
 export function canGet(app: ArtcraftApp) {
-  // Keep existing installations openable and removable while Mailspring is off the Store.
-  if (app.id === mailspringApp.id) return false;
+  // Keep existing copies openable and removable while these apps are off the Store.
+  if (app.id === mailspringApp.id || isGitDesktopApp(app) || app.id === skylineApp.id) return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
@@ -321,6 +322,7 @@ export async function readLocalApps() {
 }
 
 type Tab = {
+  buildDraft?: DraftId | undefined;
   photo?: File;
   app: ArtcraftApp;
   url: string;
@@ -599,10 +601,10 @@ export function closeEditor(id: string, error = "") {
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
 }
-export function startLocalApp(id: string) {
+export function startLocalApp(id: string, buildDraft?: DraftId) {
   const app = localApp(id, m(msg("New app")), false);
   patch({
-    tabs: [...session.tabs, { app, url: "", version: "" }],
+    tabs: [...session.tabs, { app, url: "", version: "", buildDraft }],
     active: app.id,
     sideChat: true,
     requestedMod: null,
@@ -610,6 +612,23 @@ export function startLocalApp(id: string) {
     panel: "chat",
     error: "",
   });
+}
+
+// Consume the pending reveal once. Showing the pane later is a user action.
+export function revealBuiltApp(id: string, draft: DraftId) {
+  if (
+    session.active !== id ||
+    session.appPaneHidden ||
+    session.panel !== "chat" ||
+    session.pickerOpen
+  )
+    return false;
+  const tab = session.tabs.find((item) => item.app.id === id);
+  if (tab?.buildDraft !== draft) return false;
+  patch({
+    tabs: session.tabs.map((item) => (item === tab ? { ...item, buildDraft: undefined } : item)),
+  });
+  return true;
 }
 
 export async function localAppUrl(action: "localOpen" | "localPreview", id: string) {
