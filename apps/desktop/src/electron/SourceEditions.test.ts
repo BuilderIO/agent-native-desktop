@@ -892,3 +892,76 @@ it("blocks automatic restart during a manual build but not an idle preview", asy
   await expect(engine.preview("stale")).rejects.toThrow("Review");
   expect(localModWorkActive()).toBe(false);
 });
+
+it("updates just the reviewed version, preserves the last build on failure and supports Undo after restart", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 update "));
+  const { engine, cwd, css, pin } = await setup(root.path);
+  const old = { id: "t3:old", name: "Sidebar", patch: addition() };
+  const replacement = { id: "t3:new", patch: addition().replace("First", "Second") };
+  const sibling = addition("apps/web/src/Inbox.ts");
+  const signal = new AbortController().signal;
+  const change = { operation: "update" as const, patches: [{ ...old, replacement }], signal };
+  await engine.apply(old.patch);
+  await engine.apply(sibling);
+  await NodeFSP.writeFile(css, "body { color: coral; }\n");
+  await engine.preview(await engine.diff());
+  const kept = await engine.save();
+  await NodeFSP.appendFile(css, "/* unfinished */\n");
+  const draft = await engine.diff();
+  await expect(engine.applyReviewed(change)).rejects.toThrow("draft");
+  expect(await engine.diff()).toBe(draft);
+  await engine.discard(draft);
+
+  fixture.beforeBuild.mockRejectedValueOnce(new Error("offline build failed"));
+  await expect(engine.applyReviewed(change)).rejects.toThrow("offline build failed");
+  expect(await engine.current()).toBe(kept);
+  expect(await engine.diff()).toBe("");
+  const versions = [old.patch, replacement.patch, sibling];
+  expect(await engine.installedPatches(versions)).toEqual([old.patch, sibling]);
+
+  await engine.applyReviewed(change);
+  const reopened = createSourceEditions(root.path, pin);
+  expect(await reopened.installedPatches(versions)).toEqual([replacement.patch, sibling]);
+  expect(await reopened.reviewedUndo()).toEqual([replacement.id]);
+  expect(await NodeFSP.readFile(css, "utf8")).toContain("coral");
+  const updated = await reopened.current();
+  expect(updated).not.toBe(kept);
+  await expect(reopened.applyReviewed(change)).rejects.toThrow("changed since");
+  expect(await reopened.current()).toBe(updated);
+  await reopened.applyReviewed({ operation: "undo", patches: [], signal });
+  expect(await reopened.current()).toBe(kept);
+  expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("First");
+  expect(await reopened.installedPatches(versions)).toEqual([old.patch, sibling]);
+});
+
+it("refuses an update when a newly added path already contains saved user work", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 overlap "));
+  const { engine, cwd } = await setup(root.path);
+  const local = "apps/web/src/Local.ts";
+  const old = { id: "t3:old", name: "Sidebar", patch: addition() };
+  await engine.apply(old.patch);
+  const path = NodePath.join(cwd, local);
+  await NodeFSP.writeFile(path, "export const user = true;\n");
+  await engine.preview(await engine.diff());
+  const kept = await engine.save();
+  const deletion = { id: "t3:other", patch: addition("apps/web/src/Other.ts") };
+  await expect(
+    engine.applyReviewed({
+      operation: "update",
+      patches: [{ ...old, replacement: deletion }],
+      signal: new AbortController().signal,
+    }),
+  ).rejects.toThrow("would delete a file");
+  const replacement = { id: "t3:new", patch: old.patch + addition(local) };
+  await expect(
+    engine.applyReviewed({
+      operation: "update",
+      patches: [{ ...old, replacement }],
+      signal: new AbortController().signal,
+    }),
+  ).rejects.toThrow("overlaps your saved changes");
+  expect(await engine.current()).toBe(kept);
+  expect(await engine.diff()).toBe("");
+  expect(await NodeFSP.readFile(path, "utf8")).toBe("export const user = true;\n");
+  expect(await engine.installedPatches([old.patch, replacement.patch])).toEqual([old.patch]);
+});

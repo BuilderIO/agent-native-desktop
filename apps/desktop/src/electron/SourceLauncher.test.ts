@@ -10,6 +10,7 @@ import picker from "./reviewed-t3/browser-element-picker.json" with { type: "jso
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
+import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
@@ -440,7 +441,7 @@ it("records only a kept, exact catalog application, never a preview or edited dr
   }
 });
 
-it.each([sidebar, previousSidebar])(
+it.each([sidebar, sidebarV2, previousSidebar])(
   "returns the saved Sidebar for a stale preview request ($name)",
   async (saved) => {
     await using app = await fixture();
@@ -850,6 +851,8 @@ it.each([false, true])(
     ).toEqual([old ? previousInbox.patch : inbox.patch]);
     const rows = result.reviewedStatus.items.filter((item) => item.name === inbox.name);
     expect(rows).toHaveLength(1);
+    expect(!!rows[0]?.updateAvailable).toBe(old);
+    expect(rows[0]).not.toHaveProperty("replacement");
     expect(rows[0]).toMatchObject({
       installed: old,
       id: old
@@ -860,30 +863,45 @@ it.each([false, true])(
 );
 
 it.each([
-  { cached: [previousSidebar], installed: false, undo: false },
-  { cached: [sidebar], installed: true, undo: false },
-  { cached: [previousSidebar, sidebar], installed: false, undo: true },
+  { cached: [previousSidebar], previous: previousSidebar, installed: false, undo: false },
+  { cached: [sidebar], previous: previousSidebar, installed: true, undo: false },
+  {
+    cached: [previousSidebar, sidebarV2, sidebar],
+    previous: sidebarV2,
+    installed: true,
+    undo: true,
+  },
+  { cached: [sidebarV2], previous: sidebarV2, installed: false, undo: true },
+  { cached: [previousSidebar, sidebar], previous: previousSidebar, installed: false, undo: true },
 ])(
   "keeps a single reviewed sidebar through catalog updates (installed=$installed, undo=$undo)",
-  async ({ cached, installed, undo }) => {
-    const oldId = "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e";
+  async ({ cached, previous, installed, undo }) => {
+    const oldId =
+      previous === sidebarV2
+        ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
+        : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
+    const newId = "t3:3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
     const saved = (patches: readonly string[]) =>
-      Promise.resolve(patches.filter((p) => installed && p === previousSidebar.patch));
+      Promise.resolve(patches.filter((p) => installed && p === previous.patch));
     desktop.installedPatches.mockImplementationOnce(saved).mockImplementationOnce(saved);
     desktop.reviewedUndo.mockResolvedValueOnce(undo ? [oldId] : undefined);
     const catalog = await app.handle({ action: "catalog" });
     if (!("mods" in catalog)) throw Error("Expected catalog");
     expect(
       catalog.mods.filter((item) => item.name === sidebar.name).map((item) => item.patch),
-    ).toEqual([installed ? previousSidebar.patch : sidebar.patch]);
+    ).toEqual([installed ? previous.patch : sidebar.patch]);
     const result = await app.handle({ action: "reviewedList" }, owner);
     if (!("reviewedStatus" in result)) throw Error("Expected reviewed mods");
     expect(result.reviewedStatus.items.filter((item) => item.name === sidebar.name)).toMatchObject([
-      { id: installed ? oldId : newId, installed, canUndo: undo },
+      {
+        id: installed ? oldId : newId,
+        installed,
+        canUndo: undo,
+        ...(installed ? { updateAvailable: true } : {}),
+      },
     ]);
   },
 );
@@ -969,6 +987,38 @@ it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
     hold.resolve("managed");
     await edit;
   }
+});
+
+it.each([
+  [previousSidebar, sidebar],
+  [sidebarV2, sidebar],
+  [previousInbox, inbox],
+])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
+  desktop.cached.mockResolvedValueOnce([validate(old)]);
+  desktop.installedPatches.mockResolvedValueOnce([old.patch]);
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const result = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in result)) throw Error("Expected reviewed mods");
+  const row = result.reviewedStatus.items.find((item) => item.name === current.name)!;
+  expect(row.updateAvailable).toBe(true);
+  expect(desktop.applyReviewed).not.toHaveBeenCalled();
+  await app.handle({ action: "reviewedUpdate", ids: [row.id] }, owner);
+  await vi.waitFor(() =>
+    expect(desktop.applyReviewed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "update",
+        patches: [
+          expect.objectContaining({
+            id: row.id,
+            patch: old.patch,
+            replacement: expect.objectContaining({ patch: current.patch }),
+          }),
+        ],
+      }),
+    ),
+  );
+  expect(desktop.applyReviewed).toHaveBeenCalledTimes(1);
 });
 
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
