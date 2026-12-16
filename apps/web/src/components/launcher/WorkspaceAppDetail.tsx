@@ -8,6 +8,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
+import { StoreActionButton } from "./StoreActionButton";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { descriptionFor } from "./storeDescriptions";
 import { StoreGallery, galleryImages } from "./StoreGallery";
@@ -104,14 +105,9 @@ export function WorkspaceAppDetail({
             {[category, subtitle(detail)].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <Button
-          variant="secondary"
-          size="sm-pill"
-          onClick={open}
-          aria-label={gt("Open {name}", { name })}
-        >
+        <StoreActionButton installed onClick={open} aria-label={gt("Open {name}", { name })}>
           <T>Open</T>
-        </Button>
+        </StoreActionButton>
       </div>
       <StoreCapability app={detail} />
       <AppDetailTabs
