@@ -763,8 +763,11 @@ function pendingThreadTitleGenerationEffect(
 function hasTitleSetBeforeFirstMessage(
   thread: OrchestrationV2AppThread,
   titleSeed: string | undefined,
+  appChat: boolean,
 ): boolean {
   if (thread.titleRenamed === true) return true;
+  // An app chat starts with its app's name, which the first prompt should replace.
+  if (appChat) return false;
   const title = thread.title.trim();
   return (
     thread.forkedFrom === null &&
@@ -7593,7 +7596,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.titleSeed !== undefined &&
       (yield* projectionStore.getMessageCount(command.threadId).pipe(mapDispatchError(command))) ===
         0 &&
-      !hasTitleSetBeforeFirstMessage(projection.thread, command.titleSeed);
+      !hasTitleSetBeforeFirstMessage(
+        projection.thread,
+        command.titleSeed,
+        command.context?.appChat === true,
+      );
     if (
       !isNativeMaintenanceCommand(command) &&
       (seedsUntitledThread ||
