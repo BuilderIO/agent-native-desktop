@@ -1,4 +1,4 @@
-import { editorSourceById } from "@agent-native/shell/editorSources";
+import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readProject, readThreadShell } from "~/state/entities";
@@ -11,6 +11,15 @@ export function editorFeatureTarget(id: string, prompt: string) {
   if (!isEditorFeatureRequest(id, prompt)) return undefined;
   if (id === t3App.id) return hasT3 ? t3App : undefined;
   return editorSourceById(id);
+}
+
+// Match the owner of a control, not another app named as an export destination.
+function namesControl(request: string, name: string) {
+  const app = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `\\b${app}(?:'s)? (?:labell?ed )?(?:toolbar|sidebar|(?:\\w+ )?menu)\\b|` +
+      `\\b(?:toolbar(?: button)?|sidebar|menu(?: item)?) (?:in|to|for|of|at the (?:top|bottom) of) (?:the )?${app}\\b`,
+  ).test(request);
 }
 
 // Only explicit product changes leave the canvas. A feature mentioned in a
@@ -35,13 +44,19 @@ function isEditorFeatureRequest(id: string, prompt: string) {
   )
     return false;
 
-  // A label usually describes canvas content. Require both the active app and
-  // an explicit menu control before treating a labeled toolbar as a feature.
+  const owners = [...editorSourceSpecs, t3App].filter((editor) =>
+    namesControl(request, editor.name),
+  );
+  if (owners.some((editor) => editor.id !== id)) return false;
+
+  // A labeled toolbar might be artwork. Require a named owner and a real menu control.
   if (/\blabell?ed\b/.test(request)) {
     return (
-      id === "figcraft" &&
+      owners.length > 0 &&
       !/[<>`]/.test(prompt) &&
-      /^add a labell?ed toolbar (?:at the (?:top|bottom) of|to) figcraft with an? (?:[\w-]+ ){0,3}option (?:in|under) (?:the )?view menu[.!?]?$/.test(
+      !/\b(?:canvas|frame|selection|markup)\b/.test(request) &&
+      /^(?:add|build|create|implement) (?:a |the )?labell?ed toolbar\b/.test(request) &&
+      /\b(?:(?:option|toggle|command|switch|checkbox) (?:in|under|to) (?:the )?(?:\w+ )?menu|menu (?:option|item|toggle|command))\b/.test(
         request,
       )
     );
