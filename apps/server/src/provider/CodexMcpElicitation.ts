@@ -97,6 +97,25 @@ function mcpElicitationFormFields(payload: McpElicitationResponseInput) {
   return payload.requestedSchema;
 }
 
+/** Only Codex's empty tool confirmation can defer to the app's own action policy. */
+export function isWorkspaceToolConfirmation(
+  payload: EffectCodexSchema.McpServerElicitationRequestParams,
+): boolean {
+  if (
+    payload.mode !== "form" ||
+    payload.serverName !== "t3-code" ||
+    !isWorkspaceCall(payload._meta)
+  )
+    return false;
+  const form = mcpElicitationFormFields(payload);
+  return (
+    form?.properties !== undefined &&
+    Object.keys(form.properties).length === 0 &&
+    !form.required?.length &&
+    /^[a-zA-Z0-9_-]{1,128}$/.test(payload._meta.tool_params.tool)
+  );
+}
+
 function mcpElicitationFieldOptions(field: typeof McpElicitationFormField.Type) {
   if (field.oneOf) {
     return field.oneOf.map((option) => ({ value: option.const, label: option.title }));

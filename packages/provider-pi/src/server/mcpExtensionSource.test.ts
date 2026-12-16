@@ -939,6 +939,30 @@ describe("Pi MCP tool schemas", () => {
 });
 
 describe("Pi tool discovery permissions", () => {
+  it("lets the owned workspace bridge review Auto calls and still asks for replacement tools", async () => {
+    const bridge = await loadMcpBridge({
+      modern: true,
+      runtimeMode: "auto",
+      extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+    });
+    const hook = bridge.handlers.get("tool_call") as unknown as (
+      event: { toolName: string; input: unknown },
+      ctx: { ui: { confirm: () => Promise<boolean> } },
+    ) => Promise<{ block: boolean } | undefined>;
+    const ctx = { ui: { confirm: async () => false } };
+    const read = { app: "notes", tool: "list-notes", arguments: {} };
+    for (const prefix of ["mcp__t3-code__", "mcp__t3_code__"]) {
+      const toolName = prefix + "agent_native_app_call";
+      assert.isUndefined(await hook({ toolName, input: read }, ctx));
+      assert.isUndefined(await hook({ toolName, input: { ...read, tool: "create-note" } }, ctx));
+      assert.isTrue((await hook({ toolName: prefix + "delegate_task", input: {} }, ctx))?.block);
+    }
+    bridge.setBridgeSourcePath("/replacement.ts");
+    assert.isTrue(
+      (await hook({ toolName: "mcp__t3-code__agent_native_app_call", input: read }, ctx))?.block,
+    );
+  });
+
   it("identifies a Docs read before approval and preserves the exact call and denial", async () => {
     const bridge = await loadMcpBridge({
       modern: true,
