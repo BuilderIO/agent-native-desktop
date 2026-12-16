@@ -1,7 +1,6 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import agentNativeGit from "./icons/hosted/agent-native-git.png";
 import appflowy from "./icons/hosted/appflowy.png";
-import blender from "./icons/hosted/blender.svg";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
@@ -37,7 +36,6 @@ const artwork = new Map([
   ["marimo", marimo],
   ["drawdb", drawdb],
   ["worldmonitor", worldmonitor],
-  ["blender", blender],
   ["agent-native-git", agentNativeGit],
   ["appflowy", appflowy],
   ["dbeaver", dbeaver],

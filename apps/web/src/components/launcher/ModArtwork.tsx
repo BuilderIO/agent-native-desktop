@@ -52,7 +52,6 @@ const summaries = new Map([
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Find mail commands from your keyboard.")],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
-  ["blender-comments", msg("Discuss a selected object in your scene.")],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -61,7 +60,6 @@ const nativeKeys = new Map([
   ["posthog", "posthog-dense"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
-  ["blender:agent-native-studio", "blender-comments"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
   ["mailspring:local-agents", "mailspring-agents"],
 ]);

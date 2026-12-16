@@ -203,9 +203,6 @@ const descriptions: Readonly<Record<string, string>> = {
   "agent-native-git": msg(
     "Build GitHub Desktop from source on your Mac. This unofficial fork opens as Agent Native Git. Ask Agent, Review since last pass and Review progress are optional mods. GitHub sign-in is unavailable. Push and pull with your own Git credentials.",
   ),
-  blender: msg(
-    "Blender is a free, open-source studio for making 3D art, animated films and visual effects. Artists use it to build game characters, visualize buildings and show how products will look before they exist. You can take a scene from its first rough shapes to a finished image or movie in one app.",
-  ),
   posthog: msg(
     "PostHog shows how people use your product, with dashboards, funnels and session insights. This app builds PostHog's open-source web interface on this device and connects it to your own PostHog Cloud project, so you need a PostHog account. Customizations here change only how this window looks on this device. They never change your PostHog project, and you can turn each one off.",
   ),

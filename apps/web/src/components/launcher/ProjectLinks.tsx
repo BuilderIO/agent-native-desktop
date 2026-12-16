@@ -57,7 +57,6 @@ const websites = new Map([
   ["hyperframes", "https://hyperframes.studio/"],
   ["opencode", "https://opencode.ai/"],
   ["orca", "https://orca.dev/"],
-  ["blender", "https://www.blender.org/"],
   ["appflowy", "https://appflowy.com/"],
   ["mailspring", "https://getmailspring.com/"],
   ["dbeaver", "https://dbeaver.io/"],
