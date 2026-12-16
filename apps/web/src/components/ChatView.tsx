@@ -9,7 +9,8 @@ import {
   useWorkspaceAppMode,
   workspaceAppHoldsKeyboard,
 } from "@agent-native/shell";
-import { useThreadReopenApp } from "../appChatStore";
+import { useAppLaunch, useThreadReopenApp } from "../appChatStore";
+import { resolveOriginAppLabel } from "../lib/originAppLabel";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { m } from "../i18n/messages";
@@ -168,9 +169,9 @@ import {
 } from "react";
 import { lazy, Suspense } from "react";
 import { useSideToolBridge } from "./launcher/sideTools";
-import { setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
+import { editors, setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
 import { SidebarBrand } from "./launcher/SidebarBrand";
-import { sidebarAppearance } from "./launcher/sidebarAppearance";
+import { appChatHeading, sidebarAppearance } from "./launcher/sidebarAppearance";
 import {
   LauncherSideChatContext,
   setExploringWithoutAI,
@@ -1317,9 +1318,10 @@ export default function ChatView(props: ChatViewProps) {
     !isServerThread && draftFallback
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
-  const hasAppTabs = useLauncherThreads(
-    (threads) => !!activeThreadKey && !!threads.get(activeThreadKey)?.active,
+  const appTabs = useLauncherThreads((threads) =>
+    activeThreadKey ? threads.get(activeThreadKey) : undefined,
   );
+  const hasAppTabs = !!appTabs?.active;
   const handleNewThreadInActiveProject = () => {
     if (launcherChat) {
       if (activeProjectRef)
@@ -2455,6 +2457,18 @@ export default function ChatView(props: ChatViewProps) {
 
   const workspaceApp = useWorkspaceApp();
   const workspaceAppMode = useWorkspaceAppMode();
+  // A cold restore can select a different tab or leave the app pane closed.
+  // The original launch still owns the empty thread's provisional title.
+  const launch = useAppLaunch(activeThreadKey ?? "");
+  const launchedName =
+    launch &&
+    ("workspace" in launch
+      ? launch.workspace.displayName
+      : editors.find((editor) => editor.id === launch.editor)?.name);
+  const appChatName =
+    launchedName ??
+    resolveOriginAppLabel(workspaceAppEntryList, activeThread?.originApp)?.displayName ??
+    (brandedHeader ? (appTabs?.name ?? workspaceApp?.displayName) : undefined);
   const reopenAppKey = useThreadReopenApp(activeThreadKey, activeThread?.originApp);
   useFocusComposerOnThreadOpen(
     activeThreadRef,
@@ -3329,6 +3343,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     launcherChat,
+    appChatName,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -3917,7 +3932,16 @@ export default function ChatView(props: ChatViewProps) {
                 isServerThread={isServerThread}
                 activeThreadTitle={alwaysOnBotDisplayName({
                   isDefault: activeThread.id === ALWAYS_ON_DEFAULT_THREAD_ID,
-                  name: activeThread.title,
+                  name: appChatHeading({
+                    title: activeThread.title,
+                    appName: appChatName,
+                    renamed: activeThreadShell?.titleRenamed,
+                    provider: selectedProviderEntry?.displayName,
+                    driver: selectedProvider,
+                    agentId: selectedProviderEntry?.acpRegistryAgentId,
+                    model: activeUsageModel,
+                    draft: !isServerThread,
+                  }),
                 })}
                 activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
                 activeProject={activeProject ?? null}

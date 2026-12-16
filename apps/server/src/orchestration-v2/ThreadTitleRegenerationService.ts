@@ -1,9 +1,13 @@
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
+import {
+  isAttachmentOnlyBootstrapPrompt,
+  replaceComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import {
   CommandId,
   type ChatAttachment,
   type MessageId,
+  type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type RunId,
@@ -38,7 +42,11 @@ export class ThreadTitleRegenerationService extends Context.Service<
       readonly threadId: ThreadId;
       readonly requestId: CommandId;
       readonly kind:
-        | { readonly type: "initial"; readonly messageId: MessageId }
+        | {
+            readonly type: "initial";
+            readonly messageId: MessageId;
+            readonly appModelSelection?: ModelSelection | undefined;
+          }
         | { readonly type: "regenerate" };
     }) => Effect.Effect<
       void,
@@ -154,6 +162,7 @@ const make = Effect.gen(function* () {
   const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
     "ThreadTitleRegenerationService.execute",
   )(function* (input) {
+    const appModel = input.kind.type === "initial" ? input.kind.appModelSelection : undefined;
     const outcome: Outcome | { readonly status: "stale" } = yield* Effect.gen(function* () {
       const projection = yield* threads.getThreadRecords(
         input.threadId,
@@ -180,27 +189,31 @@ const make = Effect.gen(function* () {
         const message = projection.messages.find(
           (candidate) => candidate.id === messageId && !candidate.streaming,
         );
-        context =
-          message === undefined
-            ? { message: "", attachments: [] }
-            : {
-                message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
-                attachments: message.attachments,
-              };
+        // Only the user's prose belongs in an app title. Keep pane data, files and
+        // context references out of this separate generation request.
+        const text = appModel
+          ? replaceComposerContextReferences(message?.text ?? "", () => "").trim()
+          : (message?.text ?? "");
+        context = {
+          message: isAttachmentOnlyBootstrapPrompt(text) ? "" : text,
+          attachments: appModel ? [] : (message?.attachments ?? []),
+        };
       } else {
         context = formatThreadTitleContext(
           projection.messages.filter((message) => !message.streaming),
         );
       }
       // A deleted source should not cost the fork its title.
-      const inherited = yield* forkSource(projection.thread).pipe(
-        Effect.catchTags({
-          OrchestratorProjectionError: (error) =>
-            isProjectionStoreThreadNotFoundError(error.cause)
-              ? Effect.undefined
-              : Effect.fail(error),
-        }),
-      );
+      const inherited = appModel
+        ? undefined
+        : yield* forkSource(projection.thread).pipe(
+            Effect.catchTags({
+              OrchestratorProjectionError: (error) =>
+                isProjectionStoreThreadNotFoundError(error.cause)
+                  ? Effect.undefined
+                  : Effect.fail(error),
+            }),
+          );
       if (
         context.message.length === 0 &&
         context.attachments.length === 0 &&
@@ -228,7 +241,8 @@ const make = Effect.gen(function* () {
         ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
         ...(inherited === undefined ? {} : { forkSource: inherited }),
         instructions: settings.threadTitleInstructions,
-        modelSelection: settings.textGenerationModelSelection,
+        modelSelection: appModel ?? settings.textGenerationModelSelection,
+        ...(appModel ? { allowProviderFallback: false, linkedContext: "" } : {}),
         projectId: projection.thread.projectId,
       });
       const generatedTitle = result.title.trim();
@@ -238,7 +252,7 @@ const make = Effect.gen(function* () {
         : { status: "renamed" as const, title: result.title };
     }).pipe(
       Effect.retry({
-        times: input.kind.type === "initial" ? 2 : 0,
+        times: input.kind.type === "initial" && !appModel ? 2 : 0,
         schedule: Schedule.exponential("2 seconds"),
       }),
       Effect.catchCause((cause) =>
