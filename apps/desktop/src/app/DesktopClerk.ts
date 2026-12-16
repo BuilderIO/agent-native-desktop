@@ -17,6 +17,7 @@ import {
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { readDesktopOnboardingResume } from "@t3tools/shared/labsDesktopOnboarding";
+import { appShortcutLink, readAppShortcutArgument } from "@t3tools/shared/appShortcutLink";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink } from "@t3tools/shared/remote";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -242,6 +243,12 @@ export const make = Effect.gen(function* () {
         return true;
       };
       const openAppLink = (value: string | undefined) => {
+        // A Mac app shortcut launches this app with the URL of the installed app to open.
+        const shortcutApp = value ? readAppShortcutArgument(value) : null;
+        if (shortcutApp !== null) {
+          void runPromise(webLinks.receive(appShortcutLink(shortcutApp)));
+          return true;
+        }
         if (
           !value ||
           (readDesktopOnboardingResume(value) === null &&

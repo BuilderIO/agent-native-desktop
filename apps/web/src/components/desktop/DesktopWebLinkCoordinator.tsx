@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { readAppShortcutLink } from "@t3tools/shared/appShortcutLink";
 import { readDesktopOnboardingResume } from "@t3tools/shared/labsDesktopOnboarding";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
@@ -222,6 +223,11 @@ export function DesktopWebLinkCoordinator() {
     const onboardingResume = readDesktopOnboardingResume(url);
     if (onboardingResume !== null) {
       if (!openWorkspaceAppLink(onboardingResume)) reportFailure(onboardingResume);
+      return;
+    }
+    const shortcutApp = readAppShortcutLink(url);
+    if (shortcutApp !== null) {
+      if (!openWorkspaceAppLink(shortcutApp)) reportFailure(shortcutApp);
       return;
     }
     const pairingUrl = readPairingAppLink(url);

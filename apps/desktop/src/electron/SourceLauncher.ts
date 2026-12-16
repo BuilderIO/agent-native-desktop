@@ -61,6 +61,7 @@ import {
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
+import { installMacApp, macAppStatus, removeMacApp } from "./MacAppShortcuts.ts";
 import {
   buildT3Standalone,
   hostElectronApp,
@@ -369,6 +370,9 @@ export const sourceRequest = Schema.Struct({
     "nativeSelection",
     "windowWidth",
     "shortcut",
+    "macAppStatus",
+    "macAppInstall",
+    "macAppRemove",
     "shortcutPreference",
     "desktopShortcut",
     "standaloneStatus",
@@ -450,6 +454,13 @@ export const sourceRequest = Schema.Struct({
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
+  macApp: Schema.optional(
+    Schema.Struct({
+      name: Schema.String.check(Schema.isMaxLength(120)),
+      url: Schema.String.check(Schema.isMaxLength(2048)),
+      icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
+    }),
+  ),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
@@ -1449,6 +1460,7 @@ export function createSourceLauncher(
       version: release,
       workspace: expectedWorkspace,
       enabled,
+      macApp,
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
@@ -1718,6 +1730,16 @@ export function createSourceLauncher(
     }
     if (action === "standaloneStatus") {
       return standaloneStatus();
+    }
+    if (action === "macAppStatus" || action === "macAppInstall" || action === "macAppRemove") {
+      if (!macApp) throw new Error("Choose an app.");
+      const result =
+        action === "macAppStatus"
+          ? await macAppStatus(macApp.name, macApp.url)
+          : action === "macAppInstall"
+            ? await installMacApp(macApp)
+            : await removeMacApp(macApp.name);
+      return { macApp: result };
     }
     if (action === "desktopShortcut") {
       const standalone =
