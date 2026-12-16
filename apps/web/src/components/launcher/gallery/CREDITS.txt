@@ -42,6 +42,11 @@ drawDB (AGPL-3.0), upstream example schema
 https://github.com/drawdb-io/drawdb/blob/19e1dc4fb8baf5972f5023f0f3b7f57a1b73d0f9/drawdb.png
 https://github.com/drawdb-io/drawdb/blob/19e1dc4fb8baf5972f5023f0f3b7f57a1b73d0f9/src/assets/icon-dark.png
 
+Sculta (GPL-3.0-or-later), original flange example in the hosted workbench at https://sculta.org/
+Copyright (c) wrong-nebula and contributors. Hosted icon is the upstream icon-192.png, unchanged.
+https://github.com/wrong-nebula/sculta
+The icon identifies only the listed upstream website. No endorsement or trademark license is implied.
+
 OpenCode (MIT), unmodified light square logo from the official brand page
 Copyright (c) 2025 opencode
 https://opencode.ai/brand
@@ -1190,7 +1195,7 @@ network mail service was used. The "running in dev mode" notice that Mailspring 
 these captures.
 
 App detail mod previews
-FigCraft and PhotoCraft comments are synthetic documents from local Desktop QA.
+PhotoCraft comments are synthetic documents from local Desktop QA.
 Classic tools, History wipe, Compare OCR, Code window, Linked narration and
 Batch compression are local captures of the corresponding stock and edited applications,
 converted to WebP. All artwork, example documents and project data in these

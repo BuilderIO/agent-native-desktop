@@ -46,6 +46,9 @@ import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
+// @effect-diagnostics-next-line extendsNativeError:off - thrown and caught inside this git workspace code, outside an Effect runtime.
+class UnsavedEditsError extends Error {}
+
 const commit = /^[a-f0-9]{40}$/;
 const maxPatch = 2 * 1024 * 1024;
 const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
@@ -1235,7 +1238,7 @@ export function createEditorSourceEditions(
           !matches ||
           (await git(["diff", "--no-ext-diff", "--cached", "--name-only", ref.revision])).trim()
         ) {
-          throw new Error(
+          throw new UnsavedEditsError(
             `Discard or keep your ${spec.name} draft and clear staged changes before continuing.`,
           );
         }
@@ -2542,7 +2545,19 @@ export function createEditorSourceEditions(
       if (existing.preview) throw new Error("Keep or discard your preview first.");
       const state = await recoverPending(existing);
       await initialize(paths.appDir);
-      const expected = await old.assertClean(state.saved);
+      // A reviewed install carries unsaved edits onto the new base instead of refusing.
+      // The old workspace stays untouched until the new one is published.
+      let expected: string;
+      let carried: { readonly patch: string; readonly tree: string } | undefined;
+      try {
+        expected = await old.assertClean(state.saved);
+      } catch (error) {
+        if (!install || !(error instanceof UnsavedEditsError)) throw error;
+        expected = await old.savedTree(state.saved);
+        const tree = await old.snapshot();
+        const text = await old.patch(expected, tree);
+        carried = text ? { patch: text, tree } : undefined;
+      }
       const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "workspace-"));
       const nextRef: Checkout = {
         id: NodePath.basename(stage),
@@ -2600,8 +2615,36 @@ export function createEditorSourceEditions(
         // checkout live until both replay and the selected change have succeeded.
         const next = install ? await commitIsolated(updated, candidate, install, mods) : updated;
         if (install) installed = next.saved;
-        await candidate.assertClean(next.saved);
-        await old.assertClean(state.saved);
+        if (carried) {
+          const target = await candidate.savedTree(next.saved);
+          await candidate.indexed(["read-tree", target]);
+          try {
+            await candidate.indexed(
+              ["apply", "--cached", "--whitespace=nowarn", "-"],
+              carried.patch,
+            );
+          } catch (cause) {
+            const files = extractPatchFiles(spec.id, carried.patch) ?? [];
+            const reason = cause instanceof Error ? cause.message.trim() : String(cause);
+            throw new Error(
+              `Your unsaved ${spec.name} edits conflict with this update${files.length ? ` in ${files.join(", ")}` : ""}. Nothing was changed. ${reason}`,
+              { cause },
+            );
+          }
+          const withEdits = await candidate.tree();
+          await candidate.replace(target, withEdits);
+          if ((await candidate.snapshot()) !== withEdits) {
+            throw new Error(`Your unsaved ${spec.name} edits changed during the update.`);
+          }
+          if ((await old.snapshot()) !== carried.tree) {
+            throw new Error(
+              `Your unsaved ${spec.name} edits changed during the update. Try again.`,
+            );
+          }
+        } else {
+          await candidate.assertClean(next.saved);
+          await old.assertClean(state.saved);
+        }
         install?.signal.throwIfAborted();
         await publish(state, next);
       } catch (error) {

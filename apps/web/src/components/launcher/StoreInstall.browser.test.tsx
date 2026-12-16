@@ -112,7 +112,7 @@ it("retries the same editor after a failed first download without installing ext
     await expect
       .element(screen.getByRole("button", { name: "Get Use Agent Native tabs" }))
       .toBeEnabled();
-    await expect.element(screen.getByText("Comment tool")).toBeVisible();
+    await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
   } finally {
     pending.reject(new Error("Fixture closed"));

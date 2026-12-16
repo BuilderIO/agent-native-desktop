@@ -48,6 +48,23 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Export a still image as PNG or an animation as GIF."),
     ],
   ],
+  sculta: [
+    [
+      msg("Model"),
+      msg("Describe a part, enclosure or lamp and refine its dimensions and colors."),
+      msg("Write a short script to cut holes, bevel edges and add materials."),
+    ],
+    [
+      msg("Inspect"),
+      msg("Orbit the shaded model or switch to wireframe and blueprint views."),
+      msg("Check that the solid is watertight and see its size in millimeters."),
+    ],
+    [
+      msg("Export"),
+      msg("Download .glb for web and games, or .stl and .3mf for 3D printing."),
+      msg("Export .step to continue in CAD software."),
+    ],
+  ],
   readest: [
     [
       msg("Library"),

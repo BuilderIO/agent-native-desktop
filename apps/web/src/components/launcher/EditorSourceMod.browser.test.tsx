@@ -359,7 +359,7 @@ it("suppresses Roll back and shows backup guidance when the previous saved editi
 });
 
 it.each([
-  ["figcraft", "FigCraft", "Classic tools", "labeled toolbar"],
+  ["figcraft", "FigCraft", "Classic UI", "full-width top bar"],
   ["photocraft", "PhotoCraft", "History wipe", "drag a divider"],
   ["excalidraw", "Excalidraw", "Code window", "syntax colors"],
   ["squoosh", "Squoosh", "Batch compression", "distinct filenames"],

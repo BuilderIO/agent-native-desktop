@@ -229,7 +229,7 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
   const included =
     fig || photo ? (
       <>
-        <CommentPreview photo={photo} />
+        {photo && <CommentPreview />}
         <AgentMentionsMod appId={app.id} />
       </>
     ) : null;

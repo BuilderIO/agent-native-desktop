@@ -935,6 +935,58 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         expect(await addMissing(correction)).toBe(false);
         expect(await addMissing(payload()?.createTarget)).toBe(true);
         expect(sent).toHaveLength(3);
+        const imageRef = "11234567-abcd-4000-8012-123456789012";
+        const selectImage = async (id: string) => {
+          port!.postMessage({
+            type: "selection",
+            item: {
+              id,
+              documentId: "1",
+              title: "Photo",
+              kind: "rectangle",
+              metadata: { count: 2, imageRefs: id + "=" + imageRef },
+            },
+          });
+          await vi.waitFor(() => expect(currentAppSelection("editor:figcraft")?.id).toBe(id));
+        };
+        await selectImage("10");
+        const imageBatch = (target: string) =>
+          createVisibleContent(
+            {
+              operation: "createContent",
+              target,
+              confirm: true,
+              elements: [frames[0]!, { ...circle, imageRef }],
+            },
+            "thread",
+            "local",
+            visible,
+          );
+        vi.mocked(requestConfirmDialog).mockClear();
+        expect(await imageBatch(String(payload()?.createTarget))).toBe(false);
+        expect(requestConfirmDialog).not.toHaveBeenCalled();
+        const attached = () => {
+          const selected = appViewContextForSend(prompt, null, "test", new Set(), {
+            editor: editorForSend("thread", "local"),
+            selectedItem: currentAppSelection("editor:figcraft"),
+          })!;
+          expect(selected.record.payload).toMatchObject({
+            note: expect.stringContaining("imageRef"),
+            selection: expect.stringContaining(imageRef),
+          });
+          selected.markDelivered();
+          return (selected.record.payload as { createTarget: string }).createTarget;
+        };
+        const stale = attached();
+        vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+          await selectImage("11");
+          return true;
+        });
+        expect(await imageBatch(stale)).toBe(false);
+        expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+        expect(sent).toHaveLength(3);
+        expect(await imageBatch(attached())).toBe(true);
+        expect(sent.at(-1)).toMatchObject({ elements: [frames[0], { ...circle, imageRef }] });
       }
     } finally {
       vi.mocked(requestConfirmDialog).mockReset();

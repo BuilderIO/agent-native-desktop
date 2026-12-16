@@ -140,7 +140,7 @@ describe("mod jobs", () => {
     expect(jobSummary(restored.get(job.id)!)).toBe("Installed Fixed Dark Mode");
   });
 
-  it("follows the installer to success, and to failure with only a fixed sentence", () => {
+  it("follows the installer to success, and to failure with a fixed sentence", () => {
     const store = createModJobStore(memory());
     const job = store.begin(["a:1", "b:1"], [item({ id: "a:1" }), item({ id: "b:1" })])!;
     store.observe({
@@ -160,10 +160,9 @@ describe("mod jobs", () => {
     const failed = store.get(job.id)!;
     expect(failed.status).toBe("failed");
     expect(failed.failure).toBe("conflict");
-    const visible = JSON.stringify(failed) + jobSummary(failed) + jobPrompt(failed);
-    expect(visible).not.toContain("secret");
-    expect(visible).not.toContain("token");
-    expect(visible).not.toContain("/Users");
+    expect(jobSummary(failed)).not.toContain("secret");
+    expect(jobSummary(failed)).not.toContain("/Users");
+    expect(jobPrompt(failed)).toContain("/Users/example/secret/src.ts");
   });
 
   it("keeps waiting or unseen items pending until the installer goes idle", () => {
@@ -362,7 +361,7 @@ describe("mod job conversation", () => {
     });
   });
 
-  it("starts a model turn only when asked, with the summary and job id but no raw error", async () => {
+  it("starts a model turn only when asked, with the summary, job id and the real error", async () => {
     const store = createModJobStore(memory());
     const job = store.begin(["a:1"], [item({ id: "a:1", name: "Dark mail" })])!;
     store.observe({
@@ -381,7 +380,7 @@ describe("mod job conversation", () => {
     const projected = projectUserMessageForProvider({ text: sent, context });
     expect(projected).toContain(job.id);
     expect(projected).toContain("a:1");
-    expect(projected).not.toContain("/etc");
+    expect(projected).toContain("/etc/passwd");
     expect(sent).toContain("What went wrong?");
     expect(sent).not.toContain("/etc");
     expect(store.get(job.id)?.asked).toBe(true);
@@ -447,6 +446,33 @@ describe("mod job conversation", () => {
     ).toBe("conflict");
     expect(classifyFailure("These mods cannot be safely reversed.")).toBe("irreversible");
     expect(classifyFailure("Something else")).toBe("unknown");
+    expect(
+      classifyFailure(
+        "Discard or keep your Excalidraw draft and clear staged changes before continuing.",
+      ),
+    ).toBe("unsaved-edits");
+    expect(
+      classifyFailure(
+        "Your unsaved Excalidraw edits conflict with this update in a.ts. Nothing was changed.",
+      ),
+    ).toBe("edits-conflict");
+  });
+
+  it("gives the agent the real error without telling it to wait", () => {
+    const store = createModJobStore(memory());
+    const job = store.begin(["a:1"], [item({ id: "a:1", name: "Dark mail" })])!;
+    store.observe({
+      busy: false,
+      items: [
+        item({
+          id: "a:1",
+          phase: "failed",
+          error: "Unexpected failure:\n  patch rejected in app.ts",
+        }),
+      ],
+    });
+    expect(jobPrompt(store.get(job.id)!)).toContain("patch rejected in app.ts");
+    expect(store.get(job.id)?.failure).toBe("unknown");
   });
 
   it("answers questions and approvals in the job's thread, and resumes pending chats on reload", async () => {

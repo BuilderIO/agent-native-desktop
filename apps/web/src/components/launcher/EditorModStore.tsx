@@ -98,10 +98,8 @@ export function EditorModStore(props: Props) {
       text?.toLocaleLowerCase().includes(search),
     );
   const agentMentions = matchesAgentMentions(app.id, search);
-  const photo = app.id === "photocraft";
-  const comment = useCommentPreview(photo);
-  const comments =
-    (photo || app.id === "figcraft") && matches(comment.title, comment.summary, comment.id);
+  const comment = useCommentPreview();
+  const comments = app.id === "photocraft" && matches(comment.title, comment.summary, comment.id);
   const results = listings.filter(({ item, summary, promoId }) =>
     matches(item.name, summary, promoId),
   );
@@ -250,7 +248,7 @@ export function EditorModStore(props: Props) {
                 onSelect={() => select(row.item.id)}
               />
             ))}
-            {comments && <CommentPreview photo={photo} />}
+            {comments && <CommentPreview />}
             {agentMentions && <AgentMentionsMod appId={app.id} />}
             {results.some(({ item }) => item.canUndo) && (
               <ReviewedGroupUndo controller={reviewed} appId={app.id} />

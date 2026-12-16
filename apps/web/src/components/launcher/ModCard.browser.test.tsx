@@ -58,7 +58,7 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
 it("shows the selected layer’s thread before the empty composer and enlarges the original", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <CommentPreview photo />
+      <CommentPreview />
     </GTProvider>,
   );
   const lead = screen.container.querySelector<HTMLImageElement>(
@@ -86,7 +86,6 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   for (const id of [
     "photocraft-comments",
     "photocraft:agent-mentions",
-    "figcraft-comments",
     "figcraft:agent-mentions",
     "local-assistant-mentions",
     "calendar-focus-blocks",
@@ -119,7 +118,7 @@ it.each([390, 640])(
     await using screen = await render(
       <GTProvider translations={{ en: {}, de }} locale="de">
         <div style={{ width }}>
-          <CommentPreview photo />
+          <CommentPreview />
         </div>
       </GTProvider>,
     );
