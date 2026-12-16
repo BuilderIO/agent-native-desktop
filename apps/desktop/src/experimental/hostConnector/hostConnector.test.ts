@@ -212,6 +212,48 @@ describe("Experimental unified host MCP Apps connector", () => {
   });
 });
 
+it("guides a refused Desktop open from Chat without retrying or relabeling stale editions", async () => {
+  const launcherRoot = await makeTempDir();
+  const core = createHostConnectorCore({
+    desktop: true,
+    hostId: "claude-desktop",
+    launcherRoot,
+    consentFilePath: NodePath.join(launcherRoot, "host-consent.json"),
+  });
+  const identity = { appId: "figcraft", version: "0.20.0", editionId: "stock" };
+  const stale = { status: "stale_target" };
+  const renderer = { ...identity, ...stale };
+  const handler = vi.fn(async () => stale).mockResolvedValueOnce(renderer);
+  const close = await listenDesktop(launcherRoot, handler);
+  const open = (id: number, expectedEditionId: string) =>
+    core.handleMessage({
+      id,
+      method: "tools/call",
+      params: { name: "open_app", arguments: { appId: identity.appId, expectedEditionId } },
+    });
+  try {
+    const hint = expect.stringMatching(/My Apps.*sidebar/i);
+    expect(await open(1, "stock")).toMatchObject({
+      result: {
+        isError: true,
+        structuredContent: { ...renderer, message: hint },
+        content: [{ type: "text", text: hint }],
+      },
+    });
+    expect(handler).toHaveBeenCalledOnce();
+    expect((await open(2, "old-edition"))?.result).toHaveProperty("structuredContent", stale);
+    expect(await core.handleMessage({ id: 3, method: "tools/list" })).toMatchObject({
+      result: {
+        tools: expect.arrayContaining([
+          expect.objectContaining({ name: "open_app", description: hint }),
+        ]),
+      },
+    });
+  } finally {
+    await close();
+  }
+});
+
 it("keeps local Desktop requests off HTTP, isolated by profile and cancelled on disconnect", async () => {
   const profile = await makeTempDir();
   const make = (launcherRoot: string) =>
