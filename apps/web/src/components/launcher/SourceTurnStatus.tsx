@@ -7,7 +7,7 @@ import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { preparedSourceWorkspace, sourceBaseline, sourceSaved } from "./sourceTurn";
+import { preparedSourceWorkspace, sourceBaseline, sourceOutcome } from "./sourceTurn";
 import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
 
 type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
@@ -145,11 +145,15 @@ function SourceResult({
         ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
           gt("Could not check source changes."))
         : !after
-          ? completed && !failed && baseline && sourceSaved(messageId)
+          ? completed && !failed && baseline && sourceOutcome(messageId) === "saved"
             ? gt("Saved")
-            : before
-              ? gt("Earlier edits were cleared. No source changes remain.")
-              : gt("No source changes found.")
+            : sourceOutcome(messageId) === "rejected"
+              ? gt(
+                  "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.",
+                )
+              : before
+                ? gt("Earlier edits were cleared. No source changes remain.")
+                : gt("No source changes found.")
           : before === null
             ? gt("Source edits available for review.")
             : before === after
@@ -236,6 +240,14 @@ function AutoBuild({
   // A turn that joined another turn's build saved nothing of its own.
   if (result.applied && result.owner === owner)
     return <SavedDraft id={id} changeId={result.changeId} />;
+  if (!result.applied && result.reason === "rejected")
+    return (
+      <span>
+        {gt(
+          "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.",
+        )}
+      </span>
+    );
   if (result.applied || result.reason === "clean")
     return <span>{gt("No source changes found.")}</span>;
   return (

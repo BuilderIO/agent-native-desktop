@@ -7083,6 +7083,8 @@
   "ee66834017e02a51": "Пропущенные варианты",
   "b6d39dccaa1b46a5": "Сравнить версии",
   "a2fe2df1493d6b62": "Drag a divider to compare the canvas with a pinned history state.",
+  "d80f5cdc873180a0": "Darkroom Layout",
+  "1774a775d48aaffc": "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
   "ee5f35b27a28efca": "Коррекция с маской",
   "2972dfa1b1b625d3": "Панель кадрирования",
   "3b56aea1fbd4301a": "Сравнить результаты OCR",
@@ -7108,6 +7110,7 @@
   "7a4aa2403eb90303": "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
   "c80f2ee83daec8f6": "Подготовить запрос агенту",
   "9b8830152f92f4f4": "Checking source changes…",
+  "aebdf15556860fd4": "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.",
   "28802a83d682bf10": "Earlier edits were cleared. No source changes remain.",
   "2ba7a892b810a83f": "Source edits available for review.",
   "915e01d6d1510279": "No new source changes. Earlier edits remain.",
@@ -7830,6 +7833,7 @@
   "2396610cf3d59d7f": "The app view changed during capture.",
   "426de9d68501b285": "AppFlowy",
   "52f49309ee8fa342": "Could not deliver this question to the assistant. Please try again.",
+  "f6a47c75756cfa29": "Not saved: the source changed while this edit was building.",
   "46dae7e064a17ca3": "Blender",
   "fad33b2ec4ae1203": "Could not deliver this comment to the assistant. Please try again.",
   "259a3947a6ac6f79": "DBeaver",
@@ -15080,7 +15084,5 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "d80f5cdc873180a0": "Darkroom Layout",
-  "1774a775d48aaffc": "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite."
+  "cf8cde4493404d55": "Voice setup"
 }
