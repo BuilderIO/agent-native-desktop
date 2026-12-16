@@ -545,6 +545,28 @@ it("opens the desktop store without checking an account or requesting permission
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
+it("hides Explore without AI in the Connect AI modal but keeps it on the full page", async () => {
+  const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  const explore = { name: "Explore without AI" };
+  await using modal = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} embedded />
+    </AppAtomRegistryProvider>,
+  );
+  await expect.element(modal.getByRole("button", { name: "More providers" })).toBeVisible();
+  await expect.element(modal.getByRole("button", explore)).not.toBeInTheDocument();
+  await modal.unmount();
+
+  await using page_ = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+    </AppAtomRegistryProvider>,
+  );
+  await expect.element(page_.getByRole("button", { name: "More providers" })).toBeVisible();
+  await expect.element(page_.getByRole("button", explore)).toBeVisible();
+});
+
 it("hands other harnesses to the Settings provider setup without finishing onboarding", async () => {
   const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
