@@ -35,7 +35,7 @@ it("offers reviewed editor mods on Intel without loading or displaying the T3 ca
       </div>
     </GTProvider>,
   );
-  await expect.element(screen.getByRole("button", { name: "Add Narration" })).toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Get Narration" })).toBeEnabled();
   await expect
     .element(screen.getByRole("button", { name: "Refresh T3 mods" }))
     .not.toBeInTheDocument();

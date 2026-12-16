@@ -43,7 +43,7 @@ function scope(app: Listing) {
   return "stock";
 }
 
-export function ModPreviewNote() {
+function ModPreviewNote() {
   const gt = useGT();
   return (
     <p className="text-sm text-muted-foreground">

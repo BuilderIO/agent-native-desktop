@@ -1,12 +1,10 @@
 import "~/index.css";
-import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { createMemoryStorage } from "~/lib/storage";
 import { act, render, stubGlobal } from "../../../test/render";
 import { ModsStore } from "./ModsPage";
-import { changeModStatus, type ModState } from "./modState";
 
 // The waitlist tests supply their own offline transport, independent of local provider discovery.
 vi.mock("../launcher/useAdaptationHost", () => ({
@@ -29,53 +27,38 @@ it("shows onboarding selections in Installed", async () => {
     />,
   );
 
-  await screen.getByRole("button", { name: "Installed", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
 });
 
-it("presents permissions before installing", async () => {
-  const calls: string[][] = [];
-  await using screen = await render(
+it("opens management directly and preserves permissions, pause and resume without switches", async () => {
+  const change = vi.fn();
+  const view = (paused: boolean) => (
     <ModsStore
-      state={{ enabledStarterMods: [], pausedStarterMods: [] }}
-      change={(id, status) => calls.push([id, status])}
-    />,
+      state={{
+        enabledStarterMods: paused ? [] : ["docs-editorial-seo"],
+        pausedStarterMods: paused ? ["docs-editorial-seo"] : [],
+      }}
+      change={change}
+    />
   );
-
-  await screen.getByRole("button", { name: /Editorial SEO Suite/ }).click();
-  const detail = page.getByRole("dialog", { name: "Editorial SEO Suite" });
-  await expect.element(detail.getByText("Requested permissions")).toBeVisible();
-  expect(calls).toEqual([]);
-  await detail.getByRole("button", { name: "Install", exact: true }).click();
-  expect(calls).toEqual([["docs-editorial-seo", "installed"]]);
-});
-
-it("turns a Discover card on and off without opening its details", async () => {
-  function Store() {
-    const [state, setState] = useState<ModState>({
-      enabledStarterMods: [],
-      pausedStarterMods: [],
-    });
-    return (
-      <ModsStore
-        state={state}
-        change={(id, status) => setState((current) => changeModStatus(current, id, status))}
-      />
-    );
-  }
-
-  await using screen = await render(<Store />);
-  const toggle = screen.getByRole("switch", { name: "Editorial SEO Suite" });
-  await expect.element(toggle).not.toBeChecked();
-  await toggle.click();
-  await expect.element(toggle).toBeChecked();
+  await using screen = await render(view(false));
+  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Discover")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Editorial SEO Suite" }).click();
+  await expect.element(screen.getByText("Requested permissions")).toBeVisible();
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
-  await toggle.click();
-  await expect.element(toggle).not.toBeChecked();
+  expect(change).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Pause", exact: true }).click();
+  expect(change).toHaveBeenCalledWith("docs-editorial-seo", "paused");
+  await screen.rerender(view(true));
+  await screen.getByRole("button", { name: "Resume", exact: true }).click();
+  expect(change).toHaveBeenCalledWith("docs-editorial-seo", "installed");
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
 });
 
-it("filters Discover and Installed by the same app", async () => {
+it("filters installed mods by app", async () => {
   await using screen = await render(
     <ModsStore
       state={{ enabledStarterMods: ["docs-editorial-seo"], pausedStarterMods: [] }}
@@ -86,12 +69,6 @@ it("filters Discover and Installed by the same app", async () => {
   await expect.element(filter).toHaveTextContent("All apps");
   await filter.click();
   await page.getByRole("option", { name: "Mail", exact: true }).click();
-  await expect.element(screen.getByRole("switch", { name: "3-Lane Triage Board" })).toBeVisible();
-  await expect
-    .element(screen.getByRole("switch", { name: "Editorial SEO Suite" }))
-    .not.toBeInTheDocument();
-
-  await screen.getByRole("button", { name: "Installed", exact: true }).click();
   await expect.element(screen.getByText("No installed mods for this app.")).toBeVisible();
   await filter.click();
   await page.getByRole("option", { name: "Docs", exact: true }).click();

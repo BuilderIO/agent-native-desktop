@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex } from "@noble/hashes/utils";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -5,14 +7,23 @@ import { page } from "vite-plus/test/browser";
 import { T3Editor } from "./T3Editor";
 import { act, render } from "../../../test/render";
 import "~/index.css";
+import { modJobStore } from "./modJobs";
 import { EditorModStore } from "./EditorModStore";
 import { EditorSourceMod } from "./EditorSourceMod";
 import { editors } from "./library";
-import type { ReviewedMod } from "./useReviewedMods";
-const source = vi.hoisted(() => vi.fn());
-// Isolate card behavior from app acquisition. AppGet covers the real readiness handshake.
-vi.mock("./library", async (load) => ({
-  ...(await load<typeof import("./library")>()),
+import { ReviewedCard } from "./AppDetailMods";
+import { SidebarModCard, sidebarListing } from "./SidebarModCard";
+import { T3ModCard } from "./T3ModCard";
+import type { SourceMod } from "./sourceClient";
+import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+const source = vi.hoisted(() => {
+  // A previous browser fixture may have intentionally interrupted an install.
+  localStorage.removeItem("agent-native.modJobs.v1");
+  return vi.fn();
+});
+// These fixtures exercise the queue on a ready app. AppGet covers acquisition.
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
   acquireForMod: async () => true,
 }));
 vi.mock("./sourceClient", () => ({
@@ -29,7 +40,7 @@ vi.mock("./modJobGateway", () => ({
   modJobGateway: { createThread: async () => null },
 }));
 
-function Drawer({ id }: { id: string }) {
+function Drawer({ id, onEditionChange = vi.fn() }: { id: string; onEditionChange?: () => void }) {
   const app = editors.find((entry) => entry.id === id)!;
   const version = app.web?.version ?? "1";
   return (
@@ -40,7 +51,7 @@ function Drawer({ id }: { id: string }) {
           name={app.name}
           version={version}
           visible
-          onEditionChange={vi.fn()}
+          onEditionChange={onEditionChange}
         />
         <EditorModStore
           tab={{ app, version, url: window.location.protocol + "//" + id + ".artcraft.invalid/" }}
@@ -86,9 +97,14 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
   const input = screen.getByRole("searchbox");
   await input.fill("no such mod");
   await expect.element(screen.getByText("No results found.")).toBeVisible();
+  await input.fill("Start a discussion");
+  await expect.element(button("Comment tool")).toBeVisible();
+  expect(button("Get Comment tool").query()).toBeNull();
   await input.fill("labeled");
   await button("Classic tools").click();
-  await expect.element(button("Enlarge Classic tools")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^Enlarge Classic tools/ }).first())
+    .toBeVisible();
   await button("Get Classic tools").click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
   await button("Back to mods").click();
@@ -120,12 +136,15 @@ it("queues another T3 Get while the first is building and retries only the faile
   }));
   const first = items[0]!;
   const second = items[1]!;
+  const accepted = Promise.withResolvers<void>();
   source.mockReset().mockImplementation(async ({ action, ids }) => {
     if (action === "reviewedInstall") {
-      if (ids[0] === first.id) first.phase = "building";
-      else if (second.phase !== "failed")
+      if (ids[0] === first.id) {
+        await accepted.promise;
+        first.phase = "building";
+      } else if (second.phase !== "failed") {
         Object.assign(second, { phase: "failed", error: "Free space and retry." });
-      else
+      } else
         Object.assign(second, {
           phase: "installed",
           installed: true,
@@ -149,10 +168,24 @@ it("queues another T3 Get while the first is building and retries only the faile
   await button("Clean tabs").click();
   expect(button("Build preview").query()).toBeNull();
   await button("Get Clean tabs").click();
+  const detail = screen.getByRole("article", { name: "Clean tabs" });
+  await expect
+    .element(detail.getByRole("progressbar", { name: "Preparing… Clean tabs" }))
+    .toBeVisible();
+  const spinner = detail.element().querySelector('[role="status"] svg');
+  expect(spinner?.getAttribute("class")).toContain("animate-spin");
+  expect(button("Cancel Clean tabs").query()).toBeNull();
+  expect(button("Get Clean tabs").query()).toBeNull();
+  accepted.resolve();
+  await expect
+    .element(detail.getByRole("progressbar", { name: "Installing… Clean tabs" }))
+    .toBeVisible();
   await button("Back to mods").click();
   await expect.element(button("Cancel Clean tabs")).toBeVisible();
   await button("Get Short titles").click();
-  await expect.element(screen.getByText("Queued")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Queued Short titles" }))
+    .toBeVisible();
   expect(source.mock.calls.filter(([request]) => request.action === "reviewedInstall")).toEqual([
     [{ action: "reviewedInstall", ids: [first.id] }],
   ]);
@@ -170,11 +203,431 @@ it("queues another T3 Get while the first is building and retries only the faile
     ).toEqual([[first.id], [second.id], [second.id]]),
   );
   await screen.getByRole("searchbox").fill("short");
-  await expect.element(button("Undo last change")).toBeVisible();
-  await expect.element(screen.getByText("Clean tabs, Short titles")).toBeVisible();
+  await expect.element(button("Short titles")).toBeVisible();
+  await expect.element(button("Undo last change")).not.toBeInTheDocument();
+  await button("Short titles").click();
+  await expect.element(button("Remove Short titles")).toBeEnabled();
+  expect(button("Undo").query()).toBeNull();
+  expect(button("Undo last change").query()).toBeNull();
   expect(
     source.mock.calls.some(([request]) =>
       ["apply", "prepare", "preview", "teamList"].includes(request.action),
     ),
   ).toBe(false);
+});
+
+it.each(["sidebar", "details", "featured", "listing"])(
+  "keeps Picker progress, reopen and update distinct on the %s surface",
+  async (surface) => {
+    const mod: SourceMod = {
+      version: 1,
+      app: "t3",
+      name: "Browser Element Picker",
+      instructions: "Pick an element.",
+      base: "0".repeat(40),
+      patch: "sample",
+    };
+    const id = "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)));
+    const update = vi.fn();
+    const select = vi.fn();
+    const view = (changes: Partial<ReviewedMod>) => {
+      const item: ReviewedMod = {
+        id,
+        name: mod.name,
+        appId: mod.app,
+        description: mod.instructions,
+        phase: "installed",
+        installed: true,
+        canUndo: true,
+        updateAvailable: true,
+        ...changes,
+      };
+      const mods: ReviewedMods = {
+        items: [item],
+        busy: false,
+        canRetry: true,
+        install: vi.fn(),
+        update,
+        retry: vi.fn(),
+        remove: vi.fn(),
+        undo: vi.fn(),
+        refresh: vi.fn(),
+        cancel: vi.fn(),
+      };
+      return (
+        <GTProvider translations={{ en: {} }} locale="en">
+          {surface === "sidebar" ? (
+            <SidebarModCard listing={sidebarListing(item)} mods={mods} onSelect={select} />
+          ) : surface === "details" ? (
+            <ReviewedCard item={item} mods={mods} singleUndo />
+          ) : (
+            <T3ModCard
+              mod={mod}
+              kind="browser-element-picker"
+              reviewed={mods}
+              installed
+              featured={surface === "featured"}
+              onSelect={select}
+            />
+          )}
+        </GTProvider>
+      );
+    };
+    await using screen = await render(view({}));
+    const updateButton = button("Update Browser Element Picker");
+    await updateButton.click();
+    expect(update).toHaveBeenCalledExactlyOnceWith(id);
+    expect(select).not.toHaveBeenCalled();
+    expect(button("Undo").query()).toBeNull();
+    await screen.rerender(view({ phase: "building", operation: "update", reopenRequired: true }));
+    await expect
+      .element(screen.getByRole("progressbar", { name: "Updating… Browser Element Picker" }))
+      .toBeVisible();
+    expect(screen.container.querySelector('svg[class*="animate-spin"]')).not.toBeNull();
+    await screen.rerender(view({ phase: "failed", reopenRequired: true }));
+    await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
+    for (const installed of [true, false]) {
+      await screen.rerender(
+        view({ installed, phase: installed ? "installed" : "idle", reopenRequired: true }),
+      );
+      await expect.element(screen.getByText("Reopen to finish updating")).toBeVisible();
+      expect(screen.container.textContent).not.toMatch(/Installed|Ready|Undo/);
+      expect(screen.container.querySelector("svg.lucide-check")).toBeNull();
+      expect(updateButton.query()).toBeNull();
+      expect(button("Get Browser Element Picker").query()).toBeNull();
+    }
+  },
+);
+
+it.each([
+  {
+    name: "Simple Sidebar",
+    previous: "3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a",
+    current: "ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434",
+  },
+  {
+    name: "Simple Sidebar",
+    previous: "878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e",
+    current: "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad",
+  },
+  {
+    name: "Simple Sidebar",
+    previous: "ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434",
+    current: "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad",
+  },
+  {
+    name: "Inbox",
+    previous: "a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
+    current: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+  },
+  {
+    name: "Simple Sidebar",
+    previous: "878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e",
+    current: "3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a",
+  },
+  {
+    name: "Inbox",
+    previous: "dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b",
+    current: "a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
+  },
+])("keeps $name open when Update replaces the reviewed ID", async ({ name, previous, current }) => {
+  const item: ReviewedMod = {
+    id: "t3:" + previous,
+    appId: "t3",
+    name,
+    description: "Example",
+    phase: "installed",
+    installed: true,
+    updateAvailable: true,
+    canUndo: false,
+  };
+  const neighbor: ReviewedMod =
+    name === "Simple Sidebar"
+      ? {
+          ...item,
+          name: "Inbox",
+          id: "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b",
+        }
+      : {
+          ...item,
+          name: "Simple Sidebar",
+          id: "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e",
+        };
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "reviewedUpdate") {
+      item.id = "t3:" + current;
+      item.updateAvailable = false;
+      item.reopenRequired = true;
+    }
+    return {
+      reviewedStatus: { items: [{ ...neighbor }, { ...item }], busy: false, canRetry: false },
+    };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <T3Editor visible drawer />
+    </GTProvider>,
+  );
+  await button(name).click();
+  await button("Update " + name).click();
+  const card = screen.getByRole("article", { name, exact: true });
+  await expect.element(card.getByText("Reopen to finish updating")).toBeVisible();
+  await expect.element(button("Back to mods")).toBeVisible();
+  expect(button("Build preview").query()).toBeNull();
+  expect(button("Update " + name).query()).toBeNull();
+  expect(
+    source.mock.calls.filter(([request]) =>
+      ["reviewedInstall", "reviewedUpdate", "reviewedRemove"].includes(request.action),
+    ),
+  ).toEqual([[{ action: "reviewedUpdate", ids: ["t3:" + previous] }]]);
+  item.reopenRequired = false;
+  await act(() => {
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+  });
+  await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
+  await button("Back to mods").click();
+  await expect.element(button(name)).toBeVisible();
+  await expect.element(button("Update " + neighbor.name)).toBeEnabled();
+});
+
+it("keeps Layer comments searchable in PhotoCraft without a second install", async () => {
+  source
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === "editorStatus"
+        ? { prepared: true, hasReviewedPatch: true }
+        : { reviewedStatus: { items: [patch("photocraft")], busy: false, canRetry: false } },
+    );
+  await using screen = await render(<Drawer id="photocraft" />);
+  const comments = screen.getByRole("article", { name: "Layer comments" });
+  await expect.element(button("Get History wipe")).toBeVisible();
+  await screen.getByRole("searchbox").fill("comments");
+  await button("Layer comments").click();
+  await expect
+    .element(
+      comments.getByText(
+        "Open Layers → Layer comments to leave a note on the selected layer. Comments last for this session.",
+        { exact: true },
+      ),
+    )
+    .toBeVisible();
+  expect(comments.element().textContent).not.toMatch(/Get|Included|Install/);
+  expect(button("Get History wipe").query()).toBeNull();
+  await button("Back to mods").click();
+  await screen.getByRole("searchbox").fill("Slide across");
+  await expect.element(comments).not.toBeInTheDocument();
+  await expect.element(button("Get History wipe")).toBeEnabled();
+  expect(source.mock.calls.some(([request]) => request.action === "reviewedInstall")).toBe(false);
+});
+
+it("updates a saved Excalidraw edition once and retains both mods and rollback", async () => {
+  const updated = vi.fn();
+  const code = {
+    ...patch("excalidraw"),
+    name: "Code window",
+    installed: true,
+    phase: "installed",
+    canUndo: true,
+  };
+  const dark = {
+    ...code,
+    id: "excalidraw:058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+    name: "Fixed Dark Mode",
+    canUndo: false,
+  };
+  const status = {
+    prepared: true,
+    saved: true,
+    updatePending: true,
+    preview: false,
+    previewing: false,
+    canRollback: true,
+  };
+  const upgrade = Promise.withResolvers<void>();
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "editorStatus") return { ...status };
+    if (action === "editorUpgrade") {
+      await upgrade.promise;
+      status.updatePending = false;
+      return { ...status };
+    }
+    return { reviewedStatus: { busy: false, canRetry: false, items: [code, dark] } };
+  });
+  const view = <Drawer id="excalidraw" onEditionChange={updated} />;
+  await using screen = await render(view);
+  const update = button("Update Excalidraw");
+  const installed = () => screen.getByText("Installed", { exact: true });
+  await expect.element(installed()).toHaveLength(2);
+  await expect.element(update).toBeEnabled();
+  const writes = () =>
+    source.mock.calls
+      .map(([request]) => request)
+      .filter(({ action }) => action !== "reviewedList" && action !== "editorStatus");
+  expect(writes()).toEqual([]);
+  await update.click();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Updating… Excalidraw" }))
+    .toBeVisible();
+  await screen.rerender(<div />);
+  await screen.rerender(view);
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Updating… Excalidraw" }))
+    .toBeVisible();
+  await act(async () => {
+    upgrade.resolve();
+    await upgrade.promise;
+  });
+  await vi.waitFor(() => expect(updated).toHaveBeenCalledOnce());
+  await expect.element(update).not.toBeInTheDocument();
+  await screen.rerender(<div />);
+  await screen.rerender(view);
+  await vi.waitFor(() =>
+    expect(source.mock.calls.filter(([r]) => r.action === "editorStatus").length).toBeGreaterThan(
+      1,
+    ),
+  );
+  for (const name of ["Code window", "Fixed Dark Mode"]) {
+    await expect
+      .element(
+        screen.getByRole("article", { name, exact: true }).getByText("Installed", { exact: true }),
+      )
+      .toBeVisible();
+  }
+  await expect.element(update).not.toBeInTheDocument();
+  await expect.element(button("Undo")).toBeEnabled();
+  await button("Custom mods").click();
+  await expect.element(button("Roll back")).toBeEnabled();
+  expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
+});
+
+it("shows both installed mods and one preview notice without exposing either update path", async () => {
+  const disabledReason = "Keep or discard your preview first.";
+  const spec = editorSourceById("excalidraw")!;
+  const dark = spec.additionalReviewedPatches!.find((entry) => entry.name === "Fixed Dark Mode")!;
+  const code = {
+    ...patch("excalidraw"),
+    name: spec.name,
+    description: "",
+    installed: true,
+    phase: "installed",
+    canUndo: true,
+    canAdapt: false,
+    drift: false,
+    disabledReason,
+  };
+  const items = [
+    {
+      ...code,
+      id: "excalidraw:" + dark.sha256,
+      name: dark.name,
+      description: dark.description,
+      canUndo: false,
+    },
+    code,
+  ];
+  source.mockReset().mockImplementation(async ({ action }) =>
+    action === "editorStatus"
+      ? {
+          prepared: true,
+          saved: true,
+          updatePending: true,
+          preview: true,
+          previewing: false,
+          canRollback: true,
+        }
+      : { reviewedStatus: { items, busy: false, canRetry: false } },
+  );
+  await using screen = await render(<Drawer id="excalidraw" />);
+  const notice = screen.getByText("Review your unsaved changes in Custom mods.");
+  await expect.element(notice).toHaveLength(1);
+  for (const name of ["Code window", "Fixed Dark Mode"]) {
+    const card = screen.getByRole("article", { name, exact: true });
+    await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
+  }
+  expect(screen.getByText(disabledReason).query()).toBeNull();
+  expect(screen.getByRole("alert").query()).toBeNull();
+  await expect.element(button("Undo")).toBeDisabled();
+  await page.screenshot({ path: "test-results/choice-preview-lock.png" });
+  await button("Code window").click();
+  await expect.element(button("Remove Code window")).toBeDisabled();
+  expect(screen.getByText(disabledReason).query()).toBeNull();
+  await button("Back to mods").click();
+  await button("Custom mods").click();
+  await expect.element(button("Review changes")).toBeVisible();
+  await expect.element(button("Roll back")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Update and replay", exact: true }))
+    .not.toBeInTheDocument();
+  await button("Back to mods").click();
+  await expect.element(button("Update Excalidraw")).not.toBeInTheDocument();
+  await expect.element(notice).toBeVisible();
+  expect(
+    source.mock.calls
+      .map(([request]) => request.action)
+      .filter((action) => action !== "reviewedList" && action !== "editorStatus"),
+  ).toEqual([]);
+});
+
+it("shows a single Code window ring through Get, failure, retry and success", async () => {
+  const item = { ...patch("excalidraw"), name: "Excalidraw" };
+  const install = Promise.withResolvers<void>();
+  const retry = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "editorStatus") return { prepared: true, hasReviewedPatch: true };
+    if (action === "reviewedInstall" && !calls.length) {
+      calls.push(action);
+      await install.promise;
+      item.phase = "building";
+    } else if (action === "reviewedInstall") {
+      calls.push(action);
+      await retry.promise;
+      Object.assign(item, { installed: true, phase: "installed", error: undefined });
+    }
+    return {
+      reviewedStatus: {
+        items: [{ ...item }],
+        busy: item.phase === "building",
+        canRetry: item.phase === "failed",
+      },
+    };
+  });
+  await using screen = await render(<Drawer id="excalidraw" />);
+  const get = button("Get Code window");
+  await expect.element(get).toBeEnabled();
+  const target = get.element() as HTMLButtonElement;
+  await act(() => {
+    target.click();
+    target.click();
+  });
+  const pending = screen.getByRole("progressbar", { name: "Preparing… Code window" });
+  await expect.element(pending).toBeVisible();
+  expect(pending.element().hasAttribute("aria-valuenow")).toBe(false);
+  expect(button("Cancel Code window").query()).toBeNull();
+  expect(calls).toEqual(["reviewedInstall"]);
+  expect(modJobStore.list().find((job) => job.items[0]?.id === item.id)?.items[0]?.name).toBe(
+    "Code window",
+  );
+  install.resolve();
+  const cancel = button("Cancel Code window");
+  await expect.element(cancel).toBeEnabled();
+  await cancel.hover();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Installing… Code window" }))
+    .toBeVisible();
+  await button("Code window").click();
+  await expect.element(cancel).toBeEnabled();
+  Object.assign(item, { phase: "failed", error: "Free space and retry." });
+  await act(() => {
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+  });
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Free space and retry.");
+  await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
+  await button("Retry Code window").click();
+  await expect.element(pending).toBeVisible();
+  expect(screen.getByRole("alert").query()).toBeNull();
+  retry.resolve();
+  await expect.element(button("Remove Code window")).toBeEnabled();
+  await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
+  expect(calls).toEqual(["reviewedInstall", "reviewedInstall"]);
 });

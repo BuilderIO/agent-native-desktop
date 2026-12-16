@@ -1,4 +1,11 @@
 import "~/index.css";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import {
+  readAppearanceModePreference,
+  readThemePreference,
+  setAppearanceMode,
+  setTheme,
+} from "~/hooks/useTheme";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -51,17 +58,15 @@ function fixture() {
   source.mockReset().mockImplementation(async ({ action, ids, retryStartup }) => {
     actions.push(action);
     if (action === "open") return retryStartup ? { version: "1" } : opening.promise;
-    if (action === "reviewedInstall") added.add(ids[0]);
-    if (action === "reviewedInstall" && failed && ids[0] === failed) {
-      added.delete(failed);
-      added.add(failed);
-      failed = undefined;
+    if (action === "reviewedInstall") {
+      added.add(ids[0]);
+      if (failed === ids[0]) failed = undefined;
     }
     if (action.startsWith("reviewed")) {
       const active = [...added].filter((id) => id !== failed);
       const items = suggestions.map(([digest, name]) => {
         const id = "t3:" + digest;
-        const installed = finished && added.has(id) && failed !== id;
+        const installed = finished && added.has(id) && id !== failed;
         return {
           id,
           appId: "t3",
@@ -108,6 +113,7 @@ function fixture() {
     },
     async [Symbol.asyncDispose]() {
       opening.resolve({ version: "1" });
+      await opening.promise.catch(() => {});
       finished = true;
       window.dispatchEvent(new Event("launcher-mods-changed"));
       closeEditor("t3");
@@ -115,10 +121,60 @@ function fixture() {
     },
   };
 }
-const dialog = () => page.getByRole("dialog");
+const dialog = () => page.getByRole("dialog", { name: "Want to install any extensions as well?" });
 const action = (name: string) => dialog().getByRole("button", { name, exact: true });
 
-it("offers real mod cards on first Get, starts two background adds and opens once without waiting", async () => {
+async function captureChoices(id: string, count: number) {
+  const panel = dialog().element().querySelector<HTMLElement>('[data-slot="sheet-panel"]')!;
+  const cards = Array.from(panel.querySelectorAll<HTMLElement>("[data-mod-card]"));
+  expect(cards).toHaveLength(count);
+  expect(panel.textContent).not.toMatch(/\d+ GB|Allow .* free space/);
+  const icons = cards.map((card) => card.querySelector<HTMLImageElement>("img[width='64']")!);
+  expect(new Set(icons.map((icon) => icon.src)).size).toBe(count);
+  for (const card of cards) {
+    const images = [...card.querySelectorAll("img")];
+    expect(images).toHaveLength(2);
+    await Promise.all(images.map((image) => image.decode()));
+  }
+  const theme = readThemePreference();
+  const appearance = readAppearanceModePreference(theme);
+  const original = [window.innerWidth, window.innerHeight] as const;
+  try {
+    for (const width of [320, 1180]) {
+      await page.viewport(width, 800);
+      expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+      for (const card of cards) {
+        const get = card.querySelector<HTMLButtonElement>("button[aria-label^='Get ']")!;
+        expect(get.scrollWidth).toBeLessThanOrEqual(get.clientWidth);
+        const summary = card.querySelector<HTMLElement>("[data-mod-summary]")!;
+        expect(summary.scrollWidth).toBeLessThanOrEqual(summary.clientWidth);
+        expect(get.getBoundingClientRect().right).toBeLessThanOrEqual(
+          panel.getBoundingClientRect().right,
+        );
+      }
+      const palettes = new Set<string>();
+      for (const mode of ["light", "dark"] as const) {
+        await act(() => {
+          setAppearanceMode(mode);
+          setTheme(mode);
+        });
+        palettes.add(getComputedStyle(dialog().element()).backgroundColor);
+        await page.screenshot({
+          path: "test-results/choice-" + id + "-" + width + "-" + mode + ".png",
+        });
+      }
+      expect(palettes.size).toBe(2);
+    }
+  } finally {
+    await act(() => {
+      setAppearanceMode(appearance);
+      setTheme(theme);
+    });
+    await page.viewport(...original);
+  }
+}
+
+it("queues three choices before setup and opens once on immediate dismissal", async () => {
   await page.viewport(1180, 780);
   await using job = fixture();
   await using screen = await render(<Store />);
@@ -127,12 +183,27 @@ it("offers real mod cards on first Get, starts two background adds and opens onc
   await expect.element(dialog(), { timeout: 3000 }).toBeVisible();
   await expect.element(action("Skip for now")).toBeEnabled();
   expect(job.added.size).toBe(0);
+  await expect.element(action("Simple Sidebar")).toBeVisible();
+  await captureChoices("t3", 3);
   await action("Get Simple Sidebar").click();
+  const panel = dialog().element().querySelector<HTMLElement>('[data-slot="sheet-panel"]')!;
+  panel.scrollTop = panel.scrollHeight;
+  const top = panel.scrollTop;
+  await action("Inbox").click();
+  await expect.element(action("Back to mods")).toBeVisible();
+  await expect.element(action("Simple Sidebar")).not.toBeInTheDocument();
+  await expect.element(dialog().getByRole("group", { name: "Screenshots" })).toBeVisible();
   await action("Get Inbox").click();
+  await expect.element(dialog().getByRole("progressbar", { name: "Queued Inbox" })).toBeVisible();
+  await action("Back to mods").click();
+  await expect.element(action("Inbox")).toHaveFocus();
+  expect(panel.scrollTop).toBe(top);
+  await action("Get Browser Element Picker").click();
   expect(job.added.size).toBe(0);
-  await expect.element(action("Get Browser Element Picker")).toBeEnabled();
+  await expect.element(dialog().getByRole("progressbar", { name: /Simple Sidebar/ })).toBeVisible();
+  await expect.element(dialog().getByRole("progressbar", { name: "Queued Inbox" })).toBeVisible();
   await expect
-    .element(dialog().getByRole("article", { name: "Inbox" }).getByText("Queued"))
+    .element(dialog().getByRole("progressbar", { name: "Queued Browser Element Picker" }))
     .toBeVisible();
   await action("Continue").click();
   await expect.element(dialog()).not.toBeInTheDocument();
@@ -150,9 +221,10 @@ it("offers real mod cards on first Get, starts two background adds and opens onc
   await act(() => job.finish());
   await vi.waitFor(() =>
     expect([...job.added]).toEqual(
-      [suggestions[0], suggestions[2]].map(([digest]) => "t3:" + digest),
+      [suggestions[0], suggestions[2], suggestions[1]].map(([digest]) => "t3:" + digest),
     ),
   );
+  expect(job.actions.filter((a) => a === "reviewedInstall")).toHaveLength(3);
 });
 
 it("retries the app download after Skip without adding a mod or repeating onboarding", async () => {
@@ -177,12 +249,12 @@ it("keeps a failed download recoverable while another Get is pending", async () 
   await using screen = await render(<Store />);
   await screen.getByRole("button", { name: "Get T3", exact: true }).first().click();
   await expect.element(dialog().getByText("Preparing T3…")).toBeVisible();
-  await action("Get Inbox").click();
-  const inbox = "t3:" + suggestions[2][0];
   await act(async () => {
     job.opening.resolve({ version: "1" });
     await job.opening.promise;
   });
+  await action("Get Inbox").click();
+  const inbox = "t3:" + suggestions[2][0];
   await vi.waitFor(() => expect(job.added.has(inbox)).toBe(true));
   await act(() => job.fail(inbox));
   await expect
@@ -190,13 +262,13 @@ it("keeps a failed download recoverable while another Get is pending", async () 
     .toHaveTextContent("Check your connection and try again.");
   expect(dialog().element().textContent).not.toMatch(/git fetch|private|downloads tools|builds T3/);
   await action("Get Browser Element Picker").click();
-  await expect.element(dialog().getByText("Adding…")).toBeVisible();
-  await action("Retry Inbox").click();
-  expect(job.actions.filter((action) => action === "reviewedInstall")).toHaveLength(2);
-  await expect.element(dialog().getByRole("alert")).not.toBeInTheDocument();
   await expect
-    .element(dialog().getByRole("article", { name: "Inbox" }).getByText("Queued"))
+    .element(dialog().getByRole("progressbar", { name: /Browser Element Picker/ }))
     .toBeVisible();
+  await action("Retry Inbox").click();
+  expect(job.actions.filter((a) => a === "reviewedInstall")).toHaveLength(2);
+  await expect.element(dialog().getByRole("alert")).not.toBeInTheDocument();
+  await expect.element(dialog().getByText("Queued")).toBeVisible();
   await action("Open T3").click();
   await expect.element(dialog()).not.toBeInTheDocument();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
@@ -221,7 +293,7 @@ it("keeps the choice open if both app and mod finish first and bypasses it for a
     await job.opening.promise;
     job.finish();
   });
-  await expect.element(dialog().getByText("Ready", { exact: true })).toBeVisible();
+  await expect.element(dialog().getByText("Installed", { exact: true })).toBeVisible();
   expect(activeEditor()).toBeNull();
   await action("Open T3").click();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
@@ -252,25 +324,43 @@ it.each(["skip", "escape"])(
 it("lets a new web editor open immediately without preparing a source checkout", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   const item = {
-    id: "excalidraw:sample",
+    id: "excalidraw:" + editorSourceById("excalidraw")!.reviewedPatchSha256,
     appId: app.id,
-    name: "Code blocks",
+    name: "Code window",
     description: "Format snippets",
     installed: false,
     phase: "idle",
     canUndo: false,
   };
-  source
-    .mockReset()
-    .mockImplementation(async ({ action }) =>
-      action === "reviewedList"
-        ? { reviewedStatus: { items: [item], busy: false, canRetry: false } }
-        : { apps: [] },
-    );
+  source.mockReset().mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? {
+          reviewedStatus: {
+            items: [
+              {
+                ...item,
+                name: "Fixed Dark Mode",
+                id: "excalidraw:058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+              },
+              item,
+            ],
+            busy: false,
+            canRetry: false,
+          },
+        }
+      : { apps: [] },
+  );
   try {
     await using screen = await render(<Store />);
     await screen.getByRole("button", { name: "Get Excalidraw", exact: true }).first().click();
-    await expect.element(action("Get Code blocks")).toBeEnabled();
+    await expect.element(action("Get Code window")).toBeEnabled();
+    await captureChoices("excalidraw", 2);
+    await action("Code window").click();
+    await expect.element(action("Back to mods")).toBeVisible();
+    await expect.element(action("Get Code window")).toBeEnabled();
+    await expect.element(dialog().getByRole("group", { name: "Screenshots" })).toBeVisible();
+    await page.screenshot({ path: "test-results/choice-code-detail.png" });
+    await action("Back to mods").click();
     await action("Open Excalidraw").click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(source.mock.calls.map(([request]) => request.action)).not.toContain("editorPrepare");

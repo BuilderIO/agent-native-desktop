@@ -163,7 +163,7 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
       data-testid="app-pane-picker"
       className="flex h-full min-h-0 w-full min-w-0 flex-col items-center overflow-y-auto bg-background px-4 py-10 scrollbar-gutter-both"
       onKeyDown={(event) => {
-        // A mod detail sheet is portaled outside the picker and owns its own Escape.
+        // A nested mod detail or gallery handles Escape first.
         if (
           event.key !== "Escape" ||
           event.defaultPrevented ||

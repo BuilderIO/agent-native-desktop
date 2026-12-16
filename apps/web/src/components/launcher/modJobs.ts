@@ -1,3 +1,4 @@
+import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -102,6 +103,11 @@ function mintId(now: number, random: () => number) {
     .padStart(5, "0")}`;
 }
 
+function displayName(item: Pick<InstallerItem, "appId" | "id" | "name">) {
+  const idea = reviewedEditorIdea(item.appId, item.id);
+  return idea ? m(idea.name) : item.name;
+}
+
 function newJob(
   ids: readonly string[],
   items: readonly InstallerItem[],
@@ -116,7 +122,7 @@ function newJob(
     items: requested.map((item) => ({
       id: item.id,
       appId: item.appId,
-      name: item.name,
+      name: displayName(item),
       phase: "waiting",
     })),
     chat: "pending",
@@ -308,25 +314,29 @@ export function createModJobStore(
       set([job, ...jobs]);
       return job;
     },
-    /** A retry continues the newest failed job that covers these ids (all failed when empty). */
+    /** Retry only the selected items and keep the original job and chat. */
     resume(ids: readonly string[]): ModJob | undefined {
-      const failed = jobs.find(
+      const retryable = (item: ModJobItem) => item.phase === "failed" || item.phase === "cancelled";
+      const previous = jobs.find(
         (job) =>
           job.kind !== "t3-update" &&
-          job.status === "failed" &&
-          (!ids.length || ids.every((id) => job.items.some((item) => item.id === id))),
+          (ids.length
+            ? ids.every((id) => job.items.some((item) => item.id === id && retryable(item)))
+            : job.status === "failed"),
       );
-      if (!failed) return undefined;
-      patch(failed.id, (job) => ({
+      if (!previous) return undefined;
+      patch(previous.id, (job) => ({
         ...job,
         status: "running",
         failure: undefined,
         items: job.items.map((item) =>
-          item.phase === "failed" ? { ...item, phase: "waiting", failure: undefined } : item,
+          retryable(item) && (ids.length ? ids.includes(item.id) : item.phase === "failed")
+            ? { ...item, name: displayName(item), phase: "waiting", failure: undefined }
+            : item,
         ),
         updatedAt: Date.now(),
       }));
-      return jobs.find((job) => job.id === failed.id);
+      return jobs.find((job) => job.id === previous.id);
     },
     observe(status: InstallerStatus) {
       for (const job of jobs) {

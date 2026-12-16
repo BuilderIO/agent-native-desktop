@@ -219,12 +219,13 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     expect(mods.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
       frame!.getBoundingClientRect().right,
     );
-    const grid = screen.getByRole("switch", { name: "Alignment grid" });
-    await expect.element(grid).not.toBeChecked();
+    const grid = screen.getByRole("button", { name: "Get Alignment grid" });
+    const removeGrid = screen.getByRole("button", { name: "Remove Alignment grid" });
+    await expect.element(grid).toBeEnabled();
     await screen.getByRole("button", { name: "Alignment grid", exact: true }).click();
     await grid.click();
     await screen.getByRole("button", { name: "Back to mods" }).click();
-    await expect.element(grid).toBeChecked();
+    await expect.element(removeGrid).toBeEnabled();
     const tools = screen.getByRole("group", { name: "Design tools" });
     await expect.element(tools).toBeVisible();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
@@ -241,7 +242,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await screen.getByRole("button", { name: "Mods", exact: true }).click();
     await expect.element(mods).toBeVisible();
     await expect.element(controls).not.toBeVisible();
-    await grid.click();
+    await removeGrid.click();
     await expect.element(tools).not.toBeInTheDocument();
     await grid.click();
     await screen.getByRole("button", { name: "Chat", exact: true }).click();

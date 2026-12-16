@@ -66,7 +66,7 @@ it("shows a teammate's saved listing as written, with no withdraw for non-author
   await expect.element(screen.getByText(/Open the sidebar\./)).toBeVisible();
   await expect.element(screen.getByText("layout")).toBeVisible();
   await expect.element(screen.getByText("density")).toBeVisible();
-  await expect.element(screen.getByText("Preview")).toBeVisible();
+  await expect.element(screen.getByText("Preview")).not.toBeInTheDocument();
   expect(screen.container.querySelector("img")?.getAttribute("src")).toBe(png);
   expect(screen.container.textContent).toContain("Avery A");
   expect(screen.container.textContent).toContain("2");

@@ -205,6 +205,13 @@ it("queues distinct mods through sheet dismissal and cancels a waiting selection
   });
   {
     await using screen = await showMods();
+    const progress = screen.getByRole("button", { name: "Review progress", exact: true });
+    await progress.click();
+    await expect
+      .element(screen.getByRole("button", { name: "Get Ask Agent" }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Back to mods" }).click();
+    await expect.element(progress).toHaveFocus();
     for (const name of ["Review progress", "Review since last pass", "Ask Agent"]) {
       await screen.getByRole("button", { name: "Get " + name }).click();
     }
