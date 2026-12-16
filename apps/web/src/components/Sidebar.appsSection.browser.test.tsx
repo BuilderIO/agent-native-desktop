@@ -3,9 +3,9 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { showThreadTab, useLauncherThreads } from "../launcherThreadTabs";
 import { rememberAppLaunch } from "../appChatStore";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { artcraftIcons } from "./launcher/icons";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { enableLauncherPreview } from "../lib/appLauncher";
@@ -13,8 +13,15 @@ import { selectLauncherPage } from "./launcher/library";
 import { act, render } from "../../test/render";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
-import { useEnvironmentScope } from "../state/session";
-import { useServerConfigs, useProjects, useQuietThreadShells } from "../state/entities";
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import { threadEnvironment } from "../state/threads";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  readEnvironmentServerConfigLoaded,
+  useServerConfigs,
+  useProjects,
+  useQuietThreadShells,
+} from "../state/entities";
 import { useUiStateStore } from "../uiStateStore";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project } from "../types";
@@ -26,6 +33,7 @@ import "~/index.css";
 // The desktop shell adds the native Browser row.
 vi.mock(import("../env"), async (original) => ({ ...(await original()), isElectron: true }));
 vi.mock("../state/entities", { spy: true });
+vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../state/session", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
@@ -101,12 +109,16 @@ function renderSidebar(
     routeDraftId: null,
     routeThreadRef: null,
   });
-  return render(
+  return render(sidebarTree());
+}
+
+function sidebarTree() {
+  return (
     <SidebarProvider>
       <div className="flex h-[520px] w-64 flex-col">
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </div>
-    </SidebarProvider>,
+    </SidebarProvider>
   );
 }
 
@@ -264,6 +276,126 @@ describe("sidebar apps section", () => {
       screen.container.querySelector('[data-sidebar-row="draft:chat"] .lucide-square-pen'),
     ).not.toBeNull();
     expect(order()).toHaveLength(6);
+  });
+
+  it("keeps Working and Done in the chat name while showing only the status icon", async () => {
+    using stack = new DisposableStack();
+    enableLauncher(stack);
+    const thread = makeThreadFixture({
+      environmentId: project.environmentId,
+      projectId: project.id,
+      title: "Check layout",
+      lastVisitedAt: project.createdAt,
+    });
+    const running = {
+      ...thread,
+      runtime: {
+        status: "running" as const,
+        activeRunId: null,
+        providerInstanceId: thread.providerInstanceId,
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: project.createdAt,
+      },
+    };
+    await using screen = await renderSidebar(stack, 0, false, project.title, [running]);
+    const working = screen.getByRole("button", { name: /Check layout, Working/ });
+    await expect.element(working).toBeVisible();
+    expect(working.element().textContent).not.toContain("Working");
+    expect(working.element().querySelector(".lucide-loader-circle")).not.toBeNull();
+
+    const completedAt = "2026-01-01T00:05:00.000Z";
+    const done = {
+      ...thread,
+      latestRun: {
+        runId: RunId.make("completed"),
+        status: "completed" as const,
+        assistantMessageId: null,
+        requestedAt: project.createdAt,
+        startedAt: project.createdAt,
+        completedAt,
+      },
+    };
+    vi.mocked(useQuietThreadShells).mockReturnValue([done]);
+    await screen.rerender(sidebarTree());
+    const finished = screen.getByRole("button", { name: /Check layout, Done/ });
+    await expect.element(finished).toBeVisible();
+    expect(finished.element().textContent).not.toContain("Done");
+    expect(finished.element().querySelector(".lucide-loader-circle")).toBeNull();
+    expect(finished.element().querySelector(".lucide-check[aria-hidden]")).not.toBeNull();
+    vi.mocked(useQuietThreadShells).mockReturnValue([{ ...done, lastVisitedAt: completedAt }]);
+    await screen.rerender(sidebarTree());
+    await expect.element(finished).not.toBeInTheDocument();
+  });
+
+  it("pins beside Settle and unpins from the keyboard without settling the chat", async () => {
+    using stack = new DisposableStack();
+    enableLauncher(stack);
+    const { environmentId } = project;
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [environmentId, { scratchWorkspaceRoot: null, shellThreadFamilies: false }],
+      ]) as unknown as ReturnType<typeof useServerConfigs>,
+    );
+    const pin = vi.fn().mockResolvedValue({ _tag: "Success" });
+    const unpin = vi.fn().mockResolvedValue({ _tag: "Success" });
+    const other = vi.fn().mockResolvedValue({ _tag: "Success" });
+    vi.mocked(useOrchestrationCommand).mockImplementation((command) => {
+      if (command === threadEnvironment.pin) return pin;
+      if (command === threadEnvironment.unpin) return unpin;
+      return other;
+    });
+    const thread = makeThreadFixture({
+      environmentId,
+      projectId: project.id,
+      title: "Plan trip",
+      updatedAt: project.createdAt,
+    });
+    await using screen = await renderSidebar(stack, 0, false, project.title, [thread]);
+    const row = screen.getByRole("button", { name: /Plan trip/ });
+    await row.hover();
+    const pinButton = screen.getByRole("button", { name: "Pin thread", exact: true });
+    const settle = screen.getByRole("button", { name: "Settle thread", exact: true });
+    await expect.element(pinButton).toBeVisible();
+    expect(pinButton.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+      settle.element().getBoundingClientRect().left,
+    );
+    for (const action of [pinButton, settle]) {
+      const button = action.element();
+      const rect = button.getBoundingClientRect();
+      expect(
+        button.contains(
+          document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+        ),
+      ).toBe(true);
+    }
+    await pinButton.click();
+    expect(pin).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { threadId: thread.id, orderKey: expect.any(String) },
+    });
+    vi.mocked(useQuietThreadShells).mockReturnValue([{ ...thread, pinnedAt: project.createdAt }]);
+    await screen.rerender(sidebarTree());
+    const pinned = screen.getByRole("button", { name: "Pinned", exact: true });
+    await expect.element(pinned).toBeVisible();
+    await pinned.hover();
+    (row.element() as HTMLElement).focus();
+    await userEvent.tab();
+    const unpinButton = screen.getByRole("button", { name: "Unpin thread", exact: true });
+    await expect.element(unpinButton).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(unpin).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { threadId: thread.id },
+    });
+    expect(other).not.toHaveBeenCalled();
+    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+    await screen.rerender(sidebarTree());
+    await expect.element(pinned).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Recent", exact: true })).toBeVisible();
   });
 
   it("keeps pinned and recent conversations accessible while switching store pages", async () => {
