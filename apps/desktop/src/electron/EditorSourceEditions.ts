@@ -1622,24 +1622,24 @@ export function createEditorSourceEditions(
 
     async function prepare() {
       await initialize(paths.appDir);
-      let state = await read();
+      const state = await read();
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
         const repo = checkout(state.active);
         // Takes a half-installed mod back out before the workspace is edited again.
-        state = await recoverPending(state).catch(() => state!);
-        if (!state.preview && !state.pendingTree)
-          await history.settle(() => repo.assertClean(state.saved)).catch(() => undefined);
+        const current = await recoverPending(state).catch(() => state);
+        if (!current.preview && !current.pendingTree)
+          await history.settle(() => repo.assertClean(current.saved)).catch(() => undefined);
         if (spec.kind === "node-angular") {
-          const stockOk = state.stock
-            ? await verify(state.stock).then(
+          const stockOk = current.stock
+            ? await verify(current.stock).then(
                 () => true,
                 () => false,
               )
             : false;
           if (!stockOk) {
             const stock = await trackJob("prepare", async () => repo.build(await repo.baseTree()));
-            await publish(state, { ...state, stock });
+            await publish(current, { ...current, stock });
           }
         }
         await refresh(repo.workspace);
