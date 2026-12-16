@@ -6,6 +6,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { type ProviderAuthState, ProviderInstanceId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -167,6 +168,46 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ClaudeAuth relau
         yield* runAttempt(running, ending);
         assert.isNull((yield* currentState(running.controller)).authorizationUrl);
         yield* running.shutdown;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "cancels post-callback stopSessions and auth refresh when the provider restarts mid-drain",
+    () =>
+      Effect.gen(function* () {
+        const authChanges = yield* Ref.make(0);
+        const entered = yield* Deferred.make<void>();
+        const interrupted = yield* Deferred.make<void>();
+        const first = yield* boot(authChanges);
+        const started = yield* first.controller.start(
+          "session",
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+          ),
+        );
+        const child = first.children.at(-1)!;
+        child.stdout.write(URL_LINE);
+        yield* stateWhere(first.controller, "waiting");
+        yield* first.controller.complete("session", {
+          flowId: started.flowId!,
+          callbackUrl: "code#state",
+        });
+
+        child.emit("exit", 0, null);
+        yield* Deferred.await(entered);
+        // Provider restarts while the retired controller is still draining old sessions.
+        yield* first.shutdown;
+        yield* Deferred.await(interrupted).pipe(Effect.timeout("2 seconds"));
+
+        const second = yield* boot(authChanges);
+        assert.strictEqual((yield* currentState(second.controller)).phase, "idle");
+        assert.strictEqual(yield* Ref.get(authChanges), 0);
+        const stale = yield* second.controller
+          .complete("session", { flowId: started.flowId!, callbackUrl: "code#state" })
+          .pipe(Effect.flip);
+        assert.include(stale.detail, "no longer active");
+        yield* second.shutdown;
       }).pipe(Effect.scoped),
   );
 });
