@@ -1,7 +1,7 @@
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { fakeTimers, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import "~/index.css";
 import { EditorSourceMod } from "./EditorSourceMod";
 
@@ -228,6 +228,62 @@ it("explains the first build and preserves in-flight build progress and result a
   await expect.element(button("Keep")).toBeVisible();
   await expect.element(button("Discard")).toBeVisible();
 });
+
+it.each([false, true])(
+  "rechecks both Update controls when a mod activates with updatePending=%s",
+  async (updatePending) => {
+    vi.clearAllMocks();
+    const saved = { prepared: true, saved: true, updatePending: true, canRollback: false };
+    const fresh = Promise.withResolvers<Record<string, unknown>>();
+    mocks.source.mockImplementation(async () => ({ ...saved }));
+    const onEditionChange = vi.fn();
+    const view = (pending: boolean) => (
+      <GTProvider translations={{ en: {} }} locale="en">
+        <EditorSourceMod
+          appId="excalidraw"
+          name="Excalidraw"
+          version="1"
+          visible
+          needsReopen={pending}
+          onEditionChange={onEditionChange}
+        />
+        <aside>
+          <div data-editor-update />
+          <div data-style-controls="excalidraw" />
+        </aside>
+      </GTProvider>
+    );
+    await using screen = await render(view(false));
+    const update = button("Update Excalidraw");
+    const replay = button("Update and replay");
+    await expect.element(update).toBeEnabled();
+    await expect.element(replay).toBeEnabled();
+    await screen.rerender(view(true));
+    expect(update.query()).toBeNull();
+    expect(replay.query()).toBeNull();
+
+    // The release version stays the same when a reviewed mod replaces the saved build.
+    mocks.source.mockClear().mockImplementation(() => fresh.promise);
+    await screen.rerender(view(false));
+    expect(update.query()).toBeNull();
+    expect(replay.query()).toBeNull();
+    await act(async () => {
+      fresh.resolve({ ...saved, updatePending, canRollback: true });
+      await fresh.promise;
+    });
+    await expect.element(button("Roll back")).toBeEnabled();
+    if (updatePending) {
+      await expect.element(update).toBeEnabled();
+      await expect.element(replay).toBeEnabled();
+    } else {
+      expect(update.query()).toBeNull();
+      expect(replay.query()).toBeNull();
+    }
+    expect(mocks.source.mock.calls).toEqual([[{ action: "editorStatus", id: "excalidraw" }]]);
+    expect(onEditionChange).not.toHaveBeenCalled();
+    expect(mocks.chat).not.toHaveBeenCalled();
+  },
+);
 
 it("shows actionable conflict advice instead of preview build failure when Update and replay conflicts", async () => {
   mocks.source.mockImplementation(async (request: Record<string, unknown>) => {
