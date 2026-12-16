@@ -43,7 +43,14 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
     NodePath.join(NodeOS.tmpdir(), "native-edition-"),
   );
   await NodeFSP.writeFile(NodePath.join(dir.path, "index.html"), "custom");
-  const { archive, headerHash } = await nativeArchive(fixture(), dir.path, dir.path);
+  const stock = await nativeArchive(fixture(), dir.path, undefined, "/fixture/Agent-Native.app");
+  expect(stock.archive.toString()).not.toContain("--launcher-update-t3");
+  const { archive, headerHash } = await nativeArchive(
+    fixture(),
+    dir.path,
+    dir.path,
+    "/fixture/Agent-Native.app",
+  );
   const header = archive.subarray(16, 16 + archive.readUInt32LE(12));
   expect(NodeCrypto.createHash("sha256").update(header).digest("hex")).toBe(headerHash);
   const rootFiles = JSON.parse(header.toString()).files;
@@ -57,6 +64,9 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
   expect(JSON.parse(read(rootFiles["package.json"])).name).toBe("agent-native-t3-custom");
   const boot = read(desktop["boot.cjs"]);
   expect(boot).toContain(NodePath.join(dir.path, "profile"));
+  expect(boot).toContain("--launcher-update-t3");
+  expect(boot).toContain("t3code://app");
+  expect(boot).toContain("/fixture/Agent-Native.app");
   expect(boot).toContain('require("./main.cjs")');
   expect(read(desktop["main.cjs"])).toContain("agent-native-t3-custom");
   expect(read(apps.server.files.dist.files.client.files["index.html"])).toBe("custom");
