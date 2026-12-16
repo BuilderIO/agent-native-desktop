@@ -164,7 +164,7 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     const setup = page.getByRole("dialog", { name: "Connect AI" });
     await expect.element(setup).toBeVisible();
     expect(router.state.location.pathname).toBe(path);
-    await setup.getByRole("button", { name: "Explore without AI" }).click();
+    await setup.getByRole("button", { name: "Close", exact: true }).click();
     await expect.element(editor).toHaveTextContent("Summarize this document");
     expect(app.container.textContent).not.toContain(missingCodex.message);
     await connect.click();
@@ -351,7 +351,7 @@ it("keeps Connect AI and the unsent draft after closing the last editor tab", as
     await expect.element(connect).toBeVisible();
     await connect.click();
     const setup = page.getByRole("dialog", { name: "Connect AI" });
-    await setup.getByRole("button", { name: "Explore without AI" }).click();
+    await setup.getByRole("button", { name: "Close", exact: true }).click();
     await expect.element(editor).toHaveTextContent("Keep my drawing notes");
     expect(router.state.location.pathname).toBe(path);
     expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
