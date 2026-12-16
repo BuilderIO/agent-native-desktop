@@ -6,7 +6,7 @@ import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { sourceBaseline } from "./sourceTurn";
+import { preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
 
 type Props = {
   workspace: string;
@@ -20,13 +20,14 @@ type Props = {
 export function SourceTurnStatus(props: Props) {
   const gt = useGT();
   const { active, sourceChat, styleWorkspace, sideChat } = useLibrary();
-  if (!sideChat || !sourceChat || !active || !styleWorkspace) return null;
-  // A prepared source turn can run beside the original chat's scratch project.
-  if (
-    styleWorkspace !== props.workspace &&
-    !sourceBaseline(props.messageId, active, styleWorkspace)
-  )
-    return null;
+  if (!sideChat || !active) return null;
+  const prepared = preparedSourceWorkspace(props.messageId, active);
+  const workspace = !styleWorkspace
+    ? prepared
+    : sourceChat && (styleWorkspace === props.workspace || styleWorkspace === prepared)
+      ? styleWorkspace
+      : null;
+  if (!workspace) return null;
   if (props.pending)
     return (
       <div role="status" className="mb-2 text-xs text-muted-foreground">
@@ -39,7 +40,7 @@ export function SourceTurnStatus(props: Props) {
       key={JSON.stringify([active, props.workspace, props.messageId])}
       id={active}
       {...props}
-      workspace={styleWorkspace}
+      workspace={workspace}
     />
   );
 }
@@ -58,7 +59,9 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
           setCheck({ digest: result.draftDigest ?? null });
           if (result.hasProposal) {
             const changed =
-              baseline && result.proposalStamp && baseline.stamp !== result.proposalStamp;
+              baseline?.digest != null &&
+              result.proposalStamp &&
+              baseline.stamp !== result.proposalStamp;
             showProposal(changed ? "changed" : "existing");
             if (changed) showModListing(workspace, messageId);
           }
@@ -105,7 +108,13 @@ function SourceResult({ id, workspace, messageId, failed, completed }: Props & {
         )}
         {canReview && after && <SourceDraftReview id={id} workspace={workspace} digest={after} />}
         {proposal && (
-          <Button size="sm" variant="outline" onClick={() => showModListing(workspace, messageId)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              showModListing(workspace, messageId, baseline?.prepared ? id : undefined)
+            }
+          >
             {gt("Review mod listing")}
           </Button>
         )}
