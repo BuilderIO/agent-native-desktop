@@ -57,3 +57,10 @@ export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Prom
   }
   focusComposerOnceVisible(() => threadSelection.current === key);
 }
+
+/** A mention from a canvas opens its conversation beside that canvas, never behind it. */
+export async function showEditorMention(router: AnyRouter, ref: ScopedThreadRef): Promise<void> {
+  if (!activeEditor()) return;
+  revealEditorChat();
+  await openModChat(router, ref).catch(() => {});
+}

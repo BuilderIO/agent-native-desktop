@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { editorAnswer, watchEditorAnswer } from "./editorReply";
+import { REPLY_FAILED, editorAnswer, editorFailure, watchEditorAnswer } from "./editorReply";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type {
@@ -132,5 +132,29 @@ it.each(["already completed", "run completes last", "answer arrives last", "abor
     } finally {
       controller.abort();
     }
+  },
+);
+
+it.each(["failed", "interrupted", "cancelled", "rolled_back"])(
+  "replies once when the addressed run ends %s without an answer",
+  (status) => {
+    expect(
+      editorFailure([request], ref, "delivery", [{ ...run, status } as OrchestrationV2Run]),
+    ).toBe(true);
+    expect(editorFailure([request], ref, "delivery", [run])).toBe(false);
+    expect(editorFailure([request], ref, "other", [{ ...run, status } as OrchestrationV2Run])).toBe(
+      false,
+    );
+    appAtomRegistry.set(visible, [request]);
+    appAtomRegistry.set(thread, {
+      projection: { runs: [{ ...run, status } as OrchestrationV2Run] },
+    });
+    const send = vi.fn();
+    watchEditorAnswer(ref, "delivery", new AbortController().signal, send);
+    expect(send).toHaveBeenCalledExactlyOnceWith(REPLY_FAILED);
+    appAtomRegistry.set(thread, {
+      projection: { runs: [{ ...run, status } as OrchestrationV2Run] },
+    });
+    expect(send).toHaveBeenCalledTimes(1);
   },
 );
