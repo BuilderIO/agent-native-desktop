@@ -2086,3 +2086,29 @@ it("rechecks a public T3 revision after setup and before staging the reviewed pa
     await app.dispose();
   }
 });
+
+it("automatic adaptation prepares a cold trusted Get and binds Apply to the requesting window and inspected result", async () => {
+  await using app = await fixture();
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  const result = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+  const id = result.reviewedStatus.items.find((row) => row.appId === "t3")!.id;
+  const workspace = NodePath.join(app.root, "adapted");
+  desktop.adapt
+    .mockResolvedValueOnce({ candidate: { workspace }, prompt: "Adapt" })
+    .mockResolvedValueOnce({ patch: "exact" })
+    .mockResolvedValueOnce({ applied: true, clientDir: "edition" });
+  await app.handle({ action: "reviewedAdapt", id }, owner);
+  expect(desktop.prepare).toHaveBeenCalled();
+  const apply = { action: "reviewedApply" as const, id, workspace, reviewedPatch: "exact" };
+  await expect(app.handle(apply, owner)).rejects.toThrow("suggestion changed");
+  await app.handle({ action: "reviewedInspect", id, workspace }, owner);
+  await expect(
+    app.handle(apply, { isDestroyed: () => false } as Electron.WebContents),
+  ).rejects.toThrow("no longer");
+  await expect(app.handle({ ...apply, reviewedPatch: "stale" }, owner)).rejects.toThrow(
+    "suggestion changed",
+  );
+  expect(await app.handle(apply, owner)).toEqual({ applied: true });
+  await expect(app.handle(apply, owner)).rejects.toThrow("no longer");
+});

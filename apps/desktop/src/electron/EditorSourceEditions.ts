@@ -1,4 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import {
+  adaptedChange,
+  adaptationFor,
+  readAdapted,
+  writeAdapted,
+  type AdaptedMod,
+} from "./AdaptedMods.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import {
   commitReviewed,
@@ -1254,7 +1261,7 @@ export function createEditorSourceEditions(
         }
       }
 
-      async function build(before: string, latest?: string) {
+      async function build(before: string, latest?: string, mods: readonly AdaptedMod[] = []) {
         if (spec.kind === "npm-vite" && !skylineIdentityReady())
           throw new Error("Skyline needs a runtime Telegram API identity.");
         const base = await baseTree();
@@ -1525,6 +1532,7 @@ export function createEditorSourceEditions(
           }
           await NodeFSP.writeFile(paths.changes(candidate), text, { flag: "wx" });
           if (latest) await NodeFSP.writeFile(paths.delta(candidate), latest, { flag: "wx" });
+          await writeAdapted(stage, mods);
           candidate.digest = await fingerprint(stage);
           return candidate;
         } catch (error) {
@@ -1732,7 +1740,13 @@ export function createEditorSourceEditions(
       let installed = false;
       if (state?.saved && !mismatch) {
         await verify(state.saved);
-        installed = (await matchesReviewed(checkout(state.active), state.saved, [text])).has(text);
+        const records = await readAdapted(paths.dir(state.saved));
+        const actual =
+          records.find((mod) => mod.id === id + ":" + NodeCrypto.hash("sha256", text))?.patch ??
+          text;
+        installed = (await matchesReviewed(checkout(state.active), state.saved, [actual])).has(
+          actual,
+        );
       }
       return {
         text,
@@ -1750,18 +1764,24 @@ export function createEditorSourceEditions(
 
     // A reviewed build must contain only the kept source and the selected changes. Never
     // stash a draft, run it as part of Get, or use the user's index to construct a build.
-    async function commitWithExcalidrawDraft(
+    async function commitWithEditorDraft(
       state: State,
       repo: ReturnType<typeof checkout>,
       change: ReviewedChange,
+      mods: readonly AdaptedMod[],
+      draftPatch?: string,
+      reverse = false,
+      expectedOriginal?: string,
     ) {
       if (state.preview || state.pendingTree)
         throw new Error("Finish the current source change first.");
       await verify(state.saved);
       const saved = await repo.savedTree(state.saved);
       const draft = await repo.snapshot();
+      if (expectedOriginal && draft !== expectedOriginal)
+        throw new Error("Your draft changed. Try again.");
       const staged = await repo.stagedFiles();
-      if (saved === draft && !staged && !state.draftMods?.length) return false;
+      if (saved === draft && !staged && !state.draftMods?.length && !draftPatch) return false;
       const changed = async (from: string, to: string) =>
         new Set(
           (await repo.indexed(["diff", "--no-renames", "--name-only", "-z", from, to]))
@@ -1774,8 +1794,14 @@ export function createEditorSourceEditions(
       const writable = new Set<string>();
       const protectedPaths = new Set<string>();
       for (const { id: modId, patch } of change.patches) {
-        const files = extractPatchFiles("excalidraw", patch);
+        const files = extractPatchFiles(spec.id, patch);
         if (!files) throw new Error("The reviewed source has changed.");
+        if (draftPatch) {
+          if (reverse) preserved.delete(modId);
+          else preserved.add(modId);
+          for (const file of files) protectedPaths.add(file);
+          continue;
+        }
         if (preserved.delete(modId)) {
           // The user owned these files before Get. Keep them as a draft on removal or Undo.
           for (const file of files) protectedPaths.add(file);
@@ -1836,7 +1862,7 @@ export function createEditorSourceEditions(
           publish: async (_, value) => {
             next = value;
           },
-          build: (tree, delta) => trackJob("preview", () => isolated.build(tree, delta)),
+          build: (tree, delta) => trackJob("preview", () => isolated.build(tree, delta, mods)),
           retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
         },
       );
@@ -1861,6 +1887,12 @@ export function createEditorSourceEditions(
             ...update,
           ]);
         }
+        if (draftPatch) {
+          await repo.indexed(
+            ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : []), "-"],
+            draftPatch,
+          );
+        }
         const projected = await repo.tree();
         if ((await repo.stagedFiles()) !== staged)
           throw new Error("Your draft changed. Try again.");
@@ -1883,7 +1915,11 @@ export function createEditorSourceEditions(
       return true;
     }
 
-    async function applyReviewed(change: ReviewedChange) {
+    async function applyReviewed(
+      change: ReviewedChange,
+      addition?: AdaptedMod,
+      expectedOriginal?: string,
+    ) {
       const state = await read();
       const trusted = await Promise.all(
         change.patches.map((item) =>
@@ -1900,12 +1936,35 @@ export function createEditorSourceEditions(
       const repo = checkout(state.active);
       const untrack = trackLocalModWork(() => true);
       try {
-        const current = id === "excalidraw" ? await recoverPending(state) : state;
-        if (id !== "excalidraw" || !(await commitWithExcalidrawDraft(current, repo, change))) {
-          await commitReviewed<Edition, State>(current, repo, change, {
+        const current = await recoverPending(state);
+        await verify(current.saved);
+        const stored = await readAdapted(current.saved && paths.dir(current.saved));
+        const resolved = adaptedChange(stored, change, addition);
+        const affected = (mod: AdaptedMod) => change.patches.some((item) => item.id === mod.id);
+        const removing = stored.find(affected)?.draftPatch;
+        let draftPatch = addition?.draftPatch ?? removing;
+        if (change.operation === "undo" && current.previous && !draftPatch) {
+          await verify(current.previous);
+          draftPatch = (await readAdapted(paths.dir(current.previous))).find(affected)?.draftPatch;
+        }
+        const isolate = id === "excalidraw" || !!draftPatch || !!addition;
+        if (
+          !isolate ||
+          !(await commitWithEditorDraft(
+            current,
+            repo,
+            resolved.change,
+            resolved.mods,
+            draftPatch,
+            !!removing,
+            expectedOriginal,
+          ))
+        ) {
+          await commitReviewed<Edition, State>(current, repo, resolved.change, {
             verify,
             publish,
-            build: (tree, delta) => trackJob("preview", () => repo.build(tree, delta)),
+            build: (tree, delta) =>
+              trackJob("preview", () => repo.build(tree, delta, resolved.mods)),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             stockless: spec.kind === "pnpm-esbuild",
           });
@@ -2203,7 +2262,7 @@ export function createEditorSourceEditions(
       const active = checkout(state.active);
       if (state.draftMods?.some((mod) => state.reviewedUndo?.includes(mod))) {
         throw new Error(
-          "Use Undo in Mods to restore the previous version and keep your Excalidraw draft.",
+          `Use Undo in Mods to restore the previous version and keep your ${spec.name} draft.`,
         );
       }
       const before = await active.assertClean(saved, true);
@@ -2577,15 +2636,15 @@ export function createEditorSourceEditions(
           throw new Error("Finish the current source change first.");
         }
         const repo = checkout(state.active);
-        const original =
-          id === "excalidraw" ? await repo.snapshot() : await repo.assertClean(state.saved);
-        if (id === "excalidraw") {
+        const allowDraft = id === "excalidraw" || spec.kind === "rust-trunk";
+        const original = allowDraft ? await repo.snapshot() : await repo.assertClean(state.saved);
+        if (allowDraft) {
           await verify(state.saved);
           const saved = await repo.savedTree(state.saved);
           if (original !== saved) {
             await repo.patch(saved, original);
             if (request.action !== "reviewedAdapt") {
-              // The agent edits a copy of the draft. Apply requires explicit review of
+              // The agent edits a copy of the draft. Bind the request to
               // the complete change from the last kept edition, including those edits.
               const { patch } = await adaptSource(state, repo, state.active.revision, original, {
                 ...request,
@@ -2607,7 +2666,29 @@ export function createEditorSourceEditions(
           ...repo,
           replace: (...args) => history.staging(() => repo.replace(...args)),
         };
-        return adaptSource(state, marked, state.active.revision, original, request);
+        const result = await adaptSource(state, marked, state.active.revision, original, request);
+        if (request.action !== "reviewedApply") return result;
+        const target = request.mods[0];
+        if (!result.patch || !target || target.app !== id || target.base !== state.active.revision)
+          throw new Error("This adaptation no longer matches the editor.");
+        const addition = await adaptationFor(
+          target,
+          result.patch,
+          repo,
+          original,
+          await repo.savedTree(state.saved),
+        );
+        await unchanged(state);
+        await applyReviewed(
+          {
+            operation: "install",
+            patches: [{ id: addition.id, name: target.name, patch: target.patch }],
+            signal: new AbortController().signal,
+          },
+          addition,
+          original,
+        );
+        return { applied: true };
       },
       batchPatch,
       applyReviewed,

@@ -243,6 +243,7 @@ export const sourceRequest = Schema.Struct({
   ),
   action: Schema.Literals([
     "reviewedAdapt",
+    "reviewedApply",
     "reviewedInspect",
     "reviewedStage",
     "reviewedDiscard",
@@ -794,7 +795,12 @@ export function createSourceLauncher(
   // bundled starters can cross the one-click boundary. Imports continue through manual review.
   const candidates = new Map<
     string,
-    { copy: NonNullable<AdaptationRequest["candidate"]>; ids: string[] }
+    {
+      copy: NonNullable<AdaptationRequest["candidate"]>;
+      ids: string[];
+      inspected?: string;
+      owner: Electron.WebContents;
+    }
   >();
   const adapting = new Set<string>();
   async function trustedMods() {
@@ -876,66 +882,71 @@ export function createSourceLauncher(
     return result.sort((a, b) => a.id.localeCompare(b.id));
   }
   let editorSetup = Promise.resolve();
+  async function prepareReviewed(appId: string, signal: AbortSignal) {
+    // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
+    const localOnly = async () => !disposed && !signal.aborted;
+    if (appId === "t3") {
+      // Opening reads the published edition. A first Get may prepare the next one in parallel.
+      if ((busy && busy !== "open") || updating || previewing)
+        throw new Error("Finish the current T3 change first.");
+      await editions.ensureTools(localOnly);
+      signal.throwIfAborted();
+      await editions.prepare();
+      return;
+    }
+    const spec = editorSourceById(appId);
+    if (!spec) throw new Error("Unknown editor.");
+    // Editor toolchains share a cache. Source downloads are independent.
+    const setup = editorSetup.then(async () => {
+      signal.throwIfAborted();
+      await editorEditions.ensureReviewed(appId, localOnly);
+    });
+    editorSetup = setup.catch(() => undefined);
+    const packageCheck = async () => {
+      if (spec.kind !== "rust-trunk" || !ensurePackage) return;
+      const installed = await ensurePackage(appId);
+      if (installed.version !== spec.version)
+        throw new Error("Update this editor before installing mods.");
+    };
+    const results = await Promise.allSettled([
+      packageCheck(),
+      setup.then(() => {
+        signal.throwIfAborted();
+        return editorEditions.prepare(appId);
+      }),
+    ]);
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+  }
+  async function publishT3Client(clientDir: string | undefined, runningBefore: Set<string>) {
+    if (loaded && loaded.clientDir === clientDir) pendingClient = undefined;
+    else if (loaded || busy === "open") {
+      // Capture the pre-commit IDs only once. An update can replace one
+      // installed ID with another while both rows have installed=true.
+      pendingClient = { clientDir, running: pendingClient?.running ?? runningBefore };
+    }
+    await refreshStandalone();
+    installing = undefined;
+  }
+  async function freeBytes() {
+    await NodeFS.promises.mkdir(root, { recursive: true, mode: 0o700 });
+    const info = await NodeFS.promises.statfs(root);
+    return info.bavail * info.bsize;
+  }
   const installer = createReviewedInstaller({
     catalog: trustedMods,
-    async freeBytes() {
-      await NodeFS.promises.mkdir(root, { recursive: true, mode: 0o700 });
-      const info = await NodeFS.promises.statfs(root);
-      return info.bavail * info.bsize;
-    },
-    async prepare(appId, signal) {
-      // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
-      const localOnly = async () => !disposed && !signal.aborted;
-      if (appId === "t3") {
-        // Opening reads the published edition. A first Get may prepare the next one in parallel.
-        if ((busy && busy !== "open") || updating || previewing)
-          throw new Error("Finish the current T3 change first.");
-        await editions.ensureTools(localOnly);
-        signal.throwIfAborted();
-        await editions.prepare();
-        return;
-      }
-      const spec = editorSourceById(appId);
-      if (!spec) throw new Error("Unknown editor.");
-      // Editor toolchains share a cache. Source downloads are independent.
-      const setup = editorSetup.then(async () => {
-        signal.throwIfAborted();
-        await editorEditions.ensureReviewed(appId, localOnly);
-      });
-      editorSetup = setup.catch(() => undefined);
-      const packageCheck = async () => {
-        if (spec.kind !== "rust-trunk" || !ensurePackage) return;
-        const installed = await ensurePackage(appId);
-        if (installed.version !== spec.version)
-          throw new Error("Update this editor before installing mods.");
-      };
-      const results = await Promise.allSettled([
-        packageCheck(),
-        setup.then(() => {
-          signal.throwIfAborted();
-          return editorEditions.prepare(appId);
-        }),
-      ]);
-      for (const result of results) if (result.status === "rejected") throw result.reason;
-    },
+    freeBytes,
+    prepare: prepareReviewed,
     async apply(appId, change) {
       if (appId === "t3") {
         const clientDir = await editions.applyReviewed(change);
-        if (loaded && loaded.clientDir === clientDir) pendingClient = undefined;
-        else if (loaded || busy === "open") {
-          // Capture the pre-commit IDs only once. An update can replace one
-          // installed ID with another while both rows have installed=true.
-          const running =
-            pendingClient?.running ??
-            new Set(
-              [...(installer.activePatches("t3") ?? [])].flatMap(([patch, installed]) =>
-                installed ? ["t3:" + NodeCrypto.hash("sha256", base + patch)] : [],
-              ),
-            );
-          pendingClient = { clientDir, running };
-        }
-        await refreshStandalone();
-        installing = undefined;
+        await publishT3Client(
+          clientDir,
+          new Set(
+            [...(installer.activePatches("t3") ?? [])].flatMap(([patch, installed]) =>
+              installed ? ["t3:" + NodeCrypto.hash("sha256", base + patch)] : [],
+            ),
+          ),
+        );
       } else await editorEditions.applyReviewed(appId, change);
     },
   });
@@ -1211,6 +1222,7 @@ export function createSourceLauncher(
     }
     if (
       action === "reviewedAdapt" ||
+      action === "reviewedApply" ||
       action === "reviewedInspect" ||
       action === "reviewedStage" ||
       action === "reviewedDiscard"
@@ -1219,10 +1231,15 @@ export function createSourceLauncher(
         throw new Error("Open the Store and try again.");
       adapting.add(id);
       try {
-        const previous = candidates.get(id);
+        let previous = candidates.get(id);
+        if (previous?.owner.isDestroyed()) {
+          candidates.delete(id);
+          await NodeFS.promises.rm(previous.copy.workspace, { recursive: true, force: true });
+          previous = undefined;
+        }
         if (
           action !== "reviewedAdapt" &&
-          (!previous || previous.copy.workspace !== expectedWorkspace)
+          (!previous || previous.owner !== owner || previous.copy.workspace !== expectedWorkspace)
         )
           throw new Error("This suggestion is no longer available.");
         if (action === "reviewedDiscard") {
@@ -1233,13 +1250,35 @@ export function createSourceLauncher(
         }
         if (action === "reviewedAdapt" && previous)
           throw new Error("Review or discard the existing suggestion.");
-        const selected = previous?.ids ?? installer.adaptationIds(id);
-        if (!selected || !selected.includes(id))
-          throw new Error("Refresh the catalog and try again.");
+        // Direct in-app Get requests a single trusted mod. An existing grouped Store
+        // conflict still offers all its references to the manual review flow.
+        const selected = previous?.ids ?? installer.adaptationIds(id) ?? [id];
         const rows = await trustedMods();
         const target = rows.find((row) => row.id === id);
-        if (!target || target.installed || installer.active(target.appId))
+        if (
+          !target ||
+          target.installed ||
+          installer.active(target.appId) ||
+          (target.disabledReason && !target.drift)
+        )
           throw new Error("The app changed. Refresh the catalog.");
+        if (
+          action === "reviewedApply" &&
+          (!previous?.inspected ||
+            !reviewedPatch ||
+            NodeCrypto.hash("sha256", reviewedPatch) !== previous.inspected ||
+            target.drift)
+        )
+          throw new Error("The suggestion changed. Start a fresh adaptation.");
+        if (action === "reviewedApply" && (await freeBytes()) < 512_000_000)
+          throw new Error("Not enough free space to build. Free space and retry.");
+        if (action === "reviewedAdapt" && !target.drift) {
+          if ((await freeBytes()) < (target.setupGB ?? 1) * 1_000_000_000)
+            throw new Error("Not enough free space. Free space and retry this install.");
+          await prepareReviewed(target.appId, new AbortController().signal);
+          if (disposed || owner.isDestroyed() || installer.active(target.appId))
+            throw new Error("The app changed. Refresh the catalog.");
+        }
         const spec = editorSourceById(target.appId);
         const app = spec?.id ?? "t3";
         const mods = [
@@ -1277,16 +1316,25 @@ export function createSourceLauncher(
         const result =
           app === "t3" ? await editions.adapt(request) : await editorEditions.adapt(app, request);
         if (result.candidate) {
-          candidates.set(id, { copy: result.candidate, ids: selected });
+          candidates.set(id, { copy: result.candidate, ids: selected, owner });
           return { workspace: result.candidate.workspace, prompt: result.prompt };
         }
-        if (result.staged && previous) {
-          installer.clearFailure(selected);
+        if (action === "reviewedInspect" && result.patch && previous)
+          previous.inspected = NodeCrypto.hash("sha256", result.patch);
+        if (result.applied && app === "t3") {
+          await publishT3Client(
+            result.clientDir,
+            new Set(rows.filter((row) => row.appId === "t3" && row.installed).map((row) => row.id)),
+          );
+        }
+        if ((result.staged || result.applied) && previous) {
+          installer.clearFailure(result.applied ? [id] : selected);
           candidates.delete(id);
           await NodeFS.promises
             .rm(previous.copy.workspace, { recursive: true, force: true })
             .catch(() => undefined);
         }
+        if (result.applied) return { applied: true };
         return { patch: result.patch, staged: result.staged, workspace: result.workspace };
       } finally {
         adapting.delete(id);
