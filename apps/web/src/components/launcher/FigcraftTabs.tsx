@@ -1,5 +1,9 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
-import { activeEditor, closeEditor } from "./library";
+import { activeEditor, closeEditor, setTabEdition } from "./library";
+import { flushSync } from "react-dom";
+import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
+import { trackLocalModRefresh } from "./localModRefresh";
+import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
@@ -101,6 +105,7 @@ function declined() {
 }
 
 type FrameProps = {
+  pending?: ReadonlySet<string> | undefined;
   suspended?: boolean;
   visible: boolean;
   editorId: string;
@@ -111,7 +116,17 @@ type FrameProps = {
   appearance: "light" | "dark" | null | undefined;
 };
 
+function promoteFrame(replacing: { current: boolean }, activate: () => void) {
+  replacing.current = true;
+  try {
+    flushSync(activate);
+  } finally {
+    replacing.current = false;
+  }
+}
+
 export function EditorFrame({
+  pending,
   suspended,
   visible,
   editorId,
@@ -128,6 +143,9 @@ export function EditorFrame({
     if (!visible) frame.current?.blur();
   }, [visible]);
   const [load, setLoad] = useState(0);
+  const [slot, setSlot] = useState(0);
+  const [candidate, stage] = useState<PromiseWithResolvers<HTMLIFrameElement | null> | null>(null);
+  const replacing = useRef(false);
   const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
   const local = url === origin + "/";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- transfer a fresh port only to the current loaded guest.
@@ -139,10 +157,72 @@ export function EditorFrame({
         ? attachSkylineBridge(guest, url, () => activeEditor() === editorId)
         : attachEditorBridge(guest, editorId, name, url);
     return () => {
-      forgetEditorChats(editorId);
+      if (!replacing.current) forgetEditorChats(editorId);
       disconnect?.();
     };
   }, [load, editorId, name, url, suspended]);
+  const busy = useSyncExternalStore(
+    subscribeToGets,
+    () => !!pending?.size && hasPendingGets(editorId),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the loaded guest, not the saved edition, owns document safety.
+  useLayoutEffect(() => {
+    const original = frame.current;
+    if (
+      !visible ||
+      !load ||
+      !local ||
+      editorId !== "figcraft" ||
+      !original ||
+      !pending ||
+      !isClassicTools(pending)
+    )
+      return;
+    const finish = trackLocalModRefresh(pending, busy);
+    if (busy) return finish;
+    const controller = new AbortController();
+    const next = Promise.withResolvers<HTMLIFrameElement | null>();
+    const cancel = () => {
+      controller.abort();
+      next.resolve(null);
+      finish();
+    };
+    const timer = window.setTimeout(cancel, 8000);
+    void refreshFigcraft(
+      original,
+      () => {
+        stage(next);
+        return next.promise;
+      },
+      (version) => {
+        // Keep the verified iframe mounted. Both guests confirmed the same
+        // untouched first document, so the original chat still belongs to it.
+        promoteFrame(replacing, () => {
+          setSlot((value) => value + 1);
+          stage(null);
+          setLoad((value) => value + 1);
+          setTabEdition(
+            editorId,
+            window.location.protocol + "//figcraft.artcraft.invalid/",
+            version,
+          );
+        });
+      },
+      controller.signal,
+    )
+      .catch(() => {
+        // Leave the original editor and its manual Reopen action intact.
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+        stage((current) => (current === next ? null : current));
+        finish();
+      });
+    return () => {
+      window.clearTimeout(timer);
+      cancel();
+    };
+  }, [visible, load, local, editorId, pending, busy]);
   const tabs = useFigcraftTabs();
   const clipped = unified && local && !!tabs;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver the current preference to the same editor after each navigation.
@@ -186,31 +266,44 @@ export function EditorFrame({
 
   return (
     <div ref={container} className="absolute inset-0 overflow-hidden">
-      <iframe
-        ref={frame}
-        title={name}
-        data-figcraft-tabs={clipped ? "unified" : undefined}
-        className={
-          clipped
-            ? "absolute -top-[40px] h-[calc(100%+40px)] w-full border-0"
-            : "size-full border-0"
-        }
-        // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
-        sandbox="allow-scripts allow-same-origin allow-downloads"
-        allow={isDrawingFrame(editorId, url) ? "clipboard-write 'src'" : undefined}
-        referrerPolicy="no-referrer"
-        src={
-          photo ? url + "?photoCopy" : local || appearance !== undefined ? url + "?control" : url
-        }
-        onLoad={() => {
-          if (photo)
-            frame.current?.contentWindow?.postMessage(
-              { channel: "photocraft:import", file: photo },
-              window.location.protocol + "//photocraft.artcraft.invalid",
-            );
-          setLoad((n) => n + 1);
-        }}
-      />
+      {[slot, ...(candidate ? [slot + 1] : [])].map((key) => (
+        <iframe
+          key={key}
+          ref={key === slot ? frame : undefined}
+          inert={key !== slot}
+          style={
+            key !== slot
+              ? { position: "absolute", inset: 0, opacity: 0, pointerEvents: "none" }
+              : undefined
+          }
+          title={name}
+          data-figcraft-tabs={clipped ? "unified" : undefined}
+          className={
+            clipped
+              ? "absolute -top-[40px] h-[calc(100%+40px)] w-full border-0"
+              : "size-full border-0"
+          }
+          // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
+          sandbox="allow-scripts allow-same-origin allow-downloads"
+          allow={isDrawingFrame(editorId, url) ? "clipboard-write 'src'" : undefined}
+          referrerPolicy="no-referrer"
+          src={
+            photo ? url + "?photoCopy" : local || appearance !== undefined ? url + "?control" : url
+          }
+          onLoad={(event) => {
+            if (key !== slot) {
+              candidate?.resolve(event.currentTarget);
+              return;
+            }
+            if (photo)
+              frame.current?.contentWindow?.postMessage(
+                { channel: "photocraft:import", file: photo },
+                window.location.protocol + "//photocraft.artcraft.invalid",
+              );
+            setLoad((n) => n + 1);
+          }}
+        />
+      ))}
     </div>
   );
 }
