@@ -79,7 +79,7 @@ export function usePreparedSourceChat() {
     } catch {
       toastManager.add({
         type: "error",
-        title: gt("The turn started but the app could not open its chat."),
+        title: gt("Could not open the editing chat"),
       });
     }
     return ref;
