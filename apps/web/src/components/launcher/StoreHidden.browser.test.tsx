@@ -46,9 +46,7 @@ it.each([
   const mail = store.getByRole("button", { name: /^Agent Native Mail/ });
   // Mail is a real workspace app that stays in the Store but is not a featured cover.
   await expect.element(store.getByRole("tab", { name: "Discover" })).toBeVisible();
-  expect(store.container.textContent).not.toContain(
-    "Catch up on conversations and follow up on replies.",
-  );
+  expect(store.container.querySelector('article [data-art="mail-2"]')).toBeNull();
   absent(store.container);
 
   await store.getByRole("tab", { name: "Apps" }).click();

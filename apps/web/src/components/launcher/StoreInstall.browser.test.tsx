@@ -12,6 +12,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { starCount } from "./ProjectLinks";
 import { LauncherHome } from "./LauncherHome";
 import { acquire, activeEditor, closeEditor, editors, removeEditor, t3App } from "./library";
 
@@ -171,7 +172,9 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
       </TooltipProvider>
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: /Plannotator Developer tools/ }).click();
+  await screen
+    .getByRole("button", { name: /^Plannotator .*Review one local Markdown plan/ })
+    .click();
   await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
   await expect.element(screen.getByText(/one local plan/)).toBeVisible();
   await expect
@@ -225,7 +228,9 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
     await expect.element(get.first()).toBeVisible();
     expect(get.first().element().textContent?.trim()).toBe("Get");
-    await screen.getByRole("button", { name: /Excalidraw Drawing/ }).click();
+    await screen
+      .getByRole("button", { name: /^Excalidraw .*Sketch diagrams and whiteboards/ })
+      .click();
     await expect
       .element(page.getByRole("link", { name: "Project website" }))
       .toHaveAttribute("href", "https://excalidraw.com/");
@@ -413,7 +418,7 @@ it.each(["pixelorama", "readest", "marimo"])(
         </GTProvider>,
       );
       const row = screen.getByRole("button", {
-        name: new RegExp("^" + app.name + " " + app.category),
+        name: new RegExp("^" + app.name + " .*GitHub stars"),
       });
       await expect.element(row).not.toBeInTheDocument();
       await screen.getByRole("searchbox", { name: "Search" }).fill(app.name);
@@ -888,6 +893,15 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
   }
 });
 
+it("has a public GitHub star count for every catalog editor and the shared framework", () => {
+  for (const app of editors) {
+    expect(starCount(app), app.name).toBeGreaterThanOrEqual(0);
+    expect(app.summary.trim(), app.name).not.toBe("");
+    expect(app.summary, app.name).not.toBe(app.category);
+  }
+  expect(starCount()).toBeGreaterThanOrEqual(0);
+});
+
 it("features real workspace previews and drills into the chosen app category", async () => {
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   await using screen = await renderStore("store", entries);
@@ -898,18 +912,21 @@ it("features real workspace previews and drills into the chosen app category", a
   for (const card of featured()) await card.querySelector("img")!.decode();
   expect(screen.container.querySelector('article [data-art="mail-2"]')).toBeNull();
   await screen.getByRole("button", { name: "See all Communication apps" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: /^Agent Native Mail .*Framework .*GitHub stars/ }))
+    .toBeVisible();
   await screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }).click();
   await expect
     .element(screen.getByRole("heading", { name: "About Agent Native Mail" }))
     .toBeVisible();
-  await expect.element(screen.getByText("Communication · Inbox and replies")).toBeVisible();
+  await expect
+    .element(screen.getByText("Communication · Read and reply from your existing Gmail inbox."))
+    .toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect
     .element(screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }))
     .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Team Chat Agent Native" }))
-    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /^Team Chat / })).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
     .not.toBeInTheDocument();
@@ -918,6 +935,9 @@ it("features real workspace previews and drills into the chosen app category", a
     "calendar-2",
     "excalidraw",
   ]);
+  await expect
+    .element(screen.getByText("Sync with your existing Google Calendar.").first())
+    .toBeVisible();
   for (const name of [
     "Productivity",
     "Communication",
@@ -928,12 +948,39 @@ it("features real workspace previews and drills into the chosen app category", a
   ]) {
     await expect.element(screen.getByRole("heading", { name, exact: true })).toBeVisible();
   }
+  for (const id of ["appflowy", "stackedit", "super-productivity", "opencode"]) {
+    const app = editors.find((entry) => entry.id === id)!;
+    const row = screen.getByRole("button", {
+      name: new RegExp("^" + app.name + " .*GitHub stars"),
+    });
+    await expect.element(row.getByText(app.summary, { exact: true })).toBeVisible();
+  }
   await screen.getByRole("combobox", { name: "Sort by" }).click();
   await page.getByRole("option", { name: "Name", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
     .toBeVisible();
+});
+
+it("shows the connected service in narrow workspace search results", async () => {
+  await page.viewport(414, 800);
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await using screen = await renderStore("store", entries);
+  for (const [query, app] of [
+    ["Gmail", "Mail"],
+    ["Google Calendar", "Calendar"],
+    ["Notion", "Docs"],
+  ] as const) {
+    await screen.getByRole("searchbox").fill(query);
+    const row = screen.getByRole("button", {
+      name: new RegExp("^Agent Native " + app + " .*" + query),
+    });
+    await expect.element(row).toBeVisible();
+    const subtitle = row.getByText(new RegExp(query)).element();
+    expect(subtitle.scrollWidth).toBeLessThanOrEqual(subtitle.clientWidth);
+    expect(subtitle.scrollHeight).toBeLessThanOrEqual(subtitle.clientHeight);
+  }
 });
 
 it("keeps a connected Mail namesake out of first-party promotions", async () => {
@@ -947,7 +994,10 @@ it("keeps a connected Mail namesake out of first-party promotions", async () => 
     .element(screen.getByRole("button", { name: "Mail View app" }))
     .not.toBeInTheDocument();
   await screen.getByRole("tab", { name: "Apps" }).click();
-  await expect.element(screen.getByRole("button", { name: "Mail Studio" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Mail Studio Inbox and replies" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Framework")).not.toBeInTheDocument();
 });
 
 it("lists Super Productivity in the Store with Get, its mod limits as text and all three Before/After mod cards", async () => {
@@ -1013,7 +1063,7 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
       .element(screen.getByRole("button", { name: "Get Super Productivity", exact: true }))
       .toBeVisible();
     await screen
-      .getByRole("button", { name: new RegExp("^" + app.name + " " + app.category) })
+      .getByRole("button", { name: new RegExp("^" + app.name + " .*GitHub stars") })
       .first()
       .click();
     await expect

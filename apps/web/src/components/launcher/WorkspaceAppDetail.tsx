@@ -5,7 +5,7 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import { Dialog } from "@base-ui/react/dialog";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
@@ -14,7 +14,8 @@ import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
 import { StoreCapability } from "./StoreCapability";
 import { AppDetailTabs } from "./AppDetailTabs";
-import { workspaceAppName, workspaceLine } from "./appNames";
+import { workspaceAppName } from "./appNames";
+import { featuredPitch } from "./storeFeatured";
 import { BuiltInMods } from "./StoreMods";
 
 // The installer talks to the built-in Labs workspace. A connected app can share its name.
@@ -24,6 +25,14 @@ export function isWorkspaceApp(app: ShellAppEntry) {
     app.catalogId &&
     app.url === `${LABS_ORIGIN}/${app.catalogId}`
   );
+}
+
+export function useWorkspaceSubtitle() {
+  const resolve = useMessages();
+  return (app: ShellAppEntry) => {
+    const pitch = isWorkspaceApp(app) && app.catalogId && featuredPitch(app.catalogId);
+    return pitch ? resolve(pitch) : app.description?.trim() || app.workspaceName;
+  };
 }
 
 export function hasWorkspaceMods(app: ShellAppEntry) {
@@ -75,6 +84,7 @@ export function WorkspaceAppDetail({
 }) {
   const gt = useGT();
   const name = workspaceAppName(detail);
+  const subtitle = useWorkspaceSubtitle();
   return (
     <div className="space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
@@ -88,7 +98,7 @@ export function WorkspaceAppDetail({
         <div className="min-w-32 flex-1">
           <h1 className="text-2xl font-bold tracking-tight">{name}</h1>
           <p className="text-sm text-muted-foreground">
-            {[category, workspaceLine(detail)].filter(Boolean).join(" · ")}
+            {[category, subtitle(detail)].filter(Boolean).join(" · ")}
           </p>
         </div>
         <Button

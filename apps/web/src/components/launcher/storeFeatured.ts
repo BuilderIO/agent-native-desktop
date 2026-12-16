@@ -12,9 +12,13 @@ export const emptyDiscoverIds = [
 ] as const;
 
 const pitches: Readonly<Record<string, string | undefined>> = {
-  "mail-2": msg("Catch up on conversations and follow up on replies."),
-  "calendar-2": msg("Plan your week and find time to meet."),
-  "content-2": msg("Write notes and build a team wiki."),
+  "mail-2": msg("Read and reply from your existing Gmail inbox."),
+  "calendar-2": msg("Sync with your existing Google Calendar."),
+  "content-2": msg("Sync pages from your Notion workspace."),
+  "slack-2": msg("Connect your team’s Slack workspace."),
+  "merge-2": msg("Review pull requests from your GitHub repos."),
+  clips: msg("Record your screen and share a walkthrough."),
+  design: msg("Turn an idea into an interactive prototype."),
   excalidraw: msg("Sketch a diagram and share it with your team."),
   t3: msg("Run coding agents side by side in one workspace."),
   photocraft: msg("Retouch photos and edit layered PSD files."),
