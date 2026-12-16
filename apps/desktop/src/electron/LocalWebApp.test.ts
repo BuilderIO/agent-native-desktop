@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Each launch runs a stand-in app from a real profile folder.
+// @effect-diagnostics globalFetch:off -- The test calls the loopback gateway the way the app's own tab does.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

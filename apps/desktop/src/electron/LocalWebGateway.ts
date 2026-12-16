@@ -120,7 +120,7 @@ export async function startLocalWebGateway(
     if (!body) return reply(res, 404, "not found");
     res.writeHead(200, {
       "Content-Type":
-        match[2] === "css" ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8",
+        match?.[2] === "css" ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
     });
@@ -131,12 +131,18 @@ export async function startLocalWebGateway(
     const wantsPage =
       (req.method === "GET" || req.method === "HEAD") &&
       (req.headers.accept ?? "").includes("text/html");
+    const headersOut = upstreamHeaders(req.headers, wantsPage);
+    // A page that gets mods is rebuilt on every load. A "not modified" answer would keep the
+    // browser's older copy, with or without the mods the person has since changed.
+    if (wantsPage && options.mods?.().length)
+      for (const name of ["if-modified-since", "if-none-match", "if-range", "range"])
+        delete headersOut[name];
     const request = NodeHttp.request(
       {
         socketPath: options.socket,
         method: req.method,
         path: req.url,
-        headers: upstreamHeaders(req.headers, wantsPage),
+        headers: headersOut,
       },
       (response) => {
         const headers = { ...response.headers };
@@ -165,6 +171,9 @@ export async function startLocalWebGateway(
             "utf8",
           );
           delete headers.etag;
+          delete headers["last-modified"];
+          delete headers["accept-ranges"];
+          headers["cache-control"] = "no-store";
           headers["content-length"] = String(body.byteLength);
           res.writeHead(200, headers);
           res.end(req.method === "HEAD" ? undefined : body);
