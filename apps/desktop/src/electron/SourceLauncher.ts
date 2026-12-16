@@ -741,7 +741,6 @@ export function createSourceLauncher(
   const editorFiles = createEditorModFile();
   const gitDir = process.env.AGENT_NATIVE_MOD_CATALOG_GIT_DIR;
   const team = createModCatalog(
-    undefined,
     NodePath.join(root, "team-catalog"),
     gitDir,
     undefined,
