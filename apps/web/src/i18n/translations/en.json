@@ -3472,10 +3472,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3487,10 +3484,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -7011,6 +7005,8 @@
   "c7902d95bd57a25f": "Removing…",
   "2ca561694eb0463f": "Pause",
   "4cbc7c43dd33c363": "Resume",
+  "8fbe5db5d013251d": "Manage {name}",
+  "3d7cdab1909733c0": "Manage",
   "578a2b7ac12e53c7": "1 file changed",
   "8c8708ab0e36aa7e": "{count} files changed",
   "5c7d73c305710196": "Code changes",
@@ -7726,7 +7722,6 @@
   "4eb50e42d4002560": "For your apps",
   "f273e3fd6aa1d787": "Discover more mods",
   "6ef4db489e40e39e": "Could not save",
-  "0a1ab3194d17d5de": "Paused",
   "7ba611847017a00a": "Filter by app",
   "bf42d4d05695bbf7": "Could not load T3 mods. Refresh to try again.",
   "fc633b09b5d1532d": "Manage installed mods",
@@ -11926,6 +11921,7 @@
   "2703e1eca8c287b6": "Loading scheduled tasks…",
   "3dd2df6f4840a9cc": "Delete \"{title}\"?",
   "41284a027261e081": "Could not update scheduled task",
+  "0a1ab3194d17d5de": "Paused",
   "854186eb538620c4": "Listening",
   "b30351b85d51348e": "Created by agent",
   "4be6feb63e301484": "Enable {title}",

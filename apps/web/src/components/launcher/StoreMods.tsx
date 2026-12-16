@@ -491,9 +491,11 @@ function SourceList({
 export function WorkspaceModAction({
   mod,
   mods,
+  onRemove,
 }: {
   mod: StarterModOption;
   mods: ReturnType<typeof useStarterModInstaller>;
+  onRemove?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -526,15 +528,11 @@ export function WorkspaceModAction({
     </div>
   ) : (
     <>
-      {activity?.phase === "done" && activity.status === status && status !== "available" && (
-        <span role="status" className="text-xs text-muted-foreground">
-          {status === "installed" ? gt("Installed") : gt("Paused")}
-        </span>
-      )}
       <ModAction
         name={name}
         pause={status !== "available"}
         installed={status === "installed"}
+        {...(onRemove && { onRemove })}
         disabled={status === "available" ? blocked : disabled}
         onChange={(v) => {
           if (status === "available") mods.queueInstall(mod.id);
@@ -681,7 +679,9 @@ export function BuiltInMods({
                   <InstalledMod />
                 )
               }
-              action={<WorkspaceModAction mod={mod} mods={mods} />}
+              action={
+                <WorkspaceModAction mod={mod} mods={mods} onRemove={() => void uninstall(mod)} />
+              }
             >
               <ModInformation mod={mod} />
               {status !== "available" && (

@@ -3472,10 +3472,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3487,10 +3484,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -7010,6 +7004,8 @@
   "c7902d95bd57a25f": "Suppression…",
   "2ca561694eb0463f": "Suspendre",
   "4cbc7c43dd33c363": "Reprendre",
+  "8fbe5db5d013251d": "Manage {name}",
+  "3d7cdab1909733c0": "Manage",
   "578a2b7ac12e53c7": "1 file changed",
   "8c8708ab0e36aa7e": "{count} files changed",
   "5c7d73c305710196": "Code changes",
@@ -7725,7 +7721,6 @@
   "4eb50e42d4002560": "For your apps",
   "f273e3fd6aa1d787": "Discover more mods",
   "6ef4db489e40e39e": "Impossible d’enregistrer",
-  "0a1ab3194d17d5de": "En pause",
   "7ba611847017a00a": "Filtrer par application",
   "bf42d4d05695bbf7": "Impossible de charger les mods de T3. Actualisez la liste pour réessayer.",
   "fc633b09b5d1532d": "Gérer les mods installés",
@@ -11917,6 +11912,7 @@
   "2703e1eca8c287b6": "Chargement des tâches planifiées…",
   "3dd2df6f4840a9cc": "Supprimer « {title} » ?",
   "41284a027261e081": "Impossible de mettre à jour la tâche planifiée",
+  "0a1ab3194d17d5de": "En pause",
   "854186eb538620c4": "À l’écoute",
   "b30351b85d51348e": "Créée par l’agent",
   "4be6feb63e301484": "Activer {title}",

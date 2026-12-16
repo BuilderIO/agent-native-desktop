@@ -3472,10 +3472,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "en el ordenador que abrió esta página"
-      ]
+      "c": [" ", "en el ordenador que abrió esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3487,10 +3484,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quien lo ejecute obtiene este acceso"
-      ]
+      "c": [" ", "· quien lo ejecute obtiene este acceso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -7009,6 +7003,8 @@
   "c7902d95bd57a25f": "Quitando…",
   "2ca561694eb0463f": "Pausar",
   "4cbc7c43dd33c363": "Reanudar",
+  "8fbe5db5d013251d": "Manage {name}",
+  "3d7cdab1909733c0": "Manage",
   "578a2b7ac12e53c7": "1 file changed",
   "8c8708ab0e36aa7e": "{count} files changed",
   "5c7d73c305710196": "Code changes",
@@ -7724,7 +7720,6 @@
   "4eb50e42d4002560": "For your apps",
   "f273e3fd6aa1d787": "Discover more mods",
   "6ef4db489e40e39e": "No se pudo guardar",
-  "0a1ab3194d17d5de": "En pausa",
   "7ba611847017a00a": "Filtrar por aplicación",
   "bf42d4d05695bbf7": "No se pudieron cargar los mods de T3. Actualiza la lista para volver a intentarlo.",
   "fc633b09b5d1532d": "Gestionar mods instalados",
@@ -11916,6 +11911,7 @@
   "2703e1eca8c287b6": "Cargando tareas programadas…",
   "3dd2df6f4840a9cc": "¿Eliminar \"{title}\"?",
   "41284a027261e081": "No se pudo actualizar la tarea programada",
+  "0a1ab3194d17d5de": "En pausa",
   "854186eb538620c4": "Escuchando",
   "b30351b85d51348e": "Creada por el agente",
   "4be6feb63e301484": "Activar {title}",
