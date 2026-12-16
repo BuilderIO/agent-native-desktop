@@ -707,6 +707,40 @@ describe("agent_native_app_open", () => {
       ),
   );
 
+  it.effect("routes scene reads and edits to the caller's editor and confirms only applied", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const update = yield* call("agent_native_update_elements", {
+            elements: [{ id: "code", customData: { language: "py" }, backgroundColor: "#111111" }],
+          });
+          expect(update.structuredContent).toMatchObject({ applied: true });
+          const background = yield* call("agent_native_set_canvas_background", {
+            color: "#101010",
+          });
+          expect(background.structuredContent).toMatchObject({ applied: true });
+          const read = yield* call("agent_native_read_elements", {});
+          expect(read.structuredContent).toMatchObject({
+            available: true,
+            background: "#ffffff",
+            elements: [{ id: "code" }],
+          });
+          expect(
+            invocations.map((item) => (item.input as { operation: string }).operation),
+          ).toEqual(["updateElements", "setBackground", "readElements"]);
+        }),
+      [],
+      undefined,
+      {
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "readElements"
+            ? { background: "#ffffff", elements: [{ id: "code" }] }
+            : { applied: true },
+      },
+    ),
+  );
+
   it.effect("does not claim an edit from an unavailable or unverified guest", () =>
     run(["preview"], (call) =>
       Effect.gen(function* () {
