@@ -1,6 +1,10 @@
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { currentAppSelection, subscribeAppSelection, type SelectedItem } from "@agent-native/shell";
+import { useLayoutEffect, useSyncExternalStore } from "react";
+import {
+  currentAppSelection,
+  dismissAppSelection,
+  subscribeAppSelection,
+} from "@agent-native/shell";
 import { useGT } from "gt-react";
 import {
   BoxIcon,
@@ -30,12 +34,10 @@ export function AppSelectionChip({
         ? null
         : "editor:" + active
       : workspaceKey;
-  const item = useSyncExternalStore(subscribeAppSelection, () =>
-    key ? currentAppSelection(key) : null,
+  const visible = useSyncExternalStore(subscribeAppSelection, () =>
+    key ? currentAppSelection(key, scope) : null,
   );
-  const [removed, setRemoved] = useState<ReadonlyMap<string, SelectedItem>>(() => new Map());
   const gt = useGT();
-  const visible = item && removed.get(item.key) !== item ? item : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind only the chip painted in this composer, including after route changes.
   useLayoutEffect(() => (visible ? bindSelectedItem(scope, visible) : undefined), [scope, visible]);
   if (!visible) return null;
@@ -67,13 +69,7 @@ export function AppSelectionChip({
           variant="ghost"
           size="icon-xs"
           aria-label={gt("Remove {name} from context", { name: label })}
-          onClick={() =>
-            setRemoved((previous) => {
-              const next = new Map(previous);
-              next.set(visible.key, visible);
-              return next;
-            })
-          }
+          onClick={() => dismissAppSelection(visible, scope)}
         >
           <XIcon className="size-3" />
         </Button>
