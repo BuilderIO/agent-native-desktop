@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { enableLauncherPreview } from "~/lib/appLauncher";
+import { enableLauncherPreview, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   acquire,
   closeEditor,
@@ -80,6 +80,14 @@ vi.mock("~/hooks/useScratchProject", () => ({
   }),
 }));
 
+const missingCodex = {
+  ...CODEX_PROVIDER,
+  installed: false,
+  status: "error",
+  auth: { status: "unknown" },
+  message: "Could not start Codex CLI.",
+};
+
 it("keeps a new Docs draft while connecting AI, hiding chat and restoring the app", async () => {
   using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
   __setClientSettingsForTests({
@@ -147,14 +155,7 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     expect(path).toBe("/" + ENVIRONMENT_ID + "/" + created[0]!.threadId);
     expect(sent()).toEqual([]);
     expect(launches).toEqual([]);
-    const missing = {
-      ...CODEX_PROVIDER,
-      installed: false,
-      status: "error",
-      auth: { status: "unknown" },
-      message: "Could not start Codex CLI.",
-    };
-    await act(() => setFakeProviders([missing]));
+    await act(() => setFakeProviders([missingCodex]));
     await userEvent.click(editor);
     await userEvent.keyboard("Summarize this document");
     const connect = page.getByRole("button", { name: "Connect AI", exact: true });
@@ -165,17 +166,17 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     expect(router.state.location.pathname).toBe(path);
     await setup.getByRole("button", { name: "Explore without AI" }).click();
     await expect.element(editor).toHaveTextContent("Summarize this document");
-    expect(app.container.textContent).not.toContain(missing.message);
+    expect(app.container.textContent).not.toContain(missingCodex.message);
     await connect.click();
     await expect.element(setup).toBeVisible();
-    await act(() => setFakeProviders([missing, CLAUDE_PROVIDER]));
+    await act(() => setFakeProviders([missingCodex, CLAUDE_PROVIDER]));
     const claude = setup.getByRole("button", { name: /Claude.*Continue/ });
     await expect.element(claude).toBeVisible();
     await claude.click();
     await expect.element(setup).not.toBeInTheDocument();
     await expect.element(editor).toHaveTextContent("Summarize this document");
     expect(router.state.location.pathname).toBe(path);
-    expect(app.container.textContent).not.toContain(missing.message);
+    expect(app.container.textContent).not.toContain(missingCodex.message);
     expect([...useLauncherThreads.getState().values()]).toMatchObject([
       { active: "workspace:" + shellAppKey(docs), chat: true },
     ]);
@@ -303,6 +304,63 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
   } finally {
     hideWorkspaceApp();
     applyDispatchCatalog(null);
+    localStorage.removeItem("agent-native:launcher-preview");
+    useLauncherThreads.setState(new Map(), true);
+  }
+});
+
+it("keeps Connect AI and the unsent draft after closing the last editor tab", async () => {
+  using _environment = installFakeEnvironment([], {
+    providers: [missingCodex],
+    acceptCommands: true,
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  enableLauncherPreview();
+  setExploringWithoutAI(true);
+  const board = editors.find((app) => app.id === "excalidraw")!;
+  try {
+    const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+    await router.load();
+    await page.viewport(1240, 800);
+    // AppRoot supplies the in-memory router.
+    await using app = await render(<AppRoot router={router} />, { router: false });
+    const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    const ref = await appThread(scratch, "editor:excalidraw", board.name, null);
+    const key = scopedThreadKey(ref);
+    await act(async () => {
+      await acquire({ ...board, url: "about:blank" }, "open");
+      setEditor(board.id, true);
+      showThreadTab(key, "editor:excalidraw", true, board.name);
+      await router.navigate({ to: "/$environmentId/$threadId", params: ref });
+    });
+    const editor = page.getByTestId("composer-editor");
+    const connect = page.getByRole("button", { name: "Connect AI", exact: true });
+    await userEvent.click(editor);
+    await userEvent.keyboard("Keep my drawing notes");
+    await expect.element(connect).toBeVisible();
+    const path = router.state.location.pathname;
+    await page.getByRole("button", { name: "Close Excalidraw", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await vi.waitFor(() => expect(useLauncherThreads.getState().get(key)?.tabs).toEqual([]));
+    await expect.element(editor).toHaveTextContent("Keep my drawing notes");
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(app.container.textContent).not.toContain(missingCodex.message);
+    await expect.element(connect).toBeVisible();
+    await connect.click();
+    const setup = page.getByRole("dialog", { name: "Welcome page" });
+    await setup.getByRole("button", { name: "Explore without AI" }).click();
+    await expect.element(editor).toHaveTextContent("Keep my drawing notes");
+    expect(router.state.location.pathname).toBe(path);
+    expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
+      1,
+    );
+    expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
+  } finally {
+    closeEditor(board.id);
+    setExploringWithoutAI(false);
     localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
