@@ -14,11 +14,21 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
+  EllipsisIcon,
   PinIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import {
   hasWorkspaceDetail,
   hasWorkspaceMods,
@@ -26,7 +36,6 @@ import {
   useWorkspaceSubtitle,
   WorkspaceAppDetail,
 } from "./WorkspaceAppDetail";
-import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
 import { RequiresAccount, StoreCapability } from "./StoreCapability";
@@ -34,6 +43,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import styles from "./launcher-art.module.css";
+import { canUninstall, showAppMenu, uninstallApp } from "./uninstall";
 import { LaunchTile } from "./LaunchTile";
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
@@ -71,7 +81,6 @@ import {
   restorePackage,
   preferences,
   recordLaunch,
-  removeEditor,
   posthogApp,
   t3App,
   togglePin,
@@ -382,12 +391,10 @@ function Detail({
   const { busy, library, tabs } = useLibrary();
   const gt = useGT();
   const installed = library.installed[app.id];
-  const running = !!packageTab(tabs, app.id);
   const pinned = library.pins.includes(app.id);
   const sourceApp = app.id === t3App.id;
   const nativeApp = isNativeApp(app);
   const eligible = canLaunch(app) && (sourceApp || (hasSource && isSourceEditableEditor(app.id)));
-  const hosted = isHosted(app);
   const edition = hostedEdition(app, tabs);
   const editionLabel =
     !installed && canImportEditor(app)
@@ -397,27 +404,6 @@ function Detail({
         : edition === "unknown"
           ? gt("Website or local app")
           : gt("Hosted app");
-  async function remove() {
-    if (
-      await requestConfirmDialog(
-        app.id === "hyperframes"
-          ? gt("Remove HyperFrames? Your local video project will be kept.")
-          : app.id === "plannotator"
-            ? gt("Remove Plannotator? Your local plan will be kept.")
-            : app.id === "opencode"
-              ? gt("Remove OpenCode? Your sessions and provider keys stay in this app's folder.")
-              : app.id === "appflowy"
-                ? gt(
-                    "Remove AppFlowy from My Apps? An official copy an earlier version downloaded is deleted. Your pages and the AppFlowy you built stay on this Mac.",
-                  )
-                : hosted
-                  ? gt("Remove {name} from My Apps?", { name: app.name })
-                  : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
-        { variant: "destructive" },
-      )
-    )
-      await removeEditor(app);
-  }
   return (
     <div role="region" aria-label={app.name} className="@container space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
@@ -520,21 +506,15 @@ function Detail({
         ) : null}
         <AppPreview app={app} />
         <ProjectLinks app={app} />
-        {installed && !sourceApp ? (
-          running ? (
-            <p className="text-sm text-muted-foreground">
-              <T>Close the editor before removing it.</T>
-            </p>
-          ) : (
-            <Button
-              variant="destructive-outline"
-              size="sm"
-              disabled={!!busy}
-              onClick={() => void remove()}
-            >
-              {hosted ? <T>Remove from My Apps</T> : <T>Remove app</T>}
-            </Button>
-          )
+        {canUninstall(app, !!installed) ? (
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            disabled={!!busy}
+            onClick={() => void uninstallApp(app, gt)}
+          >
+            <T>Uninstall</T>
+          </Button>
         ) : null}
       </AppDetailTabs>
     </div>
@@ -1192,22 +1172,48 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     {mainApps.map((app) => {
                       const pending =
                         "appId" in app ? opening.includes(app.profileId) : busy === app.id;
+                      const removable =
+                        !("appId" in app) &&
+                        !isLocalApp(app) &&
+                        canUninstall(app, !!library.installed[app.id]);
+                      const menu = (event: ReactMouseEvent, anchor?: { x: number; y: number }) => {
+                        if (!removable) return;
+                        event.preventDefault();
+                        void showAppMenu(event, app, gt, () => open(app), anchor);
+                      };
                       return (
-                        <button
-                          key={key(app)}
-                          aria-label={label(app)}
-                          aria-busy={pending}
-                          aria-disabled={"appId" in app ? pending : !!busy}
-                          className="group/app flex w-full min-w-0 max-w-36 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-                          onClick={() => open(app)}
-                        >
-                          <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
-                            <LaunchTile app={app} pending={pending} />
-                          </span>
-                          <span className="max-w-full truncate text-center text-sm leading-5">
-                            {label(app)}
-                          </span>
-                        </button>
+                        <div key={key(app)} className="group/app relative w-full min-w-0 max-w-36">
+                          <button
+                            aria-label={label(app)}
+                            aria-busy={pending}
+                            aria-disabled={"appId" in app ? pending : !!busy}
+                            className="flex w-full min-w-0 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+                            onClick={() => open(app)}
+                            onContextMenu={menu}
+                            onKeyDown={removable ? openContextMenuFromKeyboard : undefined}
+                          >
+                            <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
+                              <LaunchTile app={app} pending={pending} />
+                            </span>
+                            <span className="max-w-full truncate text-center text-sm leading-5">
+                              {label(app)}
+                            </span>
+                          </button>
+                          {removable ? (
+                            <button
+                              type="button"
+                              aria-label={gt("More options for {name}", { name: label(app) })}
+                              disabled={!!busy}
+                              className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-background/80 text-muted-foreground opacity-0 shadow-xs/5 transition-opacity hover:text-foreground focus-visible:opacity-100 group-focus-within/app:opacity-100 group-hover/app:opacity-100 [@media(hover:none)]:opacity-100"
+                              onClick={(event) => {
+                                const box = event.currentTarget.getBoundingClientRect();
+                                menu(event, { x: box.left, y: box.bottom + 4 });
+                              }}
+                            >
+                              <EllipsisIcon className="size-4" />
+                            </button>
+                          ) : null}
+                        </div>
                       );
                     })}
                   </div>
