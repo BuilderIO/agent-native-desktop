@@ -4062,15 +4062,6 @@
     " app was closed"
   ],
   "dff97202cbdaec5b": "Show app",
-  "705cf2b2ee4e0e42": [
-    "The ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " app left its page and was stopped"
-  ],
   "796b81c4875c4feb": [
     "The ",
     {
@@ -4085,6 +4076,15 @@
       "v": "v"
     },
     " server on this environment. Update the server to use it."
+  ],
+  "705cf2b2ee4e0e42": [
+    "The ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " app left its page and was stopped"
   ],
   "5ef18e4d39b398bf": [
     "Unable to load the ",
@@ -6779,6 +6779,10 @@
   "5d8212844f27c738": "Copy your website drawing into the empty local board? This mod can read the copy. Your website drawing stays separate.",
   "1d73b28886a58126": "The local board already has a drawing. Nothing was replaced.",
   "e89aa48f01897986": "Could not confirm the copy. Check both drawings before trying again.",
+  "a9b1bb5ea856e25c": "Featured",
+  "66ed3ac25dba3e81": "Previous featured app",
+  "fdbd92bdf4b9ba33": "Next featured app",
+  "efdf6bed546f1d66": "Featured",
   "c0ba3f6756b09f30": "Unsaved changes",
   "12ae35a2ef6b7a10": "Save this file in FigCraft before closing it.",
   "c45814157f5a8cf4": "Chats in this app stay private and cannot be shared.",
@@ -6863,9 +6867,6 @@
   "95da9ed05d1e67ff": "Source only",
   "cb97511eccaebdf4": "Uninstall {name}?",
   "ca8295e1ce0b8e5e": "This removes the app and its mods from this device, including its local files. Your own projects and documents are kept.",
-  "a9b1bb5ea856e25c": "Featured",
-  "66ed3ac25dba3e81": "Previous featured app",
-  "fdbd92bdf4b9ba33": "Next featured app",
   "cc090d2a1eb9fdd3": "Import repo",
   "f8d29f698314bb6e": "Creating…",
   "5683510e567065c7": "Create app",
@@ -6880,7 +6881,9 @@
   "00299c33fd1ca9c6": "Could not load local apps.",
   "4dd012e9559bc62b": "Agent Native checks the download against the pinned release before opening it.",
   "58481e3ce5d72b8e": "Uninstall...",
-  "6a36111a316c722c": "More options for {name}",
+  "5be9d77c88b022cb": "Featured mods",
+  "eb70b879e8ec2ab3": "View {name}",
+  "902890ab306f0338": "View",
   "a01e407d8e5ef285": "See all mods",
   "7109e406b7a5267d": "All apps",
   "650408c027f2a274": "Sort by",
@@ -6898,9 +6901,10 @@
   "3a4426bf70b45962": "Agent Native adds document tabs to FigCraft.",
   "a311c368e4e6213f": "Agent Native adds image import to PhotoCraft.",
   "cc0e82d6578ff61e": "Uninstall",
-  "efdf6bed546f1d66": "Featured",
   "0535f59242d814fe": "No apps found.",
   "dc10c7d2c90e98b7": "View app",
+  "28c4fc78cca91e4c": "View mod",
+  "36583a2a04bfddac": "Featured mods",
   "114d9eeda1461b46": "GitHub stars",
   "c1194aad095674f3": "Open-source apps",
   "a43743393ed2bf77": "In your workspace",
@@ -6928,10 +6932,10 @@
   "c904157ad16a709c": "Could not open the app workspace.",
   "cfae93a63222523a": "Could not build this preview. Check your changes with your agent and try again.",
   "ef40f4b33146f012": "Could not preview this app. Ask the agent to check public/index.html and try again.",
+  "0e47b7825d166892": "Could not reopen this app. Try again from My Apps.",
   "47e857a346c288e9": "Remove {name} from My Apps? Its source files will stay on this computer.",
   "8f6a5fe36b8980f3": "Discard changes and restore the saved app?",
   "0e253329ed5a6c60": "Discard this draft? Its source files will stay on this computer.",
-  "0e47b7825d166892": "Could not reopen this app. Try again from My Apps.",
   "b38da6b2296af1f3": "Could not save this version. Preview your changes again.",
   "6a27f66938ed036a": "Save or discard your changes before restoring the previous version.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7020,6 +7024,8 @@
   "c7902d95bd57a25f": "Removing…",
   "2ca561694eb0463f": "Pause",
   "4cbc7c43dd33c363": "Resume",
+  "8fbe5db5d013251d": "Manage {name}",
+  "3d7cdab1909733c0": "Manage",
   "578a2b7ac12e53c7": "1 file changed",
   "8c8708ab0e36aa7e": "{count} files changed",
   "5c7d73c305710196": "Code changes",
@@ -7727,7 +7733,6 @@
   "203125a243ff0237": "Check review status",
   "3d039b1120dda18f": "Submit for review",
   "b4a30981959a3584": "Publish draft",
-  "64473494f17be5b6": "Loading mods…",
   "91a9d5dc32cfcbf6": "Source patches for {name}",
   "79fddfa2b796c7cf": "Refresh T3 mods",
   "57aabc8b8e977eb4": "Could not refresh team mods. Check your connection and try again.",
@@ -7736,7 +7741,6 @@
   "4eb50e42d4002560": "For your apps",
   "f273e3fd6aa1d787": "Discover more mods",
   "6ef4db489e40e39e": "Could not save",
-  "0a1ab3194d17d5de": "Paused",
   "7ba611847017a00a": "Filter by app",
   "bf42d4d05695bbf7": "Could not load T3 mods. Refresh to try again.",
   "fc633b09b5d1532d": "Manage installed mods",
@@ -7746,9 +7750,8 @@
   "4b586859a1240b50": "Could not check workspace mods.",
   "4dbfd0ee3d87bbcb": "All apps",
   "a7430f4be06543d5": "Featured apps",
-  "eb70b879e8ec2ab3": "View {name}",
+  "64473494f17be5b6": "Loading mods…",
   "1cdd46299fb03c40": "Loading apps…",
-  "45e98105ea934412": "Loading mods",
   "3f7a70262e4d0921": "Move T3 back to this tab to capture its screen.",
   "b73ea0126682a804": "Could not display T3.",
   "b4fb36caeaa6acad": "No changes found.",
@@ -7777,12 +7780,10 @@
   "734f661c01040102": "Mac app shortcut added.",
   "27022c231ddf10c2": "Add Mac app shortcut",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "The single-line layout hides project and computer names.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -8045,6 +8046,10 @@
   "b8bc30c9ad31dc6e": "Retouch photos and edit layered PSD files.",
   "7b9422dd64bde46d": "Preview motion graphics built with HTML.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
+  "7d24b98e36e2f5c2": "Simple Sidebar",
+  "948bcdc724712953": "Browser Element Picker",
+  "3791bf0bd3f659a6": "Priority Inbox",
+  "1fd1f17116db677e": "Conflict Preview",
   "eee727605f4ba265": "Agent-Native could not read the folder's path.",
   "3a883fbaed8d7561": "App",
   "3cc7159b902f36ec": "Access",
@@ -8284,7 +8289,6 @@
   "21267c3f35e6fa31": "Prepare task proposals for you to review",
   "7f2d9821237f0189": "When you send meeting action items for review",
   "cc18e3e6397cf257": "Mail",
-  "3791bf0bd3f659a6": "Priority Inbox",
   "ffb881531f547694": "See the conversations that need your attention first.",
   "af4546df127d3bd2": "Inbox conversations and their importance",
   "288034c26af15713": "Show the priority inbox",
@@ -8322,7 +8326,6 @@
   "2164bf01157285dd": "The questions in the message you are replying to, and your reply draft",
   "1b10dcfa11b91dca": "Show which questions your reply has not answered, and optionally insert an answer stub you can undo",
   "62387acf12a5a27c": "When you open a reply in Mail",
-  "1fd1f17116db677e": "Conflict Preview",
   "0c8b115875d8cf6f": "See overlapping events and preview a new time before you save.",
   "db0d3c6d72908a85": "Overlapping events you can see in Calendar, and an unsent draft of the event's time",
   "ab35a1c229a0cef3": "Show overlapping events and alternative times, and preview one in an unsent draft. Nothing is saved or sent, and attendee availability is not checked",
@@ -11947,6 +11950,7 @@
   "2703e1eca8c287b6": "Loading scheduled tasks…",
   "3dd2df6f4840a9cc": "Delete \"{title}\"?",
   "41284a027261e081": "Could not update scheduled task",
+  "0a1ab3194d17d5de": "Paused",
   "854186eb538620c4": "Listening",
   "b30351b85d51348e": "Created by agent",
   "4be6feb63e301484": "Enable {title}",
@@ -14404,10 +14408,26 @@
   "a16b48709357a5a7": "Manage usage",
   "a00e74aaa421c524": "left",
   "0e34c3076c08feb2": [
-    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "k": "_gt_value_2", "v": "v" }, "%"] },
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
     " ",
     "in ",
-    { "i": 3, "k": "_gt_value_3", "v": "v" }
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
   ],
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "87f5d0c61b335f38": "View usage in ChatGPT with your connected account.",
