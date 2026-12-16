@@ -1024,3 +1024,58 @@ it("isolates a saved T3 change across sessions and rejects it once stale", async
   expect(await later.diff()).toBe("");
   await expect(readModProposal(workspace, "t3", "3".repeat(40))).rejects.toThrow("another version");
 });
+
+it("recovers from malformed synthetic mod proposals while protecting entered unsaved workspace edits", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-gen "));
+  const pin = await t3Fixture(root.path);
+  const engine = createSourceEditions(root.path, pin);
+  await engine.ensureTools(async () => true);
+  const workspace = await engine.prepare();
+  const theme = NodePath.join(workspace, "apps/web/src/theme.css");
+  const index = NodePath.join(workspace, "apps/web/src/index.css");
+
+  await NodeFSP.writeFile(theme, ".card { color: red; }\n");
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const [savedEntry] = await history(workspace);
+  expect(savedEntry?.kind).toBe("edit");
+
+  // User enters an unsaved edit in another file; synthetic listing generation & recovery must preserve it.
+  const entered = "body { margin: 8px; }\n";
+  await NodeFSP.writeFile(index, entered);
+
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
+  const read = () => readModProposal(workspace, "t3", pin);
+
+  // Missing proposal returns undefined cleanly.
+  expect(await read()).toBeUndefined();
+
+  // Malformed mod.json (`null`), then malformed listing.json (`null`), then truncated tile.
+  await NodeFSP.mkdir(folder, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(folder, "mod.json"), "null");
+  await NodeFSP.writeFile(NodePath.join(folder, "listing.json"), "null");
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-1.png"), png(10));
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), png(20));
+  await expect(read()).rejects.toThrow("Invalid source mod");
+
+  await propose(workspace, pin, guestVersion, "t3", savedEntry!.patch, [savedEntry!]);
+  await NodeFSP.writeFile(NodePath.join(folder, "listing.json"), "null");
+  await expect(read()).rejects.toThrow("listing.json must be an object");
+
+  await propose(workspace, pin, guestVersion, "t3", savedEntry!.patch, [savedEntry!]);
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), png(20).subarray(0, 32));
+  await expect(read()).rejects.toThrow("tile-2.png");
+
+  // Mixed proposal trying to smuggle the entered unsaved edit fails.
+  const unsavedDiff = await engine.diff();
+  await propose(workspace, pin, guestVersion, "t3", unsavedDiff, [savedEntry!]);
+  await expect(read()).rejects.toThrow("Mixed proposal");
+
+  // Recovery: synthetic model writes a clean proposal for the saved change; concurrent delayed reads agree.
+  await propose(workspace, pin, guestVersion, "t3", savedEntry!.patch, [savedEntry!]);
+  const [one, two] = await Promise.all([read(), read()]);
+  expect(one).toEqual(two);
+  expect(one?.mod.patch).toContain("color: red");
+  expect(one?.mod.patch).not.toContain("margin: 8px");
+  expect(await NodeFSP.readFile(index, "utf8")).toBe(entered);
+});

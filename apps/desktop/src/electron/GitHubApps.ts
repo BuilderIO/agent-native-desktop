@@ -228,11 +228,15 @@ export async function checkListing(workspace: string) {
     return value;
   };
   const json = (data: Buffer, name: string) => {
+    let parsed: unknown;
     try {
-      return JSON.parse(text(data, name)) as { name?: unknown; description?: unknown };
+      parsed = JSON.parse(text(data, name));
     } catch {
       throw new Error(`${name} must be valid JSON.`);
     }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error(`${name} must be a JSON object.`);
+    return parsed as { name?: unknown; description?: unknown };
   };
   const label = (value: unknown, name: string, max: number) => {
     if (typeof value !== "string" || !value.trim() || value.length > max || /\p{Cc}/u.test(value))
