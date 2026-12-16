@@ -1,6 +1,7 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 
@@ -56,11 +57,12 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   await expect.element(screen.getByText("Installs DBeaver first")).toBeVisible();
   await get.click();
   await expect
-    .element(screen.getByRole("button", { name: "Remove Ask an assistant about SQL" }))
+    .element(screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }))
     .toBeEnabled();
   expect(calls).toEqual(["dbeaverStatus", "dbeaverInstall", "dbeaverSetAssistant"]);
   expect(rememberNativeInstall).toHaveBeenCalledWith("dbeaver", "26.3.0");
-  await screen.getByRole("button", { name: "Remove Ask an assistant about SQL" }).click();
+  await screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }).click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   await expect.element(get).toBeEnabled();
   expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetAssistant", enabled: false });
   expect(confirm).not.toHaveBeenCalled();

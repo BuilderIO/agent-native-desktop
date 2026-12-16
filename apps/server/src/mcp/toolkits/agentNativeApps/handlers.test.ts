@@ -731,6 +731,40 @@ describe("agent_native_app_open", () => {
       ),
   );
 
+  it.effect("routes scene reads and edits to the caller's editor and confirms only applied", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const update = yield* call("agent_native_update_elements", {
+            elements: [{ id: "code", customData: { language: "py" }, backgroundColor: "#111111" }],
+          });
+          expect(update.structuredContent).toMatchObject({ applied: true });
+          const background = yield* call("agent_native_set_canvas_background", {
+            color: "#101010",
+          });
+          expect(background.structuredContent).toMatchObject({ applied: true });
+          const read = yield* call("agent_native_read_elements", {});
+          expect(read.structuredContent).toMatchObject({
+            available: true,
+            background: "#ffffff",
+            elements: [{ id: "code" }],
+          });
+          expect(
+            invocations.map((item) => (item.input as { operation: string }).operation),
+          ).toEqual(["updateElements", "setBackground", "readElements"]);
+        }),
+      [],
+      undefined,
+      {
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "readElements"
+            ? { background: "#ffffff", elements: [{ id: "code" }] }
+            : { applied: true },
+      },
+    ),
+  );
+
   it.effect("does not claim an edit from an unavailable or unverified guest", () =>
     run(["preview"], (call) =>
       Effect.gen(function* () {
@@ -753,6 +787,69 @@ describe("agent_native_app_open", () => {
         expect(invocations).toHaveLength(0);
       }),
     ),
+  );
+
+  it.effect("builds and reloads the side chat's source within the turn in auto mode", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: true });
+          expect(invocations).toEqual([
+            expect.objectContaining({
+              operation: "workspaceApp",
+              input: { operation: "applySource" },
+              timeoutMs: 600_000,
+            }),
+          ]);
+        }),
+      [],
+      { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      { paneResponse: () => ({ applied: true, changeId: "c1" }) },
+    ),
+  );
+  it.effect("reports a clean checkout or failed build as not applied", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toContain("No source changes");
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason: "clean" }) },
+    ),
+  );
+  it.effect("leaves source for Review under a restricted ceiling and in plan mode", () =>
+    Effect.gen(function* () {
+      yield* run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_apply_source", {});
+            expect(result.structuredContent).toMatchObject({ applied: false });
+            expect(text(result)).toContain("Review changes");
+            expect(invocations).toHaveLength(0);
+          }),
+        [],
+        { ...invocation(["preview"]), runtimeModeCeiling: "approval-required" },
+      );
+      yield* run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_apply_source", {});
+            expect(result.isError).toBe(true);
+            expect(invocations).toHaveLength(0);
+          }),
+        [],
+        undefined,
+        { planMode: true },
+      );
+    }),
   );
 
   it.effect("opens the Dispatch apps pane for a show-my-apps ask (K-DISP-1-2)", () =>

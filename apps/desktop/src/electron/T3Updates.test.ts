@@ -218,3 +218,22 @@ it("treats a release page of only nightlies as up to date for a stable pin", asy
     vi.unstubAllGlobals();
   }
 });
+
+it("offers a stable release newer than 0.1.16 and shows nothing for a nightly-only feed", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-feed-"));
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  try {
+    const updates = createT3Updates(root.path, () => now, "0.1.16");
+    request.mockResolvedValueOnce(
+      Response.json([release("0.1.18-nightly.20261216.1"), release("0.1.17")]),
+    );
+    expect((await updates.check()).available).toBe("0.1.17");
+    request.mockResolvedValueOnce(
+      Response.json([release("0.1.18-nightly.20261216.2"), release("0.1.18-nightly.20261215.1")]),
+    );
+    expect((await updates.check()).available).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

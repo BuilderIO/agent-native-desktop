@@ -64,10 +64,24 @@ function isEditorFeatureRequest(id: string, prompt: string) {
 
   if (/^let (?:me|us) (?:know|see|show|explain|draw|sketch|place)\b/.test(request)) return false;
 
-  // Require the app itself as the object of "customize", not a canvas element.
-  const target = /^customize (?:the |this )?(.+?)(?: app| editor)? (?:in code\b|so \S)/.exec(
-    request,
-  )?.[1];
+  // A button drawn on the canvas can have the same name as an app control.
+  const buttonOwner =
+    /^change (?:the )?(.+?) so (?:[\w-]+ )*button (?:reads|says|displays)\b/.exec(request)?.[1] ??
+    /^(?:make|change) (?:[\w.…-]+ )*button (?:in|on) (?:the )?(.+?)(?:'s home screen)? (?:to )?(?:read|say|display)\b/.exec(
+      request,
+    )?.[1];
+  if (
+    buttonOwner &&
+    /\b(?:selected|(?:on|in|inside) (?:(?:the|this|my|a) )?(?:canvas|frame|drawing|board|selection))\b/.test(
+      request,
+    )
+  )
+    return false;
+
+  const target =
+    buttonOwner ??
+    /^(?:edit|change) (?:the )?(.+?) source(?: code)? so \S/.exec(request)?.[1] ??
+    /^customize (?:the |this )?(.+?)(?: app| editor)? (?:in code\b|so \S)/.exec(request)?.[1];
   if (target) {
     return (
       target === "app" ||
@@ -148,10 +162,15 @@ export async function startEditorFeature(
   }
 
   // Check against the saved edition without copying its diff into chat.
-  const { draftDigest } = await source({ action: "sourceDraft", id, workspace });
+  const { draftDigest, proposalStamp } = await source({ action: "sourceDraft", id, workspace });
   if (!current()) return "stale";
   if (draftDigest === undefined) return "failed";
   if (draftDigest) return "dirty";
-  await send({ ...request, workspace, isCurrent: current });
+  await send({
+    ...request,
+    workspace,
+    isCurrent: current,
+    baseline: { digest: draftDigest, stamp: proposalStamp },
+  });
   return "started";
 }

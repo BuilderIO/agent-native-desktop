@@ -89,7 +89,7 @@ it("shows local refresh progress until the tab acknowledges the saved drawing", 
   expect(screen.container.textContent).not.toMatch(/reopen|installed/i);
   expect(screen.getByRole("button").query()).toBeNull();
   await screen.rerender(view(new Set()));
-  await expect.element(screen.getByText("Installed", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Manage", { exact: true })).toBeVisible();
   expect(screen.getByRole("progressbar").query()).toBeNull();
   expect(host.source).not.toHaveBeenCalled();
 });
@@ -120,7 +120,7 @@ it("allows the queue to drain and restores manual guidance if the guest never co
   expect(screen.getByRole("progressbar").query()).toBeNull();
   expect(host.source).not.toHaveBeenCalled();
   await screen.rerender(view(new Set()));
-  expect(screen.container.textContent).toContain("Installed");
+  expect(screen.container.textContent).toContain("Manage");
   expect(screen.container.textContent).not.toMatch(/reopen/i);
 });
 

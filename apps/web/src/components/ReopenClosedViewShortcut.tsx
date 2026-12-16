@@ -297,7 +297,10 @@ export function ReopenClosedViewShortcut() {
         ),
         ...(workspaceApp === null
           ? launcher && editorActive
-            ? forward(["workspaceApp.newTab", ...APP_TAB_NAVIGATION_COMMANDS], appOptions)
+            ? forward(
+                ["workspaceApp.newTab", "workspaceApp.reload", ...APP_TAB_NAVIGATION_COMMANDS],
+                appOptions,
+              )
             : []
           : forward(
               launcher

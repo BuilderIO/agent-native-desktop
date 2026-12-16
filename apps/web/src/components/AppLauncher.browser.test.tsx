@@ -220,7 +220,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
       frame!.getBoundingClientRect().right,
     );
     const grid = screen.getByRole("button", { name: "Get Alignment grid" });
-    const removeGrid = screen.getByRole("button", { name: "Remove Alignment grid" });
+    const removeGrid = screen.getByRole("button", { name: "Manage Alignment grid" });
     const alignment = mods.getByRole("button", { name: "Alignment grid", exact: true });
     const installedGrid = mods
       .getByRole("article", { name: "Alignment grid" })
@@ -253,6 +253,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await expect.element(installedGrid).toBeVisible();
     await alignment.click();
     await removeGrid.click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     await expect.element(tools).not.toBeInTheDocument();
     await back.click();
     await grid.click();

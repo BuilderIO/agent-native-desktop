@@ -56,6 +56,7 @@ import { restoreWindowWidth } from "./windowWidth";
 import { useEditorChat } from "./useEditorChat";
 import { AppTile } from "./StoreArt";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
+import { WorkspaceAppNavButtons } from "./WorkspaceAppNavButtons";
 import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
 
 /**
@@ -397,6 +398,9 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
                 showMacActions={current.id === "t3" && hasT3Shortcut}
                 history={history}
               />
+            )}
+            {selected && !pickerOpen && (
+              <WorkspaceAppNavButtons key={`nav-${selectedKey}`} app={selected} />
             )}
             {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
             {supportsMods && (

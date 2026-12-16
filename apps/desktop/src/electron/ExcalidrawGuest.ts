@@ -38,8 +38,16 @@ function installDrawing(origin: string, url: string) {
     type?: string;
     text?: string;
     containerId?: string | null;
+    boundElements?: readonly { id: string; type: string }[] | null;
     status?: string;
-    customData?: { drawingBatch?: string } | undefined;
+    strokeColor?: string;
+    backgroundColor?: string;
+    originalText?: string;
+    fontSize?: number;
+    lineHeight?: number;
+    versionNonce?: number;
+    updated?: number;
+    customData?: ({ drawingBatch?: string } & Record<string, unknown>) | undefined;
   };
   let batchTag: string | undefined;
 
@@ -94,6 +102,21 @@ function installDrawing(origin: string, url: string) {
   type Placement = NonNullable<typeof EditorContent.Type.placement>;
   type Box = ReturnType<typeof bounds>;
   let readScene: (() => SceneElement[]) | undefined;
+  // Reads and edits of existing elements, set once the board's editor is found.
+  let sceneApi:
+    | {
+        read(): { available: true; background?: string | undefined; elements: object[] };
+        update(changes: SceneChange[]): boolean;
+        background(color: string): boolean;
+      }
+    | undefined;
+  type SceneChange = {
+    id: string;
+    text?: string;
+    strokeColor?: string;
+    backgroundColor?: string;
+    customData?: Record<string, unknown>;
+  };
   let anchors: ReturnType<typeof uniqueAnchors> | undefined;
   type Anchor = Box & { id: string; version: number };
   type RelativeInsert = {
@@ -194,6 +217,7 @@ function installDrawing(origin: string, url: string) {
         scrollY: number;
         offsetLeft: number;
         offsetTop: number;
+        viewBackgroundColor?: string;
       };
       scene: {
         getSelectedElements(state: unknown): Position[];
@@ -208,12 +232,119 @@ function installDrawing(origin: string, url: string) {
         position: "cursor" | "center" | { clientX: number; clientY: number };
       }): void;
       store: { scheduleCapture?(): void; shouldCaptureIncrement?(): void };
+      updateScene?(options: {
+        elements?: SceneElement[];
+        appState?: { viewBackgroundColor: string };
+        captureUpdate?: string;
+        commitToHistory?: boolean;
+      }): void;
     };
     const key = Object.keys(root).find((name) => name.startsWith("__reactFiber$"));
     if (!key) return;
     const fiber = Reflect.get(root, key) as { return?: { stateNode?: Editor } };
     const editor = fiber?.return?.stateNode;
     if (editor?.excalidrawContainerRef?.current !== root) return;
+    if (
+      typeof editor.updateScene === "function" &&
+      typeof editor.scene?.getNonDeletedElements === "function"
+    ) {
+      // Excalidraw's own updateScene is the public way to change a scene: it re-renders and
+      // records one history entry (Undo) for the whole call. `commitToHistory` is the older name.
+      const commit = (options: Parameters<NonNullable<Editor["updateScene"]>>[0]) =>
+        editor.updateScene?.({ ...options, captureUpdate: "IMMEDIATELY", commitToHistory: true });
+      const clean = (value: unknown) => {
+        try {
+          return JSON.parse(JSON.stringify(value ?? null));
+        } catch {
+          return null;
+        }
+      };
+      sceneApi = {
+        read: () => ({
+          available: true,
+          background: editor.state.viewBackgroundColor,
+          elements: editor.scene
+            .getNonDeletedElements()
+            .slice(0, 300)
+            .map((item) => ({
+              id: item.id,
+              type: item.type,
+              x: item.x,
+              y: item.y,
+              width: item.width,
+              height: item.height,
+              ...(item.text !== undefined && {
+                // Same 10,000-character cap as an edit, so any text read whole can be rewritten whole.
+                text: item.text.slice(0, 10000),
+                textLength: item.text.length,
+                ...(item.text.length > 10000 && { textTruncated: true }),
+              }),
+              // A Code window is a rectangle plus a text element bound to it.
+              ...(item.containerId && { containerId: item.containerId }),
+              ...(item.boundElements?.length && {
+                boundElements: item.boundElements.map((bound) => ({
+                  id: bound.id,
+                  type: bound.type,
+                })),
+              }),
+              strokeColor: item.strokeColor,
+              backgroundColor: item.backgroundColor,
+              ...(item.customData && { customData: clean(item.customData) }),
+            })),
+        }),
+        update(changes) {
+          const live = editor.scene.getNonDeletedElements();
+          const byId = new Map(live.map((item) => [item.id, item]));
+          const next = new Map<string, SceneElement>();
+          for (const change of changes) {
+            const item = byId.get(change.id);
+            if (!item || next.has(change.id)) return false;
+            if (change.text !== undefined && item.type !== "text") return false;
+            // Reads stop at 10,000 characters, so longer text cannot be rewritten without losing its end.
+            if (change.text !== undefined && (item.text?.length ?? 0) > 10000) return false;
+            const changed: SceneElement = {
+              ...item,
+              ...(change.strokeColor !== undefined && { strokeColor: change.strokeColor }),
+              ...(change.backgroundColor !== undefined && {
+                backgroundColor: change.backgroundColor,
+              }),
+              ...(change.customData !== undefined && {
+                customData: { ...item.customData, ...clean(change.customData) },
+              }),
+              version: item.version + 1,
+              // @effect-diagnostics-next-line globalRandom:off -- Excalidraw expects a fresh nonce per change in its isolated frame.
+              versionNonce: Math.floor(Math.random() * 2 ** 31),
+              // @effect-diagnostics-next-line globalDate:off -- Element timestamps are wall-clock in the isolated frame.
+              updated: Date.now(),
+            };
+            if (change.text !== undefined) {
+              // Excalidraw measures text with the editor's font. Standalone text is resized here
+              // to the new lines; text inside a container keeps its box and wraps.
+              changed.text = change.text;
+              changed.originalText = change.text;
+              if (!item.containerId && item.fontSize) {
+                const lines = change.text.split("\n");
+                changed.width =
+                  Math.max(...lines.map((line) => line.length), 1) * item.fontSize * 0.6;
+                changed.height = lines.length * item.fontSize * (item.lineHeight ?? 1.25);
+              }
+            }
+            next.set(change.id, changed);
+          }
+          // Deleted elements stay in the scene array so Undo and collaboration keep working.
+          const all = (
+            editor.scene as { getElementsIncludingDeleted?(): SceneElement[] }
+          ).getElementsIncludingDeleted?.();
+          const base = all ?? live;
+          commit({ elements: base.map((item) => next.get(item.id) ?? item) });
+          return true;
+        },
+        background(color) {
+          commit({ appState: { viewBackgroundColor: color } });
+          return true;
+        },
+      };
+    }
     let announced = false;
     previewReady = (probe) => {
       // The frame can finish loading before the shell attaches its listener.
@@ -308,9 +439,11 @@ function installDrawing(origin: string, url: string) {
             ".Modal, .excalidraw-wysiwyg, [contenteditable=true]:focus, textarea:focus, input:focus",
           )
         ) {
-          // Give an in-progress edit time to finish. A new interaction while
-          // waiting for an earlier save invalidates that snapshot.
-          if (expected === undefined) retry = window.setTimeout(() => reload(deadline), 400);
+          // Wait for an in-progress edit or focused field to finish, then give the
+          // save a fresh window. A new interaction while waiting for an earlier
+          // save invalidates that snapshot.
+          if (expected === undefined)
+            retry = window.setTimeout(() => reload(performance.now() + 6000), 400);
           return;
         }
         try {
@@ -773,7 +906,38 @@ function installDrawing(origin: string, url: string) {
     port = connection;
     syncSelection(true);
     connection.onmessage = ({ data }) => {
-      if (data?.type !== "createContent" || port !== connection) return;
+      if (port !== connection) return;
+      if (
+        data?.type === "readElements" ||
+        data?.type === "updateElements" ||
+        data?.type === "setBackground"
+      ) {
+        // Existing-element access leaves the one-shot createTarget alone. The host sends the
+        // target this frame last announced, so a replaced or hidden board refuses it.
+        const reply = (ok: boolean, result?: object) =>
+          connection.postMessage({ type: "editResult", id: data.id, ok, data: result }, []);
+        if (
+          !sceneApi ||
+          !target ||
+          data.target !== target ||
+          // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
+          !(Date.now() < data.expires) ||
+          !available()
+        )
+          return reply(false);
+        try {
+          if (data.type === "readElements") return reply(true, sceneApi.read());
+          if (pending) return reply(false);
+          return reply(
+            data.type === "updateElements"
+              ? sceneApi.update(data.elements)
+              : sceneApi.background(data.color),
+          );
+        } catch {
+          return reply(false);
+        }
+      }
+      if (data?.type !== "createContent") return;
       const result = (ok: boolean) =>
         connection.postMessage({ type: "editResult", id: data.id, ok }, []);
       // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.

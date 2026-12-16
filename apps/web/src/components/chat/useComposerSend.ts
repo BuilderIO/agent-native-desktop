@@ -1913,7 +1913,13 @@ export function useComposerSend(input: ComposerSendInput) {
         !detachedOverride &&
         phase !== "running"
       ) {
-        await rememberSourceDraft(activeProject.workspaceRoot, messageIdForSend);
+        await rememberSourceDraft(
+          activeProject.workspaceRoot,
+          messageIdForSend,
+          undefined,
+          undefined,
+          threadIdForSend,
+        );
       }
       const startPromise = startThreadTurn({
         environmentId,

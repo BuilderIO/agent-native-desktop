@@ -8,7 +8,10 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import {
   type EditorChartReadResult,
+  type EditorBackgroundRequest,
   type EditorContentRequest,
+  type EditorSceneReadRequest,
+  type EditorSceneUpdateRequest,
   type EditorSelectionRequest,
   decodeAlwaysOnDiscussionMention,
 } from "@t3tools/contracts";
@@ -23,6 +26,7 @@ import {
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
 import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import { plainTextReply } from "./editorReply";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
   activeCraftChat,
@@ -35,8 +39,13 @@ import {
 
 type SelectionEdit = typeof EditorSelectionRequest.Type;
 type Creation = typeof EditorContentRequest.Type;
+type SceneRequest =
+  | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
+  | Omit<typeof EditorBackgroundRequest.Type, "confirm">
+  | typeof EditorSceneReadRequest.Type;
 type Editor = {
   send: (input: SelectionEdit | Creation) => Promise<boolean>;
+  scene: (input: SceneRequest) => Promise<{ ok: boolean; data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
   lastFrames?:
@@ -350,6 +359,62 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
   }
 }
 
+async function sceneRequest(
+  input: SceneRequest,
+  visible: () => boolean,
+  confirm: boolean,
+  summary: string,
+) {
+  const id = activeEditorChat();
+  if (id !== "excalidraw" || !visible()) return { ok: false };
+  const bridge = editors.get(id);
+  const frame = visibleEditorFrame("editor:" + id);
+  if (!bridge || !frame || !bridge.canvas) return { ok: false };
+  if (confirm) {
+    const expires = Date.now() + 50000;
+    const approved = await requestConfirmDialog("Excalidraw\n" + summary);
+    if (!approved || Date.now() > expires) return { ok: false };
+  }
+  if (
+    !visible() ||
+    id !== activeEditorChat() ||
+    bridge !== editors.get(id) ||
+    frame !== visibleEditorFrame("editor:" + id)
+  )
+    return { ok: false };
+  return bridge.scene(input);
+}
+
+export async function updateVisibleScene(
+  input: typeof EditorSceneUpdateRequest.Type,
+  visible: () => boolean,
+) {
+  const { confirm, ...request } = input;
+  const count = request.elements.length;
+  const { ok } = await sceneRequest(
+    request,
+    visible,
+    confirm,
+    count === 1 ? "Update 1 element" : "Update " + count + " elements",
+  );
+  return ok;
+}
+
+export async function setVisibleBackground(
+  input: typeof EditorBackgroundRequest.Type,
+  visible: () => boolean,
+) {
+  const { confirm, ...request } = input;
+  const { ok } = await sceneRequest(request, visible, confirm, "Canvas background " + input.color);
+  return ok;
+}
+
+/** Reading changes nothing, so it needs no approval; only the visible, current board answers. */
+export async function readVisibleScene(visible: () => boolean) {
+  const { ok, data } = await sceneRequest({ operation: "readElements" }, visible, false, "");
+  return ok && data && typeof data === "object" ? data : { available: false };
+}
+
 export function isDrawingFrame(id: string, url: string) {
   return (
     id === "excalidraw" &&
@@ -468,7 +533,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                 {
                   type: "reply",
                   deliveryId: message.deliveryId,
-                  text,
+                  text: app === "figcraft" || app === "photocraft" ? plainTextReply(text) : text,
                 },
                 [],
               );
@@ -479,37 +544,48 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       pendingCharts.delete(message.deliveryId);
     }
   }
-  let inFlight: { id: string; finish: (ok: boolean) => void } | undefined;
-  const edit = (input: SelectionEdit | Creation) =>
-    new Promise<boolean>((resolve) => {
+  let inFlight: { id: string; finish: (ok: boolean, data?: unknown) => void } | undefined;
+  const post = (payload: Record<string, unknown>) =>
+    new Promise<{ ok: boolean; data?: unknown }>((resolve) => {
       if (inFlight || lifetime.signal.aborted || environment !== readPrimaryEnvironmentId()) {
-        resolve(false);
+        resolve({ ok: false });
         return;
       }
       const requestId = randomUUID();
       const timeout = setTimeout(() => inFlight?.finish(false), 5000);
       inFlight = {
         id: requestId,
-        finish(ok) {
+        finish(ok, data) {
           clearTimeout(timeout);
           inFlight = undefined;
-          resolve(ok);
+          resolve({ ok, data });
         },
       };
-      port.postMessage(
-        {
-          type: input.operation,
-          id: requestId,
-          target: input.target,
-          ...(input.operation === "createContent"
-            ? { elements: input.elements, ...(input.placement && { placement: input.placement }) }
-            : { name: input.name, opacity: input.opacity, fill: input.fill }),
-          expires: Date.now() + 4000,
-        },
-        [],
-      );
+      port.postMessage({ ...payload, id: requestId, expires: Date.now() + 4000 }, []);
     });
-  const bridge: Editor = { send: edit, environment };
+  const edit = async (input: SelectionEdit | Creation) =>
+    (
+      await post({
+        type: input.operation,
+        target: input.target,
+        ...(input.operation === "createContent"
+          ? { elements: input.elements, ...(input.placement && { placement: input.placement }) }
+          : { name: input.name, opacity: input.opacity, fill: input.fill }),
+      })
+    ).ok;
+  // Scene reads and updates address the board by the target the guest last announced, so a stale
+  // or replaced scene is refused by the guest itself.
+  const scene = (input: SceneRequest) =>
+    post({
+      type: input.operation,
+      target: bridge.canvas,
+      ...(input.operation === "updateElements"
+        ? { elements: input.elements }
+        : input.operation === "setBackground"
+          ? { color: input.color }
+          : {}),
+    });
+  const bridge: Editor = { send: edit, scene, environment };
   editors.set(id, bridge);
   port.onmessage = ({ data }) => {
     if (data?.type === "canvas") {
@@ -528,7 +604,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       }
     }
     if (data?.type === "editResult" && inFlight && data.id === inFlight.id)
-      inFlight.finish(data.ok === true);
+      inFlight.finish(data.ok === true, data.data);
     if (drawing) {
       if (data?.type === "selection") {
         publishAppSelection(key, id, name, data.item);

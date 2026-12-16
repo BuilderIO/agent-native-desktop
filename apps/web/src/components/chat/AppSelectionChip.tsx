@@ -44,8 +44,11 @@ export function AppSelectionChip({
   const highlighted = visible.kind === "text" && visible.id === "highlight";
   const label = highlighted ? gt("Selected text") : visible.title;
   return (
-    <div className="flex min-w-0 px-3 pt-2" data-app-selection="">
-      <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-muted/50 py-0.5 pr-0.5 pl-2 text-xs">
+    <div
+      className="mx-[var(--chat-composer-drawer-inset,0.75rem)] flex min-w-0 pt-2 pb-1"
+      data-app-selection=""
+    >
+      <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-border/70 bg-muted/50 py-0.5 pr-0.5 pl-2 text-xs">
         <Tooltip>
           <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1.5" />}>
             <SelectionIcon kind={visible.kind} />

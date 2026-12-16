@@ -820,6 +820,10 @@ type WorkspaceAppGuest = HTMLElement & {
   getTitle?: () => string;
   loadURL?: (url: string) => Promise<void> | void;
   executeJavaScript?: (code: string) => Promise<unknown>;
+  canGoBack?: () => boolean;
+  canGoForward?: () => boolean;
+  goBack?: () => void;
+  goForward?: () => void;
   insertCSS?: (css: string) => Promise<string>;
   removeInsertedCSS?: (key: string) => Promise<void>;
 };
@@ -907,7 +911,7 @@ export function reloadWorkspaceApp(): boolean {
       ? (active as WorkspaceAppGuest)
       : null;
   const guest = focusedGuest ?? selectedGuest();
-  if (!guest) return false;
+  if (!guest) return reloadLauncherFrame();
   const reload = () => {
     const reloadPane = guestReloaders.get(guest);
     if (reloadPane) reloadPane();
@@ -934,6 +938,110 @@ export function reloadWorkspaceApp(): boolean {
       reload();
     })
     .finally(refocus);
+  return true;
+}
+
+/**
+ * Chrome-style Back/Forward for the open app page: the focused app webview, else the selected one.
+ * Returns false when no app webview is open, so the caller can fall back to the shell's own history.
+ */
+export function navigateWorkspaceAppHistory(direction: "back" | "forward"): boolean {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  const focusedGuest =
+    active instanceof HTMLElement &&
+    active.tagName.toLowerCase() === "webview" &&
+    active.closest("[data-workspace-app]:not([inert])") !== null
+      ? (active as WorkspaceAppGuest)
+      : null;
+  const guest = focusedGuest ?? selectedGuest();
+  if (!guest) return false;
+  try {
+    if (direction === "back") {
+      if (guest.canGoBack?.()) guest.goBack?.();
+    } else if (guest.canGoForward?.()) guest.goForward?.();
+  } catch {
+    // A guest that is still attaching has no history to move through yet.
+  }
+  return true;
+}
+
+export interface WorkspaceAppHistoryState {
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+}
+const NO_APP_HISTORY: WorkspaceAppHistoryState = { canGoBack: false, canGoForward: false };
+const GUEST_HISTORY_EVENTS = [
+  "dom-ready",
+  "did-navigate",
+  "did-navigate-in-page",
+  "did-frame-finish-load",
+];
+
+function readGuestHistory(guest: WorkspaceAppGuest | null): WorkspaceAppHistoryState {
+  try {
+    return {
+      canGoBack: guest?.canGoBack?.() === true,
+      canGoForward: guest?.canGoForward?.() === true,
+    };
+  } catch {
+    // Before dom-ready the webview refuses to answer.
+    return NO_APP_HISTORY;
+  }
+}
+
+/** Whether the app's page can step back or forward, kept current from the webview's navigation events. */
+export function useWorkspaceAppHistory(entry: ShellAppEntry): WorkspaceAppHistoryState {
+  const guest = useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => guestFor(entry),
+    () => null,
+  );
+  const [state, setState] = useState(NO_APP_HISTORY);
+  useEffect(() => {
+    const update = () =>
+      setState((previous) => {
+        const next = readGuestHistory(guest);
+        return previous.canGoBack === next.canGoBack && previous.canGoForward === next.canGoForward
+          ? previous
+          : next;
+      });
+    update();
+    if (!guest) return;
+    for (const name of GUEST_HISTORY_EVENTS) guest.addEventListener(name, update);
+    return () => {
+      for (const name of GUEST_HISTORY_EVENTS) guest.removeEventListener(name, update);
+    };
+  }, [guest]);
+  return state;
+}
+
+/** Launcher editors render in iframes, not webviews; the open one reloads the same way, behind the same unsaved-changes prompt. */
+function reloadLauncherFrame(): boolean {
+  const frame = Array.from(
+    document.querySelectorAll<HTMLIFrameElement>("iframe[data-launcher-app-frame]:not([inert])"),
+  ).find((candidate) => candidate.checkVisibility());
+  if (!frame) return false;
+  let blocked = frame.dataset.unsavedChanges === "true";
+  try {
+    // Same-origin pages answer for themselves; isolated-origin editors publish the flag instead.
+    const event = new Event("beforeunload", { cancelable: true });
+    frame.contentWindow?.dispatchEvent(event);
+    blocked ||= event.defaultPrevented;
+  } catch {
+    /* cross-origin */
+  }
+  if (
+    blocked &&
+    !window.confirm(
+      `Reload ${frame.title || "this app"}? You have unsaved changes that will be lost.`,
+    )
+  )
+    return true;
+  frame.contentWindow?.location.replace(frame.src);
   return true;
 }
 
