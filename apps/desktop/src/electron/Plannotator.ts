@@ -39,18 +39,32 @@ async function directory(dir: string) {
   return NodeFSP.realpath(dir);
 }
 
-async function install(root: string, signal: AbortSignal) {
+export async function installPlannotatorRuntime(
+  base: string,
+  signal: AbortSignal,
+  beforePublish: () => void,
+) {
+  const root = await directory(base);
+  signal.throwIfAborted();
+  await install(root, AbortSignal.any([signal, AbortSignal.timeout(180_000)]), beforePublish);
+  return version;
+}
+
+async function install(root: string, signal: AbortSignal, beforePublish?: () => void) {
   const runtime = await directory(NodePath.join(root, "runtime"));
   const tool = NodePath.join(runtime, intelMac ? version + "-x64" : version);
   try {
-    await verifyTool(tool, digest);
+    await verifyTool(tool, digest, signal);
   } catch {
+    signal.throwIfAborted();
     const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".setup-"));
     try {
       await unpackPinnedTool(stage, release, [binary], signal);
       const extracted = NodePath.join(stage, binary);
-      await verifyTool(extracted, digest);
+      await verifyTool(extracted, digest, signal);
       await NodeFSP.chmod(extracted, 0o700);
+      signal.throwIfAborted();
+      beforePublish?.();
       await NodeFSP.rename(extracted, tool);
     } finally {
       await NodeFSP.rm(stage, { recursive: true, force: true });

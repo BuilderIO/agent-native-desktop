@@ -8,9 +8,12 @@ import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
 import { captureAppView } from "./AppViewCapture.ts";
 import { isIntelMac } from "./MacToolReleases.ts";
+import { createBackgroundGets } from "./BackgroundGet.ts";
+import { installStudioRuntime } from "./HyperFramesRuntime.ts";
+import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
-import { createPlannotator } from "./Plannotator.ts";
+import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import {
   createGitDesktopApp,
@@ -235,6 +238,8 @@ function resolveBundledEditorDir(
 
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
+  background: Schema.optional(Schema.Boolean),
+  requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
   slug: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
@@ -242,6 +247,7 @@ export const sourceRequest = Schema.Struct({
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
   ),
   action: Schema.Literals([
+    "cancelOpen",
     "reviewedAdapt",
     "reviewedInspect",
     "reviewedStage",
@@ -621,6 +627,12 @@ export function createSourceLauncher(
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   const host = createT3Host(NodePath.join(root, "t3-host"));
+  const gets = createBackgroundGets();
+  const appInstalls = new Map([
+    ["hyperframes", installStudioRuntime],
+    ["opencode", installOpenCodeRuntime],
+    ["plannotator", installPlannotatorRuntime],
+  ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const standaloneRoot = standaloneDataRoot();
@@ -1106,6 +1118,21 @@ export function createSourceLauncher(
     }
   }
   function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+    if (request.action === "cancelOpen") return gets.cancel(request.requestId, owner);
+    if (request.action === "open" && (request.background || request.requestId !== undefined)) {
+      const { id, requestId } = request;
+      if (disposed || !request.background || !requestId || !owner)
+        return Promise.reject(new Error("Invalid background Get request."));
+      if (id === undefined && t3Supported)
+        return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
+      const install = id && macToolsSupported && appInstalls.get(id);
+      if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
+      return withLocalModWork(() =>
+        gets.start(id, requestId, owner, (signal, beforePublish) =>
+          install(NodePath.join(root, id), signal, beforePublish),
+        ),
+      );
+    }
     // Read-only polling continues even while an open preview is idle.
     switch (request.action) {
       case "status":
@@ -2316,6 +2343,7 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      const draining = gets.dispose();
       clearInterval(appUpdates);
       installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
@@ -2326,7 +2354,7 @@ export function createSourceLauncher(
       );
       unsubscribe();
       closeRequested = true;
-      await Promise.all([close(), ...Array.from(tabs.values(), (tab) => tab.close())]);
+      await Promise.all([draining, close(), ...Array.from(tabs.values(), (tab) => tab.close())]);
     },
   };
 }
