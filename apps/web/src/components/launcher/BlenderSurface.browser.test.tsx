@@ -35,7 +35,7 @@ const baseStatus = {
   verified: true,
   teamId: "68UA947AUU",
   modEnabled: false,
-  modAvailable: false,
+  modAvailable: true,
   modId: "agent-native-studio",
   modName: "Agent Native Bridge & Scene Comments",
   running: false,
@@ -55,7 +55,7 @@ function resetMocks() {
   });
 }
 
-it("keeps Apply, Revert, discussions, and toggles unreachable in default production mode", async () => {
+it("shows verified Blender and opt-in Get card while keeping live controls hidden until connected", async () => {
   resetMocks();
   source.mockResolvedValue({ blender: baseStatus });
 
@@ -67,8 +67,10 @@ it("keeps Apply, Revert, discussions, and toggles unreachable in default product
   );
 
   await expect.element(screen.getByText("Official 5.3.1 · Verified")).toBeVisible();
-  await expect.element(screen.getByText("Native Blender mod temporarily paused")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Launch Blender" })).toBeVisible();
+  await expect.element(screen.getByText(/temporarily paused/i)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/safety verification/i)).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Paused")).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("switch", { name: "Send to assistant" }))
     .not.toBeInTheDocument();
@@ -79,7 +81,7 @@ it("keeps Apply, Revert, discussions, and toggles unreachable in default product
   await expect.element(screen.getByRole("button", { name: "Revert" })).not.toBeInTheDocument();
 });
 
-it("keeps selection sharing and Send to assistant off by default in opt-in preview and enables explicitly", async () => {
+it("keeps selection sharing and Send to assistant off by default when connected and enables explicitly", async () => {
   resetMocks();
   const optInStatus = {
     ...baseStatus,
@@ -173,7 +175,7 @@ it("keeps selection sharing and Send to assistant off by default in opt-in previ
   await expect.element(screen.getByRole("button", { name: "Send to @Claude" })).toBeVisible();
 });
 
-it("shows the paused Blender mod as one card with no Get", async () => {
+it("shows the Blender mod as one Store card with Get and no paused copy", async () => {
   resetMocks();
   source.mockResolvedValue({ blender: baseStatus });
   await using screen = await render(
@@ -181,12 +183,14 @@ it("shows the paused Blender mod as one card with no Get", async () => {
       <BlenderDetailMods />
     </GTProvider>,
   );
-  await expect.element(screen.getByText("Paused")).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: /^Get / })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Get Agent Native Bridge & Scene Comments" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Paused")).not.toBeInTheDocument();
   await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
 });
 
-it("installs Blender from Get, remembers it, then turns the mod on", async () => {
+it("installs Blender from Get, remembers it, enables the mod, and disables on Remove", async () => {
   resetMocks();
   confirm.mockReset();
   rememberNativeInstall.mockReset();
@@ -209,9 +213,16 @@ it("installs Blender from Get, remembers it, then turns the mod on", async () =>
   const get = screen.getByRole("button", { name: "Get Agent Native Bridge & Scene Comments" });
   await expect.element(screen.getByText("Installs Blender first")).toBeVisible();
   await get.click();
-  await expect
-    .element(screen.getByRole("button", { name: "Remove Agent Native Bridge & Scene Comments" }))
-    .toBeEnabled();
+  const remove = screen.getByRole("button", {
+    name: "Remove Agent Native Bridge & Scene Comments",
+  });
+  await expect.element(remove).toBeEnabled();
   expect(calls).toEqual(["blenderStatus", "blenderInstall", "blenderSetMod"]);
   expect(rememberNativeInstall).toHaveBeenCalledWith("blender", "5.3.1");
+
+  await remove.click();
+  await expect
+    .element(screen.getByRole("button", { name: "Get Agent Native Bridge & Scene Comments" }))
+    .toBeVisible();
+  expect(calls).toEqual(["blenderStatus", "blenderInstall", "blenderSetMod", "blenderSetMod"]);
 });
