@@ -111,7 +111,9 @@ export function SourceDraftReview({
   workspace,
   digest,
   record,
+  onSaved,
 }: {
+  onSaved?: () => void;
   record?: RecordRef | undefined;
   id: string;
   workspace: string;
@@ -167,6 +169,7 @@ export function SourceDraftReview({
       }
     }
     const saved = await applySourceDraft(id, workspace, reviewed).finally(() => setBusy(false));
+    if (saved) onSaved?.();
     setChangeId(saved);
   }
   if (changeId) return <SavedDraft id={id} changeId={changeId} />;
