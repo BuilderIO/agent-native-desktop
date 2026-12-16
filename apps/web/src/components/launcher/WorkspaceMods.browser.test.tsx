@@ -44,11 +44,16 @@ function store() {
   );
 }
 
-it("marks workspace apps as Preview even when they open directly from the Store", async () => {
+it("lists workspace apps without a badge and opens them directly from the Store", async () => {
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
   for (const entry of entries) {
-    await expect.element(listing(entry.displayName)).toHaveAccessibleDescription("Preview");
+    if (entry.catalogId === "slack-2") {
+      await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
+      continue;
+    }
+    await expect.element(listing(entry.displayName)).not.toHaveAccessibleDescription();
+    expect(listing(entry.displayName).element().textContent).not.toContain("Preview");
   }
   await listing("Forms").click();
   expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "forms-2"));
@@ -198,14 +203,7 @@ it("scopes shared mentions, Calendar and Mail to the live listing", async () => 
   await expect.element(screen.getByText("Pre-Meeting Briefs")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Conflict Preview")).not.toBeInTheDocument();
   await back.click();
-  await listing("Team Chat").click();
-  await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Get Priority Feed" })).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Assistant Mentions", exact: true }))
-    .toBeVisible();
-  await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
-  await back.click();
+  await expect.element(listing("Team Chat")).not.toBeInTheDocument();
   await listing("Docs").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();

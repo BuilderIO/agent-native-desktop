@@ -7,7 +7,7 @@ import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -17,7 +17,7 @@ import {
   StarIcon,
   XIcon,
 } from "lucide-react";
-import { useState, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import {
   hasWorkspaceDetail,
   hasWorkspaceMods,
@@ -27,7 +27,6 @@ import {
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
-import { AppDetailAgents } from "./AppDetailAgents";
 import { RequiresAccount, StoreCapability } from "./StoreCapability";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -40,11 +39,13 @@ import { splitLauncherError } from "./launcherError";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
 import { storeCollections } from "./storeCollections";
+import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
 import { BuiltInMods, StoreListings, StoreMods } from "./StoreMods";
+import { hiddenFromStore } from "./storeHidden";
 import {
   acquire,
   canGet,
@@ -52,6 +53,7 @@ import {
   canLaunch,
   canOpenSourceEdition,
   clearError,
+  clearRequestedDetail,
   selectLauncherPage,
   editors,
   isLocalApp,
@@ -486,21 +488,10 @@ function Detail({
         ) : null}
       </div>
       <RequiresAccount app={app} />
-      <StoreCapability
-        app={app}
-        placement="detail"
-        importing={!installed && canImportEditor(app)}
-      />
+      <StoreCapability app={app} importing={!installed && canImportEditor(app)} />
       <AppDetailTabs
         name={app.name}
         mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
-        agents={
-          app.id === posthogApp.id ? (
-            <AppDetailAgents name={app.name} />
-          ) : isGitDesktopApp(app) ? (
-            <AppDetailAgents name={app.name} diff />
-          ) : undefined
-        }
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />
@@ -514,11 +505,11 @@ function Detail({
                 : gt("Requires Agent Native on an Apple silicon Mac")
               : app.id === "plannotator"
                 ? canLaunch(app)
-                  ? gt("Local review · 50 MB download")
+                  ? gt("50 MB download")
                   : gt("Requires Agent Native on an Apple silicon Mac")
                 : app.id === "opencode"
                   ? canLaunch(app)
-                    ? gt("Local app · 118 MB download")
+                    ? gt("118 MB download")
                     : gt("Requires Agent Native on an Apple silicon Mac")
                   : app.id === "hyperframes"
                     ? canLaunch(app)
@@ -660,7 +651,9 @@ function FeaturedRail({ children }: { children: ReactNode }) {
 
 function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Props) {
   const gt = useGT();
-  const { library, busy, error, active, retry } = useLibrary();
+  const resolveMessage = useMessages();
+  const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
+  const { library, busy, error, active, retry, requestedDetail } = useLibrary();
   const appFlowyRequest = useAppFlowyInstall();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [localIssue, setLocalIssue] = useState(false);
@@ -710,7 +703,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [tab, setTab] = useState<StoreTab>(
     page === "mods" ? "mods" : page === "updates" ? "installed" : "discover",
   );
-  const [selection, setSelection] = useState<App | null>(null);
+  const [selection, setSelection] = useState<App | null>(
+    () => editors.find((app) => app.id === requestedDetail) ?? null,
+  );
+  // A link from elsewhere (the New chat Store preview) opens this app's page first.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request is consumed once the page that honors it has mounted
+  useEffect(() => {
+    clearRequestedDetail();
+  }, []);
   const scroller = useRef<HTMLElement>(null);
   const origin = useRef<{ top: number; trigger: HTMLElement | null } | null>(null);
   function setDetail(app: App | null, trigger?: HTMLElement) {
@@ -771,7 +771,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
 
   const query = search.trim().toLowerCase();
   const builtin = entries
-    .filter((a) => a.appId !== "browser")
+    .filter(
+      (a) =>
+        a.appId !== "browser" && !(inStore && hiddenFromStore(a.catalogId) && isWorkspaceApp(a)),
+    )
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const installed = editors.filter((a) => library.installed[a.id]);
   const mine: App[] = [...localApps, ...installed, ...builtin];
@@ -805,19 +808,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       void acquire(app, "open");
     } else setDetail(app);
   }
-  const scopeId = useId();
   function row(app: App) {
     const workspaceDetails = "appId" in app && inStore && hasWorkspaceDetail(app);
-    const showScope = inStore && ("appId" in app ? isWorkspaceApp(app) : !isLocalApp(app));
-    const description = showScope ? scopeId + key(app) : undefined;
     return (
       <div
         key={key(app)}
         className="flex min-w-0 items-center gap-2 border-b border-border/65 py-3"
       >
         <button
-          aria-labelledby={description ? `${description}-name ${description}-meta` : undefined}
-          aria-describedby={description}
           onClick={(event) => {
             if ("appId" in app) {
               if (workspaceDetails) setDetail(app, event.currentTarget);
@@ -829,24 +827,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         >
           <AppTile app={app} />
           <span className="min-w-0">
-            <span
-              id={description && description + "-name"}
-              className="block truncate font-semibold tracking-tight"
-            >
-              {label(app)}
-            </span>
+            <span className="block truncate font-semibold tracking-tight">{label(app)}</span>
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              <span
-                id={description && description + "-meta"}
-                className="flex min-w-0 items-center gap-2"
-              >
+              <span className="flex min-w-0 items-center gap-2">
                 <span className="truncate">
                   {"appId" in app ? app.workspaceName : app.category}
                 </span>
                 {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
                 {"appId" in app || isLocalApp(app) ? null : <GitHubStars app={app} />}
               </span>
-              {showScope && <StoreCapability id={description} app={app} placement="row" />}
               <RequiresAccount app={app} />
             </span>
           </span>
@@ -887,9 +876,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     sort === "category" ? builtin.filter((app) => !isWorkspaceApp(app)) : builtin;
   const category = detail ? groups.find(({ items }) => items.includes(detail))?.title : undefined;
   const selected = groups.find(({ id }) => id === collection);
-  const featuredIds =
+  const featuredIds: readonly string[] =
     !inStore || (!workspace.length && tab === "discover")
-      ? ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft"]
+      ? emptyDiscoverIds
       : tab === "apps"
         ? ["calendar-2", "excalidraw", "content-2", "t3"]
         : ["mail-2", "t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
@@ -909,16 +898,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         .slice(0, 3),
     }))
     .filter(({ items }) => items.length > 0);
-  const pitches: Record<string, string> = {
-    "mail-2": gt("Catch up on conversations and follow up on replies."),
-    "calendar-2": gt("Plan your week and find time to meet."),
-    "content-2": gt("Write notes and build a team wiki."),
-    excalidraw: gt("Sketch a diagram and share it with your team."),
-    t3: gt("Run coding agents side by side in one workspace."),
-    photocraft: gt("Retouch photos and edit layered PSD files."),
-    hyperframes: gt("Preview motion graphics built with HTML."),
-    figcraft: gt("Design screens with reusable components."),
-  };
   const cards = (
     <>
       {picks.map(({ app, id }) => (
@@ -928,15 +907,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               type="button"
               className={styles.feature}
               aria-labelledby={`feature-name-${id} feature-action-${id}`}
-              aria-describedby={`feature-scope-${id} feature-pitch-${id}`}
+              aria-describedby={`feature-pitch-${id}`}
               onClick={(event) => setDetail(app, event.currentTarget)}
             >
-              <StoreCapability app={app} placement="feature" id={`feature-scope-${id}`} />
               <span id={`feature-name-${id}`} className={styles.coverName}>
                 {label(app)}
               </span>
               <span id={`feature-pitch-${id}`} className={styles.coverPitch}>
-                {pitches[id]}
+                {pitch(featuredPitch(id))}
               </span>
               <span
                 id={`feature-action-${id}`}

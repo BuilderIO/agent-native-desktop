@@ -1,0 +1,153 @@
+import "~/index.css";
+import { applyDispatchCatalog } from "@agent-native/shell";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { act, render } from "../../../test/render";
+import { TooltipProvider } from "../ui/tooltip";
+import { LauncherHome } from "./LauncherHome";
+import {
+  acquire,
+  closeEditor,
+  editors,
+  removeEditor,
+  requestStoreDetail,
+  selectLauncherPage,
+  useLibrary,
+} from "./library";
+import StorePreview from "./StorePreview";
+import { useStorePreview } from "./useStorePreview";
+
+const { source, ensure, remove } = vi.hoisted(() => {
+  const ensure = vi.fn();
+  const remove = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove });
+  return { source: vi.fn().mockResolvedValue({ apps: [] }), ensure, remove };
+});
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: true,
+  hasSource: true,
+  source,
+}));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+// The library captures its runtime during import. Restore the global before any tests.
+vi.unstubAllGlobals();
+
+const withProviders = (children: React.ReactNode) => (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <TooltipProvider>{children}</TooltipProvider>
+  </GTProvider>
+);
+
+function Probe() {
+  const { page: current, requestedDetail } = useLibrary();
+  return <output data-testid="probe">{`${current}:${requestedDetail ?? "none"}`}</output>;
+}
+
+it("shows the Store's featured apps, opens an app's page and opens Discover without touching the composer", async () => {
+  await page.viewport(1280, 720);
+  selectLauncherPage("home");
+  await using screen = await render(
+    withProviders(
+      <div className="@container w-full max-w-3xl p-4">
+        <div role="textbox" contentEditable aria-label="Message" suppressContentEditableWarning>
+          draft text
+        </div>
+        <StorePreview />
+        <Probe />
+      </div>,
+    ),
+    { router: "/" },
+  );
+  const composer = screen.getByRole("textbox", { name: "Message" });
+  await composer.click();
+  await expect.element(screen.getByRole("heading", { name: "Featured apps" })).toBeVisible();
+  const featured = screen.getByRole("button", { name: /^View / });
+  await expect.element(featured.first()).toBeVisible();
+  expect(featured.elements().length).toBeLessThanOrEqual(4);
+  await expect.element(composer).toHaveFocus();
+  await expect.element(composer).toHaveTextContent("draft text");
+
+  await screen.getByRole("button", { name: "Discover" }).click();
+  await expect.element(screen.getByTestId("probe")).toHaveTextContent("store:none");
+  expect(screen.router?.state.location.pathname).toBe("/");
+
+  await screen
+    .getByRole("button", { name: /^View / })
+    .first()
+    .click();
+  await vi.waitFor(() =>
+    expect(screen.getByTestId("probe").element().textContent).toMatch(/^store:[a-z0-9-]+$/),
+  );
+  await expect.element(composer).toHaveTextContent("draft text");
+});
+
+it("opens the requested app's page once, then returns to Discover", async () => {
+  selectLauncherPage("home");
+  requestStoreDetail("excalidraw");
+  await using screen = await render(
+    withProviders(
+      <>
+        <LauncherHome entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        <Probe />
+      </>,
+    ),
+  );
+  await expect.element(screen.getByRole("button", { name: "Back", exact: true })).toBeVisible();
+  await expect.element(screen.getByTestId("probe")).toHaveTextContent("store:none");
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(screen.getByRole("heading", { name: "Store" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Back", exact: true }))
+    .not.toBeInTheDocument();
+});
+
+function Gate({ enabled = true }: { readonly enabled?: boolean }) {
+  return useStorePreview(enabled) ? <StorePreview /> : <output>No preview</output>;
+}
+
+it("shows with only the bundled apps, steps aside after the first install and returns after the last is removed", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  ensure.mockResolvedValueOnce({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  selectLauncherPage("home");
+  await using screen = await render(withProviders(<Gate />));
+  const heading = screen.getByRole("heading", { name: "Featured apps" });
+  await expect.element(heading).toBeVisible();
+  try {
+    await act(() => acquire(app, "get"));
+    await expect.element(heading).not.toBeInTheDocument();
+  } finally {
+    closeEditor(app.id);
+    await act(() => removeEditor(app));
+  }
+  await expect.element(heading).toBeVisible();
+  expect(remove).toHaveBeenCalled();
+});
+
+it("stays out of embedded and other disabled chats", async () => {
+  await using screen = await render(withProviders(<Gate enabled={false} />));
+  await expect.element(screen.getByText("No preview")).toBeVisible();
+  expect(source).not.toHaveBeenCalledWith({ action: "localList" });
+});
+
+it("stays out of the way of a custom local app", async () => {
+  source.mockResolvedValueOnce({ apps: [{ id: "mine", name: "Mine", draft: false }] });
+  await using screen = await render(withProviders(<Gate />));
+  await expect.element(screen.getByText("No preview")).toBeVisible();
+});
+
+// Last: the shell keeps the signed-in catalog for the rest of the session.
+it("stays out of the way of a real workspace catalog", async () => {
+  applyDispatchCatalog({ apps: [{ path: "/mail-2", name: "Mail" }] });
+  try {
+    await using screen = await render(withProviders(<Gate />));
+    await expect.element(screen.getByText("No preview")).toBeVisible();
+  } finally {
+    applyDispatchCatalog(null);
+  }
+});

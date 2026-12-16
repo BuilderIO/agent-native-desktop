@@ -317,6 +317,8 @@ import {
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
 import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
+import { useStorePreview } from "./launcher/useStorePreview";
+
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQueryRefresh } from "../state/query";
@@ -3073,6 +3075,16 @@ export default function ChatView(props: ChatViewProps) {
       ),
     ];
   })() as ComposerBannerStackItem[];
+  // Beside the bundled apps only: an installed app, a local app or a real workspace catalog keeps the page theirs.
+  const showStorePreview = useStorePreview(
+    IS_AGENT_NATIVE &&
+      isElectron &&
+      launcherPreview &&
+      !embedded &&
+      !launcherChat &&
+      isDraftHeroState &&
+      composerBannerItems.length === 0,
+  );
 
   if (
     terminalUiLaunchContext !== null &&
@@ -4169,7 +4181,7 @@ export default function ChatView(props: ChatViewProps) {
                   {isDraftHeroState ? (
                     <div
                       className={
-                        IS_AGENT_NATIVE && shellAppEntries.length > 0
+                        IS_AGENT_NATIVE && (shellAppEntries.length > 0 || showStorePreview)
                           ? "pt-10 pb-2 sm:pt-16"
                           : "absolute inset-x-0 bottom-full"
                       }
@@ -4566,6 +4578,11 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       ) : null}
                     </div>
+                    {isDraftHeroState && showStorePreview ? (
+                      <Suspense fallback={null}>
+                        <StorePreview className="pointer-events-auto mt-6" />
+                      </Suspense>
+                    ) : null}
                     {isDraftHeroState && shellAppEntries.length > 0 ? (
                       <WorkspaceAppsLauncher
                         className="pointer-events-auto mt-3"
@@ -4832,6 +4849,7 @@ function PreviewSessionSync(props: { readonly threadRef: ScopedThreadRef }) {
   return null;
 }
 
+const StorePreview = lazy(() => import("./launcher/StorePreview"));
 const WelcomeDialog = lazy(async () => ({
   default: (await import("./settings/WelcomeSettingsDialog")).WelcomeSettingsDialog,
 }));

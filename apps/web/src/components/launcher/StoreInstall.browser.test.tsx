@@ -212,13 +212,12 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
       "figcraft",
     ]);
     for (const card of cards) await card.querySelector("img")!.decode();
-    expect(cards.map((card) => card.querySelector('[id^="feature-scope-"]')?.textContent)).toEqual([
-      "Reviewed mods",
-      "Reviewed mods",
-      "Mods in Preview",
-      "Preview",
-      "Mods in Preview",
-    ]);
+    for (const card of cards) {
+      expect(card.querySelector('[id^="feature-scope-"]')).toBeNull();
+      expect(card.textContent).not.toMatch(
+        /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
+      );
+    }
     await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
@@ -595,28 +594,39 @@ it("keeps My Apps outside the Store tabs", async () => {
   expect(screen.container.querySelector('[role="tab"]')).toBeNull();
 });
 
-it.each([
-  ["Discover", /^T3 View app/, /^Reviewed mods/, /native T3 Connect sign-in/],
-  ["Discover", /^PhotoCraft View app/, /^Mods in Preview/, /Mods run in a local web build/],
-  ["Discover", /^HyperFrames View app/, /^Preview /, /Rendering and export aren’t available/],
-  ["Apps", /^PdfCraft /, /^Reviewed mods$/, /Mods run in a local web build/],
-  ["Apps", /^Squoosh /, /^Reviewed mods$/, /Save your file before switching/],
-  ["Apps", /^FilmCraft /, /^Preview$/, /Use the original app/],
-] as const)(
-  "keeps limits visible on both tabs for %s listing %s",
-  async (tab, name, scope, note) => {
-    await using screen = await renderStore("store");
+it("keeps each Store listing free of badges and its limits on its page, on both tabs", async () => {
+  await using screen = await renderStore("store");
+  for (const [tab, name, scope, note] of [
+    ["Discover", /^T3 View app/, /^Run coding agents/, /native T3 Connect sign-in/],
+    ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
+    [
+      "Discover",
+      /^HyperFrames View app/,
+      /^Preview motion graphics/,
+      /Rendering and export aren’t available/,
+    ],
+    ["Apps", /^PdfCraft /, null, /Mods run in a local web build/],
+    ["Apps", /^Squoosh /, null, /Save your file before switching/],
+    ["Apps", /^FilmCraft /, null, /Use the original app/],
+  ] as const) {
     await screen.getByRole("tab", { name: tab }).click();
     const listing = screen.getByRole("button", { name }).first();
-    await expect.element(listing).toHaveAccessibleDescription(scope);
+    // Rows carry no capability badge. Each app's limits stay on its page.
+    if (scope) await expect.element(listing).toHaveAccessibleDescription(scope);
+    else {
+      await expect.element(listing).not.toHaveAccessibleDescription();
+      expect(listing.element().textContent).not.toMatch(
+        /Reviewed mods|Mods in Preview|Local review|Source only|Website only|Preview/,
+      );
+    }
     await listing.click();
     await expect.element(screen.getByText(note)).toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect.element(screen.getByText(note)).toBeVisible();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await expect.element(listing).toBeVisible();
-  },
-);
+  }
+});
 
 it("keeps app rows stable when the local mod section is slow to load", async () => {
   const initial = Promise.withResolvers<void>();
@@ -873,7 +883,7 @@ it("features real workspace previews and drills into the chosen app category", a
   await expect.element(screen.getByRole("button", { name: "Mail Agent Native" })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Team Chat Agent Native" }))
-    .toBeVisible();
+    .not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Calendar Agent Native" }))
     .not.toBeInTheDocument();
@@ -912,7 +922,7 @@ it("keeps a connected Mail namesake out of first-party promotions", async () => 
   await expect.element(screen.getByRole("button", { name: "Mail Studio" })).toBeVisible();
 });
 
-it("lists Super Productivity in the Store with Get, Reviewed mods and all three mod screenshots", async () => {
+it("lists Super Productivity in the Store with Get, its mod limits as text and all three Before/After mod cards", async () => {
   const app = editors.find((entry) => entry.id === "super-productivity")!;
   const reviewedItems = [
     {
@@ -981,10 +991,10 @@ it("lists Super Productivity in the Store with Get, Reviewed mods and all three 
     await expect
       .element(screen.getByRole("heading", { name: "About Super Productivity" }))
       .toBeVisible();
-    const detail = screen.getByRole("region", { name: app.name, exact: true });
-    await expect.element(detail.getByText("Reviewed mods", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(/^Mods run in a local web build/)).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Reviewed mods");
     await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("Source only", { exact: true })).not.toBeInTheDocument();
+    expect(screen.container.textContent).not.toContain("Source only");
     await screen.getByRole("tab", { name: "Mods" }).click();
     const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {
