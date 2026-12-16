@@ -51,3 +51,36 @@ export function drawingIsEmpty(frame: HTMLIFrameElement) {
   if (frame.src !== "https://excalidraw.com/" && frame.src !== local + "/") return false;
   return exchange(frame, frame.src.slice(0, -1), { action: "empty" });
 }
+
+// The old guest may still be sending readiness events. Only acknowledge the
+// replacement after its own load and a fresh probe, on this exact local frame.
+export function reloadSavedDrawing(
+  frame: HTMLIFrameElement,
+  signal: AbortSignal,
+  ready: () => void,
+) {
+  const origin = window.location.protocol + "//excalidraw.artcraft.invalid";
+  const current = () => frame.isConnected && frame.src === origin + "/" && !signal.aborted;
+  if (!current()) return;
+  frame.addEventListener(
+    "load",
+    () => {
+      if (!current()) return;
+      const receive = (event: MessageEvent) => {
+        if (
+          !current() ||
+          event.source !== frame.contentWindow ||
+          event.origin !== origin ||
+          event.data?.channel !== "excalidraw:preview-ready"
+        )
+          return;
+        window.removeEventListener("message", receive);
+        ready();
+      };
+      window.addEventListener("message", receive, { signal });
+      frame.contentWindow?.postMessage({ channel: "excalidraw:preview-probe" }, origin);
+    },
+    { signal, once: true },
+  );
+  frame.contentWindow?.postMessage({ channel: "excalidraw:reload-saved" }, origin);
+}
