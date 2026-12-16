@@ -795,11 +795,13 @@ export function createEditorSourceEditions(
     }
 
     async function hasNodeDeps(workspace: string) {
-      return (
-        (await exists(NodePath.join(workspace, "node_modules/.yarn-integrity")))?.isFile() &&
-        (await exists(NodePath.join(workspace, "node_modules/vite/bin/vite.js")))?.isFile() &&
-        (await exists(NodePath.join(workspace, "node_modules/vite/dist/node/cli.js")))?.isFile()
-      );
+      const modules = NodePath.join(workspace, "node_modules");
+      if (!(await exists(NodePath.join(modules, ".yarn-integrity")))?.isFile()) return false;
+      for (const entry of ["vite/bin/vite.js", "vite/dist/node/cli.js"]) {
+        const file = await exists(NodePath.join(modules, entry));
+        if (!file?.isFile() || file.size === 0) return false;
+      }
+      return true;
     }
 
     async function installNodeDeps(workspace: string) {
