@@ -178,3 +178,17 @@ it("keeps source changes visible with a new or existing Store listing", async ()
     );
   });
 });
+
+it("shows only the prepared message's source status in the original canvas chat", async () => {
+  using _editor = open();
+  setEditor("figcraft", true);
+  source.mockRejectedValueOnce(new Error("Workspace busy"));
+  await rememberSourceDraft(workspace, "prepared", "figcraft");
+  await using screen = await render(view("prepared", { pending: true }));
+  expect(screen.getByRole("status").element().textContent).toContain("Waiting for approval");
+  await screen.rerender(view("other", { pending: true }));
+  expect(screen.getByRole("status").query()).toBeNull();
+  setEditor("excalidraw", true);
+  await screen.rerender(view("prepared", { pending: true }));
+  expect(screen.getByRole("status").query()).toBeNull();
+});

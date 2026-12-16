@@ -2371,6 +2371,16 @@ it("rechecks a public T3 revision after setup and before staging the reviewed pa
   }
 });
 
+it("reserves the filtered Excalidraw setup cost for either stock mod without changing sibling plans", async () => {
+  await using app = await fixture();
+  const result = await app.handle({ action: "reviewedList" }, windowOwner());
+  if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+  const costs = (appId: string) =>
+    result.reviewedStatus.items.filter((row) => row.appId === appId).map((row) => row.setupGB);
+  expect(costs("excalidraw")).toEqual([4, 4]);
+  expect(costs("squoosh")).toEqual([5]);
+});
+
 it("automatic adaptation prepares a cold trusted Get and binds Apply to the requesting window and inspected result", async () => {
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -2395,4 +2405,150 @@ it("automatic adaptation prepares a cold trusted Get and binds Apply to the requ
   );
   expect(await app.handle(apply, owner)).toEqual({ applied: true });
   await expect(app.handle(apply, owner)).rejects.toThrow("no longer");
+});
+
+it("drives missing app listing generation, malformed recovery, delayed previews and entered-draft protection without uploading", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "listing-gen-recovery-"),
+  );
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const pngEnd = Buffer.from("0000000049454e44ae426082", "hex");
+  const synthPng = (size = 48, fill = 7) =>
+    Buffer.concat([pngSig, Buffer.alloc(size, fill), pngEnd]);
+
+  const requests: Array<{ method: string; path: string; body?: unknown }> = [];
+  const delayed = Promise.withResolvers<{ status: number; json: unknown }>();
+  let transportTurn = 0;
+  const launcher = createSourceLauncher(
+    dir.path,
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    async (req) => {
+      requests.push({ method: req.method, path: req.path, body: req.body });
+      transportTurn++;
+      if (transportTurn === 1) return { status: 200, json: { id: "", status: "pending" } };
+      return delayed.promise;
+    },
+  );
+  const owner = { isDestroyed: () => false } as Electron.WebContents;
+  try {
+    const created = (await launcher.handle({ action: "create" })) as {
+      id: string;
+      workspace: string;
+    };
+    const { id, workspace } = created;
+    await NodeFSP.writeFile(NodePath.join(workspace, "app.json"), '{"name":"Focus Timer"}');
+    await NodeFSP.mkdir(NodePath.join(workspace, "public"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(workspace, "public/index.html"), "<h1>Saved v1</h1>");
+    const preview = (await launcher.handle({ action: "localPreview", id })) as { url: string };
+    await launcher.handle({ action: "localSave", id, reviewedUrl: preview.url });
+
+    // User enters unsaved work in the workspace; listing generation and recovery must never alter or upload it.
+    const enteredDraft = "<h1>Entered unsaved v2</h1>";
+    await NodeFSP.writeFile(NodePath.join(workspace, "public/index.html"), enteredDraft);
+
+    // 1. Missing listing: empty stamp, preview rejects, generate returns local prompt, zero uploads.
+    await NodeFSP.writeFile(NodePath.join(workspace, "icon.png"), synthPng(48, 1));
+    expect(await launcher.handle({ action: "communityStamp", id })).toEqual({ proposalStamp: "" });
+    await expect(launcher.handle({ action: "communityPreview", id })).rejects.toThrow(
+      "listing.json",
+    );
+    const gen = (await launcher.handle({ action: "communityGenerate", id })) as {
+      workspace: string;
+      prompt: string;
+    };
+    expect(gen.workspace).toBe(workspace);
+    expect(gen.prompt).toContain("Do not push, deploy or change the app.");
+    expect(requests).toEqual([]);
+
+    // 2. Synthetic model writes malformed JSON (`null`), then partial truncated tile.
+    await NodeFSP.writeFile(NodePath.join(workspace, "listing.json"), "null");
+    await expect(launcher.handle({ action: "communityPreview", id })).rejects.toThrow(
+      "listing.json must be a JSON object.",
+    );
+
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "listing.json"),
+      JSON.stringify({ name: "Focus Timer", description: "Track focus sessions locally." }),
+    );
+    await NodeFSP.writeFile(NodePath.join(workspace, "app.yaml"), "output: public\n");
+    await NodeFSP.writeFile(NodePath.join(workspace, "tile-1.png"), synthPng(64, 2));
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "tile-2.png"),
+      synthPng(64, 3).subarray(0, 40),
+    );
+    const stampMalformed = (
+      (await launcher.handle({ action: "communityStamp", id })) as { proposalStamp: string }
+    ).proposalStamp;
+    expect(stampMalformed).not.toBe("");
+    await expect(launcher.handle({ action: "communityPreview", id })).rejects.toThrow(
+      "tile-2.png must be a complete PNG.",
+    );
+    expect(requests).toEqual([]);
+
+    // 3. Recovery: synthetic model repairs ONLY tile-2.png without touching listing.json.
+    await NodeFSP.writeFile(NodePath.join(workspace, "tile-2.png"), synthPng(64, 3));
+    const stampRecovered = (
+      (await launcher.handle({ action: "communityStamp", id })) as { proposalStamp: string }
+    ).proposalStamp;
+    expect(stampRecovered).not.toBe(stampMalformed);
+    const first = (await launcher.handle({ action: "communityPreview", id })) as {
+      listing: { name: string; tiles: [string, string] };
+      proposalDigest: string;
+    };
+    expect(first.listing.name).toBe("Focus Timer");
+
+    // 4. Refinement: synthetic model replaces ONLY tile-1.png without touching listing.json.
+    await NodeFSP.writeFile(NodePath.join(workspace, "tile-1.png"), synthPng(72, 9));
+    const stampReplaced = (
+      (await launcher.handle({ action: "communityStamp", id })) as { proposalStamp: string }
+    ).proposalStamp;
+    expect(stampReplaced).not.toBe(stampRecovered);
+    const openPreview = async () =>
+      (await launcher.handle({ action: "communityPreview", id })) as { proposalDigest: string };
+    const [concurrentA, concurrentB] = await Promise.all([openPreview(), openPreview()]);
+    expect(concurrentA.proposalDigest).toBe(concurrentB.proposalDigest);
+    expect(concurrentA.proposalDigest).not.toBe(first.proposalDigest);
+    expect(requests).toEqual([]);
+
+    // 5. Stale digest rejected with zero uploads; entered unsaved workspace changes remain intact.
+    await expect(
+      launcher.handle(
+        { action: "communityDraft", id, reviewedDigest: first.proposalDigest },
+        owner,
+      ),
+    ).rejects.toThrow("Your app changed");
+    expect(requests).toEqual([]);
+    expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toBe(
+      enteredDraft,
+    );
+
+    // 6. Explicit draft review rejects malformed empty receipt and recovers on delayed valid receipt,
+    // sending only the saved edition (never the entered unsaved draft).
+    await expect(
+      launcher.handle(
+        { action: "communityDraft", id, reviewedDigest: concurrentA.proposalDigest },
+        owner,
+      ),
+    ).rejects.toThrow("Could not confirm review");
+    const submitted = launcher.handle(
+      { action: "communityDraft", id, reviewedDigest: concurrentA.proposalDigest },
+      owner,
+    );
+    delayed.resolve({ status: 200, json: { id: "review-1", status: "pending" } });
+    await expect(submitted).resolves.toEqual({
+      receipt: { id: "review-1", status: "pending", reason: undefined },
+    });
+    const payload = requests[1]?.body as { files: Array<{ path: string; base64: string }> };
+    const sentHtml = payload.files.find((f) => f.path === "public/index.html")?.base64;
+    expect(Buffer.from(sentHtml ?? "", "base64").toString("utf8")).toBe("<h1>Saved v1</h1>");
+    expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toBe(
+      enteredDraft,
+    );
+  } finally {
+    await launcher.dispose();
+  }
 });

@@ -90,6 +90,19 @@ import {
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 
+// The first file identifies a proposal. Watch its artwork and metadata without reading their contents.
+async function proposalStamp(folder: string, names: readonly string[]) {
+  const files = await Promise.all(
+    names.map((name) =>
+      NodeFS.promises.lstat(NodePath.join(folder, name)).then(
+        (info) => (info.isFile() ? [info.size, info.mtimeMs, info.ino] : null),
+        () => null,
+      ),
+    ),
+  );
+  return files[0] ? NodeCrypto.hash("sha256", JSON.stringify(files)) : "";
+}
+
 async function chooseFolder(
   title: string,
   buttonLabel: string,
@@ -885,7 +898,10 @@ export function createSourceLauncher(
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
-            ...(!entry.prepared ? { setupGB: 5 } : {}),
+            // The pinned Excalidraw install excludes Next.js examples. About
+            // 3.1 GB for tools, checkout, modules, cache and one output, plus
+            // staging headroom. Keep both the reservation and pre-build check.
+            ...(!entry.prepared ? { setupGB: spec.id === "excalidraw" ? 4 : 5 } : {}),
             ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
           });
         }
@@ -1707,11 +1723,15 @@ export function createSourceLauncher(
       if ((await github.metadata(id))?.isPrivate) throw new Error("Private apps cannot be listed.");
       if (action === "communityStamp") {
         const dir = await apps.workspace(id);
-        const stamp = await NodeFS.promises.lstat(NodePath.join(dir, "listing.json")).then(
-          (stat) => (stat.isFile() ? String(stat.mtimeMs) : ""),
-          () => "",
-        );
-        return { proposalStamp: stamp };
+        return {
+          proposalStamp: await proposalStamp(dir, [
+            "listing.json",
+            "app.yaml",
+            "icon.png",
+            "tile-1.png",
+            "tile-2.png",
+          ]),
+        };
       }
       if (action === "communityPreview") {
         await checkListing(await apps.workspace(id));
@@ -1811,19 +1831,15 @@ export function createSourceLauncher(
           ? await editions.diff(expectedWorkspace)
           : await editorEditions.diff(id, expectedWorkspace);
       const folder = NodePath.join(expectedWorkspace, modProposalFolder);
-      const files = await Promise.all(
-        ["mod.json", "listing.json", "tile-1.png", "tile-2.png"].map((name) =>
-          NodeFS.promises.lstat(NodePath.join(folder, name)).then(
-            (info) => (info.isFile() ? [info.size, info.mtimeMs, info.ino] : null),
-            () => null,
-          ),
-        ),
-      );
+      const stamp = await proposalStamp(folder, [
+        "mod.json",
+        "listing.json",
+        "tile-1.png",
+        "tile-2.png",
+      ]);
       return {
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
-        ...(files[0]
-          ? { hasProposal: true, proposalStamp: NodeCrypto.hash("sha256", JSON.stringify(files)) }
-          : {}),
+        ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
       };
     }
     if (action.startsWith("editor")) {

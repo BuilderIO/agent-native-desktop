@@ -269,4 +269,68 @@ describe("workspace app sync", () => {
       setConnectedDesktopWorkspaces([]);
     }
   });
+
+  it("does not resume connecting after forgetWorkspace runs while onAccountChange is in flight", async () => {
+    const originA = "https://alpha.example";
+    const wsA = connectedWorkspaceId(originA);
+    setConnectedDesktopWorkspaces([
+      {
+        origin: originA,
+        workspaceId: wsA,
+        displayName: "Alpha",
+        apps: [
+          {
+            appId: "notes",
+            displayName: "Notes",
+            origin: originA,
+            startPath: "/notes",
+            capabilities: ["preview"],
+            source: "workspace-app",
+          },
+        ],
+      },
+    ]);
+    try {
+      const notesA = { ...mail!, workspaceId: wsA, appId: "notes", url: `${originA}/notes` };
+      const accountChangeStarted = deferred<void>();
+      const releaseAccountChange = deferred<void>();
+      let account = "acct-alpha-1";
+      const deps = {
+        readCatalog: vi.fn(async () => [{ path: "/notes", name: "Notes" }] as unknown),
+        applyCatalog: vi.fn((value: unknown) => (Array.isArray(value) ? value : null)),
+        pushCatalog: vi.fn(async () => {}),
+        connect: vi.fn(async () => ({ status: "connected" as const })),
+        approve: vi.fn(async () => true),
+        readAccount: vi.fn(async () => account),
+        onAccountChange: vi.fn(async (_origin: string, next: string | null) => {
+          if (next === "acct-alpha-2") {
+            accountChangeStarted.resolve();
+            await releaseAccountChange.promise;
+          }
+        }),
+        now: () => 0,
+      };
+      const sync = createWorkspaceAppSync(deps);
+
+      await sync(notesA);
+      expect(deps.connect).toHaveBeenCalledTimes(2);
+
+      // Account switch starts, then workspace disconnects while onAccountChange is still in flight.
+      account = "acct-alpha-2";
+      const inFlight = sync(notesA);
+      await accountChangeStarted.promise;
+      sync.forgetWorkspace(originA, true);
+
+      releaseAccountChange.resolve();
+      await inFlight;
+      expect(deps.connect).toHaveBeenCalledTimes(2);
+
+      // Reconnecting later under a fresh account works normally.
+      account = "acct-alpha-3";
+      await sync(notesA);
+      expect(deps.connect).toHaveBeenCalledTimes(4);
+    } finally {
+      setConnectedDesktopWorkspaces([]);
+    }
+  });
 });

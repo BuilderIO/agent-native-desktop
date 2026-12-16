@@ -2,6 +2,8 @@
 // @effect-diagnostics globalDate:off -- Bounded polling for a leftover server runs outside any Effect fiber.
 // @effect-diagnostics globalTimers:off -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
 import * as NodeSqlite from "node:sqlite";
+import { isObject } from "effect/Predicate";
+import { directory as checkDirectory, readJson } from "./SourceModStore.ts";
 import { macProviders } from "./T3MacAgents.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
@@ -398,6 +400,48 @@ export async function configureFirstLaunch(
   });
 }
 
+// An existing profile may have been seeded with the Mac account by an older launcher.
+// Guest provider settings override the process environment. Never rewrite user choices.
+async function isolatedProviderHomes(profile: string) {
+  const homes = {
+    CODEX_HOME: NodePath.join(profile, ".codex"),
+    CLAUDE_CONFIG_DIR: NodePath.join(profile, ".claude"),
+  };
+  const data = NodePath.join(profile, "userdata");
+  const settings = await checkDirectory(data)
+    .then(() => readJson(NodePath.join(data, "settings.json")))
+    .catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+  if (isObject(settings) && isObject(settings.providerInstances)) {
+    for (const instance of Object.values(settings.providerInstances)) {
+      if (!isObject(instance) || instance.enabled === false) continue;
+      const { config, environment } = instance;
+      if (
+        (isObject(config) && (config.homePath || config.shadowHomePath)) ||
+        (Array.isArray(environment) &&
+          environment.some(
+            (entry: unknown) =>
+              isObject(entry) &&
+              (entry.name === "HOME" ||
+                entry.name === "CODEX_HOME" ||
+                entry.name === "CLAUDE_CONFIG_DIR"),
+          ))
+      ) {
+        throw new Error(
+          "T3 cannot use these provider settings in an isolated profile. Use a fresh profile.",
+        );
+      }
+    }
+  }
+  for (const path of Object.values(homes)) {
+    await NodeFSP.mkdir(path, { recursive: true, mode: 0o700 });
+    await checkDirectory(path);
+  }
+  return homes;
+}
+
 async function launch(
   root: string,
   runtime: string,
@@ -411,12 +455,18 @@ async function launch(
   await Promise.all(
     [profile, workspace, temp].map((dir) => NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 })),
   );
+  // A dedicated profile root can also be supplied without the proof-mode flags.
+  const isolated =
+    process.env.AGENT_NATIVE_ISOLATED === "1" || !!process.env.AGENT_NATIVE_PROFILE_ROOT;
+  const providerHomes = isolated ? await isolatedProviderHomes(profile) : undefined;
   if (
-    (process.env.AGENT_NATIVE_LAUNCHER === "1" ||
-      (process.env.AGENT_NATIVE_PROOF_MODE === "1" && process.env.AGENT_NATIVE_ISOLATED !== "1")) &&
+    (process.env.AGENT_NATIVE_LAUNCHER === "1" || process.env.AGENT_NATIVE_PROOF_MODE === "1") &&
     !process.argv.includes("--agent-native-desktop-smoke")
   ) {
-    await configureFirstLaunch(profile, deferMacAgents ? undefined : () => NodeOS.userInfo());
+    await configureFirstLaunch(
+      profile,
+      isolated || deferMacAgents ? undefined : () => NodeOS.userInfo(),
+    );
   }
   const directory = client ? await NodeFSP.mkdtemp(NodePath.join(temp, "client-")) : runtime;
   const cleanup = async () => {
@@ -445,6 +495,7 @@ async function launch(
         stdio: ["ignore", "pipe", "pipe"],
         env: {
           HOME: profile,
+          ...providerHomes,
           SHELL: "/bin/zsh",
           T3CODE_HOME: profile,
           TMPDIR: temp,

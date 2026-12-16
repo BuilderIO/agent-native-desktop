@@ -25,12 +25,6 @@ export function resolveModAdaptationModel(input: {
 }): ModAdaptationModelResolution {
   const unique = [...new Set(input.availableModels.map((m) => m.trim()).filter(Boolean))];
   if (input.driverKind === "codex") {
-    const preferred = ["gpt-6.2-sol", "gpt-6.1-sol"];
-    for (const candidate of preferred) {
-      if (unique.includes(candidate)) {
-        return { ok: true, driverKind: "codex", model: candidate, scope: "mod-apply-only" };
-      }
-    }
     const matchingSol = unique
       .filter((model) => /^gpt-\d+(?:\.\d+)*-sol$/.test(model))
       .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
@@ -46,12 +40,6 @@ export function resolveModAdaptationModel(input: {
     };
   }
   if (input.driverKind === "claudeAgent") {
-    const preferred = ["claude-sonnet-5-5", "claude-sonnet-4-6", "claude-sonnet-4-5"];
-    for (const candidate of preferred) {
-      if (unique.includes(candidate)) {
-        return { ok: true, driverKind: "claudeAgent", model: candidate, scope: "mod-apply-only" };
-      }
-    }
     const matchingSonnet = unique
       .filter((model) => /^claude-sonnet-[\d.-]+$/.test(model))
       .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));

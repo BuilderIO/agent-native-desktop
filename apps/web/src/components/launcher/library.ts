@@ -351,6 +351,7 @@ type Session = {
   styleWorkspace: string | null;
   sourceChat: boolean;
   proposalMessage?: string | undefined;
+  proposalWorkspace?: string | undefined;
   panel: "chat" | "mods" | null;
   requestedMod: SourceMod | null;
   // An app page the Store opens with, set by a link from outside the Store.
@@ -471,6 +472,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
     next.proposalMessage = undefined;
+    next.proposalWorkspace = undefined;
   }
   if (next.library) {
     try {
@@ -486,9 +488,15 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
   session = { ...session, ...next };
   for (const fn of subscribers) fn();
 }
-export function showModListing(workspace: string, messageId?: string) {
-  if (activeSourceChat(workspace) && session.proposalMessage !== messageId)
-    patch({ proposalMessage: messageId });
+export function showModListing(workspace: string, messageId?: string, preparedApp?: string) {
+  const ordinary = preparedApp && visibleChatEditor() === preparedApp && !session.styleWorkspace;
+  if (
+    session.proposalMessage !== messageId &&
+    (activeSourceChat(workspace) ||
+      ordinary ||
+      (!messageId && session.proposalWorkspace === workspace))
+  )
+    patch({ proposalMessage: messageId, proposalWorkspace: messageId ? workspace : undefined });
 }
 export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) {
   if (session.active === t3App.id)
@@ -605,13 +613,23 @@ export function setPickerOpen(open: boolean) {
 export function clearError() {
   patch({ error: "" });
 }
+// Closing the tab is immediate, but disposal of the guest view is asynchronous.
+// A rapid Open must finish that disposal before entering the host again.
+let closingT3: Promise<void> | undefined;
 export function closeEditor(id: string, error = "") {
   if (isAppTab(id)) void source({ action: "close", id }).catch(() => {});
-  if (id === t3App.id)
-    void source({ action: "close" }).then(
-      () => window.dispatchEvent(new Event("launcher-source-updated")),
-      () => {},
-    );
+  if (id === t3App.id && !closingT3) {
+    closingT3 = source({ action: "close" })
+      .then(
+        () => {
+          window.dispatchEvent(new Event("launcher-source-updated"));
+        },
+        () => {},
+      )
+      .finally(() => {
+        closingT3 = undefined;
+      });
+  }
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
@@ -904,17 +922,54 @@ export function pendingAppSetup(appId: string) {
   return openingForMods.get(appId);
 }
 
+// The Store holds the exact mod selection. Preparing its prerequisite never
+// switches tabs, even if the original Store view unmounts during the download.
+export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted || !canLaunch(app)) return false;
+  if (app.id === "worldmonitor" || app.id === "drawdb") return true;
+  if (session.library.installed[app.id]) return true;
+  const opening = openingForMods.get(app.id);
+  if (opening) return (await opening) && !signal.aborted;
+  if (session.busy) return false;
+  const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
+  await acquire(app, action, undefined, false, undefined, signal);
+  return !signal.aborted && !!session.library.installed[app.id];
+}
+
+async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
+  const requestId = randomUUID();
+  let drain: Promise<unknown> | undefined;
+  const cancel = () => {
+    drain = source({ action: "cancelOpen", requestId }).catch(() => undefined);
+  };
+  signal.throwIfAborted();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await source({
+      action: "open",
+      requestId,
+      background: true,
+      ...(app.id !== t3App.id && { id: app.id }),
+    });
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    await drain;
+  }
+}
+
 export async function acquire(
   app: ArtcraftApp,
   action: "get" | "open" | "check",
   modId?: string,
   retryStartup = false,
   beforeOpen?: () => Promise<void>,
+  prerequisite?: AbortSignal,
 ) {
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current) {
+    if (prerequisite) return;
     if (modId) toggleMod(app.id, modId, true);
     if (action !== "open" && app.id !== t3App.id) return;
     recordLaunch(app.id);
@@ -936,18 +991,31 @@ export async function acquire(
   if (readiness) openingForMods.set(app.id, readiness.promise);
   patch({ busy: app.id, error: "" });
   try {
+    if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
     const appTab = isAppTab(app.id);
-    const guest = appTab
-      ? await source({ action: "open", id: app.id })
-      : app.id === t3App.id
-        ? await source({
-            action: "open",
-            ...(retryStartup && { retryStartup: true }),
-            ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
-          })
-        : null;
-    if (app.id === t3App.id) window.dispatchEvent(new Event("launcher-source-updated"));
+    const guest =
+      prerequisite &&
+      (app.id === "hyperframes" ||
+        app.id === "opencode" ||
+        app.id === "plannotator" ||
+        app.id === t3App.id)
+        ? await prepareGuest(app, prerequisite)
+        : appTab
+          ? await source({ action: "open", id: app.id })
+          : app.id === t3App.id
+            ? await source({
+                action: "open",
+                ...(retryStartup && { retryStartup: true }),
+                ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
+              })
+            : null;
+    if (prerequisite && guest && (guest.setupIssue || !guest.version)) {
+      patch({ busy: null });
+      return;
+    }
+    if (!prerequisite && app.id === t3App.id)
+      window.dispatchEvent(new Event("launcher-source-updated"));
     const nativeBlender =
       app.id === blenderApp.id
         ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
@@ -1042,6 +1110,7 @@ export async function acquire(
         durationMs: Math.max(0, Date.now() - startedAt),
       });
     }
+    if (prerequisite) return;
     if (modId) toggleMod(app.id, modId, true);
     if (appTab && requestedFrom !== selection) {
       await source({ action: "close", id: app.id });
@@ -1061,7 +1130,7 @@ export async function acquire(
       durationMs: Math.max(0, Date.now() - startedAt),
       errorCategory: classifyErrorCategory(error),
     });
-    if (requestedFrom !== selection) return patch({ busy: null });
+    if (prerequisite || requestedFrom !== selection) return patch({ busy: null });
     const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
     patch({
       busy: null,
@@ -1097,9 +1166,10 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }
 
-export function didReloadT3() {
+export function didReloadT3(expected?: ReadonlySet<string>) {
   const tab = session.tabs.find((item) => item.app.id === t3App.id);
-  if (tab?.pendingMods?.size) setTabEdition(t3App.id, tab.url);
+  if (tab?.pendingMods?.size && (!expected || expected === tab.pendingMods))
+    setTabEdition(t3App.id, tab.url);
 }
 
 export function setTabEdition(id: string, url: string, version?: string) {

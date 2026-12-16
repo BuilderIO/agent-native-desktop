@@ -17660,6 +17660,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 });
 
+export const layerWithCommandExecutor = Layer.effect(OrchestratorV2, makeOrchestrator());
+
 export const layer: Layer.Layer<
   OrchestratorV2,
   never,
@@ -17681,6 +17683,4 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
-> = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(
-  Layer.provide(ThreadCommandExecutor.layer),
-);
+> = layerWithCommandExecutor.pipe(Layer.provide(ThreadCommandExecutor.layer));

@@ -60,7 +60,10 @@ export function privateAppDrafts(
       if (
         result.status !== 200 ||
         typeof receipt !== "string" ||
-        !["pending", "approved", "blocked", "rejected"].includes(String(status))
+        !receipt.trim() ||
+        receipt.length > 128 ||
+        typeof status !== "string" ||
+        !["pending", "approved", "blocked", "rejected"].includes(status)
       )
         throw new Error(
           typeof message === "string" ? message : "Could not confirm review. Try again.",
