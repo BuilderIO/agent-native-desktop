@@ -376,6 +376,7 @@ export function LocalAppEditor({
             ref={frameRef}
             key={revision}
             title={app.name}
+            data-launcher-app-frame=""
             className="min-h-0 w-full flex-1 border-0"
             // oxlint-disable-next-line react/iframe-missing-sandbox -- Desktop serves each local app and each preview on a separate isolated origin.
             sandbox="allow-scripts allow-same-origin allow-forms"
