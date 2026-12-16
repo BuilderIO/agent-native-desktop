@@ -359,10 +359,11 @@ export function workspaceAppScreen(
     busy:
       loading ||
       !!document.querySelector('.calendar-shell[data-initialized="false"]') ||
-      // Skeletons and spinners stand in for rows that have not arrived yet.
+      // Checklists and usage meters can stay visible indefinitely. Only indeterminate
+      // progress implies loading on its own. Explicit busy signals still take priority.
       [
         ...document.querySelectorAll(
-          '[aria-busy="true"], [role="progressbar"], [data-loading="true"], [class*="skeleton" i], [class*="spinner" i], .animate-pulse, .animate-spin',
+          '[aria-busy="true"], [role="progressbar"]:not([aria-valuenow]), [data-loading="true"], [class*="skeleton" i], [class*="spinner" i], .animate-pulse, .animate-spin',
         ),
       ].some(visible) ||
       (!!document.querySelector("[data-inbox-shell]") &&
