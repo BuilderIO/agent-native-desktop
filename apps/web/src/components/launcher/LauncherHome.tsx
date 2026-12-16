@@ -121,7 +121,9 @@ function Title({
   );
 }
 // Notices float over the page. In the flow they push the listing down and scroll anchoring then moves the viewport.
-const noticeDock = "fixed right-4 bottom-4 z-50 w-[min(28rem,calc(100%-2rem))] text-sm shadow-lg/5";
+// Store notices stay below the extension sheet, which shows its own progress and Open action.
+const noticePosition = "fixed right-4 bottom-4 z-40 text-sm shadow-lg/5";
+const noticeDock = cn(noticePosition, "w-[min(28rem,calc(100%-2rem))]");
 function isHosted(app: ArtcraftApp) {
   return Boolean(app.url) && !localPackage(app);
 }
@@ -1130,7 +1132,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               className={
                 busyTile
                   ? "sr-only"
-                  : "pointer-events-none fixed right-4 bottom-4 z-50 flex items-center gap-2.5 rounded-full border bg-popover py-2.5 pr-4 pl-2.5 text-sm shadow-lg/5"
+                  : cn(
+                      noticePosition,
+                      "pointer-events-none flex items-center gap-2.5 rounded-full border bg-popover py-2.5 pr-4 pl-2.5",
+                    )
               }
             >
               {!busyTile && <Spinner size="md" aria-hidden />}

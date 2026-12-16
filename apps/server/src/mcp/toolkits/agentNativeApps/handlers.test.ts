@@ -492,14 +492,38 @@ describe("agent_native_create_content", () => {
             height: 32,
             color: "#222222",
           };
-          const elements = ["Home", "Search", "Profile"].flatMap((name, i) => [
-            { ...frame, name, x: i * 420 },
-            { ...title, text: name },
+          // Three screens with two selected images each exceeded the old whole-request limit.
+          const shape = {
+            type: "rectangle",
+            x: 24,
+            y: 16,
+            width: 44,
+            height: 44,
+            color: "#184533",
+          };
+          const elements = ["Discover", "Details", "Saved"].flatMap((name, i) => [
+            { ...frame, name, x: i * 420, height: 800 },
+            { ...shape, type: "ellipse", imageRef: "21234567-abcd-4000-8012-123456789012" },
+            {
+              ...shape,
+              y: 72,
+              width: 342,
+              height: 204,
+              imageRef: "11234567-abcd-4000-8012-123456789012",
+            },
+            ...Array.from({ length: 14 }, (_, j) => ({ ...title, text: name, y: 280 + j * 32 })),
+            ...Array.from({ length: 5 }, (_, j) => ({
+              ...shape,
+              type: j === 0 ? "ellipse" : "rectangle",
+              x: 24 + j * 60,
+              y: 740,
+            })),
           ]);
+          expect(elements).toHaveLength(66);
           const result = yield* call("agent_native_create_content", { target, elements });
           expect(result.structuredContent).toMatchObject({ applied: true });
           expect(invocations[0]).toMatchObject({
-            input: { target, elements, operation: "createContent" },
+            input: { target, elements, operation: "createContent", confirm: true },
           });
           for (const invalid of [
             [{ ...frame, name: " " }],
@@ -549,7 +573,7 @@ describe("agent_native_create_content", () => {
           });
         }),
       [],
-      undefined,
+      { ...invocation(["preview"]), runtimeModeCeiling: "approval-required" },
       { paneResponse: () => ({ applied: true }) },
     ),
   );
@@ -705,6 +729,40 @@ describe("agent_native_app_open", () => {
         undefined,
         { paneResponse: () => ({ applied: true }) },
       ),
+  );
+
+  it.effect("routes scene reads and edits to the caller's editor and confirms only applied", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const update = yield* call("agent_native_update_elements", {
+            elements: [{ id: "code", customData: { language: "py" }, backgroundColor: "#111111" }],
+          });
+          expect(update.structuredContent).toMatchObject({ applied: true });
+          const background = yield* call("agent_native_set_canvas_background", {
+            color: "#101010",
+          });
+          expect(background.structuredContent).toMatchObject({ applied: true });
+          const read = yield* call("agent_native_read_elements", {});
+          expect(read.structuredContent).toMatchObject({
+            available: true,
+            background: "#ffffff",
+            elements: [{ id: "code" }],
+          });
+          expect(
+            invocations.map((item) => (item.input as { operation: string }).operation),
+          ).toEqual(["updateElements", "setBackground", "readElements"]);
+        }),
+      [],
+      undefined,
+      {
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "readElements"
+            ? { background: "#ffffff", elements: [{ id: "code" }] }
+            : { applied: true },
+      },
+    ),
   );
 
   it.effect("does not claim an edit from an unavailable or unverified guest", () =>

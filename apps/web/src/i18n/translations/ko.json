@@ -3377,6 +3377,10 @@
   "f510356291976f4f": "Undo",
   "6e795e08a7a029de": "Reset to original",
   "e321d312eb7386a8": "Apply",
+  "ce83edb689724fc0": "Could not install the Mac app",
+  "8e1c92d70fe6aea9": "Could not remove the Mac app",
+  "7a847d200410a571": "Remove Mac app",
+  "07f2b75a7d70a8dc": "Install as Mac app",
   "398b6c00817668ba": "메일함 확인 중…",
   "b47f178b582e7707": "읽지 않은 메일 바로 가기 사용 불가",
   "9f3d7279f8ca9658": "읽지 않은 메일 열기",
@@ -4052,6 +4056,20 @@
     " 앱이 닫혔습니다"
   ],
   "dff97202cbdaec5b": "앱 표시",
+  "796b81c4875c4feb": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 앱에는 이 환경에 더 최신 ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " 서버가 필요합니다. 사용하려면 서버를 업데이트하세요."
+  ],
   "705cf2b2ee4e0e42": [
     {
       "i": 1,
@@ -6604,6 +6622,18 @@
   "60a00c2f65e1aab4": "Open an app",
   "0246f296a9647801": "Tools",
   "6d13c68fa4fce9f7": "{name} 닫기",
+  "cbc4749e9e342000": "Could not restore this version.",
+  "1607cd599ee7ae75": "Could not open the chat.",
+  "a2f0aed8b5e1967f": "방문 기록",
+  "131daeb435dced78": "Could not save a checkpoint.",
+  "423701c804157648": "Save checkpoint",
+  "77e10d18cde26213": "{title} no longer fits the current version of {appName}.",
+  "2ccf39812a6c3caf": "Ask agent to fix",
+  "3ecb765ba094e7fc": "Current",
+  "ca2aa0156276a360": "Where you started",
+  "4c1c4c2d40e01292": "Ask agent to undo",
+  "398b970b632b19e6": "Restoring…",
+  "90e19ab2fba5da15": "Restore",
   "93af904299d3f10b": "레이어 댓글",
   "e30fe43625e1f56c": "레이어 → 레이어 댓글을 열어 선택한 레이어에 메모를 남기세요. 댓글은 이 세션 동안만 유지됩니다.",
   "20d35ac693fd82df": "@agent 응답을 받으려면 사용 가능한 공급자가 있어야 합니다.",
@@ -6888,10 +6918,10 @@
   "c904157ad16a709c": "앱 작업 공간을 열 수 없습니다.",
   "cfae93a63222523a": "미리 보기를 빌드할 수 없습니다. 에이전트와 변경 사항을 확인한 후 다시 시도하세요.",
   "ef40f4b33146f012": "앱을 미리 볼 수 없습니다. 에이전트에게 public/index.html 확인을 요청한 후 다시 시도하세요.",
+  "0e47b7825d166892": "앱을 다시 열 수 없습니다. 내 앱에서 다시 시도하세요.",
   "47e857a346c288e9": "내 앱에서 {name} 앱을 제거할까요? 소스 파일은 이 컴퓨터에 남습니다.",
   "8f6a5fe36b8980f3": "변경 사항을 버리고 저장된 앱으로 복원할까요?",
   "0e253329ed5a6c60": "이 초안을 버릴까요? 소스 파일은 이 컴퓨터에 남습니다.",
-  "0e47b7825d166892": "앱을 다시 열 수 없습니다. 내 앱에서 다시 시도하세요.",
   "b38da6b2296af1f3": "이 버전을 저장할 수 없습니다. 변경 사항을 다시 미리 보세요.",
   "6a27f66938ed036a": "이전 버전으로 복원하기 전에 변경 사항을 저장하거나 버리세요.",
   "3ece9c1ccebcc72f": "Preview the app before capturing its screen.",
@@ -7736,12 +7766,10 @@
   "734f661c01040102": "Mac 앱 바로가기를 추가했습니다.",
   "27022c231ddf10c2": "Mac 앱 바로 가기 추가",
   "fdfeb41988dcbb8e": "T3 (Custom) is in Applications. Sign in separately on first launch.",
-  "ce83edb689724fc0": "Could not install the Mac app",
   "0b8258f331883eab": "Could not update the Mac app",
   "0cef08ce410759f8": "Could not remove from Desktop",
   "91a8662f70272d13": "Mac app options",
   "4e07c8b7058743f0": "Update Mac app",
-  "07f2b75a7d70a8dc": "Install as Mac app",
   "7ff690ee45a8ede5": "Remove from Desktop",
   "b0e7d467d34548c6": "한 줄 레이아웃에서는 프로젝트와 컴퓨터 이름이 숨겨집니다.",
   "2b23a662fe23b8ae": "Shared by {name}, version {revision}. Not reviewed for the public Mod Store.",
@@ -8359,7 +8387,6 @@
   "2f7b5572591cd41e": "캐시 지우기",
   "552e472c60eb8e05": "탭으로 전환",
   "b540e0c52f268eb3": "북마크",
-  "a2f0aed8b5e1967f": "방문 기록",
   "9847b3b88af42a7b": "Preview is only available in the Agent-Native desktop app.",
   "2f12af145a5b64f4": "브라우저 미리 보기를 제어하려면 미리 보기 액세스 권한으로 이 클라이언트를 다시 페어링하세요.",
   "28e31723f170d116": "Resize chat and app panes",
@@ -14334,6 +14361,28 @@
   "8bcab2ef61de6518": "$0 한도",
   "a16b48709357a5a7": "사용량 관리",
   "a00e74aaa421c524": "남음",
+  "0e34c3076c08feb2": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " 후"
+  ],
   "8bd6f07136317c8f": "선택한 환경에 구독 한도를 보고하는 제공자가 없습니다.",
   "87f5d0c61b335f38": "연결된 계정으로 ChatGPT에서 사용량을 확인하세요.",
   "5b4c71b36b979e80": "비용",

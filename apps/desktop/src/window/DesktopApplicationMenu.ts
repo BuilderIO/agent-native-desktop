@@ -396,11 +396,6 @@ export const make = Effect.gen(function* () {
             click: () => runMenuEffect("reload-app", dispatchMenuAction("workspaceApp.reload")),
           },
           {
-            label: m(msg("Reload")),
-            accelerator: "CmdOrCtrl+R",
-            click: mainContentsClick("reload"),
-          },
-          {
             label: m(msg("Force Reload")),
             accelerator: "Shift+CmdOrCtrl+R",
             click: mainContentsClick("forceReload"),

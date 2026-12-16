@@ -33,10 +33,16 @@ import {
   createVisibleContent,
   editVisibleSelection,
   readSelectedChart,
+  readVisibleScene,
+  setVisibleBackground,
+  updateVisibleScene,
 } from "../launcher/editorBridge";
 import {
+  EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
+  EditorSceneReadRequest,
+  EditorSceneUpdateRequest,
   EditorSelectionRequest,
   GitContextRequest,
   WorkspaceAppPaneInput,
@@ -53,6 +59,9 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     EditorContentRequest,
     EditorSelectionRequest,
+    EditorSceneUpdateRequest,
+    EditorBackgroundRequest,
+    EditorSceneReadRequest,
     GitContextRequest,
     EditorChartReadRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
@@ -129,6 +138,22 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "updateElements") {
+              response = {
+                applied: await updateVisibleScene(
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
+            } else if (input.operation === "setBackground") {
+              response = {
+                applied: await setVisibleBackground(
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
+            } else if (input.operation === "readElements") {
+              response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "liveContext") {
               const visiblePane = () =>
                 effectiveWorkspaceAppMode() === "panel" ? peekWorkspaceAppView() : null;
