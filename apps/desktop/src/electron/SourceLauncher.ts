@@ -2073,8 +2073,7 @@ export function createSourceLauncher(
           return { url: await apps.preview(id) };
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
-          await github.save(id, reviewedUrl);
-          break;
+          return { changed: await github.save(id, reviewedUrl) };
         case "localDiscard":
           await github.discard(id);
           break;
