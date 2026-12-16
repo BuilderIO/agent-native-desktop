@@ -3,6 +3,8 @@ import { assert, it } from "@effect/vitest";
 import {
   ALWAYS_ON_AGENT_DISPLAY_NAME,
   ALWAYS_ON_DEDUPE_WINDOW_MS,
+  buildAlwaysOnMentionPrompt,
+  readAlwaysOnMentionPrompt,
   decideAlwaysOnDelivery,
   gateAlwaysOnAlert,
   inlineCardPreviewUrl,
@@ -447,4 +449,17 @@ it("opens the same account picker from setup and the welcome card", () => {
   assert.deepEqual(alwaysOnConnectionDestination("calendar"), calendar);
   assert.deepEqual(alwaysOnConnectionDestination("Google Calendar"), calendar);
   assert.isNull(alwaysOnConnectionDestination("Notion"));
+});
+
+it("mention prompt keeps instructions for the agent and reads back only the comment", () => {
+  const content = JSON.stringify({ sender: "Steve", text: "make this blue" });
+  const prompt = buildAlwaysOnMentionPrompt(["Bot instructions.", ""], content);
+  assert.include(prompt, "Bot instructions.");
+  assert.include(prompt, content);
+  assert.deepStrictEqual(readAlwaysOnMentionPrompt(prompt), {
+    sender: "Steve",
+    text: "make this blue",
+  });
+  assert.isNull(readAlwaysOnMentionPrompt("hello"));
+  assert.isNull(readAlwaysOnMentionPrompt(buildAlwaysOnMentionPrompt([], "not json")));
 });

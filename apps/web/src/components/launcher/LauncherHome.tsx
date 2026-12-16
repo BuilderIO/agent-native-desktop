@@ -419,26 +419,29 @@ function Detail({
       await removeEditor(app);
   }
   return (
-    <div role="region" aria-label={app.name} className="space-y-5">
+    <div role="region" aria-label={app.name} className="@container space-y-5">
       <Button variant="ghost" size="sm" onClick={back}>
         <ChevronLeftIcon />
         <T>Back</T>
       </Button>
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 @md:flex">
         <div className="shrink-0 [&>*]:size-20 [&>span]:rounded-2xl @lg:[&>*]:size-24">
           <AppTile app={app} />
         </div>
-        <div className="min-w-44 flex-1">
-          <h1 className="text-2xl font-bold tracking-tight">{app.name}</h1>
-          <p className="text-sm text-muted-foreground">{app.summary}</p>
+        <div className="min-w-0 flex-1 @max-md:contents">
+          <div className="min-w-0 wrap-anywhere">
+            <h1 className="text-2xl font-bold tracking-tight">{app.name}</h1>
+            <p className="text-sm text-muted-foreground">{app.summary}</p>
+          </div>
           {hasAction(app, !!installed, reviewed) ? (
-            <div className="mt-3">
+            <div className="@md:mt-3">
               <AppAction app={app} reviewed={reviewed} />
             </div>
           ) : null}
         </div>
         {installed ? (
           <Button
+            className="justify-self-start"
             variant="outline"
             size="sm"
             aria-pressed={pinned}
@@ -798,6 +801,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     } else setDetail(app);
   }
   function row(app: App) {
+    const workspace = "appId" in app && isWorkspaceApp(app);
     const workspaceDetails = "appId" in app && inStore && hasWorkspaceDetail(app);
     return (
       <div
@@ -815,12 +819,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           className="group flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           <AppTile app={app} />
-          <span className="@container/store-copy min-w-0 flex-1">
-            <span className="flex items-center gap-2">
-              <span className="min-w-0 truncate font-semibold tracking-tight">{label(app)}</span>
+          <span className="min-w-0 flex-1">
+            <span className={cn("flex items-center gap-x-2", workspace && "flex-wrap")}>
+              <span className="flex min-w-0 items-center gap-1">
+                <span className="truncate font-semibold tracking-tight">{label(app)}</span>
+                {workspaceDetails ? (
+                  <ChevronRightIcon
+                    aria-hidden
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                ) : null}
+              </span>
               {"appId" in app ? (
-                isWorkspaceApp(app) ? (
-                  <GitHubStars />
+                workspace ? (
+                  <GitHubStars showFramework />
                 ) : app.description ? (
                   <span className="truncate text-xs text-muted-foreground">
                     {app.workspaceName}
@@ -829,9 +841,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               ) : isLocalApp(app) ? null : (
                 <GitHubStars app={app} />
               )}
-              {workspaceDetails ? (
-                <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              ) : null}
             </span>
             <span className="line-clamp-2 text-xs text-muted-foreground">
               {"appId" in app ? subtitle(app) : isLocalApp(app) ? app.category : app.summary}
@@ -896,6 +905,34 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         .slice(0, 3),
     }))
     .filter(({ items }) => items.length > 0);
+  function discoverySection(
+    { id, title: category, items }: (typeof discovery)[number],
+    lead = false,
+  ) {
+    return (
+      <section key={id} aria-label={category} className="min-w-0">
+        <Title
+          action={
+            <Button
+              variant="ghost-muted"
+              size="sm"
+              aria-label={gt("See all {category} apps", { category })}
+              onClick={() => {
+                setCollection(id);
+                setTab("apps");
+              }}
+            >
+              {gt("See all")}
+              <ChevronRightIcon />
+            </Button>
+          }
+        >
+          {category}
+        </Title>
+        {lead ? list(items) : items.map((app) => row(app))}
+      </section>
+    );
+  }
   const cards = (
     <>
       {picks.map(({ app, id }) => (
@@ -1187,6 +1224,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ) : tab === "discover" ? (
               <>
                 {featured}
+                {discovery[0] && discoverySection(discovery[0], true)}
                 <StoreListings>
                   {hasT3 ? (
                     <div className="-mt-3 flex justify-end">
@@ -1197,29 +1235,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     </div>
                   ) : null}
                   <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
-                    {discovery.map(({ id, title: category, items }) => (
-                      <section key={id} aria-label={category} className="min-w-0">
-                        <Title
-                          action={
-                            <Button
-                              variant="ghost-muted"
-                              size="sm"
-                              aria-label={gt("See all {category} apps", { category })}
-                              onClick={() => {
-                                setCollection(id);
-                                setTab("apps");
-                              }}
-                            >
-                              {gt("See all")}
-                              <ChevronRightIcon />
-                            </Button>
-                          }
-                        >
-                          {category}
-                        </Title>
-                        {items.map((app) => row(app))}
-                      </section>
-                    ))}
+                    {discovery.slice(1).map((group) => discoverySection(group))}
                   </div>
                 </StoreListings>
                 {hasSource ? (

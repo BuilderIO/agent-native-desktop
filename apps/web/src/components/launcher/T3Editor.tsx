@@ -34,7 +34,7 @@ import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { formatLauncherError, isT3StartFailure, splitLauncherError } from "./launcherError";
 import { modDetails } from "./modDetails";
 import { didReloadT3, selectSourceMod, setEditor, t3App, useLibrary } from "./library";
-import { AppTile } from "./StoreArt";
+import { SeparateWindowCard } from "./SeparateWindowCard";
 import {
   InstalledMod,
   ModCode,
@@ -51,34 +51,6 @@ import { modPublish } from "./EditorModShare";
 import { TeamBrowse, TeamSourceLine } from "./TeamMods";
 import { ModListing } from "./ModListing";
 import { useSourceChat } from "./useSourceChat";
-
-function SeparateWindow() {
-  const gt = useGT();
-  const [failed, setFailed] = useState(false);
-  function move(action: "pop" | "dock") {
-    setFailed(false);
-    void source({ action }).catch(() => setFailed(true));
-  }
-  return (
-    <div className="flex min-h-full flex-col items-center justify-center gap-4 p-6 text-center">
-      <AppTile app={t3App} />
-      <h2 className="text-base font-semibold tracking-tight">
-        {gt("{name} is open in another window", { name: t3App.name })}
-      </h2>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button variant="outline" onClick={() => move("pop")}>
-          {gt("Show window")}
-        </Button>
-        <Button onClick={() => move("dock")}>{gt("Move to this tab")}</Button>
-      </div>
-      {failed ? (
-        <p role="alert" className="text-sm text-destructive">
-          {gt("Could not display T3.")}
-        </p>
-      ) : null}
-    </div>
-  );
-}
 
 export function T3Editor({
   visible,
@@ -403,7 +375,13 @@ export function T3Editor({
   return (
     <div className="absolute inset-0 flex">
       <div ref={slot} data-t3-slot="" className="min-w-0 flex-1 overflow-auto">
-        {visible && separate ? <SeparateWindow /> : null}
+        {visible && separate ? (
+          <SeparateWindowCard
+            app={t3App}
+            onBringToFront={() => source({ action: "pop" })}
+            onOpenHere={() => source({ action: "dock" })}
+          />
+        ) : null}
       </div>
       {visible && drawer ? (
         <EditorModStore

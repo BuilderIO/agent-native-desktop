@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { useNativeDockVisibility } from "./nativeWindowClient";
 import { useDBeaverBridge } from "./dbeaverBridge";
 import { rememberNativeInstall } from "./library";
 import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
@@ -266,6 +267,7 @@ function DBeaverCards({
 }
 
 export function DBeaverSurface({ visible = true }: { readonly visible?: boolean } = {}) {
+  useNativeDockVisibility("DBeaver", visible);
   const gt = useGT();
   const externalCaptureReason = gt("DBeaver runs in its own window and cannot be captured here.");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- report truthfully that the native DBeaver window is not captured via Electron.

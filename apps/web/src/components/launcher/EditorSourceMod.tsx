@@ -230,7 +230,7 @@ function SourceSession({
       note: "",
       busy: label,
       busyKind: kind,
-      busyStartedAt: Date.now(),
+      busyStartedAt: kind === "prepare" ? null : Date.now(),
     });
     try {
       await work();
@@ -273,7 +273,9 @@ function SourceSession({
       gt("Preparing {name} source…", { name }),
       "prepare",
       async () => {
-        const reply = await source({ action: "editorPrepare", id: appId });
+        const reply = await source({ action: "editorPrepare", id: appId }, () => {
+          updateSession(appId, { busyStartedAt: Date.now() });
+        });
         if (setupInterrupted(reply)) return;
         if (!reply.workspace) {
           updateSession(appId, {
@@ -561,7 +563,7 @@ function SourceSession({
         </div>
       ) : null}
 
-      {isRunningBuild ? (
+      {isRunningBuild && (busyKind !== "prepare" || state.busyStartedAt !== null) ? (
         <div role="status" className="space-y-1.5 rounded-lg bg-muted p-3 text-xs">
           <p className="flex items-center gap-2 font-medium">
             <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />

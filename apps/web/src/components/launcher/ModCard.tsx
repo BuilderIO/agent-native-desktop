@@ -29,6 +29,7 @@ type ModCardProps = {
   screenshotName?: string | undefined;
   icon?: ReactNode;
   compact?: boolean;
+  installedStatus?: ReactNode;
   promoId?: string | undefined;
   detailOnly?: boolean;
   error?: string | undefined;
@@ -123,7 +124,7 @@ export function ModCard(props: ModCardProps) {
     const body = (
       <article
         aria-label={name}
-        className="min-w-0 space-y-4 py-2"
+        className="@container min-w-0 space-y-4 py-2"
         onKeyDown={(event) => {
           if (
             detail &&
@@ -148,7 +149,7 @@ export function ModCard(props: ModCardProps) {
           <h3 className="min-w-0 flex-1 text-lg font-semibold tracking-tight wrap-anywhere">
             {name}
           </h3>
-          {action}
+          <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:w-full">{action}</div>
         </div>
         {message}
         {images.length > 0 && (
@@ -168,7 +169,7 @@ export function ModCard(props: ModCardProps) {
     );
     return detail && host ? createPortal(body, host) : body;
   }
-  if (promoId && images[0] && !props.compact) {
+  if (promoId && images[0] && !props.compact && !props.installedStatus) {
     return (
       <article
         aria-label={name}
@@ -202,9 +203,9 @@ export function ModCard(props: ModCardProps) {
     <div className="min-w-0">
       <ModListing
         name={name}
-        summary={summary}
+        summary={props.installedStatus ? undefined : summary}
         icon={icon}
-        action={action}
+        action={props.installedStatus || action}
         triggerRef={restoreTrigger}
         onSelect={showDetails}
       />

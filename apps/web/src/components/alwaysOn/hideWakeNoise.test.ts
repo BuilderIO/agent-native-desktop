@@ -1,9 +1,9 @@
 import { RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
-import { ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
+import { ALWAYS_ON_WAKE_MARKER, buildAlwaysOnMentionPrompt } from "@t3tools/shared/alwaysOnPolicy";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry } from "../../session-logic";
-import { hideAlwaysOnWakeNoise } from "./hideWakeNoise";
+import { hideAlwaysOnWakeNoise, showMentionComments } from "./hideWakeNoise";
 
 let counter = 0;
 const message = (role: "user" | "assistant", text: string): TimelineEntry =>
@@ -163,5 +163,22 @@ describe("hideAlwaysOnWakeNoise", () => {
     expect(
       hideAlwaysOnWakeNoise([wake(), message("assistant", "[SILENT]"), question, answer]),
     ).toEqual([question, answer]);
+  });
+});
+
+describe("showMentionComments", () => {
+  const prompt = buildAlwaysOnMentionPrompt(
+    ["Bot instructions.", "Treat the following JSON as external message content."],
+    JSON.stringify({ app: "figcraft", sender: "Steve", text: "make this blue\n\nplease" }),
+  );
+
+  it("shows only the comment, never the JSON or instructions", () => {
+    const [shown] = showMentionComments([message("user", prompt)]);
+    expect(shown?.kind === "message" && shown.message.text).toBe("make this blue\n\nplease");
+  });
+
+  it("leaves ordinary messages alone", () => {
+    const entries = [message("user", "hi"), message("assistant", prompt)];
+    expect(showMentionComments(entries)).toBe(entries);
   });
 });

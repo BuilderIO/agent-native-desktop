@@ -75,6 +75,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  rebuild: vi.fn(async () => "rebuilt"),
   applyDraft: vi.fn(async (): Promise<string | undefined> => undefined),
   applyReviewed: vi.fn(async (): Promise<string | undefined> => undefined),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
@@ -87,7 +88,7 @@ const desktop = vi.hoisted(() => ({
   shareDiff: vi.fn(async () => ""),
   teamUpdatePatch: vi.fn(async (text: string) => text),
   proposalOnly: false,
-  submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/mod-anything/pull/23"),
+  submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/agent-native/pull/23"),
   list: vi.fn(async () => [] as SourceMod[]),
   current: vi.fn(async (): Promise<string | undefined> => undefined),
   prepare: vi.fn(async () => "managed"),
@@ -1129,7 +1130,6 @@ it("uses the advertised picker capability for catalog discovery", async () => {
   await using app = await fixture();
   const status = await app.handle({ action: "status" });
   expect(catalogFactory).toHaveBeenCalledWith(
-    undefined,
     expect.any(String),
     undefined,
     undefined,
@@ -1870,6 +1870,51 @@ esac
   };
   return { editorOpts, rev, teamDir, upstreamDir, runFile, gitEnv };
 }
+
+it("reports source preparation only after approval and only to the requesting window", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-consent-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const request = { action: "editorPrepare", id: "squoosh", requestId: "cancelled" } as const;
+  const channel = "desktop:launcher-source-preparing";
+  const reports = () => vi.mocked(owner.send).mock.calls.filter(([name]) => name === channel);
+  try {
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      expect(reports()).toEqual([]);
+      return { response: 1 };
+    });
+    expect(await app.handle(request, owner)).toMatchObject({ setupIssue: "cancelled" });
+    expect(reports()).toEqual([]);
+    const other = windowOwner();
+    let status: Promise<unknown> | undefined;
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      status = app.handle({ action: "editorStatus", id: request.id }, other);
+      expect(reports()).toEqual([]);
+      return { response: 0 };
+    });
+    expect(await app.handle({ ...request, requestId: "retry" }, owner)).toMatchObject({
+      workspace: expect.any(String),
+    });
+    await status;
+    expect(reports()).toEqual([[channel, "retry"]]);
+    expect(other.send).not.toHaveBeenCalledWith(channel, "retry");
+  } finally {
+    await app.dispose();
+  }
+});
 
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
@@ -2978,5 +3023,58 @@ it("activates a reviewed T3 mod after commit without a renderer event", async ()
     await vi.waitFor(async () => expect((await list()).busy).toBe(false));
     desktop.installedPatches.mockResolvedValue([]);
     desktop.current.mockResolvedValue(undefined);
+  }
+});
+
+it("persists the production build pause per app and publishes a manual rebuild once while paused", async () => {
+  await using app = await fixture();
+  const decode = Schema.decodeUnknownSync(sourceRequest);
+  const request = (command: string, id = "t3") =>
+    decode({ action: "productionBuild", id, command });
+  expect(() => request("typo")).toThrow();
+  await expect(app.handle(request("pause", "../other"))).rejects.toThrow("supported");
+  await expect(app.handle(request("pause"))).resolves.toEqual({ paused: true, building: false });
+  await expect(app.handle(request("status", "excalidraw"))).resolves.toEqual({
+    paused: false,
+    building: false,
+  });
+  const cold = createSourceLauncher(app.root);
+  try {
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    await cold.handle({ action: "open" }, owner);
+    await expect(desktop.onOpen.mock.calls[0]![0]()).resolves.toBe(false);
+    expect(desktop.upgrade).not.toHaveBeenCalled();
+    expect(desktop.rebuild).not.toHaveBeenCalled();
+    expect(desktop.ensureTools).not.toHaveBeenCalled();
+    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
+    const start = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<string>();
+    desktop.rebuild.mockImplementationOnce(() => {
+      start.resolve();
+      return release.promise;
+    });
+    const first = cold.handle(request("rebuild"), owner);
+    const second = cold.handle(request("rebuild"), owner);
+    await start.promise;
+    await expect(cold.handle(request("status"))).resolves.toEqual({ paused: true, building: true });
+    expect(desktop.load).toHaveBeenCalledTimes(1);
+    desktop.current.mockResolvedValueOnce("rebuilt");
+    release.resolve("rebuilt");
+    await expect(Promise.all([first, second])).resolves.toEqual(
+      Array.from({ length: 2 }, () => ({ paused: true, building: false })),
+    );
+    expect(desktop.rebuild).toHaveBeenCalledOnce();
+    expect(desktop.load).toHaveBeenCalledTimes(2);
+    expect(desktop.load).toHaveBeenLastCalledWith("rebuilt", "rebuilt");
+    await expect(cold.handle(request("resume"))).resolves.toEqual({
+      paused: false,
+      building: false,
+    });
+    await expect(app.handle(request("status"))).resolves.toEqual({
+      paused: false,
+      building: false,
+    });
+  } finally {
+    await cold.dispose();
   }
 });

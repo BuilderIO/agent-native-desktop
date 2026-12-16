@@ -41,9 +41,9 @@ import {
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
+import { NativeSeparateWindow } from "./SeparateWindowCard";
 import { LauncherTabs } from "./LauncherTabs";
 import { AppFlowySurface } from "./AppFlowySurface";
-import { BlenderSurface } from "./BlenderSurface";
 import { GitDesktopSurface } from "./GitDesktopSurface";
 import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
@@ -451,10 +451,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     <AppFlowySurface visible={show && !listing && active === app.id} />
                   ) : app.id === "mailspring" ? (
                     <MailspringSurface visible={show && !listing && active === app.id} />
-                  ) : app.id === "dbeaver" ? (
-                    <DBeaverSurface visible={show && !listing && active === app.id} />
                   ) : (
-                    <BlenderSurface visible={show && !listing && active === app.id} />
+                    <DBeaverSurface visible={show && !listing && active === app.id} />
                   )
                 ) : isAppTab(app.id) ? (
                   <AppTab
@@ -536,6 +534,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     />
                   )
                 ) : null}
+                {isNativeApp(app) ? <NativeSeparateWindow app={app} /> : null}
               </div>
             ))}
           </div>

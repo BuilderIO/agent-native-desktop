@@ -77,6 +77,15 @@ const omitFeatureEnables = (args: ReadonlyArray<string>, features: ReadonlySet<s
     return !(args[index - 1] === "--enable" && features.has(arg));
   });
 
+// Marketplace refresh can start Git before account/read, even outside a project.
+// Only background status checks opt out. Interactive and workspace clients keep plugins.
+const STATUS_DISABLED_FEATURES = new Set(["plugins"]);
+export const codexStatusAppServerArgs = (launchArgs?: string) => [
+  ...omitFeatureEnables(codexAppServerArgs(launchArgs), STATUS_DISABLED_FEATURES),
+  "-c",
+  "features.plugins=false",
+];
+
 export const codexExecLaunchArgs = (launchArgs?: string) =>
   omitFeatureEnables(filterLaunchArgs(launchArgs, EXEC_FILTER), EXEC_DISABLED_FEATURES);
 

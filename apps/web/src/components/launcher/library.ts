@@ -139,18 +139,6 @@ const opencodeApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/anomalyco/opencode",
 };
-const blenderApp: ArtcraftApp = {
-  id: "blender",
-  name: "Blender",
-  get summary() {
-    return m(msg("Create 3D models, animated films and visual effects."));
-  },
-  get category() {
-    return m(msg("3D", { $context: "application category" }));
-  },
-  url: "",
-  source: "https://github.com/blender/blender",
-};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -205,7 +193,6 @@ const dbeaverApp: ArtcraftApp = {
 };
 export function isNativeApp(app: ArtcraftApp) {
   return (
-    app.id === blenderApp.id ||
     app.id === appflowyApp.id ||
     app.id === dbeaverApp.id ||
     app.id === mailspringApp.id ||
@@ -217,7 +204,6 @@ export const editors = [
   artcraftCatalog[1]!,
   excalidraw,
   t3App,
-  blenderApp,
   gitDesktopApp,
   appflowyApp,
   mailspringApp,
@@ -1085,10 +1071,6 @@ export async function acquire(
     }
     if (!prerequisite && app.id === t3App.id)
       window.dispatchEvent(new Event("launcher-source-updated"));
-    const nativeBlender =
-      app.id === blenderApp.id
-        ? await source({ action: action === "get" ? "blenderInstall" : "blenderStatus" })
-        : null;
     const nativeGit = isGitDesktopApp(app)
       ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
       : null;
@@ -1121,7 +1103,15 @@ export async function acquire(
         patch({ busy: null });
         return;
       }
-      if (!installed.editionUrl) throw new Error(m(msg("Could not set up this app. Try again.")));
+      if (!installed.editionUrl)
+        throw new Error(
+          m(
+            msg(
+              "Could not set up {name} source. Check your connection and free space, then try again.",
+            ),
+            { name: app.name },
+          ),
+        );
     } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
@@ -1141,12 +1131,10 @@ export async function acquire(
     }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : nativeBlender || appFlowyVersion || nativeDBeaver
+      : appFlowyVersion || nativeDBeaver
         ? {
             url: "",
-            version: nativeBlender
-              ? (nativeBlender.blender?.version ?? "5.3.1")
-              : (appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0"),
+            version: appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0",
             checkedAt: Date.now(),
           }
         : nativeGit
@@ -1394,7 +1382,6 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
-    else if (app.id === blenderApp.id) await source({ action: "blenderRemove" });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
