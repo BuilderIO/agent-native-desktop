@@ -7,6 +7,12 @@ import {
 } from "@agent-native/shell";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
+import {
+  readAppearanceModePreference,
+  readThemePreference,
+  setAppearanceMode,
+  setTheme,
+} from "~/hooks/useTheme";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -777,6 +783,76 @@ function mockReviewedStore() {
   });
   return { first, second, photo, phases, commands };
 }
+
+it("keeps the PhotoCraft download notice below the extension sheet and its Open button", async () => {
+  const app = editors.find((editor) => editor.id === "photocraft")!;
+  const theme = readThemePreference();
+  const appearance = readAppearanceModePreference(theme);
+  const original = [window.innerWidth, window.innerHeight] as const;
+  const download = Promise.withResolvers<void>();
+  ensure.mockImplementationOnce(async () => {
+    await download.promise;
+    return {
+      url: "t3code://photocraft.artcraft.invalid/",
+      version: app.web!.version,
+      checkedAt: 1000,
+    };
+  });
+  const { commands } = mockReviewedStore();
+  try {
+    await page.viewport(1120, 800);
+    await using screen = await renderStore("store");
+    await screen.getByRole("searchbox", { name: "Search" }).fill("PhotoCraft");
+    await screen.getByRole("button", { name: "Get PhotoCraft", exact: true }).first().click();
+    const sheet = page.getByRole("dialog", { name: "Want to install any extensions as well?" });
+    await expect.element(sheet.getByText("Downloading PhotoCraft…")).toBeVisible();
+    // A competing foreground Get must not steal the transfer or its Open action.
+    const second = editors.find((editor) => editor.id === "figcraft")!;
+    const calls = ensure.mock.calls.length;
+    await acquire(second, "get");
+    expect(ensure).toHaveBeenCalledTimes(calls);
+    expect(ensure).toHaveBeenLastCalledWith(app.id, "weekly");
+    await expect.element(sheet.getByText("Downloading PhotoCraft…")).toBeVisible();
+    const notice = screen
+      .getByRole("status", { includeHidden: true })
+      .filter({ hasText: "Downloading PhotoCraft" })
+      .first();
+    expect(sheet.element().contains(notice.element())).toBe(false);
+    const viewport = sheet.element().closest('[data-slot="sheet-viewport"]')!;
+    const layer = (el: Element) => Number(getComputedStyle(el).zIndex);
+    expect.soft(layer(notice.element())).toBeLessThan(layer(viewport));
+    download.resolve();
+    const open = sheet.getByRole("button", { name: "Open PhotoCraft" });
+    await expect.element(open).toBeVisible();
+    for (const width of [1120, 390]) {
+      await page.viewport(width, 800);
+      const mode = width === 390 ? "dark" : "light";
+      await act(() => {
+        setAppearanceMode(mode);
+        setTheme(mode);
+      });
+      await page.screenshot({ path: "test-results/photocraft-open-" + width + ".png" });
+      const button = open.element();
+      const rect = button.getBoundingClientRect();
+      expect(
+        button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + 4)),
+      ).toBe(true);
+    }
+    await open.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    await expect.element(notice).not.toBeInTheDocument();
+    expect(commands).toEqual([]);
+  } finally {
+    await act(() => {
+      setAppearanceMode(appearance);
+      setTheme(theme);
+    });
+    await page.viewport(...original);
+    download.resolve();
+    await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
 
 it("scopes reviewed mods and their previews to the selected Store app", async () => {
   const { commands } = mockReviewedStore();

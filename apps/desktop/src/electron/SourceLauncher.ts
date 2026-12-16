@@ -802,7 +802,7 @@ export function createSourceLauncher(
   const requesters = new Map<string, Electron.WebContents>();
   function reportGetStage(
     app: string,
-    stage: GetStage | null,
+    stage: GetStage | "approval" | null,
     startedAt: number,
     explicitOwner?: Electron.WebContents,
   ) {
@@ -2073,8 +2073,7 @@ export function createSourceLauncher(
           return { url: await apps.preview(id) };
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
-          await github.save(id, reviewedUrl);
-          break;
+          return { changed: await github.save(id, reviewedUrl) };
         case "localDiscard":
           await github.discard(id);
           break;
@@ -2157,8 +2156,19 @@ export function createSourceLauncher(
         let cancelled = false;
         try {
           await editorEditions.ensureTools(id!, async (plan) => {
-            const approved = !disposed && (await confirmEditorSetup(plan, owner));
-            cancelled = !approved || disposed;
+            const showApproval =
+              !disposed &&
+              owner &&
+              (action === "editorInstall" || (action === "editorPrepare" && !requestId));
+            // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the prompt.
+            const startedAt = Date.now();
+            if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
+            try {
+              const approved = !disposed && (await confirmEditorSetup(plan, owner));
+              cancelled = !approved || disposed;
+            } finally {
+              if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
+            }
             if (!cancelled) reportPreparing();
             return !cancelled;
           });

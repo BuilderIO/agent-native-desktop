@@ -137,6 +137,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
           typeof app === "string" &&
           typeof startedAt === "number" &&
           (stage === null ||
+            stage === "approval" ||
             stage === "downloading" ||
             stage === "installing" ||
             stage === "building")
