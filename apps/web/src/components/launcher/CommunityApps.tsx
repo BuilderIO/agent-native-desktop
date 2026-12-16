@@ -4,7 +4,8 @@ import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { GitForkIcon, StarIcon, ArrowUpRightIcon } from "lucide-react";
+import { IconBrandGithubFilled } from "@tabler/icons-react";
+import { StarIcon, ArrowUpRightIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
@@ -196,7 +197,10 @@ function AgentSetup({
                 disabled={busy}
                 onChange={(e) => setUrl(e.currentTarget.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) void run();
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void run();
+                  }
                 }}
               />
               <p className="text-xs text-muted-foreground">
@@ -285,11 +289,13 @@ export function GitHubGet({
 }
 export function GitHubImport({
   showInstaller,
+  disabled,
   app,
   catalog,
 }: {
   app?: CommunityListing | undefined;
   showInstaller?: ShowInstaller;
+  disabled?: boolean;
   catalog?: CatalogRepo;
 }) {
   const gt = useGT();
@@ -299,14 +305,15 @@ export function GitHubImport({
       <Button
         variant="outline"
         size={app || catalog ? "sm" : "default"}
+        disabled={disabled}
         onClick={() => setOpen(true)}
       >
         {app || catalog ? (
           gt("Get")
         ) : (
           <>
-            <GitForkIcon />
-            {gt("Import from GitHub")}
+            <IconBrandGithubFilled aria-hidden="true" />
+            {gt("Import")}
           </>
         )}
       </Button>

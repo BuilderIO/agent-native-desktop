@@ -8,8 +8,10 @@ The lock changes the system's default input without recording audio or requestin
 
 This is the first supported native capability for personal local apps. It does not authorize arbitrary native executables, screen capture, or audio recording.
 
-## Moving an app you made
+## Exporting an app you made
 
 An app you created in the launcher can leave this Mac as a plain folder. Choose **Export to folder…** from the app's menu and pick where it should go. Desktop writes the last saved version into a new subfolder there and never overwrites anything. Unsaved draft changes are not included.
 
-**Import app** on the launcher home takes such a folder and adds it as an unsaved draft. Nothing runs until you preview it and save it. Folders with links, hidden files or oversized files are refused. Neither action touches the network or GitHub.
+## Importing from GitHub
+
+Choose **Import** in **My Apps** or on the Store’s **Discover** or **Apps** tab. Paste a GitHub repository URL. If Desktop offers a Store installer, open the listing to continue. Otherwise, choose a connected agent and select **Import** to start a local build. You can cancel before starting.

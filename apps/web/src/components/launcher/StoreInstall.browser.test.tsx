@@ -532,7 +532,7 @@ const renderStore = (
     </GTProvider>,
   );
 
-it("opens the Store on Discover with its four tabs and a My Apps link", async () => {
+it("opens the Store on Discover with its four tabs and no duplicate My Apps button", async () => {
   await using screen = await renderStore("store");
   await expect.element(screen.getByRole("heading", { name: "Store", level: 1 })).toBeVisible();
   await expect.element(screen.getByText(/Listings do not imply affiliation/)).toBeVisible();
@@ -542,7 +542,9 @@ it("opens the Store on Discover with its four tabs and a My Apps link", async ()
   await expect
     .element(screen.getByRole("tab", { name: "Discover" }))
     .toHaveAttribute("aria-selected", "true");
-  await expect.element(screen.getByRole("button", { name: "My Apps" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "My Apps", exact: true }))
+    .not.toBeInTheDocument();
 });
 
 it("sends each Discover See all link to its full list", async () => {
