@@ -43,6 +43,8 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   transfer: vi.fn(),
   canTransfer: true,
+  auth: { signedIn: true, labsAccess: "allowed" } as { signedIn: boolean; labsAccess?: string },
+  authChecks: 0,
 }));
 
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
@@ -106,7 +108,8 @@ vi.mock(import("~/state/use-atom-command"), async (original) => {
       if (command === transferCustomAppMod) return mocks.transfer(request);
       if (command === prepareCustomApp) return { _tag: "Success", value: mocks.prepare() };
       if (command === customAppsGithubAuth) {
-        return { _tag: "Success", value: { signedIn: true, labsAccess: "allowed" } };
+        mocks.authChecks += 1;
+        return { _tag: "Success", value: mocks.auth };
       }
       return { _tag: "Success", value: {} };
     }) as never,
@@ -142,6 +145,8 @@ function setup(apps: Record<string, CustomAppRecord>) {
   mocks.remove.mockReset().mockResolvedValue({ _tag: "Success", value: { conflicts: [] } });
   mocks.transfer.mockReset();
   mocks.canTransfer = true;
+  mocks.auth = { signedIn: true, labsAccess: "allowed" };
+  mocks.authChecks = 0;
   window.desktopBridge = { getClientPlatform: () => "darwin" } as never;
 }
 
@@ -702,4 +707,25 @@ it("disables both transfer actions when the connection lacks permission", async 
   await page.getByRole("menuitem", { name: "Dark header" }).click();
   await expect.element(page.getByRole("menuitem", { name: "Share mod…" })).toBeDisabled();
   expect(mocks.transfer).not.toHaveBeenCalled();
+});
+
+it("offers local editing for a public app while signed out, with no sign-in prompt or access check", async () => {
+  setup({});
+  mocks.auth = { signedIn: false, labsAccess: "denied" };
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID, "mail-2", "Mail"));
+  await expect.element(page.getByText("Prepare local editing")).toBeVisible();
+  await expect.element(page.getByRole("menuitemradio", { name: "My version" })).toBeVisible();
+  expect(page.getByText("Sign in to GitHub", { exact: false }).query()).toBeNull();
+  expect(page.getByText("Could not verify app repository access").query()).toBeNull();
+  expect(mocks.authChecks).toBe(0);
+  await page.screenshot({ path: "test-results/public-app-signed-out.png" });
+});
+
+it("keeps asking a signed-out person to sign in for a Labs-only app", async () => {
+  setup({});
+  mocks.auth = { signedIn: false, labsAccess: "denied" };
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID, "tasks-2", "Tasks"));
+  await vi.waitFor(() => expect(mocks.authChecks).toBeGreaterThan(0));
+  expect(page.getByText("Prepare local editing").query()).toBeNull();
+  await page.screenshot({ path: "test-results/labs-app-signed-out.png" });
 });

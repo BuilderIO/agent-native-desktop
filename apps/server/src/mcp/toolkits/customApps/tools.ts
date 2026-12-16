@@ -60,7 +60,7 @@ export const CustomAppsToolkit = Toolkit.make(
   }).annotate(Tool.Readonly, true),
   Tool.make("custom_app_fork", {
     ...shared,
-    description: `${editAccess} Prepare an editable local custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. If it fails with github_not_signed_in, ask the user to sign in to GitHub from the app's versions menu and retry after they confirm; never ask for a token or password in chat. To edit and preview the branch, follow custom_app_prepare.`,
+    description: `${editAccess} Prepare an editable local custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. Mail and calendar (mail-2, calendar-2) need no sign-in. For other apps, if it fails with github_not_signed_in, ask the user to sign in to GitHub from the app's versions menu and retry after they confirm; never ask for a token or password in chat. To edit and preview the branch, follow custom_app_prepare.`,
     parameters: CustomAppInput,
     success: CustomAppForkResult,
   }),
@@ -73,7 +73,7 @@ export const CustomAppsToolkit = Toolkit.make(
   Tool.make("custom_app_list_mods", {
     ...shared,
     description:
-      "List curated mod recipes from Labs main, or only those for appId. Each recipe's modMd describes the feature it adds.",
+      "List curated mod recipes from main, or only those for appId. Each recipe's modMd describes the feature it adds.",
     parameters: CustomAppModsListInput,
     success: CustomAppModsListResult,
   }).annotate(Tool.Readonly, true),
