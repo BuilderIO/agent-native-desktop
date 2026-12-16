@@ -1,5 +1,4 @@
 import { rememberSourceDraft } from "../launcher/sourceTurn";
-import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useLauncherThreads } from "../../launcherThreadTabs";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import {
@@ -12,7 +11,7 @@ import { hasSource } from "../launcher/sourceClient";
 import { usePreparedSourceChat } from "../launcher/useSourceChat";
 import {
   editorChatMatchesProject,
-  isEditorFeatureRequest,
+  editorFeatureTarget,
   startEditorFeature,
 } from "../launcher/editorFeatureRequest";
 import { editorForSend } from "../launcher/editorBridge";
@@ -1084,9 +1083,8 @@ export function useComposerSend(input: ComposerSendInput) {
       !directAnnotation &&
       dispatchMode === "auto" &&
       sendEnvMode === "local" &&
-      appAtomRegistry.get(localEnvironmentIdAtom) === environmentId &&
-      isEditorFeatureRequest(draftPrompt)
-        ? editorSourceById(editorId)
+      appAtomRegistry.get(localEnvironmentIdAtom) === environmentId
+        ? editorFeatureTarget(editorId, draftPrompt)
         : undefined;
     if (feature) {
       if (
