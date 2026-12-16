@@ -88,7 +88,7 @@ const desktop = vi.hoisted(() => ({
   shareDiff: vi.fn(async () => ""),
   teamUpdatePatch: vi.fn(async (text: string) => text),
   proposalOnly: false,
-  submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/mod-anything/pull/23"),
+  submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/agent-native/pull/23"),
   list: vi.fn(async () => [] as SourceMod[]),
   current: vi.fn(async (): Promise<string | undefined> => undefined),
   prepare: vi.fn(async () => "managed"),
@@ -1130,7 +1130,6 @@ it("uses the advertised picker capability for catalog discovery", async () => {
   await using app = await fixture();
   const status = await app.handle({ action: "status" });
   expect(catalogFactory).toHaveBeenCalledWith(
-    undefined,
     expect.any(String),
     undefined,
     undefined,
