@@ -143,7 +143,6 @@ export function enqueueGet(input: {
   const { id, appId } = item;
   const existing = entries.get(id);
   if (existing && pending(existing)) return existing.done;
-  const opening = pendingAppSetup(appId);
   const inApp = input.appId === appId && activeEditor() === appId;
   const owned = inApp ? currentModAppChat(appId) : null;
   // Capture the destination and open the existing panel at the click, before
@@ -151,6 +150,7 @@ export function enqueueGet(input: {
   const ref = owned?.ref;
   const job = modJobStore.begin([id], input.catalog);
   if (!job) return Promise.resolve();
+  const opening = pendingAppSetup(appId, !ref && input.appId === appId ? job.id : undefined);
   const controller = new AbortController();
   const { signal } = controller;
   const previous = [...active].filter(

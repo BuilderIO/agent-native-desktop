@@ -11,7 +11,15 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { enableLauncherPreview } from "~/lib/appLauncher";
-import { acquire, closeEditor, editors, setEditor } from "./library";
+import {
+  acquire,
+  closeEditor,
+  editors,
+  pendingAppSetup,
+  setEditor,
+  visibleChatEditor,
+} from "./library";
+import { modJobStore } from "./modJobs";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import {
   applyDispatchCatalog,
@@ -449,3 +457,49 @@ it.each(["Docs", "closed"])(
     }
   },
 );
+
+it("shows the optional installs in the first editor chat without creating another thread", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  enableLauncherPreview();
+  // Other cases already launched Excalidraw and FigCraft. Use an editor
+  // with no existing Recent so the one creation below is the real app chat.
+  const photo = editors.find((app) => app.id === "photocraft")!;
+  try {
+    const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+    await router.load();
+    await using app = await render(<AppRoot router={router} />, { router: false });
+    await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    const ids: string[] = [];
+    await act(async () => {
+      await acquire({ ...photo, url: "about:blank" }, "open", undefined, false, async () => {
+        for (const name of ["Outline", "Palette"]) {
+          const id = photo.id + ":" + name;
+          const job = modJobStore.begin(
+            [id],
+            [{ id, appId: photo.id, name, installed: false, phase: "idle" }],
+          )!;
+          modJobStore.patch(job.id, (j) => ({ ...j, chat: "on-demand", status: "succeeded" }));
+          ids.push(job.id);
+          await pendingAppSetup(photo.id, job.id);
+        }
+      });
+    });
+    await vi.waitFor(() => expect(visibleChatEditor()).toBe(photo.id));
+    const created = dispatchedCommands().filter((command) => command.type === "thread.create");
+    expect(created).toHaveLength(1);
+    const ref = { environmentId: ENVIRONMENT_ID, threadId: created[0]!.threadId };
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(modJobStore.get(id)?.thread).toEqual(ref);
+    expect(useLauncherThreads.getState().get(scopedThreadKey(ref))?.chat).toBe(true);
+    await vi.waitFor(() => expect(app.container.textContent).toContain("Installed Palette"));
+    expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
+  } finally {
+    closeEditor(photo.id);
+    localStorage.removeItem("agent-native:launcher-preview");
+    useLauncherThreads.setState(new Map(), true);
+  }
+});

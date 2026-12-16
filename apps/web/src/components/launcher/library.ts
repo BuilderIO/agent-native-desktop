@@ -329,6 +329,7 @@ type Tab = {
   url: string;
   version: string;
   pendingMods?: ReadonlySet<string>;
+  openingJobs?: ReadonlySet<string>;
 };
 export function canMatchTheme({ app, version, url }: Tab) {
   return (
@@ -806,10 +807,13 @@ export function rememberNativeInstall(id: string, version: string) {
   patch({ library: withInstall(id, version, Date.now()) }, { requireSave: true });
 }
 
-function openTab(app: ArtcraftApp, result: Edition) {
+function openTab(app: ArtcraftApp, result: Edition, openingJobs?: ReadonlySet<string>) {
   recordLaunch(app.id);
   patch({
-    tabs: [...session.tabs, { app, url: result.url, version: result.version }],
+    tabs: [
+      ...session.tabs,
+      { app, url: result.url, version: result.version, ...(openingJobs?.size && { openingJobs }) },
+    ],
     active: app.id,
     requestedMod: null,
     requestedModDigest: undefined,
@@ -917,10 +921,13 @@ export function subscribeLauncherControl(visible: (command: LauncherControl) => 
 
 // An optional mod can be picked before its app finishes opening. Share the
 // verified setup result without waiting for dismissal of the optional screen.
-const openingForMods = new Map<string, Promise<boolean>>();
+const openingForMods = new Map<string, { promise: Promise<boolean>; jobs: Set<string> }>();
 
-export function pendingAppSetup(appId: string) {
-  return openingForMods.get(appId);
+// Only the optional choices made during this acquisition belong to its first chat.
+export function pendingAppSetup(appId: string, jobId?: string) {
+  const opening = openingForMods.get(appId);
+  if (jobId) opening?.jobs.add(jobId);
+  return opening?.promise;
 }
 
 // The Store holds the exact mod selection. Preparing its prerequisite never
@@ -929,7 +936,7 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
   if (signal.aborted || !canLaunch(app)) return false;
   if (app.id === "worldmonitor" || app.id === "drawdb") return true;
   if (session.library.installed[app.id]) return true;
-  const opening = openingForMods.get(app.id);
+  const opening = pendingAppSetup(app.id);
   if (opening) return (await opening) && !signal.aborted;
   if (session.busy) return false;
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
@@ -990,8 +997,10 @@ export async function acquire(
       ...(modId ? { modId } : {}),
     });
   }
-  const readiness = beforeOpen ? Promise.withResolvers<boolean>() : null;
-  if (readiness) openingForMods.set(app.id, readiness.promise);
+  const readiness = beforeOpen
+    ? { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() }
+    : null;
+  if (readiness) openingForMods.set(app.id, readiness);
   patch({ busy: app.id, error: "" });
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
@@ -1139,7 +1148,7 @@ export async function acquire(
       if (reopenAppFlowy) {
         recordLaunch(app.id);
         setEditor(app.id);
-      } else openTab(app, result);
+      } else openTab(app, result, readiness?.jobs);
     }
   } catch (error) {
     trackDesktopEvent(action === "get" ? "desktop.app.install_failed" : "desktop.app.open_failed", {
