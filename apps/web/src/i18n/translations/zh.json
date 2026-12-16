@@ -7137,7 +7137,7 @@
   "f9696e3777df6c84": "DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.",
   "4cef130fc3685afc": "可编辑一个本地项目。此处不支持渲染和导出。",
   "10ee5f312e08a366": "使用原版应用。此处无法编辑源代码。",
-  "e90532648b333ec9": "嵌入式预览使用独立的本地配置。选择“窗口选项 → 安装为 Mac 应用”即可使用 T3 Connect 原生登录和自动发现功能。",
+  "6dc113bff9fe0f93": "嵌入式 T3 使用独立的本地配置。选择“窗口选项 → 安装为 Mac 应用”即可使用 T3 Connect 原生登录和自动发现功能。",
   "0796200f95a9be9f": "OpenCode 运行本地服务器和使用独立配置的网页客户端。",
   "2a360e09a433032d": "模组在本地网页版中运行，部分桌面专属功能可能不可用。",
   "db55df26be4bc315": "Could not load Community apps.",
