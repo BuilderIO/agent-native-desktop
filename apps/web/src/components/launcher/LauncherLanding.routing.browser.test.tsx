@@ -1,7 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, type ThreadId } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -12,6 +12,8 @@ import { enableLauncherPreview } from "~/lib/appLauncher";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import {
   currentWorkspaceAppMode,
+  selectedWorkspaceAppKey,
+  toggleWorkspaceAppChat,
   applyDispatchCatalog,
   DESKTOP_WORKSPACES,
   workspaceAppEntries,
@@ -32,8 +34,10 @@ import {
   dispatchedCommands,
   answerRpc,
   installFakeEnvironment,
+  threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
+import { acquire, closeEditor } from "./library";
 import { act, render } from "../../../test/render";
 
 // Exercise the production launcher, routing and composer with a fake socket and controlled scratch creation.
@@ -81,7 +85,8 @@ vi.mock("~/hooks/useScratchProject", () => ({
 
 async function renderLauncher() {
   await using stack = new AsyncDisposableStack();
-  stack.use(installFakeEnvironment([], { providers: [], acceptCommands: true }));
+  const plain = { ...threadWithHistory("hi", 1), title: "hi" };
+  stack.use(installFakeEnvironment([plain], { providers: [], acceptCommands: true }));
   const launch = vi.fn(() => Effect.never);
   stack.use(answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, launch));
   __setClientSettingsForTests({
@@ -115,6 +120,7 @@ async function renderLauncher() {
   }
   async function typePrompt(id: ThreadId, text: string) {
     await userEvent.click(editor);
+    if (draft(id)) await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
     await userEvent.keyboard(text);
     await vi.waitFor(() => expect(draft(id)).toBe(text));
   }
@@ -140,6 +146,7 @@ async function renderLauncher() {
     );
     if (chat) await showChat();
     else await vi.waitFor(() => expect(router.state.status).toBe("idle"));
+    return ThreadId.make(router.state.location.pathname.split("/").at(-1)!);
   }
   async function openMailThreeTimes() {
     for (let i = 0; i < 3; i++) {
@@ -177,18 +184,36 @@ async function renderLauncher() {
     await expect.element(editor).toHaveTextContent("amber");
   }
 
-  async function selectRecent(id: ThreadId, text: string) {
+  async function clickRecent(id: ThreadId) {
     const key = scopedThreadKey(ref(id));
     const row = app.container.querySelector<HTMLElement>('[data-sidebar-row="' + key + '"]')!;
+    const rect = row.getBoundingClientRect();
+    expect(
+      document
+        .elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        ?.closest("[data-sidebar-row]"),
+    ).toBe(row);
     await page.elementLocator(row).click();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(path(id)));
+    await vi.waitFor(() => expect(router.state.status).toBe("idle"));
+    await vi.waitFor(() =>
+      expect(
+        app.container
+          .querySelector("[data-sidebar-row][aria-current]")
+          ?.getAttribute("data-sidebar-row"),
+      ).toBe(key),
+    );
+  }
+
+  async function selectRecent(id: ThreadId, text: string) {
+    await clickRecent(id);
     await showChat();
     await expect.element(editor).toHaveTextContent(text);
     expect(draft(id)).toBe(text);
   }
 
   async function restoreDrafts() {
-    // Simulate a fresh window with only the persisted composer state.
+    // Drop the live strips and restore the persisted drafts and layouts.
     await button("My Apps").first().click();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
     await act(async () => {
@@ -208,6 +233,10 @@ async function renderLauncher() {
   }
   const resources = stack.move();
   return {
+    app,
+    router,
+    plain,
+    clickRecent,
     created,
     draft,
     editor,
@@ -291,5 +320,141 @@ it("shares New tab in Clips but reopens the independent Docs conversation from M
 
   expect([draft(clips), draft(docs)]).toEqual(["amber", "violet"]);
   expect(created()).toHaveLength(2);
+  launcher.expectNoSends();
+});
+
+it("switches full-page apps and ordinary chats through Recent without changing the outgoing layout", async () => {
+  await using launcher = await renderLauncher();
+  const { router, plain, openFromHome, created, editor, clickRecent, app, expectThread } = launcher;
+  const openEditor = async (id: string, name: string) => {
+    if (router.state.location.pathname !== "/")
+      await page.getByRole("button", { name: "My Apps", exact: true }).first().click();
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await act(async () => {
+      await acquire(
+        { id, name, url: "about:blank", category: "Drawing", summary: "", source: "" },
+        "open",
+      );
+    });
+    await vi.waitFor(() => expect(router.state.location.pathname).toContain(ENVIRONMENT_ID));
+    return created().at(-1)!.threadId;
+  };
+  try {
+    const photo = await openEditor("photocraft", "PhotoCraft");
+    const draw = await openEditor("excalidraw", "Excalidraw");
+    const frame = () =>
+      app.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
+    const drawing = frame().contentDocument!;
+    drawing.body.dataset.unsaved = "ink";
+    const docs = await openFromHome("Docs");
+    await launcher.typePrompt(docs, "amber");
+    const calendar = await openFromHome("Calendar", false);
+    if (currentWorkspaceAppMode() === "panel")
+      await act(() => {
+        toggleWorkspaceAppChat();
+      });
+    const expectCalendar = async () => {
+      expectThread(calendar);
+      expect(selectedWorkspaceAppKey()).toBe(
+        shellAppKey(workspaceAppEntries().find((app) => app.displayName === "Calendar")!),
+      );
+      await expect.element(editor).not.toBeVisible();
+    };
+    await expectCalendar();
+    await clickRecent(calendar);
+    await expectCalendar();
+    for (const [id, name] of [
+      [photo, "PhotoCraft"],
+      [draw, "Excalidraw"],
+    ] as const) {
+      await clickRecent(id);
+      await expect
+        .element(
+          page
+            .getByRole("navigation", { name: "Open apps" })
+            .getByRole("button", { name, exact: true }),
+        )
+        .toHaveAttribute("aria-current", "page");
+      expect(selectedWorkspaceAppKey()).toBeNull();
+      await expect.element(editor).not.toBeVisible();
+      await clickRecent(calendar);
+      await expectCalendar();
+    }
+    await clickRecent(plain.id);
+    expect(selectedWorkspaceAppKey()).toBeNull();
+    await expect.element(editor).toBeVisible();
+    await launcher.typePrompt(plain.id, "hi there");
+    await act(() => router.history.back());
+    await vi.waitFor(() => expectThread(calendar));
+    await expectCalendar();
+    await clickRecent(docs);
+    await expect.element(editor).toBeVisible();
+    await expect.element(editor).toHaveTextContent("amber");
+    await clickRecent(calendar);
+    await expectCalendar();
+    await launcher.showChat();
+    await clickRecent(plain.id);
+    await expect.element(editor).toHaveTextContent("hi there");
+    await clickRecent(calendar);
+    await expect.element(editor).toBeVisible();
+    await clickRecent(draw);
+    expect(frame().contentDocument).toBe(drawing);
+    expect(drawing.body.dataset.unsaved).toBe("ink");
+    launcher.expectNoSends();
+  } finally {
+    await act(() => {
+      closeEditor("photocraft");
+      closeEditor("excalidraw");
+    });
+  }
+});
+
+it("restores each Recent's selected tabs, closed pane and chat after losing window-local state", async () => {
+  await using launcher = await renderLauncher();
+  const { clickRecent, editor, openFromHome, typePrompt, shareDocsTab, app } = launcher;
+  const tabs = () =>
+    Array.from(app.container.querySelectorAll("[data-launcher-tab-target]"), (node) => [
+      node.textContent,
+      node.hasAttribute("aria-current"),
+    ]);
+  const button = (name: string) =>
+    page.getByRole("navigation", { name: "Open apps" }).getByRole("button", { name, exact: true });
+  const calendar = await openFromHome("Calendar");
+  await typePrompt(calendar, "amber");
+  await shareDocsTab(calendar);
+  await act(() => {
+    toggleWorkspaceAppChat();
+  });
+  await expect.element(editor).not.toBeVisible();
+  const docs = await openFromHome("Docs");
+  await typePrompt(docs, "violet");
+  await launcher.restoreDrafts();
+  await clickRecent(calendar);
+  await vi.waitFor(() =>
+    expect(tabs()).toEqual([
+      ["Calendar", false],
+      ["Docs", true],
+    ]),
+  );
+  await expect.element(editor).not.toBeVisible();
+  await clickRecent(docs);
+  expect(tabs()).toEqual([["Docs", true]]);
+  await expect.element(editor).toBeVisible();
+  await expect.element(editor).toHaveTextContent("violet");
+  await button("Close app pane").click();
+  await clickRecent(calendar);
+  await button("Calendar").click();
+  await button("Close Docs").click();
+  await vi.waitFor(() => expect(tabs()).toEqual([["Calendar", true]]));
+  await launcher.restoreDrafts();
+  await clickRecent(docs);
+  expect(tabs()).toEqual([]);
+  expect(selectedWorkspaceAppKey()).toBeNull();
+  await expect.element(editor).toHaveTextContent("violet");
+  await clickRecent(calendar);
+  expect(tabs()).toEqual([["Calendar", true]]);
+  await expect.element(editor).not.toBeVisible();
+  await launcher.showChat();
+  await expect.element(editor).toHaveTextContent("amber");
   launcher.expectNoSends();
 });

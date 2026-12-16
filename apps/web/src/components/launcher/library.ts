@@ -495,7 +495,7 @@ export function setEditor(
   });
 }
 
-async function restoreLocalTab(id: string, chat: boolean) {
+async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
   // Hide the previous guest before the route can associate it with this thread.
   setEditor(null);
   const requestedFrom = selection;
@@ -505,21 +505,22 @@ async function restoreLocalTab(id: string, chat: boolean) {
     const tab = await loadLocalTab(app);
     if (requestedFrom !== selection) return;
     patch({ tabs: [...session.tabs, tab] });
-    restoreEditorTab(id, chat);
+    restoreEditorTab(id, chat, hidden);
   } catch {
     if (requestedFrom === selection)
       patch({ error: m(msg("Could not open this app. Try again.")) });
   }
 }
 
-export function restoreEditorTab(id: string, chat: boolean) {
+export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   if (!session.tabs.some((tab) => tab.app.id === id)) {
-    if (id.startsWith("local:")) return restoreLocalTab(id, chat);
+    if (id.startsWith("local:")) return restoreLocalTab(id, chat, hidden);
+    setEditor(null);
     const app = editors.find((entry) => entry.id === id);
     if (!app || !session.library.installed[id]) return;
     void acquire(app, "open").then(() => {
       if (session.active === id && session.tabs.some((tab) => tab.app.id === id)) {
-        restoreEditorTab(id, chat);
+        restoreEditorTab(id, chat, hidden);
       }
     });
     return;
@@ -530,7 +531,8 @@ export function restoreEditorTab(id: string, chat: boolean) {
     return;
   }
   setEditor(id, true);
-  if (!chat) toggleEditorChat();
+  if (hidden) setAppPaneHidden(true);
+  else if (!chat) toggleEditorChat();
 }
 export async function openEditorMods(app: ArtcraftApp) {
   await acquire(app, "open");
