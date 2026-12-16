@@ -6,7 +6,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeStreamConsumers from "node:stream/consumers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import * as Yauzl from "yauzl";
 import {
   DBEAVER_ASSISTANT,
   DBEAVER_RELEASE,
@@ -27,8 +29,24 @@ const BUILD_SCRIPT = NodePath.join(
   import.meta.dirname,
   "../../../../native/dbeaver-assistant/build.ts",
 );
-const COMMITTED_PAYLOAD_CLASS_SHA256 =
-  "3c6ba482e0969b0eee93e12b3da057a9edfcd8d5f380ddb824133afdee8d0afd";
+
+async function inspectAssistantJar(path: string) {
+  const zip = await Yauzl.openPromise(path, { autoClose: false });
+  try {
+    const entries: string[] = [];
+    let payload: Buffer | undefined;
+    for await (const entry of zip.eachEntry()) {
+      entries.push(entry.fileName);
+      if (entry.fileName === "com/agentnative/dbeaver/assistant/Payload.class") {
+        payload = await NodeStreamConsumers.buffer(await zip.openReadStreamPromise(entry));
+      }
+    }
+    if (!payload) throw new Error(`Missing Payload.class in ${path}`);
+    return { entries: entries.sort(), payload };
+  } finally {
+    zip.close();
+  }
+}
 
 function findLocalJdk(): string | null {
   const candidates = [
@@ -1104,7 +1122,17 @@ describe("DBeaverApp", () => {
       }
       const javac = NodePath.join(jdk, "bin", "javac");
       const jarBin = NodePath.join(jdk, "bin", "jar");
-      NodeChildProcess.execFileSync(javac, ["--release", "21", "-d", stubCls, ...stubFiles]);
+      // These short-lived compilers spend most of their CPU optimizing javac itself on shared CI.
+      // Limit JIT work in the fixture JVMs only. Both builds still target Java 21.
+      const env = {
+        ...process.env,
+        JAVA_TOOL_OPTIONS: [process.env.JAVA_TOOL_OPTIONS, "-XX:TieredStopAtLevel=1"]
+          .filter(Boolean)
+          .join(" "),
+      };
+      NodeChildProcess.execFileSync(javac, ["--release", "21", "-d", stubCls, ...stubFiles], {
+        env,
+      });
       NodeChildProcess.execFileSync(jarBin, [
         "--create",
         "--file",
@@ -1117,38 +1145,30 @@ describe("DBeaverApp", () => {
       const out1 = NodePath.join(root, "built-1.jar");
       const out2 = NodePath.join(root, "built-2.jar");
       for (const out of [out1, out2]) {
-        NodeChildProcess.execFileSync(process.execPath, [
-          BUILD_SCRIPT,
-          "--jdk",
-          jdk,
-          "--dbeaver",
-          fakeEclipse,
-          "--package",
-          REVIEWED_PACKAGE,
-          "--skip-tests",
-          "--out",
-          out,
-        ]);
+        NodeChildProcess.execFileSync(
+          process.execPath,
+          [
+            BUILD_SCRIPT,
+            "--jdk",
+            jdk,
+            "--dbeaver",
+            fakeEclipse,
+            "--package",
+            REVIEWED_PACKAGE,
+            "--skip-tests",
+            "--out",
+            out,
+          ],
+          { env },
+        );
       }
 
       const bytes1 = await NodeFSP.readFile(out1);
       const bytes2 = await NodeFSP.readFile(out2);
       expect(sha256(bytes1)).toBe(sha256(bytes2));
 
-      const listJar = (jarFile: string) =>
-        NodeChildProcess.execFileSync(jarBin, ["tf", jarFile], { encoding: "utf8" })
-          .trim()
-          .split("\n")
-          .sort();
-      expect(listJar(out1)).toEqual(listJar(REVIEWED_JAR));
-
-      const unpacked = NodePath.join(root, "unpacked");
-      await NodeFSP.mkdir(unpacked);
-      NodeChildProcess.execFileSync(jarBin, ["xf", out1], { cwd: unpacked });
-      const payloadBytes = await NodeFSP.readFile(
-        NodePath.join(unpacked, "com", "agentnative", "dbeaver", "assistant", "Payload.class"),
-      );
-      expect(sha256(payloadBytes)).toBe(COMMITTED_PAYLOAD_CLASS_SHA256);
+      const [built, reviewed] = await Promise.all([out1, REVIEWED_JAR].map(inspectAssistantJar));
+      expect(built).toEqual(reviewed);
     },
   );
 });
