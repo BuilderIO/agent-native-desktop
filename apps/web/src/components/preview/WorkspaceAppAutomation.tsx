@@ -175,7 +175,7 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "acquireApp") {
               response = isVisible(request.threadId)
                 ? await acquireById(input.app, input.action)
-                : { status: "unavailable", message: "Open this chat to use the launcher." };
+                : { status: "unavailable" };
             } else if (input.operation === "readElements") {
               response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "liveContext") {

@@ -1048,16 +1048,12 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
 export async function acquireById(id: string, action: "get" | "open") {
   const app = editors.find((entry) => entry.id === id);
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
-    return { status: "unavailable" as const, message: "That app cannot be " + action + "ed here." };
-  if (session.busy)
-    return { status: "busy" as const, message: "Another app is installing. Try again shortly." };
+    return { status: "unavailable" as const };
+  if (session.busy) return { status: "busy" as const };
   await acquire(app, action);
   if (session.tabs.some((tab) => tab.app.id === app.id))
-    return { status: "opened" as const, message: app.name + " is open." };
-  return {
-    status: "failed" as const,
-    message: session.error || "The launcher could not finish. Use Try again in the launcher.",
-  };
+    return { status: "opened" as const, detail: app.name };
+  return { status: "failed" as const, detail: session.error };
 }
 
 export async function acquire(

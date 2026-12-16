@@ -1102,10 +1102,17 @@ const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
     })
     .pipe(Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })));
   const record = asRecord(result);
-  return {
-    status: (record?.status as typeof AppAcquireResult.Type.status) ?? "failed",
-    message: typeof record?.message === "string" ? record.message : "The launcher did not answer.",
-  };
+  const status = (record?.status as typeof AppAcquireResult.Type.status) ?? "failed";
+  const detail = typeof record?.detail === "string" ? record.detail : "";
+  const message =
+    status === "opened"
+      ? `${detail || "The app"} is open.`
+      : status === "busy"
+        ? "Another app is installing. Try again shortly."
+        : status === "unavailable"
+          ? `That app cannot be ${input.action === "get" ? "installed" : "opened"} here, or this chat is not visible.`
+          : detail || "The launcher could not finish. Use Try again in the launcher.";
+  return { status, message };
 });
 
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
