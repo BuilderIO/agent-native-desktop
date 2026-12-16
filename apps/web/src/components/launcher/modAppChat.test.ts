@@ -31,7 +31,7 @@ const threadRoute = {
   params: { environmentId: "local", threadId: "mention-thread" },
 };
 
-it.each(["figcraft", "photo-copy-3", "blender", "dbeaver", "appflowy", "agent-native-git"])(
+it.each(["figcraft", "photo-copy-3", "dbeaver", "appflowy", "agent-native-git"])(
   "shows the mention chat beside the %s editor",
   async (id) => {
     setEditor(id);
@@ -43,7 +43,7 @@ it.each(["figcraft", "photo-copy-3", "blender", "dbeaver", "appflowy", "agent-na
 );
 
 it("ignores an editor mention that arrives after the person switched editors", async () => {
-  setEditor("blender");
+  setEditor("dbeaver");
   const navigate = vi.fn(async () => {});
   await showAppMention({ navigate } as unknown as AnyRouter, "editor:figcraft", ref);
   expect(navigate).not.toHaveBeenCalled();

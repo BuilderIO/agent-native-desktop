@@ -85,15 +85,6 @@ const desktopTools = [
     source: "https://github.com/pingdotgg/t3code",
   },
   {
-    id: "blender",
-    name: "Blender",
-    category: "3D",
-    get summary() {
-      return m(msg("Model, animate and render 3D scenes."));
-    },
-    source: "https://github.com/blender/blender",
-  },
-  {
     id: "appflowy",
     name: "AppFlowy",
     category: "Documents",

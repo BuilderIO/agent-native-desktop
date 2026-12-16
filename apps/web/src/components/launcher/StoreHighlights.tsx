@@ -857,27 +857,6 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Only the selection and your question are sent. Nothing is edited for you."),
     ],
   ],
-  blender: [
-    [
-      msg("3D modeling and materials"),
-      msg(
-        "Build objects from simple shapes or sculpt fine details as if you were working with clay.",
-      ),
-      msg("Paint surfaces and give them the qualities of materials like glass, metal or fabric."),
-    ],
-    [
-      msg("Animation and effects"),
-      msg("Give a character a skeleton so you can pose it and animate a performance."),
-      msg("Simulate motion such as a flag blowing in the wind or objects falling and colliding."),
-    ],
-    [
-      msg("Lighting and rendering"),
-      msg("Place cameras and lights to frame a shot and set the mood."),
-      msg(
-        "Render stills or animation, combine the results with live footage and edit the final sequence.",
-      ),
-    ],
-  ],
   dbeaver: [
     [
       msg("Browse and query"),
