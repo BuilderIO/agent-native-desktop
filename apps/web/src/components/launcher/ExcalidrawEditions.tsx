@@ -35,11 +35,11 @@ export function ExcalidrawEditions({
 
   const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets("excalidraw"));
   const [candidate, stage] = useState<{
-    pending: ReadonlySet<string>;
+    pending: ReadonlySet<string> | undefined;
     url: string;
     version: string;
   } | null>(null);
-  const [ready, setReady] = useState<ReadonlySet<string> | null>(null);
+  const [ready, setReady] = useState<ReadonlySet<string> | undefined | null>(null);
   const staged = !busy && !hasLocal && candidate?.pending === pending ? candidate : null;
   const confirmCopy = useStableCallback(() =>
     requestConfirmDialog(
@@ -50,9 +50,10 @@ export function ExcalidrawEditions({
   );
 
   const refreshLocal = visible && !onWebsite && !copying;
+  // A website tab moves to the local edition once one is active. Only the menu choice keeps the website.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetch the edition actually committed by the host after the queue drains.
   useEffect(() => {
-    if (!pending?.size || busy || (hasLocal && !refreshLocal)) return;
+    if (busy || (hasLocal && (!pending?.size || !refreshLocal))) return;
     const controller = new AbortController();
     const { signal } = controller;
     void source({ action: "editorStatus", id: "excalidraw" })

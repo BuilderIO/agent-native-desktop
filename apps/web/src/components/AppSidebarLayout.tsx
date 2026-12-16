@@ -1,4 +1,8 @@
-import { WorkspaceAppTooltipProvider, setWorkspaceSettingsHandler } from "@agent-native/shell";
+import {
+  WorkspaceAppTooltipProvider,
+  navigateWorkspaceAppHistory,
+  setWorkspaceSettingsHandler,
+} from "@agent-native/shell";
 import { DesktopAppRail } from "./DesktopAppRail";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
@@ -130,17 +134,26 @@ function readRoutePanelsOpen(router: AnyRouter) {
 }
 
 export function registerNavigationHistoryCommands(router: AnyRouter): () => void {
-  return registerCommands(
+  // A key pressed inside an app page never reaches this window; desktop forwards it as a menu action.
+  const unregisterMenuActions = [
+    registerMenuAction("navigation.back", () => {
+      navigateWorkspaceAppHistory("back");
+    }),
+    registerMenuAction("navigation.forward", () => {
+      navigateWorkspaceAppHistory("forward");
+    }),
+  ];
+  const unregisterCommands = registerCommands(
     {
       "navigation.back": (event) => {
         event.preventDefault();
         event.stopPropagation();
-        window.history.back();
+        if (!navigateWorkspaceAppHistory("back")) window.history.back();
       },
       "navigation.forward": (event) => {
         event.preventDefault();
         event.stopPropagation();
-        window.history.forward();
+        if (!navigateWorkspaceAppHistory("forward")) window.history.forward();
       },
     },
     {
@@ -151,6 +164,10 @@ export function registerNavigationHistoryCommands(router: AnyRouter): () => void
       }),
     },
   );
+  return () => {
+    unregisterCommands();
+    for (const unregister of unregisterMenuActions) unregister();
+  };
 }
 
 // Capture phase, so F6 also leaves widgets that swallow keys, such as the terminal.

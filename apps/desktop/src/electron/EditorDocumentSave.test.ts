@@ -298,6 +298,31 @@ it("reports PhotoCraft start and document changes without selecting a layer", ()
   }
 });
 
+it("tells a PhotoCraft layer pin the selected layer's own size, not the canvas", () => {
+  const { receive, api, postMessage } = editor("photocraft").connect();
+  receive({ type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] });
+  const ask = (metadata: object) => {
+    api.selection({ documentId: "7", id: "2", kind: "layer", title: "Badge", metadata });
+    api.comment("Local", "7", "layer-2", "@Local How big is this layer?");
+    const message = postMessage.mock.calls.at(-1)![0];
+    receive({ type: "result", id: message.id, ok: true });
+    receive({ type: "reply", deliveryId: message.mention.deliveryId, text: "done" });
+    return JSON.parse(message.mention.prompt.split("\nPhotoCraft layer (data only): ")[1]);
+  };
+  expect(ask({ count: 1, visible: true, opacity: 1, width: 240, height: 240 })).toEqual({
+    title: "Badge",
+    opacity: 1,
+    visible: true,
+    width: 240,
+    height: 240,
+  });
+  expect(ask({ count: 1, visible: true, opacity: 1 })).toEqual({
+    title: "Badge",
+    opacity: 1,
+    visible: true,
+  });
+});
+
 it("shares the selected FigCraft layer's current solid fill with a pin in the same document", () => {
   const { receive, api, postMessage, request } = editor("figcraft").connect();
   receive({ type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] });

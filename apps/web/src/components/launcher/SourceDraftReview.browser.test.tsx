@@ -198,10 +198,11 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
   const read = vi.fn(async () => ({ draftDigest: digest }));
   source.mockReset().mockImplementation(({ action, reviewedPatch }) => {
     if (action === "sourceDraft") return read();
-    if (action === "editorReview") return Promise.resolve({ patch });
+    if (action === "editorReview") return review();
     if (action === "editorApplyDraft") apply(reviewedPatch);
     return Promise.resolve({ applied: true });
   });
+  const review = vi.fn(async () => ({ patch }));
   setEditor(id, true);
   try {
     read.mockResolvedValueOnce({ draftDigest: "" });
@@ -233,7 +234,11 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
     await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeEnabled();
     expect(button.query()).toBeNull();
     expect(detail).not.toHaveBeenCalled();
+    // The Auto turn builds on its own. A stale review falls back to the exact-edit Apply.
+    review.mockResolvedValueOnce({ patch: `${patch}\n` });
     await screen.rerender(view());
+    await vi.waitFor(() => expect(detail).toHaveBeenCalled());
+    expect(apply).not.toHaveBeenCalled();
     expect(detail).toHaveBeenCalledWith(
       expect.objectContaining({ threadId: thread.id, itemId: item.id }),
     );
