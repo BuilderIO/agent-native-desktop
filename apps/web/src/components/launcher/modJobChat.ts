@@ -24,6 +24,30 @@ export type ModJobGateway = {
 
 const inFlight = new Map<string, Promise<ModJobThread | null>>();
 
+/** The launcher has resolved the app's own Recent. Leave explicit Ask and adaptation chats alone. */
+export function bindOpeningModJobs(
+  store: ModJobStore,
+  ids: ReadonlySet<string>,
+  thread: ModJobThread,
+): boolean {
+  let bound = false;
+  for (const id of ids) {
+    const job = store.get(id);
+    if (
+      !job ||
+      job.chat !== "on-demand" ||
+      job.thread ||
+      job.asked ||
+      job.status === "cancelled" ||
+      inFlight.has(id)
+    )
+      continue;
+    store.patch(id, (current) => ({ ...current, thread, chat: "ready" }));
+    bound = true;
+  }
+  return bound;
+}
+
 /** Creates the job's conversation once, silently. A failure leaves the job working without chat. */
 export function attachModJobChat(
   store: ModJobStore,

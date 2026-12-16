@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { modJobStore } from "./modJobs";
 import type { ReviewedMod } from "./useReviewedMods";
 
+const pendingAppSetup = vi.hoisted(() => vi.fn(() => undefined));
 const source = vi.hoisted(() => vi.fn());
 const trackDesktopEvent = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/analytics", () => ({ trackDesktopEvent, classifyErrorCategory: vi.fn() }));
@@ -9,7 +10,7 @@ vi.mock("./sourceClient", () => ({ hasSource: true, source }));
 vi.mock("./library", () => ({
   noteModChanges: vi.fn(),
   useLibrary: () => ({ tabs: [] }),
-  pendingAppSetup: () => undefined,
+  pendingAppSetup,
   activeEditor: () => null,
   editors: [{ id: "t3" }, { id: "excalidraw" }],
   acquireForMod: async () => true,
@@ -132,9 +133,12 @@ it.each([true, false])(
           .filter((job) => job.items.some((item) => ids.includes(item.id)))
           .map((job) => job.id)
           .toSorted();
-      const work = snapshot().install([...ids, ids[0]!]);
+      pendingAppSetup.mockClear();
+      const work = snapshot(true, "excalidraw").install([...ids, ids[0]!]);
       const original = jobs();
       expect(original).toHaveLength(2);
+      expect(pendingAppSetup).toHaveBeenCalledTimes(2);
+      for (const id of original) expect(pendingAppSetup).toHaveBeenCalledWith("excalidraw", id);
       await vi.waitFor(() => expect(dispatched).toEqual(cold ? ids : [ids[0]]));
       Object.assign(rows[0]!, { installed: true, phase: "installed" });
       await snapshot().refresh();

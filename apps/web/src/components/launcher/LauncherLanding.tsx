@@ -19,6 +19,8 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useAllEnvironmentShellsBootstrapped } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { appThread } from "./appThread";
+import { bindOpeningModJobs } from "./modJobChat";
+import { modJobStore } from "./modJobs";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { readThreadLayout } from "~/appChatStore";
 import {
@@ -59,6 +61,7 @@ export function LauncherLanding() {
         key={editor.app.id}
         tab={`editor:${editor.app.id}`}
         name={editor.app.name}
+        openingJobs={editor.openingJobs}
         entry={null}
       />
     );
@@ -97,10 +100,12 @@ function AppRecent({
   tab,
   name,
   entry,
+  openingJobs,
 }: {
   tab: LauncherTabKey;
   name: string;
   entry: ShellAppEntry | null;
+  openingJobs?: ReadonlySet<string> | undefined;
 }) {
   const router = useRouter();
   const gt = useGT();
@@ -120,8 +125,9 @@ function AppRecent({
     const saved = readThreadLayout(key);
     if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
     const chat =
-      useLauncherThreads.getState().get(key)?.chat ??
-      (!!entry && currentWorkspaceAppMode() === "panel");
+      (openingJobs && bindOpeningModJobs(modJobStore, openingJobs, ref)) ||
+      (useLauncherThreads.getState().get(key)?.chat ??
+        (!!entry && currentWorkspaceAppMode() === "panel"));
     showThreadTab(key, tab, chat, name);
     await router.navigate({ to: "/$environmentId/$threadId", params: ref });
   });
