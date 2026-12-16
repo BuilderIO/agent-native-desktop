@@ -6,10 +6,11 @@ export type ReviewedMod = {
   description: string;
   setupGB?: number;
   canAdapt?: boolean;
+  updateAvailable?: boolean;
   installed: boolean;
   reopenRequired?: boolean;
   submitting?: boolean;
-  operation?: "install" | "remove" | "undo";
+  operation?: "install" | "remove" | "update" | "undo";
   disabledReason?: string;
   canUndo: boolean;
   phase: "idle" | "waiting" | "preparing" | "building" | "installed" | "failed" | "cancelled";
@@ -22,6 +23,7 @@ export type ReviewedMods = {
   error?: string;
   canRetry: boolean;
   install(ids: readonly string[]): Promise<void>;
+  update(id: string): Promise<void>;
   remove(id: string): Promise<void>;
   undo(appId: string): Promise<void>;
   refresh(): Promise<void>;
@@ -47,6 +49,7 @@ export type ReviewedStatus = Pick<
 type Command =
   | "reviewedList"
   | "reviewedInstall"
+  | "reviewedUpdate"
   | "reviewedRemove"
   | "reviewedUndo"
   | "reviewedRetry"
@@ -143,7 +146,7 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
 async function request(action: Command, ids: readonly string[] = []) {
   if (!hasSource) return;
   if (
-    (action === "reviewedInstall" || action === "reviewedRetry") &&
+    (action === "reviewedInstall" || action === "reviewedRetry" || action === "reviewedUpdate") &&
     ids.length &&
     ids.every((id) => state.items.some((item) => item.id === id && item.submitting))
   )
@@ -158,7 +161,8 @@ async function request(action: Command, ids: readonly string[] = []) {
   const job =
     action === "reviewedInstall"
       ? modJobStore.begin(ids, state.items)
-      : action === "reviewedRetry"
+      : action === "reviewedRetry" &&
+          !previousItems.some((item) => item.operation === "update" && ids.includes(item.id))
         ? modJobStore.resume(ids)
         : undefined;
   if (job) {
@@ -199,7 +203,7 @@ async function request(action: Command, ids: readonly string[] = []) {
   if (action !== "reviewedList") {
     pollFailures = 0;
     const items =
-      action === "reviewedInstall" || action === "reviewedRetry"
+      action === "reviewedInstall" || action === "reviewedRetry" || action === "reviewedUpdate"
         ? previousItems.map((item) =>
             ids.includes(item.id) ? { ...item, submitting: true } : item,
           )
@@ -263,6 +267,7 @@ async function request(action: Command, ids: readonly string[] = []) {
 const refresh = () => request("reviewedList");
 const actions = {
   install: (ids: readonly string[]) => request("reviewedInstall", ids),
+  update: (id: string) => request("reviewedUpdate", [id]),
   remove: (id: string) => request("reviewedRemove", [id]),
   undo: (id: string) => request("reviewedUndo", [id]),
   cancel: (id?: string) => request("reviewedCancel", id ? [id] : []),
