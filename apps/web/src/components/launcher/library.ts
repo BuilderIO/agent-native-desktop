@@ -731,19 +731,25 @@ export function toggleMod(id: string, mod: string, enabled: boolean) {
   });
   preferences(id, { mods: enabled ? [...new Set([...mods, mod])] : mods.filter((v) => v !== mod) });
 }
-function rememberInstall(app: ArtcraftApp, result: Edition) {
+function withInstall(id: string, version: string, checkedAt: number) {
   const library = session.library;
-  const latest = library.installed[app.id];
+  const latest = library.installed[id];
   const saved: Install = {
-    version: result.version,
-    checkedAt: result.checkedAt,
+    version,
+    checkedAt,
     schedule: latest?.schedule ?? "weekly",
     mods: latest?.mods ?? [],
   };
-  patch({
-    library: { ...library, installed: { ...library.installed, [app.id]: saved } },
-    busy: null,
-  });
+  return { ...library, installed: { ...library.installed, [id]: saved } };
+}
+
+function rememberInstall(app: ArtcraftApp, result: Edition) {
+  patch({ library: withInstall(app.id, result.version, result.checkedAt), busy: null });
+}
+
+// A mod can finish installing its app while a different app is opening.
+export function rememberNativeInstall(id: string, version: string) {
+  patch({ library: withInstall(id, version, Date.now()) }, { requireSave: true });
 }
 
 function openTab(app: ArtcraftApp, result: Edition) {
@@ -855,6 +861,14 @@ export function subscribeLauncherControl(visible: (command: LauncherControl) => 
   });
 }
 
+// An optional mod can be picked before its app finishes opening. Share the
+// verified setup result without waiting for dismissal of the optional screen.
+const openingForMods = new Map<string, Promise<boolean>>();
+
+export function pendingAppSetup(appId: string) {
+  return openingForMods.get(appId);
+}
+
 export async function acquire(
   app: ArtcraftApp,
   action: "get" | "open" | "check",
@@ -883,6 +897,8 @@ export async function acquire(
       ...(modId ? { modId } : {}),
     });
   }
+  const readiness = beforeOpen ? Promise.withResolvers<boolean>() : null;
+  if (readiness) openingForMods.set(app.id, readiness.promise);
   patch({ busy: app.id, error: "" });
   try {
     const old = session.library.installed[app.id];
@@ -904,6 +920,12 @@ export async function acquire(
     const nativeGit = isGitDesktopApp(app)
       ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
       : null;
+    // A declined native download returns the original uninstalled status.
+    if (nativeGit && action === "get" && (!nativeGit.git?.installed || !nativeGit.git.version)) {
+      trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
+      patch({ busy: null });
+      return;
+    }
     const nativeAppFlowy =
       app.id === appflowyApp.id ? await source({ action: "appflowyStatus" }) : null;
     const nativeMailspring =
@@ -973,6 +995,7 @@ export async function acquire(
                 : { url: app.url, version: "web", checkedAt: Date.now() };
     // First Get can prepare the app behind an optional selection of reviewed mods.
     // Hold only presentation. The user's choice never waits for a mod build.
+    readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
     if (beforeOpen && requestedFrom === selection) await beforeOpen();
     rememberInstall(app, result);
     if (action === "get") {
@@ -1014,6 +1037,11 @@ export async function acquire(
           : reason,
       retry: () => void acquire(app, action, modId, true),
     });
+  } finally {
+    if (readiness) {
+      readiness.resolve(false);
+      openingForMods.delete(app.id);
+    }
   }
 }
 // A background build changes what will load next. Never reload a live document or chat.

@@ -6,7 +6,10 @@ import { MailspringDetailMods, MailspringSurface } from "./MailspringSurface";
 
 const source = vi.hoisted(() => vi.fn());
 
+const confirm = vi.hoisted(() => vi.fn());
+
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
 
 const status = {
   supported: true,
@@ -41,23 +44,21 @@ it("shows the verified build, launches with the mod and turns local agents on on
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <MailspringSurface />
-      <MailspringDetailMods />
     </GTProvider>,
   );
 
   await expect.element(screen.getByText("Built from 1.26.2 · Engine verified")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Open Mailspring" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Revert my edits" })).toBeDisabled();
-  const agents = screen.getByRole("switch", { name: "Allow local agents to read mail" }).first();
+  confirm.mockResolvedValueOnce(true);
+  const agents = screen.getByRole("button", { name: "Get Local agents" });
   await agents.click();
-  await expect.element(screen.getByText("Read-only").first()).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Remove Local agents" })).toBeVisible();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: true });
 
   await screen.getByRole("button", { name: "Open Mailspring" }).click();
   expect(source).toHaveBeenCalledWith({ action: "mailspringLaunch", enabled: true });
-  await expect
-    .element(screen.getByRole("switch", { name: "Allow local agents to read mail" }).first())
-    .toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeDisabled();
 });
 
 it("keeps a missing legacy Mailspring install read-only and refreshes without reinstalling", async () => {
@@ -110,9 +111,56 @@ it("says Connected while agents can reach the open Mailspring and lets the user 
     </GTProvider>,
   );
   await expect.element(screen.getByText(/^Connected\./)).toBeVisible();
-  const agents = screen.getByRole("switch", { name: "Allow local agents to read mail" }).first();
+  const agents = screen.getByRole("button", { name: "Remove Local agents" });
   await expect.element(agents).toBeEnabled();
   await agents.click();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: false });
   await expect.element(screen.getByText(/^Connected\./)).not.toBeInTheDocument();
+});
+
+it("shows Mailspring mods as Store cards and asks before letting agents read mail", async () => {
+  source.mockReset();
+  confirm.mockReset();
+  let agents = false;
+  source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
+    if (req.action === "mailspringSetAgents") agents = req.enabled === true;
+    return { mailspring: { ...status, agentsEnabled: agents } };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <MailspringDetailMods />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove Keyboard palette" }))
+    .toBeEnabled();
+  await screen.getByRole("button", { name: "Keyboard palette", exact: true }).click();
+  await expect.element(screen.getByRole("img", { name: /keyboard palette/ })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+
+  confirm.mockResolvedValueOnce(false);
+  await screen.getByRole("button", { name: "Get Local agents" }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeEnabled();
+  expect(source).not.toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: true });
+
+  confirm.mockResolvedValueOnce(true);
+  await screen.getByRole("button", { name: "Get Local agents" }).click();
+  await expect.element(screen.getByRole("button", { name: "Remove Local agents" })).toBeEnabled();
+  expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: true });
+  await screen.getByRole("button", { name: "Remove Local agents" }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeEnabled();
+  expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it("keeps Get unavailable while Mailspring is open or not installed", async () => {
+  source.mockReset();
+  source.mockResolvedValue({ mailspring: { ...status, running: true, modEnabled: false } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <MailspringDetailMods />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Get Keyboard palette" })).toBeEnabled();
 });

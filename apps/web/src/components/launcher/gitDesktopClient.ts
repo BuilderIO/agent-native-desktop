@@ -82,6 +82,7 @@ export interface GitDesktopContext {
 export interface GitDesktopStatus {
   readonly supported: boolean;
   readonly installed: boolean;
+  readonly edition?: boolean;
   readonly version: string | null;
   readonly revision: string | null;
   readonly appPath: string | null;

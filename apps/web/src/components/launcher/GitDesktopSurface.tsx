@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { deliverGitRequest, useGitDesktopBridge } from "./gitDesktopBridge";
+import { GitDesktopSourceEditor } from "./GitDesktopSourceEditor";
 import {
   gitAction,
   gitInstall,
@@ -45,6 +46,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
   const [state, setState] = useState<GitDesktopStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [shareSelection, setShareSelection] = useState(false);
   const [findings, setFindings] = useState<readonly GitDesktopFinding[]>([]);
@@ -223,7 +225,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
                   <ExternalLinkIcon />
                   {busy === "launch" ? <T>Opening…</T> : <T>Open</T>}
                 </Button>
-                {!state.running ? (
+                {!state.running && !state.edition ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -275,9 +277,7 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
             role="status"
             className="rounded-lg border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground"
           >
-            {delivery.delivered
-              ? gt("Sent a question from Agent Native Git. Open the Agents tab to follow along.")
-              : delivery.reason}
+            {delivery.delivered ? gt("Sent a question from Agent Native Git.") : delivery.reason}
           </p>
         ) : null}
 
@@ -387,6 +387,17 @@ export function GitDesktopSurface({ visible = true }: { readonly visible?: boole
           <p className="text-sm text-muted-foreground">
             <T>Add optional features in the Mods tab.</T>
           </p>
+        ) : null}
+        {state?.supported ? (
+          <details
+            className="rounded-xl border p-4"
+            onToggle={(event) => setEditing(event.currentTarget.open)}
+          >
+            <summary className="cursor-pointer text-sm font-medium">
+              <T>Edit source</T>
+            </summary>
+            {editing ? <GitDesktopSourceEditor /> : null}
+          </details>
         ) : null}
       </div>
     </div>

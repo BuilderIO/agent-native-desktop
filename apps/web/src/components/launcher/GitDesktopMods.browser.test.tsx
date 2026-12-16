@@ -6,7 +6,11 @@ import { GitDesktopDetailMods } from "./GitDesktopMods";
 
 const source = vi.hoisted(() => vi.fn());
 
+const pendingAppSetup = vi.hoisted(() => vi.fn());
+const rememberNativeInstall = vi.hoisted(() => vi.fn());
+
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup }));
 
 const unprepared = {
   prepared: false,
@@ -28,104 +32,198 @@ const unprepared = {
   ],
 };
 
-it("sets up the source, then adds the reviewed mod as a diff to review before any build", async () => {
-  source.mockReset();
-  const prepared = { ...unprepared, prepared: true };
-  const applied = {
-    ...prepared,
-    changed: true,
-    mods: [{ ...unprepared.mods[0]!, applied: true }],
-  };
-  const calls: string[] = [];
-  source.mockImplementation(async (req: { action: string; gitMod?: string; enabled?: boolean }) => {
-    calls.push(req.action);
-    if (req.action === "gitSourceStatus") return { gitSource: unprepared };
-    if (req.action === "gitSourcePrepare") return { gitSource: prepared };
-    if (req.action === "gitSourceMod") {
-      expect(req).toMatchObject({ gitMod: "review-progress", enabled: true });
-      return { gitSource: applied };
-    }
-    if (req.action === "gitSourceReview")
-      return { patch: "diff --git a/app/src/ui/x b/app/src/ui/x" };
-    throw new Error(`unexpected ${req.action}`);
-  });
-
-  await using screen = await render(
+async function showMods() {
+  return render(
     <GTProvider translations={{ en: {} }} locale="en">
       <GitDesktopDetailMods />
     </GTProvider>,
   );
+}
 
-  await expect.element(screen.getByRole("button", { name: "Set up source editing" })).toBeVisible();
-  await screen.getByRole("switch", { name: "Review progress" }).click();
-
+it("shows the catalog and opens details without changing the app", async () => {
+  source.mockReset().mockResolvedValue({ gitSource: unprepared });
+  await using screen = await showMods();
   await expect
-    .element(screen.getByText("diff --git a/app/src/ui/x", { exact: false }))
-    .toBeVisible();
+    .element(screen.getByRole("heading", { name: "Review progress" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
   await expect
-    .element(screen.getByText("Added to your source. Build a preview to try it."))
-    .toBeVisible();
-  await expect.element(screen.getByRole("switch", { name: "Review progress" })).toBeChecked();
-  expect(calls).toEqual(["gitSourceStatus", "gitSourcePrepare", "gitSourceMod", "gitSourceReview"]);
-  // Nothing builds until the person has seen the diff and presses Build preview.
-  await expect.element(screen.getByRole("button", { name: "Build preview" })).toBeEnabled();
-  await expect.element(screen.getByRole("button", { name: "Try preview" })).toBeDisabled();
-  await expect.element(screen.getByRole("button", { name: "Keep" })).toBeDisabled();
+    .element(screen.getByRole("button", { name: "Set up source editing" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Review progress", exact: true }).click();
+  await expect.element(screen.getByRole("heading", { name: "Review progress" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  expect(source.mock.calls.map(([req]) => req.action)).toEqual(["gitSourceStatus"]);
 });
 
-it("stays put when the person declines the setup prompt", async () => {
-  source.mockReset();
-  source.mockImplementation(async (req: { action: string }) =>
-    req.action === "gitSourceStatus"
-      ? { gitSource: unprepared }
-      : { setupIssue: "cancelled" as const },
-  );
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <GitDesktopDetailMods />
-    </GTProvider>,
-  );
-  await screen.getByRole("switch", { name: "Review progress" }).click();
-  await expect.element(screen.getByRole("button", { name: "Set up source editing" })).toBeVisible();
-  await expect.element(screen.getByRole("switch", { name: "Review progress" })).not.toBeChecked();
+it("keeps Get available when the user cancels the app download", async () => {
+  source
+    .mockReset()
+    .mockResolvedValueOnce({ gitSource: unprepared })
+    .mockImplementation(async (req) =>
+      req.action === "gitSourceStatus" ? { gitSource: unprepared } : { setupIssue: "cancelled" },
+    );
+  await using screen = await showMods();
+  const get = screen.getByRole("button", { name: "Get Review progress" });
+  await get.click();
+  await expect.element(get).toBeEnabled();
   expect(source.mock.calls.map(([req]) => req.action)).toEqual([
     "gitSourceStatus",
+    "gitSourceStatus",
     "gitSourcePrepare",
+    "gitSourceStatus",
   ]);
 });
 
-it.each([
-  ["Ask Agent", "ask-agent"],
-  ["Review since last pass", "review-since"],
-])("only opts in to %s when requested", async (title, id) => {
-  source.mockReset();
-  let enabled = false;
-  source.mockImplementation(async (req: { action: string; gitMod?: string; enabled?: boolean }) => {
+type Req = { action: string; gitMod?: string; enabled?: boolean; reviewedPatch?: string };
+
+function serve(prepared: boolean, changed = false, failAt?: string) {
+  const calls: string[] = [];
+  let applied = false;
+  const status = () => ({
+    ...unprepared,
+    prepared,
+    changed,
+    mods: [{ ...unprepared.mods[0]!, applied }],
+  });
+  source.mockReset().mockImplementation(async (req: Req) => {
+    calls.push(req.action);
+    if (req.action === failAt) throw new Error("The build failed.");
+    if (req.action === "gitSourcePrepare") {
+      prepared = true;
+      return { gitSource: status() };
+    }
     if (req.action === "gitSourceMod") {
-      expect(req.gitMod).toBe(id);
-      enabled = !!req.enabled;
-    } else if (req.action === "gitSourceReview") return { patch: enabled ? "new diff" : "" };
-    else expect(req.action).toBe("gitSourceStatus");
+      applied = req.enabled === true;
+      changed = true;
+      return { gitSource: status() };
+    }
+    if (req.action === "gitSourceSave") changed = false;
+    if (req.action === "gitSourceReview")
+      return { patch: "diff --git a/app/src/ui/x b/app/src/ui/x" };
+    return { gitSource: status() };
+  });
+  return calls;
+}
+
+it("gets a mod in one step: set up, add, review, build and keep, then offers Remove", async () => {
+  rememberNativeInstall.mockReset();
+  const calls = serve(false);
+  await using screen = await showMods();
+  await screen.getByRole("button", { name: "Get Review progress" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove Review progress" }))
+    .toBeEnabled();
+  expect(calls).toEqual([
+    "gitSourceStatus",
+    "gitSourceStatus",
+    "gitSourcePrepare",
+    "gitSourceMod",
+    "gitSourceReview",
+    "gitSourcePreview",
+    "gitSourceSave",
+    "gitSourceStatus",
+  ]);
+  expect(source).toHaveBeenCalledWith({
+    action: "gitSourcePreview",
+    reviewedPatch: "diff --git a/app/src/ui/x b/app/src/ui/x",
+  });
+  expect(rememberNativeInstall).toHaveBeenCalledWith("agent-native-git", "4.0.0");
+  await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
+});
+
+it("removes the mod by rebuilding without it", async () => {
+  const calls = serve(true);
+  await using screen = await showMods();
+  await screen.getByRole("button", { name: "Get Review progress" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove Review progress" }))
+    .toBeEnabled();
+  calls.length = 0;
+  await screen.getByRole("button", { name: "Remove Review progress" }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Review progress" })).toBeEnabled();
+  expect(calls).toEqual([
+    "gitSourceStatus",
+    "gitSourceMod",
+    "gitSourceReview",
+    "gitSourcePreview",
+    "gitSourceSave",
+    "gitSourceStatus",
+  ]);
+});
+
+it("never builds or keeps the person's own unsaved edits", async () => {
+  const calls = serve(true, true);
+  await using screen = await showMods();
+  await screen.getByRole("button", { name: "Get Review progress" }).click();
+  await expect.element(screen.getByText(/unsaved changes are safe/)).toBeVisible();
+  expect(calls).toEqual(["gitSourceStatus", "gitSourceStatus", "gitSourceStatus"]);
+  await expect.element(screen.getByRole("button", { name: "Get Review progress" })).toBeEnabled();
+});
+
+it("puts the change back and says so when the build fails", async () => {
+  const calls = serve(true, false, "gitSourcePreview");
+  await using screen = await showMods();
+  await screen.getByRole("button", { name: "Get Review progress" }).click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("The build failed.");
+  expect(calls.slice(1)).toEqual([
+    "gitSourceStatus",
+    "gitSourceMod",
+    "gitSourceReview",
+    "gitSourcePreview",
+    "gitSourceStatus",
+    "gitSourceMod",
+    "gitSourceStatus",
+  ]);
+  expect(source).toHaveBeenCalledWith({
+    action: "gitSourceMod",
+    gitMod: "review-progress",
+    enabled: false,
+  });
+  await expect.element(screen.getByRole("button", { name: "Get Review progress" })).toBeEnabled();
+});
+
+it("queues distinct mods through sheet dismissal and cancels a waiting selection before retry", async () => {
+  const opening = Promise.withResolvers<boolean>();
+  pendingAppSetup.mockReturnValue(opening.promise);
+  const ids = ["review-progress", "review-since", "ask-agent"];
+  const installed = new Set<string>();
+  let prepared = false;
+  const calls: string[] = [];
+  source.mockReset().mockImplementation(async (req: Req) => {
+    calls.push(req.action);
+    if (req.action === "gitSourcePrepare") prepared = true;
+    if (req.action === "gitSourceMod") installed.add(req.gitMod!);
     return {
       gitSource: {
         ...unprepared,
-        prepared: true,
-        changed: enabled,
-        mods: [{ id, title, applied: enabled }],
+        prepared,
+        mods: ids.map((id) => ({ id, title: id, description: id, applied: installed.has(id) })),
       },
+      patch: "test patch",
     };
   });
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <GitDesktopDetailMods />
-    </GTProvider>,
-  );
-  const toggle = screen.getByRole("switch", { name: title });
-  await expect.element(toggle).toBeEnabled();
-  for (const name of ["Ask Agent", "Review since last pass", "Review progress"])
-    await expect.element(screen.getByRole("switch", { name })).not.toBeChecked();
-  await toggle.click();
-  await expect.element(toggle).toBeChecked();
-  await toggle.click();
-  await expect.element(toggle).not.toBeChecked();
+  {
+    await using screen = await showMods();
+    for (const name of ["Review progress", "Review since last pass", "Ask Agent"]) {
+      await screen.getByRole("button", { name: "Get " + name }).click();
+    }
+    await expect
+      .element(screen.getByRole("button", { name: "Get Review progress" }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Cancel Review since last pass" }).click();
+    await screen.getByRole("button", { name: "Get Review since last pass" }).click();
+    expect(calls).toEqual(["gitSourceStatus"]);
+  }
+  opening.resolve(true);
+  await vi.waitFor(() => expect(calls.filter((c) => c === "gitSourceSave")).toHaveLength(3));
+  expect(calls.filter((c) => c === "gitSourcePrepare")).toHaveLength(1);
+  expect(source.mock.calls.flatMap(([req]) => (req.gitMod ? [req.gitMod] : []))).toEqual([
+    ids[0],
+    ids[2],
+    ids[1],
+  ]);
+  pendingAppSetup.mockReset();
+  await using reopened = await showMods();
+  await expect.element(reopened.getByRole("button", { name: "Remove Ask Agent" })).toBeVisible();
 });

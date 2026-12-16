@@ -49,6 +49,39 @@ it("retires Craft Anything from the Store without dropping local preferences on 
   expect(ensure).not.toHaveBeenCalled();
 });
 
+it("records an app installed by a mod without opening it or replacing user settings", async () => {
+  const { saved, ensure } = setup();
+  const { rememberNativeInstall, preferences, activeEditor } = await import("./library");
+  rememberNativeInstall("dbeaver", "26.3");
+  preferences("dbeaver", { schedule: "manual", mods: ["sql"] });
+  rememberNativeInstall("dbeaver", "26.4");
+  expect(saved().installed.dbeaver).toMatchObject({
+    version: "26.4",
+    schedule: "manual",
+    mods: ["sql"],
+  });
+  expect(ensure).not.toHaveBeenCalled();
+  expect(activeEditor()).toBeNull();
+});
+
+it("keeps the current download active when a mod finishes installing another app", async () => {
+  const { ensure, saved } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const photo = library.editors.find((app) => app.id === "photocraft")!;
+  const pending = Promise.withResolvers<{ url: string; version: string; checkedAt: number }>();
+  ensure.mockReturnValueOnce(pending.promise);
+  const download = library.acquire(fig, "get");
+  library.rememberNativeInstall("dbeaver", "26.4");
+  await library.acquire(photo, "open");
+  expect(ensure).toHaveBeenCalledOnce();
+  pending.resolve({ url: "t3code://figcraft.artcraft.invalid/", version: "1", checkedAt: 1000 });
+  await download;
+  expect(library.activeEditor()).toBe("figcraft");
+  expect(saved().installed.dbeaver.version).toBe("26.4");
+  expect(saved().installed.figcraft.version).toBe("1");
+});
+
 it("lists Agent Native Git as a native Store app with no preview flag", async () => {
   setup();
   vi.stubGlobal("launcherPackages", { source: async () => ({}), t3Supported: true });
@@ -809,4 +842,34 @@ it("blocks new Mailspring installs but keeps existing copies openable and remova
   await library.removeEditor(app);
   expect(source).toHaveBeenLastCalledWith({ action: "mailspringRemove" });
   expect(saved().installed.mailspring).toBeUndefined();
+});
+
+it("leaves Git out of Recent on cancellation and exposes readiness before the picker closes on retry", async () => {
+  const { saved } = setup();
+  const source = vi
+    .fn()
+    .mockResolvedValueOnce({ git: { installed: false, version: null } })
+    .mockResolvedValueOnce({ git: { installed: true, version: "4.0.0" } });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const { acquire, editors, pendingAppSetup, activeEditor } = await import("./library");
+  const app = editors.find((a) => a.id === "agent-native-git")!;
+  const gate = Promise.withResolvers<void>();
+  const beforeOpen = vi.fn(() => gate.promise);
+  const first = acquire(app, "get", undefined, false, beforeOpen);
+  await expect(pendingAppSetup(app.id)).resolves.toBe(false);
+  await first;
+  expect(beforeOpen).not.toHaveBeenCalled();
+  expect(saved().installed?.[app.id]).toBeUndefined();
+  expect(saved().recent ?? []).not.toContain(app.id);
+  expect(activeEditor()).toBeNull();
+  const retry = acquire(app, "get", undefined, false, beforeOpen);
+  await expect(pendingAppSetup(app.id)).resolves.toBe(true);
+  expect(beforeOpen).toHaveBeenCalledOnce();
+  expect(activeEditor()).toBeNull();
+  gate.resolve();
+  await retry;
+  expect(activeEditor()).toBe(app.id);
+  expect(saved().recent).toEqual([app.id]);
+  expect(pendingAppSetup(app.id)).toBeUndefined();
+  expect(source.mock.calls.map(([req]) => req.action)).toEqual(["gitInstall", "gitInstall"]);
 });

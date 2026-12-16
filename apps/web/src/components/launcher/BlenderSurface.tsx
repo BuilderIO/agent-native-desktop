@@ -16,6 +16,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { rememberNativeInstall } from "./library";
+import { NativeMods, type NativeMod } from "./NativeMods";
 import {
   blenderSelectionFromBridge,
   deliverBlenderMention,
@@ -35,7 +37,6 @@ import {
 export function BlenderDetailMods() {
   const gt = useGT();
   const [state, setState] = useState<BlenderStatus | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read native desktop Blender installation state on mount.
@@ -57,79 +58,61 @@ export function BlenderDetailMods() {
     };
   }, [gt]);
 
-  async function toggleOptInMod(enabled: boolean) {
-    setBusy(true);
-    setError("");
-    try {
-      setState(await blenderSetMod(enabled));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("Could not update Blender mod."));
+  return (
+    <>
+      {" "}
+      {error && <p role="alert">{error}</p>} <BlenderCards state={state} setState={setState} />
+    </>
+  );
+}
+
+function BlenderCards({
+  state,
+  setState,
+  busy,
+}: {
+  state: BlenderStatus | null;
+  setState: (next: BlenderStatus) => void;
+  busy?: boolean;
+}) {
+  const gt = useGT();
+  async function set(enabled: boolean) {
+    let current = state;
+    if (enabled && !current?.installed) {
+      current = await blenderInstall();
+      setState(current);
+      if (!current.installed) throw new Error(gt("Could not install Blender. Try again."));
+      rememberNativeInstall("blender", current.version ?? "5.3.1");
     }
-    setBusy(false);
+    setState(await blenderSetMod(enabled));
   }
 
-  return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">
-          <T>Native Blender mod</T>
-        </h2>
-        {state?.verified ? (
-          <Badge variant="outline">
-            <ShieldCheckIcon className="size-3" />
-            {gt("Verified · {version}", { version: state.version ?? "5.3.1" })}
-          </Badge>
-        ) : null}
-      </div>
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <article className="flex flex-wrap items-center gap-4 rounded-xl border p-4">
-        <div className="min-w-52 flex-1 space-y-1">
-          <div className="flex items-center gap-2">
-            <h3 className="font-semibold">
-              <T>Agent Native Bridge &amp; Scene Comments</T>
-            </h3>
-            {state?.modAvailable ? (
-              <Badge variant="outline">
-                <ShieldCheckIcon className="size-3" />
-                {state.modEnabled ? <T>Opt-in enabled</T> : <T>Opt-in preview</T>}
-              </Badge>
-            ) : (
-              <Badge variant="outline">
-                <ShieldAlertIcon className="size-3" />
-                <T>Temporarily paused</T>
-              </Badge>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {state?.modAvailable ? (
-              <T>
-                Non-destructive Blender viewport panel with object and scene comment threads,
-                explicit assistant replies, and reversible studio staging.
-              </T>
-            ) : (
-              <T>
-                The native Blender mod is temporarily disabled while safety verification completes.
-                You can still install and launch official Blender cleanly without add-ons.
-              </T>
-            )}
-          </p>
-        </div>
-        {state?.modAvailable ? (
-          <Switch
-            size="sm"
-            aria-label={gt("Enable native Blender mod")}
-            checked={state.modEnabled}
-            disabled={busy}
-            onCheckedChange={(checked) => void toggleOptInMod(checked)}
-          />
-        ) : null}
-      </article>
-    </section>
-  );
+  const mods: NativeMod[] = state
+    ? [
+        {
+          id: state.modId,
+          name: gt("Agent Native Bridge & Scene Comments"),
+          summary: gt(
+            "Non-destructive Blender viewport panel with object and scene comment threads, explicit assistant replies, and reversible studio staging.",
+          ),
+          installed: state.modEnabled,
+          paused: state.modAvailable
+            ? undefined
+            : gt(
+                "The native Blender mod is temporarily disabled while safety verification completes. You can still install and launch official Blender cleanly without add-ons.",
+              ),
+          requiresApp: !state.installed ? "Blender" : undefined,
+          get: () => set(true),
+          remove: () => set(false),
+          detail: state.verified ? (
+            <p className="text-sm text-muted-foreground">
+              {gt("Verified · {version}", { version: state.version ?? "5.3.1" })}
+            </p>
+          ) : null,
+        },
+      ]
+    : [];
+  return <NativeMods appId="blender" mods={mods} busy={busy} />;
 }
 
 export function BlenderSurface({ visible = true }: { readonly visible?: boolean } = {}) {
@@ -392,6 +375,7 @@ export function BlenderSurface({ visible = true }: { readonly visible?: boolean 
           </section>
         ) : (
           <div className="space-y-4">
+            <BlenderCards state={state} setState={setState} busy={!!busy} />
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <BoxIcon className="size-4 text-muted-foreground" />
@@ -415,20 +399,6 @@ export function BlenderSurface({ visible = true }: { readonly visible?: boolean 
                 ) : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <Switch
-                    size="sm"
-                    aria-label={gt("Opt-in Blender bridge")}
-                    checked={Boolean(state?.modEnabled)}
-                    disabled={!!busy}
-                    onCheckedChange={(checked) =>
-                      void run("mod", async () => {
-                        setState(await blenderSetMod(checked));
-                      })
-                    }
-                  />
-                  <T>Bridge add-on</T>
-                </label>
                 {liveBridge ? (
                   <>
                     <Button

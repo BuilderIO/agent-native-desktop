@@ -13,8 +13,9 @@ import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
+import { rememberNativeInstall } from "./library";
 import { useAppFlowyBridge } from "./appflowyBridge";
+import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
 import {
   appflowyLaunch,
   appflowyLaunchPreview,
@@ -97,65 +98,6 @@ function Step({
         {children}
       </div>
     </li>
-  );
-}
-
-function AssistantSection({
-  state,
-  assistants,
-  busy,
-  onToggle,
-}: {
-  readonly state: AppFlowyStatus | null;
-  readonly assistants: readonly { readonly handle: string; readonly name: string }[];
-  readonly busy: boolean;
-  readonly onToggle: (enabled: boolean) => void;
-}) {
-  const gt = useGT();
-  const enabled = Boolean(state?.assistantEnabled);
-  return (
-    <section className="space-y-3 rounded-xl border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-52 flex-1 space-y-1">
-          <h2 className="font-semibold">
-            <T>Ask an assistant about selected text</T>
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            <T>
-              Select text in a page and press the assistant button in the toolbar. Only that
-              selection and your question are sent. Other pages and your workspace stay in AppFlowy,
-              and nothing is changed for you.
-            </T>
-          </p>
-          {state && !state.assistantAvailable ? (
-            <p className="text-sm text-muted-foreground">
-              <T>
-                The assistant button comes with the AppFlowy you build on this Mac. Build and keep
-                it from the AppFlowy page to use this.
-              </T>
-            </p>
-          ) : null}
-        </div>
-        <Switch
-          size="sm"
-          aria-label={gt("Ask an assistant about selected text")}
-          checked={enabled}
-          disabled={busy || !state?.assistantAvailable}
-          onCheckedChange={onToggle}
-        />
-      </div>
-      {enabled ? (
-        <p className="text-sm text-muted-foreground">
-          {state?.running
-            ? assistants.length > 0
-              ? gt("Connected: {names}", { names: assistants.map((a) => `@${a.name}`).join(", ") })
-              : gt("Open Agent Native and connect Claude or another assistant.")
-            : gt(
-                "Launch AppFlowy from here to connect. A running AppFlowy picks this up on restart.",
-              )}
-        </p>
-      ) : null}
-    </section>
   );
 }
 
@@ -489,27 +431,68 @@ export function AppFlowyDetailMods() {
     };
   }, [gt]);
   return (
-    <section className="space-y-3">
-      <h2 className="text-lg font-semibold tracking-tight">
-        <T>Ask an assistant about selected text</T>
-      </h2>
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <AssistantSection
-        state={state}
-        assistants={state?.bridge?.assistants ?? []}
-        busy={false}
-        onToggle={(enabled) =>
-          void appflowySetAssistant(enabled).then(setState, (cause: unknown) =>
-            setError(cause instanceof Error ? cause.message : gt("Could not update AppFlowy.")),
-          )
-        }
-      />
-    </section>
+    <>
+      {" "}
+      {error && <p role="alert">{error}</p>} <AppFlowyCards state={state} setState={setState} />
+    </>
   );
+}
+
+function AppFlowyCards({
+  state,
+  setState,
+  busy,
+  assistants,
+}: {
+  state: AppFlowyStatus | null;
+  setState: (next: AppFlowyStatus) => void;
+  busy?: boolean;
+  assistants?: readonly { readonly name: string }[];
+}) {
+  const gt = useGT();
+  async function enable() {
+    if (!state?.assistantAvailable) {
+      const status = await appflowySourceStatus();
+      if (status.missingTools.length) throw new Error(gt("Install the build tools"));
+      const prepared = status.prepared
+        ? { status, setupIssue: undefined }
+        : await appflowySourcePrepare();
+      if (prepared.setupIssue === "cancelled") return "cancelled" as const;
+      if (
+        !prepared.status?.prepared ||
+        prepared.status.changed ||
+        prepared.status.previewReady ||
+        prepared.status.hasSaved
+      )
+        throw new Error(gt("Open AppFlowy to finish setup."));
+      // An empty patch lets the host reject any concurrent change to the user's files.
+      const built = await appflowySourcePreview("");
+      if (!built.status?.previewReady) throw new Error(gt("Could not build AppFlowy."));
+      const saved = await appflowySourceSave();
+      if (!saved.status?.hasSaved) throw new Error(gt("Could not build AppFlowy."));
+      rememberNativeInstall("appflowy", saved.status.version);
+    }
+    setState(await appflowySetAssistant(true));
+  }
+  const note = assistantNote(gt, "AppFlowy", state, assistants);
+  const mods: NativeMod[] = state
+    ? [
+        {
+          id: "assistant",
+          name: gt("Ask an assistant about selected text"),
+          summary: gt(
+            "Select text in a page and press the assistant button in the toolbar. Only that selection and your question are sent. Other pages and your workspace stay in AppFlowy, and nothing is changed for you.",
+          ),
+          installed: state.assistantEnabled,
+          requiresApp: !state.assistantAvailable && state.supported ? "AppFlowy" : undefined,
+          unavailable: state.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
+          detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
+          get: enable,
+          remove: async () => setState(await appflowySetAssistant(false)),
+        },
+      ]
+    : [];
+  return <NativeMods appId="appflowy" mods={mods} busy={busy} />;
 }
 
 export function AppFlowySurface({ visible = true }: { readonly visible?: boolean } = {}) {
@@ -682,16 +665,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
             }
           />
         ) : null}
-        <AssistantSection
-          state={state}
-          assistants={assistants.length > 0 ? assistants : (state?.bridge?.assistants ?? [])}
-          busy={!!busy}
-          onToggle={(enabled) =>
-            void run("assistant", async () => {
-              setState(await appflowySetAssistant(enabled));
-            })
-          }
-        />
+        <AppFlowyCards state={state} setState={setState} busy={!!busy} assistants={assistants} />
         <section className="space-y-1 rounded-xl border p-4">
           <h2 className="font-semibold">
             <T>Bring pages from Notion</T>

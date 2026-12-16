@@ -10,8 +10,9 @@ import {
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
 import { useDBeaverBridge } from "./dbeaverBridge";
+import { rememberNativeInstall } from "./library";
+import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
 import {
   dbeaverInstall,
   dbeaverLaunch,
@@ -30,57 +31,6 @@ import {
 } from "./dbeaverClient";
 
 const DBEAVER_VERSION = "26.3.0";
-
-function AssistantSection({
-  state,
-  assistants,
-  busy,
-  onToggle,
-}: {
-  readonly state: DBeaverStatus | null;
-  readonly assistants: readonly { readonly handle: string; readonly name: string }[];
-  readonly busy: boolean;
-  readonly onToggle: (enabled: boolean) => void;
-}) {
-  const gt = useGT();
-  const enabled = Boolean(state?.assistantEnabled);
-  return (
-    <section className="space-y-3 rounded-xl border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-52 flex-1 space-y-1">
-          <h2 className="font-semibold">
-            <T>Ask an assistant about SQL</T>
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            <T>
-              Select SQL in a DBeaver editor, right-click and choose Ask assistant about selection.
-              Only that selection and your question are sent. Connections, credentials, results and
-              schema stay in DBeaver, and nothing runs for you.
-            </T>
-          </p>
-        </div>
-        <Switch
-          size="sm"
-          aria-label={gt("Ask an assistant about SQL")}
-          checked={enabled}
-          disabled={busy || !state?.installed}
-          onCheckedChange={onToggle}
-        />
-      </div>
-      {enabled ? (
-        <p className="text-sm text-muted-foreground">
-          {state?.running
-            ? assistants.length > 0
-              ? gt("Connected: {names}", { names: assistants.map((a) => `@${a.name}`).join(", ") })
-              : gt("Open Agent Native and connect Claude or another assistant.")
-            : gt(
-                "Launch DBeaver from here to connect. A running DBeaver picks this up on restart.",
-              )}
-        </p>
-      ) : null}
-    </section>
-  );
-}
 
 function SourceSection({
   state,
@@ -252,27 +202,53 @@ export function DBeaverDetailMods() {
     };
   }, [gt]);
   return (
-    <section className="space-y-3">
-      <h2 className="text-lg font-semibold tracking-tight">
-        <T>Ask an assistant about SQL</T>
-      </h2>
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <AssistantSection
-        state={state}
-        assistants={state?.bridge?.assistants ?? []}
-        busy={false}
-        onToggle={(enabled) =>
-          void dbeaverSetAssistant(enabled).then(setState, (cause: unknown) =>
-            setError(cause instanceof Error ? cause.message : gt("Could not update DBeaver.")),
-          )
-        }
-      />
-    </section>
+    <>
+      {" "}
+      {error && <p role="alert">{error}</p>} <DBeaverCards state={state} setState={setState} />
+    </>
   );
+}
+
+function DBeaverCards({
+  state,
+  setState,
+  busy,
+  assistants,
+}: {
+  state: DBeaverStatus | null;
+  setState: (next: DBeaverStatus) => void;
+  busy?: boolean;
+  assistants?: readonly { readonly name: string }[];
+}) {
+  const gt = useGT();
+  async function set(enabled: boolean) {
+    let current = state;
+    if (enabled && !current?.installed) {
+      current = await dbeaverInstall();
+      setState(current);
+      if (!current.installed) throw new Error(gt("Could not install DBeaver. Try again."));
+      rememberNativeInstall("dbeaver", current.version ?? DBEAVER_VERSION);
+    }
+    setState(await dbeaverSetAssistant(enabled));
+  }
+  const note = assistantNote(gt, "DBeaver", state, assistants);
+  const mods: NativeMod[] = state
+    ? [
+        {
+          id: "assistant",
+          name: gt("Ask an assistant about SQL"),
+          summary: gt(
+            "Select SQL in a DBeaver editor, right-click and choose Ask assistant about selection. Only that selection and your question are sent. Connections, credentials, results and schema stay in DBeaver, and nothing runs for you.",
+          ),
+          installed: state.assistantEnabled,
+          requiresApp: !state.installed ? "DBeaver" : undefined,
+          get: () => set(true),
+          remove: () => set(false),
+          detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
+        },
+      ]
+    : [];
+  return <NativeMods appId="dbeaver" mods={mods} busy={busy} />;
 }
 
 export function DBeaverSurface({ visible = true }: { readonly visible?: boolean } = {}) {
@@ -429,16 +405,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
           </p>
         ) : null}
 
-        <AssistantSection
-          state={state}
-          assistants={assistants.length > 0 ? assistants : (state?.bridge?.assistants ?? [])}
-          busy={!!busy}
-          onToggle={(enabled) =>
-            void run("assistant", async () => {
-              setState(await dbeaverSetAssistant(enabled));
-            })
-          }
-        />
+        <DBeaverCards state={state} setState={setState} busy={!!busy} assistants={assistants} />
         {state?.supported !== false ? (
           <SourceSection
             state={source}
