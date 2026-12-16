@@ -1,4 +1,5 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { workspaceAppName } from "./appNames";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
@@ -97,7 +98,7 @@ export function OptionalMods({
   children: ReactNode;
 }) {
   const gt = useGT();
-  const name = "appId" in app ? app.displayName : app.name;
+  const name = "appId" in app ? workspaceAppName(app) : app.name;
   return (
     <Sheet
       open

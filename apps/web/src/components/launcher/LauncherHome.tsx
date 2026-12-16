@@ -39,6 +39,7 @@ import { splitLauncherError } from "./launcherError";
 import { ProjectLinks } from "./ProjectLinks";
 import { AppPreview, AppTile, FeatureArt } from "./StoreArt";
 import { storeCollections } from "./storeCollections";
+import { workspaceAppName, workspaceLine } from "./appNames";
 import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
@@ -120,7 +121,7 @@ type Props = {
 type App = ArtcraftApp | ShellAppEntry;
 type StoreTab = "discover" | "apps" | "mods" | "installed";
 const key = (app: App) => ("appId" in app ? app.profileId : app.id);
-const label = (app: App) => ("appId" in app ? app.displayName : app.name);
+const label = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name);
 const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].indexOf(app.appId);
 const match = (app: App, q: string) =>
   [
@@ -831,7 +832,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <span className="flex min-w-0 items-center gap-2">
                 <span className="truncate">
-                  {"appId" in app ? app.workspaceName : app.category}
+                  {"appId" in app ? workspaceLine(app) : app.category}
                 </span>
                 {workspaceDetails ? <ChevronRightIcon aria-hidden className="size-3.5" /> : null}
                 {"appId" in app || isLocalApp(app) ? null : <GitHubStars app={app} />}

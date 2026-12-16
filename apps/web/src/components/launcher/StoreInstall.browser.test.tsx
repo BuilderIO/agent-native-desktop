@@ -552,7 +552,7 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
     await page.viewport(1100, 700);
     await using screen = await renderStore("home", entries, open);
     const t3 = screen.getByRole("button", { name: "T3", exact: true });
-    const docs = screen.getByRole("button", { name: "Docs", exact: true });
+    const docs = screen.getByRole("button", { name: "Agent Native Docs", exact: true });
     source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
     await t3.click();
     await expect.element(t3).toHaveAttribute("aria-busy", "true");
@@ -877,16 +877,20 @@ it("features real workspace previews and drills into the chosen app category", a
   for (const card of featured()) await card.querySelector("img")!.decode();
   expect(screen.container.querySelector('article [data-art="mail-2"]')).toBeNull();
   await screen.getByRole("button", { name: "See all Communication apps" }).click();
-  await screen.getByRole("button", { name: "Mail Agent Native" }).click();
-  await expect.element(screen.getByRole("heading", { name: "About Mail" })).toBeVisible();
-  await expect.element(screen.getByText("Communication · Agent Native")).toBeVisible();
+  await screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "About Agent Native Mail" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Communication · Inbox and replies")).toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
-  await expect.element(screen.getByRole("button", { name: "Mail Agent Native" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }))
+    .toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Team Chat Agent Native" }))
     .not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: "Calendar Agent Native" }))
+    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "All apps", exact: true }).click();
   expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
@@ -906,7 +910,9 @@ it("features real workspace previews and drills into the chosen app category", a
   await screen.getByRole("combobox", { name: "Sort by" }).click();
   await page.getByRole("option", { name: "Name", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Calendar Agent Native" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .toBeVisible();
 });
 
 it("keeps a connected Mail namesake out of first-party promotions", async () => {

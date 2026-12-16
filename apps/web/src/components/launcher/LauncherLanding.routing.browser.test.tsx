@@ -150,12 +150,17 @@ async function renderLauncher() {
     }
     await expect.element(editor).toBeVisible();
   }
+  const canonicalNames: Record<string, string> = {
+    Mail: "Agent Native Mail",
+    Calendar: "Agent Native Calendar",
+    Docs: "Agent Native Docs",
+  };
   async function openFromHome(name: string, chat = true) {
     if (router.state.location.pathname !== "/") await button("My Apps").first().click();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
     await page
       .getByRole("region", { name: "Apps", exact: true })
-      .getByRole("button", { name, exact: true })
+      .getByRole("button", { name: canonicalNames[name] ?? name, exact: true })
       .click();
     await vi.waitFor(() =>
       expect(router.state.location.pathname).toContain("/" + ENVIRONMENT_ID + "/"),
