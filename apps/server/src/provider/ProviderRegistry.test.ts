@@ -833,6 +833,47 @@ it.layer(
       }),
     );
 
+    it.effect(
+      "isolates background Codex checks from the launch project and plugin marketplaces",
+      () =>
+        Effect.gen(function* () {
+          if ((yield* HostProcess.Platform) === "win32") return;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { binaryPath, directory } = yield* writeFakeCodexCli(
+            [
+              'pwd -P > "$CODEX_HOME/$1.cwd"',
+              '[ "$1" = "--version" ] && { echo "codex-cli 0.159.0"; exit 0; }',
+              'printf "%s\\n" "$@" > "$CODEX_HOME/argv"',
+              OBSOLETE_CODEX_APP_SERVER,
+            ].join("\n"),
+          );
+          const settings = decodeCodexSettings({
+            binaryPath: path.relative(process.cwd(), binaryPath),
+            homePath: directory,
+            launchArgs:
+              "--enable plugins --enable=plugins -c features.plugins=true -c thread_unload_delay_secs=42",
+          });
+          const status = yield* checkCodexProviderStatus(settings, undefined, {
+            T3CODE_CODEX_LAUNCH_ARGS: "",
+          });
+          assert.strictEqual(status.version, "0.159.0");
+          const read = (file: string) =>
+            fs.readFileString(path.join(directory, file)).pipe(Effect.map((s) => s.trim()));
+          for (const stage of ["app-server", "--version"]) {
+            const cwd = yield* read(stage + ".cwd");
+            assert.notStrictEqual(cwd, yield* fs.realPath(process.cwd()));
+            assert.notStrictEqual(cwd, yield* fs.realPath(directory));
+            assert.isFalse(yield* fs.exists(cwd));
+          }
+          const args = (yield* read("argv")).split("\n");
+          assert.include(args, "thread_unload_delay_secs=42");
+          assert.notInclude(args, "plugins");
+          assert.notInclude(args, "--enable=plugins");
+          assert.deepStrictEqual(args.slice(-2), ["-c", "features.plugins=false"]);
+        }),
+    );
+
     it.effect("reads the version of a Codex CLI too old to run app-server (#20351)", () =>
       Effect.gen(function* () {
         if ((yield* HostProcess.Platform) === "win32") return;
