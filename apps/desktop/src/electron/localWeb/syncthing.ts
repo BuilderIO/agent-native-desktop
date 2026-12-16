@@ -5,7 +5,7 @@ const version = "2.2.0";
 const base = `https://github.com/syncthing/syncthing/releases/download/v${version}`;
 
 // Written once, before the first start, so nothing is announced, relayed, mapped or reported
-// until the person opts in from Syncthing's own settings. The only listener is loopback.
+// until the person opts in from Syncthing's own settings. The only listeners are loopback, and the socket the launch passes in is owner-only.
 export const privateConfig = `<configuration version="52">
     <options>
         <listenAddress>tcp://127.0.0.1:0</listenAddress>
@@ -18,6 +18,10 @@ export const privateConfig = `<configuration version="52">
         <autoUpgradeIntervalH>0</autoUpgradeIntervalH>
         <startBrowser>false</startBrowser>
     </options>
+    <gui enabled="true" tls="false">
+        <address>127.0.0.1:0</address>
+        <unixSocketPermissions>0600</unixSocketPermissions>
+    </gui>
 </configuration>
 `;
 

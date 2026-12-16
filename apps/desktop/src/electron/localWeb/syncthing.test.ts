@@ -1,8 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Runs the page script against a stand-in document.
 import * as NodeVM from "node:vm";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { localWebEnv, seedProfileFiles } from "../LocalWebApp.ts";
 import { helpScript, privateConfig, summaryScript, syncthing } from "./syncthing.ts";
+
+vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
 
 const context = { socket: "/tmp/anw-x/s", profile: "/profile", secret: "secret" };
 
@@ -49,6 +55,9 @@ it("starts with discovery, relays, port mapping and reporting off and no folder 
     expect(privateConfig).toContain(`<${off}>false</${off}>`);
   expect(privateConfig).toContain("<urAccepted>-1</urAccepted>");
   expect(privateConfig).toContain("<listenAddress>tcp://127.0.0.1:0</listenAddress>");
+  expect(privateConfig).toContain('<gui enabled="true" tls="false">');
+  expect(privateConfig).toContain("<address>127.0.0.1:0</address>");
+  expect(privateConfig).toContain("<unixSocketPermissions>0600</unixSocketPermissions>");
   expect(privateConfig).not.toContain("<folder");
   expect(privateConfig).not.toContain("<device");
 });
@@ -184,4 +193,40 @@ it("copies a count-only status for an assistant only when the button is clicked"
   for (const private_ of ["Taxes", "secret-folder-id", "ABCDEFG", "/Users"])
     expect(copied).not.toContain(private_);
   expect(button.textContent).toBe("Copied. Paste it into the assistant chat.");
+});
+
+it("passes only the launch's own ST variables and none inherited from the person's shell", () => {
+  vi.stubEnv("STGUIADDRESS", "0.0.0.0:8384");
+  vi.stubEnv("STHOMEDIR", "/Users/someone/.config/syncthing");
+  vi.stubEnv("STNORESTART", "0");
+  try {
+    const env = { ...localWebEnv("/profile"), ...syncthing.run.env?.(context) };
+    expect(
+      Object.keys(env)
+        .filter((name) => name.startsWith("ST"))
+        .sort(),
+    ).toEqual(["STGUIAPIKEY", "STNOUPGRADE"]);
+    expect(env.HOME).toBe("/profile/home");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("seeds the private config once, owner-only, and never overwrites the person's later changes", async () => {
+  const profile = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "syncthing-seed-"));
+  try {
+    const files = syncthing.run.files!(context);
+    await seedProfileFiles(profile, files);
+    const file = NodePath.join(profile, "syncthing", "config.xml");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(privateConfig);
+    expect((await NodeFSP.stat(file)).mode & 0o777).toBe(0o600);
+    await NodeFSP.writeFile(
+      file,
+      '<configuration version="52"><options><relaysEnabled>true</relaysEnabled></options></configuration>',
+    );
+    await seedProfileFiles(profile, files);
+    expect(await NodeFSP.readFile(file, "utf8")).toContain("<relaysEnabled>true</relaysEnabled>");
+  } finally {
+    await NodeFSP.rm(profile, { recursive: true, force: true });
+  }
 });

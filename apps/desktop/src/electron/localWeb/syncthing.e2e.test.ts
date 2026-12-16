@@ -95,7 +95,8 @@ it.skipIf(!enabled)(
         expect(modded.text).toContain(`/__local-web/${id}.js`);
       expect((await client.get("/__local-web/sync-summary.js")).text).toBe(summaryScript);
       expect((await client.get("/__local-web/sync-help.js")).text).toBe(helpScript);
-      log.step("both starter mods are served and added to the page");
+      expect(JSON.parse((await client.get("/rest/config/folders")).text)).toHaveLength(1);
+      log.step("both starter mods are served and added to the page; the edit survived the reopen");
 
       const summary = await runModScript(summaryScript, client);
       expect(summary.elements[0]?.textContent).toBe(
