@@ -421,22 +421,15 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       {current && <AppWindowMenu appId={current.id} />}
       {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
       {supportsMods && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant={drawer ? "secondary" : "ghost"}
-                aria-label={gt("Mods")}
-                aria-expanded={drawer}
-                onClick={toggleDrawer}
-              />
-            }
-          >
-            <PuzzleIcon />
-          </TooltipTrigger>
-          <TooltipPopup>{drawer ? gt("Close mods") : gt("Mods")}</TooltipPopup>
-        </Tooltip>
+        <Button
+          size="sm"
+          variant={drawer ? "secondary" : "ghost"}
+          aria-expanded={drawer}
+          onClick={toggleDrawer}
+        >
+          <PuzzleIcon className="size-4" />
+          {gt("Mods")}
+        </Button>
       )}
       {current && isLocalApp(current) && !pickerOpen && (
         <div ref={localAppActions} className="contents" />
