@@ -23,6 +23,7 @@ function drawingGuest(
   scene?: object,
   insert?: (input: { position: { clientX: number; clientY: number } }) => void,
   href = url,
+  extra: object = {},
 ) {
   const ui = { hover: false, welcome: false, blocked: false, modal: false };
   const win = new EventTarget();
@@ -50,6 +51,7 @@ function drawingGuest(
       selectedElementsAreBeingDragged: false,
     },
     addElementsFromPasteOrLibrary: insert,
+    ...extra,
   };
   if (scene) Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
   const setData = vi.fn();
@@ -731,4 +733,99 @@ it("publishes the selected elements as a chip and clears it on deselect", () => 
   editor.state.selectedElementIds = {};
   change();
   expect(selections().at(-1)).toEqual({ type: "selection", item: null });
+});
+
+it("reads and edits existing elements and the background through the live editor", () => {
+  type Item = Record<string, unknown> & { id: string; version: number };
+  let elements: Item[] = [
+    {
+      id: "code",
+      type: "rectangle",
+      version: 1,
+      strokeColor: "#000000",
+      backgroundColor: "transparent",
+      customData: { language: "ts", keep: 1 },
+    },
+    {
+      id: "label",
+      type: "text",
+      version: 1,
+      text: "old",
+      originalText: "old",
+      fontSize: 20,
+      strokeColor: "#000000",
+      backgroundColor: "transparent",
+    },
+  ];
+  const state: Record<string, unknown> = { viewBackgroundColor: "#ffffff" };
+  let live: Record<string, unknown> = state;
+  const updateScene = vi.fn(
+    (options: { elements?: Item[]; appState?: { viewBackgroundColor: string } }) => {
+      if (options.elements) elements = options.elements;
+      if (options.appState) Object.assign(live, options.appState);
+    },
+  );
+  const { port, target, editor } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    () => {},
+    url,
+    { updateScene },
+  );
+  Object.assign(editor.state, state);
+  live = editor.state;
+  const token = target();
+  const ask = (message: object) => {
+    port.postMessage.mockClear();
+    port.onmessage({
+      data: {
+        id: "r",
+        target: token,
+        expires: Number.MAX_SAFE_INTEGER,
+        ...message,
+      },
+    });
+    return port.postMessage.mock.calls.at(-1)?.[0];
+  };
+
+  expect(
+    ask({ type: "updateElements", elements: [{ id: "missing", strokeColor: "#ff0000" }] }),
+  ).toMatchObject({ ok: false });
+  expect(ask({ type: "updateElements", elements: [{ id: "code", text: "x" }] })).toMatchObject({
+    ok: false,
+  });
+  expect(updateScene).not.toHaveBeenCalled();
+
+  expect(
+    ask({
+      type: "updateElements",
+      elements: [
+        { id: "code", backgroundColor: "#ffec99", customData: { language: "py" } },
+        { id: "label", text: "new", strokeColor: "#e03131" },
+      ],
+    }),
+  ).toMatchObject({ type: "editResult", ok: true });
+  expect(updateScene).toHaveBeenCalledOnce();
+  expect(elements[0]).toMatchObject({
+    backgroundColor: "#ffec99",
+    customData: { language: "py", keep: 1 },
+    version: 2,
+  });
+  expect(elements[1]).toMatchObject({
+    text: "new",
+    originalText: "new",
+    strokeColor: "#e03131",
+    version: 2,
+  });
+
+  expect(ask({ type: "setBackground", color: "#f1f3f5" })).toMatchObject({ ok: true });
+  expect(updateScene).toHaveBeenLastCalledWith(
+    expect.objectContaining({ appState: { viewBackgroundColor: "#f1f3f5" } }),
+  );
+
+  const read = ask({ type: "readElements" });
+  expect(read).toMatchObject({ ok: true, data: { available: true, background: "#f1f3f5" } });
+  expect(read.data.elements[1]).toMatchObject({ id: "label", text: "new" });
+
+  expect(ask({ type: "readElements", target: "stale" })).toMatchObject({ ok: false });
+  expect(ask({ type: "readElements", expires: 0 })).toMatchObject({ ok: false });
 });
