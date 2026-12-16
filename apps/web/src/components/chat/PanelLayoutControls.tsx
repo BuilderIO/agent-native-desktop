@@ -41,7 +41,6 @@ export interface PanelLayoutControlsProps {
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
-  appName?: string | undefined;
   /** Beside an open app: start the app's next chat in this column and keep the app open. */
   onNewChatBesideApp?: (() => void) | undefined;
   /** The column already shows a blank chat: a second new chat would change nothing. */
@@ -69,14 +68,12 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   onToggleTerminal,
   onToggleThreadPanel,
   onToggleRightPanel,
-  appName,
   onNewChatBesideApp,
   newChatBesideAppDisabled,
   onCloseChatBesideApp,
   onOpenAppPane,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
-  const newChatLabel = appName ? gt("New chat about {name}", { name: appName }) : gt("New chat");
   const threadPanelToggle = (
     <Toggle
       className="relative shrink-0 [-webkit-app-region:no-drag]"
@@ -172,7 +169,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
                 className="shrink-0 [-webkit-app-region:no-drag]"
                 variant="ghost"
                 size="icon-sm"
-                aria-label={newChatLabel}
+                aria-label={gt("New chat")}
                 data-new-chat-beside-app
                 disabled={newChatBesideAppDisabled}
                 onClick={onNewChatBesideApp}
@@ -181,7 +178,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
               </Button>
             }
           />
-          <TooltipPopup side="bottom">{newChatLabel}</TooltipPopup>
+          <TooltipPopup side="bottom">{gt("New chat")}</TooltipPopup>
         </Tooltip>
       ) : null}
       {onOpenAppPane ? (
