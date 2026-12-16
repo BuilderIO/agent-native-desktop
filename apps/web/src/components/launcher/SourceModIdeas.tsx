@@ -39,9 +39,11 @@ const ideas = new Map(
     ],
     figcraft: [
       {
-        name: msg("Classic tools"),
+        name: msg("Classic UI"),
         capture: "figcraft-classic" as const,
-        patchSummary: msg("Move labeled tools above the canvas with flyouts that open below."),
+        patchSummary: msg(
+          "Dock the tools in a top bar with Layers on the left and Design on the right, like classic Figma.",
+        ),
         icon: PanelsTopLeftIcon,
         instructions: editorPatchIntents.figcraft,
       },

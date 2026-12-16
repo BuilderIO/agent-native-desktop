@@ -66,7 +66,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
   ),
   "figcraft-classic": msg(
-    "Find Classic tools under View → Panels. On narrow canvases, the toolbar stays at the bottom.",
+    "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
@@ -79,6 +79,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   pixelorama: msg(
     "Build a tiny character or a whole landscape with a pixel brush. Separate the background from moving objects on layers, then test the motion in the timeline. Save a copy of your work before closing the tab.",
+  ),
+  sculta: msg(
+    "Describe or script a part and watch it take shape in 3D. Sculta builds watertight solids in your browser, so you can check dimensions and views, then export .glb for the web or .stl, .3mf and .step for printing and CAD. Scripts run locally in this tab. The AI chat needs a Sculta sign-in.",
   ),
   readest: msg(
     "Open a book from your device and adjust the reading view to suit you. Follow the table of contents, mark a passage and revisit your notes as you read.",

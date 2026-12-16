@@ -16,7 +16,7 @@ const summaries = new Map([
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
-  ["figcraft-classic", msg("Move labeled tools above the canvas.")],
+  ["figcraft-classic", msg("Dock the tools in a top bar, like classic Figma.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
@@ -36,11 +36,10 @@ const summaries = new Map([
   ["mail-unanswered-questions", msg("Spot questions your draft hasn’t answered.")],
   ["content-promise-checklist", msg("Turn promises in your note into a checklist.")],
   ["local-assistant-mentions", msg("Mention an assistant in a Docs comment.")],
-  ["figcraft-comments", msg("Start a discussion anywhere on the canvas.")],
   ["photocraft-comments", msg("Leave a note on the selected layer.")],
   ["original-tabs", msg("Open each file in its own launcher tab.")],
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
-  ["agent-mentions", msg("Ask an assistant in a comment.")],
+  ["agent-mentions", msg("Tag your local agents, like Claude or Codex, in a comment.")],
   ["alignment-grid", msg("Line up objects on an adjustable grid.")],
   ["layout-guides", msg("Check margins and columns on the canvas.")],
   ["device-frame", msg("Preview your layout inside a device frame.")],
@@ -102,7 +101,6 @@ const galleryFrames = new Map<string, readonly [string, ...number[]]>([
   ["super-productivity-alltasks", ["super-productivity-alltasks", 1]],
   ["super-productivity-freshstart", ["super-productivity-freshstart", 1]],
   ["photocraft-comments", ["photocraft-comments", 0]],
-  ["figcraft-comments", ["figcraft-comments", 0]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],
   ["mail-split-pane", ["mail-2", 2]],
   ["mail-compose-dock", ["mail-compose-dock", 1]],
@@ -130,7 +128,6 @@ export function modImages(id: string): readonly string[] {
   switch (key) {
     case "excalidraw-dark":
     case "photocraft-comments":
-    case "figcraft-comments":
     case "mail-compose-dock":
     case "mail-priority-inbox":
     case "mail-split-pane":

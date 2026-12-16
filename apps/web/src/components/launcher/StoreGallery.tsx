@@ -171,8 +171,8 @@ const focus = new Map<string, readonly Focus[]>([
   [
     "figcraft-classic",
     [
-      [1.4, 35, 0],
-      [1.7, 40, 0],
+      [1.6, 50, 96],
+      [1.6, 30, 4],
     ],
   ],
   ["photocraft-history", [[1.55, 36, 27]]],
@@ -195,13 +195,6 @@ const focus = new Map<string, readonly Focus[]>([
     [
       [2.15, 91, 47],
       [1.8, 33, 42],
-    ],
-  ],
-  [
-    "figcraft-comments",
-    [
-      [2.1, 72, 56],
-      [2.4, 66, 53],
     ],
   ],
   [
