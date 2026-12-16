@@ -8,7 +8,7 @@ import {
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
 import { workspaceAppName } from "./appNames";
-import { AppWindowMenu } from "./AppWindowMenu";
+import { WindowModeMenu } from "./WindowModeMenu";
 import {
   closeWorkspaceAppTab,
   hideWorkspaceApp,
@@ -27,7 +27,7 @@ import { threadJumpIndexFromCommand } from "~/keybindings";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
-import { useLayoutEffect, useRef, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
@@ -55,6 +55,7 @@ import {
   useLibrary,
 } from "./library";
 import { hasSource } from "./sourceClient";
+import { restoreWindowWidth } from "./windowWidth";
 import { useEditorChat } from "./useEditorChat";
 import { AppTile } from "./StoreArt";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
@@ -78,6 +79,8 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
     selectedKey === "figcraft" ? figcraft?.documents.find((doc) => doc.active)?.id : undefined;
   const selectedTab = activeDocument ?? selectedKey;
   const strip = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A showing app pane gives back the width Shrink to chat took.
+  useEffect(() => void restoreWindowWidth(), []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveal the selected app in an overflowing native title bar
   useLayoutEffect(() => {
     const container = strip.current;
@@ -418,7 +421,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         <TooltipPopup>{gt("New tab")}</TooltipPopup>
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
-      {current && <AppWindowMenu appId={current.id} />}
+      {current && <WindowModeMenu appId={current.id} />}
       {selected && !pickerOpen && <WorkspaceModsButton key={selectedKey} app={selected} />}
       {supportsMods && (
         <Button
