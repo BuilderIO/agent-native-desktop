@@ -14,7 +14,7 @@ import { hasSource } from "../launcher/sourceClient";
 import { useReviewedMods } from "../launcher/useReviewedMods";
 import { descriptionFor } from "../launcher/storeDescriptions";
 import { StoreModArt } from "../launcher/StoreModArt";
-import { ModPreviewArt } from "../onboarding/ModPreviewArt";
+import { ModCard } from "../launcher/ModCard";
 import {
   MOD_COMPATIBILITY,
   MOD_PUBLISHER,
@@ -22,7 +22,7 @@ import {
   type StarterModOption,
 } from "../onboarding/starterCatalog";
 import { Badge } from "../ui/badge";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
   Dialog,
@@ -35,9 +35,6 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
-import { Switch } from "../ui/switch";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { discoverMods, modStatus, type ModState } from "./modState";
 import { useStarterModInstaller } from "./useStarterModInstaller";
@@ -248,12 +245,8 @@ export function ModsStore({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [tab, setTab] = useState<"discover" | "installed">("discover");
   const [app, setApp] = useState("all");
-  const [detail, setDetail] = useState<StarterModOption | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const showLocal = tab === "installed" && hasSource;
-  const reviewed = useReviewedMods(showLocal);
+  const reviewed = useReviewedMods(hasSource);
   const local = reviewed.items.filter((item) => item.installed || item.canUndo);
   const apps = new Map(catalog.map((mod) => [mod.appCatalogId, m(mod.appName)]));
   for (const { appId } of local) {
@@ -262,15 +255,8 @@ export function ModsStore({
   const filter = apps.has(app) ? app : "all";
   const matching = discoverMods(filter, catalog);
   const localRows = local.filter((item) => filter === "all" || item.appId === filter);
-  const featured = matching.filter((mod) => mod.featured);
-  const recent = matching.filter((mod) => mod.isNew && !mod.featured);
-  const other = matching.filter((mod) => !mod.featured && !mod.isNew);
   const installed = matching.filter((mod) => modStatus(state, mod.id) !== "available");
 
-  const openDetail = (mod: StarterModOption) => {
-    setDetail(mod);
-    setDetailOpen(true);
-  };
   const uninstall = useModUninstall(change);
 
   return (
@@ -286,11 +272,8 @@ export function ModsStore({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1">
               <h1 className="text-2xl font-semibold tracking-tight">
-                <T>Mod Store</T>
+                <T>Installed</T>
               </h1>
-              <p className="text-sm text-muted-foreground">
-                <T>Turn on first-party mods for your apps.</T>
-              </p>
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <ModSharingWaitlist key={signedInEmail} signedInEmail={signedInEmail ?? ""} />
@@ -313,22 +296,7 @@ export function ModsStore({
               </Select>
             </div>
           </div>
-          <ToggleGroup
-            aria-label={gt("Mod Store view")}
-            value={[tab]}
-            onValueChange={([value]) => {
-              if (value === "discover" && !catalog.some((mod) => mod.appCatalogId === app))
-                setApp("all");
-              if (value === "discover" || value === "installed") setTab(value);
-            }}
-          >
-            <Toggle value="discover">
-              <T>Discover</T>
-            </Toggle>
-            <Toggle value="installed">
-              <T>Installed</T>
-            </Toggle>
-          </ToggleGroup>
+
           {issue ? (
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
@@ -342,7 +310,7 @@ export function ModsStore({
               ) : null}
             </div>
           ) : null}
-          {showLocal && reviewed.error ? (
+          {hasSource && reviewed.error ? (
             <div
               role="alert"
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
@@ -353,23 +321,7 @@ export function ModsStore({
               </Button>
             </div>
           ) : null}
-          {tab === "discover" ? (
-            <>
-              {matching.length > 0 ? (
-                <DiscoverGrid
-                  mods={[...featured, ...recent, ...other]}
-                  state={state}
-                  readOnly={readOnly}
-                  open={openDetail}
-                  change={change}
-                />
-              ) : (
-                <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-                  <T>No mods yet.</T>
-                </p>
-              )}
-            </>
-          ) : installed.length > 0 || localRows.length > 0 ? (
+          {installed.length > 0 || localRows.length > 0 ? (
             <ul className="divide-y rounded-xl border bg-card">
               {localRows.map((item, index) => (
                 <li key={item.id} className="space-y-2 px-4 py-3">
@@ -383,18 +335,14 @@ export function ModsStore({
                         {!item.installed && item.phase === "idle" && (
                           <Badge variant="outline">{gt("Not installed")}</Badge>
                         )}
-                        <ReviewedAction
-                          item={item}
-                          controller={reviewed}
-                          footer={!item.installed && item.phase === "idle"}
-                        />
+                        <ReviewedAction item={item} controller={reviewed} management />
                       </div>
                     )}
                   </div>
                   {!reviewed.error &&
                     localRows.findIndex((other) => other.appId === item.appId) === index && (
                       <>
-                        <ReviewedGroupUndo appId={item.appId} controller={reviewed} />
+                        <ReviewedGroupUndo appId={item.appId} controller={reviewed} management />
                         <ModReopenNotice appId={item.appId} />
                       </>
                     )}
@@ -403,49 +351,56 @@ export function ModsStore({
               {installed.map((mod) => {
                 const paused = modStatus(state, mod.id) === "paused";
                 return (
-                  <li key={mod.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                    <div className="min-w-40 flex-1">
-                      <Button variant="link" size="sm" onClick={() => openDetail(mod)}>
-                        {m(mod.title)}
-                      </Button>
-                      <p className="text-xs text-muted-foreground">{m(mod.appName)}</p>
-                    </div>
-                    <Badge variant="outline">{paused ? <T>Paused</T> : <T>Installed</T>}</Badge>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={readOnly}
-                      onClick={() => change(mod.id, paused ? "installed" : "paused")}
+                  <li key={mod.id} className="px-4">
+                    <ModCard
+                      name={m(mod.title)}
+                      summary={m(mod.appName)}
+                      icon={null}
+                      action={
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="outline">
+                            {paused ? <T>Paused</T> : <T>Installed</T>}
+                          </Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={readOnly}
+                            onClick={() => change(mod.id, paused ? "installed" : "paused")}
+                          >
+                            {paused ? (
+                              <>
+                                <PlayIcon />
+                                <T>Resume</T>
+                              </>
+                            ) : (
+                              <>
+                                <PauseIcon />
+                                <T>Pause</T>
+                              </>
+                            )}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={readOnly}
+                            onClick={() => void uninstall(mod)}
+                          >
+                            <T>Uninstall</T>
+                          </Button>
+                        </div>
+                      }
                     >
-                      {paused ? (
-                        <>
-                          <PlayIcon />
-                          <T>Resume</T>
-                        </>
-                      ) : (
-                        <>
-                          <PauseIcon />
-                          <T>Pause</T>
-                        </>
-                      )}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={readOnly}
-                      onClick={() => void uninstall(mod)}
-                    >
-                      <T>Uninstall</T>
-                    </Button>
+                      <ModInformation mod={mod} />
+                    </ModCard>
                   </li>
                 );
               })}
             </ul>
           ) : (
             <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
-              {!issue && !(showLocal && reviewed.error) ? (
+              {!issue && !(hasSource && reviewed.error) ? (
                 <p className="text-sm text-muted-foreground" role="status">
-                  {checking || (showLocal && reviewed.loading) ? (
+                  {checking || (hasSource && reviewed.loading) ? (
                     <T>Checking installed mods…</T>
                   ) : filter === "all" ? (
                     <T>No mods installed yet.</T>
@@ -454,75 +409,11 @@ export function ModsStore({
                   )}
                 </p>
               ) : null}
-              {matching.length > 0 ? (
-                <Button variant="outline" onClick={() => setTab("discover")}>
-                  <T>Browse mods</T>
-                </Button>
-              ) : null}
             </div>
           )}
         </div>
       </div>
-      <Sheet open={detailOpen} onOpenChange={setDetailOpen}>
-        <SheetPopup>
-          {detail ? (
-            <ModDetail
-              mod={detail}
-              status={modStatus(state, detail.id)}
-              readOnly={readOnly}
-              change={(status) => change(detail.id, status)}
-              uninstall={() => void uninstall(detail)}
-            />
-          ) : null}
-        </SheetPopup>
-      </Sheet>
     </main>
-  );
-}
-
-function DiscoverGrid({
-  mods,
-  state,
-  readOnly,
-  open,
-  change,
-}: {
-  readonly mods: readonly StarterModOption[];
-  readonly state: ModState;
-  readonly readOnly: boolean;
-  readonly open: (mod: StarterModOption) => void;
-  readonly change: (id: string, status: Status) => void;
-}) {
-  const m = useMessages();
-  return (
-    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {mods.map((mod) => (
-        <li key={mod.id} className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
-          <ModPreviewArt modId={mod.id} />
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3">
-            <p className="col-span-full text-xs text-muted-foreground">{m(mod.appName)}</p>
-            <h3 className="text-sm">
-              <InlineButton
-                className="[--inline-button-text-align:start] [--inline-button-white-space:normal]"
-                onClick={() => open(mod)}
-              >
-                {m(mod.title)}
-              </InlineButton>
-            </h3>
-            <Switch
-              size="sm"
-              aria-label={m(mod.title)}
-              checked={modStatus(state, mod.id) === "installed"}
-              disabled={readOnly}
-              onCheckedChange={(checked) => change(mod.id, checked ? "installed" : "paused")}
-            />
-            <p className="col-span-full text-xs leading-relaxed text-muted-foreground">
-              {m(mod.tagline)}
-            </p>
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -537,93 +428,60 @@ export function useModUninstall(change: (id: string, status: Status) => void) {
   };
 }
 
-export function ModDetail({
+export function ModInformation({
   mod,
-  status,
-  readOnly,
-  change,
-  uninstall,
+  showGallery = true,
 }: {
-  readonly mod: StarterModOption;
-  readonly status: Status;
-  readonly readOnly: boolean;
-  readonly change: (status: Status) => void;
-  readonly uninstall: () => void;
+  mod: StarterModOption;
+  showGallery?: boolean;
 }) {
   const m = useMessages();
   return (
-    <>
-      <SheetHeader>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline">{m(mod.appName)}</Badge>
-          <span className="text-xs text-muted-foreground">{MOD_PUBLISHER}</span>
-        </div>
-        <SheetTitle>{m(mod.title)}</SheetTitle>
-        <SheetDescription>{m(mod.tagline)}</SheetDescription>
-      </SheetHeader>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
-        <StoreModArt modId={mod.id} name={m(mod.title)} detail />
-        <p className="text-sm leading-relaxed">{descriptionFor(mod.id)}</p>
-        <StoreHighlights id={mod.id} />
-        <section className="space-y-1">
-          <h3 className="text-sm font-semibold">
-            <T>Compatible app versions</T>
-          </h3>
-          <p className="text-sm text-muted-foreground">{m(MOD_COMPATIBILITY)}</p>
-        </section>
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold">
-            <T>Requested permissions</T>
-          </h3>
-          <dl className="grid gap-3 rounded-xl border p-3 text-sm">
-            <div>
-              <dt className="font-medium">
-                <T>Data access</T>
-              </dt>
-              <dd className="text-muted-foreground">{m(mod.permissions.data)}</dd>
-            </div>
-            <div>
-              <dt className="font-medium">
-                <T>Allowed actions</T>
-              </dt>
-              <dd className="text-muted-foreground">{m(mod.permissions.actions)}</dd>
-            </div>
-            <div>
-              <dt className="font-medium">
-                <T>Triggers</T>
-              </dt>
-              <dd className="text-muted-foreground">{m(mod.permissions.triggers)}</dd>
-            </div>
-            <div>
-              <dt className="font-medium">
-                <T>Network destinations</T>
-              </dt>
-              <dd className="text-muted-foreground">
-                <T>No external destinations requested.</T>
-              </dd>
-            </div>
-          </dl>
-        </section>
-      </div>
-      <div className="flex flex-wrap justify-end gap-2 border-t px-6 py-4">
-        {status === "available" ? (
-          <Button disabled={readOnly} onClick={() => change("installed")}>
-            <T>Install</T>
-          </Button>
-        ) : (
-          <>
-            <Button variant="ghost" disabled={readOnly} onClick={uninstall}>
-              <T>Uninstall</T>
-            </Button>
-            <Button
-              disabled={readOnly}
-              onClick={() => change(status === "paused" ? "installed" : "paused")}
-            >
-              {status === "paused" ? <T>Resume</T> : <T>Pause</T>}
-            </Button>
-          </>
-        )}
-      </div>
-    </>
+    <div className="space-y-5">
+      {" "}
+      <p className="text-xs text-muted-foreground">{MOD_PUBLISHER}</p>
+      {showGallery && <StoreModArt modId={mod.id} name={m(mod.title)} detail />}
+      <p className="text-sm leading-relaxed">{descriptionFor(mod.id)}</p>
+      <StoreHighlights id={mod.id} />
+      <section className="space-y-1">
+        <h3 className="text-sm font-semibold">
+          <T>Compatible app versions</T>
+        </h3>
+        <p className="text-sm text-muted-foreground">{m(MOD_COMPATIBILITY)}</p>
+      </section>
+      <section className="space-y-2">
+        <h3 className="text-sm font-semibold">
+          <T>Requested permissions</T>
+        </h3>
+        <dl className="grid gap-3 rounded-xl border p-3 text-sm">
+          <div>
+            <dt className="font-medium">
+              <T>Data access</T>
+            </dt>
+            <dd className="text-muted-foreground">{m(mod.permissions.data)}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">
+              <T>Allowed actions</T>
+            </dt>
+            <dd className="text-muted-foreground">{m(mod.permissions.actions)}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">
+              <T>Triggers</T>
+            </dt>
+            <dd className="text-muted-foreground">{m(mod.permissions.triggers)}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">
+              <T>Network destinations</T>
+            </dt>
+            <dd className="text-muted-foreground">
+              <T>No external destinations requested.</T>
+            </dd>
+          </div>
+        </dl>
+      </section>
+    </div>
   );
 }

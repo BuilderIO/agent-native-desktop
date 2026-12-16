@@ -1,22 +1,22 @@
+import { ReviewedProgress } from "./ReviewedProgress";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon, InboxIcon, PuzzleIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
 import browserPicker from "./icons/mods/browser-element-picker.svg";
-import { guestCrops } from "./StoreModArt";
+import { guestCrops, StoreModArt } from "./StoreModArt";
 import corners from "./icons/mods/corners.svg";
 import simpleSidebar from "./icons/mods/simple-sidebar.svg";
 import scrollbar from "./icons/mods/scrollbar.svg";
 import before from "./previews/compact-before.jpg";
 import after from "./previews/compact-after.jpg";
-import styles from "./launcher-art.module.css";
-import { galleryImages } from "./StoreGallery";
 import { summaryFor } from "./storeDescriptions";
 import { ModComparison } from "./ModComparison";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { Button } from "../ui/button";
-import { ModIcon, ModListing } from "./ModListing";
+import { ModCard } from "./ModCard";
+import { ModIcon } from "./ModListing";
 import type { ReviewedMods } from "./useReviewedMods";
 import { ReviewedAction, useReviewedAction } from "./ReviewedAction";
 import type { SourceMod } from "./sourceClient";
@@ -37,10 +37,14 @@ type Artwork =
 const visuals = new Map<string, Artwork>([
   ["4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6", "simple-sidebar"],
   ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "simple-sidebar"],
+  ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
+  ["ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434", "simple-sidebar"],
+  ["6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad", "simple-sidebar"],
   ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
   ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "agent-inbox"],
+  ["37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343", "agent-inbox"],
   ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "agent-inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
   ["1e929c6b158057e894895dbe03f0bad8cc291ddf7965e7d40d5ade6e5cf0c9e3", "titles"],
@@ -200,9 +204,26 @@ export function InstalledMod() {
   );
 }
 
+export function reviewedT3Id(mod: SourceMod) {
+  return "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)));
+}
+
+// An update can replace the row ID before the local catalog refreshes. Follow pinned
+// revisions for navigation and status only. Actions still require the exact patch.
+export function currentT3Revision(id: string | null, reviewed: ReviewedMods) {
+  if (!id?.startsWith("t3:")) return;
+  const exact = reviewed.items.find((row) => row.id === id);
+  if (exact) return exact;
+  const kind = artworkForDigest(id.slice(3));
+  if (kind !== "simple-sidebar" && kind !== "agent-inbox") return;
+  return reviewed.items.find(
+    (row) => row.appId === "t3" && artworkForDigest(row.id.slice(3)) === kind,
+  );
+}
+
 export function reviewedT3Item(mod: SourceMod, reviewed?: ReviewedMods) {
   if (!reviewed?.items.length) return;
-  const id = "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)));
+  const id = reviewedT3Id(mod);
   return reviewed.items.find((row) => row.id === id);
 }
 
@@ -213,6 +234,9 @@ export function T3ModCard({
   reviewed,
   installed,
   onSelect,
+  onDetail,
+  pending,
+  onCancel,
 }: {
   readonly mod: SourceMod;
   readonly kind?: Artwork;
@@ -220,71 +244,39 @@ export function T3ModCard({
   readonly reviewed?: ReviewedMods;
   readonly installed: boolean;
   readonly onSelect: () => void;
+  readonly onDetail?: (() => void) | undefined;
+  readonly pending?: boolean | undefined;
+  readonly onCancel?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const summary = summaryFor(kind) ?? mod.intent ?? mod.instructions;
-  const item = reviewedT3Item(mod, reviewed);
+  const id = reviewed?.items.length ? reviewedT3Id(mod) : null;
+  const current = reviewed && currentT3Revision(id, reviewed);
+  const item = current?.id === id ? current : undefined;
   const action = useReviewedAction(item, reviewed);
-  const select =
-    action && !item?.installed && !item?.canAdapt
-      ? () => {
-          if (!item?.disabledReason) action.run?.();
-        }
-      : onSelect;
-  const images = featured ? galleryImages(kind) : undefined;
-  const image = images?.[1];
-  const crop = guestCrops.get(kind);
-  if (image && crop) {
-    return (
-      <div className="flex h-full flex-col gap-2">
-        <div className={styles.guestFeature} data-mod={kind}>
-          <span className="flex items-center gap-3 text-xs font-semibold tracking-wider uppercase">
-            <T3ModArtwork kind={kind} />
-          </span>
-          <span className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere @2xl:text-3xl">
-            {mod.name}
-          </span>
-          <span className="line-clamp-1 max-w-sm text-sm leading-snug">{summary}</span>
-          <button
-            type="button"
-            disabled={!!item?.disabledReason || item?.submitting}
-            aria-label={
-              action
-                ? action.label + " " + mod.name
-                : installed
-                  ? gt("View {name}", { name: mod.name })
-                  : gt("Get {name}", { name: mod.name })
-            }
-            onClick={select}
-            className="mt-1 inline-flex items-center gap-1 rounded-full bg-white px-5 py-1 text-sm font-semibold shadow-xs focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:opacity-60"
-          >
-            {installed ? <CheckIcon className="size-4" /> : null}
-            {action?.label ?? (installed ? gt("Installed") : gt("Get"))}
-          </button>
-          <span aria-hidden className={styles.guestScreen}>
-            {kind === "browser-element-picker" && images?.[0] ? (
-              <svg viewBox={crop.before}>
-                <image href={images[0]} width={crop.width} height={crop.height} />
-              </svg>
-            ) : null}
-            <svg viewBox={crop.tile}>
-              <image href={image} width={crop.width} height={crop.height} />
-            </svg>
-          </span>
-        </div>
-        {item && reviewed ? <ReviewedAction item={item} controller={reviewed} footer /> : null}
-      </div>
-    );
-  }
+  const opening =
+    pending && !action?.pending && !action?.adapt ? (
+      <ReviewedProgress label={gt("Preparing…")} name={mod.name} onCancel={onCancel} />
+    ) : null;
+  const reopen = action?.reopen || (!item && current?.reopenRequired);
   return (
-    <ModListing
+    <ModCard
       name={mod.name}
       summary={summary}
       icon={<T3ModArtwork kind={kind} />}
-      onSelect={select}
+      onDetail={onDetail}
+      promoId={featured ? kind : undefined}
+      fallbackGallery={
+        guestCrops.has(kind) ? <StoreModArt modId={kind} name={mod.name} detail /> : null
+      }
       action={
-        item && reviewed ? (
+        opening ??
+        (item && reviewed ? (
           <ReviewedAction item={item} controller={reviewed} />
+        ) : reopen ? (
+          <span role="status" className="text-xs text-muted-foreground">
+            {gt("Reopen to finish updating")}
+          </span>
         ) : installed ? (
           <InstalledMod />
         ) : (
@@ -297,9 +289,11 @@ export function T3ModCard({
           >
             {gt("Get")}
           </Button>
-        )
+        ))
       }
-    />
+    >
+      {kind === "rows" ? <T3ModComparison name={mod.name} /> : null}
+    </ModCard>
   );
 }
 

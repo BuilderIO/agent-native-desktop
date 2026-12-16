@@ -1,5 +1,6 @@
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { ModCollection } from "./ModCard";
 import { ReviewMod, CommunityMods } from "./CommunityMods";
 import "~/index.css";
 import { GTProvider } from "gt-react";
@@ -542,6 +543,8 @@ it("requires a separate public action for approved mods and links the pinned sou
       <CommunityMods query="" />
     </GTProvider>,
   );
+  await expect.element(page.getByRole("button", { name: "Download mod" })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: modDraft.listing.title, exact: true }).click();
   await expect.element(page.getByRole("button", { name: "Download mod" })).toBeVisible();
   await expect.element(link).toHaveAttribute("href", url);
   expect(page.getByRole("article").all()).toHaveLength(1);
@@ -628,8 +631,10 @@ it("offers Get only for eligible Community mods and ignores a late result after 
     id: "squoosh",
     reviewedDigest: "squoosh",
   });
-  await expect.element(get).toBeDisabled();
-  await expect.element(get).toHaveAttribute("aria-busy", "true");
+  await expect.element(get).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("progressbar", { name: /Preparing.*Compact/ }))
+    .toBeVisible();
   await screen.rerender(<div>Other page</div>);
   await act(async () => {
     ready.resolve({ patch: "-old\n+new", item: { name: "Compact" } });
@@ -709,14 +714,18 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
   try {
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
-        <CommunityMods query="" />
+        <ModCollection>
+          <CommunityMods query="" />
+        </ModCollection>
         <ReviewProbe />
       </GTProvider>,
     );
+    await screen.getByRole("button", { name: "Compact inbox", exact: true }).click();
     const get = screen.getByRole("button", { name: "Get Compact inbox" });
     await get.click();
     await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
+    await screen.getByRole("button", { name: "Back to mods" }).click();
     await get.click();
     await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(5));
     await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();

@@ -1,10 +1,11 @@
+import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
 import { cn } from "~/lib/utils";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { hasSource, type SourceMod } from "./sourceClient";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
-import { ReviewedGroupUndo } from "./ReviewedAction";
-import { artworkRank, reviewedT3Item } from "./T3ModCard";
+import { ReviewedGroupUndo, ReviewedPreviewNotice } from "./ReviewedAction";
+import { artworkRank, currentT3Revision, reviewedT3Id } from "./T3ModCard";
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
@@ -20,9 +21,10 @@ import {
   toggleMod,
   useLibrary,
 } from "./library";
-import { Switch } from "../ui/switch";
-import { ModCard } from "./ModCard";
-import { ModIcon } from "./ModListing";
+import { modSummary } from "./ModArtwork";
+import { CommentPreview, useCommentPreview } from "./CommentPreview";
+import { ModCard, ModCollection } from "./ModCard";
+import { ModAction } from "./ModListing";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { ModArt } from "./StoreArt";
 
@@ -85,22 +87,32 @@ export function EditorModStore(props: Props) {
     ...(!tab || (!tab.photo && canMatchTheme(tab)) ? [theme] : []),
   ];
   const available = hasSource && (!!t3 || isSourceEditableEditor(app.id));
-  const reviewed = useReviewedMods(available);
+  const reviewed = useReviewedMods(available, app.id);
   const listings = reviewed.items.filter((item) => item.appId === app.id).map(sidebarListing);
   if (t3)
     listings.sort((a, b) => artworkRank(a.kind ?? "custom") - artworkRank(b.kind ?? "custom"));
   const [query, setQuery] = useState("");
   const search = query.toLocaleLowerCase().trim();
-  const matches = (name: string, summary: string) =>
-    [name, summary].some((text) => text.toLocaleLowerCase().includes(search));
-  const results = listings.filter(({ item, summary }) => matches(item.name, summary));
-  const setup = results.find(
-    ({ item }) => item.setupGB && !item.installed && !item.submitting && item.phase === "idle",
-  )?.item.setupGB;
-  const options = mods.filter((mod) => matches(mod.name, mod.summary));
+  const matches = (name: string, summary: string, promoId: string) =>
+    !search ||
+    [name, summary, modSummary(promoId, m)].some((text) =>
+      text?.toLocaleLowerCase().includes(search),
+    );
+  const agentMentions = matchesAgentMentions(app.id, search);
+  const photo = app.id === "photocraft";
+  const comment = useCommentPreview(photo);
+  const comments =
+    (photo || app.id === "figcraft") && matches(comment.title, comment.summary, comment.id);
+  const results = listings.filter(({ item, summary, promoId }) =>
+    matches(item.name, summary, promoId),
+  );
+  const options = mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id));
   const requested =
-    t3?.requested && !t3.privateMod ? reviewedT3Item(t3.requested, reviewed) : undefined;
-  const listing = listings.find(({ item }) => item.id === (requested?.id ?? selected));
+    t3?.requested && !t3.privateMod
+      ? currentT3Revision(reviewedT3Id(t3.requested), reviewed)
+      : undefined;
+  const selectedId = requested?.id ?? (t3 && currentT3Revision(selected, reviewed)?.id) ?? selected;
+  const listing = listings.find(({ item }) => item.id === selectedId);
   const custom =
     selected === "tools" || !!(t3?.requested && !requested && (!reviewed.loading || t3.privateMod));
   const detail = mods.find((mod) => mod.id === selected);
@@ -109,10 +121,10 @@ export function EditorModStore(props: Props) {
   function action({ id, name, defaultOn }: (typeof mods)[number]) {
     const installed = !!library.installed[app.id]?.mods.includes(id) !== defaultOn;
     return (
-      <Switch
-        aria-label={name}
-        checked={installed}
-        onCheckedChange={(enable) => toggleMod(app.id, id, enable !== defaultOn)}
+      <ModAction
+        name={name}
+        installed={installed}
+        onChange={(enable) => toggleMod(app.id, id, enable !== defaultOn)}
       />
     );
   }
@@ -183,6 +195,18 @@ export function EditorModStore(props: Props) {
           </InputGroup>
         )}
       </header>
+      <fieldset
+        data-editor-update=""
+        hidden={custom || !!t3}
+        disabled={listings.some(
+          ({ item }) =>
+            item.submitting ||
+            item.phase === "waiting" ||
+            item.phase === "building" ||
+            item.phase === "preparing",
+        )}
+        className="min-w-0 px-4 not-empty:pt-3 empty:hidden"
+      />
       <div className="px-4 not-empty:pt-3">
         <ModReopenNotice
           appId={app.id}
@@ -202,61 +226,57 @@ export function EditorModStore(props: Props) {
         </div>
       )}
       <div hidden={!browsing} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        {available && reviewed.loading && !listings.length ? (
-          <p role="status" className="py-4 text-muted-foreground">
-            {gt("Loading mods…")}
-          </p>
-        ) : (
-          !results.length &&
-          !options.length &&
-          !(available && reviewed.error) && (
+        <ModCollection>
+          {available && reviewed.loading && !listings.length ? (
             <p role="status" className="py-4 text-muted-foreground">
-              {search ? gt("No results found.") : gt("No mods yet.")}
+              {gt("Loading mods…")}
             </p>
-          )
-        )}
-        <div className="space-y-4 not-empty:py-4">
-          {setup &&
-            !listings.some(
-              ({ item }) =>
-                item.installed ||
-                item.submitting ||
-                item.phase === "building" ||
-                item.phase === "preparing",
-            ) && (
-              <p className="text-xs text-muted-foreground">
-                {gt("First setup needs about {size} GB of free space.", { size: setup })}
+          ) : (
+            !results.length &&
+            !options.length &&
+            !agentMentions &&
+            !comments &&
+            !(available && reviewed.error) && (
+              <p role="status" className="py-4 text-muted-foreground">
+                {search ? gt("No results found.") : gt("No mods yet.")}
               </p>
-            )}
-          {results.map((row) => (
-            <SidebarModCard
-              key={row.item.id}
-              listing={row}
-              mods={reviewed}
-              onSelect={() => select(row.item.id)}
-            />
-          ))}
-          {results.some(({ item }) => item.canUndo) && (
-            <ReviewedGroupUndo controller={reviewed} appId={app.id} />
+            )
           )}
-        </div>
-        {options.length > 0 && (
-          <section className="border-t pt-4 first:border-0">
-            <h3 className="text-xs font-medium text-muted-foreground">{gt("Built-in options")}</h3>
-            <div className="divide-y divide-border/65">
-              {options.map((mod) => (
-                <ModCard
-                  key={mod.id}
-                  name={mod.name}
-                  summary={mod.summary}
-                  icon={<ModIcon id={mod.id} />}
-                  action={action(mod)}
-                  onDetail={() => select(mod.id)}
-                />
-              ))}
-            </div>
-          </section>
-        )}
+          <div className="space-y-4 not-empty:py-4">
+            {results.map((row) => (
+              <SidebarModCard
+                key={row.item.id}
+                listing={row}
+                mods={reviewed}
+                onSelect={() => select(row.item.id)}
+              />
+            ))}
+            {comments && <CommentPreview photo={photo} />}
+            {agentMentions && <AgentMentionsMod appId={app.id} />}
+            {results.some(({ item }) => item.canUndo) && (
+              <ReviewedGroupUndo controller={reviewed} appId={app.id} />
+            )}
+          </div>
+          {options.length > 0 && (
+            <section className="border-t pt-4 first:border-0">
+              <h3 className="text-xs font-medium text-muted-foreground">
+                {gt("Built-in options")}
+              </h3>
+              <div className="grid gap-4 pt-3">
+                {options.map((mod) => (
+                  <ModCard
+                    key={mod.id}
+                    promoId={app.id + ":" + mod.id}
+                    name={mod.name}
+                    summary={mod.summary}
+                    action={action(mod)}
+                    onDetail={() => select(mod.id)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </ModCollection>
       </div>
       {!custom && listing && (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
@@ -266,13 +286,15 @@ export function EditorModStore(props: Props) {
       )}
       {detail && (
         <div className="space-y-4 overflow-y-auto p-4">
-          <div className="flex items-center gap-3">
-            <ModIcon id={detail.id} />
-            <h3 className="min-w-0 flex-1 font-semibold tracking-tight">{detail.name}</h3>
-            {action(detail)}
-          </div>
-          <p className="leading-relaxed text-muted-foreground">{detail.summary}</p>
-          {!detail.defaultOn ? <ModArt id={detail.id} /> : null}
+          <ModCard
+            detailOnly
+            promoId={app.id + ":" + detail.id}
+            name={detail.name}
+            summary={detail.summary}
+            action={action(detail)}
+          >
+            {!detail.defaultOn ? <ModArt id={detail.id} /> : null}
+          </ModCard>
         </div>
       )}
       <div hidden={!custom} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
@@ -288,7 +310,8 @@ export function EditorModStore(props: Props) {
         )}
       </div>
       {browsing && !tab?.photo && (available || (hasSource && app.web) || recipes) && (
-        <div className="border-t p-3">
+        <div className="space-y-2 border-t p-3">
+          <ReviewedPreviewNotice items={reviewed.items.filter((item) => item.appId === app.id)} />
           <Button className="w-full" variant="outline" onClick={() => select("tools")}>
             <PencilIcon />
             {gt("Custom mods")}

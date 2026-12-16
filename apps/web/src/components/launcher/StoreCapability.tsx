@@ -42,17 +42,6 @@ function scope(app: Listing) {
   return "stock";
 }
 
-export function ModPreviewNote() {
-  const gt = useGT();
-  return (
-    <p className="text-sm text-muted-foreground">
-      {gt(
-        "One-click installs, adapting mods, prompt edits and sharing are in Preview where available.",
-      )}
-    </p>
-  );
-}
-
 // Some apps only show your own data from a hosted service, so they need that account first.
 export function RequiresAccount({ app }: { app: Listing }) {
   const gt = useGT();

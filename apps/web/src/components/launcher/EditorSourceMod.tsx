@@ -16,6 +16,7 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { ReviewedProgress } from "./ReviewedProgress";
 import { ModIcon } from "./ModListing";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
@@ -492,6 +493,10 @@ function SourceSession({
     );
   }
 
+  const updateTarget = target.closest("aside")?.querySelector("[data-editor-update]");
+  const updating = busyKind === "upgrade" || (status?.building && status.buildAction === "upgrade");
+  const canUpdate =
+    status?.updatePending && !status.previewing && !status.preview && !reviewPatch && !needsReopen;
   const elapsed = startedAt !== null ? formatElapsed(startedAt, now) : "";
 
   return createPortal(
@@ -500,6 +505,32 @@ function SourceSession({
       className="space-y-3 text-sm"
       aria-busy={isRunningBuild}
     >
+      {updateTarget &&
+        (updating || (status?.saved && canUpdate)) &&
+        createPortal(
+          <div className="flex items-center gap-3 rounded-xl border p-3">
+            <div className="min-w-0 flex-1 text-sm">
+              <span className="font-medium">{name}</span>
+              <p role="status" className="text-xs text-muted-foreground">
+                {updating ? gt("Updating…") : gt("Update available")}
+              </p>
+            </div>
+            {updating ? (
+              <ReviewedProgress label={gt("Updating…")} name={name} />
+            ) : (
+              <Button
+                size="sm-pill"
+                variant="secondary"
+                disabled={isRunningBuild}
+                aria-label={gt("Update {name}", { name })}
+                onClick={() => change("editorUpgrade")}
+              >
+                {gt("Update")}
+              </Button>
+            )}
+          </div>,
+          updateTarget,
+        )}
       {working ? (
         <div className="flex items-center gap-3 pb-1">
           <ModIcon id="custom" />
@@ -606,7 +637,7 @@ function SourceSession({
             onChoose={({ instructions }) => edit(instructions)}
           />
         ) : null}
-        {status?.updatePending && !status.previewing ? (
+        {canUpdate ? (
           <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
             <p className="text-xs text-muted-foreground">
               {gt("A newer {name} release is available. Replay your source edits onto it.", {

@@ -53,6 +53,7 @@ vi.mock("../mods/useStarterModInstaller", () => ({
     resolved: bridge.resolved,
     available: [],
     change: bridge.change,
+    queueInstall: (id: string) => bridge.change(id, "installed"),
   }),
 }));
 vi.mock("~/hooks/useThreadRouteTarget", () => ({
@@ -70,6 +71,7 @@ vi.mock("./library", async (original) => {
   const lib = await original<typeof import("./library")>();
   return {
     ...lib,
+    activeEditor: () => editor.id,
     useLibrary() {
       const state = lib.useLibrary();
       return {
@@ -169,7 +171,7 @@ it("uses the last rendered tab even when Mail is active and installs only the re
   ).toEqual(["Mail", "Excalidraw"]);
   expect(
     screen.getByRole("region", { name: "Mods for Excalidraw" }).getByRole("button").elements(),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   const apps = screen.getByRole("list", { name: "Apps" }).element();
   const tools = screen.getByRole("list", { name: "Tools" }).element();
   expect(
@@ -205,11 +207,11 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   await using screen = await render(<Pane />);
   await button("New tab").click();
   const mods = screen.getByRole("region", { name: "Mods for Mail" });
-  await expect.element(mods.getByRole("button")).toHaveLength(1);
+  await expect.element(mods.getByRole("button")).toHaveLength(2);
   await button("Split Reading Pane").click();
-  const detail = page.getByRole("dialog", { name: "Split Reading Pane" });
+  const detail = page.getByRole("article", { name: "Split Reading Pane" });
   await expect.element(detail.getByText("Requested permissions")).toBeVisible();
-  await detail.getByRole("button", { name: "Install", exact: true }).click();
+  await detail.getByRole("button", { name: "Get Split Reading Pane", exact: true }).click();
   expect(bridge.change).toHaveBeenCalledExactlyOnceWith("mail-split-pane", "installed");
   await act(() => order(tabKey(editor), tabKey(mail), tabKey(browser)));
   await expect.element(detail).not.toBeInTheDocument();
@@ -227,7 +229,7 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   bridge.resolved = true;
   await act(() => order(tabKey(editor), tabKey(mail)));
   await expect.element(mods).toBeVisible();
-  await expect.element(detail).not.toBeInTheDocument();
+  await expect.element(button("Back to mods")).not.toBeInTheDocument();
   await button("Split Reading Pane").click();
   await userEvent.keyboard("{Escape}");
   await expect.element(button("Split Reading Pane")).toHaveFocus();

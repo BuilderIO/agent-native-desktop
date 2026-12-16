@@ -1,6 +1,6 @@
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { currentAppSelection, subscribeAppSelection } from "@agent-native/shell";
+import { currentAppSelection, subscribeAppSelection, type SelectedItem } from "@agent-native/shell";
 import { useGT } from "gt-react";
 import {
   BoxIcon,
@@ -33,9 +33,9 @@ export function AppSelectionChip({
   const item = useSyncExternalStore(subscribeAppSelection, () =>
     key ? currentAppSelection(key) : null,
   );
-  const [removed, remove] = useState<typeof item>(null);
+  const [removed, setRemoved] = useState<ReadonlyMap<string, SelectedItem>>(() => new Map());
   const gt = useGT();
-  const visible = item !== removed ? item : null;
+  const visible = item && removed.get(item.key) !== item ? item : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind only the chip painted in this composer, including after route changes.
   useLayoutEffect(() => (visible ? bindSelectedItem(scope, visible) : undefined), [scope, visible]);
   if (!visible) return null;
@@ -67,7 +67,13 @@ export function AppSelectionChip({
           variant="ghost"
           size="icon-xs"
           aria-label={gt("Remove {name} from context", { name: label })}
-          onClick={() => remove(visible)}
+          onClick={() =>
+            setRemoved((previous) => {
+              const next = new Map(previous);
+              next.set(visible.key, visible);
+              return next;
+            })
+          }
         >
           <XIcon className="size-3" />
         </Button>

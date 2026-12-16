@@ -2,7 +2,6 @@ import { ScreenshotGallery, galleryImages } from "./StoreGallery";
 import browser from "./previews/picker-browser.webp";
 import composer from "./previews/picker-composer.webp";
 import compactRows from "./previews/compact-after.jpg";
-import { cn } from "~/lib/utils";
 
 // Keep the full, unmodified window available behind each close-up. Coordinates
 // are in capture pixels so a narrower card never clips the control it explains.
@@ -27,6 +26,7 @@ const captures = {
 export type ModCapture = keyof typeof captures;
 
 const workspaceScreens = new Set([
+  "local-assistant-mentions",
   "mail-compose-dock",
   "mail-priority-inbox",
   "mail-unanswered-questions",
@@ -45,28 +45,6 @@ export function modScreenshots(id: string): readonly string[] {
   const images = galleryImages(id) ?? [];
   if (id === "browser-element-picker") return images;
   return images.slice(-1);
-}
-
-export function ModCover({ id, compact = false }: { id: ModCapture; compact?: boolean }) {
-  const [width, height, viewBox] = captures[id];
-  const src = id === "browser-element-picker" ? modScreenshots(id).at(-1) : modScreenshots(id)[0];
-  if (!src) return null;
-  return (
-    <span
-      className={cn(
-        "relative flex w-full items-center justify-center overflow-hidden rounded-xl group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-ring",
-        compact ? "h-32" : "h-44",
-      )}
-    >
-      <svg
-        viewBox={viewBox}
-        aria-hidden="true"
-        className="max-h-full max-w-full overflow-hidden rounded-lg border"
-      >
-        <image href={src} width={width} height={height} />
-      </svg>
-    </span>
-  );
 }
 
 export function ModScreenshot({ id, name }: { id: string; name: string }) {

@@ -1,37 +1,15 @@
+import { ModCard } from "./ModCard";
+import { ScreenshotGallery } from "./StoreGallery";
+import { ReviewedProgress } from "./ReviewedProgress";
 import { useStoreDirectory } from "./StoreDirectory";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { canLaunch, editors, openEditorMods, selectSourceMod, showModListing } from "./library";
 import { StoreListingPane } from "./StoreListingPane";
-import { source, type ProposedMod, type PublishedMod } from "./sourceClient";
-
-function ModCard({ entry }: { entry: ProposedMod }) {
-  const { listing, mod } = entry;
-  return (
-    <div className="space-y-2 text-sm">
-      <h3 className="font-semibold wrap-anywhere">
-        {listing.extras?.icon} {listing.title}
-      </h3>
-      <p className="text-xs text-muted-foreground">
-        {mod.app} · {mod.base.slice(0, 12)}
-      </p>
-      <p className="wrap-anywhere">{listing.summary}</p>
-      <div className="grid grid-cols-2 gap-2">
-        {listing.screenshots.map((src, i) => (
-          <img
-            key={i === 0 ? "before" : "after"}
-            src={src}
-            alt=""
-            className="aspect-video w-full rounded-lg bg-muted object-contain"
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
+import { source, type PublishedMod } from "./sourceClient";
 
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
   return <StoreListingPane id={id} workspace={workspace} close={() => showModListing(workspace)} />;
@@ -77,6 +55,8 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const gt = useGT();
   const { data, failure } = useStoreDirectory("modDirectory");
   const mods = data?.publicMods?.filter((m) => m.repo && m.revision) ?? [];
+  // A detail is portaled outside the row. Keep the originating listing through Back and Get.
+  const rows = useRef(new Map<string, HTMLDivElement>());
   const [preparing, setPreparing] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
   const matches = mods.filter(
@@ -91,78 +71,102 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
       {failure}
       <div className="grid gap-4 @3xl:grid-cols-2">
         {matches.map((m) => (
-          <article key={m.digest} className="space-y-3 rounded-xl border p-4">
-            <ModCard entry={m} />
-            <a
-              className="block text-xs text-muted-foreground hover:underline wrap-anywhere"
-              href={"https://github.com/" + m.repo + "/tree/" + m.revision}
-              target="_blank"
-              rel="noreferrer"
+          <div
+            key={m.digest}
+            ref={(row) => {
+              if (row) rows.current.set(m.digest, row);
+              else rows.current.delete(m.digest);
+            }}
+            className="min-w-0"
+          >
+            <ModCard
+              name={m.listing.title}
+              summary={m.listing.summary}
+              icon={m.listing.extras?.icon}
+              feedback={
+                feedback?.digest === m.digest && (
+                  <p role="status" className="text-sm">
+                    {feedback.text}
+                  </p>
+                )
+              }
+              action={
+                preparing === m.digest ? (
+                  <ReviewedProgress label={gt("Preparing…")} name={m.listing.title} />
+                ) : (
+                  reviewTarget(m) && (
+                    <Button
+                      size="sm-pill"
+                      variant="secondary"
+                      aria-label={gt("Get {name}", { name: m.listing.title })}
+                      disabled={preparing !== null}
+                      onClick={() => {
+                        const trigger = rows.current.get(m.digest);
+                        if (!trigger) return;
+                        setFeedback(null);
+                        setPreparing(m.digest);
+                        void reviewMod(m, trigger)
+                          .catch(() => {
+                            if (trigger.isConnected)
+                              setFeedback({
+                                digest: m.digest,
+                                text: gt(
+                                  "Couldn’t finish this step. Try again or review your changes.",
+                                ),
+                              });
+                          })
+                          .finally(() => setPreparing(null));
+                      }}
+                    >
+                      {gt("Get")}
+                    </Button>
+                  )
+                )
+              }
             >
-              {gt("View source on GitHub")} · {m.repo}
-            </a>
-            <div className="flex flex-wrap gap-2">
-              {reviewTarget(m) && (
+              {m.listing.screenshots.length > 0 && (
+                <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />
+              )}
+              <a
+                className="block text-xs text-muted-foreground hover:underline wrap-anywhere"
+                href={"https://github.com/" + m.repo + "/tree/" + m.revision}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {gt("View source on GitHub")} · {m.repo}
+              </a>
+              <div className="flex flex-wrap gap-2">
                 <Button
-                  size="sm"
-                  aria-label={gt("Get {name}", { name: m.listing.title })}
-                  aria-busy={preparing === m.digest}
                   disabled={preparing !== null}
-                  onClick={(event) => {
+                  variant="outline"
+                  size="sm"
+                  onClick={async (event) => {
                     const trigger = event.currentTarget;
                     setFeedback(null);
-                    setPreparing(m.digest);
-                    void reviewMod(m, trigger)
-                      .catch(() => {
-                        if (trigger.isConnected)
-                          setFeedback({
-                            digest: m.digest,
-                            text: gt(
-                              "Couldn’t finish this step. Try again or review your changes.",
-                            ),
-                          });
-                      })
-                      .finally(() => setPreparing(null));
+                    try {
+                      const result = await source({
+                        action: "modDownload",
+                        reviewedDigest: m.digest,
+                      });
+                      if (trigger.isConnected && result.downloaded)
+                        setFeedback({
+                          digest: m.digest,
+                          text: gt("Open the app and choose Import mod to preview your download."),
+                        });
+                    } catch {
+                      if (trigger.isConnected)
+                        setFeedback({
+                          digest: m.digest,
+                          text: gt("Could not download this mod. Reopen the Store and try again."),
+                        });
+                    }
                   }}
                 >
-                  {preparing === m.digest ? gt("Preparing…") : gt("Get")}
+                  {gt("Download mod")}
                 </Button>
-              )}
-              <Button
-                disabled={preparing !== null}
-                variant="outline"
-                size="sm"
-                onClick={async (event) => {
-                  const trigger = event.currentTarget;
-                  setFeedback(null);
-                  try {
-                    const result = await source({
-                      action: "modDownload",
-                      reviewedDigest: m.digest,
-                    });
-                    if (trigger.isConnected && result.downloaded)
-                      setFeedback({
-                        digest: m.digest,
-                        text: gt("Open the app and choose Import mod to preview your download."),
-                      });
-                  } catch {
-                    if (trigger.isConnected)
-                      setFeedback({
-                        digest: m.digest,
-                        text: gt("Could not download this mod. Reopen the Store and try again."),
-                      });
-                  }
-                }}
-              >
-                {gt("Download mod")}
-              </Button>
-            </div>
-            {feedback?.digest === m.digest && (
-              <p role="status" className="text-sm">
-                {feedback.text}
-              </p>
-            )}
-          </article>
+              </div>
+            </ModCard>
+          </div>
         ))}
       </div>
     </section>

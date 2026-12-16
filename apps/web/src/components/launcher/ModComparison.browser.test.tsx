@@ -89,13 +89,15 @@ it.each([
     expect(get.element().scrollWidth).toBeLessThanOrEqual(310);
     await screen.getByText(name, { exact: true }).click();
     expect(select).not.toHaveBeenCalled();
+    await expect.element(screen.getByRole("group", { name: "Screenshots" })).toBeVisible();
     await get.click();
     expect(select).toHaveBeenCalledOnce();
     await screen.rerender(card(true));
     await expect.element(get).not.toBeInTheDocument();
     await expect.element(screen.getByText("Installed")).toBeVisible();
-    await screen.getByRole("button", { name: `View ${name}` }).click();
-    expect(select).toHaveBeenCalledTimes(2);
+    await screen.getByRole("button", { name: "Back to mods" }).click();
+    await expect.element(screen.getByRole("button", { name, exact: true })).toBeVisible();
+    expect(select).toHaveBeenCalledOnce();
   },
 );
 
@@ -156,6 +158,9 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     expect(modScreenshots(id)).toEqual([frames[1]]);
   }
   expect(modScreenshots("t3")).toEqual([]);
+  const mentions = galleryImages("local-assistant-mentions");
+  expect(mentions).toHaveLength(1);
+  expect(modScreenshots("local-assistant-mentions")).toEqual(mentions);
   expect(modScreenshots("agent-inbox")).toEqual([]);
   expect(modScreenshots("sidebar")).toEqual([galleryImages("needs-you")![1]]);
 });
