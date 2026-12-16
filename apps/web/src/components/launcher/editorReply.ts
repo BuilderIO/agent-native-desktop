@@ -52,7 +52,8 @@ export function editorAnswer(
     )
   )
     return null;
-  const last = rows.findLast((row) => addressed(row) && row.item.type !== "checkpoint")?.item;
+  // A sign-in or status notice can trail the reply in the same run; it is not further work.
+  const last = rows.findLast((row) => addressed(row) && !TRAILING_NOISE.has(row.item.type))?.item;
   if (
     last?.type !== "assistant_message" ||
     last.phase !== undefined ||
@@ -64,6 +65,8 @@ export function editorAnswer(
     return null;
   return last.text.trim().slice(0, 8000);
 }
+
+const TRAILING_NOISE = new Set(["checkpoint", "system_notice", "notification"]);
 
 export const NO_FINAL_REPLY = "No final reply received. Check the assistant conversation.";
 export const REPLY_FAILED =
