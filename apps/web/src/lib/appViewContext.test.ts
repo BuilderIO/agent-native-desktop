@@ -302,25 +302,36 @@ it("separates feature requests from live drawing tools in the provider message",
   expect(feature).not.toMatch(/board-1|createTarget|preview before Keep/);
 });
 
-it("only uses the built-in workspace catalog for feature edits and keeps data tools available", () => {
-  const app = workspaceAppEntries().find((entry) => entry.catalogId === "calendar-2")!;
-  const view = {
-    appKey: shellAppKey(app),
-    appId: app.appId,
-    displayName: app.displayName,
-    title: "Calendar",
-    url: app.url,
-    selection: "",
-  };
-  const note = (appKey: string) =>
-    appViewContextForSend("Add a week selector", { ...view, appKey })?.record.payload;
-  expect(note(view.appKey)).toMatchObject({
-    note: expect.stringMatching(/agent_native_app_.*custom_app_prepare.*calendar-2.*appPath/),
-  });
-  expect(note("unrecognized")).toMatchObject({
-    note: expect.not.stringContaining("custom_app_prepare"),
-  });
-});
+it.each(["calendar-2", "mail-2", "content-2"])(
+  "keeps %s data tools and catalog identity without persisting edit instructions",
+  (catalogId) => {
+    const app = workspaceAppEntries().find((entry) => entry.catalogId === catalogId)!;
+    const view = {
+      appKey: shellAppKey(app),
+      appId: app.appId,
+      displayName: app.displayName,
+      title: app.displayName,
+      url: app.url,
+      selection: "",
+    };
+    const project = (appKey: string, prompt: string) => {
+      const { record, reference } = appViewContextForSend(
+        prompt,
+        { ...view, appKey },
+        "same-chat",
+      )!;
+      return projectUserMessageForProvider({
+        text: prompt + " " + reference,
+        context: { version: 1, records: [record] },
+      });
+    };
+    const feature = project(view.appKey, "Add a toolbar button");
+    expect(feature).toContain(catalogId);
+    expect(feature).not.toMatch(/custom_app_prepare|appPath/);
+    expect(project(view.appKey, "Summarize this")).toContain("agent_native_app_");
+    expect(project("unrecognized", "Add a toolbar button")).not.toContain("Labs catalog");
+  },
+);
 
 it("keeps an editor side chat free of implicit screenshot attachments", () => {
   const editor = { id: "excalidraw", name: "Excalidraw", source: false };

@@ -76,9 +76,11 @@ function appViewNote(
       (entry) => entry.workspaceId === LABS_WORKSPACE_ID && shellAppKey(entry) === view.appKey,
     );
     if (!app?.catalogId) return note;
+    // This record can be replayed under different permissions. The current turn supplies edit guidance.
     return (
       note +
-      ` For a request to change the app's features or interface, call custom_app_prepare with appId ${JSON.stringify(app.catalogId)} and edit the local source under the returned appPath. Follow the tool's instructions to save and verify the change. For app data only, use the agent_native_app_* tools.`
+      ` Labs catalog ID: ${JSON.stringify(app.catalogId)}.` +
+      (item ? " For app data, use the agent_native_app_* tools." : "")
     );
   }
   const creation =
