@@ -88,7 +88,15 @@ import { SourceTurnStatus } from "./SourceTurnStatus";
 import { rememberSourceDraft } from "./sourceTurn";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
-import { acquire, closeEditor, editors, toggleDrawer, setEditor, t3App } from "./library";
+import {
+  acquire,
+  closeEditor,
+  editors,
+  restoreEditorTab,
+  toggleDrawer,
+  setEditor,
+  t3App,
+} from "./library";
 import { LauncherSurface } from "./LauncherSurface";
 
 const samplePatch = [
@@ -695,3 +703,60 @@ it("keeps the cold local board mounted and contacts the website only on request"
   await expect.element(board).toHaveValue("hosted rectangle");
   expect(screen.container.querySelectorAll("iframe")).toHaveLength(2);
 });
+
+it.each([
+  { chat: false, label: "keeps the chat sidebar closed" },
+  { chat: true, label: "restores the split chat" },
+])(
+  "shows a launching placeholder in the saved layout while a saved app starts and $label",
+  async ({ chat }) => {
+    vi.clearAllMocks();
+    // A remembered chat width keeps the split steady, as in a real window.
+    localStorage.setItem("agent-native:launcher-chat-width:v1", "300");
+    const start = Promise.withResolvers<void>();
+    let hold = false;
+    mocks.source.mockImplementation(async (request) => {
+      if (request.action === "open") {
+        if (hold) await start.promise;
+        return { version: "1" };
+      }
+      if (request.action === "editorPrepare") return { workspace: "/w" };
+      if (request.action === "editorStatus") return { editionUrl: "about:blank", version: "1" };
+      return {};
+    });
+    // The app was opened once before, so a cold return only has its saved layout.
+    await acquire(t3App, "open");
+    closeEditor(t3App.id);
+    hold = true;
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="h-screen">
+          <LauncherSurface>
+            <div>home</div>
+          </LauncherSurface>
+        </div>
+      </GTProvider>,
+    );
+    restoreEditorTab(t3App.id, chat);
+    await expect.element(page.getByText(`Launching ${t3App.name}…`)).toBeVisible();
+    expect(screen.container.querySelector(`[data-app-launching="${t3App.id}"]`)).not.toBeNull();
+    expect(screen.container.querySelector('[data-app-split-chat="true"]')).not.toBeNull();
+    const home = page.getByText("home");
+    if (chat) await expect.element(home).toBeVisible();
+    else await expect.element(home).not.toBeVisible();
+
+    const editor = () =>
+      screen.container.querySelector<HTMLElement>('section[aria-label="Editor"]')!;
+    const width = editor().getBoundingClientRect().width;
+    start.resolve();
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector("[data-app-launching]")).toBeNull(),
+    );
+    expect(editor().getBoundingClientRect().width).toBe(width);
+    expect(screen.container.querySelector('[data-app-split-chat="true"]')).not.toBeNull();
+    if (chat) await expect.element(home).toBeVisible();
+    else await expect.element(home).not.toBeVisible();
+    localStorage.removeItem("agent-native:launcher-chat-width:v1");
+    closeEditor(t3App.id);
+  },
+);

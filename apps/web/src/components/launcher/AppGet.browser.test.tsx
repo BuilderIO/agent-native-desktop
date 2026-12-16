@@ -30,7 +30,7 @@ vi.mock("./modJobChat", () => ({ attachModJobChat: vi.fn(), askModJobAgent: vi.f
 
 const suggestions = [
   ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "Simple Sidebar"],
-  ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "Browser Element Picker"],
+  ["52c4b73d3565dcaef85e105329a6a46bc45c6e3c1e2cbfdfc958f9514a2eb168", "Browser Element Picker"],
   ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "Inbox"],
 ] as const;
 function Probe() {

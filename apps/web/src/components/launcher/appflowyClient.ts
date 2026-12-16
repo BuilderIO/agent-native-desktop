@@ -159,7 +159,6 @@ export const appflowySourcePreview = (reviewedPatch: string) =>
   sourceStatus("appflowySourcePreview", reviewedPatch);
 export const appflowySourceSave = () => sourceStatus("appflowySourceSave");
 export const appflowySourceDiscard = () => sourceStatus("appflowySourceDiscard");
-export const appflowySourceRollback = () => sourceStatus("appflowySourceRollback");
 
 export async function appflowySourceReview(): Promise<string> {
   const reply = await source({ action: "appflowySourceReview" });

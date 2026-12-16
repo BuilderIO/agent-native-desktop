@@ -11,6 +11,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
+import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
 import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
@@ -20,6 +21,7 @@ import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json"
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json" };
+import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json" };
 import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
@@ -1253,7 +1255,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91";
+    const newId = "t3:623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -1363,6 +1365,7 @@ it("keeps a reviewed Get out of a concurrent T3 edit", async () => {
 });
 
 it.each([
+  [sidebarV6, sidebar],
   [sidebarV5, sidebar],
   [sidebarV4, sidebar],
   [sidebarV3, sidebar],
@@ -1370,6 +1373,7 @@ it.each([
   [sidebarV2, sidebar],
   [inboxV2, inbox],
   [previousInbox, inbox],
+  [pickerV1, picker],
 ])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
   desktop.cached.mockResolvedValueOnce([validate(old)]);
   desktop.installedPatches.mockResolvedValueOnce([old.patch]);

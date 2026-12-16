@@ -40,6 +40,7 @@ import {
   useLibrary,
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
+import { AppLaunching } from "./AppLaunching";
 import { LauncherTabs } from "./LauncherTabs";
 import { AppFlowySurface } from "./AppFlowySurface";
 import { BlenderSurface } from "./BlenderSurface";
@@ -258,6 +259,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     appPaneHidden,
     proposalMessage,
     proposalWorkspace,
+    opening,
   } = useLibrary();
   const workspaceApp = useWorkspaceApp();
   const drawer = panel === "mods";
@@ -374,8 +376,12 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   // Keep the workspace mounted when the first editor opens or the last one closes.
   const listing = panel === "chat" && active && proposalMessage && proposalWorkspace;
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
+  // A saved app that is still starting already owns the saved split, so the chat never fills the window.
   const show =
-    enabled && !!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat);
+    enabled &&
+    ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
+  const split = !!opening || sideChat;
+  const chatHidden = opening ? !opening.chat : panel !== "chat";
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
       enabled &&
@@ -396,8 +402,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   return (
     <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
       {enabled && <ModNotifications />}
-      <LauncherChatPane split={show && sideChat} hidden={show && panel !== "chat"}>
-        <LauncherSideChatContext value={enabled && !!tab && sideChat}>
+      <LauncherChatPane split={show && split} hidden={show && chatHidden}>
+        <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
           {children}
         </LauncherSideChatContext>
       </LauncherChatPane>
@@ -411,6 +417,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       >
         {show && !workspaceApp ? <LauncherTabs localAppActions={setLocalAppActions} /> : null}
         <div className="relative flex min-h-0 flex-1">
+          {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
           {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
           <div
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}

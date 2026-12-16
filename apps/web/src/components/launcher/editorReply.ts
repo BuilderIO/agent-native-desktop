@@ -66,6 +66,26 @@ export function editorAnswer(
 }
 
 export const NO_FINAL_REPLY = "No final reply received. Check the assistant conversation.";
+export const REPLY_FAILED =
+  "The assistant stopped before replying. Check the assistant conversation.";
+
+const ENDED_WITHOUT_ANSWER = new Set(["failed", "interrupted", "cancelled", "rolled_back"]);
+
+// A run that ended without a final answer must not leave the document waiting for ten minutes.
+export function editorFailure(
+  rows: readonly OrchestrationV2ProjectedTurnItem[],
+  ref: ScopedThreadRef,
+  deliveryId: string,
+  runs: readonly OrchestrationV2Run[] = [],
+) {
+  const messageId = "assistant-discussion-mention:" + ref.threadId + ":" + deliveryId;
+  return runs.some(
+    (r) =>
+      r.threadId === ref.threadId &&
+      r.userMessageId === messageId &&
+      ENDED_WITHOUT_ANSWER.has(r.status),
+  );
+}
 
 export function watchEditorAnswer(
   ref: ScopedThreadRef,
@@ -77,9 +97,13 @@ export function watchEditorAnswer(
   // Run completion can arrive without any new visible messages.
   const rows = environmentThreadDetails.visibleTurnItemsAtom(ref);
   const thread = environmentThreadDetails.threadAtom(ref);
-  const atom = Atom.make((get) =>
-    editorAnswer(get(rows), ref, deliveryId, get(thread)?.projection.runs),
-  );
+  const atom = Atom.make((get) => {
+    const runs = get(thread)?.projection.runs;
+    return (
+      editorAnswer(get(rows), ref, deliveryId, runs) ??
+      (editorFailure(get(rows), ref, deliveryId, runs) ? REPLY_FAILED : null)
+    );
+  });
   function stop() {
     clearTimeout(timeout);
     unsubscribe();
