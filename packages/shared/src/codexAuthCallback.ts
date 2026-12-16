@@ -120,13 +120,17 @@ export async function receiveCodexAuthCallback(
       response.writeHead(400).end("This response does not belong to the active sign-in.");
     }
   });
-  const cancelled = () =>
-    callback.reject(new CodexAuthCallbackError({ detail: "Sign-in cancelled on this computer." }));
-  abort.signal.addEventListener("abort", cancelled, { once: true });
-  const timer = setTimeout(
-    () => callback.reject(new CodexAuthCallbackError({ detail: "Sign-in expired. Try again." })),
-    300_000,
-  );
+  const interruptedCallback = () =>
+    callback.reject(
+      new CodexAuthCallbackError({
+        detail:
+          abort.signal.reason === "expired"
+            ? "Sign-in expired. Try again."
+            : "Sign-in cancelled on this computer.",
+      }),
+    );
+  abort.signal.addEventListener("abort", interruptedCallback, { once: true });
+  const timer = setTimeout(() => abort.abort("expired"), 300_000);
   timer.unref();
   try {
     if (signal?.aborted)
@@ -142,8 +146,7 @@ export async function receiveCodexAuthCallback(
       );
       server.listen(port, "127.0.0.1", resolve);
     });
-    if (abort.signal.aborted)
-      throw new CodexAuthCallbackError({ detail: "Sign-in cancelled on this computer." });
+    if (abort.signal.aborted) return await callback.promise;
     const opened = await Promise.race([openBrowser(request.authorizationUrl), callback.promise]);
     if (!opened)
       throw new CodexAuthCallbackError({ detail: "Could not open your sign-in browser." });
@@ -151,7 +154,7 @@ export async function receiveCodexAuthCallback(
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", interrupted);
-    abort.signal.removeEventListener("abort", cancelled);
+    abort.signal.removeEventListener("abort", interruptedCallback);
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     if (listeners.get(request.state) === entry) listeners.delete(request.state);
