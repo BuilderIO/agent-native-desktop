@@ -602,6 +602,14 @@ it("checks listing files against the size and format limits", async () => {
   await NodeFSP.rm(join(dir, "icon.png"));
   await write("listing.json", '{"name":"Planner","description":"d"}');
   await expect(checkListing(dir)).rejects.toThrow("icon.png");
+  await write("icon.png", png());
+  for (const malformed of ["null", "[]", '"Planner"', "42"]) {
+    await write("listing.json", malformed);
+    await expect(checkListing(dir)).rejects.toThrow("listing.json must be a JSON object.");
+  }
+  await write("listing.json", '{"name":"Planner","description":"d"}');
+  await write("app.json", "null");
+  await expect(checkListing(dir)).rejects.toThrow("app.json must be a JSON object.");
 });
 
 const manifestFiles = {
