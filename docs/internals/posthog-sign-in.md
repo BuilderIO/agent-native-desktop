@@ -66,6 +66,27 @@ the listener is missing, the PostHog page cannot sign in at all.
 Anything that can run script inside the PostHog page itself, including a mod, can still read what
 the signed-in project returns. It cannot read a token.
 
+## Claude and Codex use the same sign-in
+
+PostHog's MCP server (`mcp.posthog.com`, `mcp-eu.posthog.com`) takes the same OAuth bearer as the
+API: it introspects the token against PostHog and hides the tools whose scopes the token lacks. It
+has no audience binding in its source, so Desktop's bearer works there without a second sign-in.
+
+- `PosthogMcpProxy.ts` listens on `127.0.0.1` (random port, per-run secret in the path), adds the
+  bearer from `PosthogAuth.bearer()`, retries once with a forced refresh on a 401, and streams the
+  answer back. The caller's own `Authorization` is dropped. It writes its URL to
+  `posthog-mcp.json` in the state directory and removes it on exit.
+- The backend (`PosthogMcpEndpoint.ts`) reads that file and asks `/status`. Only when Desktop is
+  signed in does it register a `posthog` server for Claude (`mcpServers`) and Codex
+  (`mcp_servers.posthog`) at the start of each turn. Signed out, nothing is added and the
+  provider's own PostHog sign-in works as before. Signing in takes effect on the next turn.
+- Claude stops announcing "PostHog tools need a sign-in" for a plugin PostHog server while Desktop
+  covers it.
+- No token reaches a provider process, a config value or a log.
+
+Tools that need a scope outside the list above (feature flags, experiments, surveys) stay hidden
+until that scope is added and the person signs in again. Not verified against a real account.
+
 ## Scopes
 
 Read and write, because PostHog here is a working app: adding a chart to a dashboard, saving an
