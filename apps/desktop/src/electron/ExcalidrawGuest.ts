@@ -898,7 +898,6 @@ function installDrawing(origin: string, url: string) {
         // target this frame last announced, so a replaced or hidden board refuses it.
         const reply = (ok: boolean, result?: object) =>
           connection.postMessage({ type: "editResult", id: data.id, ok, data: result }, []);
-        // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
         if (
           !sceneApi ||
           !target ||
