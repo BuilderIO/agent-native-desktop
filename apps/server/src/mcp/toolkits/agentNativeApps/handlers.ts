@@ -1,7 +1,10 @@
 import {
   AppActionReceipt,
   EditorChartReadResult,
+  type EditorBackgroundRequest,
   type EditorContentRequest,
+  type EditorSceneReadRequest,
+  type EditorSceneUpdateRequest,
   type EditorSelectionRequest,
   GitContextResult,
   AppUpdateSuggestion,
@@ -984,7 +987,10 @@ export const readGitContext = Effect.fn("AgentNativeAppsToolkit.readGitContext")
 const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   input:
     | Omit<typeof EditorSelectionRequest.Type, "confirm">
-    | Omit<typeof EditorContentRequest.Type, "confirm">,
+    | Omit<typeof EditorContentRequest.Type, "confirm">
+    | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
+    | Omit<typeof EditorBackgroundRequest.Type, "confirm">
+    | typeof EditorSceneReadRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
@@ -1019,7 +1025,7 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
-  return asRecord(result)?.applied === true;
+  return asRecord(result);
 });
 
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
@@ -1028,7 +1034,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied = yield* editCanvas({ ...input, operation: "createContent" });
+      const applied =
+        (yield* editCanvas({ ...input, operation: "createContent" }))?.applied === true;
       return {
         applied,
         message: applied
@@ -1039,13 +1046,51 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   agent_native_edit_selection: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied = yield* editCanvas({ ...input, operation: "editSelection" });
+      const applied =
+        (yield* editCanvas({ ...input, operation: "editSelection" }))?.applied === true;
       return {
         applied,
         message: applied
           ? "Edited the selection. Use Undo in the editor to revert."
           : "Edit not confirmed. Check the visible selection and approval before trying again.",
       };
+    }),
+  ),
+  agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const applied =
+        (yield* editCanvas({ ...input, operation: "updateElements" }))?.applied === true;
+      return {
+        applied,
+        message: applied
+          ? "Updated the elements. Use Undo in the editor to revert."
+          : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
+      };
+    }),
+  ),
+  agent_native_set_canvas_background: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const applied =
+        (yield* editCanvas({ ...input, operation: "setBackground" }))?.applied === true;
+      return {
+        applied,
+        message: applied
+          ? "Changed the canvas background. Use Undo in the editor to revert."
+          : "Background change not confirmed. Check the visible board and approval before trying again.",
+      };
+    }),
+  ),
+  agent_native_read_elements: McpToolAccess.actsAsCaller(() =>
+    Effect.gen(function* () {
+      const result = yield* editCanvas({ operation: "readElements" });
+      const elements = Array.isArray(result?.elements) ? result.elements : undefined;
+      return elements
+        ? {
+            available: true,
+            ...(typeof result?.background === "string" ? { background: result.background } : {}),
+            elements,
+          }
+        : { available: false, elements: [] };
     }),
   ),
   agent_native_apps: McpToolAccess.reads(() =>
