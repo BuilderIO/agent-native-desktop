@@ -430,6 +430,25 @@ describe("mod job conversation", () => {
     expect(restored.get(job.id)).toMatchObject({ chat: "ready", asked: true });
   });
 
+  it("classifies exact installer failure strings for conflicts and draft changes", () => {
+    expect(classifyFailure("The draft changed during installation.")).toBe("draft-changed");
+    expect(
+      classifyFailure("Your draft changed during installation. It was left intact for review."),
+    ).toBe("draft-changed");
+    expect(
+      classifyFailure(
+        "Simple Sidebar overlaps your saved changes. Your current version was kept. Review the changes before updating.",
+      ),
+    ).toBe("conflict");
+    expect(
+      classifyFailure(
+        "Simple Sidebar conflicts with the other changes. Review the selection and try again.",
+      ),
+    ).toBe("conflict");
+    expect(classifyFailure("These mods cannot be safely reversed.")).toBe("irreversible");
+    expect(classifyFailure("Something else")).toBe("unknown");
+  });
+
   it("answers questions and approvals in the job's thread, and resumes pending chats on reload", async () => {
     const storage = memory();
     const store = createModJobStore(storage);

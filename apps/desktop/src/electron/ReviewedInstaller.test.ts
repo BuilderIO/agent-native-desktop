@@ -299,3 +299,26 @@ it("updates only the clicked installed revision, retries the same version and re
   expect(apply).toHaveBeenCalledTimes(2);
   job.close();
 });
+
+it("refuses cancellation once the apply boundary starts publishing", async () => {
+  const job = fixture();
+  const publishing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const baseApply = job.apply.getMockImplementation()!;
+  job.apply.mockImplementationOnce(async (app, change) => {
+    change.beforePublish?.();
+    await baseApply(app, change);
+    publishing.resolve();
+    await release.promise;
+  });
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await publishing.promise;
+  const during = (await job.handle("reviewedCancel", ["t3:a"])).reviewedStatus;
+  expect(during.busy).toBe(true);
+  expect(during.items[0]?.phase).toBe("building");
+  release.resolve();
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  const after = (await job.handle("reviewedList")).reviewedStatus;
+  expect(after.items[0]).toMatchObject({ installed: true, phase: "installed" });
+  job.close();
+});

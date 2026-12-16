@@ -305,7 +305,10 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
       changed,
       hasSaved: editions.active !== null,
       previewReady: editions.preview !== null,
-      canRollback: editions.previous !== null || editions.active !== null,
+      canRollback:
+        (editions.previous !== null || editions.active !== null) &&
+        !changed &&
+        editions.preview === null,
       editableRoots: spec.editableRoots,
       mods: await mods(),
     };
@@ -499,11 +502,24 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
   async function rollback(): Promise<void> {
     return serialize(async () => {
       const editions = await readEditions();
+      if (editions.preview !== null) {
+        throw new Error("Keep or discard your preview before rolling back.");
+      }
       const target = editions.previous;
-      if (await checkoutReady()) {
-        const commit = target ? editions.commits[target] : BASE_TAG;
-        if (commit) await git(repoDir, ["reset", "-q", "--hard", commit]);
-        await git(repoDir, ["clean", "-q", "-fd"]);
+      const ready = await checkoutReady();
+      let commit: string | undefined;
+      if (ready) {
+        const dirty = (
+          await git(repoDir, ["status", "--porcelain", "--untracked-files=all"])
+        ).trim();
+        if (dirty) {
+          throw new Error("Discard or save your unsaved source changes before rolling back.");
+        }
+        commit = target ? editions.commits[target] : BASE_TAG;
+        if (!commit) {
+          throw new Error("The previous edition's source commit is missing.");
+        }
+        await git(repoDir, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]);
       }
       const next: EditionState = {
         active: target,
@@ -513,6 +529,15 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
         commits: editions.commits,
       };
       await writeEditions(next);
+      if (ready && commit) {
+        try {
+          await git(repoDir, ["reset", "-q", "--hard", commit]);
+          await git(repoDir, ["clean", "-q", "-fd"]);
+        } catch (error) {
+          await writeEditions(editions).catch(() => {});
+          throw error;
+        }
+      }
       await dropUnusedEditions(next);
     });
   }

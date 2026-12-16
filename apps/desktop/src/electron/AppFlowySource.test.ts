@@ -493,4 +493,48 @@ describe("AppFlowy Get", () => {
     expect(await f.source.diff()).toContain("private draft");
     expect(f.builds).toHaveLength(0);
   });
+
+  it("refuses rollback with dirty checkout, pending preview, or missing target commit", async () => {
+    const { base, repo, source } = await prepared();
+    await source.preview(await editAndReview(repo, source, "const home = 'one';\n"));
+    await source.save();
+    await source.preview(await editAndReview(repo, source, "const home = 'two';\n"));
+    await source.save();
+    const activeBefore = (await source.edition())!.appPath;
+
+    // Unstaged and untracked changes must block rollback without mutating files or edition pointer.
+    await NodeFSP.writeFile(NodePath.join(repo, LIB, "home.dart"), "const home = 'draft';\n");
+    await NodeFSP.writeFile(NodePath.join(repo, LIB, "untracked.dart"), "const u = 1;\n");
+    expect((await source.status()).canRollback).toBe(false);
+    await expect(source.rollback()).rejects.toThrow(/unsaved source changes/);
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "home.dart"), "utf8")).toBe(
+      "const home = 'draft';\n",
+    );
+    expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "untracked.dart"), "utf8")).toBe(
+      "const u = 1;\n",
+    );
+
+    // Pending preview must also block rollback.
+    await source.preview(await source.diff());
+    expect((await source.status()).canRollback).toBe(false);
+    await expect(source.rollback()).rejects.toThrow(/preview before rolling back/);
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    await source.discard();
+
+    // Missing commit pointer must refuse before mutating editions.json or checkout.
+    const editionsFile = NodePath.join(base, "editions.json");
+    const saved = JSON.parse(await NodeFSP.readFile(editionsFile, "utf8")) as {
+      active: string | null;
+      previous: string | null;
+      commits: Record<string, string>;
+    };
+    saved.commits[saved.previous!] = "deadbeef".repeat(5);
+    await NodeFSP.writeFile(editionsFile, JSON.stringify(saved));
+    await expect(source.rollback()).rejects.toThrow();
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    expect(await NodeFSP.readFile(NodePath.join(repo, LIB, "home.dart"), "utf8")).toBe(
+      "const home = 'two';\n",
+    );
+  });
 });

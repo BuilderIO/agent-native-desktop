@@ -121,11 +121,14 @@ it("explains rollback without claiming the official app comes back", async () =>
     { ...none, installed: true, source: "edition", assistantAvailable: true },
     { ...ready, hasSaved: true, canRollback: true },
   );
+  confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   await using screen = await surface();
   await screen.getByText(/Edit AppFlowy.s source/).click();
   await expect.element(screen.getByText(/nothing to launch until you build again/)).toBeVisible();
   await expect.element(screen.getByText(/does not bring back the official app/)).toBeVisible();
   await expect.element(screen.getByText(/stays installed/)).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Roll back" }).click();
+  expect(actions()).not.toContain("appflowySourceRollback");
   await screen.getByRole("button", { name: "Roll back" }).click();
   expect(actions()).toContain("appflowySourceRollback");
 });

@@ -253,4 +253,40 @@ describe("DBeaverSource edit, rebuild, keep and roll back", () => {
       ),
     ).toBe("class Query { int a; }\n");
   });
+
+  it("refuses rollback with dirty checkout, pending preview, or missing target commit", async () => {
+    const { base, repo, source } = await fixture();
+    await source.preview(await editAndReview(repo, source, "class Query { int one; }\n"));
+    await source.save();
+    await source.preview(await editAndReview(repo, source, "class Query { int two; }\n"));
+    await source.save();
+    const activeBefore = (await source.edition())!.appPath;
+    const queryPath = NodePath.join(repo, "plugins", "org.example.sql", "src", "Query.java");
+    const extraPath = NodePath.join(repo, "plugins", "org.example.sql", "src", "Draft.java");
+
+    await NodeFSP.writeFile(queryPath, "class Query { int draft; }\n");
+    await NodeFSP.writeFile(extraPath, "class Draft {}\n");
+    expect((await source.status()).canRollback).toBe(false);
+    await expect(source.rollback()).rejects.toThrow(/unsaved source changes/);
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    expect(await NodeFSP.readFile(queryPath, "utf8")).toBe("class Query { int draft; }\n");
+    expect(await NodeFSP.readFile(extraPath, "utf8")).toBe("class Draft {}\n");
+
+    await source.preview(await source.diff());
+    expect((await source.status()).canRollback).toBe(false);
+    await expect(source.rollback()).rejects.toThrow(/preview before rolling back/);
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    await source.discard();
+
+    const editionsFile = NodePath.join(base, "editions.json");
+    const saved = JSON.parse(await NodeFSP.readFile(editionsFile, "utf8")) as {
+      previous: string | null;
+      commits: Record<string, string>;
+    };
+    saved.commits[saved.previous!] = "deadbeef".repeat(5);
+    await NodeFSP.writeFile(editionsFile, JSON.stringify(saved));
+    await expect(source.rollback()).rejects.toThrow();
+    expect((await source.edition())!.appPath).toBe(activeBefore);
+    expect(await NodeFSP.readFile(queryPath, "utf8")).toBe("class Query { int two; }\n");
+  });
 });

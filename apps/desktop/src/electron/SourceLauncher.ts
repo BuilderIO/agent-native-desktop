@@ -741,8 +741,13 @@ export function createSourceLauncher(
   // A Get reports to the window that asked for it, whether or not that window ever turned on
   // the T3 shortcut, so a first Get from a fresh session still shows its stages.
   const requesters = new Map<string, Electron.WebContents>();
-  function reportGetStage(app: string, stage: GetStage | null, startedAt: number) {
-    const target = requesters.get(app) ?? shellWindow;
+  function reportGetStage(
+    app: string,
+    stage: GetStage | null,
+    startedAt: number,
+    explicitOwner?: Electron.WebContents,
+  ) {
+    const target = explicitOwner ?? gets.ownerOf(app) ?? requesters.get(app) ?? shellWindow;
     if (!target || target.isDestroyed()) return;
     try {
       target.send(LAUNCHER_GET_STAGE_CHANNEL, { app, stage, startedAt });
@@ -1208,10 +1213,12 @@ export function createSourceLauncher(
     updating = true;
     updateError = undefined;
     try {
-      if (!automatic || (await editions.status()).updatePending) {
+      const current = automatic ? await editions.status() : undefined;
+      if (!automatic || (current?.updatePending && !current.skipAutomatic)) {
         if (automatic) reportReplay("running");
         try {
-          await editions.upgrade(automatic);
+          const outcome = await editions.upgrade(automatic);
+          if (outcome === "skipped") return false;
           await refreshStandalone();
         } catch (error) {
           if (automatic) reportReplay("failed");
@@ -1231,9 +1238,20 @@ export function createSourceLauncher(
     }
   }
   function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
-    if (owner && !owner.isDestroyed()) requesters.set(request.id ?? "t3", owner);
+    const requestApp = request.id ?? "t3";
+    const isBackgroundOpen =
+      request.action === "open" && (request.background || request.requestId !== undefined);
+    if (
+      owner &&
+      !owner.isDestroyed() &&
+      request.action !== "cancelOpen" &&
+      !isBackgroundOpen &&
+      !gets.has(requestApp)
+    ) {
+      requesters.set(requestApp, owner);
+    }
     if (request.action === "cancelOpen") return gets.cancel(request.requestId, owner);
-    if (request.action === "open" && (request.background || request.requestId !== undefined)) {
+    if (isBackgroundOpen) {
       const { id, requestId } = request;
       if (disposed || !request.background || !requestId || !owner)
         return Promise.reject(new Error("Invalid background Get request."));
@@ -1399,8 +1417,7 @@ export function createSourceLauncher(
           action === "reviewedApply" &&
           (!previous?.inspected ||
             !reviewedPatch ||
-            NodeCrypto.hash("sha256", reviewedPatch) !== previous.inspected ||
-            target.drift)
+            NodeCrypto.hash("sha256", reviewedPatch) !== previous.inspected)
         )
           throw new Error("The suggestion changed. Start a fresh adaptation.");
         if (action === "reviewedApply" && (await freeBytes()) < 512_000_000)
