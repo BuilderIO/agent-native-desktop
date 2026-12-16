@@ -157,6 +157,7 @@ export interface EditorSourceEditionsOptions {
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
+  readonly freeBytes?: () => Promise<number>;
   readonly buildCommand?: (input: {
     spec: EditorSourceSpec;
     workspace: string;
@@ -320,6 +321,8 @@ async function markMissingBinding(workspace: string, file: string) {
   // Yarn Classic can publish its integrity file even if an extracted cache entry lost its binding.
   // Mark just this installation. The next successful staged replacement drops the marker with it.
   await NodeFSP.writeFile(NodePath.join(modules, repairMarker), "", { flag: "wx" });
+  const relative = NodePath.relative(modules, file).split(NodePath.sep).join("/");
+  return /^(?:.*\/node_modules\/)?@rollup\/rollup-([a-z0-9-]+)\/rollup\.\1\.node$/.test(relative);
 }
 
 async function publicationMarker(dir: string) {
@@ -1271,9 +1274,9 @@ export function createEditorSourceEditions(
         }
       }
 
-      async function ensureNodeDeps(before: string) {
+      async function ensureNodeDeps(before: string, signal?: AbortSignal) {
         await pruneInterruptedPublications(paths.appDir);
-        if (await hasNodeDeps(workspace)) return;
+        if (await hasNodeDeps(workspace)) return "warm";
 
         // Yarn Classic installs every workspace, including the standalone Next.js example
         // and its platform binaries. Give Yarn only the pinned non-example manifests.
@@ -1298,7 +1301,9 @@ export function createEditorSourceEditions(
           "yarn.lock",
           ...manifests,
         ]);
+        signal?.throwIfAborted();
         await installNodeDeps(install.path);
+        signal?.throwIfAborted();
         if (!(await hasNodeDeps(install.path))) {
           throw new Error(
             `${spec.name} build dependencies are incomplete. Retry setup to install Vite.`,
@@ -1327,9 +1332,31 @@ export function createEditorSourceEditions(
             throw error;
           }
         }
+        return "installed";
       }
 
-      async function build(before: string, latest?: string, mods: readonly AdaptedMod[] = []) {
+      async function checkRepair(tree: string, signal: AbortSignal, required: number) {
+        signal.throwIfAborted();
+        const available = options.freeBytes
+          ? await options.freeBytes()
+          : await NodeFSP.statfs(workspace).then(({ bavail, bsize }) => bavail * bsize);
+        if (available < required) throw new Error("Not enough free space to repair this install.");
+        if (
+          (await snapshot()) !== tree ||
+          (await git(["diff", "--no-ext-diff", "--cached", "--name-only", ref.revision])).trim()
+        ) {
+          throw new Error("Your draft changed during installation.");
+        }
+        signal.throwIfAborted();
+      }
+
+      async function build(
+        before: string,
+        latest?: string,
+        mods: readonly AdaptedMod[] = [],
+        recovery?: { signal: AbortSignal; retrying: boolean },
+      ): Promise<Edition> {
+        let warm = false;
         if (spec.kind === "npm-vite" && !skylineIdentityReady())
           throw new Error("Skyline needs a runtime Telegram API identity.");
         const base = await baseTree();
@@ -1490,7 +1517,8 @@ export function createEditorSourceEditions(
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
-            await ensureNodeDeps(before);
+            warm = (await ensureNodeDeps(before, recovery?.signal)) === "warm";
+            if (recovery?.retrying) await checkRepair(before, recovery.signal, 512_000_000);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
             await run(
               spec,
@@ -1610,7 +1638,13 @@ export function createEditorSourceEditions(
             "missingNativeModule" in error &&
             typeof error.missingNativeModule === "string"
           ) {
-            await markMissingBinding(workspace, error.missingNativeModule);
+            const missingRollup = await markMissingBinding(workspace, error.missingNativeModule);
+            if (missingRollup && warm && recovery && !recovery.retrying) {
+              // Stay inside this reviewed transaction. A second failure keeps the usual
+              // repair marker and manual Retry, without applying the patch again.
+              await checkRepair(before, recovery.signal, 4_000_000_000);
+              return build(before, latest, mods, { signal: recovery.signal, retrying: true });
+            }
           }
           throw error;
         }
@@ -2099,11 +2133,15 @@ export function createEditorSourceEditions(
             expectedOriginal,
           ))
         ) {
+          const recovery =
+            id === "excalidraw" && change.operation === "install" && !addition && !expectedOriginal
+              ? { signal: change.signal, retrying: false }
+              : undefined;
           await commitReviewed<Edition, State>(current, repo, resolved.change, {
             verify,
             publish,
             build: (tree, delta) =>
-              trackJob("preview", () => repo.build(tree, delta, resolved.mods)),
+              trackJob("preview", () => repo.build(tree, delta, resolved.mods, recovery)),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             stockless: spec.kind === "pnpm-esbuild",
           });
