@@ -195,6 +195,7 @@ export async function downloadVerified(
   expectedHash: string,
   dest: string,
   signal = AbortSignal.timeout(300_000),
+  onProgress?: () => void,
 ) {
   // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned build tool archives independent of Electron sessions.
   const response = await fetch(url, { credentials: "omit", signal });
@@ -205,6 +206,7 @@ export async function downloadVerified(
     response.body,
     async function* (chunks) {
       for await (const chunk of chunks) {
+        if (chunk.byteLength) onProgress?.();
         bytes += chunk.byteLength;
         if (bytes > maxBytes) throw new Error("The editor build tool download is too large.");
         yield chunk;
