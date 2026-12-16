@@ -721,9 +721,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
 
   const query = search.trim().toLowerCase();
   const builtin = entries
-    .filter(
-      (a) => a.appId !== "browser" && !(inStore && a.catalogId === "merge-2" && isWorkspaceApp(a)),
-    )
+    .filter((a) => a.appId !== "browser")
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const installed = editors.filter((a) => library.installed[a.id]);
   const mine: App[] = [...localApps, ...installed, ...builtin];
@@ -836,19 +834,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const selected = groups.find(({ id }) => id === collection);
   const featuredIds =
     !inStore || (!workspace.length && tab === "discover")
-      ? ["excalidraw", "t3", "agent-native-git", "photocraft", "hyperframes", "figcraft"]
+      ? ["excalidraw", "t3", "photocraft", "hyperframes", "figcraft"]
       : tab === "apps"
-        ? ["calendar-2", "excalidraw", "agent-native-git", "content-2", "t3"]
-        : [
-            "mail-2",
-            "t3",
-            "agent-native-git",
-            "excalidraw",
-            "content-2",
-            "photocraft",
-            "hyperframes",
-            "figcraft",
-          ];
+        ? ["calendar-2", "excalidraw", "content-2", "t3"]
+        : ["mail-2", "t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
   const picks = featuredIds.flatMap((id) => {
     const app =
       (inStore ? available : listed).find((entry) => entry.id === id) ??
@@ -871,7 +860,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     "content-2": gt("Write notes and build a team wiki."),
     excalidraw: gt("Sketch a diagram and share it with your team."),
     t3: gt("Run coding agents side by side in one workspace."),
-    "agent-native-git": gt("Review changes, switch branches and commit on your Mac."),
     photocraft: gt("Retouch photos and edit layered PSD files."),
     hyperframes: gt("Preview motion graphics built with HTML."),
     figcraft: gt("Design screens with reusable components."),
