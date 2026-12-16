@@ -22,7 +22,3 @@ export const workspaceAppName = (app: NamedWorkspaceApp) =>
   app.workspaceId === OWN_WORKSPACE_ID && app.workspaceName === OWN_WORKSPACE_NAME
     ? (workspaceNames[app.catalogId ?? ""] ?? app.displayName)
     : app.displayName;
-
-// The workspace is already in a canonical name, so the line under it says what the app does instead.
-export const workspaceLine = (app: NamedWorkspaceApp) =>
-  workspaceAppName(app).startsWith(app.workspaceName) ? (app.description ?? "") : app.workspaceName;
