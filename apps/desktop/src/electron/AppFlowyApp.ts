@@ -383,10 +383,20 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       ]);
       current = stdout.trim();
     } catch (error) {
-      const detail = `${error instanceof Error ? error.message : ""} ${
-        (error as { stderr?: unknown } | null)?.stderr ?? ""
-      }`;
-      if (!/does not exist/i.test(detail)) {
+      // Newer defaults distinguishes a missing domain from a missing key. Older
+      // versions prefix the domain/default pair message with a timestamp and PID.
+      const stderr = (error as { stderr?: unknown } | null)?.stderr;
+      const detail = (
+        typeof stderr === "string" ? stderr : error instanceof Error ? error.message : ""
+      ).trim();
+      if (
+        detail !== `Error: Domain '${APPFLOWY_EDITION_BUNDLE_ID}' not found.` &&
+        detail !==
+          `Error: Could not find key '${LOCAL_MODE_KEY}' in domain '${APPFLOWY_EDITION_BUNDLE_ID}'.` &&
+        !detail.endsWith(
+          `The domain/default pair of (${APPFLOWY_EDITION_BUNDLE_ID}, ${LOCAL_MODE_KEY}) does not exist`,
+        )
+      ) {
         throw new Error("Could not read the AppFlowy edition's settings, so it was not launched.", {
           cause: error,
         });
