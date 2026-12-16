@@ -10,8 +10,10 @@ import {
   activeEditor,
   closeEditor,
   rememberNativeInstall,
+  removeEditor,
   selectLauncherPage,
   setEditor,
+  t3App,
 } from "./library";
 
 const source = vi.hoisted(() => {
@@ -120,6 +122,19 @@ it.each([
       await expect.element(apps).toHaveAttribute("aria-selected", "true");
       expect(main.element().scrollTop).toBe(top);
     }
-    await act(() => closeEditor(appId));
+    if (appId === "t3") {
+      // An installed tab resumes its search. Removing the app invalidates that return.
+      const search = screen.getByRole("searchbox", { name: "Search" });
+      await search.fill(name);
+      const reopen = screen.getByRole("button", { name: "Open T3", exact: true }).first();
+      await reopen.click();
+      expect(activeEditor()).toBe(appId);
+      await act(() => setEditor(null));
+      await expect.element(search).toHaveValue(name);
+      await reopen.click();
+      expect(opens).toBe(1);
+      await act(() => removeEditor(t3App));
+      await expect.element(search).toHaveValue("");
+    }
   },
 );

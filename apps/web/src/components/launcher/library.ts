@@ -1023,8 +1023,8 @@ async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
   }
 }
 
-let captureStore: (() => () => void) | undefined;
-export function onStoreOpen(capture: () => () => void) {
+let captureStore: ((appId: string) => () => void) | undefined;
+export function onStoreOpen(capture: (appId: string) => () => void) {
   captureStore = capture;
   return () => {
     if (captureStore === capture) captureStore = undefined;
@@ -1043,7 +1043,7 @@ export async function acquire(
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (current && prerequisite) return;
-  const rememberStore = request === "storeOpen" ? captureStore?.() : undefined;
+  const rememberStore = request === "storeOpen" ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.

@@ -103,6 +103,7 @@ type App = ArtcraftApp | ShellAppEntry;
 type StoreTab = "discover" | "apps" | "mods" | "installed";
 type StoreSort = "category" | "stars" | "name";
 type StorePosition = {
+  appId: string;
   catalog: string;
   tab: StoreTab;
   sort: StoreSort;
@@ -677,7 +678,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [back] = useState(() =>
     page === "store" &&
     !requestedDetail &&
-    storeReturn?.catalog === storeCatalog(primaryEnvironment, entries)
+    storeReturn?.catalog === storeCatalog(primaryEnvironment, entries) &&
+    library.installed[storeReturn.appId]
       ? storeReturn
       : undefined,
   );
@@ -742,11 +744,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read scroll before the loader hides the page, commit it only if the app opens.
   useLayoutEffect(() => {
     if (page !== "store") return;
-    return onStoreOpen(() => {
+    return onStoreOpen((appId) => {
       const top = origin.current?.top ?? scroller.current?.scrollTop ?? 0;
       const catalog = storeCatalog(primaryEnvironment, entries);
       return () => {
-        storeReturn = { catalog, tab, sort, search, collection, top };
+        storeReturn = { appId, catalog, tab, sort, search, collection, top };
       };
     });
   }, [page, primaryEnvironment, entries, tab, sort, search, collection, origin, scroller]);
