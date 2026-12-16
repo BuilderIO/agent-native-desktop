@@ -1,33 +1,23 @@
 import { markStoreStep } from "~/lib/storeMilestones";
+import { LendAdvancedActions } from "./customModAdvanced";
 import { trackDesktopEvent } from "../../lib/analytics";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
-import {
-  CheckIcon,
-  FileUpIcon,
-  LoaderCircleIcon,
-  MessageSquareIcon,
-  PlusIcon,
-  RotateCcwIcon,
-} from "lucide-react";
+import { CheckIcon, LoaderCircleIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { ModIcon } from "./ModListing";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
-import { TeamBrowse, TeamSourceLine } from "./TeamMods";
+import { TeamSourceLine } from "./TeamMods";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { setEditor } from "./library";
-import { modDetails } from "./modDetails";
 import { formatElapsed } from "./getProgress";
-import { source, type SourceStatus, type TeamEntry } from "./sourceClient";
-import { EditorModShare, modPublish } from "./EditorModShare";
-import { SourceModIdeas } from "./SourceModIdeas";
+import { source, type SourceStatus } from "./sourceClient";
 import { useSourceChat } from "./useSourceChat";
 
 export type EditionSwitchPending = {
@@ -121,7 +111,6 @@ function SourceSession({
   onEditionChange,
 }: Props) {
   const gt = useGT();
-  const environmentId = usePrimaryEnvironmentId();
   const chat = useSourceChat(true);
   const state = useSyncExternalStore(
     (cb) => subscribeSession(appId, cb),
@@ -326,57 +315,6 @@ function SourceSession({
     );
   }
 
-  function importMod() {
-    void run(
-      gt("Reading mod file…"),
-      "other",
-      async () => {
-        const reply = await source({ action: "editorImport", id: appId });
-        if (setupInterrupted(reply)) return;
-        if (!reply.item) return;
-        updateSession(appId, {
-          status: { ...readSession(appId).status, prepared: true },
-          reviewPatch: reply.patch ?? null,
-          importReview: reply.patch
-            ? { patch: reply.patch, name: reply.item.name, details: modDetails(reply.item) }
-            : null,
-          teamSource: null,
-          note: gt("Imported from a file. The team has not reviewed it."),
-        });
-      },
-      gt("Could not read that mod file. Choose a file made for {name}.", { name }),
-    );
-  }
-
-  async function installTeam(entry: TeamEntry) {
-    const current = readSession(appId);
-    if (current.busy || current.status?.updatePending) return;
-    const reply = await source({
-      action: "editorStageTeam",
-      id: appId,
-      teamKey: entry.key,
-      ...(environmentId ? { teamEnv: environmentId } : {}),
-    });
-    if (setupInterrupted(reply)) return;
-    if (!reply.item || !reply.patch) throw new Error("not-found");
-    updateSession(appId, {
-      status: { ...readSession(appId).status, prepared: true },
-      reviewPatch: reply.patch,
-      importReview: {
-        patch: reply.patch,
-        name: reply.item.name,
-        details: modDetails(reply.item),
-      },
-      teamSource: {
-        patch: reply.patch,
-        by: entry.author.name || entry.author.email,
-        revision: entry.revision,
-      },
-      error: "",
-      note: "",
-    });
-  }
-
   function build() {
     void run(
       gt("Building {name} preview…", { name }),
@@ -405,11 +343,6 @@ function SourceSession({
           reviewPatch: null,
         });
         editionCallbacks.get(appId)?.();
-        toastManager.add({
-          type: "success",
-          title: gt("{name} preview is ready", { name }),
-          description: gt("Return to Mods to keep or discard this build."),
-        });
       },
       gt("Could not build this preview. Ask your agent to fix any compiler errors and try again."),
     );
@@ -511,6 +444,12 @@ function SourceSession({
       className="space-y-3 text-sm"
       aria-busy={isRunningBuild}
     >
+      <LendAdvancedActions
+        appId={appId}
+        latest={canUpdate ? () => change("editorUpgrade") : undefined}
+        review={status?.prepared || status?.previewing ? inspect : undefined}
+        restore={status?.canRollback ? () => change("editorRollback") : undefined}
+      />
       {updateTarget &&
         (updating || (status?.saved && canUpdate)) &&
         createPortal(
@@ -632,17 +571,6 @@ function SourceSession({
       ) : null}
 
       <fieldset disabled={isRunningBuild} className="min-w-0 space-y-2.5 disabled:opacity-60">
-        {status &&
-        !status.updatePending &&
-        !status.previewing &&
-        !reviewPatch &&
-        !isRunningBuild ? (
-          <SourceModIdeas
-            appId={appId}
-            appName={name}
-            onChoose={({ instructions }) => edit(instructions)}
-          />
-        ) : null}
         {canUpdate ? (
           <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
             <p className="text-xs text-muted-foreground">
@@ -684,9 +612,6 @@ function SourceSession({
           <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <p className="font-medium">{gt("Preview")}</p>
-              <Button size="compact" variant="ghost-muted" onClick={inspect}>
-                {gt("Review changes")}
-              </Button>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
@@ -703,69 +628,19 @@ function SourceSession({
               </Button>
             </div>
           </div>
-        ) : !working ? (
+        ) : (
           <div className="space-y-2">
+            {!working && (
+              <p role="status" className="py-2 text-sm text-muted-foreground">
+                {gt("No custom mods yet.")}
+              </p>
+            )}
             <Button className="w-full" variant="outline" onClick={() => edit()}>
               <PlusIcon />
-              {gt("Make your own mod")}
+              {gt("Create a mod")}
             </Button>
-            <Button className="w-full" variant="ghost-muted" onClick={importMod}>
-              <FileUpIcon />
-              {gt("Import mod file")}
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="compact" variant="outline" onClick={() => edit()}>
-              <MessageSquareIcon />
-              {gt("Edit with agent")}
-            </Button>
-            <Button size="compact" variant="outline" onClick={inspect}>
-              {gt("Review changes")}
-            </Button>
-            {status?.canRollback ? (
-              <Button size="compact" variant="ghost-muted" onClick={() => change("editorRollback")}>
-                <RotateCcwIcon />
-                {gt("Roll back")}
-              </Button>
-            ) : null}
-            {!status?.saved ? (
-              <Button size="compact" variant="ghost-muted" onClick={importMod}>
-                <FileUpIcon />
-                {gt("Import mod file")}
-              </Button>
-            ) : null}
-            {status?.saved && !status.canRollback && status.rollbackUnavailableReason ? (
-              <p role="status" className="w-full text-xs text-muted-foreground">
-                {status.rollbackUnavailableReason}
-              </p>
-            ) : null}
-            {status?.saved && !status.updatePending ? (
-              <div className="w-full">
-                <EditorModShare
-                  disabled={!!busy}
-                  onShare={() => edit(modPublish.prompt(name), true)}
-                />
-              </div>
-            ) : null}
           </div>
         )}
-        {error && (reviewPatch || status?.previewing) ? (
-          <Button size="compact" variant="outline" className="w-full" onClick={() => edit()}>
-            <MessageSquareIcon />
-            {gt("Edit with agent")}
-          </Button>
-        ) : null}
-        {status && !status.previewing && !reviewPatch && !isRunningBuild ? (
-          <div className="border-t pt-3">
-            <TeamBrowse
-              appId={appId}
-              disabled={!!busy || !!status.updatePending}
-              refreshKey={0}
-              onInstall={installTeam}
-            />
-          </div>
-        ) : null}
       </fieldset>
     </section>,
     target,

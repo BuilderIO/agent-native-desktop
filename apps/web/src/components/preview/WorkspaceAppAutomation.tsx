@@ -29,7 +29,12 @@ import {
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
-import { visibleChatEditor, visibleSourceWorkspace, waitForModLoaded } from "../launcher/library";
+import {
+  acquireById,
+  visibleChatEditor,
+  visibleSourceWorkspace,
+  waitForModLoaded,
+} from "../launcher/library";
 import { latestSourceTurn, preparedSourceCheckout } from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
@@ -41,6 +46,7 @@ import {
   updateVisibleScene,
 } from "../launcher/editorBridge";
 import {
+  AppAcquireRequest,
   EditorApplySourceRequest,
   EditorBackgroundRequest,
   EditorChartReadRequest,
@@ -61,6 +67,7 @@ import { previewEnvironment } from "~/state/preview";
 
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
+    AppAcquireRequest,
     EditorContentRequest,
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
@@ -186,6 +193,10 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "acquireApp") {
+              response = isVisible(request.threadId)
+                ? await acquireById(input.app, input.action)
+                : { status: "unavailable" };
             } else if (input.operation === "readElements") {
               response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "liveContext") {

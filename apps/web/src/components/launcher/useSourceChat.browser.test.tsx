@@ -105,7 +105,7 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
       <OpenSource />
     </GTProvider>,
   );
-  const open = screen.getByRole("button", { name: "Classic UI" });
+  const open = screen.getByRole("button", { name: "Create a mod" });
   const store = useComposerDraftStore.getState();
   using cleanup = new DisposableStack();
   cleanup.defer(() => setEditor(null));
@@ -136,15 +136,7 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   );
   const first = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(first));
-  expect(store.getComposerDraft(first)).toMatchObject({
-    prompt: expect.stringContaining("Classic UI"),
-    appViewContexts: [
-      expect.objectContaining({
-        payload: { mod: true, instructions: expect.stringContaining("full-width top bar") },
-      }),
-    ],
-    runtimeMode: "auto",
-  });
+  expect(store.getComposerDraft(first)).toMatchObject({ prompt: "", runtimeMode: "auto" });
   expect(screen.router?.state.location.pathname).toBe("/draft/" + first);
   store.setPrompt(first, "Keep these notes");
   await open.click();
@@ -153,14 +145,14 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   cleanup.defer(() => store.clearDraftThread(next));
   expect(fixtures.create).toHaveBeenCalledTimes(1);
   expect(store.getComposerDraft(first)?.prompt).toBe("Keep these notes");
-  expect(store.getComposerDraft(next)?.prompt).not.toContain("full-width top bar");
+  expect(store.getComposerDraft(next)?.prompt ?? "").toBe("");
   await screen.getByRole("button", { name: "Blank chat" }).click();
   await vi.waitFor(() => expect(draft()?.draftId).not.toBe(next));
   const blank = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(blank));
   expect(store.getComposerDraft(blank)?.prompt ?? "").toBe("");
   expect(store.getComposerDraft(blank)?.appViewContexts ?? []).toEqual([]);
-  expect(store.getComposerDraft(next)?.prompt).not.toContain("full-width top bar");
+  expect(store.getComposerDraft(next)?.prompt ?? "").toBe("");
 });
 
 it("keeps the newest project when workspace creation finishes out of order", async () => {
@@ -216,7 +208,7 @@ it("opens one source draft when the connection recovers during preparation witho
   );
   try {
     await using screen = await render(view());
-    await screen.getByRole("button", { name: "Edit with agent" }).click();
+    await screen.getByRole("button", { name: "Create a mod" }).click();
     await vi.waitFor(() => expect(fixtures.preparing).toHaveBeenCalledOnce());
     fixtures.connected = true;
     await screen.rerender(view());
