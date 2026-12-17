@@ -9,6 +9,7 @@ import {
   useReviewedError,
   useReviewedAction,
 } from "./ReviewedAction";
+import { hasPendingGets } from "./reviewedGetQueue";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { StoreHighlights } from "./StoreHighlights";
 import { artworkForDigest, InstalledMod, T3ModComparison } from "./T3ModCard";
@@ -46,6 +47,20 @@ function InstallAction({
 }) {
   const gt = useGT();
   const action = useReviewedAction(item, mods)!;
+  // A later mod in this batch may reload the app and clear the earlier change.
+  if (
+    action.reopen &&
+    (hasPendingGets(item.appId) ||
+      mods.items.some(
+        (row) =>
+          row.appId === item.appId &&
+          (row.submitting ||
+            row.phase === "waiting" ||
+            row.phase === "preparing" ||
+            row.phase === "building"),
+      ))
+  )
+    return null;
   const undo =
     item.appId !== "t3" &&
     item.canUndo &&

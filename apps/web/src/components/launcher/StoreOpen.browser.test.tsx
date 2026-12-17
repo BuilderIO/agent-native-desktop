@@ -265,7 +265,7 @@ it.each(["select", "dismiss"])("lets people %s mods while Excalidraw downloads",
       return { version: spec.version, editionUrl: "t3code://excalidraw.artcraft.invalid/" };
     }
     if (action === "reviewedInstall") {
-      await build.promise;
+      if (installed.length) await build.promise;
       installed.push(...ids);
     }
     return {
@@ -309,11 +309,16 @@ it.each(["select", "dismiss"])("lets people %s mods while Excalidraw downloads",
     await act(() => stock.resolve());
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     if (choice === "select") {
+      await vi.waitFor(() => expect(installed).toEqual([items[0]!.id]));
+      await expect
+        .element(screen.getByRole("progressbar", { name: /Fixed Dark Mode/ }))
+        .toBeVisible();
+      await expect.element(screen.getByText("Reopen to finish updating")).not.toBeInTheDocument();
       const pane = screen.container.querySelector('[data-style-tab="excalidraw"]')!;
       await button("Go to app").click();
       expect(pane.isConnected).toBe(true);
       expect(pane.parentElement!.contains(document.activeElement)).toBe(true);
-      expect(installed).toEqual([]);
+      expect(installed).toEqual([items[0]!.id]);
       await act(() => build.resolve());
       await vi.waitFor(() => expect(installed).toEqual(items.map((item) => item.id)));
     } else expect(installed).toEqual([]);
