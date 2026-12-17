@@ -240,14 +240,22 @@ export function providerModelsFromSettings(
   const entries = readCustomModelEntries(customModels);
   if (entries.length === 0) return builtInModels;
 
-  const nameOverrides = new Map(
-    entries.filter((entry) => entry.name !== entry.slug).map((entry) => [entry.slug, entry.name]),
-  );
+  const entriesBySlug = new Map(entries.map((entry) => [entry.slug, entry]));
   const resolvedBuiltInModels = builtInModels.map((model) => {
-    const name = nameOverrides.get(model.slug);
-    if (!name) return model;
+    const customEntry = entriesBySlug.get(model.slug);
+    if (!customEntry) return model;
+    if (model.isLegacy) {
+      const { isLegacy: _isLegacy, shortName: _shortName, ...rest } = model;
+      return {
+        ...rest,
+        name: customEntry.name === customEntry.slug ? model.name : customEntry.name,
+        isCustom: true,
+        capabilities: customEntry.capabilities ?? model.capabilities ?? customModelCapabilities,
+      };
+    }
+    if (customEntry.name === customEntry.slug) return model;
     const { shortName: _shortName, ...rest } = model;
-    return { ...rest, name };
+    return { ...rest, name: customEntry.name };
   });
   const seen = new Set(resolvedBuiltInModels.map((model) => model.slug));
   const customEntries: ServerProviderModel[] = [];

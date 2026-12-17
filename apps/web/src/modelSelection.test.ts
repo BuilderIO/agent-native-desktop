@@ -1505,4 +1505,45 @@ describe("composer fallback to another instance of the same driver", () => {
     expect(selectedInstanceId).toBe(ProviderInstanceId.make("codex"));
     expect(state.modelOptions?.[selectedInstanceId]).toBeUndefined();
   });
+
+  it("surfaces a hidden legacy model when explicitly added to customModels for Claude and Codex", () => {
+    const claudeEntry = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: ["claude-opus-5-5"],
+        legacyModels: ["claude-opus-4-7", "claude-sonnet-4-6"],
+      }),
+    ])[0]!;
+    const codexEntry = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("codex"),
+        instanceId: "codex",
+        models: ["gpt-6.3-astra"],
+        legacyModels: ["gpt-5.3-codex"],
+      }),
+    ])[0]!;
+    const settings: UnifiedSettings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [ProviderInstanceId.make("claudeAgent")]: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          config: { customModels: ["claude-opus-4-7"] },
+        },
+        [ProviderInstanceId.make("codex")]: {
+          driver: ProviderDriverKind.make("codex"),
+          config: { customModels: [{ slug: "gpt-5.3-codex", name: "Codex 5.3" }] },
+        },
+      },
+    };
+
+    const claudeOptions = getAppModelOptionsForInstance(settings, claudeEntry);
+    expect(claudeOptions.map((o) => o.slug)).toContain("claude-opus-4-7");
+    expect(claudeOptions.map((o) => o.slug)).not.toContain("claude-sonnet-4-6");
+    expect(claudeOptions.find((o) => o.slug === "claude-opus-4-7")?.isCustom).toBe(true);
+
+    const codexOptions = getAppModelOptionsForInstance(settings, codexEntry);
+    expect(codexOptions.map((o) => o.slug)).toContain("gpt-5.3-codex");
+    expect(codexOptions.find((o) => o.slug === "gpt-5.3-codex")?.name).toBe("Codex 5.3");
+  });
 });

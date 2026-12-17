@@ -99,6 +99,67 @@ describe("providerModelsFromSettings", () => {
     expect(models.map((model) => model.slug)).toEqual(["claude-opus-4-8", "opus"]);
     expect(models[1]?.isCustom).toBe(true);
   });
+
+  it("promotes a hidden legacy built-in model to a visible custom model when added by slug", () => {
+    const legacyCaps = createModelCapabilities({
+      optionDescriptors: [
+        {
+          id: "effort",
+          label: "Reasoning",
+          type: "select",
+          options: [{ id: "high", label: "High" }],
+        },
+      ],
+    });
+    const fallbackCaps = createModelCapabilities({ optionDescriptors: [] });
+    const models = providerModelsFromSettings(
+      [
+        {
+          slug: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          isCustom: false,
+          capabilities: fallbackCaps,
+        },
+        {
+          slug: "claude-opus-4-7",
+          name: "Claude Opus 4.7",
+          isCustom: false,
+          isLegacy: true,
+          capabilities: legacyCaps,
+        },
+        {
+          slug: "gpt-5.3-codex",
+          name: "GPT-5.3 Codex",
+          isCustom: false,
+          isLegacy: true,
+          capabilities: legacyCaps,
+        },
+      ],
+      ["claude-opus-4-7", { slug: "gpt-5.3-codex", name: "Codex 5.3 Custom" }],
+      fallbackCaps,
+    );
+
+    expect(models).toEqual([
+      {
+        slug: "claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        isCustom: false,
+        capabilities: fallbackCaps,
+      },
+      {
+        slug: "claude-opus-4-7",
+        name: "Claude Opus 4.7",
+        isCustom: true,
+        capabilities: legacyCaps,
+      },
+      {
+        slug: "gpt-5.3-codex",
+        name: "Codex 5.3 Custom",
+        isCustom: true,
+        capabilities: legacyCaps,
+      },
+    ]);
+  });
 });
 
 describe("parseGenericCliVersion", () => {
