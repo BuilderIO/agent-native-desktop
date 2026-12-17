@@ -280,7 +280,9 @@ function AgentSetup({
               {gt("Connected agent")}
               <Select
                 value={selected?.selection.instanceId ?? ""}
-                onValueChange={(v) => setAccount(v ?? "")}
+                onValueChange={(v) => {
+                  if (v) setAccount(v);
+                }}
                 disabled={busy}
               >
                 <SelectTrigger size="sm" aria-label={gt("Connected agent")}>
@@ -331,8 +333,8 @@ function AgentSetup({
               onClick={() =>
                 requestConnectAi({
                   context: gt("Connect AI to continue"),
-                  onConnected: (connected) => {
-                    setAccount("");
+                  onConnected: (connected, selection, instanceIdWithoutModel) => {
+                    setAccount(selection?.instanceId ?? instanceIdWithoutModel ?? "");
                     setPlan(connected);
                   },
                 })
