@@ -196,10 +196,12 @@ function SourceSession({
   function setupInterrupted(reply: Partial<SourceStatus>) {
     if (reply.setupIssue === "failed" && !reply.blocked) {
       updateSession(appId, {
-        error: gt(
-          "Could not set up {name} source. Check your connection and free space, then try again.",
-          { name },
-        ),
+        error:
+          reply.setupError ??
+          gt(
+            "Could not set up {name} source. Check your connection and free space, then try again.",
+            { name },
+          ),
       });
     }
     if (reply.blocked === "identity") {

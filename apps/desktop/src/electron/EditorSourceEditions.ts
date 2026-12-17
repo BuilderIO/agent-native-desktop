@@ -61,6 +61,25 @@ class UnsavedEditsError extends Error {}
 
 const commit = /^[a-f0-9]{40}$/;
 const maxPatch = 2 * 1024 * 1024;
+const GiB = 1024 ** 3;
+// A build stops below this much free space so Desktop and its databases can still write.
+export const BUILD_DISK_FLOOR = 2 * GiB;
+// A build starts only with room above the floor for what it may write. A cold PhotoCraft
+// build peaked at 6,063 MiB (Cargo target, Cargo home, toolchain), so a cold Rust build
+// budgets 8 GiB. A warm one grew about 190 MiB.
+export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
+  return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" && cold ? 8 : 1) * GiB;
+}
+
+/** Whole decimal GB, as Finder shows it, that setting up source editing asks for. */
+export function setupFreeGB(spec: EditorSourceSpec) {
+  return spec.kind === "rust-trunk" ? Math.ceil(buildStartBytes(spec, true) / 1_000_000_000) : 5;
+}
+const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
+
+/** A build refused or stopped to keep free disk space. The kept version and edits are untouched. */
+// @effect-diagnostics-next-line extendsNativeError:off - thrown inside build jobs and across the launcher IPC boundary as a plain Error, outside an Effect runtime.
+export class BuildDiskSpaceError extends Error {}
 const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
 const rustBlockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
 const nodeViteAllowedExtensions = /\.(?:ts|tsx|js|jsx|mjs|cjs|css|scss|html|json|svg|txt|md)$/;
@@ -182,6 +201,10 @@ export interface EditorSourceEditionsOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
   readonly freeBytes?: () => Promise<number>;
+  /** How often a running build checks free space. */
+  readonly diskPollMs?: number;
+  /** Whether missing build tools may be downloaded on this platform. */
+  readonly autoInstall?: boolean;
   readonly buildCommand?: (input: {
     spec: EditorSourceSpec;
     workspace: string;
@@ -189,6 +212,7 @@ export interface EditorSourceEditionsOptions {
     distDir: string;
     fontsDir: string;
     env: NodeJS.ProcessEnv;
+    signal?: AbortSignal | undefined;
   }) => Promise<void>;
 }
 
@@ -611,6 +635,13 @@ export function createEditorSourceEditions(
     }
   >();
   const lastBuilds = new Map<string, EditorBuildSummary>();
+  // Aborts the tools of the build running for an app when disk space runs low or it is cancelled.
+  const buildSignals = new Map<string, AbortSignal>();
+  const buildGuards = new Set<AbortController>();
+  const freeSpace = (dir: string) =>
+    options.freeBytes
+      ? options.freeBytes()
+      : NodeFSP.statfs(dir).then(({ bavail, bsize }) => bavail * bsize);
 
   const baseEnv: NodeJS.ProcessEnv = {
     PATH: [
@@ -639,7 +670,11 @@ export function createEditorSourceEditions(
     ...options.env,
   };
 
-  const tools = createEditorBuildTools(root, baseEnv);
+  const tools = createEditorBuildTools(
+    root,
+    baseEnv,
+    options.autoInstall === undefined ? {} : { autoInstall: options.autoInstall },
+  );
   const skylineIdentityReady = options.skylineIdentityReady ?? (() => false);
 
   function requireSpec(id: string): EditorSourceSpec {
@@ -717,20 +752,30 @@ export function createEditorSourceEditions(
         .join(NodePath.delimiter);
     }
     const finalArgs = [...(command.prefixArgs ?? []), ...args];
+    const signal = buildSignals.get(spec.id);
+    signal?.throwIfAborted();
     reportStage(spec.id, program, args);
+    // During a build the tool gets its own process group, so stopping it also stops the cargo or
+    // npm processes it started. execFile forwards spawn's detached option, which its typings omit.
+    const execOptions: NodeChildProcess.ExecFileOptionsWithStringEncoding & { detached: boolean } =
+      {
+        cwd,
+        env: mergedEnv,
+        timeout: opts.timeout ?? 600_000,
+        maxBuffer: 24 * 1024 * 1024,
+        encoding: "utf8",
+        detached: !!signal,
+      };
     return new Promise<string>((resolve, reject) => {
       const child = NodeChildProcess.execFile(
         command.program,
         finalArgs,
-        {
-          cwd,
-          env: mergedEnv,
-          timeout: opts.timeout ?? 600_000,
-          maxBuffer: 24 * 1024 * 1024,
-          encoding: "utf8",
-        },
+        execOptions,
         (error, stdout, stderr) => {
-          if (error) {
+          signal?.removeEventListener("abort", stop);
+          if (signal?.aborted) {
+            reject(signal.reason);
+          } else if (error) {
             const message =
               error.code === "ENOENT"
                 ? `Finish setting up ${spec.name} build tools and try again.`
@@ -746,6 +791,14 @@ export function createEditorSourceEditions(
           }
         },
       );
+      function stop() {
+        try {
+          if (child.pid) process.kill(-child.pid, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      }
+      signal?.addEventListener("abort", stop, { once: true });
       child.stdin?.on("error", (err: NodeJS.ErrnoException) => {
         if (err.code !== "EPIPE") reject(err);
       });
@@ -1451,9 +1504,7 @@ export function createEditorSourceEditions(
 
       async function checkRepair(tree: string, signal: AbortSignal, required: number) {
         signal.throwIfAborted();
-        const available = options.freeBytes
-          ? await options.freeBytes()
-          : await NodeFSP.statfs(workspace).then(({ bavail, bsize }) => bavail * bsize);
+        const available = await freeSpace(workspace);
         if (available < required) throw new Error("Not enough free space to repair this install.");
         if (
           (await snapshot()) !== tree ||
@@ -1542,6 +1593,7 @@ export function createEditorSourceEditions(
               distDir: outDir,
               fontsDir,
               env: { ...baseEnv, ...buildEnv },
+              signal: buildSignals.get(id),
             });
           } else if (spec.kind === "node-rollup") {
             // Rollup generates sources and moves its output. Build only the reviewed Git
@@ -1802,7 +1854,16 @@ export function createEditorSourceEditions(
       const needsCheckout = !state || !(await checkout(state.active).prepared());
       if (reviewed && state && needsCheckout)
         throw new Error("Repair your local checkout before changing mods.");
-      await tools.ensure(spec, needsCheckout, confirm);
+      // Setup asks for approval before any tool download or checkout write, so this
+      // check runs first. A no-op setup never asks and is never refused.
+      await tools.ensure(spec, needsCheckout, async (plan) => {
+        const needed = buildStartBytes(spec, true);
+        if ((await freeSpace(paths.appDir)) < needed)
+          throw new BuildDiskSpaceError(
+            `Not enough free space to set up ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,
+          );
+        return confirm(plan);
+      });
       setupAllowed.add(id);
     }
 
@@ -1840,21 +1901,57 @@ export function createEditorSourceEditions(
           )
         )?.isFile();
       }
-      return !(
-        await exists(NodePath.join(paths.targetDir, "wasm32-unknown-unknown"))
-      )?.isDirectory();
+      // Only a finished compile is warm. An interrupted one can leave the target with no output.
+      const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
+      for (const name of new Set([spec.cargoBin, spec.cargoBin.replaceAll("-", "_")])) {
+        if ((await exists(NodePath.join(out, name + ".wasm")))?.isFile()) return false;
+      }
+      return true;
     }
 
     async function trackJob<T>(
       action: "prepare" | "preview" | "upgrade",
       work: () => Promise<T>,
+      cancel?: AbortSignal,
     ): Promise<T> {
       const startedAt = now();
       const cold = action === "prepare" ? true : await isColdBuild();
       activeJobs.set(id, { action, startedAt, cold });
       const untrack = trackLocalModWork(() => true);
+      const guard = new AbortController();
+      buildGuards.add(guard);
+      const outer = buildSignals.get(id);
+      const relay = () => guard.abort(cancel?.reason ?? outer?.reason);
+      cancel?.addEventListener("abort", relay, { once: true });
+      outer?.addEventListener("abort", relay, { once: true });
+      // @effect-diagnostics-next-line globalTimers:off -- The job owns this poll and clears it when it ends.
+      const watch = setInterval(() => {
+        void freeSpace(paths.appDir).then(
+          (free) => {
+            if (free < BUILD_DISK_FLOOR && !guard.signal.aborted)
+              guard.abort(
+                new BuildDiskSpaceError(
+                  `Stopped building ${spec.name} because the disk is almost full. Your current version and edits are unchanged. Free up space and try again.`,
+                ),
+              );
+          },
+          () => undefined,
+        );
+      }, options.diskPollMs ?? 1000);
       try {
-        const result = await work();
+        if (cancel?.aborted || outer?.aborted) relay();
+        const needed = buildStartBytes(spec, cold);
+        if ((await freeSpace(paths.appDir)) < needed)
+          throw new BuildDiskSpaceError(
+            `Not enough free space to build ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,
+          );
+        buildSignals.set(id, guard.signal);
+        const result = await work().catch(async (error: unknown) => {
+          if (!(guard.signal.reason instanceof BuildDiskSpaceError)) throw error;
+          // The Cargo cache is the build's own scratch output and is what grows during a build.
+          await NodeFSP.rm(paths.targetDir, { recursive: true, force: true });
+          throw guard.signal.reason;
+        });
         if (action !== "prepare") {
           lastBuilds.set(id, { outcome: "succeeded", durationMs: now() - startedAt });
         }
@@ -1869,6 +1966,12 @@ export function createEditorSourceEditions(
         }
         throw error;
       } finally {
+        buildGuards.delete(guard);
+        clearInterval(watch);
+        cancel?.removeEventListener("abort", relay);
+        outer?.removeEventListener("abort", relay);
+        if (outer) buildSignals.set(id, outer);
+        else buildSignals.delete(id);
         untrack();
         activeJobs.delete(id);
         if (action === "prepare") options.onStage?.(id, null, startedAt);
@@ -2275,7 +2378,11 @@ export function createEditorSourceEditions(
             verify,
             publish,
             build: (tree, delta) =>
-              trackJob("preview", () => repo.build(tree, delta, resolved.mods, recovery)),
+              trackJob(
+                "preview",
+                () => repo.build(tree, delta, resolved.mods, recovery),
+                change.signal,
+              ),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
             stockless: isPnpmEditorSource(spec) || id === "excalidraw",
@@ -3425,6 +3532,10 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).stageImported(text, base, team)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
+    /** Stops every running build, so none keeps writing unwatched after Desktop closes. */
+    stopBuilds() {
+      for (const guard of buildGuards) guard.abort(new Error("Desktop closed during the build."));
+    },
     applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
     rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),

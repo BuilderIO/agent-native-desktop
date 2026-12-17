@@ -92,6 +92,8 @@ export type TeamReply =
     };
 export type SourceStatus = {
   setupIssue?: "cancelled" | "failed";
+  /** Why setup stopped, when the user can act on it, such as freeing disk space. */
+  setupError?: string;
   /** Skyline can only be edited and rebuilt with its own Telegram API identity. */
   blocked?: "identity";
   prepared: boolean;
