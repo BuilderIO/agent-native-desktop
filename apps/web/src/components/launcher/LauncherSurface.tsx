@@ -457,6 +457,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     appId={app.id}
                     pending={pendingMods}
                     onReload={() => void reloadEdition(app.id)}
+                    notice={!drawer}
                   />
                 ) : null}
                 {isLocalApp(app) ? (

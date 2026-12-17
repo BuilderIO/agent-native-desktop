@@ -3,6 +3,7 @@ import { didReloadT3, isLocalBuildId, useLibrary } from "./library";
 import { trackLocalModRefresh } from "./localModRefresh";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { ModReopenNotice } from "./ModReopenNotice";
 import { source } from "./sourceClient";
 
 const attempts = new WeakSet<ReadonlySet<string>>();
@@ -13,11 +14,14 @@ export function ReviewedActivation({
   appId,
   pending,
   onReload,
+  notice,
 }: {
   appId: string;
   pending: ReadonlySet<string>;
   // Remounts the tab on its saved build. The frame reopens at the page the guest last reported.
   onReload?: () => void;
+  // Shows Reopen on the tab itself while the Mods drawer, which has its own, is closed.
+  notice?: boolean;
 }) {
   const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets(appId));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host owns the loaded guest and its document safety check.
@@ -40,7 +44,20 @@ export function ReviewedActivation({
         // Leave the pending notice and manual Reopen available.
       });
   }, [appId, busy, pending, onReload]);
-  return appId === "excalidraw" ? <LocalRefresh pending={pending} busy={busy} /> : null;
+  const reloads = (isLocalBuildId(appId) || isLocalWebId(appId)) && !!onReload;
+  return (
+    <>
+      {appId === "excalidraw" && <LocalRefresh pending={pending} busy={busy} />}
+      {/* Apps the host cannot reload safely keep unsaved work until the user chooses Reopen. */}
+      {notice && !reloads && appId !== "t3" && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4">
+          <div className="pointer-events-auto w-full max-w-md rounded-lg shadow-md empty:hidden">
+            <ModReopenNotice appId={appId} />
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 function LocalRefresh({ pending, busy }: { pending: ReadonlySet<string>; busy: boolean }) {
