@@ -18,7 +18,10 @@ vi.mock("./sourceClient", async (original) => ({
   hasT3: true,
   source,
 }));
-vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+vi.mock("../ui/toast", async (original) => ({
+  ...(await original<typeof import("../ui/toast")>()),
+  toastManager: { add: vi.fn() },
+}));
 vi.mock("~/state/queries", async (original) => ({
   ...(await original<typeof import("~/state/queries")>()),
   useTurnItemDetail: () => ({ isSuccess: false }),
