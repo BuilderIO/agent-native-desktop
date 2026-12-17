@@ -1250,14 +1250,18 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
         : `${detail || "The app"} is open.`
       : status === "busy"
         ? "Another app is installing. Try again shortly."
-        : status === "unavailable"
-          ? importing
-            ? "Importing is unavailable here, or this chat is not visible."
-            : `That app cannot be ${input.action === "get" ? "installed" : "opened"} here, or this chat is not visible.`
-          : detail ||
-            (importing
-              ? "The import did not start. The dialog was closed or replaced."
-              : "The launcher could not finish. Use Try again in the launcher.");
+        : status === "declined"
+          ? `${detail || "The app"} was not installed because setup was declined. Do not retry unless asked.`
+          : status === "superseded"
+            ? `The person switched to another app before ${detail || "this app"} finished. Do not retry unless asked.`
+            : status === "unavailable"
+              ? importing
+                ? "Importing is unavailable here, or this chat is not visible."
+                : `That app cannot be ${input.action === "get" ? "installed" : "opened"} here, or this chat is not visible.`
+              : detail ||
+                (importing
+                  ? "The import did not start. The dialog was closed or replaced."
+                  : "The launcher could not finish. Use Try again in the launcher.");
   return { status, message };
 });
 

@@ -605,7 +605,7 @@ export const AppImportRequest = Schema.Struct({
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
 export const AppAcquireResult = Schema.Struct({
-  status: Schema.Literals(["opened", "busy", "unavailable", "failed"]),
+  status: Schema.Literals(["opened", "busy", "unavailable", "declined", "superseded", "failed"]),
   message: Schema.String,
 });
 
