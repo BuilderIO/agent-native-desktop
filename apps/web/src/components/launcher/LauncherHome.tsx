@@ -54,7 +54,7 @@ import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
 import { storeCollections } from "./storeCollections";
 import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
-import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
+import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
@@ -419,6 +419,8 @@ function Detail({
 }) {
   const { busy, library, tabs } = useLibrary();
   const gt = useGT();
+  const resolveMessage = useMessages();
+  const tagline = desktopPromoIds.includes(app.id) ? featuredPitch(app.id) : undefined;
   const installed = library.installed[app.id];
   const pinned = library.pins.includes(app.id);
   const sourceApp = app.id === t3App.id;
@@ -446,7 +448,9 @@ function Detail({
         <div className="min-w-0 flex-1 @max-md:contents">
           <div className="min-w-0 wrap-anywhere">
             <h1 className="text-2xl font-bold tracking-tight">{app.name}</h1>
-            <p className="text-sm text-muted-foreground">{app.summary}</p>
+            <p className="text-sm text-muted-foreground">
+              {tagline ? resolveMessage(tagline) : app.summary}
+            </p>
           </div>
           {hasAction(app, !!installed, reviewed) ? (
             <div className="@md:mt-3">
@@ -891,6 +895,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       "design",
       "slack-2",
       "merge-2",
+      ...desktopPromoIds,
     ]),
   ];
   const featuredApp = (id: string) => {

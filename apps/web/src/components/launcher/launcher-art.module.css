@@ -60,6 +60,42 @@
   background: linear-gradient(135deg, #15356a, #4077bb);
   color: white;
 }
+.cover[data-art="memos"] {
+  background: linear-gradient(125deg, #baf5df, #6cd7c7);
+  color: #073c36;
+}
+.cover[data-art="comfyui"] {
+  background: linear-gradient(125deg, #412566, #9655ca);
+  color: #ffffff;
+}
+.cover[data-art="univer"] {
+  background: linear-gradient(125deg, #ccf5bd, #89deb0);
+  color: #123a2d;
+}
+.cover[data-art="code-server"] {
+  background: linear-gradient(125deg, #173672, #3675b3);
+  color: #ffffff;
+}
+.cover[data-art="openclaw"] {
+  background: linear-gradient(125deg, #ffe7cf, #ff9886);
+  color: #561b22;
+}
+.cover[data-art="ghostty"] {
+  background: linear-gradient(125deg, #28224c, #5255a9);
+  color: #ffffff;
+}
+.cover[data-art="syncthing"] {
+  background: linear-gradient(125deg, #d4f5ff, #7ac5fb);
+  color: #103354;
+}
+.cover[data-art="open-webui"] {
+  background: linear-gradient(125deg, #ffe9be, #ffb15d);
+  color: #46250f;
+}
+.cover[data-art="zed"] {
+  background: linear-gradient(125deg, #1c304a, #466c84);
+  color: #ffffff;
+}
 .feature {
   display: flex;
   flex-direction: column;
