@@ -36,8 +36,10 @@
   "2db43a626a041845": "如果尚未安装 Node.js 22 或 24，还会下载经过验证的 Node.js 22（约 50 MB）。",
   "bdada8887bf186b3": "It does not sign in to GitHub or share any credentials.",
   "3dbc5b2e4c522896": "Set up {name} for source editing?",
-  "9077fa9f2a4dcebc": "The source checkout and build cache need about 5 GB of free space during setup.",
+  "5f51e692f4d17bd7": "The source checkout and build cache need about {size} GB of free space during setup.",
   "0e2c9b4aff11faa7": "Your installed editor stays available if setup fails.",
+  "7607c3ebcdc47641": "无法加载所选的 {name} 版本。",
+  "db038b047f9babbd": "启动器将尝试打开旧版本或原始应用。继续前请在“模组”中检查更改。",
   "6574442caf8bfd15": "设置屏幕录制",
   "a8210440c691b062": "设置辅助功能",
   "0cbbbd8abd25f9d4": "设置完全磁盘访问权限",
@@ -120,7 +122,6 @@
   "f0995859f0a14a6b": "开始朗读",
   "660e62472f879a5f": "停止朗读",
   "25994350fd047a38": "查看",
-  "573a9e6b17f4e9e3": "重新加载",
   "826cb3059ebc7cc3": "强制重新加载",
   "8340487d05e832e8": "切换开发者工具",
   "a7ab66e786347118": "实际大小",
@@ -132,6 +133,7 @@
   "c20a9deaed71bd1c": "缩放",
   "d207ba3a23f94223": "前置全部窗口",
   "7a72a6736dd09f82": "帮助",
+  "573a9e6b17f4e9e3": "重新加载",
   "953979a4737f48fa": "无建议",
   "202e13f15a3dcd30": "复制链接",
   "8af79268f2349f4c": "复制邮箱地址",
@@ -145,7 +147,5 @@
   "1d160d4ad1e53219": "允许一次",
   "83ba8980ee48938f": "本地进程通过 Claude Desktop 连接器请求了此更改。",
   "9c1b20fbc881de5d": "桌面配置",
-  "1b14230874f19eb9": "图片",
-  "7607c3ebcdc47641": "无法加载所选的 {name} 版本。",
-  "db038b047f9babbd": "启动器将尝试打开旧版本或原始应用。继续前请在“模组”中检查更改。"
+  "1b14230874f19eb9": "图片"
 }

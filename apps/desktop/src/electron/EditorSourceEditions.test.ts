@@ -191,7 +191,7 @@ async function createTestHarness(basePath: string) {
       bundledStock?: (
         id: string,
       ) => { dir: string; verifyAsset?: (name: string, data: Uint8Array) => boolean } | undefined,
-      disk?: { freeBytes: () => Promise<number>; diskPollMs: number },
+      disk?: { freeBytes: () => Promise<number>; diskPollMs: number; autoInstall?: boolean },
     ) {
       return createEditorSourceEditions(profile, {
         ...(onStage && { onStage }),
@@ -3565,7 +3565,7 @@ it("rebuilds saved production for an editor without promoting a preview or chang
 
 async function savedFigcraft(
   basePath: string,
-  disk: { freeBytes: () => Promise<number>; diskPollMs: number },
+  disk: { freeBytes: () => Promise<number>; diskPollMs: number; autoInstall?: boolean },
   build?: BuildCommand,
 ) {
   const harness = await createTestHarness(basePath);
@@ -3859,4 +3859,76 @@ it("catches a sudden drop right after a sample at the next check, then builds on
   await fixture.mgr.applyDraft(fixture.id, fixture.workspace, draft);
   expect(await fixture.mgr.activeDist(fixture.id)).not.toEqual(fixture.prior);
   expect(await NodeFSP.readFile(fixture.web, "utf8")).toContain("Draft");
+});
+
+it("refuses direct cold setup without room before asking or installing, then sets up once space is freed", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-setup-"));
+  const GiB = 1024 ** 3;
+  const harness = await createTestHarness(tmp.path);
+  let free = 7.5 * GiB;
+  const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+    freeBytes: async () => free,
+    diskPollMs: 10,
+  });
+  const confirm = vi.fn(async () => true);
+  const appDir = NodePath.join(tmp.path, "store", "figcraft");
+  // M2's 7.5 GiB, then just above the 2 GiB floor.
+  for (const left of [7.5 * GiB, BUILD_DISK_FLOOR + 64 * 1024 ** 2]) {
+    free = left;
+    const setup = mgr.ensureTools("figcraft", confirm);
+    await expect(setup).rejects.toBeInstanceOf(BuildDiskSpaceError);
+    await expect(setup).rejects.toThrow(
+      "Not enough free space to set up FigCraft. Free at least 11 GB and try again. Your current version and edits are unchanged.",
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await NodeFSP.readdir(appDir)).toEqual([]);
+    await expect(mgr.prepare("figcraft")).rejects.toThrow(/Confirm FigCraft setup/);
+  }
+
+  free = 64 * GiB;
+  await mgr.ensureTools("figcraft", confirm);
+  expect(confirm).toHaveBeenCalledOnce();
+  await mgr.prepare("figcraft");
+  expect((await mgr.status("figcraft")).prepared).toBe(true);
+});
+
+it("refuses missing tools for a prepared app without room, keeping its edits, and needs no setup when warm", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-tools-"));
+  const GiB = 1024 ** 3;
+  let free = 64 * GiB;
+  const fixture = await savedFigcraft(tmp.path, {
+    freeBytes: async () => free,
+    diskPollMs: 10,
+    autoInstall: true,
+  });
+  const trunk = NodePath.join(tmp.path, "bin/trunk");
+  const script = await NodeFSP.readFile(trunk, "utf8");
+  await NodeFSP.rm(trunk);
+  const confirm = vi.fn(async () => false);
+  const before = (await NodeFSP.readdir(NodePath.join(tmp.path, "store"))).sort();
+  for (const left of [7.5 * GiB, BUILD_DISK_FLOOR + 64 * 1024 ** 2]) {
+    free = left;
+    await expect(fixture.mgr.ensureTools(fixture.id, confirm)).rejects.toThrow(
+      /Not enough free space to set up FigCraft\. Free at least 11 GB/,
+    );
+    // Downloads only start after approval, which was never asked for.
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await NodeFSP.readdir(NodePath.join(tmp.path, "store"))).sort()).toEqual(before);
+    expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
+    expect(await NodeFSP.readFile(fixture.web, "utf8")).toContain("Draft");
+  }
+
+  // With room, setup gets as far as asking (declined here, so nothing downloads).
+  free = 64 * GiB;
+  await expect(fixture.mgr.ensureTools(fixture.id, confirm)).rejects.toThrow(/cancelled/);
+  expect(confirm).toHaveBeenCalledOnce();
+
+  // With the tools present a prepared app needs no setup, whatever the free space.
+  await NodeFSP.writeFile(trunk, script, { mode: 0o755 });
+  free = BUILD_DISK_FLOOR + 64 * 1024 ** 2;
+  await fixture.mgr.ensureTools(fixture.id, confirm);
+  expect(confirm).toHaveBeenCalledOnce();
+  free = 64 * GiB;
+  await fixture.mgr.applyDraft(fixture.id, fixture.workspace, await fixture.mgr.diff(fixture.id));
+  expect(await fixture.mgr.activeDist(fixture.id)).not.toEqual(fixture.prior);
 });

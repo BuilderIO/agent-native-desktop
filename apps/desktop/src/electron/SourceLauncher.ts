@@ -63,8 +63,10 @@ import {
   editorSourceSpecs,
 } from "@agent-native/shell/editorSources";
 import {
+  BuildDiskSpaceError,
   createEditorSourceEditions,
   editorModsName,
+  setupFreeGB,
   type EditorSetupPlan,
   type EditorSourceEditionsOptions,
 } from "./EditorSourceEditions.ts";
@@ -251,7 +253,14 @@ async function confirmEditorSetup(plan: EditorSetupPlan, owner?: Electron.WebCon
     detail: [
       tools,
       plan.checkout
-        ? m(msg("The source checkout and build cache need about 5 GB of free space during setup."))
+        ? m(
+            msg(
+              "The source checkout and build cache need about {size} GB of free space during setup.",
+            ),
+            {
+              size: String(setupFreeGB(editorSourceById(plan.appId)!)),
+            },
+          )
         : "",
       m(msg("Your installed editor stays available if setup fails.")),
     ]
@@ -2314,8 +2323,14 @@ export function createSourceLauncher(
       if (!id || !editorEditions.supported(id))
         throw new Error("Source editing is not available for this editor.");
       let identityBlocked = false;
+      // A refusal the user can act on, such as too little free space, reaches the UI as is.
+      let setupError: string | undefined;
+      const actionable = (error: unknown) => {
+        if (error instanceof BuildDiskSpaceError) setupError = error.message;
+      };
       const setupReply = (setupIssue: "cancelled" | "failed") => ({
         setupIssue,
+        ...(setupError ? { setupError } : {}),
         blocked: identityBlocked ? ("identity" as const) : undefined,
         workspace: undefined,
       });
@@ -2344,7 +2359,8 @@ export function createSourceLauncher(
             return !cancelled;
           });
           return disposed ? "cancelled" : undefined;
-        } catch {
+        } catch (error) {
+          actionable(error);
           return cancelled ? "cancelled" : "failed";
         }
       }
@@ -2355,8 +2371,9 @@ export function createSourceLauncher(
         try {
           const workspace = await editorEditions.prepare(id!);
           return disposed ? { setupIssue: "cancelled" as const } : { workspace };
-        } catch {
-          return { setupIssue: "failed" as const };
+        } catch (error) {
+          actionable(error);
+          return { setupIssue: "failed" as const, ...(setupError ? { setupError } : {}) };
         }
       }
       const editionScheme = new URL(origin).protocol;

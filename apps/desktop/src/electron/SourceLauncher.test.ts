@@ -2038,6 +2038,46 @@ esac
   return { editorOpts, rev, teamDir, upstreamDir, runFile, gitEnv };
 }
 
+it("refuses a direct editor setup without room before asking, with an actionable message, then sets up", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "source-disk-"));
+  const { editorOpts } = await squooshTestSource(tmp);
+  let free = 2.5 * 1024 ** 3;
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { ...editorOpts, freeBytes: async () => free },
+  );
+  const owner = windowOwner();
+  try {
+    desktop.showMessageBox.mockClear();
+    await expect(
+      app.handle({ action: "editorPrepare", id: "squoosh" }, owner),
+    ).resolves.toMatchObject({
+      setupIssue: "failed",
+      setupError:
+        "Not enough free space to set up Squoosh. Free at least 4 GB and try again. Your current version and edits are unchanged.",
+    });
+    expect(desktop.showMessageBox).not.toHaveBeenCalled();
+    await expect(
+      app.handle({ action: "editorStatus", id: "squoosh" }, owner),
+    ).resolves.toMatchObject({ prepared: false });
+
+    free = 64 * 1024 ** 3;
+    const ready = await app.handle({ action: "editorPrepare", id: "squoosh" }, owner);
+    expect(ready).toMatchObject({ workspace: expect.any(String) });
+    expect(ready).not.toHaveProperty("setupError");
+    expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+  } finally {
+    await app.dispose();
+  }
+});
+
 it("reports source preparation only after approval and only to the requesting window", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "source-consent-"),

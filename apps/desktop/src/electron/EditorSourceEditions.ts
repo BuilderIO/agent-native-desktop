@@ -69,6 +69,11 @@ export const BUILD_DISK_FLOOR = 2 * GiB;
 export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
   return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" && cold ? 8 : 1) * GiB;
 }
+
+/** Whole decimal GB, as Finder shows it, that setting up source editing asks for. */
+export function setupFreeGB(spec: EditorSourceSpec) {
+  return spec.kind === "rust-trunk" ? Math.ceil(buildStartBytes(spec, true) / 1_000_000_000) : 5;
+}
 const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
 
 /** A build refused or stopped to keep free disk space. The kept version and edits are untouched. */
@@ -197,6 +202,8 @@ export interface EditorSourceEditionsOptions {
   readonly freeBytes?: () => Promise<number>;
   /** How often a running build checks free space. */
   readonly diskPollMs?: number;
+  /** Whether missing build tools may be downloaded on this platform. */
+  readonly autoInstall?: boolean;
   readonly buildCommand?: (input: {
     spec: EditorSourceSpec;
     workspace: string;
@@ -658,7 +665,11 @@ export function createEditorSourceEditions(
     ...options.env,
   };
 
-  const tools = createEditorBuildTools(root, baseEnv);
+  const tools = createEditorBuildTools(
+    root,
+    baseEnv,
+    options.autoInstall === undefined ? {} : { autoInstall: options.autoInstall },
+  );
   const skylineIdentityReady = options.skylineIdentityReady ?? (() => false);
 
   function requireSpec(id: string): EditorSourceSpec {
@@ -1824,7 +1835,16 @@ export function createEditorSourceEditions(
       const needsCheckout = !state || !(await checkout(state.active).prepared());
       if (reviewed && state && needsCheckout)
         throw new Error("Repair your local checkout before changing mods.");
-      await tools.ensure(spec, needsCheckout, confirm);
+      // Setup asks for approval before any tool download or checkout write, so this
+      // check runs first. A no-op setup never asks and is never refused.
+      await tools.ensure(spec, needsCheckout, async (plan) => {
+        const needed = buildStartBytes(spec, true);
+        if ((await freeSpace(paths.appDir)) < needed)
+          throw new BuildDiskSpaceError(
+            `Not enough free space to set up ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,
+          );
+        return confirm(plan);
+      });
       setupAllowed.add(id);
     }
 
