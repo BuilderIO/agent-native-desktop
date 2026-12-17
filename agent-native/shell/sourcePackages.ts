@@ -55,7 +55,7 @@ export const sourcePackages = {
   },
   "excalidraw-code": {
     manifest: excalidrawCode,
-    patchId: "71577cd28ceafbb3e40537e8eb8a92f4c47e8c653790c95d73e665408bb1193d",
+    patchId: "73312445e81b837a70ae122dabf36f4543b446336971ae91013282f8d7e3b3fc",
     // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
     previousPatchIds: [
       "20efb4204e767e3bb67b712003367ef8965d416e8ca28de02126b9aff308432c",
