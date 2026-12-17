@@ -8,9 +8,9 @@ import {
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
 import { workspaceAppName } from "./appNames";
-import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
+import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
-import { T3MacAppMenu } from "./T3MacAppMenu";
+import { hasT3Shortcut } from "./sourceClient";
 import {
   closeWorkspaceAppTab,
   hideWorkspaceApp,
@@ -391,7 +391,6 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         {(history) => (
           <>
             {current && <WindowModeMenu appId={current.id} />}
-            {current?.id === "t3" && <T3MacAppMenu history={history} />}
             {selected && !pickerOpen && (
               <WorkspaceAppNavButtons key={`nav-${selectedKey}`} app={selected} />
             )}
@@ -414,13 +413,15 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
                 <TooltipPopup>{gt("Mods")}</TooltipPopup>
               </Tooltip>
             )}
-            {/* One ... menu per header, after Mods. Excalidraw's also switches its editions. */}
-            {!selected && current?.id === "excalidraw"
-              ? !pickerOpen && <ExcalidrawEditionMenu history={history} />
-              : history &&
-                (selected || current?.id !== "t3") && (
-                  <AppMoreMenu slot={history} appId={current?.id} />
-                )}
+            {current && (current.id === "t3" || !pickerOpen) && (
+              <ManagedAppMenu
+                key={current.id}
+                appId={current.id}
+                showMacActions={current.id === "t3" && hasT3Shortcut}
+                history={history}
+              />
+            )}
+            {history && !current && <AppMoreMenu slot={history} />}
           </>
         )}
       </AppHistory>
