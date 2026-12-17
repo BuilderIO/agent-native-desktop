@@ -1500,15 +1500,18 @@ export function createEditorSourceEditions(
           NodePath.join(paths.appDir, `.node-install-${process.pid}-`),
         );
         const marker = await publicationMarker(install.path);
-        await indexed([
-          "checkout-index",
-          "--prefix=" + install.path + NodePath.sep,
-          "--",
-          "yarn.lock",
-          ...manifests,
-        ]);
-        signal?.throwIfAborted();
-        await installNodeDeps(install.path);
+        const copied = await copyNodeDeps(install.path, manifests, modules);
+        if (!copied) {
+          await indexed([
+            "checkout-index",
+            "--prefix=" + install.path + NodePath.sep,
+            "--",
+            "yarn.lock",
+            ...manifests,
+          ]);
+          signal?.throwIfAborted();
+          await installNodeDeps(install.path);
+        }
         signal?.throwIfAborted();
         if (!(await hasNodeDeps(install.path))) {
           throw new Error(
@@ -1538,7 +1541,67 @@ export function createEditorSourceEditions(
             throw error;
           }
         }
-        return "installed";
+        return copied ? "copied" : "installed";
+      }
+
+      // An app update or a private checkout usually has the same manifests as the active
+      // workspace. Its packages are then copied, as APFS clones, instead of installed again.
+      // Symlinks stay verbatim: Yarn links workspace packages relatively, so each link resolves
+      // inside this checkout, never the active one. Expects the index at the build tree.
+      async function copyNodeDeps(target: string, manifests: string[], modules: string[]) {
+        const state = await read().catch(() => undefined);
+        if (!state || state.active.id === ref.id) return false;
+        const source = NodePath.join(paths.appDir, state.active.id);
+        if (!(await hasNodeDeps(source))) return false;
+        try {
+          const files = ["yarn.lock", ...manifests];
+          const tracked = (
+            await run(spec, source, "git", [
+              "ls-files",
+              "-z",
+              "--",
+              "*/package.json",
+              ":!examples/**",
+            ])
+          )
+            .split("\0")
+            .filter(Boolean);
+          if ([...tracked, "package.json"].sort().join("\0") !== [...manifests].sort().join("\0"))
+            return false;
+          const ours = new Map(
+            (await indexed(["ls-files", "-s", "-z", "--", ...files]))
+              .split("\0")
+              .filter(Boolean)
+              .map((line) => [line.slice(line.indexOf("\t") + 1), line.split(" ")[1]] as const),
+          );
+          const theirs = (
+            await run(spec, source, "git", ["hash-object", "--no-filters", "--", ...files])
+          )
+            .trim()
+            .split("\n");
+          if (files.some((file, index) => !ours.get(file) || ours.get(file) !== theirs[index]))
+            return false;
+          for (const dir of modules) {
+            const from = NodePath.join(source, dir);
+            if (!(await exists(from))?.isDirectory()) continue;
+            await NodeFSP.cp(from, NodePath.join(target, dir), {
+              recursive: true,
+              verbatimSymlinks: true,
+              errorOnExist: true,
+              force: false,
+              mode: NodeFSP.constants.COPYFILE_FICLONE,
+            });
+          }
+          // Outside APFS this is a real copy, so the build's disk guard still applies.
+          buildSignals.get(id)?.throwIfAborted();
+          if (await hasNodeDeps(target)) return true;
+        } catch (error) {
+          if (buildSignals.get(id)?.aborted) throw error;
+        }
+        // A partial copy is never used. Yarn installs from scratch.
+        for (const dir of modules)
+          await NodeFSP.rm(NodePath.join(target, dir), { recursive: true, force: true });
+        return false;
       }
 
       async function checkRepair(tree: string, signal: AbortSignal, required: number) {
@@ -1726,7 +1789,7 @@ export function createEditorSourceEditions(
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
-            warm = (await ensureNodeDeps(before, recovery?.signal)) === "warm";
+            warm = (await ensureNodeDeps(before, recovery?.signal)) !== "installed";
             if (recovery?.retrying) await checkRepair(before, recovery.signal, 512_000_000);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
             await run(
