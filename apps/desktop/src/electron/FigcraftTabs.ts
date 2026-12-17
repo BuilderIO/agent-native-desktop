@@ -125,16 +125,25 @@ function installTabs(origin: string) {
     );
   }
 
-  function publish(documents: Omit<DocumentTab, "index">[] | null, declined = false) {
+  // A sync reply echoes its request id and is sent even when nothing changed, so the host can
+  // tell an answer to its own request from an older read that happens to finish afterwards.
+  function publish(
+    documents: Omit<DocumentTab, "index">[] | null,
+    declined = false,
+    syncId?: number,
+  ) {
     if (!enabled) return;
     const key = JSON.stringify(documents);
-    if (declined || last !== key) {
+    if (declined || syncId !== undefined || last !== key) {
       last = key;
-      window.parent.postMessage({ channel, documents, declined }, origin);
+      window.parent.postMessage(
+        { channel, documents, declined, ...(syncId === undefined ? {} : { syncId }) },
+        origin,
+      );
     }
   }
 
-  async function update(action: string, id?: number) {
+  async function update(action: string, id?: number, syncId?: number) {
     if (!enabled || (!visible && action === "sync")) return;
     const api = (window as Window & { figcraft?: Figcraft }).figcraft;
     if (!api || document.getElementById("figcraft_stopped")) {
@@ -187,12 +196,13 @@ function installTabs(origin: string) {
     publish(
       editor ? tabs.map(({ id, name, dirty, active }) => ({ id, name, dirty, active })) : null,
       declined,
+      syncId,
     );
   }
 
-  function enqueue(action: string, id?: number) {
+  function enqueue(action: string, id?: number, syncId?: number) {
     pending = pending
-      .then(() => update(action, id))
+      .then(() => update(action, id, syncId))
       .catch(() => {
         // The WASM engine pauses while hidden. Its timeout says nothing about the open files.
         if (visible) publish(null);
@@ -207,6 +217,7 @@ function installTabs(origin: string) {
     )
       return;
     const { action, id } = event.data;
+    const syncId = Number.isSafeInteger(event.data.syncId) ? event.data.syncId : undefined;
     if (action === "probe-stock" || action === "probe-classic") {
       const reply = event.ports[0];
       if (!reply) return;
@@ -233,7 +244,7 @@ function installTabs(origin: string) {
     if (action === "off" || action === "sync") {
       enabled = action === "sync";
       last = "";
-      if (enabled) enqueue("sync");
+      if (enabled) enqueue("sync", undefined, syncId);
     } else if (
       enabled &&
       (action === "new" ||

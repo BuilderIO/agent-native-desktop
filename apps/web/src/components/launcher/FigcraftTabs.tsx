@@ -21,10 +21,14 @@ import { toastManager } from "../ui/toast";
 
 export type FigcraftDocument = { id: number; name: string; dirty: boolean; active: boolean };
 type Command = { action: "new" } | { action: "switch" | "close" | "duplicate"; id: number };
+let syncCount = 0;
 type FigcraftSession = {
   documents: FigcraftDocument[];
   send: (command: Command) => void;
+  /** Asks the guest for its current documents; false when it does not answer in time. */
+  sync: () => Promise<boolean>;
 };
+const SYNC_TIMEOUT_MS = 400;
 
 function readDocuments(value: unknown): FigcraftDocument[] | null {
   if (!Array.isArray(value)) return null;
@@ -57,10 +61,27 @@ export function connectFigcraft(
 ) {
   const channel = "figcraft:tabs";
   let closing = false;
-  function send(command: Command | { action: "sync" | "off" }) {
+  function send(command: Command | { action: "sync"; syncId?: number } | { action: "off" }) {
     if (command.action === "close") closing = true;
     if (command.action === "switch" || command.action === "new") guest.focus();
     guest.postMessage({ channel, ...command }, origin);
+  }
+  // Only a reply that echoes this request's id answers it; an older read finishing late must not.
+  const waiting = new Map<number, () => void>();
+  function sync() {
+    return new Promise<boolean>((resolve) => {
+      const syncId = ++syncCount;
+      const timer = setTimeout(() => {
+        waiting.delete(syncId);
+        resolve(false);
+      }, SYNC_TIMEOUT_MS);
+      waiting.set(syncId, () => {
+        clearTimeout(timer);
+        waiting.delete(syncId);
+        resolve(true);
+      });
+      send({ action: "sync", syncId });
+    });
   }
   function receive(event: MessageEvent) {
     if (event.origin !== origin || event.source !== guest || event.data?.channel !== channel)
@@ -71,7 +92,8 @@ export function connectFigcraft(
       return;
     }
     const documents = readDocuments(event.data.documents);
-    publish(documents ? { documents, send } : null);
+    publish(documents ? { documents, send, sync } : null);
+    if (documents && Number.isSafeInteger(event.data.syncId)) waiting.get(event.data.syncId)?.();
     if (documents && event.data.declined === true) {
       guest.focus();
       declined();
@@ -98,6 +120,18 @@ function publish(next: FigcraftSession | null) {
 }
 function snapshot() {
   return session;
+}
+
+/**
+ * The desktop asks before it quits or closes a window. A guest that has just been edited, or hidden,
+ * may not have reported yet, so it is asked for its current documents first.
+ */
+const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
+if (typeof window !== "undefined") {
+  window.addEventListener(FLUSH_EDITORS_EVENT, (event) => {
+    const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
+    if (session && Array.isArray(pending)) pending.push(session.sync());
+  });
 }
 export function useFigcraftTabs() {
   return useSyncExternalStore(subscribe, snapshot);
@@ -345,7 +379,16 @@ export function EditorFrame({
           }
           title={name}
           data-launcher-app-frame=""
-          data-unsaved-changes={tabs?.documents.some((doc) => doc.dirty) ? "true" : undefined}
+          data-editor-id={editorId}
+          // The documents are FigCraft's, and only the unified strip reports them. Absent means this
+          // frame reports nothing (stock FigCraft), which the desktop treats as possibly unsaved.
+          data-unsaved-changes={
+            editorId === "figcraft" && tabs
+              ? tabs.documents.some((doc) => doc.dirty)
+                ? "true"
+                : "false"
+              : undefined
+          }
           data-figcraft-tabs={clipped ? "unified" : undefined}
           className={
             clipped
