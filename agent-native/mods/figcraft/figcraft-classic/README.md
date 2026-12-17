@@ -4,7 +4,7 @@ Find Classic UI under View → Panels. Tools dock across the top, with Layers on
 
 ## Behavior and checks
 
-Dock the tools in a full-width top bar, with layers docked on the left and properties on the right, like classic Figma. Reuse the existing tool actions and flyouts and keep every control reachable. Preserve keyboard shortcuts and allow narrow windows without clipping. Check the dark top bar, the main menu at its left, the active tool's blue tile as tall and wide as the bar with its caret inside, the zoom control in the bar, and the Layers and Assets tabs atop the left panel with no icon rail beside it. Verify that drawing a shape and undoing it still works.
+Dock the tools in a full-width top bar, with layers docked on the left and properties on the right, like classic Figma. Reuse the existing tool actions and flyouts and keep every control reachable. Preserve keyboard shortcuts and allow narrow windows without clipping. Check the dark top bar, the main menu at its left, the active tool's blue tile as tall and wide as the bar with its caret inside, the outlined Move pointer in the bar and its menu, the people menu beside Share, Present and zoom at the right, and the Layers and Assets tabs atop the left panel with no icon rail beside it. Verify that drawing a shape and undoing it still works.
 
 ## Source and adaptation
 
@@ -16,7 +16,10 @@ Dock the tools in a full-width top bar, with layers docked on the left and prope
 - `crates/ui-egui/src/app.rs`
 - `crates/ui-egui/src/app/control.rs`
 - `crates/ui-egui/src/classic_ui_tests.rs`
+- `crates/ui-egui/src/icons.rs`
+- `crates/ui-egui/src/icons/draw.rs`
 - `crates/ui-egui/src/lib.rs`
+- `crates/ui-egui/src/live.rs`
 - `crates/ui-egui/src/menus/palette.rs`
 - `crates/ui-egui/src/panels/layers.rs`
 - `crates/ui-egui/src/panels/right.rs`
