@@ -3453,3 +3453,24 @@ it("builds the original while automatic builds are paused and updates once they 
     ]),
   );
 });
+
+it("builds no original once Desktop closes during a pending native patch update", async () => {
+  let stop = () => {};
+  const kept = keptOnOldNativePatch(
+    true,
+    () =>
+      new Promise<void>(
+        (_, fail) => (stop = () => fail(new Error("Desktop closed during the build."))),
+      ),
+  );
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "quit-"));
+  const app = createSourceLauncher(root.path);
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic"]));
+  const closing = app.dispose();
+  stop();
+  await closing;
+  // Let the stopped update's continuation run before checking that it started nothing.
+  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+  expect(kept.events).toEqual(["update automatic"]);
+});

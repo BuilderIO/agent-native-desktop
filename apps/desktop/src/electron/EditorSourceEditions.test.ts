@@ -3629,7 +3629,18 @@ async function savedFigcraft(
   const appDir = NodePath.join(basePath, "store", id);
   const editions = async () =>
     (await NodeFSP.readdir(appDir)).filter((name) => name.startsWith("edition-")).sort();
-  return { mgr, id, workspace, web, prior, appDir, editions, before: await editions() };
+  return {
+    harness,
+    disk,
+    mgr,
+    id,
+    workspace,
+    web,
+    prior,
+    appDir,
+    editions,
+    before: await editions(),
+  };
 }
 
 // Resolves only when the guard stops the build, like a tool that keeps writing until killed.
@@ -4023,3 +4034,63 @@ it("refuses missing tools for a prepared app without room, keeping its edits, an
   await fixture.mgr.applyDraft(fixture.id, fixture.workspace, await fixture.mgr.diff(fixture.id));
   expect(await fixture.mgr.activeDist(fixture.id)).not.toEqual(fixture.prior);
 });
+
+it("builds the original only with room, and tries again once space is freed", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-orig-"));
+  let free = 64 * 1024 ** 3;
+  const fixture = await savedFigcraft(tmp.path, { freeBytes: async () => free, diskPollMs: 10 });
+  const status = await fixture.mgr.status(fixture.id);
+  for (const low of [7.5 * 1024 ** 3, BUILD_DISK_FLOOR + 64 * 1024 ** 2]) {
+    free = low;
+    await fixture.mgr.ensureOriginal(fixture.id);
+    expect(await fixture.editions()).toEqual(fixture.before);
+    expect(
+      (await NodeFSP.readdir(fixture.appDir)).filter((n) => n.startsWith("original-")),
+    ).toEqual([]);
+    expect(await fixture.mgr.status(fixture.id)).toEqual(status);
+    expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
+  }
+  free = 64 * 1024 ** 3;
+  await fixture.mgr.ensureOriginal(fixture.id);
+  expect(await fixture.mgr.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
+  await fixture.mgr.viewOriginal(fixture.id, false);
+  expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
+  expect(await NodeFSP.readFile(fixture.web, "utf8")).toContain("Draft");
+});
+
+it.each(["disk", "quit"] as const)(
+  "stops an original build and everything it started (%s), keeping the saved version",
+  async (how) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "orig-stop-"));
+    let free = 64 * 1024 ** 3;
+    const fixture = await savedFigcraft(tmp.path, { freeBytes: async () => free, diskPollMs: 10 });
+    const status = await fixture.mgr.status(fixture.id);
+    const gitPath = NodePath.join(tmp.path, "bin/git");
+    const passthrough = await NodeFSP.readFile(gitPath, "utf8");
+    const fetch = await fetchWithWriter(tmp.path);
+    const building = fixture.mgr.ensureOriginal(fixture.id);
+    await vi.waitFor(async () => expect(await fetch.fetching()).toBe(true));
+    const writer = await fetch.writer();
+    // A background original never shows as the app's build.
+    expect(fixture.mgr.building(fixture.id)).toBe(false);
+    if (how === "disk") free = BUILD_DISK_FLOOR - 1;
+    else fixture.mgr.stopBuilds();
+    await building;
+    await vi.waitFor(() => expect(isGone(writer)).toBe(true));
+    expect(await fixture.editions()).toEqual(fixture.before);
+    expect(
+      (await NodeFSP.readdir(fixture.appDir)).filter((n) => n.startsWith("original-")),
+    ).toEqual([]);
+    expect(await fixture.mgr.status(fixture.id)).toEqual(status);
+    expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
+
+    await NodeFSP.writeFile(gitPath, passthrough);
+    free = 64 * 1024 ** 3;
+    const retry =
+      how === "disk"
+        ? fixture.mgr
+        : fixture.harness.makeManager(undefined, undefined, undefined, undefined, fixture.disk);
+    await retry.ensureOriginal(fixture.id);
+    expect(await retry.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
+  },
+);

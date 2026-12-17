@@ -2401,7 +2401,7 @@ export function createSourceLauncher(
           // The original is built once, after any pending native patch refresh, so it matches
           // the base the app will serve. A skipped or failed refresh still gets one.
           void refreshStale(id!)
-            .then(() => editorEditions.ensureOriginal(id!))
+            .then(() => (disposed ? undefined : editorEditions.ensureOriginal(id!)))
             .catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorStock": {
@@ -3046,7 +3046,7 @@ export function createSourceLauncher(
     if (disposed) return false;
     if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) return false;
     if (installer.active(id) || (await builds.paused(id))) return true;
-    if (!(await editorEditions.nativeBaseChanged(id).catch(() => false))) return false;
+    if (!(await editorEditions.nativeBaseChanged(id).catch(() => false)) || disposed) return false;
     await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
     return false;
   }

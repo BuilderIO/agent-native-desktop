@@ -638,6 +638,7 @@ export function createEditorSourceEditions(
   // Aborts the tools of the build running for an app when disk space runs low or it is cancelled.
   const buildSignals = new Map<string, AbortSignal>();
   const buildGuards = new Set<AbortController>();
+  let buildsStopped = false;
   const freeSpace = (dir: string) =>
     options.freeBytes
       ? options.freeBytes()
@@ -1938,15 +1939,18 @@ export function createEditorSourceEditions(
       return true;
     }
 
+    // The original is built in the background, so it is guarded like a build but never shows as one.
     async function trackJob<T>(
-      action: "prepare" | "preview" | "upgrade",
+      action: "prepare" | "preview" | "upgrade" | "original",
       work: () => Promise<T>,
       cancel?: AbortSignal,
     ): Promise<T> {
+      if (buildsStopped) throw new Error("Desktop closed during the build.");
       const startedAt = now();
       const cold = action === "prepare" ? true : await isColdBuild();
-      activeJobs.set(id, { action, startedAt, cold });
-      const untrack = trackLocalModWork(() => true);
+      const shown = action !== "original";
+      if (action !== "original") activeJobs.set(id, { action, startedAt, cold });
+      const untrack = shown ? trackLocalModWork(() => true) : () => {};
       const guard = new AbortController();
       buildGuards.add(guard);
       const outer = buildSignals.get(id);
@@ -1981,12 +1985,12 @@ export function createEditorSourceEditions(
           await NodeFSP.rm(paths.targetDir, { recursive: true, force: true });
           throw guard.signal.reason;
         });
-        if (action !== "prepare") {
+        if (action !== "prepare" && shown) {
           lastBuilds.set(id, { outcome: "succeeded", durationMs: now() - startedAt });
         }
         return result;
       } catch (error) {
-        if (action !== "prepare") {
+        if (action !== "prepare" && shown) {
           lastBuilds.set(id, {
             outcome: "failed",
             durationMs: now() - startedAt,
@@ -2002,7 +2006,7 @@ export function createEditorSourceEditions(
         if (outer) buildSignals.set(id, outer);
         else buildSignals.delete(id);
         untrack();
-        activeJobs.delete(id);
+        if (shown) activeJobs.delete(id);
         if (action === "prepare") options.onStage?.(id, null, startedAt);
       }
     }
@@ -3260,15 +3264,19 @@ export function createEditorSourceEditions(
       if (options.bundledStock?.(id)) return false;
       const repo = checkout(state.active);
       if (!(await repo.prepared())) return false;
-      await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(paths.appDir, "original-"));
-      const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-      await fetchRepo(temp.path, repo.workspace, state.active.revision);
-      await writeExcludeAndGuide(temp.path);
-      await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
-      const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
-      const base = await isolated.baseTree();
-      if (base !== root) await isolated.replace(root, base);
-      const stock = await isolated.build(base, undefined, []);
+      const stock = await trackJob("original", async () => {
+        await using temp = await NodeFSP.mkdtempDisposable(
+          NodePath.join(paths.appDir, "original-"),
+        );
+        const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
+        await fetchRepo(temp.path, repo.workspace, state.active.revision);
+        await writeExcludeAndGuide(temp.path);
+        await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
+        const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
+        const base = await isolated.baseTree();
+        if (base !== root) await isolated.replace(root, base);
+        return await isolated.build(base, undefined, []);
+      });
       try {
         await publish(state, { ...state, stock });
       } catch (error) {
@@ -3563,6 +3571,7 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).preview(reviewedPatch)),
     /** Stops every running build, so none keeps writing unwatched after Desktop closes. */
     stopBuilds() {
+      buildsStopped = true;
       for (const guard of buildGuards) guard.abort(new Error("Desktop closed during the build."));
     },
     applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
@@ -3603,9 +3612,10 @@ export function createEditorSourceEditions(
       if (originalAttempts.has(id) || !resolveSpec(id)) return Promise.resolve();
       return serial(id, async () => {
         if (originalAttempts.has(id)) return;
+        // A refusal for disk space is tried again once there is room.
         const attempted = await appManager(id)
           .ensureOriginal()
-          .catch(() => true);
+          .catch((error: unknown) => !(error instanceof BuildDiskSpaceError));
         if (attempted) originalAttempts.add(id);
       });
     },
