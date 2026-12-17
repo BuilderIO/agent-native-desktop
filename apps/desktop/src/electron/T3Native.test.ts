@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Test the packaged app directory and archive layout.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
@@ -69,6 +70,8 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
   expect(boot).toContain("t3code://app");
   expect(boot).toContain("/fixture/Agent-Native.app");
   expect(boot).toContain('require("./main.cjs")');
+  expect(boot).toContain(JSON.stringify(NodePath.join(dir.path, "startup.ndjson")));
+  expect(boot).not.toContain(NodePath.join(dir.path, "profile", "startup.ndjson"));
   expect(read(desktop["main.cjs"])).toContain("agent-native-t3-custom");
   expect(read(apps.server.files.dist.files.client.files["index.html"])).toBe("custom");
   await NodeFSP.symlink(dir.path, NodePath.join(dir.path, "outside"));
@@ -158,9 +161,14 @@ it("pins the profile-local app to private Electron and provider data on cold lau
     process: { env },
     require: (id: string) => {
       if (id === "./main.cjs") return;
+      if (id === "node:fs") return { writeFileSync: () => {}, appendFileSync: () => {} };
       expect(id).toBe("electron");
       return {
-        app: { once: () => {}, setPath: (key: string, value: string) => paths.set(key, value) },
+        app: {
+          on: () => {},
+          once: () => {},
+          setPath: (key: string, value: string) => paths.set(key, value),
+        },
       };
     },
   });
@@ -171,4 +179,120 @@ it("pins the profile-local app to private Electron and provider data on cold lau
     CODEX_HOME: NodePath.join(dir.path, ".codex"),
     T3CODE_HOME: NodePath.join(dir.path, "profile"),
   });
+});
+
+it("records bounded, redacted startup breadcrumbs until the window loads the local server", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-trace-"));
+  const { archive } = await nativeArchive(
+    fixture(),
+    dir.path,
+    undefined,
+    "/fixture/Agent-Native.app",
+    "com.agentnative.t3standalone.qa123",
+  );
+  const header = JSON.parse(archive.subarray(16, 16 + archive.readUInt32LE(12)).toString());
+  const entry = header.files.apps.files.desktop.files["dist-electron"].files["boot.cjs"];
+  const start = 8 + archive.readUInt32LE(4) + Number(entry.offset);
+  const boot = archive.subarray(start, start + Number(entry.size)).toString();
+  const file = NodePath.join(dir.path, "startup.ndjson");
+
+  function launch(failWrites = false) {
+    const lines: string[] = [];
+    const app = Object.assign(new NodeEvents.EventEmitter(), { setPath: () => {} });
+    const timers = { interval: () => {}, timeout: () => {}, cleared: [] as string[] };
+    let clock = 1_000;
+    const write = (path: string, line: string) => {
+      expect(path).toBe(file);
+      if (failWrites) throw new Error("disk full");
+      if (line) lines.push(line);
+    };
+    NodeVM.runInNewContext(boot, {
+      process: { env: {} },
+      URL,
+      Date: { now: () => clock },
+      setInterval: (fn: () => void) => ((timers.interval = fn), "heartbeat"),
+      setTimeout: (fn: () => void) => ((timers.timeout = fn), "timeout"),
+      clearInterval: (id: string) => timers.cleared.push(id),
+      clearTimeout: (id: string) => timers.cleared.push(id),
+      require: (id: string) => {
+        if (id === "./main.cjs") return;
+        if (id === "node:fs")
+          return { writeFileSync: write, appendFileSync: write, writeFile: () => {} };
+        expect(id).toBe("electron");
+        return { app };
+      },
+    });
+    const tick = (ms: number) => {
+      clock += ms;
+      timers.interval();
+    };
+    const window = () => {
+      const contents = Object.assign(new NodeEvents.EventEmitter(), {
+        url: "",
+        getURL: (): string => contents.url,
+      });
+      const win = Object.assign(new NodeEvents.EventEmitter(), { webContents: contents });
+      app.emit("browser-window-created", {}, win);
+      return { win, contents };
+    };
+    const events = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    return { app, timers, tick, window, lines, events };
+  }
+
+  const secret = "http://127.0.0.1:3773/?token=sk-secret#" + dir.path;
+  const run = launch();
+  run.app.emit("ready");
+  const { win, contents } = run.window();
+  run.tick(1_500);
+  contents.emit("did-fail-load", {}, -102, "ERR " + dir.path, secret, true);
+  contents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 5 });
+  win.emit("unresponsive");
+  contents.url = "t3code://app/index.html";
+  contents.emit("did-finish-load");
+  expect(run.timers.cleared).toEqual([]);
+  contents.url = secret;
+  contents.emit("did-finish-load");
+  expect(run.timers.cleared).toEqual(["heartbeat", "timeout"]);
+  const written = run.lines.length;
+  run.tick(1_000);
+  win.emit("unresponsive");
+  run.timers.timeout();
+  expect(run.lines).toHaveLength(written);
+  expect(run.events().map(({ event }) => event)).toEqual([
+    "boot",
+    "ready",
+    "browser-window-created",
+    "heartbeat",
+    "did-fail-load",
+    "render-process-gone",
+    "unresponsive",
+    "did-finish-load",
+    "did-finish-load",
+    "stop",
+  ]);
+  expect(run.events()[3]).toMatchObject({ lag: 500, windows: 1 });
+  expect(run.events()[4]).toMatchObject({ code: -102, mainFrame: true, target: "server" });
+  expect(run.events().slice(-3)).toMatchObject([
+    { target: "t3code" },
+    { target: "server" },
+    { reason: "loaded" },
+  ]);
+  const text = run.lines.join("\n");
+  for (const leak of [dir.path, "token", "sk-secret", "127.0.0.1", "ERR"])
+    expect(text).not.toContain(leak);
+
+  const idle = launch();
+  for (let i = 0; i < 1_500; i++) idle.tick(1_000);
+  expect(idle.lines.length).toBe(1_000);
+  const quiet = launch();
+  quiet.timers.timeout();
+  expect(quiet.events().at(-1)).toMatchObject({ event: "stop", reason: "timeout" });
+  expect(quiet.timers.cleared).toEqual(["heartbeat", "timeout"]);
+
+  const failing = launch(true);
+  expect(() => {
+    failing.app.emit("ready");
+    failing.window().contents.emit("did-finish-load");
+    failing.tick(1_000);
+  }).not.toThrow();
 });
