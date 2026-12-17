@@ -8,6 +8,11 @@ import {
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
 import { workspaceAppName } from "@agent-native/shell/appNames";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { MenuItem, MenuSeparator } from "../ui/menu";
+import { toastManager } from "../ui/toast";
+import { appLink } from "./storeLinks";
+import { canUninstall, uninstallApp } from "./uninstall";
 import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
 import { hasT3Shortcut } from "./sourceClient";
@@ -27,7 +32,14 @@ import { readLocalApi } from "~/localApi";
 import type { ContextMenuItem } from "@t3tools/contracts";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
+import {
+  MessageCircleIcon,
+  PlusIcon,
+  PuzzleIcon,
+  ShareIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { isLauncherIndex } from "~/lib/appLauncher";
@@ -47,6 +59,7 @@ import {
   setAppPaneHidden,
   setEditor,
   setPickerOpen,
+  showModsDrawer,
   toggleDrawer,
   useLibrary,
 } from "./library";
@@ -66,7 +79,7 @@ import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
  */
 export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDivElement> }) {
   const gt = useGT();
-  const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen } = useLibrary();
+  const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen, library } = useLibrary();
   const { thread, owner, owned, selected, activeTab, current, selectedKey, figcraft, ordered } =
     useLauncherTabOrder();
   const router = useRouter();
@@ -122,6 +135,8 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       (current.web &&
         (hasSource || current.id === "figcraft") &&
         activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));
+  const storeApp =
+    current && !isLocalApp(current) && library.installed[current.id] ? current : null;
   const drawer = panel === "mods";
   const toggleChat = useEditorChat(current?.id, activeDocument);
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
@@ -415,6 +430,9 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
               <ManagedAppMenu
                 key={current.id}
                 appId={current.id}
+                storeActions={
+                  storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
+                }
                 showMacActions={current.id === "t3" && hasT3Shortcut}
                 history={history}
               />
@@ -453,5 +471,39 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         </Tooltip>
       )}
     </nav>
+  );
+}
+
+function StoreAppActions({ app, supportsMods }: { app: ArtcraftApp; supportsMods: boolean }) {
+  const gt = useGT();
+  const link = appLink(app.id);
+  const { copyToClipboard } = useCopyToClipboard({
+    onCopy: () => toastManager.add({ type: "success", title: gt("URL copied") }),
+    onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
+  });
+  return (
+    <>
+      {supportsMods && (
+        <MenuItem onClick={showModsDrawer}>
+          <PuzzleIcon />
+          {gt("Mods")}
+        </MenuItem>
+      )}
+      {link && (
+        <MenuItem onClick={() => copyToClipboard(link, undefined)}>
+          <ShareIcon />
+          {gt("Share")}
+        </MenuItem>
+      )}
+      {canUninstall(app, true) && (
+        <>
+          {(supportsMods || link) && <MenuSeparator />}
+          <MenuItem variant="destructive" onClick={() => void uninstallApp(app, gt)}>
+            <Trash2Icon />
+            {gt("Uninstall…")}
+          </MenuItem>
+        </>
+      )}
+    </>
   );
 }

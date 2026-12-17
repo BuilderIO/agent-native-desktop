@@ -13,7 +13,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
-import { launcherApprovalPaths } from "../launcher/approvalPaths";
+import { launcherApprovalPaths, modCommandSummary } from "../launcher/approvalPaths";
 import {
   TimelineApprovalRow,
   TimelineApprovalBody,
@@ -60,10 +60,16 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
     docked && approval.requestKind === "file-change"
       ? launcherApprovalPaths(approval.detail, workspaceRoot)
       : undefined;
-  const parsedSummary = relative ? null : splitApprovalSummaryDetail(approval.detail);
+  const m = useMessages();
+  const inspection =
+    approval.requestKind === "command" && modCommandSummary(approval.detail, workspaceRoot, m);
+  const parsedSummary = inspection
+    ? { summary: inspection, rawDetail: approval.detail }
+    : relative
+      ? null
+      : splitApprovalSummaryDetail(approval.detail);
   const hasCollapsibleDetail = Boolean(relative || parsedSummary);
   const [expanded, setExpanded] = useState(false);
-  const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   const canRespond = approval.responseCapability === "live";
   return (

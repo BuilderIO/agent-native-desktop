@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import { launcherApprovalPaths } from "./approvalPaths";
+import { m } from "~/i18n/messages";
+import { launcherApprovalPaths, modCommandSummary } from "./approvalPaths";
 
 const root = "/QA/launcher-packages/projects/app-id/workspace";
 it("preserves each operation and the complete path inside the app", () => {
@@ -18,4 +19,22 @@ it("leaves mixed edits, other projects, ambiguous paths and unfamiliar descripti
   }
   expect(launcherApprovalPaths("add /project/file", "/project")).toBeUndefined();
   expect(launcherApprovalPaths(`run command ${root}/file`, root)).toBeUndefined();
+});
+
+it("summarizes only exact mod file inspections for the matching editor", () => {
+  const workspace = "/qa/launcher-packages/editor-styles/filmcraft";
+  const detail = '{"command": "ls -la; cat mod.css"}';
+  expect(modCommandSummary(detail, workspace, m)).toBe("Inspect mod files for FilmCraft");
+  expect(modCommandSummary("cat mod.css", workspace.replaceAll("/", "\\"), m)).toBe(
+    "Inspect mod files for FilmCraft",
+  );
+  for (const unsafe of [
+    "cat mod.css; rm mod.css",
+    "cat ../mod.css",
+    '{"command":"cat mod.css","cwd":"/tmp"}',
+    '{"command":"rm mod.css","command":"cat mod.css"}',
+  ])
+    expect(modCommandSummary(unsafe, workspace, m)).toBeUndefined();
+  for (const other of [root, workspace + "/other", "/tmp/editor-styles/filmcraft"])
+    expect(modCommandSummary(detail, other, m)).toBeUndefined();
 });

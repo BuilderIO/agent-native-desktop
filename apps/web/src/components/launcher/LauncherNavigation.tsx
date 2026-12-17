@@ -4,6 +4,7 @@ import { useGT } from "gt-react";
 import { LayoutGridIcon, SquarePenIcon, StoreIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
+import { threadSelection } from "~/launcherThreadTabs";
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { SidebarMenu, SidebarMenuItem, SidebarMenuButton, useSidebar } from "../ui/sidebar";
 import { selectLauncherPage, useLibrary } from "./library";
@@ -40,6 +41,7 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
                 aria-current={current ? "page" : undefined}
                 onClick={() => {
                   if (isMobile) setOpenMobile(false);
+                  threadSelection.fromHome = id === "home" ? threadSelection.current : null;
                   selectLauncherPage(id);
                   void home();
                 }}
