@@ -863,3 +863,83 @@ it.each([
     closeEditor(t3App.id);
   },
 );
+
+it("keeps the Code OSS pane when a second folder is picked while the first restart is still starting", async () => {
+  vi.clearAllMocks();
+  const codeServer = editors.find((app) => app.id === "code-server")!;
+  // Mirrors the host: closing an app aborts a start that is still in flight.
+  type Start = {
+    promise: Promise<Record<string, unknown>>;
+    release: () => void;
+    abort: () => void;
+  };
+  let session: Start | undefined;
+  let hold = false;
+  let picks = 0;
+  let aborted = 0;
+  const starts: Start[] = [];
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "codeServerStatus") return {};
+    if (request.action === "codeServerPickProject") {
+      picks += 1;
+      return { cancelled: false, path: "/work/project" };
+    }
+    if (request.id !== "code-server") return {};
+    if (request.action === "close") {
+      session?.abort();
+      session = undefined;
+      return {};
+    }
+    if (request.action === "open") {
+      if (session) return session.promise;
+      let settled = false;
+      let release = () => {};
+      let abort = () => {};
+      const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
+        release = () => {
+          settled = true;
+          resolve({ version: "4.150.0" });
+        };
+        abort = () => {
+          if (settled) return;
+          settled = true;
+          aborted += 1;
+          reject(new Error("Could not start Code OSS. Try again."));
+        };
+      });
+      const start = { promise, release, abort };
+      session = start;
+      if (hold) starts.push(start);
+      else release();
+      return promise;
+    }
+    return {};
+  });
+  await acquire(codeServer, "open");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    const folder = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+    await expect.element(folder()).toBeVisible();
+    hold = true;
+    await folder().click();
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    // The second pick lands while the first restart is still starting.
+    await folder().click();
+    await vi.waitFor(() => expect(picks).toBe(2));
+    starts[0]!.release();
+    await vi.waitFor(() => expect(starts).toHaveLength(2));
+    starts[1]!.release();
+    await expect.element(folder()).toBeVisible();
+    expect(aborted).toBe(0);
+  } finally {
+    closeEditor("code-server");
+  }
+});
