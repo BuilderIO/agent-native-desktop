@@ -372,9 +372,10 @@ async function sceneRequest(
   summary: string,
 ) {
   const id = activeEditorChat();
+  if (!id) return { ok: false };
   // Documents, decks and sheets take reads and text edits; only the drawing board also takes colors.
   if (
-    !(id === "excalidraw" || (craftNames[id ?? ""] && input.operation !== "setBackground")) ||
+    !(id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground")) ||
     !visible()
   )
     return { ok: false };
