@@ -647,7 +647,6 @@ export function createEditorSourceEditions(
   const buildSignals = new Map<string, AbortSignal>();
   const buildGuards = new Set<AbortController>();
   let buildsStopped = false;
-  const sweptOriginals = new Set<string>();
   const freeSpace = (dir: string) =>
     options.freeBytes
       ? options.freeBytes()
@@ -3330,18 +3329,27 @@ export function createEditorSourceEditions(
       }
     }
 
+    // Quitting or a crash mid-operation leaves its staging behind. This runs before the app's
+    // first queued operation of a launch, so no stage is in use; anything published is kept.
+    async function sweepLeftovers() {
+      const state = await read();
+      const kept = new Set(
+        [state?.active, state?.prior, state?.stock, state?.saved, state?.previous, state?.preview]
+          .filter((item) => item !== undefined)
+          .map((item) => item.id),
+      );
+      for (const name of await NodeFSP.readdir(paths.appDir)) {
+        if (
+          /^(?:edition|workspace|original|fetch|reviewed)-[a-zA-Z0-9]{6}$/.test(name) &&
+          !kept.has(name)
+        )
+          await NodeFSP.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
+      }
+    }
+
     // Most editors build from their workspace, which holds the user's edits. Build the
     // original once from a private checkout at the base tree instead.
     async function ensureOriginal() {
-      // Quitting or a crash mid-build leaves the private checkout behind. A launch's first call
-      // runs before any original build of this launch, so none of them is in use.
-      if (!sweptOriginals.has(id)) {
-        sweptOriginals.add(id);
-        for (const name of await NodeFSP.readdir(paths.appDir).catch(() => [])) {
-          if (/^original-[a-zA-Z0-9]{6}$/.test(name))
-            await NodeFSP.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
-        }
-      }
       const state = await read();
       if (!state?.saved || state.stock || state.preview || state.pendingTree) return false;
       if (options.bundledStock?.(id)) return false;
@@ -3487,6 +3495,7 @@ export function createEditorSourceEditions(
 
     return {
       proposalHost,
+      sweepLeftovers,
       adapt: async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
         const existing = await read();
         if (!existing || existing.preview) {
@@ -3611,9 +3620,25 @@ export function createEditorSourceEditions(
   const queues = new Map<string, Promise<unknown>>();
   // One background attempt per app and launch. A failed build is not retried on every read.
   const originalAttempts = new Set<string>();
+  const swept = new Set<string>();
+  // Bumped by every version switch request, so an older queued switch never lands after a newer one.
+  const switches = new Map<string, number>();
   function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
     const prev = queues.get(id) ?? Promise.resolve();
-    const next = prev.catch(() => undefined).then(fn);
+    const sweep = !swept.has(id);
+    swept.add(id);
+    const next = prev
+      .catch(() => undefined)
+      .then(async () => {
+        if (sweep) {
+          try {
+            await appManager(id).sweepLeftovers();
+          } catch {
+            // Leftovers only cost space. They never block the operation.
+          }
+        }
+        return fn();
+      });
     queues.set(
       id,
       next.then(
@@ -3709,7 +3734,18 @@ export function createEditorSourceEditions(
       id: string,
       original: boolean,
       commit?: (flip: () => void) => void | Promise<void>,
-    ) => serial(id, () => appManager(id).viewOriginal(original, commit)),
+    ) => {
+      const request = (switches.get(id) ?? 0) + 1;
+      switches.set(id, request);
+      // Going back only stops showing the original: the saved version is already built, so it
+      // never waits behind a queued build. The switch's own checks run inside `commit`.
+      if (!original) return appManager(id).viewOriginal(false, commit);
+      return serial(id, () =>
+        switches.get(id) === request
+          ? appManager(id).viewOriginal(true, commit)
+          : appManager(id).status(),
+      );
+    },
     ensureOriginal: (id: string) => {
       if (originalAttempts.has(id) || !resolveSpec(id)) return Promise.resolve();
       return serial(id, async () => {
