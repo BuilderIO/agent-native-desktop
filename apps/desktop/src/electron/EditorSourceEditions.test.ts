@@ -1064,7 +1064,7 @@ async function createCoordinatedHarness(
         }
       : undefined;
 
-  const makeStack = () => {
+  const makeStack = (now = 1000) => {
     const editions = createEditorSourceEditions(storeRoot, {
       resolveSpec,
       env: { PATH: binDir },
@@ -1085,7 +1085,7 @@ async function createCoordinatedHarness(
         );
       },
     });
-    const packages = createLauncherPackages(pkgRoot, "t3code-dev://app", catalog, () => 1000, {
+    const packages = createLauncherPackages(pkgRoot, "t3code-dev://app", catalog, () => now, {
       resolveEdition: async (id, packageVersion) => {
         if (!editions.supported(id)) return undefined;
         const active = await editions.activeDist(id);
@@ -1095,11 +1095,11 @@ async function createCoordinatedHarness(
         }
         return { dir: active.dir, id: active.id };
       },
-      onBeforeUpgrade: async ({ id }) => {
+      onBeforeUpgrade: async ({ id, automatic }) => {
         if (!editions.supported(id)) return;
         const st = await editions.status(id);
         if (!st.prepared && !st.saved) return;
-        await editions.upgrade(id, true);
+        await editions.upgrade(id, automatic);
       },
       onBeforeRollback: ({ id, from, to }) =>
         editions.preparePackageRollback(id, { fromVersion: from.version, toVersion: to.version }),
@@ -1179,9 +1179,11 @@ it.each([
 
     h.setV2();
     await s1.packages.ensure(app.id, "now");
-    const v2Wasm = await (
-      await s1.packages.serve(new Request(`t3code-dev://${app.id}.artcraft.invalid/app.wasm`))
-    ).text();
+    const servedWasm = async (stack: typeof s1) => {
+      const request = new Request(`t3code-dev://${app.id}.artcraft.invalid/app.wasm`);
+      return (await stack.packages.serve(request)).text();
+    };
+    const v2Wasm = await servedWasm(s1);
     expect(v2Wasm).toContain(`built:${app.v2}:`);
     expect(v2Wasm).toContain("User Keep");
     expect(await s1.packages.status(app.id)).toMatchObject({
@@ -1194,7 +1196,8 @@ it.each([
     await s1.packages.rollback(app.id);
     s1.packages.close();
 
-    const s2 = h.makeStack();
+    // The weekly check is due, so only the rollback preference can skip this release.
+    const s2 = h.makeStack(8 * 86_400_000);
     try {
       expect(await s2.packages.status(app.id)).toMatchObject({
         version: app.v1,
@@ -1202,11 +1205,23 @@ it.each([
         sourceVersion: app.v1,
       });
       await s2.packages.ensure(app.id, "weekly");
-      const coldWasm = await (
-        await s2.packages.serve(new Request(`t3code-dev://${app.id}.artcraft.invalid/app.wasm`))
-      ).text();
+      const coldWasm = await servedWasm(s2);
       expect(coldWasm).toContain(`built:${app.v1}:`);
       expect(coldWasm).toContain("User Keep");
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+      await NodeFSP.rename(ws, ws + "-offline");
+      await expect(s2.packages.ensure(app.id, "now")).rejects.toThrow(/repair/i);
+      expect(await s2.packages.status(app.id)).toMatchObject({
+        version: app.v1,
+        sourceVersion: app.v1,
+      });
+      expect(await servedWasm(s2)).toBe(coldWasm);
+      await NodeFSP.rename(ws + "-offline", ws);
+      await s2.packages.ensure(app.id, "now");
+      const updated = await servedWasm(s2);
+      expect(updated).toContain(`built:${app.v2}:`);
+      expect(updated).toContain("User Keep");
     } finally {
       s2.packages.close();
     }
@@ -1304,6 +1319,19 @@ it("recovers from failure between writes and protects legacy mismatched profiles
     });
     expect(tx).toBeDefined();
     expect((await s1.editions.status(app.id)).rebuildable).toBe(true);
+    const current = await s1.editions.prepare(app.id);
+    async function protectDraft(workspace: string, change: () => Promise<void>, version: string) {
+      const file = NodePath.join(workspace, app.webDir, "src/web.rs");
+      const saved = await NodeFSP.readFile(file, "utf8");
+      const draft = saved + "// edited while the package rollback was pending\n";
+      await NodeFSP.writeFile(file, draft);
+      await expect(change()).rejects.toThrow(/draft/);
+      expect((await s1.editions.activeDist(app.id))?.version).toBe(version);
+      expect(await NodeFSP.readFile(file, "utf8")).toBe(draft);
+      await NodeFSP.writeFile(file, saved);
+    }
+    await protectDraft(current, tx!.commit, app.v2);
+    await protectDraft(ws, tx!.commit, app.v2);
     await tx!.commit();
     expect(
       await s1.editions.reconcilePackageRollback(app.id, {
@@ -1313,6 +1341,7 @@ it("recovers from failure between writes and protects legacy mismatched profiles
     ).toBe("completed");
     // The earlier saved edition returns with its changes, so it is still rebuildable.
     expect((await s1.editions.status(app.id)).rebuildable).toBe(true);
+    await protectDraft(ws, tx!.revert, app.v1);
     await tx!.revert();
     expect((await s1.editions.status(app.id)).rebuildable).toBe(true);
     expect(

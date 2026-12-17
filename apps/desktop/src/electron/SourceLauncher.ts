@@ -4,6 +4,7 @@ import {
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
+import type { LauncherPackageUpgrade } from "./LauncherPackages.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { publishModRepository } from "./ModRepository.ts";
@@ -3216,11 +3217,7 @@ export function createSourceLauncher(
   return {
     handle,
     serve: (request: Request) => apps.serve(request),
-    async beforeEditorUpgrade(context: {
-      readonly id: string;
-      readonly from: { readonly version: string; readonly sha256: string };
-      readonly to: { readonly version: string; readonly sha256: string };
-    }) {
+    async beforeEditorUpgrade(context: LauncherPackageUpgrade) {
       if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return;
       const current = await editorEditions.status(context.id);
@@ -3236,7 +3233,7 @@ export function createSourceLauncher(
       // Do not advance the package past an edition whose automatic replay is paused.
       if (current.saved && current.updatePending && (await builds.paused(context.id)))
         throw new Error("Resume automatic builds or update the saved edition in Mods first.");
-      await editorEditions.upgrade(context.id, true);
+      await editorEditions.upgrade(context.id, context.automatic);
     },
     async beforeEditorRollback(context: {
       readonly id: string;

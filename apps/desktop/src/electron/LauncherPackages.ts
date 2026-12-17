@@ -49,6 +49,13 @@ type RollbackTransaction = {
   readonly finalize?: () => void | Promise<void>;
 };
 
+export interface LauncherPackageUpgrade {
+  readonly id: string;
+  readonly from: PinnedRef;
+  readonly to: PinnedRef;
+  readonly automatic: boolean;
+}
+
 export interface LauncherPackageHooks {
   readonly verifyArchive?: (context: {
     readonly id: string;
@@ -58,11 +65,7 @@ export interface LauncherPackageHooks {
     readonly root: string;
     readonly readEntryText: (path: string, maxBytes?: number) => Promise<string>;
   }) => void | Promise<void>;
-  readonly onBeforeUpgrade?: (context: {
-    readonly id: string;
-    readonly from: { readonly version: string; readonly sha256: string };
-    readonly to: { readonly version: string; readonly sha256: string };
-  }) => void | Promise<void>;
+  readonly onBeforeUpgrade?: (context: LauncherPackageUpgrade) => void | Promise<void>;
   readonly onBeforeRollback?: (context: {
     readonly id: string;
     readonly from: { readonly version: string; readonly sha256: string };
@@ -834,6 +837,7 @@ export function createLauncherPackages(
           try {
             await hooks.onBeforeUpgrade({
               id,
+              automatic: frequency !== "now",
               from: { version: current.version, sha256: current.sha256 },
               to: { version, sha256 },
             });
