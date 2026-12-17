@@ -875,6 +875,7 @@ it("offers Get only for eligible Community mods and ignores a late result after 
     </GTProvider>,
   );
   await expect.element(get).toHaveLength(1);
+  await expect.element(get).toHaveAttribute("data-store-action", "get");
   await get.click();
   expect(source).toHaveBeenCalledWith({
     action: "editorStageCommunity",

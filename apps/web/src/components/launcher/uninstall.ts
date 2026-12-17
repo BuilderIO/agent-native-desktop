@@ -20,7 +20,7 @@ export async function uninstallApp(
       gt(
         "This removes the app and its mods from this device, including its local files. Your own projects and documents are kept.",
       ),
-    { variant: "destructive" },
+    { variant: "destructive", confirmLabel: gt("Uninstall") },
   );
   if (confirmed) await removeEditor(app);
 }

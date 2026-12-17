@@ -26,9 +26,14 @@ describe("confirm dialog coordinator", () => {
   it("serializes concurrent confirmations", async () => {
     const unregister = mountHost();
     const first = requireConfirmation(
-      requestConfirmDialog("Delete the project?", { initialFocus: "confirm" }),
+      requestConfirmDialog("Delete the project?", {
+        initialFocus: "confirm",
+        confirmLabel: "Delete",
+      }),
     );
-    const second = requireConfirmation(requestConfirmDialog("Delete the worktree too?"));
+    const second = requireConfirmation(
+      requestConfirmDialog("Delete the worktree too?", { confirmLabel: "Remove" }),
+    );
 
     respondToConfirmDialog(false);
     await expect(first).resolves.toBe(false);
@@ -37,12 +42,14 @@ describe("confirm dialog coordinator", () => {
       message: "Delete the project?",
       variant: "default",
       initialFocus: "confirm",
+      confirmLabel: "Delete",
     });
 
     completeConfirmDialogClose();
     expect(readConfirmDialogState()).toEqual({
       status: "confirming",
       message: "Delete the worktree too?",
+      confirmLabel: "Remove",
       variant: "default",
     });
 
