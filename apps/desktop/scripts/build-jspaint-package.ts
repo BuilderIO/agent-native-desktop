@@ -53,17 +53,27 @@ try {
   ]);
   try {
     const installed = await packages.ensure(jspaintSource.id, "manual");
-    if (installed.version !== jspaintSource.version) throw new Error("The package did not install.");
+    if (installed.version !== jspaintSource.version)
+      throw new Error("The package did not install.");
     const page = await packages.serve(new Request("t3code://jspaint.artcraft.invalid/"));
-    const html = await page.text();
-    if (page.status !== 200 || !html.includes("JS Paint")) throw new Error("index.html did not serve.");
-    for (const asset of [...html.matchAll(/(?:src|href)="((?:src|lib|styles|images)\/[^"#?]+)"/g)]) {
+    if (page.status !== 200 || !(await page.text()).includes("JS Paint"))
+      throw new Error("index.html did not serve.");
+    // Every packaged file must serve with the bytes that were packed.
+    const files = NodeFS.readdirSync(stage, { recursive: true, withFileTypes: true }).filter(
+      (entry) => entry.isFile(),
+    );
+    for (const entry of files) {
+      const path = NodePath.join(entry.parentPath, entry.name);
+      const name = NodePath.relative(stage, path).split(NodePath.sep).map(encodeURIComponent);
+      if (name.join("/") === "index.html") continue;
       const response = await packages.serve(
-        new Request("t3code://jspaint.artcraft.invalid/" + asset[1]),
+        new Request("t3code://jspaint.artcraft.invalid/" + name.join("/")),
       );
-      await response.arrayBuffer();
-      if (response.status !== 200) throw new Error(`${asset[1]} did not serve.`);
+      const body = Buffer.from(await response.arrayBuffer());
+      if (response.status !== 200 || !body.equals(NodeFS.readFileSync(path)))
+        throw new Error(`${name.join("/")} did not serve as packed.`);
     }
+    console.error(`Served ${files.length} packaged files.`);
   } finally {
     packages.close();
   }
