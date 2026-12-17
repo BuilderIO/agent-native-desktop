@@ -975,6 +975,25 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Sign in with your PostHog account. Your project data stays in PostHog Cloud."),
     ],
   ],
+  univer: [
+    [
+      msg("Spreadsheets"),
+      msg("Build sheets with formulas, formatting, filters, sorting and comments."),
+      msg("Each finished edit saves on this Mac, so your sheet is there when you open it again."),
+    ],
+    [
+      msg("Local customization"),
+      msg("Add a formula helper or an Ask button with mods you can turn off."),
+      msg("Mods change only this window on this device. They never change your cell data."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("Ask your agent about the cells you select. You see what is shared before you send it."),
+      msg(
+        "Nothing leaves your Mac unless you press Ask. Excel file import and export are not included.",
+      ),
+    ],
+  ],
   syncthing: [
     [
       msg("Your devices, no cloud"),

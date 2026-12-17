@@ -194,6 +194,17 @@ export function updateT3GuestSource(
     .replace(/clientHash:\s*"[a-f0-9]{64}"/, `clientHash: "${next.clientHash}"`);
 }
 
+// The version of the spec object whose own `id` field is `id`. A type declaration such as
+// `readonly id: "a" | "b"` and every other spec are never matched, whatever versions sit between them.
+function editorSourceVersion(source: string, id: string): string | undefined {
+  const field = new RegExp(`^[ \\t]*id:[ \\t]*"${id}",[ \\t]*$`, "m").exec(source);
+  if (!field) return undefined;
+  const rest = source.slice(field.index + field[0].length);
+  const end = rest.search(/^[ \t]*\},?[ \t]*$/m);
+  const block = end < 0 ? rest : rest.slice(0, end);
+  return /^[ \t]*version:[ \t]*"([^"]+)"/m.exec(block)?.[1];
+}
+
 export function checkPinConsistency(
   repoRoot: string,
   artcraftPins: readonly ArtcraftPin[],
@@ -251,8 +262,7 @@ export function checkPinConsistency(
     for (const editorId of ["figcraft", "photocraft"] as const) {
       const pin = artcraftPins.find((p) => p.id === editorId);
       if (!pin) continue;
-      const block = editorSourcesSrc.split(`id: "${editorId}"`)[1]?.split("},")[0];
-      const sourceVer = block && /version:\s*"([^"]+)"/.exec(block)?.[1];
+      const sourceVer = editorSourceVersion(editorSourcesSrc, editorId);
       if (sourceVer && sourceVer !== pin.version) {
         add(
           editorId,

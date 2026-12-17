@@ -65,11 +65,9 @@ export interface BunViteEditorSourceSpec {
   readonly workspacePrereqFilters: readonly string[];
 }
 
-// A pnpm monorepo that is checked out without its non-MIT directories, built with Node and
-// esbuild, and served from the local app shell.
-export interface PnpmEsbuildEditorSourceSpec {
-  readonly kind: "pnpm-esbuild";
-  readonly id: "posthog";
+// A pnpm monorepo built on this device. The manifest names the install filters, the build command
+// and its output directory, so another pnpm app needs no new runner branch.
+interface PnpmWorkspaceEditorSourceSpec {
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -79,14 +77,38 @@ export interface PnpmEsbuildEditorSourceSpec {
   readonly pnpmVersion: string;
   readonly entryMarker: string;
   readonly editableRoots: readonly string[];
-  /** Sparse-checkout rules. Directories under another license are never written to disk. */
-  readonly sparseRules: readonly string[];
+  /** `pnpm install --filter` selectors, so only what the web bundle needs is installed. */
+  readonly installFilters: readonly string[];
   /** Workspace packages that must be built before the web bundle, in order. */
   readonly workspacePrereqs: readonly {
     readonly dir: string;
     readonly filters?: readonly string[];
+    /** Package script to run. Defaults to `build`. */
+    readonly script?: string;
   }[];
+  /** Run in `webDir`. `pnpm` runs a package script or binary, `node` runs a file. */
+  readonly build: { readonly program: "node" | "pnpm"; readonly args: readonly string[] };
+  /** The build output, relative to `webDir`. */
+  readonly distDir: string;
+  /** Sparse-checkout rules. Directories under another license are never written to disk. */
+  readonly sparseRules?: readonly string[];
 }
+
+export interface PnpmEsbuildEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
+  readonly kind: "pnpm-esbuild";
+  readonly id: "posthog";
+  readonly sparseRules: readonly string[];
+}
+
+export interface PnpmViteEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
+  readonly kind: "pnpm-vite";
+  readonly id: "univer";
+}
+
+export type PnpmEditorSourceSpec = PnpmEsbuildEditorSourceSpec | PnpmViteEditorSourceSpec;
+
+export const isPnpmEditorSource = (spec: { readonly kind: string }): spec is PnpmEditorSourceSpec =>
+  spec.kind === "pnpm-esbuild" || spec.kind === "pnpm-vite";
 
 // Skyline is built from a scratch checkout with npm and Vite. Its brand files and the reviewed
 // base patches ship with the app under `modsDir`; `baseOnlyPaths` may change in a base patch only.
@@ -126,7 +148,7 @@ export type EditorSourceSpec = (
   | NodeRollupEditorSourceSpec
   | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
-  | PnpmEsbuildEditorSourceSpec
+  | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
 ) & {
   // A production build of the pinned source, published by release CI and fetched on Get.
@@ -157,6 +179,52 @@ export const skylineEditorSpec: NpmViteEditorSourceSpec = {
     "index.html",
     "plugins/webManifest.ts",
     "src/assets/localization/fallback.strings",
+  ],
+};
+
+// Univer stays out of the Store until its checks pass on a signed build.
+export const univerStoreEnabled: boolean = false;
+
+export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
+  kind: "pnpm-vite",
+  id: "univer",
+  name: "Univer Sheets",
+  source: "https://github.com/dream-num/univer",
+  version: "1.6.3",
+  revision: "fbd23961232b6704a14c4ff91ab567f20d89023e",
+  webDir: "examples",
+  nodeMajor: 26,
+  pnpmVersion: "12.21.0",
+  entryMarker: "univer",
+  editableRoots: ["examples/index.html", "examples/src/"],
+  installFilters: ["univer-examples..."],
+  // Install scripts stay off, so run the upstream `prepare` generators the web bundle imports.
+  workspacePrereqs: [
+    {
+      dir: "",
+      filters: [
+        "@univerjs/design",
+        "@univerjs/engine-render",
+        "@univerjs/sheets-conditional-formatting",
+        "@univerjs/ui",
+      ],
+      script: "prepare",
+    },
+    { dir: "", filters: ["@univerjs/preset-sheets-*"], script: "prepare" },
+  ],
+  build: {
+    program: "pnpm",
+    args: ["exec", "vite", "build", "--base", "./", "--sourcemap", "false"],
+  },
+  distDir: "dist",
+  reviewedPatchSha256: "73bf9d8d269209e6954c644e95f447b11c670e11e05442c383a8bab806fa37d5",
+  additionalReviewedPatches: [
+    {
+      name: "Formula Helper",
+      description:
+        "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
+      sha256: "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086",
+    },
   ],
 };
 
@@ -317,6 +385,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     pnpmVersion: "11.28.5",
     entryMarker: "root",
     editableRoots: ["frontend/src/", "frontend/build.mjs", "products/dashboards/frontend/"],
+    installFilters: ["@posthog/frontend..."],
+    build: { program: "node", args: ["build.mjs"] },
+    distDir: "dist",
     sparseRules: [
       "/*",
       "!/ee/",
@@ -356,6 +427,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     workspacePrereqFilters: [],
   },
   ...(skylineRelease ? [skylineEditorSpec] : []),
+  ...(univerStoreEnabled ? [univerEditorSpec] : []),
 ];
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
@@ -377,4 +449,6 @@ export const editorPatchIntents = {
   excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
+  univer:
+    "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

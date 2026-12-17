@@ -10,7 +10,11 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isSourceEditableEditor, releaseStockApps } from "@agent-native/shell/editorSources";
+import {
+  isSourceEditableEditor,
+  releaseStockApps,
+  univerStoreEnabled,
+} from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
@@ -96,6 +100,23 @@ export const posthogApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/PostHog/posthog",
 };
+export const univerApp: ArtcraftApp = {
+  id: "univer",
+  name: "Univer Sheets",
+  get summary() {
+    return m(
+      msg("Build spreadsheets that save on this Mac and ask your agent about selected cells."),
+    );
+  },
+  get category() {
+    return m(msg("Spreadsheets", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/dream-num/univer",
+};
+// These apps have no packaged build. Each is built from its pinned source on this device.
+export const isLocalBuildId = (id: string) => id === posthogApp.id || id === univerApp.id;
+export const isLocalBuild = (app: ArtcraftApp) => isLocalBuildId(app.id);
 const skylineApp: ArtcraftApp = {
   id: "skyline",
   name: "Skyline",
@@ -261,6 +282,7 @@ export const editors = [
   studioApp,
   plannotator,
   posthogApp,
+  ...(univerStoreEnabled ? [univerApp] : []),
   skylineApp,
   opencodeApp,
   openclawApp,
@@ -310,8 +332,8 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog opens its release build, or builds from its pinned source on this device.
-  if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
+  // PostHog and Univer open their release build, or build from pinned source on this device.
+  if (isLocalBuild(app)) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
 export function localPackage(app: ArtcraftApp) {
@@ -1338,7 +1360,7 @@ export async function acquire(
           })
         : null;
     const stockReady = !!stockStatus?.editionUrl;
-    if (!stockReady && action === "get" && app.id === posthogApp.id) {
+    if (!stockReady && action === "get" && isLocalBuild(app)) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
         throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
