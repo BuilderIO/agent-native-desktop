@@ -174,6 +174,24 @@ describe("codeServerProject store", () => {
     await expect(validateProjectFolder(file, fakeHome)).rejects.toThrow(/not a file/i);
   });
 
+  it("reports a clean message when the picked folder vanishes before validation", async () => {
+    const fakeHome = await makeTempDir("code-oss-gone-home-");
+    const gone = NodePath.join(fakeHome, "gone");
+    await NodeFSP.mkdir(gone);
+    const store = createCodeServerProjectStore(
+      await makeTempDir("code-oss-gone-root-"),
+      async () => {
+        await NodeFSP.rm(gone, { recursive: true });
+        return gone;
+      },
+      fakeHome,
+    );
+    await expect(store.pick()).rejects.toThrow(
+      "That folder no longer exists. Choose another folder.",
+    );
+    await expect(validateProjectFolder(gone, fakeHome)).rejects.not.toThrow(/ENOENT/);
+  });
+
   it("persists a picked project, handles cancel cleanly, and supports switch/clear", async () => {
     const root = await makeTempDir("code-oss-store-");
     const fakeHome = await makeTempDir("code-oss-user-");
