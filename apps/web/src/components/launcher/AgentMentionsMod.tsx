@@ -1,3 +1,4 @@
+import { runtimeMods } from "./runtimeMods";
 import { useState } from "react";
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -12,7 +13,7 @@ const pin = msg(
 );
 
 export function matchesAgentMentions(appId: string, query: string) {
-  if (appId !== "figcraft" && appId !== "photocraft") return false;
+  if (!runtimeMods.mentions.supports(appId)) return false;
   const name = m(title, { app: appId === "figcraft" ? "FigCraft" : "PhotoCraft" });
   return [name, m(appId === "figcraft" ? pin : layer)].some((text) =>
     text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),

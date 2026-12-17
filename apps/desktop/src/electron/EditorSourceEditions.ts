@@ -24,7 +24,8 @@ import {
   isPnpmEditorSource,
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
-import { skylineProtectedPaths, skylineProtectedText } from "@agent-native/shell/skylineSource";
+import { sourcePathAllowed } from "./SourcePathPolicy.ts";
+import { skylineProtectedText } from "@agent-native/shell/skylineSource";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -93,29 +94,6 @@ export class BuildDiskSpaceError extends ReviewedError {
     super("disk-space", message);
   }
 }
-const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
-const rustBlockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
-const nodeViteAllowedExtensions = /\.(?:ts|tsx|js|jsx|mjs|cjs|css|scss|html|json|svg|txt|md)$/;
-const nodeViteBlockedBasenames = new Set([
-  "package.json",
-  "yarn.lock",
-  "bun.lock",
-  "bunfig.toml",
-  "pnpm-lock.yaml",
-  "package-lock.json",
-  "rollup.config.js",
-  "rollup.config.ts",
-  "vite.config.ts",
-  "vite.config.mts",
-  "vite.config.js",
-  "tsconfig.json",
-  "tsconfig.base.json",
-  "tsconfig.build.json",
-  "tsconfig.check.json",
-  ".npmrc",
-  ".yarnrc",
-  ".yarnrc.yml",
-]);
 
 interface Edition {
   id: string;
@@ -231,59 +209,6 @@ export interface EditorSourceEditionsOptions {
   }) => Promise<void>;
 }
 
-function isEditableEditorPath(
-  spec: EditorSourceSpec,
-  filePath: string,
-  scope: "mod" | "base" = "mod",
-): boolean {
-  // The bundled Excalidraw fix updates the pinned keyboard history fixture.
-  // Never include it in a user diff or accept it from an imported mod.
-  if (
-    scope === "base" &&
-    spec.id === "excalidraw" &&
-    filePath === "packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"
-  )
-    return true;
-  if (!filePath || filePath.startsWith("/") || filePath.includes("\0") || filePath.includes("\\")) {
-    return false;
-  }
-  const parts = filePath.split("/");
-  if (
-    parts.some(
-      (part) =>
-        !part ||
-        part === "." ||
-        part === ".." ||
-        part.startsWith(".") ||
-        part === "node_modules" ||
-        part === "target",
-    )
-  ) {
-    return false;
-  }
-  const base = parts.at(-1)!;
-  // Telegram's API terms keep sponsored messages visible, so no edit may touch those surfaces.
-  if (spec.kind === "npm-vite" && skylineProtectedPaths.test(filePath)) return false;
-  if (scope === "base" && "baseOnlyPaths" in spec && spec.baseOnlyPaths?.includes(filePath)) {
-    return true;
-  }
-  if (spec.kind !== "rust-trunk") {
-    if (
-      parts.includes("build") ||
-      parts.includes("dist") ||
-      nodeViteBlockedBasenames.has(base) ||
-      (!nodeViteAllowedExtensions.test(base) &&
-        !(spec.id === "openpencil" && base.endsWith(".vue")))
-    ) {
-      return false;
-    }
-    return spec.editableRoots.some((rootPrefix) => filePath.startsWith(rootPrefix));
-  }
-  if (rustBlockedBasenames.has(base) || !rustAllowedExtensions.test(base)) return false;
-  if (filePath.startsWith(`${spec.webDir}/`)) return true;
-  return /^crates\/[\w-]+\/src\//.test(filePath);
-}
-
 export function validEditorPatch(
   spec: EditorSourceSpec,
   patch: string,
@@ -296,7 +221,7 @@ export function validEditorPatch(
   let i = 0;
   while (i < lines.length) {
     const file = /^diff --git a\/(.+) b\/\1$/.exec(lines[i++] ?? "")?.[1];
-    if (!file || !isEditableEditorPath(spec, file, scope)) return false;
+    if (!file || !sourcePathAllowed(spec, file, scope)) return false;
     const added = lines[i] === "new file mode 100644";
     const deleted = lines[i] === "deleted file mode 100644";
     if (added || deleted) i++;
@@ -607,7 +532,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
       `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       modEditingGuide(
-        (spec.id === "openpencil" ? ".vue, " : "") +
+        (spec.extraExtensions?.map((extension) => extension + ", ").join("") ?? "") +
           ".ts, .tsx, .js, .jsx, .mjs, .cjs, .css, .scss, .html, .json, .svg, .txt or .md",
       ),
       "",
@@ -1313,8 +1238,8 @@ export function createEditorSourceEditions(
         }
         // Git diff refreshes file timestamps in the index. Keep that refresh private
         // when a reviewed Excalidraw install must preserve even partially staged files.
-        const inspect = id === "excalidraw" ? indexed : git;
-        if (id === "excalidraw") {
+        const inspect = spec.isolate ? indexed : git;
+        if (spec.isolate) {
           await NodeFSP.copyFile(NodePath.join(workspace, ".git", "index"), index);
         }
         const changed = (await inspect(["diff", "--no-ext-diff", "--name-only", ref.revision]))
@@ -1324,7 +1249,7 @@ export function createEditorSourceEditions(
           .split("\n")
           .filter(Boolean);
         for (const file of [...changed, ...untracked]) {
-          if (!isEditableEditorPath(spec, file, "base")) {
+          if (!sourcePathAllowed(spec, file, "base")) {
             const allowedLabel =
               spec.kind === "rust-trunk"
                 ? `${spec.webDir}/ and crates/*/src/`
@@ -1354,7 +1279,9 @@ export function createEditorSourceEditions(
         await indexed(["read-tree", ref.revision]);
         const addPaths = [
           ...spec.editableRoots,
-          ...("baseOnlyPaths" in spec ? (spec.baseOnlyPaths ?? []) : []),
+          ...(spec.baseOnlyPaths ?? []).filter(
+            (path) => !spec.editableRoots.some((root) => path.startsWith(root)),
+          ),
         ];
         await indexed(["add", "--all", "--", ...addPaths]);
         return tree();
@@ -1907,11 +1834,11 @@ export function createEditorSourceEditions(
           if (!(await exists(indexHtmlPath))?.isFile()) {
             throw new Error(`${spec.name} build did not produce index.html.`);
           }
-          if (spec.id === "excalidraw") {
+          if (spec.finalize === "localFonts") {
             await finalizeExcalidrawDist(workspace, outDir);
-          } else if (spec.kind === "node-rollup") {
+          } else if (spec.finalize === "offlineAssets") {
             await finalizeSquooshDist(outDir);
-          } else if (spec.kind === "npm-vite") {
+          } else if (spec.finalize === "skyline") {
             await finishSkylineDist(outDir, basePatchesDir(id)!);
           }
           const html = await NodeFSP.readFile(indexHtmlPath, "utf8");
@@ -2302,7 +2229,7 @@ export function createEditorSourceEditions(
             next = value;
           },
           build: (tree, delta) => trackJob("preview", () => isolated.build(tree, delta, mods)),
-          stockless: id === "excalidraw" || id === "openpencil",
+          stockless: !!spec.requiresLocalEdition,
           retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
         },
       );
@@ -2565,7 +2492,7 @@ export function createEditorSourceEditions(
           await verify(current.previous);
           draftPatch = (await readAdapted(paths.dir(current.previous))).find(affected)?.draftPatch;
         }
-        const isolate = id === "excalidraw" || !!draftPatch || !!addition;
+        const isolate = spec.isolate || !!draftPatch || !!addition;
         if (
           !isolate ||
           !(await commitWithEditorDraft(
@@ -2579,7 +2506,10 @@ export function createEditorSourceEditions(
           ))
         ) {
           const recovery =
-            id === "excalidraw" && change.operation === "install" && !addition && !expectedOriginal
+            spec.repairDependencies &&
+            change.operation === "install" &&
+            !addition &&
+            !expectedOriginal
               ? { signal: change.signal, retrying: false }
               : undefined;
           await commitReviewed<Edition, State>(current, repo, resolved.change, {
@@ -2593,7 +2523,7 @@ export function createEditorSourceEditions(
               ),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
-            stockless: isPnpmEditorSource(spec) || id === "excalidraw" || id === "openpencil",
+            stockless: isPnpmEditorSource(spec) || !!spec.requiresLocalEdition,
           }).catch(async (error: unknown) => {
             // An agent edit that lands during the live build leaves the mod in the draft
             // beside the edit. Build the mod once more in a private checkout instead.
@@ -3630,7 +3560,7 @@ export function createEditorSourceEditions(
           throw new Error("Finish the current source change first.");
         }
         const repo = checkout(state.active);
-        const allowDraft = id === "excalidraw" || spec.kind === "rust-trunk";
+        const allowDraft = spec.allowDraft || spec.kind === "rust-trunk";
         const original = allowDraft ? await repo.snapshot() : await repo.assertClean(state.saved);
         if (allowDraft) {
           await verify(state.saved);
