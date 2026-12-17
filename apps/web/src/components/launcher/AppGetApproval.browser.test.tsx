@@ -5,7 +5,6 @@ import { act, render } from "../../../test/render";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { AppGet } from "./AppGet";
 import { setGetStage } from "./getProgress";
-import type { ReviewedMods } from "./useReviewedMods";
 
 const source = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock("./sourceClient", () => ({
@@ -23,7 +22,6 @@ function view() {
     <GTProvider translations={{ en: {} }} locale="en">
       <AppGet
         app={{ id: "excalidraw", name: "Excalidraw" } as ArtcraftApp}
-        reviewed={{ items: [] } as unknown as ReviewedMods}
         installed={false}
         actionLabel="Get"
         busyAppId="excalidraw"
