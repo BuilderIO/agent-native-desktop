@@ -1,5 +1,11 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
-import { activeEditor, closeEditor, setTabEdition } from "./library";
+import {
+  activeEditor,
+  closeEditor,
+  noteFramePainted,
+  setTabEdition,
+  trackFramePaint,
+} from "./library";
 import { flushSync } from "react-dom";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { trackLocalModRefresh } from "./localModRefresh";
@@ -167,6 +173,8 @@ export function EditorFrame({
   useLayoutEffect(() => {
     if (!visible) frame.current?.blur();
   }, [visible]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload counts as loaded only once this frame paints it.
+  useLayoutEffect(() => trackFramePaint(editorId), [editorId]);
   const [load, setLoad] = useState(0);
   const [slot, setSlot] = useState(0);
   const [candidate, stage] = useState<PromiseWithResolvers<HTMLIFrameElement | null> | null>(null);
@@ -262,6 +270,7 @@ export function EditorFrame({
             editorId,
             window.location.protocol + "//figcraft.artcraft.invalid/",
             version,
+            true,
           );
         });
       },
@@ -360,6 +369,13 @@ export function EditorFrame({
                 window.location.protocol + "//photocraft.artcraft.invalid",
               );
             setLoad((n) => n + 1);
+            // The second frame callback runs after the loaded document reached the screen.
+            const loaded = event.currentTarget;
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                if (loaded.isConnected && frame.current === loaded) noteFramePainted(editorId, url);
+              }),
+            );
           }}
         />
       ))}

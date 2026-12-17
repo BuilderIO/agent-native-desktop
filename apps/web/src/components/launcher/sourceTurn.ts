@@ -19,9 +19,9 @@ const baselines = new Map<
 // or switching the editor ends that chat, and a recorded thread must match the caller's.
 const preparedCheckouts = new Map<string, { workspace: string; thread: string | undefined }>();
 let watching = false;
-// Turns whose own build saved. A save credits only the request that made it, never another
-// turn on the same checkout that settled while it ran.
-const saved = new Set<string>();
+// How each turn's own build ended. A save credits only the request that made it, never another
+// turn on the same checkout that settled while it ran. A rejected save lost to a newer change.
+const outcomes = new Map<string, "saved" | "rejected">();
 // Orders baselines without relying on distinct clock readings.
 let clock = 0;
 
@@ -88,7 +88,7 @@ export async function rememberSourceDraft(
     const oldest = baselines.keys().next().value;
     if (oldest) {
       baselines.delete(oldest);
-      saved.delete(oldest);
+      outcomes.delete(oldest);
     }
   }
 }
@@ -123,10 +123,10 @@ export function latestSourceTurn(id: string, workspace: string, thread?: string)
   return latest ?? null;
 }
 
-export function noteSourceSaved(messageId: string | undefined) {
-  if (messageId && baselines.has(messageId)) saved.add(messageId);
+export function noteSourceOutcome(messageId: string | undefined, outcome: "saved" | "rejected") {
+  if (messageId && baselines.has(messageId)) outcomes.set(messageId, outcome);
 }
 
-export function sourceSaved(messageId: string) {
-  return saved.has(messageId);
+export function sourceOutcome(messageId: string) {
+  return outcomes.get(messageId);
 }

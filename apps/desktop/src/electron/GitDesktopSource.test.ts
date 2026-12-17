@@ -73,7 +73,8 @@ async function upstream() {
   const base = newFilePatch(`${UI}/bridge.tsx`, "export const bridge = 'reviewed';");
   const mod = newFilePatch(MOD_FILE, "export const review = 'progress';");
   await NodeFSP.writeFile(NodePath.join(patches, "001-bridge.patch"), base);
-  await NodeFSP.writeFile(NodePath.join(patches, "003-review.patch"), mod);
+  await NodeFSP.mkdir(NodePath.join(patches, "review-progress"));
+  await NodeFSP.writeFile(NodePath.join(patches, "review-progress/changes.patch"), mod);
   const spec: GithubDesktopSourceSpec = {
     ...githubDesktopSource,
     upstream: repo,
@@ -82,7 +83,7 @@ async function upstream() {
     optionalPatches: [
       {
         id: "review-progress",
-        name: "003-review.patch",
+        name: "review-progress/changes.patch",
         title: "Review progress",
         description: "Fixture mod",
         sha256: sha(mod),
@@ -160,9 +161,9 @@ describe("Agent Native Git source pin", () => {
       githubDesktopSource.optionalPatches.map(({ name, sha256 }) => ({ name, sha256 })),
     );
     expect(optional.map((patch) => patch.name)).toEqual([
-      "003-review-progress.patch",
-      "004-ask-agent.patch",
-      "005-review-since.patch",
+      "review-progress/changes.patch",
+      "ask-agent/changes.patch",
+      "review-since/changes.patch",
     ]);
     expect(githubDesktopSource.patches.map((patch) => patch.name)).toEqual([
       "002-rebrand-and-gates.patch",
@@ -471,11 +472,13 @@ it.each(["ask-agent", "review-since"])(
     const support = patch.slice(0, patch.indexOf("diff --git", 10));
     await NodeFSP.writeFile(NodePath.join(f.up.patches, "support.patch"), support);
     const features = githubDesktopSource.optionalPatches.filter((mod) => mod.needsBridge);
-    for (const mod of features)
+    for (const mod of features) {
+      await NodeFSP.mkdir(NodePath.join(f.up.patches, mod.id));
       await NodeFSP.copyFile(
         NodePath.join(modsDir, mod.name),
         NodePath.join(f.up.patches, mod.name),
       );
+    }
     const source = createGitDesktopSource({
       root: f.base,
       findNode: async () => "/unused",

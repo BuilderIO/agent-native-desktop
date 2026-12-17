@@ -1,0 +1,26 @@
+# Code window
+
+Choose Code window, paste your code and pick a language. Double-click the block to edit it again.
+
+## Behavior and checks
+
+Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.
+
+## Source and adaptation
+
+- `packages/excalidraw/actions/actionCodeWindow.tsx`
+- `packages/excalidraw/actions/index.ts`
+- `packages/excalidraw/actions/types.ts`
+- `packages/excalidraw/components/Actions.tsx`
+- `packages/excalidraw/components/App.tsx`
+- `packages/excalidraw/element/codeWindow.ts`
+- `packages/excalidraw/element/textElement.ts`
+- `packages/excalidraw/locales/en.json`
+- `packages/excalidraw/renderer/renderElement.ts`
+- `packages/excalidraw/renderer/staticSvgScene.ts`
+
+Start with the pinned excalidraw source and read the hunks in `changes.patch` alongside these files. Reapply to a disposable copy containing the other installed mods and local edits. If a file moved, locate the corresponding symbols by the unchanged lines around each hunk. Keep unrelated changes intact. Stop for review if the target is ambiguous or another mod changes the same behavior.
+
+## Verify and undo
+
+Build with the host adapter. Check “Draw code with syntax highlighting.” in the running app, reopen the document or workspace and verify neighboring controls still work. Compare the staged diff before accepting it. Discard a failed preview. Use Undo to restore the previous edition and verify its behavior and saved content.

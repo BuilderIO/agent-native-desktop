@@ -17,17 +17,11 @@ export async function setLocalWebMod(id: string, modId: string, enabled: boolean
 
 export interface LocalWebEditState {
   readonly changed: boolean;
-  readonly previewing: boolean;
   readonly canUndo: boolean;
   readonly hasSaved: boolean;
 }
 
-const idle: LocalWebEditState = {
-  changed: false,
-  previewing: false,
-  canUndo: false,
-  hasSaved: false,
-};
+const idle: LocalWebEditState = { changed: false, canUndo: false, hasSaved: false };
 
 export async function localWebEditWorkspace(id: string) {
   const { workspace, prompt } = await source({ action: "localWebEditWorkspace", id });
@@ -35,9 +29,12 @@ export async function localWebEditWorkspace(id: string) {
   return { workspace, prompt: prompt ?? "" };
 }
 
-export async function localWebEdit(
-  id: string,
-  step: "Status" | "Preview" | "Keep" | "Discard" | "Rollback",
-) {
-  return (await source({ action: `localWebEdit${step}`, id })).localWebEdit ?? idle;
+const actions = {
+  Status: "localWebEditStatus",
+  Discard: "editorDiscard",
+  Rollback: "editorRollback",
+} as const;
+
+export async function localWebEdit(id: string, step: keyof typeof actions) {
+  return (await source({ action: actions[step], id })).localWebEdit ?? idle;
 }

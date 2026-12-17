@@ -102,7 +102,7 @@ it("retries the same editor after a failed first download without installing ext
     ]);
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
-    ).toEqual([]);
+    ).toEqual(["original-tabs"]);
     await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
@@ -110,16 +110,17 @@ it("retries the same editor after a failed first download without installing ext
       .element(screen.getByText("Agent Native adds document tabs to FigCraft."))
       .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const tabs = screen.getByRole("button", { name: "Manage Use Agent Native tabs" });
-    await expect.element(tabs).toBeEnabled();
-    await tabs.click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    const getTabs = screen.getByRole("button", { name: "Get Use Agent Native tabs" });
+    const manageTabs = screen.getByRole("button", { name: "Manage Use Agent Native tabs" });
+    await expect.element(getTabs).toBeEnabled();
+    await getTabs.click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    await expect
-      .element(screen.getByRole("button", { name: "Get Use Agent Native tabs" }))
-      .toBeEnabled();
+    await expect.element(manageTabs).toBeEnabled();
+    await manageTabs.click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await expect.element(getTabs).toBeEnabled();
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
   } finally {
@@ -524,15 +525,15 @@ it("opens the Store on Discover with its four tabs and no duplicate My Apps butt
     .not.toBeInTheDocument();
 });
 
-it("sends each Discover See all link to its full list", async () => {
+it("sends each Discover View all link to its full list", async () => {
   await using screen = await renderStore("store");
-  await screen.getByRole("button", { name: "See all mods" }).click();
+  await screen.getByRole("button", { name: "View all mods" }).click();
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))
     .toHaveAttribute("aria-selected", "true");
   await screen.getByRole("tab", { name: "Discover" }).click();
   await screen
-    .getByRole("button", { name: /^See all .* apps$/ })
+    .getByRole("button", { name: /^View all .* apps$/ })
     .first()
     .click();
   await expect
@@ -562,7 +563,7 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
     await page.viewport(1100, 700);
     await using screen = await renderStore("home", entries, open);
     const t3 = screen.getByRole("button", { name: "T3", exact: true });
-    const docs = screen.getByRole("button", { name: "Agent Native Docs", exact: true });
+    const docs = screen.getByRole("button", { name: "Agent-Native Docs", exact: true });
     source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
     await t3.click();
     await expect.element(t3).toHaveAttribute("aria-busy", "true");
@@ -885,7 +886,9 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
       .click();
     const image = page.getByRole("dialog").getByRole("img");
     await expect.element(image).toBeVisible();
-    expect(image.element().getAttribute("src")).toContain("photocraft-history-1");
+    expect(image.element().getAttribute("src")).toContain(
+      "photocraft-history/assets/preview-1.webp",
+    );
     await userEvent.keyboard("{Escape}");
     await button("Back to mods").click();
     await button("Back").click();
@@ -987,24 +990,24 @@ it("features real workspace previews and drills into the chosen app category", a
     expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["t3", "excalidraw"]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  await screen.getByRole("button", { name: "See all Communication apps" }).click();
+  await screen.getByRole("button", { name: "View all Communication apps" }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Mail .*Framework .*GitHub stars/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail .*GitHub stars/ }))
     .toBeVisible();
-  await screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }).click();
+  await screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }).click();
   await expect
-    .element(screen.getByRole("heading", { name: "About Agent Native Mail" }))
+    .element(screen.getByRole("heading", { name: "About Agent-Native Mail" }))
     .toBeVisible();
   await expect
-    .element(screen.getByText("Communication · Fully customizable email that syncs with Gmail."))
+    .element(screen.getByText("Fully customizable email that syncs with Gmail.").first())
     .toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }))
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: /^Team Chat / })).not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "All apps", exact: true }).click();
   expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
@@ -1037,7 +1040,7 @@ it("features real workspace previews and drills into the chosen app category", a
   await page.getByRole("option", { name: "Name", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .toBeVisible();
 });
 
@@ -1052,7 +1055,7 @@ it("shows the connected service in narrow workspace search results", async () =>
   ] as const) {
     await screen.getByRole("searchbox").fill(query);
     const row = screen.getByRole("button", {
-      name: new RegExp("^Agent Native " + app + " .*" + query),
+      name: new RegExp("^Agent-Native " + app + " .*" + query),
     });
     await expect.element(row).toBeVisible();
     const subtitle = row.getByText(new RegExp(query)).element();

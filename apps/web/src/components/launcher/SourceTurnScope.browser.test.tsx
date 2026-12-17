@@ -18,7 +18,10 @@ vi.mock("./sourceClient", async (original) => ({
   hasT3: true,
   source,
 }));
-vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+vi.mock("../ui/toast", async (original) => ({
+  ...(await original<typeof import("../ui/toast")>()),
+  toastManager: { add: vi.fn() },
+}));
 vi.mock("~/state/queries", async (original) => ({
   ...(await original<typeof import("~/state/queries")>()),
   useTurnItemDetail: () => ({ isSuccess: false }),
@@ -48,6 +51,8 @@ const patch = (file: string, line: string) =>
 const earlier = patch("earlier.ts", "earlier edit");
 const added = patch("view.ts", "Share file");
 const sameLine = patch("earlier.ts", "later edit");
+const rejected =
+  "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.";
 
 async function sha(text: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -327,7 +332,11 @@ it.each(["no-op", "same-line"])(
       } else {
         await expect.element(screen.getByTestId(second).getByText("Installed")).toBeVisible();
         expect(host.patches).toEqual([sameLine]);
-        expect(screen.getByTestId(first).element().textContent).not.toMatch(/Installed|Saved/);
+        // The first chat's save lost to the newer line: it says so instead of claiming a no-op.
+        await expect.element(screen.getByTestId(first).getByText(rejected)).toBeVisible();
+        expect(screen.getByTestId(first).element().textContent).not.toMatch(
+          /Installed|Saved|No source changes found/,
+        );
       }
       // Remounting either turn, as a thread switch does, keeps each receipt with its own chat.
       await screen.rerender(chats());
@@ -337,6 +346,8 @@ it.each(["no-op", "same-line"])(
         expect(screen.getByTestId(credited).element().textContent).toMatch(/Installed|Saved/),
       );
       expect(screen.getByTestId(other).element().textContent).not.toMatch(/Installed|Saved/);
+      if (mode === "same-line")
+        await expect.element(screen.getByTestId(other).getByText(rejected)).toBeVisible();
       expect(host.patches).toHaveLength(1);
     } finally {
       saved.resolve();
