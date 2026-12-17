@@ -3,6 +3,11 @@ export class ReviewedConflict extends Schema.TaggedError<ReviewedConflict>()("Re
   message: Schema.String,
   cause: Schema.Unknown,
 }) {}
+// The draft changed while a reviewed change was built, and the draft was left as it is.
+export class ReviewedDraftChanged extends Schema.TaggedError<ReviewedDraftChanged>()(
+  "ReviewedDraftChanged",
+  { message: Schema.String, cause: Schema.Unknown },
+) {}
 
 export interface ReviewedState {
   pendingTree?: string | undefined;
@@ -165,8 +170,18 @@ export async function commitReviewed<
       candidate = await ops.build(after, delta);
       await ops.verify(candidate);
     }
-    if ((await repo.snapshot()) !== after)
-      throw new Error("The draft changed during installation.");
+    const observed = await repo.snapshot();
+    if (observed !== after) {
+      // An agent edit can land in the draft while this build runs. Keep it when the
+      // reviewed change is still fully present: commit the change and leave the newer
+      // edit as the draft. Anything else is user work to review.
+      await repo.indexed(["read-tree", observed]);
+      await repo
+        .indexed(["apply", "--cached", "--reverse", "--check", "-"], delta)
+        .catch((cause) => {
+          throw new Error("The draft changed during installation.", { cause });
+        });
+    }
     signal.throwIfAborted();
     change.beforePublish?.();
     await ops.publish(pending, {
@@ -183,7 +198,8 @@ export async function commitReviewed<
     if (observed === after) await repo.replace(after, before, pending);
     await ops.publish(pending, { ...current, pendingTree: undefined });
     if (observed !== after && observed !== before)
-      throw new Error("Your draft changed during installation. It was left intact for review.", {
+      throw new ReviewedDraftChanged({
+        message: "Your draft changed during installation. It was left intact for review.",
         cause: error,
       });
     throw error;

@@ -29,7 +29,7 @@ function fixture() {
     apply,
     freeBytes,
   });
-  return { ...installer, prepare, apply, freeBytes };
+  return { ...installer, items, prepare, apply, freeBytes };
 }
 
 it("starts two targets during setup and composes rapid adds in stable order in one build per app", async () => {
@@ -362,4 +362,22 @@ it("refuses cancellation once the apply boundary starts publishing", async () =>
   const after = (await job.handle("reviewedList")).reviewedStatus;
   expect(after.items[0]).toMatchObject({ installed: true, phase: "installed" });
   job.close();
+});
+
+it("reconciles a failed install that a concurrent agent save already applied, so Retry is never a dead click", async () => {
+  for (const action of ["reviewedRetry", "reviewedList"] as const) {
+    const job = fixture();
+    // The draft changed under the build, but the agent's later save shipped the mod anyway.
+    job.apply.mockImplementationOnce(async () => {
+      job.items[2]!.installed = true;
+      throw new Error("Your draft changed during installation. It was left intact for review.");
+    });
+    await job.handle("reviewedInstall", ["editor:c"]);
+    await vi.waitFor(() => expect(job.busy()).toBe(false));
+    const row = (await job.handle(action, action === "reviewedRetry" ? ["editor:c"] : []))
+      .reviewedStatus.items[2];
+    expect(row).toMatchObject({ id: "editor:c", installed: true, phase: "installed" });
+    expect(row?.error).toBeUndefined();
+    expect(job.apply).toHaveBeenCalledTimes(1);
+  }
 });

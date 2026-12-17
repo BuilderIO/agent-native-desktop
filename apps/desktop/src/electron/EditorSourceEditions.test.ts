@@ -1715,6 +1715,19 @@ it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as
       await result;
       expect((await editions.batchPatch(id, digest))?.installed).toBe(true);
       expect((await editions.status(id)).coldBuild).toBe(false);
+    } else if (scenario === "edit") {
+      // The edit made during the build stays a draft. The mod is built privately and served
+      // without it, and the draft keeps the mod beside the edit.
+      await result;
+      expect((await editions.batchPatch(id, digest))?.installed).toBe(true);
+      const served = (await editions.activeDist(id))!;
+      expect(served).not.toEqual(prior);
+      expect(await NodeFSP.readFile(NodePath.join(served.dir, "index.html"), "utf8")).toContain(
+        "Excalidraw saved",
+      );
+      expect(await NodeFSP.readFile(NodePath.join(workspace, file), "utf8")).toBe(
+        "export const reviewed = true;\n",
+      );
     } else {
       const error = {
         persistent: /MODULE_NOT_FOUND/,
@@ -1722,14 +1735,12 @@ it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as
         syntax: /SyntaxError/,
         disk: /free space/,
         cancel: /abort/i,
-        edit: /draft changed/i,
       }[scenario];
       await expect(result).rejects.toThrow(error);
       expect(await editions.activeDist(id)).toEqual(prior);
-      if (scenario !== "edit")
-        await expect(NodeFSP.stat(NodePath.join(workspace, file))).rejects.toMatchObject({
-          code: "ENOENT",
-        });
+      await expect(NodeFSP.stat(NodePath.join(workspace, file))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
     }
     const installs = scenario === "syntax" || scenario === "disk" ? 1 : 2;
     expect(await NodeFSP.readFile(log, "utf8")).toBe("installed\n".repeat(installs));
@@ -1822,6 +1833,102 @@ it("serves the newest edition after a reviewed mod is removed and installed agai
   expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(saved!.id));
   warn.mockRestore();
 });
+
+it.each(["before", "during", "after"] as const)(
+  "keeps an agent edit made %s two reviewed Gets and serves all three once it is saved",
+  async (timing) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-mix-"));
+    const stock = ["top", "a", "b", "c", "Excalidraw", "d", "e", "f", "footer"];
+    const { upstream, revision, bin, log } = await excalidrawBuildTools(
+      tmp.path,
+      stock.join("\n") + "\n",
+    );
+    const id = "excalidraw";
+    const edit = (at: number, index: number, to: string) =>
+      [
+        "diff --git a/excalidraw-app/index.html b/excalidraw-app/index.html",
+        "--- a/excalidraw-app/index.html",
+        "+++ b/excalidraw-app/index.html",
+        `@@ -${at + 1},4 +${at + 1},4 @@`,
+        ...stock
+          .slice(at, at + 4)
+          .flatMap((text, i) => (i === index ? [`-${text}`, `+${to}`] : [` ${text}`])),
+        "",
+      ].join("\n");
+    const dark = edit(0, 0, "Dark");
+    const code = edit(5, 3, "Code");
+    const sha = (text: string) => NodeCrypto.hash("sha256", text);
+    await NodeFSP.mkdir(NodePath.join(tmp.path, "reviewed"));
+    await NodeFSP.writeFile(NodePath.join(tmp.path, "reviewed", revision + ".patch"), dark);
+    await NodeFSP.writeFile(NodePath.join(tmp.path, "reviewed", sha(code) + ".patch"), code);
+    await NodeFSP.writeFile(log, "");
+    // Runs once at the start of the next build, after the Get wrote its tree to the draft.
+    let midBuild: (() => Promise<void>) | undefined;
+    const editions = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+      resolveSpec: () => ({
+        ...editorSourceById(id)!,
+        source: upstream,
+        revision,
+        reviewedPatchSha256: sha(dark),
+        additionalReviewedPatches: [{ name: "Code", description: "", sha256: sha(code) }],
+      }),
+      env: { PATH: bin, INSTALL_LOG: log },
+      basePatchesDir: () => tmp.path,
+      freeBytes: async () => {
+        const run = midBuild;
+        midBuild = undefined;
+        await run?.();
+        return 10_000_000_000;
+      },
+      diskPollMs: 600_000,
+    });
+    await editions.ensureTools(id, async () => true);
+    const workspace = await editions.prepare(id);
+    const entry = NodePath.join(workspace, "excalidraw-app/index.html");
+    // The agent's toolbar change, written straight into the draft as agent edits are.
+    const toolbar = async () =>
+      NodeFSP.writeFile(
+        entry,
+        (await NodeFSP.readFile(entry, "utf8")).replace(
+          "\nExcalidraw\n",
+          "\nExcalidraw\nToolbar\n",
+        ),
+      );
+    const signal = new AbortController().signal;
+    const get = (text: string, name: string) =>
+      editions.applyReviewed(id, {
+        operation: "install",
+        patches: [{ id: id + ":" + sha(text), name, patch: text }],
+        signal,
+      });
+    const marked = (text: string) =>
+      text.split("\n").filter((line) => ["Dark", "Toolbar", "Code"].includes(line));
+    const served = async () =>
+      marked(
+        await NodeFSP.readFile(
+          NodePath.join((await editions.activeDist(id))!.dir, "index.html"),
+          "utf8",
+        ),
+      );
+
+    if (timing === "before") await toolbar();
+    if (timing === "during") midBuild = toolbar;
+    await get(dark, "Dark");
+    expect(midBuild).toBeUndefined();
+    await get(code, "Code");
+    if (timing === "after") await toolbar();
+    // A Get never activates unsaved draft work, and never drops it either.
+    expect(await served()).toEqual(["Dark", "Code"]);
+    expect(marked(await NodeFSP.readFile(entry, "utf8"))).toEqual(["Dark", "Toolbar", "Code"]);
+
+    await editions.preview(id, await editions.diff(id));
+    await editions.save(id);
+    expect(await editions.diff(id)).toBe("");
+    expect(await served()).toEqual(["Dark", "Toolbar", "Code"]);
+    expect((await editions.batchPatch(id, sha(dark)))?.installed).toBe(true);
+    expect((await editions.batchPatch(id, sha(code)))?.installed).toBe(true);
+  },
+);
 
 it("installs Excalidraw without example apps and rebuilds the reviewed source on repeat previews", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-build-"));
