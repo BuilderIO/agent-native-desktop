@@ -3586,7 +3586,7 @@ async function savedFigcraft(
   const appDir = NodePath.join(basePath, "store", id);
   const editions = async () =>
     (await NodeFSP.readdir(appDir)).filter((name) => name.startsWith("edition-")).sort();
-  return { mgr, id, web, prior, appDir, editions, before: await editions() };
+  return { mgr, id, workspace, web, prior, appDir, editions, before: await editions() };
 }
 
 // Resolves only when the guard stops the build, like a tool that keeps writing until killed.
@@ -3596,7 +3596,7 @@ const untilAborted = (signal: AbortSignal | undefined) =>
     signal?.addEventListener("abort", () => resolve(), { once: true });
   });
 
-it("refuses to start a prepared build without free space headroom and keeps the saved version and draft", async () => {
+it("asks cold Rust builds for setup room but lets a warm rebuild start, keeping the saved version and draft", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-start-"));
   let free = 10_000_000_000;
   const builds = vi.fn();
@@ -3612,19 +3612,40 @@ it("refuses to start a prepared build without free space headroom and keeps the 
       );
     },
   );
+  const photocraft = editorSourceById("photocraft")!;
+  expect(buildStartBytes(photocraft, true)).toBe(8_000_000_000);
+  expect(buildStartBytes(photocraft, false)).toBe(3_000_000_000);
+  expect(buildStartBytes(editorSourceById("excalidraw")!, true)).toBe(3_000_000_000);
   builds.mockClear();
-  free = buildStartBytes(editorSourceById("photocraft")!) - 1;
-  expect(free).toBe(buildStartBytes(editorSourceById("figcraft")!) - 1);
   const draft = await fixture.mgr.diff(fixture.id);
-  const result = fixture.mgr.preview(fixture.id, draft);
-  await expect(result).rejects.toBeInstanceOf(BuildDiskSpaceError);
-  await expect(result).rejects.toThrow(
-    /Not enough free space to build FigCraft\. Free at least 5 GB/,
+  const unchanged = async () => {
+    expect(builds).not.toHaveBeenCalled();
+    expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
+    expect(await NodeFSP.readFile(fixture.web, "utf8")).toContain("Draft");
+    expect(await fixture.editions()).toEqual(fixture.before);
+  };
+
+  // No Cargo target yet: the build may grow by gigabytes.
+  free = 8_000_000_000 - 1;
+  const cold = fixture.mgr.applyDraft(fixture.id, fixture.workspace, draft);
+  await expect(cold).rejects.toBeInstanceOf(BuildDiskSpaceError);
+  await expect(cold).rejects.toThrow(
+    /Not enough free space to build FigCraft\. Free at least 8 GB/,
   );
-  expect(builds).not.toHaveBeenCalled();
-  expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
-  expect(await NodeFSP.readFile(fixture.web, "utf8")).toContain("Draft");
-  expect(await fixture.editions()).toEqual(fixture.before);
+  await unchanged();
+
+  await NodeFSP.mkdir(NodePath.join(fixture.appDir, "target/wasm32-unknown-unknown"), {
+    recursive: true,
+  });
+  free = 3_000_000_000 - 1;
+  await expect(fixture.mgr.applyDraft(fixture.id, fixture.workspace, draft)).rejects.toThrow(
+    /Free at least 3 GB/,
+  );
+  await unchanged();
+
+  free = 3_000_000_000;
+  await fixture.mgr.applyDraft(fixture.id, fixture.workspace, draft);
+  expect(builds).toHaveBeenCalledTimes(1);
 });
 
 it("stops a prepared build before the disk fills, removing only its own output", async () => {
@@ -3732,4 +3753,45 @@ it("cancels a reviewed install mid-build, keeping the saved version and removing
   expect(await fixture.editions()).toEqual(fixture.before);
   expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
   expect((await fixture.mgr.batchPatch(fixture.id))?.installed).toBe(false);
+});
+
+it("stops an automatic update build before the disk fills and keeps serving the saved version", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-update-"));
+  let free = 10_000_000_000;
+  let updating = false;
+  let filling = false;
+  const fixture = await savedFigcraft(
+    tmp.path,
+    { freeBytes: async () => (filling ? (free -= 1_000_000_000) : free), diskPollMs: 10 },
+    async (input) => {
+      await NodeFSP.mkdir(input.distDir, { recursive: true });
+      const html = NodePath.join(input.workspace, "apps/figcraft-web/index.html");
+      await NodeFSP.writeFile(
+        NodePath.join(input.distDir, "index.html"),
+        await NodeFSP.readFile(html),
+      );
+      if (!updating) return;
+      filling = true;
+      await untilAborted(input.signal);
+    },
+  );
+  // Updates replay only saved work.
+  await NodeFSP.writeFile(fixture.web, `pub const TITLE: &str = "Saved";\n`);
+  const nativePatch = NodePath.join(tmp.path, "patches/001-native.patch");
+  const text = await NodeFSP.readFile(nativePatch, "utf8");
+  await NodeFSP.writeFile(nativePatch, text.replace("Edit copy in PhotoCraft", "Edit copy v2"));
+  expect(await fixture.mgr.nativeBaseChanged(fixture.id)).toBe(true);
+  const stages = async () =>
+    (await NodeFSP.readdir(fixture.appDir)).filter((name) => name.startsWith("workspace-"));
+  const state = await NodeFSP.readFile(NodePath.join(fixture.appDir, "editions.json"), "utf8");
+  updating = true;
+  await expect(fixture.mgr.upgrade(fixture.id, true)).rejects.toBeInstanceOf(BuildDiskSpaceError);
+  expect(await stages()).toEqual([]);
+  expect(await fixture.editions()).toEqual(fixture.before);
+  expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
+  expect(await NodeFSP.readFile(NodePath.join(fixture.appDir, "editions.json"), "utf8")).toBe(
+    state,
+  );
+  // Mods keeps offering the update for when space is freed.
+  expect(await fixture.mgr.nativeBaseChanged(fixture.id)).toBe(true);
 });

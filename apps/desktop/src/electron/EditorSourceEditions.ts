@@ -63,9 +63,9 @@ const maxPatch = 2 * 1024 * 1024;
 // A build stops below this much free space so Desktop and its databases can still write.
 export const BUILD_DISK_FLOOR = 2_000_000_000;
 // A build starts only with room above the floor for what it may write. A cold PhotoCraft
-// build grew its Cargo target to 2.6 GB, so Rust editors start with 3 GB above the floor.
-export function buildStartBytes(spec: EditorSourceSpec) {
-  return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" ? 3_000_000_000 : 1_000_000_000);
+// build grew 5.6 GB (Cargo target, Cargo home, toolchain); a warm one grew about 200 MB.
+export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
+  return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" && cold ? 6_000_000_000 : 1_000_000_000);
 }
 const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
 
@@ -622,6 +622,7 @@ export function createEditorSourceEditions(
   const lastBuilds = new Map<string, EditorBuildSummary>();
   // Aborts the tools of the build running for an app when disk space runs low or it is cancelled.
   const buildSignals = new Map<string, AbortSignal>();
+  const buildGuards = new Set<AbortController>();
   const freeSpace = (dir: string) =>
     options.freeBytes
       ? options.freeBytes()
@@ -1873,6 +1874,7 @@ export function createEditorSourceEditions(
       activeJobs.set(id, { action, startedAt, cold });
       const untrack = trackLocalModWork(() => true);
       const guard = new AbortController();
+      buildGuards.add(guard);
       const outer = buildSignals.get(id);
       const relay = () => guard.abort(cancel?.reason ?? outer?.reason);
       cancel?.addEventListener("abort", relay, { once: true });
@@ -1893,9 +1895,10 @@ export function createEditorSourceEditions(
       }, options.diskPollMs ?? 1000);
       try {
         if (cancel?.aborted || outer?.aborted) relay();
-        if ((await freeSpace(paths.appDir)) < buildStartBytes(spec))
+        const needed = buildStartBytes(spec, cold);
+        if ((await freeSpace(paths.appDir)) < needed)
           throw new BuildDiskSpaceError(
-            `Not enough free space to build ${spec.name}. Free at least ${gigabytes(buildStartBytes(spec))} and try again. Your current version and edits are unchanged.`,
+            `Not enough free space to build ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,
           );
         buildSignals.set(id, guard.signal);
         const result = await work().catch(async (error: unknown) => {
@@ -1918,6 +1921,7 @@ export function createEditorSourceEditions(
         }
         throw error;
       } finally {
+        buildGuards.delete(guard);
         clearInterval(watch);
         cancel?.removeEventListener("abort", relay);
         outer?.removeEventListener("abort", relay);
@@ -3483,6 +3487,10 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).stageImported(text, base, team)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
+    /** Stops every running build, so none keeps writing unwatched after Desktop closes. */
+    stopBuilds() {
+      for (const guard of buildGuards) guard.abort(new Error("Desktop closed during the build."));
+    },
     applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
     rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),

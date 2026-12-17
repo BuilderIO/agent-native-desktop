@@ -3111,6 +3111,7 @@ export function createSourceLauncher(
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
       clearTimeout(staleRefresh);
+      editorEditions.stopBuilds();
       installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(
