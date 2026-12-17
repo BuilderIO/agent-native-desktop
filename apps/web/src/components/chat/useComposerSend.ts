@@ -426,11 +426,13 @@ export function useComposerSend(input: ComposerSendInput) {
     linkCheckoutPullRequest,
   } = input;
   const gt = useGT();
-  const { styleWorkspace } = useLibrary();
+  const { styleWorkspace, proposalWorkspace, proposalMessage, panel } = useLibrary();
   const sendPreparedSource = usePreparedSourceChat();
   const currentChat = useStableCallback(() => ({
     activeProject,
     activeThreadKey,
+    proposalMessage,
+    proposalWorkspace,
     runtimeMode,
     sendEnvMode,
   }));
@@ -1078,6 +1080,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const threadIdForSend = activeThread.id;
     // A reusable tool belongs in the editor checkout. Decide before collecting
     // canvas state, creating a board target or uploading any attachments.
+    const listingWorkspace = panel === "chat" && proposalMessage ? proposalWorkspace : undefined;
     const feature =
       editorId &&
       submissionIntent === "foreground" &&
@@ -1085,7 +1088,7 @@ export function useComposerSend(input: ComposerSendInput) {
       dispatchMode === "auto" &&
       sendEnvMode === "local" &&
       appAtomRegistry.get(localEnvironmentIdAtom) === environmentId
-        ? editorFeatureTarget(editorId, draftPrompt)
+        ? editorFeatureTarget(editorId, draftPrompt, !!listingWorkspace)
         : undefined;
     if (feature) {
       if (
@@ -1129,6 +1132,8 @@ export function useComposerSend(input: ComposerSendInput) {
         return (
           isCurrentRouteThread() &&
           chat.activeThreadKey === routeThreadKey &&
+          chat.proposalMessage === proposalMessage &&
+          chat.proposalWorkspace === proposalWorkspace &&
           scopedThreadKey(ref) === routeThreadKey &&
           editorTab?.active === "editor:" + feature.id &&
           useLauncherThreads.getState().get(routeThreadKey) === editorTab &&
@@ -1154,12 +1159,16 @@ export function useComposerSend(input: ComposerSendInput) {
       if (!current()) return false;
       sendInFlightRef.current = true;
       setThreadError(threadIdForSend, null);
-      const progress = toastManager.add({
-        type: "loading",
-        timeout: 0,
-        title: gt("Preparing {name} source…", { name: feature.name }),
-        data: { threadRef: ref, hideCopyButton: true },
-      });
+      let progress: ReturnType<typeof toastManager.add> | undefined;
+      const onPreparing = () => {
+        if (progress !== undefined || !current()) return;
+        progress = toastManager.add({
+          type: "loading",
+          timeout: 0,
+          title: gt("Preparing {name} source…", { name: feature.name }),
+          data: { threadRef: ref, hideCopyButton: true },
+        });
+      };
       const result = await settlePromise(() =>
         startEditorFeature(
           {
@@ -1169,13 +1178,15 @@ export function useComposerSend(input: ComposerSendInput) {
             appId: feature.id,
             title: feature.name,
             prompt: draftPrompt,
+            listing: feature.listing,
           },
           current,
           sendPreparedSource,
-          activeWorkspace,
+          listingWorkspace ?? activeWorkspace,
+          onPreparing,
         ),
       ).finally(() => {
-        toastManager.close(progress);
+        if (progress !== undefined) toastManager.close(progress);
         sendInFlightRef.current = false;
       });
       if (result._tag === "Success" && result.value === "started") {
@@ -1908,7 +1919,13 @@ export function useComposerSend(input: ComposerSendInput) {
         !detachedOverride &&
         phase !== "running"
       ) {
-        await rememberSourceDraft(activeProject.workspaceRoot, messageIdForSend);
+        await rememberSourceDraft(
+          activeProject.workspaceRoot,
+          messageIdForSend,
+          undefined,
+          undefined,
+          threadIdForSend,
+        );
       }
       const startPromise = startThreadTurn({
         environmentId,

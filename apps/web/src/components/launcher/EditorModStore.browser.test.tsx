@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2";
+import { hasAdvancedAction } from "./customModAdvanced";
 import { bytesToHex } from "@noble/hashes/utils";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
@@ -60,6 +61,8 @@ function Drawer({ id, onEditionChange = vi.fn() }: { id: string; onEditionChange
     </GTProvider>
   );
 }
+const lent = (appId: string, action: "latest" | "review" | "restore") =>
+  vi.waitFor(() => expect(hasAdvancedAction(appId, action)).toBe(true));
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 function patch(id: string): ReviewedMod {
   return {
@@ -84,7 +87,7 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
     };
   });
   await using screen = await render(<Drawer id="figcraft" />);
-  await expect.element(button("Get Classic tools")).toBeVisible();
+  await expect.element(button("Get Classic UI")).toBeVisible();
   for (const label of [
     "Load patch for review",
     "Team mods",
@@ -97,23 +100,29 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
   const input = screen.getByRole("searchbox");
   await input.fill("no such mod");
   await expect.element(screen.getByText("No results found.")).toBeVisible();
-  await input.fill("Start a discussion");
-  await expect.element(button("Comment tool")).toBeVisible();
-  expect(button("Get Comment tool").query()).toBeNull();
-  await input.fill("labeled");
-  await button("Classic tools").click();
+  await input.fill("Tag your local agents");
+  await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
+  expect(screen.getByText("Comment tool").query()).toBeNull();
+  await input.fill("top bar");
+  await button("Classic UI").click();
   await expect
-    .element(screen.getByRole("button", { name: /^Enlarge Classic tools/ }).first())
+    .element(screen.getByRole("button", { name: /^Enlarge Classic UI/ }).first())
     .toBeVisible();
-  await button("Get Classic tools").click();
+  await button("Get Classic UI").click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
   await button("Back to mods").click();
-  await expect.element(input).toHaveValue("labeled");
+  await expect.element(input).toHaveValue("top bar");
+  const row = screen.getByRole("article", { name: "Classic UI" });
+  await expect.element(row.getByText("Installed", { exact: true })).toBeVisible();
+  expect(row.element().querySelector("img:not([width])")).toBeNull();
+  expect(button("Undo").query()).toBeNull();
+  await button("Classic UI").click();
   await button("Undo").click();
+  await button("Back to mods").click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: ["figcraft"] });
-  await expect.element(button("Get Classic tools")).toBeVisible();
+  await expect.element(button("Get Classic UI")).toBeVisible();
   await button("Custom mods").click();
-  await expect.element(button("Review changes")).toBeVisible();
+  await lent("figcraft", "review");
   expect(
     source.mock.calls
       .map(([request]) => request.action)
@@ -374,6 +383,10 @@ it.each([
       <T3Editor visible drawer />
     </GTProvider>,
   );
+  await expect.element(button("Update " + name)).toBeEnabled();
+  expect(button(name).element().closest("article")!.getBoundingClientRect().height).toBeLessThan(
+    80,
+  );
   await button(name).click();
   await button("Update " + name).click();
   const card = screen.getByRole("article", { name, exact: true });
@@ -401,6 +414,7 @@ it.each([
   await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
   await button("Back to mods").click();
   await expect.element(button(name)).toBeVisible();
+  await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
   await expect.element(button("Update " + neighbor.name)).toBeEnabled();
 });
 
@@ -445,7 +459,7 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   };
   const dark = {
     ...code,
-    id: "excalidraw:058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+    id: "excalidraw:cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
     name: "Fixed Dark Mode",
     canUndo: false,
   };
@@ -508,9 +522,11 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
       .toBeVisible();
   }
   await expect.element(update).not.toBeInTheDocument();
+  await button("Code window").click();
   await expect.element(button("Undo")).toBeEnabled();
+  await button("Back to mods").click();
   await button("Custom mods").click();
-  await expect.element(button("Roll back")).toBeEnabled();
+  await lent("excalidraw", "restore");
   expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
 });
 
@@ -560,15 +576,16 @@ it("shows both installed mods and one preview notice without exposing either upd
   }
   expect(screen.getByText(disabledReason).query()).toBeNull();
   expect(screen.getByRole("alert").query()).toBeNull();
-  await expect.element(button("Undo")).toBeDisabled();
+  expect(button("Undo").query()).toBeNull();
   await page.screenshot({ path: "test-results/choice-preview-lock.png" });
   await button("Code window").click();
+  await expect.element(button("Undo")).toBeDisabled();
   await expect.element(button("Remove Code window")).toBeDisabled();
   expect(screen.getByText(disabledReason).query()).toBeNull();
   await button("Back to mods").click();
   await button("Custom mods").click();
-  await expect.element(button("Review changes")).toBeVisible();
-  await expect.element(button("Roll back")).toBeVisible();
+  await lent("excalidraw", "review");
+  await lent("excalidraw", "restore");
   await expect
     .element(screen.getByRole("button", { name: "Update and replay", exact: true }))
     .not.toBeInTheDocument();

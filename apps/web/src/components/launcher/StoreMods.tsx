@@ -1,4 +1,4 @@
-import { DiscoverSkeleton } from "./StoreSkeleton";
+import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
@@ -33,7 +33,7 @@ import {
 import { useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
-import { orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
+import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 type LocalCatalog = Awaited<ReturnType<typeof source>>;
 // Window-local artwork and copy only. Never replay cached actions or installation state.
@@ -231,10 +231,11 @@ function subscribeNetwork(notify: () => void) {
 export function T3CatalogStatus({ loading }: { loading: boolean }) {
   const gt = useGT();
   const online = useSyncExternalStore(subscribeNetwork, () => navigator.onLine);
-  if (!loading && online) return null;
+  if (loading) return <ModRowsSkeleton />;
+  if (online) return null;
   return (
     <p role="status" className="text-sm text-muted-foreground">
-      {loading ? gt("Loading mods…") : gt("You appear to be offline.")}
+      {gt("You appear to be offline.")}
     </p>
   );
 }
@@ -490,9 +491,11 @@ function SourceList({
 export function WorkspaceModAction({
   mod,
   mods,
+  onRemove,
 }: {
   mod: StarterModOption;
   mods: ReturnType<typeof useStarterModInstaller>;
+  onRemove?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -525,15 +528,11 @@ export function WorkspaceModAction({
     </div>
   ) : (
     <>
-      {activity?.phase === "done" && activity.status === status && status !== "available" && (
-        <span role="status" className="text-xs text-muted-foreground">
-          {status === "installed" ? gt("Installed") : gt("Paused")}
-        </span>
-      )}
       <ModAction
         name={name}
         pause={status !== "available"}
         installed={status === "installed"}
+        {...(onRemove && { onRemove })}
         disabled={status === "available" ? blocked : disabled}
         onChange={(v) => {
           if (status === "available") mods.queueInstall(mod.id);
@@ -545,6 +544,7 @@ export function WorkspaceModAction({
 }
 
 export function BuiltInMods({
+  sidebar = false,
   children,
   onManage,
   query,
@@ -552,6 +552,7 @@ export function BuiltInMods({
   store = false,
 }: {
   readonly children?: ((active: string) => ReactNode) | undefined;
+  readonly sidebar?: boolean;
   readonly store?: boolean;
   readonly catalogId?: string | undefined;
   readonly onManage?: () => void;
@@ -671,7 +672,16 @@ export function BuiltInMods({
                   ? m(mod.tagline)
                   : gt("{app} · {tagline}", { app: m(mod.appName), tagline: m(mod.tagline) })
               }
-              action={<WorkspaceModAction mod={mod} mods={mods} />}
+              installedStatus={
+                sidebar &&
+                status === "installed" &&
+                !mods.activity?.some((entry) => entry.id === mod.id && entry.phase !== "done") && (
+                  <InstalledMod />
+                )
+              }
+              action={
+                <WorkspaceModAction mod={mod} mods={mods} onRemove={() => void uninstall(mod)} />
+              }
             >
               <ModInformation mod={mod} />
               {status !== "available" && (
@@ -750,16 +760,21 @@ export function BuiltInMods({
 }
 export function StoreMods({
   children,
+  header,
   onManage,
   query,
 }: {
+  readonly header?: ReactNode;
   readonly onManage: () => void;
   readonly query: string;
   readonly children?: ((active: string) => ReactNode) | undefined;
 }) {
   return (
-    <BuiltInMods store onManage={onManage} query={query}>
-      {children}
-    </BuiltInMods>
+    <div className="space-y-6">
+      {header}
+      <BuiltInMods store onManage={onManage} query={query}>
+        {children}
+      </BuiltInMods>
+    </div>
   );
 }

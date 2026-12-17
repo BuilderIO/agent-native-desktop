@@ -122,3 +122,66 @@ it("leaves every sidebar control clickable while an app pane is open", async () 
   });
   expect(overlapping.map((el) => el.className)).toEqual([]);
 });
+
+// regression: with an app's webview holding the keyboard, every sidebar row click did nothing
+it("opens a Recent row on the first click while an app guest keeps taking the keyboard back", async () => {
+  await using chat = await renderContentChat();
+  const { entries, store } = chat;
+  using clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  // Electron hands a focused <webview> the keyboard the way a browser hands an iframe it: the shell window blurs.
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:4px;height:4px;border:0";
+  document.body.append(frame);
+  using _frame = { [Symbol.dispose]: () => frame.remove() };
+  const shownGuest = () => {
+    const guest = document.querySelector<HTMLElement>("[data-workspace-app]:not([inert]) webview");
+    if (!guest) throw new Error("No app guest is shown");
+    Object.defineProperty(guest, "focus", { configurable: true, value: () => frame.focus() });
+    return guest;
+  };
+  const recent = async (name: string, appName: string) => {
+    const app = entries.find((e) => e.displayName === appName)!;
+    const thread = threadWithHistory(name, 1);
+    const threadRef = { environmentId: ENVIRONMENT_ID, threadId: thread.id };
+    const tab = `workspace:${shellAppKey(app)}` as const;
+    await act(() => {
+      rememberThreadLayout(scopedThreadKey(threadRef), { tabs: [tab], active: tab, chat: true });
+      launchFakeThread(thread);
+      store.setPrompt(threadRef, `Draft for ${appName}`);
+    });
+    expect(await waitForThreadShell(threadRef)).toBe(true);
+    const row = page
+      .getByRole("button", { name: new RegExp("^Thread " + name + "\\b") })
+      .and(page.getByTestId("sidebar-row-slim"));
+    await expect.element(row).toBeVisible();
+    return { row, app };
+  };
+  const calendar = await recent("click-calendar", "Calendar");
+  const mail = await recent("click-mail", "Mail");
+  // The sidebar guards newly arrived rows against unintended presses for 500 ms.
+  clock.mockReturnValue(500);
+  const open = async (
+    target: Awaited<ReturnType<typeof recent>>,
+    duringPress?: (guest: HTMLElement) => void,
+  ) => {
+    const guest = shownGuest();
+    guest.focus();
+    expect(document.activeElement).toBe(frame);
+    if (duringPress)
+      document.addEventListener("pointerdown", () => duringPress(guest), {
+        capture: true,
+        once: true,
+      });
+    // A human press lasts long enough for the shell to paint and hand the keyboard back to the guest.
+    await target.row.click({ delay: 150 });
+    await expect.element(target.row).toHaveAttribute("aria-current", "page");
+    await vi.waitFor(() => expect(selectedWorkspaceAppKey()).toBe(shellAppKey(target.app)));
+  };
+
+  // Docs, then Calendar, are open beside their chat with the keyboard in their guest.
+  await open(calendar);
+  await open(mail);
+  await open(calendar);
+  // The app reloads while the row is pressed, as a guest that is still setting up does.
+  await open(mail, (guest) => guest.dispatchEvent(new Event("dom-ready")));
+});

@@ -50,3 +50,44 @@ it("grants write only to the two Excalidraw frame sources without enabling popup
     expect(frame.sandbox.contains("allow-popups")).toBe(false);
   }
 });
+
+it("reopens a rebuilt edition at the page its guest last reported", async () => {
+  const guest = location.protocol + "//posthog.artcraft.invalid";
+  const editor = (url: string) => (
+    <EditorFrame
+      editorId="posthog"
+      name="PostHog"
+      url={url}
+      unified={false}
+      appearance="dark"
+      visible
+    />
+  );
+  const report = (frame: HTMLIFrameElement, route: string, origin = guest) =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { channel: "artcraft:route", route },
+        origin,
+        source: frame.contentWindow,
+      }),
+    );
+  {
+    await using screen = await render(editor(guest + "/"));
+    const frame = screen.container.querySelector("iframe")!;
+    expect(frame.getAttribute("src")).toBe(guest + "/?control");
+    report(frame, "/project/1/dashboard/7?control&tab=a#panel");
+    report(frame, "//elsewhere.test/");
+    report(frame, "/login?next=%2F");
+    report(frame, "/project/1/ignored", "https://other.test");
+  }
+  {
+    await using screen = await render(editor(guest + "/"));
+    expect(screen.container.querySelector("iframe")!.getAttribute("src")).toBe(
+      guest + "/project/1/dashboard/7?tab=a&control#panel",
+    );
+  }
+  await using screen = await render(editor("https://us.posthog.com/"));
+  expect(screen.container.querySelector("iframe")!.getAttribute("src")).toBe(
+    "https://us.posthog.com/?control",
+  );
+});

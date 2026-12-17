@@ -24,7 +24,7 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
   return (
     <div className="shrink-0 px-2 pt-1.5 pb-3">
       <SidebarMenu>
-        <SidebarMenuItem className="mr-10">
+        <SidebarMenuItem>
           <SidebarMenuButton onClick={onNew} data-opens-chat="">
             <SquarePenIcon />
             <span>{gt("New chat")}</span>

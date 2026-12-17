@@ -973,6 +973,58 @@ it.each(["interrupted", "completed"] as const)(
   },
 );
 
+it("stops a running turn without submitting or clearing the follow-up", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  await page.viewport(1280, 800);
+  const history = threadWithHistory("stop-draft", 1);
+  const source = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [source], items: history.items.slice(0, 1) };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  // Without thread.stop support the client looks up the active run before interrupting it.
+  using _projection = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, () =>
+    Effect.succeed({ runs: thread.runs }),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  const stop = page.getByRole("button", { name: "Stop generation" });
+  await expect.element(stop).toBeEnabled();
+  await editor.click();
+  await insertText("Keep this follow-up");
+  await expect.element(page.getByRole("button", { name: /^(Steer|Queue) message$/ })).toBeEnabled();
+  expect(stop.query()).not.toBeNull();
+  await stop.click();
+  const commands = () =>
+    dispatchedCommands().filter(
+      (c) =>
+        c.type === "run.interrupt" || c.type === "message.dispatch" || c.type === "queue.resume",
+    );
+  await vi.waitFor(() => expect(commands()).toHaveLength(1));
+  await emitThreadEvent(thread.id, {
+    type: "run.updated",
+    payload: { ...history.runs[0]!, status: "interrupted" },
+  });
+  await expect.element(page.getByRole("button", { name: "Resume thread" })).toBeVisible();
+  await expect.element(editor).toHaveTextContent("Keep this follow-up");
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  expect(useComposerDraftStore.getState().getComposerDraft(ref)?.prompt).toBe(
+    "Keep this follow-up",
+  );
+  expect(commands()).toMatchObject([
+    { type: "run.interrupt", threadId: thread.id, runId: source.id, holdQueue: true },
+  ]);
+});
+
 it("resumes once beside a restored draft without sending either thread's draft", async () => {
   const style = document.createElement("style");
   style.textContent = stylesheet;
@@ -1462,7 +1514,7 @@ it("keeps Open app pane clickable beside the full-width chat controls", async ()
     await expect.element(panel).toBeVisible();
     for (const width of [1460, 760, 390]) {
       await page.viewport(width, 760);
-      const title = page.getByRole("navigation", { name: "Chats", exact: true }).element();
+      const title = page.getByRole("heading", { level: 2 }).first().element();
       const actions = open.element().closest("[data-panel-layout-controls]")!;
       expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
         actions.getBoundingClientRect().left,

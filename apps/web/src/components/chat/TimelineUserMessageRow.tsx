@@ -2,6 +2,7 @@ import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import { stripAppTags, useWorkspaceAppEntries } from "@agent-native/shell";
+import { SentSelectionChip } from "./AppSelectionChip";
 import { UserMessageAppChips } from "./UserMessageAppChips";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { withoutLivePaneAppViews } from "../../lib/appViewContext";
@@ -1126,6 +1127,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             ) : null}
             {fileCardsOnly || audioOnly ? null : (
               <div onCopyCapture={onBodyCopyCapture}>
+                {row.message.appSelection ? (
+                  <SentSelectionChip {...row.message.appSelection} />
+                ) : null}
                 <UserMessageAppChips text={resolvedContext.text} runId={row.message.runId} />
                 <CollapsibleUserMessageBody
                   text={bodyText}

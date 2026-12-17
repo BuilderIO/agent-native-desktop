@@ -150,7 +150,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/figcraft",
     version: "0.20.0",
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
-    reviewedPatchSha256: "5dc6e714819d8877e689ca5d96bb9914790367b266fa9b760c8e0c84d36f3b71",
+    reviewedPatchSha256: "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -177,6 +177,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     minRustMinor: 100,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
+    additionalReviewedPatches: [
+      {
+        name: "Darkroom Layout",
+        description:
+          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
+        sha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+      },
+    ],
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],
   },
@@ -210,8 +218,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       {
         name: "Fixed Dark Mode",
         description:
-          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
-        sha256: "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+          "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
+        sha256: "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
       },
     ],
     webDir: "excalidraw-app",
@@ -344,7 +352,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
   figcraft:
-    "Move the floating tools into a labeled toolbar above the canvas, with layers docked on the left and properties on the right. Reuse the existing tool actions and flyouts. Keep the selected artwork in place, preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.",
+    "Dock the tools in a full-width top bar, with layers docked on the left and properties on the right, like classic Figma. Reuse the existing tool actions and flyouts and keep every control reachable. Preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.",
   photocraft:
     "Let me pin a History state or snapshot and drag a divider over the canvas to compare it with the live image. Align both sides through zoom and pan, including at 200%. Escape should exit comparison without changing history, layers, pixels or selection. Verify that Undo still reverses the last real edit.",
   pdfcraft:

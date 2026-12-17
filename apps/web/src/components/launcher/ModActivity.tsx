@@ -131,9 +131,11 @@ export function ModActivity() {
             <span className={job.status === "failed" ? "text-destructive" : undefined}>
               {jobSummary(job, messages)}
             </span>
-            <Button variant="outline" size="sm" onClick={() => void open(job)}>
-              {gt("Open chat")}
-            </Button>
+            {(job.status === "failed" || (job.asked && job.thread)) && (
+              <Button variant="outline" size="sm" onClick={() => void open(job)}>
+                {job.status === "failed" ? gt("Open chat") : gt("See progress")}
+              </Button>
+            )}
           </div>
         ))}
       </div>

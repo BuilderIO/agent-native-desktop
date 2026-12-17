@@ -1,17 +1,9 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
-import {
-  type ComponentProps,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { SquarePenIcon } from "lucide-react";
+import { type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
-import { openCommandPalette } from "~/commandPaletteBus";
 import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
-import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+import { SidebarMenuButton } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export interface SidebarThreadHeaderProps {
@@ -23,15 +15,6 @@ export interface SidebarThreadHeaderProps {
   newThreadShortcutLabel: string | null | undefined;
   newThreadInProjectShortcutLabel: string | null | undefined;
   showNewThreadInProjectHint: boolean;
-  commandPaletteShortcutLabel: string | null;
-  searchInputRef: RefObject<HTMLInputElement | null>;
-  searchQuery: string;
-  onSearchQueryChange: (value: string) => void;
-  onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
-  isSearching: boolean;
-  searchResultCount: number;
-  activeSearchResultIndex: number;
-  onClearSearch: () => void;
 }
 
 export function SidebarThreadHeader({
@@ -43,79 +26,16 @@ export function SidebarThreadHeader({
   newThreadShortcutLabel,
   newThreadInProjectShortcutLabel,
   showNewThreadInProjectHint,
-  commandPaletteShortcutLabel,
-  searchInputRef,
-  searchQuery,
-  onSearchQueryChange,
-  onSearchKeyDown,
-  isSearching,
-  searchResultCount,
-  activeSearchResultIndex,
-  onClearSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
-  const resultsVisible = isSearching && searchResultCount > 0;
-  // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
-  const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
-
   const newThreadLabel = newThreadShortcutLabel
     ? gt("New chat ({shortcut})", { shortcut: newThreadShortcutLabel })
     : gt("New chat");
 
+  if (hideNewThread && !hasProjects) return null;
+
   return (
-    <div className="flex items-center gap-1">
-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-field pr-1.5 pl-2.5 text-ui text-faint inset-ring inset-ring-edge focus-within:text-sidebar-foreground focus-within:inset-ring-ring">
-        <SearchIcon className="size-3.5 shrink-0 text-side-icon" />
-        <SidebarInput
-          ref={searchInputRef}
-          nativeInput
-          type="search"
-          value={searchQuery}
-          onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
-          onKeyDown={onSearchKeyDown}
-          placeholder={gt("Search", { $context: "search field placeholder" })}
-          aria-label={gt("Search threads")}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={resultsVisible}
-          aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
-          aria-activedescendant={
-            activeResultExists
-              ? `sidebar-thread-search-result-${activeSearchResultIndex}`
-              : undefined
-          }
-          quiet
-          className="min-w-0 flex-1"
-        />
-        {isSearching ? (
-          <Button
-            type="button"
-            size="icon-micro"
-            variant="ghost-muted"
-            className="shrink-0"
-            aria-label={gt("Clear thread search")}
-            onClick={() => {
-              onClearSearch();
-              searchInputRef.current?.focus();
-            }}
-          >
-            <XIcon className="size-3" />
-          </Button>
-        ) : commandPaletteShortcutLabel ? (
-          // Agent-Native: the chip opens T3's command palette, which keeps ⌘K and searches chats too.
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label={gt("Open command palette")}
-            className="flex shrink-0 cursor-pointer"
-            onClick={() => openCommandPalette()}
-          >
-            <kbd className="rounded-sm bg-white/5 px-1.25 font-sans text-2xs/4 font-medium text-faint">
-              {commandPaletteShortcutLabel}
-            </kbd>
-          </button>
-        ) : null}
-      </div>
+    <div className="flex items-center justify-end gap-1">
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
         {hideNewThread ? null : (

@@ -192,6 +192,8 @@ export const WORKSPACE_APP_SHELL_COMMANDS = [
   "workspaceApp.toggleChat",
   "workspaceApp.reload",
   "workspaceApp.newTab",
+  "navigation.back",
+  "navigation.forward",
   "sidebar.toggle",
   "browser.open",
   "workspace.focusNext",

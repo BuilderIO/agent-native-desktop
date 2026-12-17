@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import type { CustomAppLocalPreview } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -22,16 +23,28 @@ import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
 
+// No app is public until its template lands in the public repo, so the public path is tested with
+// a stand-in id list.
+vi.mock(import("@t3tools/contracts"), async (original) => {
+  const contracts = await original();
+  const publicIds = ["mail-2", "calendar-2"];
+  return {
+    ...contracts,
+    PUBLIC_CUSTOM_APP_IDS: publicIds,
+    customAppUsesLabs: (appId: string) => !publicIds.includes(appId),
+  };
+});
+
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
-const branch = "custom/octocat/mail-2";
+const branch = "custom/octocat/tasks-2";
 const sha = "a".repeat(40);
 const modRevision = "4f0bcba38e";
 const labsManifest = (id: string) => ({
   id,
   name: id,
   tagline: "A labs mod.",
-  app: "mail-2",
+  app: "tasks-2",
   author: { name: "Labs Author", github: "labs-author" },
   version: "2.0.0",
   previewKind: "board",
@@ -62,14 +75,15 @@ const withEnv = <A, E, R>(
 };
 // realGit runs git for real (gh, pnpm and python3 stay faked), against a labs remote the test makes.
 const setup = Effect.fn("CustomAppsTest.setup")(function* (
-  options: { realGit?: boolean; localAppEditingEnabled?: boolean } = {},
+  options: { realGit?: boolean; localAppEditingEnabled?: boolean; appId?: string } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const { join } = yield* Path.Path;
   const realRunner = yield* ProcessRunner.make();
   const base = yield* fs.makeTempDirectoryScoped({ prefix: "t3-custom-apps-" });
   const root = join(base, "custom-apps");
-  const path = join(root, "worktrees", "mail-2");
+  const appId = options.appId ?? "tasks-2";
+  const path = join(root, "worktrees", appId);
   const calls: ProcessRunner.ProcessRunInput[] = [];
   const auth = { signedIn: true, repoStatus: 200 };
   const install = {
@@ -121,7 +135,10 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
           code = auth.repoStatus === 200 ? 0 : 1;
           stdout = `HTTP/2 ${auth.repoStatus}\n`;
         } else if (args[1] === "user") {
-          stdout = "octocat\n";
+          if (!auth.signedIn && !input.env?.GH_TOKEN) {
+            code = 1;
+            stderr = "You are not logged into any GitHub hosts.";
+          } else stdout = "octocat\n";
         } else {
           return yield* Effect.die(`Unexpected remote gh call: ${args.join(" ")}`);
         }
@@ -131,9 +148,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
       } else {
         switch (args[0]) {
           case "clone":
-            yield* fs.makeDirectory(join(root, "agent-native-labs", ".git"), {
-              recursive: true,
-            });
+            yield* fs.makeDirectory(join(args.at(-1)!, ".git"), { recursive: true });
             break;
           case "fetch":
           case "update-ref":
@@ -149,7 +164,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
               yield* fs.makeDirectory(args.at(-2)!, { recursive: true });
             } else if (args[1] === "add") {
               local.exists = true;
-              yield* fs.makeDirectory(join(path, "templates", "mail-2"), {
+              yield* fs.makeDirectory(join(path, "templates", appId), {
                 recursive: true,
               });
             } else if (args[1] === "remove") yield* fs.remove(args.at(-1)!, { recursive: true });
@@ -165,7 +180,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
             stdout = local.conflicts.join("\0");
             break;
           case "status":
-            stdout = local.dirty ? " M templates/mail-2/app.tsx\n" : "";
+            stdout = local.dirty ? ` M templates/${appId}/app.tsx\n` : "";
             break;
           case "rev-parse":
             if (args.includes("--git-path")) {
@@ -192,7 +207,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
             if (local.mergeConflict) {
               code = 1;
               local.merging = true;
-              local.conflicts = ["templates/mail-2/app.tsx"];
+              local.conflicts = ["templates/tasks-2/app.tsx"];
             }
             break;
           case "log":
@@ -212,7 +227,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
             if (local.mergeConflict) {
               code = 1;
               local.merging = true;
-              local.conflicts = ["templates/mail-2/app.tsx"];
+              local.conflicts = ["templates/tasks-2/app.tsx"];
             }
             break;
           default:
@@ -281,7 +296,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
   );
   const stored = Effect.map(
     fs.readFileString(`${root}/state.json`),
-    (text) => JSON.parse(text).apps["mail-2"],
+    (text) => JSON.parse(text).apps[appId],
   );
   const registry = Effect.map(fs.readFileString(`${root}/local-previews.json`), JSON.parse);
   return {
@@ -356,7 +371,7 @@ const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (
   additionalFiles: Readonly<Record<string, string>> = {},
 ) {
   const labs = yield* makeLabs(base, root);
-  yield* labs.write("templates/mail-2/app.tsx", "export const app = 1;\n");
+  yield* labs.write("templates/tasks-2/app.tsx", "export const app = 1;\n");
   yield* labs.write(
     "mods/mail-triage-lanes/mod.json",
     encodeJson(labsManifest("mail-triage-lanes")),
@@ -373,16 +388,81 @@ const cloneLabs = Effect.fn("CustomAppsTest.cloneLabs")(function* (
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (local-only)", (it) => {
+  it.effect(
+    "restores versions forward and keeps unsaved edits, mods and user data consistent",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ realGit: true });
+        const labs = yield* cloneLabs(fixture.base, fixture.root);
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const { path, modTrailer } = yield* apps.installMod("tasks-2", "mail-triage-lanes");
+          const file = (name: string) => fixture.join(path, "templates/tasks-2", name);
+          const exists = (name: string) => fixture.fs.exists(file(name));
+          const titles = () =>
+            apps
+              .checkpoints("tasks-2")
+              .pipe(Effect.map((result) => result.checkpoints.map((entry) => entry.title)));
+          yield* fixture.fs.writeFileString(file("lanes"), "added");
+          const mod = yield* apps.publish("tasks-2", "Add lanes", modTrailer);
+          yield* fixture.fs.writeFileString(file("second"), "added");
+          yield* apps.publish("tasks-2", "Second");
+          const data = fixture.join(path, "../../local-server/tasks-2/notes.db");
+          yield* fixture.fs.makeDirectory(fixture.join(data, ".."), { recursive: true });
+          yield* fixture.fs.writeFileString(data, "user data");
+          yield* fixture.fs.writeFileString(file("notes"), "unsaved");
+          expect((yield* apps.checkpoints("tasks-2")).dirty).toBe(true);
+          expect(yield* titles()).toEqual(["Second", "Add lanes", "Original"]);
+
+          const back = yield* apps.restoreCheckpoint("tasks-2", mod.build.sha);
+          expect(back.conflicts).toEqual([]);
+          expect(back.record?.installedMods?.map((entry) => entry.commitSha)).toEqual([
+            mod.build.sha,
+          ]);
+          expect(yield* exists("lanes")).toBe(true);
+          expect(yield* exists("second")).toBe(false);
+          expect(yield* exists("notes")).toBe(false);
+          expect(yield* titles()).toEqual([
+            "Restored: Add lanes",
+            "Before restoring Add lanes",
+            "Second",
+            "Add lanes",
+            "Original",
+          ]);
+          const listed = yield* apps.checkpoints("tasks-2");
+          expect(listed.dirty).toBe(false);
+          expect(listed.checkpoints[0]?.current).toBe(true);
+
+          // The unsaved edits a restore replaced are one restore away.
+          const undo = yield* apps.restoreCheckpoint("tasks-2", listed.checkpoints[1]!.id);
+          expect(undo.record?.installedMods).toHaveLength(1);
+          expect(yield* fixture.fs.readFileString(file("notes"))).toBe("unsaved");
+          expect(yield* exists("second")).toBe(true);
+
+          const original = yield* apps.restoreCheckpoint("tasks-2", "original");
+          expect(original.record?.installedMods ?? []).toEqual([]);
+          expect(yield* exists("lanes")).toBe(false);
+          expect(yield* labs.git(path, "log", "-1", "--format=%b")).toContain(
+            "Restored-To: original",
+          );
+          expect(yield* labs.git(path, "status", "--porcelain")).toBe("");
+          expect(yield* fixture.fs.readFileString(data)).toBe("user data");
+          expect(
+            (yield* apps.restoreCheckpoint("tasks-2", "f".repeat(40)).pipe(Effect.flip)).reason,
+          ).toBe("invalid_input");
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
   it.effect("keeps a mod removed across a rebase until explicitly reinstalled", () =>
     Effect.gen(function* () {
       const fixture = yield* setup({ realGit: true });
       const labs = yield* cloneLabs(fixture.base, fixture.root);
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const { path, modTrailer } = yield* apps.installMod("mail-2", "mail-triage-lanes");
+        const { path, modTrailer } = yield* apps.installMod("tasks-2", "mail-triage-lanes");
         const write = (file: string) =>
-          fixture.fs.writeFileString(fixture.join(path, "templates/mail-2", file), "added");
-        const save = () => apps.publish("mail-2", "Add lanes", modTrailer);
+          fixture.fs.writeFileString(fixture.join(path, "templates/tasks-2", file), "added");
+        const save = () => apps.publish("tasks-2", "Add lanes", modTrailer);
         const head = () => labs.git(path, "rev-parse", "HEAD");
         const initial = yield* head();
         expect((yield* save().pipe(Effect.flip)).reason).toBe("invalid_input");
@@ -393,9 +473,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         yield* write("second");
         const second = yield* save();
         yield* write("notes");
-        const revert = (sha: string) => apps.revertMod("mail-2", sha);
+        const revert = (sha: string) => apps.revertMod("tasks-2", sha);
         expect((yield* revert(mod.build.sha).pipe(Effect.flip)).reason).toBe("dirty");
-        const edit = yield* apps.publish("mail-2", "Notes");
+        const edit = yield* apps.publish("tasks-2", "Notes");
         expect((yield* revert(edit.build.sha).pipe(Effect.flip)).reason).toBe("invalid_input");
         expect(yield* head()).toBe(edit.build.sha);
         const removed = yield* revert(mod.build.sha.slice(0, 10));
@@ -403,20 +483,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           second.build.sha,
         ]);
         expect((yield* revert(mod.build.sha).pipe(Effect.flip)).reason).toBe("invalid_input");
-        yield* labs.write("templates/mail-2/news", "upstream");
+        yield* labs.write("templates/tasks-2/news", "upstream");
         yield* labs.commit("News");
         yield* labs.git(path, "pull", "--rebase", "origin", "main");
         expect(yield* labs.git(path, "rev-parse", "HEAD~3")).not.toBe(mod.build.sha);
         yield* write("more");
-        const saved = yield* apps.publish("mail-2", "More notes");
+        const saved = yield* apps.publish("tasks-2", "More notes");
         expect(saved.installedMods).toHaveLength(1);
         const active = saved.installedMods![0]!;
         expect(active.commitSha).toBe(yield* labs.git(path, "rev-parse", "HEAD~3"));
         expect((yield* revert(active.commitSha)).record?.installedMods).toBeUndefined();
-        expect(yield* fixture.fs.readFileString(fixture.join(path, "templates/mail-2/notes"))).toBe(
-          "added",
-        );
-        expect(yield* fixture.fs.readFileString(fixture.join(path, "templates/mail-2/news"))).toBe(
+        expect(
+          yield* fixture.fs.readFileString(fixture.join(path, "templates/tasks-2/notes")),
+        ).toBe("added");
+        expect(yield* fixture.fs.readFileString(fixture.join(path, "templates/tasks-2/news"))).toBe(
           "upstream",
         );
         yield* write("lanes");
@@ -430,13 +510,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const fixture = yield* setup({ localAppEditingEnabled: false });
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        expect((yield* apps.prepare("mail-2").pipe(Effect.flip)).reason).toBe(
+        expect((yield* apps.prepare("tasks-2").pipe(Effect.flip)).reason).toBe(
           "local_editing_disabled",
         );
         expect(
-          (yield* apps.installMod("mail-2", "mail-triage-lanes").pipe(Effect.flip)).reason,
+          (yield* apps.installMod("tasks-2", "mail-triage-lanes").pipe(Effect.flip)).reason,
         ).toBe("local_editing_disabled");
-        expect((yield* apps.saveMod({ appId: "mail-2" }).pipe(Effect.flip)).reason).toBe(
+        expect((yield* apps.saveMod({ appId: "tasks-2" }).pipe(Effect.flip)).reason).toBe(
           "local_editing_disabled",
         );
         expect(fixture.calls).toEqual([]);
@@ -449,10 +529,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const fixture = yield* setup();
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const current = () => Effect.map(apps.status("mail-2"), (s) => s.apps["mail-2"]?.mode);
+        const current = () => Effect.map(apps.status("tasks-2"), (s) => s.apps["tasks-2"]?.mode);
         fixture.install.gate = yield* Deferred.make<void>();
         const preparing = yield* apps
-          .prepare("mail-2", undefined, "background")
+          .prepare("tasks-2", undefined, "background")
           .pipe(Effect.forkChild);
         yield* Deferred.await(fixture.install.started);
         expect(yield* current()).toBe("prod");
@@ -460,14 +540,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         expect(yield* current()).toBe("prod");
         yield* Deferred.succeed(fixture.install.gate, undefined);
         fixture.local.fail = "build";
-        yield* apps.prepare("mail-2", undefined, "background").pipe(Effect.flip);
+        yield* apps.prepare("tasks-2", undefined, "background").pipe(Effect.flip);
         expect(yield* current()).toBe("prod");
         expect(fixture.starts).toHaveLength(0);
         fixture.local.fail = "";
-        yield* apps.prepare("mail-2", undefined, "background");
+        yield* apps.prepare("tasks-2", undefined, "background");
         fixture.local.dirty = true;
         fixture.local.fail = "commit";
-        yield* apps.publish("mail-2", "Show two inboxes").pipe(Effect.flip);
+        yield* apps.publish("tasks-2", "Show two inboxes").pipe(Effect.flip);
         expect(yield* current()).toBe("prod");
       }).pipe(Effect.provide(fixture.layer));
     }),
@@ -478,27 +558,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const fixture = yield* setup();
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const prepared = yield* apps.prepare("mail-2", undefined, "background");
+        const prepared = yield* apps.prepare("tasks-2", undefined, "background");
         expect(prepared.record).toMatchObject({
           mode: "prod",
-          localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+          localPreview: { url: "http://127.0.0.1:4321/tasks-2" },
         });
         fixture.local.dirty = true;
-        const saved = yield* apps.publish("mail-2", "Show two inboxes");
+        const saved = yield* apps.publish("tasks-2", "Show two inboxes");
         expect(saved.mode).toBe("prod");
-        expect((yield* apps.select("mail-2", "custom")).mode).toBe("custom");
-        expect((yield* apps.prepare("mail-2", undefined, "background")).record.mode).toBe("custom");
-        yield* apps.select("mail-2", "prod");
+        expect((yield* apps.select("tasks-2", "custom")).mode).toBe("custom");
+        expect((yield* apps.prepare("tasks-2", undefined, "background")).record.mode).toBe(
+          "custom",
+        );
+        yield* apps.select("tasks-2", "prod");
         fixture.local.dirty = true;
-        const lateSave = yield* apps.publish("mail-2", "Finish the change after switching back");
+        const lateSave = yield* apps.publish("tasks-2", "Finish the change after switching back");
         expect(lateSave.mode).toBe("prod");
-        const isolated = yield* apps.prepare("mail-2", "local-server", "background");
+        const isolated = yield* apps.prepare("tasks-2", "local-server", "background");
         expect(isolated.record).toMatchObject({ mode: "prod", previewMode: "local-server" });
-        const regular = yield* apps.prepare("mail-2", undefined, "background");
+        const regular = yield* apps.prepare("tasks-2", undefined, "background");
         expect(regular.record.mode).toBe("prod");
         expect(regular.record.previewMode).toBeUndefined();
         expect(fixture.starts.at(-1)?.mode).toBe("labs");
-        expect((yield* apps.prepare("mail-2")).record.mode).toBe("custom");
+        expect((yield* apps.prepare("tasks-2")).record.mode).toBe("custom");
       }).pipe(Effect.provide(fixture.layer));
     }),
   );
@@ -511,16 +593,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
           fixture.install.gate = yield* Deferred.make<void>();
-          const preparing = yield* apps.prepare("mail-2").pipe(Effect.forkChild);
+          const preparing = yield* apps.prepare("tasks-2").pipe(Effect.forkChild);
           yield* Deferred.await(fixture.install.started);
-          expect((yield* apps.status("mail-2")).apps).toHaveProperty("mail-2");
+          expect((yield* apps.status("tasks-2")).apps).toHaveProperty("tasks-2");
           yield* Deferred.succeed(fixture.install.gate, undefined);
           const prepared = yield* Fiber.join(preparing);
           expect(prepared.record).toMatchObject({
             mode: "custom",
-            localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+            localPreview: { url: "http://127.0.0.1:4321/tasks-2" },
           });
-          yield* apps.prepare("mail-2");
+          yield* apps.prepare("tasks-2");
           expect(
             fixture.calls.filter(
               (call) => call.command === "pnpm" && call.args.includes("install"),
@@ -528,9 +610,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           ).toHaveLength(1);
           expect(
             JSON.parse(yield* fixture.fs.readFileString(fixture.join(fixture.root, "state.json")))
-              .apps["mail-2"],
+              .apps["tasks-2"],
           ).not.toHaveProperty("localPreview");
-          const saved = yield* apps.publish("mail-2", "Persist frontend edit");
+          const saved = yield* apps.publish("tasks-2", "Persist frontend edit");
           expect(saved).toMatchObject({
             mode: "custom",
             url: "",
@@ -538,20 +620,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             localPreview: prepared.record.localPreview,
           });
           expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
-          const stopped = yield* apps.stop("mail-2");
+          const stopped = yield* apps.stop("tasks-2");
           expect(stopped.mode).toBe("prod");
           expect(stopped).not.toHaveProperty("localPreview");
-          yield* apps.prepare("mail-2");
-          yield* apps.revert("mail-2");
+          yield* apps.prepare("tasks-2");
+          yield* apps.revert("tasks-2");
           expect(fixture.running.size).toBe(0);
           expect((yield* apps.status()).apps).toEqual({});
-          yield* apps.prepare("mail-2");
+          yield* apps.prepare("tasks-2");
           expect(
             fixture.calls.filter(
               (call) => call.command === "pnpm" && call.args.includes("install"),
             ),
           ).toHaveLength(2);
-          yield* apps.revert("mail-2");
+          yield* apps.revert("tasks-2");
         }).pipe(Effect.provide(fixture.layer));
         expect(yield* fixture.fs.exists(fixture.join(fixture.root, "local-previews.json"))).toBe(
           false,
@@ -564,25 +646,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const fixture = yield* setup();
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const prepared = yield* apps.prepare("mail-2");
+        const prepared = yield* apps.prepare("tasks-2");
         expect(prepared.record).not.toHaveProperty("previewMode");
         expect(fixture.starts).toEqual([
           {
-            appPath: `${fixture.path}/templates/mail-2`,
+            appPath: `${fixture.path}/templates/tasks-2`,
             runnerPath: `${fixture.root}/local-preview.mjs`,
             mode: "labs",
             env: undefined,
           },
         ]);
         expect(yield* fixture.registry).toEqual({
-          "mail-2": { url: "http://127.0.0.1:4321/mail-2", mode: "labs" },
+          "tasks-2": { url: "http://127.0.0.1:4321/tasks-2", mode: "labs" },
         });
         expect(yield* fixture.fs.readFileString(`${fixture.root}/local-preview.mjs`)).toBe(
           localPreviewRunner,
         );
         expect(yield* fixture.fs.exists(`${fixture.root}/local-server`)).toBe(false);
         expect(
-          JSON.parse(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)).apps["mail-2"],
+          JSON.parse(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)).apps[
+            "tasks-2"
+          ],
         ).not.toHaveProperty("previewMode");
       }).pipe(Effect.provide(fixture.layer));
     }),
@@ -593,9 +677,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup();
-        const database = `${fixture.root}/local-server/mail-2/pglite`;
+        const database = `${fixture.root}/local-server/tasks-2/pglite`;
         const localStart = {
-          appPath: `${fixture.path}/templates/mail-2`,
+          appPath: `${fixture.path}/templates/tasks-2`,
           runnerPath: `${fixture.root}/local-server-preview.mjs`,
           mode: "local-server",
           env: {
@@ -608,29 +692,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             NETLIFY_DATABASE_URL_UNPOOLED: `pglite:${database}`,
           },
         };
-        const url = "http://127.0.0.1:4321/mail-2";
+        const url = "http://127.0.0.1:4321/tasks-2";
         const pnpmRuns = (step: string) =>
           fixture.calls.filter((call) => call.command === "pnpm" && call.args.includes(step));
         const storedMode = Effect.map(fixture.stored, (record) => record.previewMode);
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          const prepared = yield* apps.prepare("mail-2", "local-server");
+          const prepared = yield* apps.prepare("tasks-2", "local-server");
           expect(prepared.record).toMatchObject({
             mode: "custom",
             previewMode: "local-server",
-            localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+            localPreview: { url: "http://127.0.0.1:4321/tasks-2" },
           });
           expect(fixture.starts).toEqual([localStart]);
           expect(yield* fixture.fs.readFileString(localStart.runnerPath)).toBe(localServerRunner);
           expect(yield* fixture.fs.exists(database)).toBe(true);
           expect(yield* storedMode).toBe("local-server");
           expect(yield* fixture.registry).toEqual({
-            "mail-2": { url, mode: "local-server" },
+            "tasks-2": { url, mode: "local-server" },
           });
 
-          yield* apps.prepare("mail-2");
+          yield* apps.prepare("tasks-2");
           expect(fixture.starts).toHaveLength(1);
-          yield* apps.prepare("mail-2", "labs");
+          yield* apps.prepare("tasks-2", "labs");
           expect(fixture.starts.at(-1)).toMatchObject({
             runnerPath: `${fixture.root}/local-preview.mjs`,
             mode: "labs",
@@ -639,13 +723,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(JSON.parse(fixture.registryAtStart.at(-1)!)).toEqual({});
           expect(yield* storedMode).toBeUndefined();
           expect(yield* fixture.registry).toEqual({
-            "mail-2": { url, mode: "labs" },
+            "tasks-2": { url, mode: "labs" },
           });
           fixture.startGate.gate = yield* Deferred.make<void>();
-          const switching = yield* apps.prepare("mail-2", "local-server").pipe(Effect.forkChild);
+          const switching = yield* apps.prepare("tasks-2", "local-server").pipe(Effect.forkChild);
           yield* Deferred.await(fixture.startGate.started);
           expect(JSON.parse(fixture.registryAtStart.at(-1)!)).toEqual({});
-          expect((yield* apps.status("mail-2")).apps["mail-2"]).not.toHaveProperty("localPreview");
+          expect((yield* apps.status("tasks-2")).apps["tasks-2"]).not.toHaveProperty(
+            "localPreview",
+          );
           yield* Deferred.succeed(fixture.startGate.gate, undefined);
           fixture.startGate.gate = undefined;
           expect((yield* Fiber.join(switching)).record.localPreview).toEqual({
@@ -656,14 +742,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(pnpmRuns("install")).toHaveLength(1);
           expect(pnpmRuns("build")).toHaveLength(1);
 
-          yield* apps.publish("mail-2", "Add a server action");
-          yield* apps.stop("mail-2");
-          yield* apps.select("mail-2", "custom");
+          yield* apps.publish("tasks-2", "Add a server action");
+          yield* apps.stop("tasks-2");
+          yield* apps.select("tasks-2", "custom");
           expect(fixture.starts.at(-1)).toEqual(localStart);
           expect(pnpmRuns("build")).toHaveLength(1);
 
-          yield* apps.revert("mail-2");
-          expect(yield* fixture.fs.exists(`${fixture.root}/local-server/mail-2`)).toBe(false);
+          yield* apps.revert("tasks-2");
+          expect(yield* fixture.fs.exists(`${fixture.root}/local-server/tasks-2`)).toBe(false);
         }).pipe(Effect.provide(fixture.layer));
       }),
   );
@@ -679,32 +765,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         };
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          yield* apps.prepare("mail-2", "local-server");
-          yield* apps.publish("mail-2", "Add a server action");
+          yield* apps.prepare("tasks-2", "local-server");
+          yield* apps.publish("tasks-2", "Add a server action");
           yield* fixture.fs.makeDirectory(`${fixture.root}/state.json.tmp`);
-          const failed = yield* apps.prepare("mail-2", "labs").pipe(Effect.flip);
+          const failed = yield* apps.prepare("tasks-2", "labs").pipe(Effect.flip);
           expect(failed).toMatchObject({ operation: "write", reason: "io" });
           expect(fixture.starts.at(-1)?.mode).toBe("labs");
-          expect(fixture.running.has("mail-2")).toBe(false);
+          expect(fixture.running.has("tasks-2")).toBe(false);
           expect((yield* fixture.stored).previewMode).toBe("local-server");
           yield* fixture.fs.remove(`${fixture.root}/state.json.tmp`, {
             recursive: true,
           });
-          yield* apps.prepare("mail-2");
+          yield* apps.prepare("tasks-2");
           expect(fixture.starts.at(-1)).toMatchObject(localServer);
         }).pipe(Effect.provide(fixture.layer));
         fixture.running.clear();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          const selected = yield* apps.select("mail-2", "custom");
+          const selected = yield* apps.select("tasks-2", "custom");
           expect(selected).toMatchObject({
             mode: "custom",
             previewMode: "local-server",
           });
           expect(fixture.starts.at(-1)).toMatchObject(localServer);
           expect(yield* fixture.registry).toEqual({
-            "mail-2": {
-              url: "http://127.0.0.1:4321/mail-2",
+            "tasks-2": {
+              url: "http://127.0.0.1:4321/tasks-2",
               mode: "local-server",
             },
           });
@@ -722,18 +808,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const blocker = `${fixture.root}/local-previews.json.tmp`;
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        yield* apps.prepare("mail-2");
+        yield* apps.prepare("tasks-2");
         yield* fixture.fs.makeDirectory(blocker);
-        yield* Queue.offer(fixture.previewEvents, "mail-2");
+        yield* Queue.offer(fixture.previewEvents, "tasks-2");
         yield* Queue.take(warnings);
         yield* fixture.fs.remove(blocker, { recursive: true });
-        fixture.running.delete("mail-2");
+        fixture.running.delete("tasks-2");
         const exited = yield* apps.changes.pipe(
-          Stream.filter((status) => !status.apps["mail-2"]?.localPreview),
+          Stream.filter((status) => !status.apps["tasks-2"]?.localPreview),
           Stream.runHead,
           Effect.forkChild,
         );
-        yield* Queue.offer(fixture.previewEvents, "mail-2");
+        yield* Queue.offer(fixture.previewEvents, "tasks-2");
         yield* Fiber.join(exited);
         expect(yield* fixture.registry).toEqual({});
       }).pipe(
@@ -752,22 +838,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         const fixture = yield* setup();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          yield* apps.fork("mail-2");
+          yield* apps.fork("tasks-2");
           fixture.local.dirty = true;
-          const published = yield* apps.publish("mail-2", "Use a compact inbox");
+          const published = yield* apps.publish("tasks-2", "Use a compact inbox");
           expect(published.build).toMatchObject({ sha, state: "success" });
           expect(
-            fixture.calls.some((call) => call.args.includes("custom(mail-2): Use a compact inbox")),
+            fixture.calls.some((call) =>
+              call.args.includes("custom(tasks-2): Use a compact inbox"),
+            ),
           ).toBe(true);
           expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
-          yield* apps.select("mail-2", "prod");
+          yield* apps.select("tasks-2", "prod");
         }).pipe(Effect.provide(fixture.layer));
         yield* fixture.fs.writeFileString(
           fixture.join(fixture.root, "state.json"),
           encodeJson({
             version: 1,
             apps: {
-              "mail-2": {
+              "tasks-2": {
                 branch,
                 url: "",
                 mode: "prod",
@@ -780,14 +868,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
           const queue = yield* apps.changes.pipe(Stream.toQueue({ capacity: "unbounded" }));
-          expect((yield* Queue.take(queue)).apps["mail-2"]?.mode).toBe("prod");
-          const selected = yield* apps.select("mail-2", "custom");
+          expect((yield* Queue.take(queue)).apps["tasks-2"]?.mode).toBe("prod");
+          const selected = yield* apps.select("tasks-2", "custom");
           expect(selected).toMatchObject({
             mode: "custom",
-            localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+            localPreview: { url: "http://127.0.0.1:4321/tasks-2" },
           });
-          yield* apps.select("mail-2", "prod");
-          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
+          yield* apps.select("tasks-2", "prod");
+          expect((yield* apps.status()).apps["tasks-2"]?.mode).toBe("prod");
         }).pipe(Effect.provide(fixture.layer));
       }),
   );
@@ -797,7 +885,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const fixture = yield* setup();
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        yield* apps.fork("mail-2");
+        yield* apps.fork("tasks-2");
         expect(fixture.calls.map((call) => call.args.join(" "))).toEqual(
           expect.arrayContaining([
             "fetch origin +refs/heads/main:refs/remotes/origin/main",
@@ -807,36 +895,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           ]),
         );
         fixture.local.mergeConflict = true;
-        expect(yield* apps.resync("mail-2")).toEqual({
-          conflicts: ["templates/mail-2/app.tsx"],
+        expect(yield* apps.resync("tasks-2")).toEqual({
+          conflicts: ["templates/tasks-2/app.tsx"],
         });
         expect(
           fixture.calls.some((call) => call.args.join(" ") === "merge --no-edit origin/main"),
         ).toBe(true);
-        expect((yield* apps.status()).apps["mail-2"]).toHaveProperty(
+        expect((yield* apps.status()).apps["tasks-2"]).toHaveProperty(
           "conflicts",
           fixture.local.conflicts,
         );
         expect(
           decodeJson(yield* fixture.fs.readFileString(fixture.join(fixture.root, "state.json"))),
         ).toMatchObject({
-          apps: { "mail-2": { conflicts: fixture.local.conflicts } },
+          apps: { "tasks-2": { conflicts: fixture.local.conflicts } },
         });
-        expect(yield* apps.resync("mail-2")).toEqual({
+        expect(yield* apps.resync("tasks-2")).toEqual({
           conflicts: fixture.local.conflicts,
         });
-        expect((yield* apps.publish("mail-2", "Resolve merge").pipe(Effect.flip)).reason).toBe(
+        expect((yield* apps.publish("tasks-2", "Resolve merge").pipe(Effect.flip)).reason).toBe(
           "conflicts",
         );
         fixture.local.conflicts = [];
-        expect(yield* apps.publish("mail-2", "Resolve merge")).toMatchObject({
+        expect(yield* apps.publish("tasks-2", "Resolve merge")).toMatchObject({
           build: { state: "success" },
           conflicts: [],
         });
-        expect((yield* apps.status()).apps["mail-2"]).toHaveProperty("conflicts", []);
+        expect((yield* apps.status()).apps["tasks-2"]).toHaveProperty("conflicts", []);
         expect(fixture.local.merging).toBe(false);
         fixture.local.mergeConflict = false;
-        expect(yield* apps.resync("mail-2")).toMatchObject({
+        expect(yield* apps.resync("tasks-2")).toMatchObject({
           conflicts: [],
           record: { build: { state: "success" } },
         });
@@ -852,8 +940,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         const fixture = yield* setup();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          yield* apps.fork("mail-2");
-          yield* apps.revert("mail-2");
+          yield* apps.fork("tasks-2");
+          yield* apps.revert("tasks-2");
           expect(yield* fixture.fs.exists(fixture.path)).toBe(false);
           expect(yield* apps.status()).toEqual({ apps: {} });
           expect(
@@ -873,8 +961,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
         const upstream = (name: string) =>
           git(clone, "for-each-ref", "--format=%(upstream)", `refs/heads/${name}`);
-        const sharePath = join(fixture.root, "shares", "mail-2");
-        const shareBranch = "mod/octocat/mail-2";
+        const sharePath = join(fixture.root, "shares", "tasks-2");
+        const shareBranch = "mod/octocat/tasks-2";
         const draftDir = join(sharePath, "mods", "mail-compact-rows");
         const draft = join(draftDir, "mod.json");
         // Custom branches made before --no-track track labs main.
@@ -882,14 +970,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         expect(yield* upstream(branch)).toBe("refs/remotes/origin/main");
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          yield* apps.fork("mail-2");
+          yield* apps.fork("tasks-2");
           expect(yield* upstream(branch)).toBe("");
           const shared = {
             path: sharePath,
             branch: shareBranch,
             sourcePath: fixture.path,
           };
-          expect(yield* apps.shareMod("mail-2")).toEqual(shared);
+          expect(yield* apps.shareMod("tasks-2")).toEqual(shared);
           expect(yield* upstream(shareBranch)).toBe("");
           expect(yield* fs.exists(join(sharePath, "scripts", "sync-starter-catalog.ts"))).toBe(
             true,
@@ -902,7 +990,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
 
           // A share folder deleted by hand stays registered with git.
           yield* fs.remove(sharePath, { recursive: true });
-          expect(yield* apps.shareMod("mail-2")).toEqual(shared);
+          expect(yield* apps.shareMod("tasks-2")).toEqual(shared);
           expect(yield* git(clone, "rev-parse", shareBranch)).toBe(drafted);
           expect(yield* fs.exists(draft)).toBe(true);
 
@@ -910,14 +998,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           yield* git(clone, "worktree", "remove", "--force", sharePath);
           yield* git(clone, "worktree", "add", "--no-checkout", sharePath, shareBranch);
           expect(yield* fs.exists(draft)).toBe(false);
-          expect(yield* apps.shareMod("mail-2")).toEqual(shared);
+          expect(yield* apps.shareMod("tasks-2")).toEqual(shared);
           expect(yield* fs.exists(draft)).toBe(true);
           expect(yield* git(sharePath, "status", "--porcelain")).toBe("");
           expect(yield* git(clone, "rev-parse", shareBranch)).toBe(drafted);
 
           // The recipe is drawn from the custom branch, so sourcePath must still hold it.
           yield* git(fixture.path, "switch", "--create", "elsewhere");
-          expect((yield* apps.shareMod("mail-2").pipe(Effect.flip)).reason).toBe("wrong_branch");
+          expect((yield* apps.shareMod("tasks-2").pipe(Effect.flip)).reason).toBe("wrong_branch");
         }).pipe(Effect.provide(fixture.layer));
       }),
   );
@@ -929,30 +1017,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         const fixture = yield* setup({ realGit: true });
         const { fs, join } = fixture;
         const labs = yield* cloneLabs(fixture.base, fixture.root);
-        const file = "templates/mail-2/app.tsx";
+        const file = "templates/tasks-2/app.tsx";
         const original = "export const app = 1;\n";
         const modified = "export const app = ['Action', 'Waiting', 'Reading'];\n";
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
           const { mod, modTrailer, record, path } = yield* apps.installMod(
-            "mail-2",
+            "tasks-2",
             "mail-triage-lanes",
           );
           expect(mod.id).toBe("mail-triage-lanes");
-          expect(record.localPreview?.url).toBe("http://127.0.0.1:4321/mail-2");
+          expect(record.localPreview?.url).toBe("http://127.0.0.1:4321/tasks-2");
           expect(yield* fs.readFileString(join(path, file))).toBe(original);
           yield* fs.writeFileString(join(path, file), modified);
-          const applied = yield* apps.publish("mail-2", "Add the triage board", modTrailer);
+          const applied = yield* apps.publish("tasks-2", "Add the triage board", modTrailer);
           expect(applied.installedMods?.[0]?.id).toBe(modTrailer);
 
-          yield* labs.write("templates/mail-2/upstream.txt", "New upstream content\n");
+          yield* labs.write("templates/tasks-2/upstream.txt", "New upstream content\n");
           yield* labs.commit("Update Mail");
-          const synced = yield* apps.resync("mail-2");
+          const synced = yield* apps.resync("tasks-2");
           expect(synced.conflicts).toEqual([]);
           expect(synced.record?.installedMods).toEqual(applied.installedMods);
           expect(yield* fs.readFileString(join(path, file))).toBe(modified);
 
-          const draft = yield* apps.shareMod("mail-2");
+          const draft = yield* apps.shareMod("tasks-2");
           expect(draft.sourcePath).toBe(path);
           expect(yield* labs.git(draft.path, "rev-parse", "HEAD")).toBe(
             yield* labs.git(path, "rev-parse", "origin/main"),
@@ -969,16 +1057,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             encodeJson(labsManifest("mail-triage-draft")),
           );
           yield* fs.writeFileString(join(draftDir, "MOD.md"), recipe);
-          expect(yield* apps.shareMod("mail-2")).toEqual(draft);
+          expect(yield* apps.shareMod("tasks-2")).toEqual(draft);
 
           yield* fs.writeFileString(join(path, file), modified + "export const title = 'Mail';\n");
-          yield* apps.publish("mail-2", "Customize the inbox title");
-          const reverted = yield* apps.revertMod("mail-2", applied.build.sha);
+          yield* apps.publish("tasks-2", "Customize the inbox title");
+          const reverted = yield* apps.revertMod("tasks-2", applied.build.sha);
           expect(reverted.conflicts).toEqual([file]);
           const restored = original + "export const title = 'Mail';\n";
           yield* fs.writeFileString(join(path, file), restored);
           yield* labs.git(path, "add", file);
-          const resolved = yield* apps.publish("mail-2", "Resolve the mod removal");
+          const resolved = yield* apps.publish("tasks-2", "Resolve the mod removal");
           expect(resolved.installedMods).toBeUndefined();
           const instance = yield* labs.git(
             path,
@@ -993,7 +1081,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           );
           expect(resolved.localPreview).toEqual(applied.localPreview);
           expect(yield* fs.readFileString(join(path, file))).toBe(restored);
-          expect(yield* fs.readFileString(join(path, "templates/mail-2/upstream.txt"))).toBe(
+          expect(yield* fs.readFileString(join(path, "templates/tasks-2/upstream.txt"))).toBe(
             "New upstream content\n",
           );
           expect(yield* fs.readFileString(join(draftDir, "MOD.md"))).toBe(recipe);
@@ -1009,9 +1097,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const { fs, join, path } = fixture;
       const labs = yield* cloneLabs(fixture.base, fixture.root);
       const git = (...args: string[]) => labs.git(path, ...args);
-      const file = join(path, "templates/mail-2/app.tsx");
-      const extra = join(path, "templates/mail-2/compact rows.css");
-      const input = { appId: "mail-2" };
+      const file = join(path, "templates/tasks-2/app.tsx");
+      const extra = join(path, "templates/tasks-2/compact rows.css");
+      const input = { appId: "tasks-2" };
       const base = yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
         yield* apps.prepare(input.appId);
@@ -1036,7 +1124,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         if (saved._tag !== "Saved") return yield* Effect.die("Missing save");
         const mod = saved.record.installedMods?.[0];
         expect(mod?.id).toMatch(/^personal\/[a-f0-9-]+$/);
-        expect(mod?.subject).toBe("custom(mail-2): Compact inbox");
+        expect(mod?.subject).toBe("custom(tasks-2): Compact inbox");
         expect(mod?.commitSha).toBe(saved.record.build.sha);
         expect(yield* git("status", "--porcelain")).toBe("");
         expect((yield* apps.saveMod({ ...input, confirm }).pipe(Effect.flip)).reason).toBe(
@@ -1046,10 +1134,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       }).pipe(Effect.provide(fixture.layer));
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        expect((yield* apps.status()).apps["mail-2"]?.installedMods?.[0]?.commitSha).toBe(base.sha);
+        expect((yield* apps.status()).apps["tasks-2"]?.installedMods?.[0]?.commitSha).toBe(
+          base.sha,
+        );
         yield* apps.prepare(input.appId);
         yield* fs.writeFileString(
-          join(path, "templates/mail-2/footer.tsx"),
+          join(path, "templates/tasks-2/footer.tsx"),
           "export const footer = 1;\n",
         );
         const review = yield* apps.saveMod(input);
@@ -1061,10 +1151,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         if (second._tag !== "Saved") return yield* Effect.die("Missing second save");
         // A rewritten commit needs a fresh removal target, but the mod's
         // identity and the edits on either side must survive.
-        yield* labs.write("templates/mail-2/news.tsx", "upstream");
+        yield* labs.write("templates/tasks-2/news.tsx", "upstream");
         yield* labs.commit("News");
         yield* git("pull", "--rebase", "origin", "main");
-        const active = (yield* apps.status()).apps["mail-2"]?.installedMods ?? [];
+        const active = (yield* apps.status()).apps["tasks-2"]?.installedMods ?? [];
         expect(active.map((m) => m.id)).toEqual([second.record.installedMods?.[0]?.id, base.id]);
         expect(active[1]!.commitSha).not.toBe(base.sha);
         expect(yield* fs.readFileString(extra)).toBe(".row { padding: 2px; }\n");
@@ -1077,11 +1167,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         ]);
         expect(yield* fs.readFileString(file)).toBe(base.initial);
         expect(yield* fs.exists(extra)).toBe(false);
-        expect(yield* fs.readFileString(join(path, "templates/mail-2/footer.tsx"))).toBe(
+        expect(yield* fs.readFileString(join(path, "templates/tasks-2/footer.tsx"))).toBe(
           "export const footer = 1;\n",
         );
         expect(yield* git("status", "--porcelain")).toBe("");
-        expect(yield* fs.readFileString(join(path, "templates/mail-2/news.tsx"))).toBe("upstream");
+        expect(yield* fs.readFileString(join(path, "templates/tasks-2/news.tsx"))).toBe("upstream");
         yield* apps.revertMod(input.appId, active[0]!.commitSha);
         expect(yield* git("rev-parse", "HEAD^{tree}")).toBe(
           yield* git("rev-parse", "origin/main^{tree}"),
@@ -1094,8 +1184,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
   it.effect("keeps changes outside existing app UI files local to the author", () =>
     Effect.gen(function* () {
       const fixture = yield* setup({ realGit: true });
-      const appId = "mail-2";
-      const file = "templates/mail-2/server/index.ts";
+      const appId = "tasks-2";
+      const file = "templates/tasks-2/server/index.ts";
       const labs = yield* cloneLabs(fixture.base, fixture.root, {
         [file]: "export const n = 1;\n",
       });
@@ -1129,7 +1219,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const sender = yield* setup({ realGit: true });
       const recipient = yield* setup({ realGit: true });
       const { fs, join } = sender;
-      const appId = "mail-2";
+      const appId = "tasks-2";
       const name = "Compact inbox";
       const inbox = "app/components/mail/InboxList.tsx";
       const file = `templates/${appId}/${inbox}`;
@@ -1137,7 +1227,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const stock = "export const compactInbox = false;\n";
       const compact = "export const compactInbox = true;\n";
       const recipientApp = "export const app = 2;\n";
-      const calendar = "templates/calendar-2/app.tsx";
+      const calendar = "templates/brain-2/app.tsx";
       const calendarApp = "export const calendar = 1;\n";
       const sourceLabs = yield* cloneLabs(sender.base, sender.root, { [file]: stock });
       const targetLabs = yield* cloneLabs(recipient.base, recipient.root, {
@@ -1211,7 +1301,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const installedSha = yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
         yield* apps.prepare(appId);
-        const otherApp = yield* apps.prepare("calendar-2");
+        const otherApp = yield* apps.prepare("brain-2");
         const before = yield* targetGit("rev-parse", "HEAD");
         const review = yield* apps.transferMod(input);
         if (review._tag !== "Review") return yield* Effect.die("Missing import review");
@@ -1231,7 +1321,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             .pipe(Effect.flip)).reason,
         ).toBe("mod_changed");
         expect(
-          (yield* apps.transferMod({ ...input, appId: "calendar-2" }).pipe(Effect.flip)).reason,
+          (yield* apps.transferMod({ ...input, appId: "brain-2" }).pipe(Effect.flip)).reason,
         ).toBe("wrong_app");
         const tampered = bundle.contents.replace(
           compact.trim(),
@@ -1355,7 +1445,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
     details: { intent: string },
   ) {
     const sender = yield* setup({ realGit: true });
-    const appId = "mail-2";
+    const appId = "tasks-2";
     const inbox = "app/components/mail/InboxList.tsx";
     const file = `templates/${appId}/${inbox}`;
     const stock = "export const compactInbox = false;\n";
@@ -1484,11 +1574,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const git = (...args: string[]) => labs.git(path, ...args);
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const input = { appId: "mail-2" };
+        const input = { appId: "tasks-2" };
         yield* apps.prepare(input.appId);
         const before = yield* git("rev-parse", "HEAD");
         const index = yield* git("write-tree");
-        const file = join(path, "templates/mail-2/app.tsx");
+        const file = join(path, "templates/tasks-2/app.tsx");
         yield* fs.remove(file);
         const review = yield* apps.saveMod(input);
         if (review._tag !== "Review") return yield* Effect.die("Unexpected save");
@@ -1524,9 +1614,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const labs = yield* cloneLabs(fixture.base, fixture.root);
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const input = { appId: "mail-2" };
+        const input = { appId: "tasks-2" };
         yield* apps.prepare(input.appId);
-        const dir = join(path, "templates/mail-2");
+        const dir = join(path, "templates/tasks-2");
         const hidden = join(dir, ".local-config");
         yield* fs.writeFileString(hidden, "fixture");
         expect((yield* apps.saveMod(input).pipe(Effect.flip)).reason).toBe("mod_scope");
@@ -1545,9 +1635,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const labs = yield* cloneLabs(fixture.base, fixture.root);
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const input = { appId: "mail-2" };
+        const input = { appId: "tasks-2" };
         yield* apps.prepare(input.appId);
-        const file = "templates/mail-2/app.tsx";
+        const file = "templates/tasks-2/app.tsx";
         const before = yield* labs.git(path, "rev-parse", "HEAD");
         yield* fs.writeFileString(join(path, file), "export const app = 2;\n");
         const other = join(path, "unrelated.txt");
@@ -1574,24 +1664,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const fixture = yield* setup({ realGit: true });
       const { fs, join } = fixture;
       const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
-      const sharePath = join(fixture.root, "shares", "mail-2");
-      const shareBranch = "mod/octocat/mail-2";
+      const sharePath = join(fixture.root, "shares", "tasks-2");
+      const shareBranch = "mod/octocat/tasks-2";
       const draftDir = join(sharePath, "mods", "mail-compact-rows");
       const hasBranch = (name: string) =>
         git(clone, "branch", "--list", name).pipe(Effect.map((listed) => listed !== ""));
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        expect((yield* apps.shareMod("mail-2").pipe(Effect.flip)).reason).toBe("not_forked");
+        expect((yield* apps.shareMod("tasks-2").pipe(Effect.flip)).reason).toBe("not_forked");
         // A fresh draft holds nothing to lose.
-        yield* apps.fork("mail-2");
-        yield* apps.shareMod("mail-2");
-        expect(yield* apps.revert("mail-2")).toEqual({ appId: "mail-2" });
+        yield* apps.fork("tasks-2");
+        yield* apps.shareMod("tasks-2");
+        expect(yield* apps.revert("tasks-2")).toEqual({ appId: "tasks-2" });
         expect(yield* fs.exists(sharePath)).toBe(false);
         expect(yield* hasBranch(shareBranch)).toBe(false);
 
         // An unpushed commit keeps the draft, and the app still reverts.
-        yield* apps.fork("mail-2");
-        yield* apps.shareMod("mail-2");
+        yield* apps.fork("tasks-2");
+        yield* apps.shareMod("tasks-2");
         yield* fs.makeDirectory(draftDir);
         yield* fs.writeFileString(
           join(draftDir, "mod.json"),
@@ -1600,10 +1690,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         yield* git(sharePath, "add", "--all");
         yield* git(sharePath, "commit", "-m", "Draft compact rows");
         const kept = {
-          appId: "mail-2",
+          appId: "tasks-2",
           shareDraft: { path: sharePath, branch: shareBranch },
         };
-        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        expect(yield* apps.revert("tasks-2")).toEqual(kept);
         expect(yield* apps.status()).toEqual({ apps: {} });
         expect(yield* fs.exists(fixture.path)).toBe(false);
         expect(yield* hasBranch(branch)).toBe(false);
@@ -1612,12 +1702,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         // Pushed, but with an uncommitted edit, it stays too.
         yield* git(sharePath, "push", "origin", `${shareBranch}:${shareBranch}`);
         yield* fs.writeFileString(join(draftDir, "MOD.md"), "# mail-compact-rows\n");
-        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        expect(yield* apps.revert("tasks-2")).toEqual(kept);
         expect(yield* hasBranch(shareBranch)).toBe(true);
 
         // Once a remote has all of it, reverting again removes it.
         yield* fs.remove(join(draftDir, "MOD.md"));
-        expect(yield* apps.revert("mail-2")).toEqual({ appId: "mail-2" });
+        expect(yield* apps.revert("tasks-2")).toEqual({ appId: "tasks-2" });
         expect(yield* fs.exists(sharePath)).toBe(false);
         expect(yield* hasBranch(shareBranch)).toBe(false);
         expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
@@ -1633,7 +1723,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         const { fs, join } = fixture;
         const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
         const runner = yield* ProcessRunner.make();
-        const sharePath = join(fixture.root, "shares", "mail-2");
+        const sharePath = join(fixture.root, "shares", "tasks-2");
         // The user's global push.default picks a bare push's target: upstream sends a custom
         // branch that tracks labs main there, current sends a share branch to its own name.
         const barePush = Effect.fn("CustomAppsTest.barePush")(function* (
@@ -1662,18 +1752,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             args[0] === "branch" && args[1] === "--unset-upstream"
               ? fs.writeFileString(lock, "").pipe(Effect.orDie)
               : Effect.void;
-          expect((yield* apps.fork("mail-2").pipe(Effect.flip)).operation).toBe("clear upstream");
+          expect((yield* apps.fork("tasks-2").pipe(Effect.flip)).operation).toBe("clear upstream");
           fixture.local.beforeGit = undefined;
           yield* fs.remove(lock);
-          yield* apps.fork("mail-2");
+          yield* apps.fork("tasks-2");
           expect(yield* git(clone, "config", "--get", "push.default")).toBe("nothing");
 
           // A clone from before this, whose custom branch tracks labs main and has a commit.
           yield* git(clone, "config", "--unset", "push.default");
           yield* git(clone, "branch", "--set-upstream-to=origin/main", branch);
-          yield* fs.writeFileString(join(fixture.path, "templates", "mail-2", "app.tsx"), "1;\n");
+          yield* fs.writeFileString(join(fixture.path, "templates", "tasks-2", "app.tsx"), "1;\n");
           yield* git(fixture.path, "commit", "--all", "-m", "Edit the app");
-          yield* apps.shareMod("mail-2");
+          yield* apps.shareMod("tasks-2");
           expect(yield* git(clone, "config", "--get", "push.default")).toBe("nothing");
           const refs = yield* labsRefs();
           for (const [cwd, mode] of [
@@ -1694,7 +1784,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const fixture = yield* setup({ realGit: true });
       const { fs, join } = fixture;
       const labs = yield* makeLabs(fixture.base, fixture.root);
-      yield* labs.write("templates/mail-2/app.tsx", "export const app = 1;\n");
+      yield* labs.write("templates/tasks-2/app.tsx", "export const app = 1;\n");
       yield* labs.write("fleet/v2/flows/content-2-fixture-label.mts", "export {};\n");
       yield* labs.write("fleet/v2/runs/log.md", "fleet notes\n");
       yield* labs.commit("Add mail and fleet flows");
@@ -1709,16 +1799,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const flows = join(fixture.path, "fleet", "v2", "flows", "content-2-fixture-label.mts");
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        yield* apps.fork("mail-2");
+        yield* apps.fork("tasks-2");
         expect(yield* fs.exists(flows)).toBe(true);
         expect(yield* fs.exists(join(fixture.path, "fleet", "v2", "runs"))).toBe(false);
 
         // A worktree forked before fleet/v2/flows joined the checkout.
-        yield* labs.git(fixture.path, "sparse-checkout", "set", "--cone", "templates/mail-2");
+        yield* labs.git(fixture.path, "sparse-checkout", "set", "--cone", "templates/tasks-2");
         expect(yield* fs.exists(flows)).toBe(false);
-        yield* apps.fork("mail-2");
+        yield* apps.fork("tasks-2");
         expect(yield* fs.exists(flows)).toBe(true);
-        expect(yield* fs.exists(join(fixture.path, "templates", "mail-2", "app.tsx"))).toBe(true);
+        expect(yield* fs.exists(join(fixture.path, "templates", "tasks-2", "app.tsx"))).toBe(true);
         expect(yield* fs.exists(join(fixture.path, "fleet", "v2", "runs"))).toBe(false);
       }).pipe(Effect.provide(fixture.layer));
     }),
@@ -1729,10 +1819,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       const fixture = yield* setup({ realGit: true });
       const { fs, join } = fixture;
       const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
-      const sharePath = join(fixture.root, "shares", "mail-2");
-      const shareBranch = "mod/octocat/mail-2";
+      const sharePath = join(fixture.root, "shares", "tasks-2");
+      const shareBranch = "mod/octocat/tasks-2";
       const kept = {
-        appId: "mail-2",
+        appId: "tasks-2",
         shareDraft: { path: sharePath, branch: shareBranch },
       };
       const late = join(sharePath, "mods", "late.md");
@@ -1743,14 +1833,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       });
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        yield* apps.fork("mail-2");
-        yield* apps.shareMod("mail-2");
+        yield* apps.fork("tasks-2");
+        yield* apps.shareMod("tasks-2");
         // A detached share worktree is left alone.
         yield* git(sharePath, "switch", "--detach");
-        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        expect(yield* apps.revert("tasks-2")).toEqual(kept);
         expect(yield* fs.exists(join(sharePath, "mods"))).toBe(true);
         yield* git(sharePath, "switch", shareBranch);
-        yield* apps.fork("mail-2");
+        yield* apps.fork("tasks-2");
         const checked = yield* git(clone, "rev-parse", shareBranch);
 
         // A file written after the check, while the app's own worktree goes.
@@ -1758,7 +1848,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           args[0] === "worktree" && args[1] === "remove" && args.at(-1) === fixture.path
             ? fs.writeFileString(late, "late\n").pipe(Effect.orDie)
             : Effect.void;
-        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        expect(yield* apps.revert("tasks-2")).toEqual(kept);
         fixture.local.beforeGit = undefined;
         expect(yield* apps.status()).toEqual({ apps: {} });
         expect(yield* fs.exists(fixture.path)).toBe(false);
@@ -1771,7 +1861,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           args[0] === "worktree" && args[1] === "remove" && args.at(-1) === sharePath
             ? commitLate().pipe(Effect.orDie)
             : Effect.void;
-        expect(yield* apps.revert("mail-2")).toEqual(kept);
+        expect(yield* apps.revert("tasks-2")).toEqual(kept);
         fixture.local.beforeGit = undefined;
         expect(yield* git(clone, "rev-parse", shareBranch)).not.toBe(checked);
         expect(yield* git(clone, "log", "-1", "--format=%s", shareBranch)).toBe("Late draft");
@@ -1789,22 +1879,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           "not_forked",
         );
         expect(fixture.calls).toHaveLength(0);
-        yield* apps.fork("mail-2");
-        expect((yield* apps.select("mail-2", "custom").pipe(Effect.flip)).reason).toBe(
+        yield* apps.fork("tasks-2");
+        expect((yield* apps.select("tasks-2", "custom").pipe(Effect.flip)).reason).toBe(
           "build_not_ready",
         );
         fixture.local.dirty = true;
-        expect((yield* apps.resync("mail-2").pipe(Effect.flip)).reason).toBe("dirty");
+        expect((yield* apps.resync("tasks-2").pipe(Effect.flip)).reason).toBe("dirty");
         fixture.local.branch = "integrate";
-        expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).reason).toBe(
+        expect((yield* apps.publish("tasks-2", "Change").pipe(Effect.flip)).reason).toBe(
           "wrong_branch",
         );
         fixture.local.branch = branch;
         fixture.local.fail = "commit";
-        expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).message).toBe(
+        expect((yield* apps.publish("tasks-2", "Change").pipe(Effect.flip)).message).toBe(
           "Custom app commit changes failed: fixture command failure",
         );
-        expect((yield* apps.status()).apps["mail-2"]?.build.state).toBe("none");
+        expect((yield* apps.status()).apps["tasks-2"]?.build.state).toBe("none");
       }).pipe(Effect.provide(fixture.layer));
     }),
   );
@@ -1817,15 +1907,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
           fixture.install.frozenStderr = "ERR_PNPM_EAI_AGAIN  getaddrinfo registry.npmjs.org";
-          expect((yield* apps.prepare("mail-2").pipe(Effect.flip)).message).toBe(
+          expect((yield* apps.prepare("tasks-2").pipe(Effect.flip)).message).toBe(
             "Custom app install local frontend failed: ERR_PNPM_EAI_AGAIN  getaddrinfo registry.npmjs.org",
           );
           fixture.install.frozenStderr =
             "ERR_PNPM_OUTDATED_LOCKFILE  pnpm-lock.yaml is not up to date";
-          yield* apps.prepare("mail-2");
+          yield* apps.prepare("tasks-2");
           const commands = fixture.calls.map((call) => `${call.command} ${call.args.join(" ")}`);
           const fallback = commands.indexOf(
-            "pnpm --filter mail-2... install --no-frozen-lockfile --ignore-scripts",
+            "pnpm --filter tasks-2... install --no-frozen-lockfile --ignore-scripts",
           );
           expect(fallback).toBeGreaterThan(-1);
           expect(commands.indexOf("git checkout -- pnpm-lock.yaml")).toBeGreaterThan(fallback);
@@ -1844,7 +1934,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           host: "github.com",
           login: "octocat",
         });
-        yield* apps.fork("mail-2");
+        yield* apps.fork("tasks-2");
         expect(fixture.calls[2]?.args.slice(0, 2)).toEqual(["auth", "status"]);
         expect(fixture.calls.find((call) => call.args.includes("user"))).toBeDefined();
       }).pipe(Effect.provide(fixture.layer));
@@ -1858,7 +1948,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         const apps = yield* CustomApps.CustomApps;
         fixture.auth.repoStatus = 404;
         expect((yield* apps.githubAuth).labsAccess).toBe("denied");
-        expect((yield* apps.fork("mail-2").pipe(Effect.flip)).reason).toBe("labs_access_denied");
+        expect((yield* apps.fork("tasks-2").pipe(Effect.flip)).reason).toBe("labs_access_denied");
         fixture.auth.repoStatus = 503;
         expect((yield* apps.githubAuth.pipe(Effect.flip)).operation).toBe(
           "check Labs repository access",
@@ -1875,7 +1965,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
         expect((yield* apps.githubAuth).signedIn).toBe(false);
-        const error = yield* apps.fork("mail-2").pipe(Effect.flip);
+        const error = yield* apps.fork("tasks-2").pipe(Effect.flip);
         expect(error.reason).toBe("github_not_signed_in");
         expect(error.message).toContain("Sign in to GitHub to make your own version");
         expect(fixture.calls.every((call) => call.command === "gh")).toBe(true);
@@ -1884,7 +1974,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           url: "https://github.com/login/device",
         });
         expect((yield* apps.githubAuth).signedIn).toBe(true);
-        expect((yield* apps.fork("mail-2")).branch).toBe(branch);
+        expect((yield* apps.fork("tasks-2")).branch).toBe(branch);
       }).pipe(Effect.provide(fixture.layer), (effect) =>
         withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
       );
@@ -1897,7 +1987,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       fixture.auth.signedIn = false;
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        expect((yield* apps.fork("mail-2")).branch).toBe(branch);
+        expect((yield* apps.fork("tasks-2")).branch).toBe(branch);
         const gh = fixture.calls.find((call) => call.command === "gh");
         expect(gh?.env).toMatchObject({
           GH_TOKEN: "fixture-token",
@@ -1930,17 +2020,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         const fixture = yield* setup();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          expect(yield* apps.listMods()).toEqual({
+          expect(yield* apps.listMods("tasks-2")).toEqual({
             mods: [],
           });
           expect(fixture.calls).toHaveLength(0);
 
-          yield* apps.fork("mail-2");
+          yield* apps.fork("tasks-2");
           const manifest = {
             id: "mail-triage-lanes",
             name: "Triage lanes",
             tagline: "Sort the inbox.",
-            app: "mail-2",
+            app: "tasks-2",
             author: { name: "Labs Author", github: "labs-author" },
             version: "2.0.0",
             previewKind: "board",
@@ -1960,7 +2050,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           };
           fixture.local.fail = "fetch";
           const { author, ...fields } = manifest;
-          expect(yield* apps.listMods()).toEqual({
+          expect(yield* apps.listMods("tasks-2")).toEqual({
             mods: [
               {
                 ...fields,
@@ -1976,11 +2066,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           fixture.local.logOutput = [
             sha,
             updatedAt,
-            "custom(mail-2): Add 3-Lane Triage Board",
+            "custom(tasks-2): Add 3-Lane Triage Board",
             "Mod: mail-triage-lanes@1.0.0\n",
           ].join("\u001f");
           const published = yield* apps.publish(
-            "mail-2",
+            "tasks-2",
             "Add 3-Lane Triage Board",
             "mail-triage-lanes@1.0.0",
           );
@@ -1988,34 +2078,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             (call) => call.command === "git" && call.args[0] === "commit",
           );
           expect(commitCall?.args[2]).toBe(
-            "custom(mail-2): Add 3-Lane Triage Board\n\nMod: mail-triage-lanes@1.0.0",
+            "custom(tasks-2): Add 3-Lane Triage Board\n\nMod: mail-triage-lanes@1.0.0",
           );
           expect(published.installedMods).toEqual([
             {
               id: "mail-triage-lanes@1.0.0",
               commitSha: sha,
-              subject: "custom(mail-2): Add 3-Lane Triage Board",
+              subject: "custom(tasks-2): Add 3-Lane Triage Board",
               appliedAt: updatedAt,
             },
           ]);
 
           fixture.local.fail = "log";
-          expect((yield* apps.revertMod("mail-2", sha).pipe(Effect.flip)).reason).toBe(
+          expect((yield* apps.revertMod("tasks-2", sha).pipe(Effect.flip)).reason).toBe(
             "invalid_input",
           );
           fixture.local.fail = "";
           const one = fixture.local.logOutput;
           fixture.local.logOutput = [one, one.replace(sha, sha.slice(0, 39) + "b")].join("\u001e");
-          expect((yield* apps.revertMod("mail-2", sha.slice(0, 7)).pipe(Effect.flip)).reason).toBe(
+          expect((yield* apps.revertMod("tasks-2", sha.slice(0, 7)).pipe(Effect.flip)).reason).toBe(
             "invalid_input",
           );
           expect(fixture.calls.some((call) => call.args[0] === "revert")).toBe(false);
           fixture.local.logOutput = one;
           fixture.local.fail = "revert";
-          expect((yield* apps.revertMod("mail-2", sha).pipe(Effect.flip)).reason).toBe("command");
+          expect((yield* apps.revertMod("tasks-2", sha).pipe(Effect.flip)).reason).toBe("command");
           expect(fixture.local.logOutput).toBe(one);
           fixture.local.fail = "";
-          const reverted = yield* apps.revertMod("mail-2", sha);
+          const reverted = yield* apps.revertMod("tasks-2", sha);
           expect(reverted.conflicts).toEqual([]);
           expect(reverted.record?.installedMods).toBeUndefined();
           expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
@@ -2034,7 +2124,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           id,
           name: id,
           tagline: "A labs mod.",
-          app: "mail-2",
+          app: "tasks-2",
           author: { name: "Labs Author", github: "labs-author" },
           version,
           previewKind: "board",
@@ -2061,28 +2151,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           const apps = yield* CustomApps.CustomApps;
           // An interrupted clone leaves .git without origin/main.
           yield* git(fixture.base, "init", clone);
-          expect(yield* apps.listMods()).toEqual({
+          expect(yield* apps.listMods("tasks-2")).toEqual({
             mods: [],
           });
           yield* fixture.fs.remove(clone, { recursive: true });
           yield* git(fixture.root, "clone", "--filter=blob:none", "--no-checkout", labs.url, clone);
           // Offline before the first listing, no recipe blob is on disk yet.
           yield* git(clone, "remote", "set-url", "origin", labs.offlineUrl);
-          expect(yield* apps.listMods()).toEqual({
+          expect(yield* apps.listMods("tasks-2")).toEqual({
             mods: [],
           });
           yield* git(clone, "remote", "set-url", "origin", labs.url);
           const first = { mods: [recipe("mail-triage-lanes", "1.0.0")] };
-          expect(yield* apps.listMods()).toEqual(first);
+          expect(yield* apps.listMods("tasks-2")).toEqual(first);
           // A fetch moves origin/main to a commit whose new blobs aren't on disk.
           yield* writeMod("mail-triage-lanes", "2.0.0");
           yield* writeMod("mail-compact-rows", "1.0.0");
           yield* labs.commit("Update triage lanes and add compact rows");
           yield* git(clone, "fetch", "origin", "+refs/heads/main:refs/remotes/origin/main");
           yield* git(clone, "remote", "set-url", "origin", labs.offlineUrl);
-          expect(yield* apps.listMods()).toEqual(first);
+          expect(yield* apps.listMods("tasks-2")).toEqual(first);
           yield* git(clone, "remote", "set-url", "origin", labs.url);
-          expect(yield* apps.listMods()).toEqual({
+          expect(yield* apps.listMods("tasks-2")).toEqual({
             mods: [recipe("mail-compact-rows", "1.0.0"), recipe("mail-triage-lanes", "2.0.0")],
           });
         }).pipe(Effect.provide(fixture.layer));
@@ -2098,14 +2188,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       };
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const unknown = yield* apps.installMod("mail-2", "mail-zero-inbox").pipe(Effect.flip);
+        const unknown = yield* apps.installMod("tasks-2", "mail-zero-inbox").pipe(Effect.flip);
         expect(unknown.reason).toBe("unknown_mod");
         expect(unknown.message).toContain("custom_app_list_mods");
-        const invalid = yield* apps.installMod("mail-2", "../mail-triage-lanes").pipe(Effect.flip);
+        const invalid = yield* apps.installMod("tasks-2", "../mail-triage-lanes").pipe(Effect.flip);
         expect(invalid.reason).toBe("invalid_input");
-        const wrongApp = yield* apps
-          .installMod("calendar-2", "mail-triage-lanes")
-          .pipe(Effect.flip);
+        const wrongApp = yield* apps.installMod("brain-2", "mail-triage-lanes").pipe(Effect.flip);
         expect(wrongApp.reason).toBe("wrong_app");
         expect(fixture.calls.some((call) => call.args[0] === "worktree")).toBe(false);
         expect(fixture.calls.some((call) => call.command === "pnpm")).toBe(false);
@@ -2120,7 +2208,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       fixture.auth.signedIn = false;
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const error = yield* apps.installMod("mail-2", "mail-triage-lanes").pipe(Effect.flip);
+        const error = yield* apps.installMod("tasks-2", "mail-triage-lanes").pipe(Effect.flip);
         expect(error.reason).toBe("github_not_signed_in");
         expect(fixture.calls.every((call) => call.command === "gh")).toBe(true);
       }).pipe(Effect.provide(fixture.layer), (effect) =>
@@ -2140,14 +2228,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         };
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          const installed = yield* apps.installMod("mail-2", "mail-labs-only");
+          const installed = yield* apps.installMod("tasks-2", "mail-labs-only");
           expect(installed).toMatchObject({
             path: fixture.path,
-            appPath: fixture.join(fixture.path, "templates", "mail-2"),
+            appPath: fixture.join(fixture.path, "templates", "tasks-2"),
             branch,
             record: {
               mode: "custom",
-              localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+              localPreview: { url: "http://127.0.0.1:4321/tasks-2" },
             },
             mod: {
               id: "mail-labs-only",
@@ -2172,11 +2260,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           fixture.local.logOutput = [
             sha,
             updatedAt,
-            "custom(mail-2): Add the labs-only mod",
+            "custom(tasks-2): Add the labs-only mod",
             `Mod: ${installed.modTrailer}\n`,
           ].join("\u001f");
           const published = yield* apps.publish(
-            "mail-2",
+            "tasks-2",
             "Add the labs-only mod",
             installed.modTrailer,
           );
@@ -2184,12 +2272,69 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
             (call) => call.command === "git" && call.args[0] === "commit",
           );
           expect(commitCall?.args[2]).toBe(
-            `custom(mail-2): Add the labs-only mod\n\nMod: mail-labs-only@${modRevision}`,
+            `custom(tasks-2): Add the labs-only mod\n\nMod: mail-labs-only@${modRevision}`,
           );
           expect(published.installedMods?.map((mod) => mod.id)).toEqual([
             `mail-labs-only@${modRevision}`,
           ]);
         }).pipe(Effect.provide(fixture.layer));
       }),
+  );
+
+  // The public apps never reach Labs: no Labs URL, no Labs access check and no sign-in.
+  it.effect.each(["mail-2", "calendar-2"])(
+    "forks %s from the public repository while signed out of GitHub",
+    (publicId) =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ appId: publicId });
+        fixture.auth.signedIn = false;
+        fixture.auth.repoStatus = 404;
+        fixture.local.branch = "custom/local/" + publicId;
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const forked = yield* apps.fork(publicId);
+          expect(forked.branch).toBe("custom/local/" + publicId);
+          yield* apps.resync(publicId);
+          const prepared = yield* apps.prepare(publicId);
+          expect(prepared.record.previewMode).toBe("local-server");
+          const env = fixture.starts.at(-1)?.env;
+          expect(env).toMatchObject({
+            AGENT_NATIVE_DEFAULT_SKIN: "house",
+            AGENT_NATIVE_INCLUDE_REFERENCE_SKIN: "0",
+          });
+          // The House default is environment only: no other skin or theme override reaches the
+          // runner, and the preview URL carries no query, so URL params and saved preferences win.
+          expect(
+            Object.keys(env ?? {})
+              .filter((name) => /SKIN|THEME/i.test(name))
+              .sort(),
+          ).toEqual(["AGENT_NATIVE_DEFAULT_SKIN", "AGENT_NATIVE_INCLUDE_REFERENCE_SKIN"]);
+          const previewUrl = (yield* apps.status()).apps[publicId]?.localPreview?.url ?? "";
+          expect(previewUrl).toBe("http://127.0.0.1:4321/" + publicId);
+          expect(new URL(previewUrl).search).toBe("");
+          const calls = fixture.calls.map((call) => `${call.command} ${call.args.join(" ")}`);
+          expect(calls.some((call) => call.includes("BuilderIO/agent-native.git"))).toBe(true);
+          expect(calls.some((call) => call.includes("agent-native-labs"))).toBe(false);
+          expect(calls.some((call) => call.includes("custom/local/" + publicId))).toBe(true);
+          expect((yield* apps.status()).apps[publicId]).toBeDefined();
+        }).pipe(Effect.provide(fixture.layer), (effect) =>
+          withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+        );
+      }),
+  );
+
+  it.effect("keeps asking for Labs access for an app that is not public", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      fixture.auth.signedIn = false;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const error = yield* apps.fork("tasks-2").pipe(Effect.flip);
+        expect(error.reason).toBe("github_not_signed_in");
+        expect(fixture.calls.every((call) => call.command === "gh")).toBe(true);
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+      );
+    }),
   );
 });

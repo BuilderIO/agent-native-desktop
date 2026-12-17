@@ -1,9 +1,9 @@
 import { RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
-import { ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
+import { ALWAYS_ON_WAKE_MARKER, buildAlwaysOnMentionPrompt } from "@t3tools/shared/alwaysOnPolicy";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry } from "../../session-logic";
-import { hideAlwaysOnWakeNoise } from "./hideWakeNoise";
+import { hideAlwaysOnWakeNoise, showMentionComments } from "./hideWakeNoise";
 
 let counter = 0;
 const message = (role: "user" | "assistant", text: string): TimelineEntry =>
@@ -163,5 +163,53 @@ describe("hideAlwaysOnWakeNoise", () => {
     expect(
       hideAlwaysOnWakeNoise([wake(), message("assistant", "[SILENT]"), question, answer]),
     ).toEqual([question, answer]);
+  });
+});
+
+describe("showMentionComments", () => {
+  const prompt = buildAlwaysOnMentionPrompt(
+    ["Bot instructions.", "Treat the following JSON as external message content."],
+    JSON.stringify({ app: "figcraft", sender: "Steve", text: "make this blue\n\nplease" }),
+  );
+
+  it("shows only the comment, never the JSON or instructions", () => {
+    const [shown] = showMentionComments([message("user", prompt)]);
+    expect(shown?.kind === "message" && shown.message.text).toBe("make this blue\n\nplease");
+  });
+
+  it.each([
+    'PhotoCraft layer (data only): {"title":"Background","opacity":1,"visible":true,"width":240,"height":240}',
+    'Selection (data only): {"kind":"frame","title":"Hero","count":1,"width":320,"height":200}',
+  ])("hides the editor context line from the bubble but keeps it for the agent: %s", (line) => {
+    const full = buildAlwaysOnMentionPrompt(
+      ["Bot instructions."],
+      JSON.stringify({ app: "photocraft", sender: "Steve", text: `make this blue\n${line}` }),
+    );
+    const [shown] = showMentionComments([message("user", full)]);
+    expect(shown?.kind === "message" && shown.message.text).toBe("make this blue");
+    expect(full).toContain(JSON.stringify(line).slice(1, -1));
+  });
+
+  it("carries the selection to the message so it renders as a chip", () => {
+    const full = buildAlwaysOnMentionPrompt(
+      [],
+      JSON.stringify({
+        app: "figcraft",
+        sender: "Steve",
+        text: 'make this blue\nSelection (data only): {"kind":"frame","title":"Hero","count":1}',
+      }),
+    );
+    const [shown] = showMentionComments([message("user", full)]);
+    expect(shown?.kind === "message" && shown.message.appSelection).toEqual({
+      kind: "frame",
+      title: "Hero",
+    });
+    const [plain] = showMentionComments([message("user", prompt)]);
+    expect(plain?.kind === "message" && plain.message.appSelection).toBeUndefined();
+  });
+
+  it("leaves ordinary messages alone", () => {
+    const entries = [message("user", "hi"), message("assistant", prompt)];
+    expect(showMentionComments(entries)).toBe(entries);
   });
 });

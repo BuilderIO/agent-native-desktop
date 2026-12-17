@@ -28,15 +28,31 @@ import {
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
+import { buildSourceEdits } from "../launcher/applySourceDraft";
+import {
+  acquireById,
+  visibleChatEditor,
+  visibleSourceWorkspace,
+  waitForModLoaded,
+} from "../launcher/library";
+import { latestSourceTurn, preparedSourceCheckout } from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
   editVisibleSelection,
   readSelectedChart,
+  readVisibleScene,
+  setVisibleBackground,
+  updateVisibleScene,
 } from "../launcher/editorBridge";
 import {
+  AppAcquireRequest,
+  EditorApplySourceRequest,
+  EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
+  EditorSceneReadRequest,
+  EditorSceneUpdateRequest,
   EditorSelectionRequest,
   GitContextRequest,
   WorkspaceAppPaneInput,
@@ -51,10 +67,15 @@ import { previewEnvironment } from "~/state/preview";
 
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
+    AppAcquireRequest,
     EditorContentRequest,
     EditorSelectionRequest,
+    EditorSceneUpdateRequest,
+    EditorBackgroundRequest,
+    EditorSceneReadRequest,
     GitContextRequest,
     EditorChartReadRequest,
+    EditorApplySourceRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
       app: Schema.String,
@@ -120,6 +141,35 @@ export function WorkspaceAppAutomation({
               // Bound to the shared diff's conversation, not to the visible thread: the server only
               // asks for the conversation it bound to the calling discussion.
               response = await readSharedGit(input.conversationId);
+            } else if (input.operation === "applySource") {
+              // Builds the visible side chat's checkout (its mod workspace, or the checkout this
+              // chat's first turn prepared) only when this chat's latest turn started clean;
+              // earlier unsaved edits fall back to Review. A build another turn already started
+              // saved nothing for this turn, so it reports no changes of its own.
+              const id = visibleThread ? visibleChatEditor() : null;
+              const workspace =
+                id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
+              const turn =
+                id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
+              const built =
+                id && workspace && turn?.digest === ""
+                  ? await buildSourceEdits(id, workspace, undefined, turn.messageId)
+                  : null;
+              response =
+                !id || !workspace
+                  ? { applied: false, reason: "failed" }
+                  : !built
+                    ? { applied: false, reason: "changed" }
+                    : built.applied
+                      ? built.owner === turn?.messageId
+                        ? {
+                            applied: true,
+                            // Saved is not loaded: report whether the open app reloaded the new
+                            // build, so the agent checks the screen before claiming success.
+                            loaded: await waitForModLoaded(built.changeId, 15_000),
+                          }
+                        : { applied: false, reason: "clean" }
+                      : built;
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
@@ -129,6 +179,26 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "updateElements") {
+              response = {
+                applied: await updateVisibleScene(
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
+            } else if (input.operation === "setBackground") {
+              response = {
+                applied: await setVisibleBackground(
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
+            } else if (input.operation === "acquireApp") {
+              response = isVisible(request.threadId)
+                ? await acquireById(input.app, input.action)
+                : { status: "unavailable" };
+            } else if (input.operation === "readElements") {
+              response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "liveContext") {
               const visiblePane = () =>
                 effectiveWorkspaceAppMode() === "panel" ? peekWorkspaceAppView() : null;

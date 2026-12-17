@@ -8,6 +8,7 @@ import {
   setAppUrlOverrides,
 } from "@agent-native/shell/appProfile";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
@@ -77,8 +78,8 @@ vi.mock("electron", () => ({
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as BrowserSession from "./BrowserSession.ts";
+import { configureSystemBrowserOAuth, OAUTH_HANDOFF_HEADER } from "./SystemBrowserOAuth.ts";
 import {
   prepareDisplayCaptureIntent,
   isClipsCaptureSession,
@@ -645,12 +646,14 @@ describe("BrowserSession", () => {
       const calls = browserSession.webRequest.onBeforeSendHeaders.mock.calls;
       assert.strictEqual(calls.length, 1);
       const [filter, listener] = calls[0] ?? [];
-      assert.deepStrictEqual(filter, {
-        urls: ["https://teams.cloud.microsoft/*", "https://teams.microsoft.com/*"],
-      });
-      const send = (requestHeaders: Record<string, string>) => {
+      assert.deepStrictEqual(filter, { urls: ["http://*/*", "https://*/*"] });
+      const send = (
+        requestHeaders: Record<string, string>,
+        url = "https://teams.microsoft.com/v2/",
+        resourceType = "xhr",
+      ) => {
         let response: { requestHeaders?: Record<string, string> } | undefined;
-        listener({ requestHeaders }, (next: typeof response) => {
+        listener({ url, resourceType, requestHeaders }, (next: typeof response) => {
           response = next;
         });
         return response;
@@ -663,6 +666,7 @@ describe("BrowserSession", () => {
         assert.strictEqual(requestHeaders[key], nativeUserAgent);
       }
       assert.deepStrictEqual(send({ Accept: "*/*" }), {});
+      assert.deepStrictEqual(send({ "User-Agent": nativeUserAgent }, "https://example.com/"), {});
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1426,6 +1430,107 @@ describe("BrowserSession", () => {
       contents.navigate(`${CRM_APP_ORIGIN}/apps/clips`);
       assert.deepStrictEqual(yield* Effect.promise(() => capture), {});
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("adds the renderer's client hints to secure navigations, which Electron omits", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      const partition = yield* browserSessions.getPartition("scope-a");
+      yield* browserSessions.getSession("scope-a");
+      const [, listener] =
+        sessions.get(partition)?.webRequest.onBeforeSendHeaders.mock.calls[0] ?? [];
+      const send = (url: string, resourceType: string, requestHeaders: Record<string, string>) => {
+        let response: { requestHeaders?: Record<string, string> } | undefined;
+        listener({ url, resourceType, requestHeaders }, (next: typeof response) => {
+          response = next;
+        });
+        return response;
+      };
+      const hints = BrowserSession.lowEntropyClientHints(
+        process.versions.chrome ?? "",
+        yield* HostProcess.Platform,
+      );
+
+      for (const [url, resourceType] of [
+        ["https://example.com/login", "mainFrame"],
+        ["http://localhost:3000/", "subFrame"],
+        ["http://127.0.0.1:3000/", "mainFrame"],
+      ] as const) {
+        assert.deepStrictEqual(send(url, resourceType, { Accept: "text/html" }), {
+          requestHeaders: { Accept: "text/html", ...hints },
+        });
+      }
+      // Chromium sends no hints to insecure origins, and subresources already carry the renderer's own.
+      assert.deepStrictEqual(send("http://example.com/", "mainFrame", {}), {});
+      assert.deepStrictEqual(send("https://example.com/api", "xhr", {}), {});
+      assert.deepStrictEqual(
+        send("https://example.com/", "mainFrame", { "Sec-CH-UA": '"Chromium";v="1"' }),
+        {},
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it("builds the client hints Electron 44's renderer sends", () => {
+    assert.deepStrictEqual(BrowserSession.lowEntropyClientHints("152.0.7977.169", "linux"), {
+      "sec-ch-ua": '"Not?A_Brand";v="24", "Chromium";v="152"',
+      "sec-ch-ua-mobile": "?0",
+      "sec-ch-ua-platform": '"Linux"',
+    });
+    assert.strictEqual(
+      BrowserSession.lowEntropyClientHints("152.0.7977.169", "darwin")["sec-ch-ua-platform"],
+      '"macOS"',
+    );
+  });
+
+  it.effect(
+    "preserves app OAuth handoff headers alongside client hints on secure app navigations",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            configureSystemBrowserOAuth({
+              scheme: "t3code",
+              openExternal: async () => true,
+            }),
+          ),
+          () => Effect.sync(() => configureSystemBrowserOAuth(undefined)),
+        );
+        const browserSessions = yield* BrowserSession.BrowserSession;
+        const scope = JSON.stringify(["local", encodeAppProfileId("beta", "dispatch")]);
+        const partition = yield* browserSessions.getPartition(scope, true, "agent-native-app");
+        yield* browserSessions.getSession(scope, true, "agent-native-app");
+        const [, listener] =
+          sessions.get(partition)?.webRequest.onBeforeSendHeaders.mock.calls[0] ?? [];
+        const send = (
+          url: string,
+          resourceType: string,
+          requestHeaders: Record<string, string>,
+        ) => {
+          let response: { requestHeaders?: Record<string, string> } | undefined;
+          listener({ url, resourceType, requestHeaders }, (next: typeof response) => {
+            response = next;
+          });
+          return response;
+        };
+        const hints = BrowserSession.lowEntropyClientHints(
+          process.versions.chrome ?? "",
+          yield* HostProcess.Platform,
+        );
+        assert.deepStrictEqual(
+          send(
+            "https://labs.agent-native.com/dispatch/_agent-native/google/auth-url?desktop=1",
+            "mainFrame",
+            { Accept: "text/html" },
+          ),
+          {
+            requestHeaders: {
+              Accept: "text/html",
+              ...hints,
+              [OAUTH_HANDOFF_HEADER]: "t3code",
+            },
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
   it.effect("grants preview permissions through both the request and check handlers", () =>

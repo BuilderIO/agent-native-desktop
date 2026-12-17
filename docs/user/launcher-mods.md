@@ -61,14 +61,6 @@ Reviewers use the same checklist as below, on the exact pull request head:
 
 Until `community-mods/t3/manifest.json` exists on `main`, Refresh says "The public mod catalog is not published yet." and Submit still saves the file.
 
-## Review a private submission
-
-Reviewers can opt in to the private queue by launching the app with `AGENT_NATIVE_PRIVATE_MOD_CATALOG=1` and a GitHub CLI signed into a team account. Without it, the app never runs `gh` or reads the signed-in account.
-
-1. **Submit for review** opens a proposal in the private team review queue. An authorized reviewer checks the complete diff, including new files, for secrets, unexpected data access and unrelated changes. Preview runs contributor code. Use an isolated profile with no personal accounts and only build changes you trust.
-2. Confirm one new JSON file under `reviewed/t3/<base>/<id>.t3mod.json`. The [catalog](../../apps/desktop/src/electron/ModCatalog.ts) derives the ID from SHA-256 of the base followed by the patch. Review and test the exact proposed head. Close to reject or merge to accept. Any public distribution needs separate human approval.
-3. In a second profile with access, choose **Mod Store → Refresh T3 mods**. Pending changes stay hidden. These private GitHub actions require a signed-in GitHub CLI. **Get** opens code review. Check the same view in preview, after Keep and after relaunch. **Roll back** restores the previous edition. Save or discard outstanding drafts first. Rollback supports the last change, not arbitrary removal from the middle of a stack.
-
 [Source editions](../../apps/desktop/src/electron/SourceEditions.ts) fetch the pinned commit, limit edits to supported text under `apps/web/src`, install the filtered pnpm workspace with a frozen lockfile and lifecycle scripts disabled, and run `vp build --outDir <candidate>` in `apps/web`. Keep checks the reviewed source and build. Reapplying an exact patch on its base gives reproducible source. Builds can differ across environments.
 
 A mod for a different base cannot be applied directly. A newer approved pin can replay the saved tree in a separate checkout using a three-way merge. A conflict or failed build leaves the working edition in place. Review any adaptation as a new change. [Replay tests](../../apps/desktop/src/electron/SourceEditions.test.ts) and [editor replay tests](../../apps/desktop/src/electron/EditorSourceEditions.test.ts) exercise both outcomes.
@@ -99,4 +91,4 @@ Set `head` to the full pending commit from the list before running show. Inspect
 - **download** counts a verified catalog page saved by Refresh. All compatible entries on that page download together, even if nobody clicks Get.
 - **install** counts Keep after applying and previewing that exact catalog change in one session. An edited draft, discarded preview or failed save adds nothing. Reopening, repeating a refresh or reinstalling on that profile adds nothing. Rollback changes the active Installed badge without erasing history.
 
-A random identifier stays in each local catalog cache. The repository receives a per-mod digest in Git refs, with no account names or prompts. Counts are best effort. A missing or unwritable repository can miss an event, and clearing a profile can create a new identity. These totals are unsuitable for prizes based on verified people. The private GitHub catalog has no activity reporting.
+A random identifier stays in each local catalog cache. The repository receives a per-mod digest in Git refs, with no account names or prompts. Counts are best effort. A missing or unwritable repository can miss an event, and clearing a profile can create a new identity. These totals are unsuitable for prizes based on verified people.

@@ -4,7 +4,7 @@ import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { modJobStore } from "./modJobs";
 import { featuredT3Mods, StoreMods } from "./StoreMods";
@@ -33,6 +33,8 @@ vi.mock("./library", async (original) => ({
 }));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.unstubAllGlobals();
+
+const removeFromMenu = () => page.getByRole("menuitem", { name: "Remove", exact: true }).click();
 
 it("fills Discover from eligible revisions and retains only the current visit’s live controls", () => {
   const ranked = Array.from({ length: 9 }, (_, index) => ({
@@ -257,14 +259,17 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   finished = true;
   await screen.rerender(view());
   await vi.waitFor(() => expect([...started]).toEqual([items[0]!.id, items[2]!.id, items[1]!.id]));
-  await expect.element(screen.getByRole("button", { name: "Remove Compact rows" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Manage Compact rows" })).toBeVisible();
   const group = screen.getByRole("button", { name: "Undo last change" });
-  const single = screen.getByRole("button", { name: "Undo", exact: true });
   await expect.element(group).not.toBeInTheDocument();
-  await expect.element(single).toBeEnabled();
+  await screen.getByRole("button", { name: "Manage Batch compression" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Undo", exact: true })).toBeEnabled();
+  await userEvent.keyboard("{Escape}");
   await page.viewport(400, 740);
   await screen.rerender(view("compact"));
-  await expect.element(single).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Batch compression" }))
+    .not.toBeInTheDocument();
   await expect.element(group).not.toBeInTheDocument();
   await expect.element(screen.getByText("Compact rows, Duplicate titles")).not.toBeInTheDocument();
   await screen.rerender(managementView());
@@ -276,7 +281,8 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   await screen.rerender(view());
   await expect.element(group).not.toBeInTheDocument();
   for (const mod of mods) await screen.getByRole("button", { name: "Get " + mod.name }).click();
-  await screen.getByRole("button", { name: "Remove Compact rows" }).click();
+  await screen.getByRole("button", { name: "Manage Compact rows" }).click();
+  await removeFromMenu();
   await expect.element(screen.getByRole("button", { name: "Get Compact rows" })).toBeVisible();
   expect([...started]).toEqual(["squoosh:second", items[1]!.id]);
 
@@ -296,7 +302,7 @@ it("adds two T3 mods and an editor without blocking the next card, and reconnect
   await act(() => {
     window.dispatchEvent(new Event("launcher-source-updated"));
   });
-  await expect.element(screen.getByRole("button", { name: "Remove Compact rows" })).toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Manage Compact rows" })).toBeEnabled();
   await act(async () => late.reject(new Error("Delayed response")));
   expect(modJobStore.get(job.id)?.status).toBe("succeeded");
 });
@@ -414,7 +420,7 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
   await acquire(t3App, "open");
   try {
     await using screen = await render(view);
-    const remove = screen.getByRole("button", { name: "Remove Inbox" });
+    const remove = screen.getByRole("button", { name: "Manage Inbox" });
     const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
     const finish = async () => {
       installed = operation === "undo";
@@ -424,10 +430,9 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
       });
     };
     const undoFromManagement = async () => {
-      const undo = screen.getByRole("button", { name: "Undo", exact: true });
-      await expect.element(undo).not.toBeInTheDocument();
       await screen.rerender(managementView());
-      await undo.click();
+      await screen.getByRole("button", { name: "Manage Inbox" }).click();
+      await page.getByRole("menuitem", { name: "Undo", exact: true }).click();
       await expect
         .element(screen.getByRole("progressbar", { name: "Undoing… Inbox" }))
         .toBeVisible();
@@ -435,6 +440,7 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
     await expect.element(remove).toBeEnabled();
     await expect.element(notice).not.toBeInTheDocument();
     await remove.click();
+    await removeFromMenu();
     await expect
       .element(screen.getByRole("progressbar", { name: "Removing… Inbox" }))
       .toBeVisible();
@@ -454,6 +460,7 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
     await expect.element(remove).toBeEnabled();
     await expect.element(notice).not.toBeInTheDocument();
     await remove.click();
+    await removeFromMenu();
     await expect
       .element(screen.getByRole("progressbar", { name: "Removing… Inbox" }))
       .toBeVisible();
@@ -511,7 +518,7 @@ it("only flags an open editor whose build changed and clears the warning when it
     const notice = screen.getByText(/Save your work, then close and reopen Squoosh/);
     await screen.getByRole("button", { name: "Get Batch compression" }).click();
     await expect.element(notice).toBeVisible();
-    const remove = screen.getByRole("button", { name: "Remove Batch compression" });
+    const remove = screen.getByRole("button", { name: "Manage Batch compression" });
     expect(notice.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
       remove.element().getBoundingClientRect().bottom,
     );
@@ -519,7 +526,7 @@ it("only flags an open editor whose build changed and clears the warning when it
     await act(() => setTabEdition(app.id, "t3code://squoosh.artcraft.invalid/"));
     await expect.element(notice).not.toBeInTheDocument();
     await expect
-      .element(screen.getByRole("button", { name: "Remove Batch compression" }))
+      .element(screen.getByRole("button", { name: "Manage Batch compression" }))
       .toBeVisible();
   } finally {
     closeEditor(t3App.id);
@@ -582,7 +589,7 @@ it("recovers reviewed mod polling after a transient reviewedList error during an
     .toBeVisible();
   await vi.waitFor(
     async () => {
-      await expect.element(screen.getByRole("button", { name: "Remove Inbox" })).toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Manage Inbox" })).toBeVisible();
     },
     { timeout: 3000, interval: 100 },
   );
@@ -629,7 +636,7 @@ it("manages installed local mods alongside workspace selections without installi
       />
     </GTProvider>,
   );
-  const remove = screen.getByRole("button", { name: "Remove Code window" });
+  const remove = screen.getByRole("button", { name: "Manage Code window" });
   await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
   await expect.element(remove).toBeEnabled();
   source.mockRejectedValueOnce(new Error("Unavailable"));
@@ -654,6 +661,7 @@ it("manages installed local mods alongside workspace selections without installi
   await screen.getByRole("button", { name: "Retry" }).click();
   await expect.element(filter).toHaveTextContent("Excalidraw");
   await remove.click();
+  await removeFromMenu();
   await expect.element(remove).not.toBeInTheDocument();
   expect(source).toHaveBeenCalledWith({ action: "reviewedRemove", ids: ["excalidraw:code"] });
   expect(change).not.toHaveBeenCalled();

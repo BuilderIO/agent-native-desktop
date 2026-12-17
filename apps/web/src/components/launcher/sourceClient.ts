@@ -1,3 +1,4 @@
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
@@ -114,13 +115,19 @@ export type SourceStatus = {
   updateError?: string;
   hostCapabilities?: readonly string[];
 };
+type BuildCommand = "status" | "pause" | "resume" | "rebuild";
 type Request = {
+  command?: BuildCommand;
   /** A prerequisite Get stages the runtime without opening an app. */
   background?: boolean;
   requestId?: string;
   deferMacAgents?: boolean;
   ids?: readonly string[];
   action:
+    | "productionBuild"
+    | "nativeWindow"
+    | "nativeSelection"
+    | "windowWidth"
     | "cancelOpen"
     | "reviewedAdapt"
     | "reviewedInspect"
@@ -179,6 +186,10 @@ type Request = {
     | "editorSave"
     | "editorDiscard"
     | "editorRollback"
+    | "editorCheckpoints"
+    | "editorCheckpointSave"
+    | "editorCheckpointRestore"
+    | "editorViewOriginal"
     | "editorUpgrade"
     | "editorShare"
     | "editorExport"
@@ -201,6 +212,9 @@ type Request = {
     | "save"
     | "discard"
     | "rollback"
+    | "checkpoints"
+    | "checkpointSave"
+    | "checkpointRestore"
     | "apply"
     | "submit"
     | "sync"
@@ -210,6 +224,9 @@ type Request = {
     | "dock"
     | "shortcut"
     | "desktopShortcut"
+    | "macAppStatus"
+    | "macAppInstall"
+    | "macAppRemove"
     | "standaloneStatus"
     | "standaloneInstall"
     | "standaloneOpen"
@@ -299,15 +316,21 @@ type Request = {
   revision?: string;
   editionId?: string;
   enabled?: boolean;
+  macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
+  listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
+  checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
   gitAction?: string;
   gitParams?: Record<string, unknown>;
   gitRepo?: string;
   gitMod?: string;
+  nativeWindowMode?: "side-by-side" | "off";
+  nativeProcess?: string;
+  windowWidth?: number;
   appflowyAction?: string;
   appflowyParams?: Record<string, unknown>;
   dbeaverAction?: string;
@@ -352,9 +375,12 @@ export type ReviewReceipt = {
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {
+  paused?: boolean;
   cancelled?: boolean;
   hasProposal?: boolean;
   proposalStamp?: string;
+  /** localSave kept a new version rather than the one already saved. */
+  changed?: boolean;
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
@@ -362,6 +388,7 @@ type Reply = Partial<SourceStatus> & {
   receiptError?: string;
   publicMods?: PublishedMod[];
   downloaded?: boolean;
+  macApp?: { supported: boolean; installed: boolean };
   github?: {
     repo: string;
     revision: string;
@@ -424,19 +451,29 @@ type Reply = Partial<SourceStatus> & {
   appflowy?: AppFlowyStatus;
   appflowySource?: AppFlowySourceStatus;
   appflowyResult?: Record<string, unknown>;
+  nativeWindowMode?: "side-by-side" | "off";
+  nativeSelectedText?: string;
+  windowWidth?: number;
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";
+  checkpoints?: import("./CheckpointPopover").CheckpointEntry[];
+  dirty?: boolean;
+  /** The chosen version no longer fits the current app. */
+  conflict?: boolean;
+  /** The unmodified build and the kept edition are both on this computer. */
+  canViewOriginal?: boolean;
+  viewingOriginal?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {
     launcherPackages?: {
       t3Supported?: boolean;
       t3ShortcutSupported?: boolean;
-      source?: (request: Request) => Promise<Reply>;
+      source?: (request: Request, onPreparing?: () => void) => Promise<Reply>;
       onAppTabStopped?: (listener: (id: string, feedback?: string) => void) => () => void;
       onT3Update?: (listener: (phase: "running" | "succeeded" | "failed") => void) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
@@ -455,7 +492,19 @@ export function subscribeToT3Update(listener: (phase: "running" | "succeeded" | 
 export function subscribeToT3Window(listener: (separate: boolean) => void) {
   return bridge?.onT3WindowChange?.(listener);
 }
-export function source(request: Request) {
+export function source(request: Request, onPreparing?: () => void) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
-  return bridge.source(request);
+  return onPreparing ? bridge.source(request, onPreparing) : bridge.source(request);
+}
+
+export function supportsProductionBuild(id: string) {
+  return id === "t3" ? hasT3 : hasSource && !!editorSourceById(id);
+}
+
+export async function productionBuild(id: string, command: BuildCommand) {
+  const { paused, building } = await source({ action: "productionBuild", id, command });
+  if (typeof paused !== "boolean" || typeof building !== "boolean")
+    throw new Error("App build controls are unavailable.");
+  if (command === "rebuild") window.dispatchEvent(new Event("launcher-source-updated"));
+  return { paused, building };
 }

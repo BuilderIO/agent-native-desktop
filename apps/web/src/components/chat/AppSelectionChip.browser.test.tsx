@@ -22,9 +22,11 @@ import { AppSelectionChip } from "./AppSelectionChip";
 vi.mock("../launcher/sourceClient", () => ({
   hasT3: true,
   hasT3Shortcut: false,
+  supportsProductionBuild: () => false,
+  productionBuild: vi.fn(),
   subscribeToT3Window: () => () => {},
   hasSource: true,
-  source: async () => ({ blender: { version: "5.3.1" } }),
+  source: async () => ({ dbeaver: { version: "26.3.0" } }),
 }));
 
 const layer = {
@@ -82,7 +84,7 @@ it("rejects nested, nonfinite and oversize selection data", () => {
   });
 });
 
-it("limits the selected Blender object to its open chat pane", async () => {
+it("limits the selected DBeaver object to its open chat pane", async () => {
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <TooltipProvider>
@@ -93,7 +95,7 @@ it("limits the selected Blender object to its open chat pane", async () => {
       </TooltipProvider>
     </GTProvider>,
   );
-  const app = editors.find((editor) => editor.id === "blender")!;
+  const app = editors.find((editor) => editor.id === "dbeaver")!;
   const openChat = vi.fn();
   const unregister = registerMenuAction("chat.new", openChat);
   try {
@@ -101,7 +103,7 @@ it("limits the selected Blender object to its open chat pane", async () => {
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
     expect(openChat).toHaveBeenCalledOnce();
     await act(() => {
-      publishAppSelection("editor:blender", "blender", "Blender", {
+      publishAppSelection("editor:dbeaver", "dbeaver", "DBeaver", {
         documentId: "scene-1",
         id: "cube-1",
         title: "Hero cube",
@@ -110,9 +112,9 @@ it("limits the selected Blender object to its open chat pane", async () => {
       });
     });
     await expect.element(screen.getByText("Hero cube")).toBeVisible();
-    expect(selectedItemForSend("object-draft")?.appId).toBe("blender");
+    expect(selectedItemForSend("object-draft")?.appId).toBe("dbeaver");
     await act(() =>
-      publishAppSelection("editor:blender", "blender", "Blender", {
+      publishAppSelection("editor:dbeaver", "dbeaver", "DBeaver", {
         documentId: "scene-1",
         id: "light-2",
         title: "Key light",
@@ -135,7 +137,7 @@ it("limits the selected Blender object to its open chat pane", async () => {
       setEditor(null);
       closeEditor(app.id);
       await removeEditor(app);
-      publishAppSelection("editor:blender", "blender", "Blender", null);
+      publishAppSelection("editor:dbeaver", "dbeaver", "DBeaver", null);
     });
   }
 });

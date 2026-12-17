@@ -123,6 +123,7 @@ import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachme
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
+import { POSTHOG_MCP_SERVER, readPosthogMcpEndpoint } from "../../mcp/PosthogMcpEndpoint.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
@@ -1733,6 +1734,7 @@ export function codexThreadRuntimeParams(input: {
   readonly connectorOverrides?: Readonly<Record<string, false>>;
   readonly stdioMcpServers?: ReadonlyArray<string>;
   readonly configuredMcpServers?: ReadonlyArray<string>;
+  readonly posthogMcpUrl?: string;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly desktopSmoke?: boolean;
@@ -1776,6 +1778,9 @@ export function codexThreadRuntimeParams(input: {
           )
         : {}),
       ...input.connectorOverrides,
+      ...(input.posthogMcpUrl === undefined || input.desktopSmoke || desktopSmokeOverridesActive()
+        ? {}
+        : { [`mcp_servers.${POSTHOG_MCP_SERVER}`]: { url: input.posthogMcpUrl } }),
       ...(t3Server === undefined
         ? {}
         : {
@@ -2452,7 +2457,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               }),
             );
         // Read per thread: a workspace's project config can add its own servers.
-        const readMcpServers = (cwd: string | null | undefined) =>
+        const readCodexMcpServers = (cwd: string | null | undefined) =>
           ensureInitialized.pipe(
             Effect.andThen(
               client.request("config/read", {
@@ -2472,6 +2477,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   ),
             ),
             withAppServerDeadline("config/read"),
+          );
+        // Desktop's PostHog sign-in covers Codex too, through a loopback proxy it keeps open.
+        const readMcpServers = (cwd: string | null | undefined) =>
+          readCodexMcpServers(cwd).pipe(
+            Effect.flatMap((servers) =>
+              Effect.promise(() => readPosthogMcpEndpoint(serverConfig.stateDir)).pipe(
+                Effect.map((posthogMcpUrl) =>
+                  posthogMcpUrl === undefined ? servers : { ...servers, posthogMcpUrl },
+                ),
+              ),
+            ),
           );
         const now = yield* DateTime.now;
         const session = providerSession({
@@ -2840,12 +2856,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const failures = context.mcpStartupFailures;
             if (failures === undefined) return;
             for (const [name, failure] of failures) {
-              // Codex starts every configured server. Keep idle sign-ins and app handshakes
-              // local to this turn until it actually needs that server.
+              // Codex starts every configured server before it knows which ones the turn needs.
               if (
-                (failure.signIn ||
-                  (name.startsWith("agent-native-") &&
-                    failure.message.includes("handshaking with MCP server failed"))) &&
                 !context.calledMcpServers?.has(name) &&
                 !namesMcpServer(context.input.message.text, name)
               )

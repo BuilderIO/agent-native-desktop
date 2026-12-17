@@ -7,7 +7,10 @@ projects (`AGENT_NATIVE_POSTHOG_API_KEY`, `AGENT_NATIVE_AMPLITUDE_API_KEY`),
 carrying a random per-install id and a per-run session id except for agent feedback. Usage events are
 metadata only: which screen of the app is open (a route name, never a thread or project id), which app you chat in, provider, model, reasoning effort, permission mode, turn and request results,
 durations, release channel, app version, platform and, when running under WSL, the WSL distribution
-name (a value you choose, so it may identify your machine), and token counts when available. Prompts,
+name (a value you choose, so it may identify your machine), and token counts when available.
+Child-agent token counts are reported separately from the main agent's. Models from a provider's
+catalog are reported by name, even when a custom endpoint serves them. Any other model, such as a
+local or fine-tuned one, is reported only as a custom model of that provider. Prompts,
 responses, file paths, file contents, emails and credentials are never sent. The install id is a
 random value stored in the app's state directory; no provider login file is read to build it.
 When a T3 Connect account or a device is linked to the install, an `install.owner_observed` event

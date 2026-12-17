@@ -18,6 +18,7 @@ import { useState } from "react";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { CustomAppMenu } from "../customApps/CustomAppMenu";
 import { AppStyleDialog } from "./AppStyleDialog";
+import { useMacAppMenu } from "./useMacAppMenu";
 import { useMailShortcutMenu } from "./useMailShortcutMenu";
 
 /**
@@ -37,11 +38,17 @@ export function AppPaneMoreMenu({
 }) {
   const gt = useGT();
   const mailShortcut = useMailShortcutMenu(entry);
+  const macApp = useMacAppMenu(entry);
   const environmentId = usePrimaryEnvironmentId();
   const [styling, setStyling] = useState(false);
   return (
     <>
-      <Menu.Root onOpenChange={mailShortcut?.onOpenChange}>
+      <Menu.Root
+        onOpenChange={(open) => {
+          mailShortcut?.onOpenChange(open);
+          macApp?.onOpenChange(open);
+        }}
+      >
         {tab ? (
           <Menu.Trigger render={tab} />
         ) : (
@@ -81,6 +88,7 @@ export function AppPaneMoreMenu({
                 {gt("Customize appearance")}
               </Menu.Item>
               {mailShortcut?.items}
+              {macApp?.items}
               <CustomAppMenu environmentId={environmentId} entry={entry} />
             </Menu.Popup>
           </Menu.Positioner>

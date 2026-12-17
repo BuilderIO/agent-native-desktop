@@ -19,6 +19,9 @@ export function createWarmVoiceCapture(options: {
         session: object;
         key: string;
         recording: boolean;
+        outputRoot: string;
+        armed: boolean;
+        arming?: Promise<void> | undefined;
         microphoneId: string | undefined;
       }
     | undefined;
@@ -43,7 +46,7 @@ export function createWarmVoiceCapture(options: {
     current = undefined;
     if (!owner) return;
     try {
-      await owner.capture.request("capture.voice.disarm", {});
+      if (owner.armed) await owner.capture.request("capture.voice.disarm", {});
     } finally {
       await owner.capture.stop();
     }
@@ -64,7 +67,7 @@ export function createWarmVoiceCapture(options: {
     }
     return owner;
   };
-  const enable = async () => {
+  const prepare = async () => {
     if (disposed) throw new Error("Warm microphone closed");
     if (failedStop) throw failedStop;
     if (current) {
@@ -86,13 +89,16 @@ export function createWarmVoiceCapture(options: {
         options.createCapture?.(options.executable, options.stateDir) ??
         new CaptureHelperHost(options.executable, options.stateDir);
       const microphoneId = options.microphoneId?.();
-      const owner = { capture, ...identity, recording: false, microphoneId };
+      const owner = {
+        capture,
+        ...identity,
+        outputRoot,
+        armed: false,
+        recording: false,
+        microphoneId,
+      };
       current = owner;
       try {
-        await capture.request("capture.voice.arm", {
-          outputRoot,
-          ...(microphoneId ? { microphoneId } : {}),
-        });
         await validate();
         if (current !== owner || disposed) throw new Error("Warm microphone changed");
         let checking = false;
@@ -118,10 +124,60 @@ export function createWarmVoiceCapture(options: {
       loading = undefined;
     }
   };
+  type Owner = NonNullable<typeof current>;
+  const arm = async (owner: Owner) => {
+    try {
+      await owner.capture.request("capture.voice.arm", {
+        outputRoot: owner.outputRoot,
+        ...(owner.microphoneId ? { microphoneId: owner.microphoneId } : {}),
+      });
+      if (current !== owner || disposed) throw new Error("Warm microphone changed");
+      owner.armed = true;
+    } catch (error) {
+      await close(owner).catch(options.onError);
+      throw error;
+    } finally {
+      owner.arming = undefined;
+    }
+  };
+  const enable = async () => {
+    await prepare();
+    const owner = current;
+    if (!owner || disposed) throw new Error("Warm microphone unavailable");
+    if (!owner.armed) await (owner.arming ??= arm(owner));
+  };
+  const disarm = async (owner: Owner) => {
+    if (owner.arming) await owner.arming;
+    if (!owner.armed || current !== owner) return;
+    owner.armed = false;
+    try {
+      await owner.capture.request("capture.voice.disarm", {});
+    } catch (error) {
+      await close(owner).catch(options.onError);
+      throw error;
+    }
+  };
+  const finish = async (owner: Owner, check?: () => void) => {
+    stopLevel();
+    owner.recording = false;
+    try {
+      return check
+        ? await owner.capture.request("capture.voice.stop", {}, check)
+        : await owner.capture.request("capture.voice.stop", {});
+    } catch (error) {
+      failedStop = new Error(
+        "Voice recording could not be finalized; recording retained for recovery",
+        { cause: error },
+      );
+      throw failedStop;
+    } finally {
+      await disarm(owner).catch(options.onError);
+    }
+  };
   const port: Capture = {
     async request(method, params, check) {
       check?.();
-      await enable();
+      if (method === "capture.audio.start") await enable();
       const owner = await validate();
       check?.();
       if (method === "capture.audio.start") {
@@ -163,48 +219,22 @@ export function createWarmVoiceCapture(options: {
         }
         return undefined;
       }
-      if (method === "capture.audio.stop") {
-        stopLevel();
-        owner.recording = false;
-        let result: unknown;
-        try {
-          result = await owner.capture.request("capture.voice.stop", {}, check);
-        } catch (error) {
-          failedStop = new Error(
-            "Voice recording could not be finalized; recording retained for recovery",
-            { cause: error },
-          );
-          throw failedStop;
-        }
-        owner.recording = false;
-        return result;
-      }
+      if (method === "capture.audio.stop") return finish(owner, check);
       throw new Error("Unsupported warm microphone operation");
     },
     async stop() {
       if (failedStop) throw failedStop;
       const owner = current;
-      if (!owner?.recording) return;
-      stopLevel();
-      owner.recording = false;
-      try {
-        await owner.capture.request("capture.voice.stop", {});
-      } catch (error) {
-        failedStop = new Error(
-          "Voice recording could not be finalized; recording retained for recovery",
-          { cause: error },
-        );
-        throw failedStop;
-      }
-      owner.recording = false;
+      if (!owner) return;
+      if (owner.recording) await finish(owner);
+      else await disarm(owner);
     },
   };
   return {
+    prepare,
     enable,
     async mark() {
-      // A failed device refresh can leave an enabled flow without an armed host.
-      // Retry that selected device on the next press; never silently use the default.
-      if (!current && !disposed) await enable();
+      if (!current && !disposed) await prepare();
       const owner = current;
       if (disposed || !owner) throw new Error("Enable voice before dictating");
       try {
@@ -214,13 +244,19 @@ export function createWarmVoiceCapture(options: {
         await close(owner).catch(options.onError);
         throw error;
       }
+      if (!owner.armed) await (owner.arming ??= arm(owner));
+      if (current !== owner || !owner.armed) throw new Error("Voice session changed");
       await owner.capture.request("capture.voice.mark", {});
       if (current !== owner || disposed) throw new Error("Voice session changed");
     },
     async unmark() {
       const owner = current;
       if (!owner || owner.recording) return;
-      await owner.capture.request("capture.voice.unmark", {});
+      try {
+        if (owner.armed) await owner.capture.request("capture.voice.unmark", {});
+      } finally {
+        await disarm(owner);
+      }
     },
     port,
     async dispose() {
