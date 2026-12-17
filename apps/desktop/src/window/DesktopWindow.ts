@@ -1515,7 +1515,7 @@ export const make = Effect.gen(function* () {
       void runPromise(Ref.set(splashWindowRef, Option.none()));
     });
     splash.once("ready-to-show", () => {
-      if (!splash.isDestroyed()) {
+      if (!splash.isDestroyed() && !ElectronWindow.isBackgroundProof()) {
         if (process.env.AGENT_NATIVE_PROOF_MODE === "1") splash.showInactive();
         else splash.show();
       }
