@@ -146,7 +146,7 @@ export function SettingsRoot({
     } finally {
       if (instructionsJob.current === job) instructionsJob.current = null;
     }
-  }, []);
+  }, [perform]);
   useEffect(() => {
     if (!pending) void Promise.resolve().then(flushInstructions);
   }, [pending, flushInstructions]);

@@ -16,6 +16,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import type { DatabaseMigrationProgress } from "@t3tools/contracts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
@@ -166,6 +167,7 @@ describe("DesktopLifecycle", () => {
         primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({
           _tag: "Starting",
         }),
+        databaseMigrationProgress: yield* Ref.make<DatabaseMigrationProgress | null>(null),
       };
       const events: string[] = [];
       const owner = {

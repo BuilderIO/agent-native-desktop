@@ -481,6 +481,7 @@ export function AppSidebarLayout({
               role="navigation"
               aria-label={gt("Threads")}
               resizable={{
+                collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
                 minWidth: THREAD_SIDEBAR_MIN_WIDTH,
                 storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,

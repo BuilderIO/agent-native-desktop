@@ -47,11 +47,7 @@ const appNames: ReadonlyArray<readonly [string, string]> = [
 
 /** Only a named navigation destination or app scope can preempt the contextual decision. */
 function explicitlyNamedApp(message: string): string | "ambiguous" | null {
-  const text = message
-    .toLowerCase()
-    .replace(/[’‘]/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+  const text = message.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
   if (
     text.length > 4000 ||
     /https?:\/\/|```|\b(?:don't|do not|never) (?:open|show|switch|navigate)\b/.test(text)
@@ -172,11 +168,7 @@ export function keepsWorkspaceAppContext(message: string, currentApp?: string | 
 
 /** True only when the message explicitly asks to open, show, switch to, or filter a view. */
 export function isExplicitPaneNavigationRequest(message: string): boolean {
-  const text = message
-    .trim()
-    .toLowerCase()
-    .replace(/[’‘]/g, "'")
-    .replace(/\s+/g, " ");
+  const text = message.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
   if (!text) return false;
   if (
     /^(?:please |now |can you |could you )?(?:open|show|pull up|go to|switch to|view|browse|filter (?:for|by|to))\b/.test(
@@ -198,10 +190,7 @@ export function classifyAppIntent(
   if (isAppsListRequest(message)) return { appId: "dispatch", view: "apps", deepLink: "/apps" };
   const appId = explicitlyNamedApp(message);
   if (!appId || appId === "ambiguous") return null;
-  const text = message
-    .toLowerCase()
-    .replace(/[’‘]/g, "'")
-    .replace(/\s+/g, " ");
+  const text = message.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
   if (
     /\b(?:code|typescript|javascript|python|sql|rust|regex|unit tests?|api|component|function|algorithm|parser|task scheduler)\b/.test(
       text,
