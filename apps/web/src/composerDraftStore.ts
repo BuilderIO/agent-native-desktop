@@ -1700,7 +1700,7 @@ function resolveComposerThreadId(
   );
 }
 
-function getComposerDraftState(
+export function getComposerDraftState(
   state: Pick<ComposerDraftStoreState, "draftsByThreadKey" | "draftThreadsByThreadKey">,
   target: ComposerThreadTarget,
 ): ComposerThreadDraftState | null {

@@ -13,6 +13,16 @@ describe("summarizeT3ToolCalls", () => {
     );
   });
 
+  it("does not say the computer was used when consent was pending or denied", () => {
+    const refused = (status: string) => completed({}, { status, output: "refused" });
+    expect(summarizeT3ToolCalls("computer", [refused("needs_user")]).label).toBe(
+      "Tried to use your computer 1 time",
+    );
+    expect(
+      summarizeT3ToolCalls("computer", [refused("denied"), completed({}, { status: "ok" })]).label,
+    ).toBe("Used your computer 1 time");
+  });
+
   it("reads provider result envelopes without treating JSON in the message as result data", () => {
     const result = { messageId: "message-1", threadId: "actual-thread" };
     const json = JSON.stringify(result);
