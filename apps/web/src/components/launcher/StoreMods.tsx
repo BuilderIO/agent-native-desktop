@@ -5,6 +5,7 @@ import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, useModUninstall } from "../mods/ModsPage";
+import { starterInUse } from "./storeModPromos";
 import { FeaturedRail } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
 import { ModCard, ModCollection } from "./ModCard";
@@ -41,7 +42,7 @@ import {
   t3App,
   useLibrary,
 } from "./library";
-import { useReviewedMods, type ReviewedMod } from "./useReviewedMods";
+import { isPending, useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
@@ -52,14 +53,6 @@ let lastMods: LocalCatalog["mods"];
 function remember(result: LocalCatalog) {
   if (result.base) lastMods = result.mods;
   return result;
-}
-function isPending(item: ReviewedMod) {
-  return (
-    item.submitting ||
-    item.phase === "waiting" ||
-    item.phase === "preparing" ||
-    item.phase === "building"
-  );
 }
 function useSourceCatalog(enabled: boolean) {
   const { busy, library } = useLibrary();
@@ -419,8 +412,12 @@ function SourceList({
               >
                 <ModCard
                   name={name}
+                  appId={app.id}
                   promoId={listing?.promoId ?? fallbackId}
-                  compact={active === "all"}
+                  compact={
+                    active === "all" ||
+                    (!!item && (item.installed || !!item.reopenRequired || isPending(item)))
+                  }
                   fallbackGallery={
                     listing?.capture && <ModScreenshot id={listing.capture} name={name} />
                   }
@@ -498,11 +495,7 @@ function SourceList({
       {more.length || moreMentions.length || (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
           {morePromos ? (
-            <FeaturedRail
-              title={gt("Discover more mods")}
-              label={gt("Discover more mods")}
-              autoplay={false}
-            >
+            <FeaturedRail title={gt("Discover more mods")} label={gt("Discover more mods")}>
               {morePromos}
             </FeaturedRail>
           ) : (
@@ -662,8 +655,10 @@ export function BuiltInMods({
     return (
       <ModCard
         key={mod.id}
+        sidebar={sidebar}
+        appId={mod.appCatalogId}
         promoId={mod.id}
-        compact={active === "all"}
+        compact={active === "all" || starterInUse(mods, mod.id)}
         fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
         name={name}
         summary={

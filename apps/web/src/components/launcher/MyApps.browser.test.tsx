@@ -1,0 +1,196 @@
+import { loadStoreFont } from "./storeTestFont";
+import "~/index.css";
+import {
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+  togglePinnedApp,
+  type ShellAppEntry,
+} from "@agent-native/shell";
+import { GTProvider } from "gt-react";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { act, render } from "../../../test/render";
+import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
+import { refreshTheme } from "~/hooks/useTheme";
+import { TooltipProvider } from "../ui/tooltip";
+import { LauncherHome } from "./LauncherHome";
+import {
+  acquire,
+  activeEditor,
+  closeEditor,
+  editors,
+  removeEditor,
+  selectLauncherPage,
+} from "./library";
+
+const { ensure, localList } = vi.hoisted(() => {
+  const ensure = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
+  return { ensure, localList: vi.fn() };
+});
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: true,
+  hasSource: true,
+  source: vi.fn(async ({ action }) => {
+    if (action === "localList") return localList();
+    if (action === "catalog") return { mods: [], base: "test", editorPatches: [] };
+    if (action === "communityList") return { listings: [] };
+    return { reviewedStatus: { items: [], busy: false, canRetry: false } };
+  }),
+}));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.unstubAllGlobals();
+
+const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+const mail = entries.find((entry) => entry.catalogId === "mail-2")!;
+const view = (open = vi.fn(), apps: readonly ShellAppEntry[] = entries) => (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <TooltipProvider>
+      <div style={{ height: "100vh" }}>
+        <LauncherHome entries={apps} onOpenApp={open} onOpenMods={vi.fn()} />
+      </div>
+    </TooltipProvider>
+  </GTProvider>
+);
+
+it("starts empty despite the bundled catalog and returns from Get with just the acquired app", async () => {
+  const apps = Promise.withResolvers<{ apps: never[] }>();
+  localList.mockResolvedValue({ apps: [] }).mockReturnValueOnce(apps.promise);
+  selectLauncherPage("home");
+  expect(entries.length).toBeGreaterThan(5);
+  onTestFinished(() => refreshTheme());
+  await using screen = await render(view());
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  const empty = screen.getByRole("heading", { name: "No apps yet" });
+  await expect.element(screen.getByRole("status", { name: "Loading apps…" })).toBeVisible();
+  expect(empty.query()).toBeNull();
+  await act(() => apps.resolve({ apps: [] }));
+  const main = screen.getByRole("main").element();
+  await loadStoreFont();
+  for (const width of [360, 1160]) {
+    await page.viewport(width, 760);
+    for (const theme of ["light", "dark"] as const) {
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      await expect.element(empty).toBeVisible();
+      await expect.element(button("Create new app")).toBeEnabled();
+      await expect.element(button("Import")).toBeEnabled();
+      await expect.element(button("Browse Store")).toBeEnabled();
+      expect(main.querySelectorAll("[data-art], button[aria-busy], article")).toHaveLength(0);
+      expect(screen.getByRole("button", { name: /^Get / }).query()).toBeNull();
+      expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
+      await page.screenshot({
+        element: main,
+        path: `test-results/my-apps-${width}-${theme}.png`,
+      });
+    }
+  }
+  const search = screen.getByRole("searchbox");
+  for (const query of ["Mail", "FigCraft"]) {
+    await search.fill(query);
+    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+    expect(empty.query()).toBeNull();
+    expect(button("Browse Store").query()).toBeNull();
+  }
+  await search.fill("");
+  await button("Browse Store").click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Discover" }))
+    .toHaveAttribute("aria-selected", "true");
+  const app = editors.find((item) => item.id === "figcraft")!;
+  ensure.mockResolvedValue({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  try {
+    await button("Get FigCraft").first().click();
+    await expect.poll(activeEditor).toBe(app.id);
+    await act(() => {
+      closeEditor(app.id);
+      selectLauncherPage("home");
+    });
+    await expect.element(button("FigCraft")).toBeVisible();
+    expect(button("Agent-Native Mail").query()).toBeNull();
+    expect(screen.getByRole("region", { name: "Featured" }).query()).toBeNull();
+    await page.screenshot({
+      element: screen.getByRole("main").element(),
+      path: "test-results/my-apps-after-get.png",
+    });
+    await search.fill("FigCraft");
+    await expect.element(button("Open FigCraft")).toBeVisible();
+    await search.fill("");
+  } finally {
+    await act(() => removeEditor(app));
+  }
+  await expect.element(empty).toBeVisible();
+});
+
+it("shows local projects and pins without including other discovered apps", async () => {
+  localList.mockResolvedValue({
+    apps: [
+      { id: "project", name: "My project", draft: true },
+      { id: "repo", name: "Imported repo" },
+    ],
+  });
+  selectLauncherPage("home");
+  await using screen = await render(view());
+  const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
+  await expect.element(screen.getByRole("button", { name: "My project" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Imported repo" })).toBeVisible();
+  expect(tile.query()).toBeNull();
+  await act(() => togglePinnedApp(mail));
+  try {
+    await expect.element(tile).toBeVisible();
+  } finally {
+    await act(() => togglePinnedApp(mail));
+  }
+  expect(tile.query()).toBeNull();
+});
+
+it("adds a workspace app only after a successful open and only for its profile", async () => {
+  localList.mockResolvedValue({ apps: [] });
+  const open = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const other = {
+    ...mail,
+    workspaceId: "second",
+    profileId: "second-mail",
+    displayName: "Other Mail",
+  };
+  selectLauncherPage("home");
+  await using screen = await render(view(open, [...entries, other]));
+  const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
+  for (const success of [false, true]) {
+    await screen.getByRole("button", { name: "Browse Store" }).click();
+    await screen
+      .getByRole("button", { name: "Open Agent-Native Mail", exact: true })
+      .first()
+      .click();
+    expect(open).toHaveBeenLastCalledWith(mail);
+    await act(() => selectLauncherPage("home"));
+    if (!success) await expect.element(screen.getByText("No apps yet")).toBeVisible();
+    else await expect.element(tile).toBeVisible();
+    expect(screen.getByRole("button", { name: /Other Mail/ }).query()).toBeNull();
+  }
+
+  const app = editors.find((item) => item.id === "figcraft")!;
+  ensure.mockResolvedValue({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  try {
+    await act(() => acquire(app, "get"));
+    await act(() => closeEditor(app.id));
+    await expect
+      .element(screen.getByRole("button", { name: "FigCraft", exact: true }))
+      .toBeVisible();
+    await expect.element(tile).toBeVisible();
+  } finally {
+    await act(() => removeEditor(app));
+  }
+  await act(() => selectLauncherPage("home"));
+  await expect.element(tile).toBeVisible();
+  expect(screen.getByRole("button", { name: "FigCraft", exact: true }).query()).toBeNull();
+});

@@ -1,4 +1,6 @@
+import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { ReviewedMod } from "./useReviewedMods";
 import { GTProvider } from "gt-react";
@@ -64,6 +66,52 @@ it("uses a real gallery image and complete listing for every desktop promo", asy
       const image = new Image();
       image.src = src;
       await image.decode();
+    }
+  }
+});
+
+it("uses the single Squoosh start screen for tiles and keeps the comparison in detail", () => {
+  expect(featureImage("squoosh")).toBe(galleryImages("squoosh-batch")![0]);
+  expect(featureImage("squoosh")).not.toBe(galleryImages("squoosh")![0]);
+});
+
+it("fits the longest word in a promo as the title, font and card width change", async () => {
+  await page.viewport(1040, 760);
+  const view = (width: number, name: string, zoom = 1) => (
+    <div style={{ width, zoom }}>
+      <PromoCard
+        id="hyperframes"
+        name={name}
+        pitch="Preview motion graphics built with HTML."
+        image={featureImage("hyperframes")}
+        action={<button type="button">Get</button>}
+        cta="View app"
+        onSelect={vi.fn()}
+      />
+    </div>
+  );
+  await using screen = await render(view(532, "HyperFrames"));
+  await loadStoreFont();
+  for (const [width, name, zoom] of [
+    [532, "HyperFrames", 1],
+    [410, "HyperFrames", 1],
+    [532, "HyperFrames", 1.25],
+    [320, "SuperProductivity", 1],
+    [420, "Ebenenkommentare", 1],
+    [410, "Split Reading Pane", 1],
+    [920, "HyperFrames", 1],
+  ] as const) {
+    await screen.rerender(view(width, name, zoom));
+    const title = screen.getByText(name, { exact: true }).element();
+    await expect.poll(() => title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    for (const word of name.matchAll(/\S+/g)) {
+      const range = new Range();
+      range.setStart(title.firstChild!, word.index);
+      range.setEnd(title.firstChild!, word.index + word[0].length);
+      expect(range.getClientRects(), name).toHaveLength(1);
+    }
+    if (width === 920 || name === "Split Reading Pane") {
+      expect((title as HTMLElement).style.fontSize).toBe("");
     }
   }
 });
@@ -168,6 +216,34 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))
     .toHaveAttribute("aria-selected", "true");
+});
+
+it("keeps installed and queued mods off Discover and Mods promo rails", async () => {
+  await page.viewport(1280, 800);
+  pending(
+    [sourcePackages["excalidraw-code"], sourcePackages["excalidraw-dark"]].map<ReviewedMod>(
+      (pkg, i) => {
+        return {
+          id: "excalidraw:" + pkg.patchId,
+          appId: "excalidraw",
+          name: pkg.manifest.title,
+          description: pkg.manifest.description,
+          phase: i === 0 ? "installed" : "waiting",
+          installed: i === 0,
+          canUndo: false,
+        };
+      },
+    ),
+  );
+  await using screen = await render(store("store"));
+  for (const name of ["Popular mods", "Featured"]) {
+    if (name === "Featured") await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+    const rail = screen.getByRole("region", { name, exact: true });
+    await expect.element(rail.getByText("Darkroom Layout", { exact: true }).first()).toBeVisible();
+    await expect
+      .poll(() => screen.container.querySelectorAll("article [data-mod^=excalidraw-]").length)
+      .toBe(0);
+  }
 });
 
 it("mixes Craft apps with other editors across the category promos", async () => {

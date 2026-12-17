@@ -8,6 +8,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { recordLaunch } from "./library";
 import { LauncherHome } from "./LauncherHome";
 
 vi.mock("./sourceClient", () => ({
@@ -37,7 +38,7 @@ const render_ = (page: "home" | "store") =>
 it.each([
   ["Team Chat", "slack-2", ["team chat", "slack"]],
   ["Tasks", "tasks-2", ["tasks", "to-do"]],
-])("keeps %s out of every Store surface but leaves it in My Apps", async (name, id, queries) => {
+])("keeps %s out of every Store surface", async (name, id, queries) => {
   expect(entries.some((entry) => entry.catalogId === id)).toBe(true);
   const absent = (container: Element) =>
     expect(container.textContent).not.toMatch(new RegExp(`(^|[^\\w])${name}([^\\w]|$)`));
@@ -60,7 +61,11 @@ it.each([
   await expect.element(mail).toBeVisible();
 });
 
-it.each(["Team Chat", "Tasks"])("still lists %s in My Apps", async (name) => {
+it.each([
+  ["Team Chat", "slack-2"],
+  ["Tasks", "tasks-2"],
+])("keeps previously opened %s in My Apps", async (name, id) => {
+  recordLaunch(entries.find((entry) => entry.catalogId === id)!);
   await using home = await render_("home");
   await expect
     .element(home.getByRole("button", { name: `Agent-Native ${name}`, exact: true }).first())

@@ -2,15 +2,8 @@ import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
-// Keep direct access to the host in My Apps, without promoting it in the Store.
-export const homeFeaturedIds = [
-  "excalidraw",
-  "t3",
-  "photocraft",
-  "hyperframes",
-  "figcraft",
-] as const;
-export const emptyDiscoverIds = homeFeaturedIds.filter((id) => id !== "t3");
+// The host remains available by direct link, outside the Store's promotions.
+export const emptyDiscoverIds = ["excalidraw", "photocraft", "hyperframes", "figcraft"] as const;
 
 const desktopPitches = {
   memos: msg("Capture an idea now. Find it later by tag."),

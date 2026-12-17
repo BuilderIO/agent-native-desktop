@@ -116,7 +116,6 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
       : sideChat && !isChatShown({ panel, modsBesideChat });
     setOpening(app);
     if ("appId" in app) {
-      recordLaunch(app.profileId);
       const result = await openWorkspaceApp(app, follow && !collapsed ? "panel" : "fullPage", {
         persist: false,
       }).catch(() => {
@@ -125,6 +124,7 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
       });
       setOpening(null);
       if (result === null) return;
+      recordLaunch(app);
       setEditor(null);
     } else {
       if (isLocalApp(app)) await openLocalApp(app);
