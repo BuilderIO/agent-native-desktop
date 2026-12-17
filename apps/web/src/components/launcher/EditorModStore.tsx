@@ -18,6 +18,7 @@ import {
   canMatchTheme,
   designMods,
   toggleDrawer,
+  dismissStoreOffer,
   toggleMod,
   useLibrary,
 } from "./library";
@@ -43,7 +44,8 @@ function useAppearanceMod() {
 }
 
 type Props =
-  | { tab: Parameters<typeof canMatchTheme>[0] }
+  | { tab: Parameters<typeof canMatchTheme>[0]; onGoToApp?: () => void }
+  | { preparing: Parameters<typeof canMatchTheme>[0]["app"] }
   | {
       t3: {
         requested: SourceMod | null;
@@ -58,12 +60,14 @@ type Props =
 export function EditorModStore(props: Props) {
   const t3 = "t3" in props ? props.t3 : null;
   const tab = "tab" in props ? props.tab : null;
+  const preparing = "preparing" in props ? props.preparing : null;
+  const dismiss = preparing ? dismissStoreOffer : toggleDrawer;
   const gt = useGT();
   const m = useMessages();
   const { library } = useLibrary();
   const app = tab?.photo
     ? editors.find((editor) => editor.id === "photocraft")!
-    : (tab?.app ?? t3App);
+    : (preparing ?? tab?.app ?? t3App);
   const [selected, select] = useState<string | null>(null);
   const theme = useAppearanceMod();
   const recipes = supportsCanvasRecipes(app.id);
@@ -84,7 +88,7 @@ export function EditorModStore(props: Props) {
           },
         ]
       : []),
-    ...(!tab || (!tab.photo && canMatchTheme(tab)) ? [theme] : []),
+    ...(t3 || (tab && !tab.photo && canMatchTheme(tab)) ? [theme] : []),
   ];
   const available = hasSource && (!!t3 || isSourceEditableEditor(app.id));
   const reviewed = useReviewedMods(available, app.id);
@@ -162,12 +166,7 @@ export function EditorModStore(props: Props) {
           <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">
             {custom ? gt("Custom mods") : title}
           </h2>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={gt("Close mods")}
-            onClick={toggleDrawer}
-          >
+          <Button variant="ghost" size="icon-xs" aria-label={gt("Close mods")} onClick={dismiss}>
             <XIcon />
           </Button>
         </div>
@@ -308,13 +307,24 @@ export function EditorModStore(props: Props) {
           </Suspense>
         )}
       </div>
-      {browsing && !tab?.photo && (available || (hasSource && app.web) || recipes) && (
-        <div className="space-y-2 border-t p-3">
-          <ReviewedPreviewNotice items={reviewed.items.filter((item) => item.appId === app.id)} />
-          <Button className="w-full" variant="outline" onClick={() => select("tools")}>
-            <PencilIcon />
-            {gt("Custom mods")}
-            <ChevronRightIcon className="ms-auto" />
+      {browsing &&
+        !preparing &&
+        !tab?.photo &&
+        (available || (hasSource && app.web) || recipes) && (
+          <div className="space-y-2 border-t p-3">
+            <ReviewedPreviewNotice items={reviewed.items.filter((item) => item.appId === app.id)} />
+            <Button className="w-full" variant="outline" onClick={() => select("tools")}>
+              <PencilIcon />
+              {gt("Custom mods")}
+              <ChevronRightIcon className="ms-auto" />
+            </Button>
+          </div>
+        )}
+      {"tab" in props && props.onGoToApp && (
+        <div className="p-3 pt-0">
+          <Button className="w-full" onClick={props.onGoToApp}>
+            {gt("Go to app")}
+            <ChevronRightIcon />
           </Button>
         </div>
       )}

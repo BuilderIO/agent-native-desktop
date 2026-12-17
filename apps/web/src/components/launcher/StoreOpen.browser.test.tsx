@@ -1,3 +1,4 @@
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -237,3 +238,95 @@ it.each([
     }
   },
 );
+
+it.each(["select", "dismiss"])("lets people %s mods while Excalidraw downloads", async (choice) => {
+  await page.viewport(1160, 720);
+  const app = editors.find((entry) => entry.id === "excalidraw")!;
+  const spec = editorSourceById(app.id)!;
+  const stock = Promise.withResolvers<void>();
+  const build = Promise.withResolvers<void>();
+  const installed: string[] = [];
+  const items = [spec.reviewedPatchSha256, spec.additionalReviewedPatches![0]!.sha256].map(
+    (digest, index) => ({
+      id: app.id + ":" + digest,
+      appId: app.id,
+      name: index ? "Fixed Dark Mode" : "Code window",
+      description: "",
+      installed: false,
+      phase: "idle",
+      canUndo: false,
+    }),
+  );
+  await removeEditor(app);
+  selectLauncherPage("store");
+  source.mockReset().mockImplementation(async ({ action, ids }) => {
+    if (action === "editorStock") {
+      await stock.promise;
+      return { version: spec.version, editionUrl: "t3code://excalidraw.artcraft.invalid/" };
+    }
+    if (action === "reviewedInstall") {
+      await build.promise;
+      installed.push(...ids);
+    }
+    return {
+      apps: [],
+      listings: [],
+      mods: [],
+      reviewedStatus: {
+        items: items.map((item) =>
+          installed.includes(item.id) ? { ...item, installed: true, phase: "installed" } : item,
+        ),
+        busy: false,
+        canRetry: false,
+      },
+    };
+  });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <div className="h-screen">
+            <LauncherSurface>
+              <LauncherLanding />
+            </LauncherSurface>
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+    await screen.getByRole("searchbox", { name: "Search" }).fill("Excalidraw");
+    await button("Get Excalidraw").first().click();
+    await expect.element(button("Get Code window")).toBeEnabled();
+    expect(activeEditor()).toBeNull();
+    if (choice === "dismiss") await button("Close mods").click();
+    else {
+      await button("Get Code window").click();
+      await button("Get Fixed Dark Mode").click();
+      await expect.element(button("Cancel Fixed Dark Mode")).toBeVisible();
+    }
+    expect(installed).toEqual([]);
+    await act(() => stock.resolve());
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    if (choice === "select") {
+      const pane = screen.container.querySelector('[data-style-tab="excalidraw"]')!;
+      await button("Go to app").click();
+      expect(pane.isConnected).toBe(true);
+      expect(pane.parentElement!.contains(document.activeElement)).toBe(true);
+      expect(installed).toEqual([]);
+      await act(() => build.resolve());
+      await vi.waitFor(() => expect(installed).toEqual(items.map((item) => item.id)));
+    } else expect(installed).toEqual([]);
+    await expect.element(button("Close mods")).not.toBeInTheDocument();
+    expect(activeEditor()).toBe(app.id);
+    const actions = source.mock.calls.map(([request]) => request.action);
+    expect(actions.filter((action) => action === "editorStock")).toHaveLength(1);
+    expect(actions).not.toContain("editorPrepare");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  } finally {
+    stock.resolve();
+    build.resolve();
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});

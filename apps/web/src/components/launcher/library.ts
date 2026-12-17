@@ -473,6 +473,7 @@ type Session = {
   tabs: Tab[];
   active: string | null;
   busy: string | null;
+  storeOffer: ArtcraftApp | null;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
   error: string;
@@ -532,6 +533,7 @@ let session: Session = {
   tabs: [],
   active: null,
   busy: null,
+  storeOffer: null,
   choosing: null,
   error: "",
   sideChat: false,
@@ -634,6 +636,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
   if ("error" in next && !next.error) next.retry = undefined;
   if ("active" in next) {
     selection++;
+    next.storeOffer = null;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
     next.pickerOpen ??= false;
@@ -764,6 +767,9 @@ export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
 /** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
 export function showModsDrawer() {
   if (session.panel !== "mods") toggleDrawer();
+}
+export function dismissStoreOffer() {
+  patch({ storeOffer: null });
 }
 export function toggleDrawer() {
   if (session.panel === "mods") {
@@ -1037,7 +1043,8 @@ function openTab(app: ArtcraftApp, result: Edition, openingJobs?: ReadonlySet<st
     active: app.id,
     requestedMod: null,
     requestedModDigest: undefined,
-    panel: null,
+    panel: session.storeOffer === app ? "mods" : null,
+    modsBesideChat: false,
     sideChat: false,
   });
 }
@@ -1294,15 +1301,21 @@ export async function acquire(
       ...(modId ? { modId } : {}),
     });
   }
-  const readiness = beforeOpen
-    ? { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() }
-    : null;
+  // Collect selections while stock downloads. The existing mod queue waits on this
+  // acquisition instead of attempting a second Get or starting a source checkout.
+  const offer =
+    request === "storeGet" &&
+    !session.library.installed[app.id] &&
+    hasSource &&
+    !!editorSourceById(app.id)?.reviewedPatchSha256;
+  const readiness =
+    beforeOpen || offer ? { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() } : null;
   if (readiness) openingForMods.set(app.id, readiness);
   const opening =
     request === "storeOpen" && !beforeOpen && !isNativeApp(app)
       ? { id: app.id, name: app.name }
       : null;
-  patch({ busy: app.id, error: "", ...(opening && { opening }) });
+  patch({ busy: app.id, error: "", ...(opening && { opening }), storeOffer: offer ? app : null });
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
@@ -1571,15 +1584,7 @@ export async function acquire(
         setEditor(app.id);
       } else {
         openTab(app, result, readiness?.jobs);
-        // Offer pinned mods beside the opened app, without waiting for the catalog or installing any.
-        if (
-          request === "storeGet" &&
-          !old &&
-          hasSource &&
-          editorSourceById(app.id)?.reviewedPatchSha256
-        ) {
-          showModsDrawer();
-        }
+        if (offer) readiness?.resolve(true);
       }
     }
   } catch (error) {
@@ -1608,6 +1613,7 @@ export async function acquire(
       retry: () => void acquire(app, request, modId, true),
     });
   } finally {
+    if (offer && session.storeOffer === app) dismissStoreOffer();
     if (opening && session.opening === opening) patch({ opening: null });
     setGetStage(app.id, null);
     if (readiness) {
