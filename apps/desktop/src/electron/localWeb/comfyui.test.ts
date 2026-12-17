@@ -20,12 +20,17 @@ it("keeps ComfyUI offline, on the CPU and on its private socket", () => {
   expect(args.some((arg) => arg === "--listen" || arg === "--port")).toBe(false);
 });
 
-it("limits image sides and decoded pixels before anything is allocated", () => {
+it("limits image sides, batch totals and decoded pixels before anything is allocated", () => {
   expect(comfyui.python?.source?.patched["nodes.py"]).toMatch(/^[0-9a-f]{64}$/);
   const hunk = socketPatch.split("--- a/nodes.py")[1] ?? "";
   expect(hunk).toContain("-MAX_RESOLUTION=16384");
   expect(hunk).toContain("+MAX_RESOLUTION=4096");
-  expect(hunk).toContain("+Image.MAX_IMAGE_PIXELS=MAX_RESOLUTION*MAX_RESOLUTION");
+  expect(hunk).toContain("+MAX_PIXELS=MAX_RESOLUTION*MAX_RESOLUTION");
+  expect(hunk).toContain("+Image.MAX_IMAGE_PIXELS=MAX_PIXELS");
+  // The total is checked in EmptyImage before its first tensor is created.
+  const guard = hunk.indexOf("+        if width * height * batch_size > MAX_PIXELS:");
+  expect(guard).toBeGreaterThan(-1);
+  expect(guard).toBeLessThan(hunk.indexOf("dtype = comfy.model_management.intermediate_dtype()"));
 });
 
 it("offers one model-free starter workflow in the person's own Workflows list", () => {

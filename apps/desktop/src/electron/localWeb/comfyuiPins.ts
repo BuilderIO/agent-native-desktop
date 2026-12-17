@@ -112,18 +112,28 @@ export const socketPatch = String.raw`--- a/server.py
      args.enable_assets = True
 --- a/nodes.py
 +++ b/nodes.py
-@@ -53,7 +53,10 @@
+@@ -53,7 +53,11 @@
  def interrupt_processing(value=True):
      comfy.model_management.interrupt_current_processing(value)
  
 -MAX_RESOLUTION=16384
-+# The most pixels a side may have: larger inputs fail validation before anything is allocated.
++# The most pixels a side may have. Larger inputs fail validation before anything is allocated.
 +MAX_RESOLUTION=4096
-+# Pillow warns above this many pixels and refuses a file above twice as many, before decoding it.
-+Image.MAX_IMAGE_PIXELS=MAX_RESOLUTION*MAX_RESOLUTION
++# The most pixels one image batch may hold in total, and a decoded file may hold before Pillow refuses it.
++MAX_PIXELS=MAX_RESOLUTION*MAX_RESOLUTION
++Image.MAX_IMAGE_PIXELS=MAX_PIXELS
  
  class CLIPTextEncode(ComfyNodeABC):
      @classmethod
+@@ -2002,6 +2006,8 @@
+     CATEGORY = "image"
+ 
+     def generate(self, width, height, batch_size=1, color=0):
++        if width * height * batch_size > MAX_PIXELS:
++            raise ValueError("Image too large: width x height x batch_size can be at most {} pixels, but {} x {} x {} is {}.".format(MAX_PIXELS, width, height, batch_size, width * height * batch_size))
+         dtype = comfy.model_management.intermediate_dtype()
+         device = comfy.model_management.intermediate_device()
+         r = torch.full([batch_size, height, width, 1], ((color >> 16) & 0xFF) / 0xFF, device=device, dtype=dtype)
 `;
 
 export const requirementsLock = String.raw`aiohappyeyeballs==2.7.1 \

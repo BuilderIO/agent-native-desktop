@@ -184,7 +184,7 @@ export const comfyui: LocalWebManifest = {
         "server.py": "85163eed6a21215803ad4d9967c3f909a1e0d8210e89717f5754173df493751d",
         "main.py": "30d45a6e7d817ad017f9b07e0a4989353b1cfc501d02dbab368b8e33f581beb0",
         "comfy/cli_args.py": "fd4dc5c3cf1808c8e00e21b5bad31bca526d804409f3d5be3312905539499a96",
-        "nodes.py": "908f7d78f935e80c4d610086593efdef4e27b147546f888b34ae30209478a657",
+        "nodes.py": "22a746f1150fc7806babc2718f95f86b446f65f32af7911907126f8c67b88b25",
       },
     },
   },

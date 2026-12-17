@@ -62,22 +62,33 @@ async function proveGraph(app: OpenApp, base: string, evidence: string) {
     "2": { class_type: "ImageInvert", inputs: { image: ["1", 0] } },
     "3": { class_type: "PreviewImage", inputs: { images: ["2", 0] } },
   };
-  const queued = await call("/prompt", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ prompt: graph }),
-  });
-  NodeAssert.equal(queued.status, 200);
-  const { prompt_id: id } = (await queued.json()) as { prompt_id: string };
   type Entry = {
-    status: { status_str: string };
+    status: { status_str: string; messages: [string, { exception_message?: string }][] };
     outputs: Record<string, { images: { filename: string; subfolder: string; type: string }[] }>;
   };
-  let entry: Entry | undefined;
-  for (let tries = 0; !entry && tries < 300; tries += 1) {
-    entry = ((await (await call(`/history/${id}`)).json()) as Record<string, Entry>)[id];
-    if (!entry) await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  const queue = async (prompt: object) => {
+    const queued = await call("/prompt", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt }),
+    });
+    NodeAssert.equal(queued.status, 200);
+    return ((await queued.json()) as { prompt_id: string }).prompt_id;
+  };
+  const finished = async (prompt: string) => {
+    let found: Entry | undefined;
+    for (let tries = 0; !found && tries < 300; tries += 1) {
+      found = ((await (await call(`/history/${prompt}`)).json()) as Record<string, Entry>)[prompt];
+      if (!found) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return found;
+  };
+  const sized = (inputs: object) => ({
+    ...graph,
+    "1": { ...graph["1"], inputs: { ...graph["1"].inputs, ...inputs } },
+  });
+  const id = await queue(graph);
+  const entry = await finished(id);
   NodeAssert.equal(entry?.status.status_str, "success");
   const image = entry!.outputs["3"]!.images[0]!;
   const png = Buffer.from(await (await call(`/view?${new URLSearchParams(image)}`)).arrayBuffer());
@@ -91,12 +102,21 @@ async function proveGraph(app: OpenApp, base: string, evidence: string) {
   const oversized = await call("/prompt", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      prompt: { ...graph, "1": { ...graph["1"], inputs: { ...graph["1"].inputs, width: 4104 } } },
-    }),
+    body: JSON.stringify({ prompt: sized({ width: 4104 }) }),
   });
   NodeAssert.equal(oversized.status, 400);
   NodeAssert.match(await oversized.text(), /bigger than max of 4096/);
+  // A small batch still runs. A batch whose total is over budget stops before its first tensor.
+  NodeAssert.equal(
+    (await finished(await queue(sized({ batch_size: 4 }))))?.status.status_str,
+    "success",
+  );
+  const heavy = await finished(await queue(sized({ width: 4096, height: 4096, batch_size: 2 })));
+  NodeAssert.equal(heavy?.status.status_str, "error");
+  NodeAssert.match(
+    JSON.stringify(heavy?.status.messages),
+    /Image too large: width x height x batch_size can be at most 16777216 pixels, but 4096 x 4096 x 2 is 33554432/,
+  );
   return { prompt: id, pixel, pngBytes: png.length, ...(await transport(base)) };
 }
 
