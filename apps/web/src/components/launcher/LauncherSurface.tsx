@@ -55,6 +55,7 @@ import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
 import { LocalWebAskDialog } from "./LocalWebAskDialog";
+import { trackAppRestart } from "./appRestarts";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
@@ -394,7 +395,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const reloadSlots = useRef(
     new Map<string, { running?: Promise<void> | undefined; queued?: Promise<void> | undefined }>(),
   );
-  const reloadEdition = (id: string): Promise<void> => {
+  const reloadEdition = (id: string): Promise<void> => trackAppRestart(id, () => queueReload(id));
+  const queueReload = (id: string): Promise<void> => {
     const slot = reloadSlots.current.get(id) ?? {};
     reloadSlots.current.set(id, slot);
     if (slot.queued) return slot.queued;

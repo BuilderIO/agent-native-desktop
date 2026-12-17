@@ -2,6 +2,7 @@ import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { useLayoutEffect, useRef } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isAppRestarting, onAppRestarted } from "./appRestarts";
 import { source } from "./sourceClient";
 
 export function useLocalTab(
@@ -29,8 +30,22 @@ export function useLocalTab(
       const key = JSON.stringify(rect);
       if (key === previous) return;
       previous = key;
-      void source({ action: "bounds", ...target, rect, theme: appearance }).catch(failed);
+      const restarting = id !== undefined && isAppRestarting(id);
+      void source({ action: "bounds", ...target, rect, theme: appearance }).catch(() => {
+        // A restart answers "App is closed." Report only a real stop, and place the view again
+        // once the restart ends.
+        if (restarting || (id !== undefined && isAppRestarting(id))) {
+          previous = "";
+          return;
+        }
+        failed();
+      });
     };
+    const stopRestarts = onAppRestarted((restarted) => {
+      if (restarted !== id) return;
+      previous = "";
+      layout();
+    });
 
     const stopResize = observeResize(node, layout);
     const overlays = new MutationObserver(layout);
@@ -42,6 +57,7 @@ export function useLocalTab(
     });
     layout();
     return () => {
+      stopRestarts();
       stopResize();
       overlays.disconnect();
       void source({ action: "bounds", ...target, rect: null }).catch(() => {});
