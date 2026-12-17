@@ -126,7 +126,7 @@ export function ReviewedCard({
   const working = action.pending;
   const listing = sidebarListing(item);
   const error = useReviewedError(item);
-  const setupNote = useFirstSetupNote(item, action);
+  const setupNote = useFirstSetupNote(item);
   const controls = (
     <div
       className={
@@ -135,7 +135,6 @@ export function ReviewedCard({
           : "flex flex-wrap items-center gap-2"
       }
     >
-      {setupNote}
       <span
         role="status"
         className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
@@ -185,6 +184,7 @@ export function ReviewedCard({
       summary={listing.summary}
       promoId={listing.promoId}
       action={controls}
+      setupNote={setupNote}
       error={error}
     >
       <ReviewedModDetails listing={listing} />

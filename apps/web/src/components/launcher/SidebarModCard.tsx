@@ -100,7 +100,7 @@ export function SidebarModCard({
 }) {
   const { item, summary, promoId } = listing;
   const error = useReviewedError(item);
-  const setupNote = useFirstSetupNote(item, useReviewedAction(item, mods) ?? {});
+  const setupNote = useFirstSetupNote(item);
   const action = <InstallAction item={item} mods={mods} detail={!onSelect} />;
   return (
     <ModCard
@@ -111,7 +111,7 @@ export function SidebarModCard({
       detailOnly={!onSelect}
       action={action}
       installedStatus={item.installed && action}
-      feedback={setupNote}
+      setupNote={setupNote}
       error={error}
     >
       <ReviewedModDetails listing={listing} />
