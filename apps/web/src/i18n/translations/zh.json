@@ -11160,6 +11160,7 @@
   "b9e49ec03efc8383": "没有打开的会话",
   "b9ebecdb8db71466": "系统默认使用浏览器或操作系统的时钟偏好。",
   "b9f27498ad8988de": "保存工作后，请关闭并重新打开 {app} 以应用模组更改。",
+  "6a1f5d814d22b8e9": "更新已应用。请重新打开 {app} 以使用。",
   "b9f2a24a3757f6c9": "{count, plural, other {变基 {count} 个 {term, select, mr {merge request} cr {change request} other {pull request}}？}}",
   "b9ff041d93ad97fa": "环境的服务器会登录 Expo 并启动模拟器会话。未在此填写 token 时，先使用 EXPO_TOKEN，再使用服务器上 eas login 保存的登录状态。",
   "ba03873d5356238b": "{duration}后 +{percent}% · {time}",

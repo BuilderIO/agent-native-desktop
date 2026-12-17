@@ -6,6 +6,7 @@ import { useRouter } from "@tanstack/react-router";
 import { didReloadT3, t3App, useLibrary } from "./library";
 import { reopenEditor } from "./reopenEditor";
 import { useLocalModRefresh } from "./localModRefresh";
+import { hasPendingGets } from "./reviewedGetQueue";
 import { source } from "./sourceClient";
 import type { ReviewedMod } from "./useReviewedMods";
 
@@ -46,20 +47,27 @@ export function ModReopenNotice({
     tabs.find((tab) => tab.app.id === appId && needs(tab)) ??
     (appId === "photocraft" ? tabs.find((tab) => tab.photo && needs(tab)) : undefined);
   if (!stale || (refreshing && stale.pendingMods === refreshing)) return null;
+  // Another mod for this app is still installing, and its change may reload the app by itself.
+  // Say nothing until the whole batch has settled.
+  const working = (item: ReviewedMod) =>
+    item.appId === appId &&
+    (item.submitting ||
+      item.phase === "waiting" ||
+      item.phase === "preparing" ||
+      item.phase === "building");
+  if (hasPendingGets(appId) || items?.some(working)) return null;
   if (isT3) return <ReopenT3 />;
   const id = stale.app.id;
   const name = stale.photo ? "PhotoCraft" : stale.app.name;
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
       <p role="status" className="min-w-32 flex-1">
-        {gt("Save your work, then close and reopen {app} to apply mod changes.", { app: name })}
+        {stale.photo
+          ? gt("Save your work, then close and reopen {app} to apply mod changes.", { app: name })
+          : gt("Updates applied. Reopen {app} to use them.", { app: name })}
       </p>
       {!stale.photo && (
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => void reopenEditor(id, name, router, () => latest.current)}
-        >
+        <Button size="sm" onClick={() => void reopenEditor(id, name, router, () => latest.current)}>
           {gt("Reopen")}
         </Button>
       )}
