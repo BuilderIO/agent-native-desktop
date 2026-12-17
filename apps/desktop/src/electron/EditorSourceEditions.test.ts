@@ -2121,9 +2121,11 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
     "packages/excalidraw/fonts/Assistant/Assistant-Bold.woff2": "woff2-bold",
   });
 
+  const snapshot = "packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap";
   const spec: EditorSourceSpec = {
     kind: "node-vite",
     ...drawingCapabilities,
+    baseOnlyPaths: [snapshot],
     id: "excalidraw",
     name: "Excalidraw",
     source: upstreamDir,
@@ -2148,7 +2150,6 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
   ].join("\n");
   expect(validEditorPatch(spec, validCodeWindowDiff)).toBe(true);
 
-  const snapshot = "packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap";
   const baseDir = NodePath.join(tmp.path, "base");
   const basePatch = validCodeWindowDiff
     .replaceAll("packages/excalidraw/element/codeWindow.ts", snapshot)
