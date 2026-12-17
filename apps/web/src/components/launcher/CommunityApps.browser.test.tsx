@@ -6,7 +6,12 @@ import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { act, render } from "../../../test/render";
+import { StrictMode } from "react";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts";
+import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
+import { act, render, stubGlobal } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppPublishing, GitHubGet, AppListingPane, ChatGitHubImport } from "./CommunityApps";
@@ -43,6 +48,20 @@ vi.mock("./sourceClient", async (original) => ({
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useNavigate: () => nav,
+}));
+const broker = vi.hoisted(() => ({ requests: undefined as unknown, respond: vi.fn() }));
+vi.mock("~/state/preview", () => ({
+  previewEnvironment: {
+    workspaceAppRequests: () => broker.requests,
+    workspaceAppRespond: "respond",
+  },
+}));
+vi.mock("@t3tools/client-runtime/state/runtime", async (original) => ({
+  ...(await original<typeof import("@t3tools/client-runtime/state/runtime")>()),
+  runAtomCommand: async (_: unknown, command: unknown, payload: unknown) => {
+    if (command === "respond") broker.respond(payload);
+    return { _tag: "Success", value: undefined };
+  },
 }));
 const listing = {
   name: "Studio",
@@ -129,6 +148,65 @@ function Store() {
     </GTProvider>
   );
 }
+it("only opens the latest chat import when two requests name the same repository", async () => {
+  using _bridge = stubGlobal("desktopBridge", {});
+  const start = setup();
+  nav.mockClear();
+  broker.respond.mockClear();
+  const request = (requestId: string, repo = listing.repo) =>
+    AsyncResult.success({
+      type: "request",
+      connectionId: "connection",
+      request: { requestId, threadId: "chat", input: { operation: "importGithubApp", repo } },
+    });
+  const requests = Atom.make(request("invalid", "example/.."));
+  broker.requests = requests;
+  const registry = AtomRegistry.make();
+  const first = Promise.withResolvers<unknown>();
+  const second = Promise.withResolvers<unknown>();
+  source.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  await using _screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <GTProvider translations={{ en: {} }} locale="en">
+        <StrictMode>
+          <WorkspaceAppAutomation
+            environmentId={EnvironmentId.make("local")}
+            visibleThreadId="chat"
+          />
+        </StrictMode>
+      </GTProvider>
+    </RegistryContext.Provider>,
+  );
+  try {
+    await vi.waitFor(() => expect(broker.respond).toHaveBeenCalledOnce());
+    expect(source).not.toHaveBeenCalled();
+    await act(() => registry.set(requests, request("first")));
+    await vi.waitFor(() => expect(source).toHaveBeenCalledOnce());
+    await act(() => registry.set(requests, request("second")));
+    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(2));
+    await act(async () => first.resolve({ id: "old", workspace: "/old", prompt: "Old" }));
+    expect(start).not.toHaveBeenCalled();
+    expect(nav).not.toHaveBeenCalled();
+    await act(async () => second.resolve({ id: "studio", workspace: "/new", prompt: "New" }));
+    await vi.waitFor(() => expect(activeEditor()).toBe("local:studio"));
+    expect(start).toHaveBeenCalledOnce();
+    expect(nav).toHaveBeenCalledOnce();
+    expect(
+      broker.respond.mock.calls.map(([reply]) => [
+        reply.input.requestId,
+        reply.input.result.status,
+      ]),
+    ).toEqual([
+      ["invalid", "failed"],
+      ["first", "failed"],
+      ["second", "opened"],
+    ]);
+  } finally {
+    closeEditor("local:studio");
+    selectLauncherPage("home");
+  }
+});
+
 it("offers a GitHub import for an unmatched app and keeps a pasted repository URL", async () => {
   setup("claude-opus-5-5");
   await page.viewport(1120, 740);
@@ -401,12 +479,41 @@ it("offers generation for a missing listing and distinguishes a malformed listin
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
 });
 
+it.each([
+  "This project appears to require a native desktop app. Use the project's installer or choose a repository that builds a static web app.",
+  "GitHub couldn't find this revision. Check the commit or default branch and try again.",
+])("keeps the import recovery step in the dialog and chat for %s", async (detail) => {
+  const start = setup();
+  const onSettled = vi.fn();
+  source.mockRejectedValueOnce(
+    new Error("Error invoking remote method 'desktop:launcher-source': Error: " + detail),
+  );
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ChatGitHubImport
+        signal={new AbortController().signal}
+        repo="example/studio"
+        onSettled={onSettled}
+        close={vi.fn()}
+      />
+    </GTProvider>,
+  );
+  await expect.element(page.getByRole("alert")).toHaveTextContent(detail);
+  expect(onSettled).toHaveBeenCalledWith({ status: "failed", detail });
+  expect(start).not.toHaveBeenCalled();
+});
+
 it("reports a provider-neutral connection prompt for a chat import without an account", async () => {
   setup(null);
   const onSettled = vi.fn();
   await using _screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <ChatGitHubImport repo="example/studio" onSettled={onSettled} close={vi.fn()} />
+      <ChatGitHubImport
+        signal={new AbortController().signal}
+        repo="example/studio"
+        onSettled={onSettled}
+        close={vi.fn()}
+      />
     </GTProvider>,
   );
   await expect.element(page.getByRole("status")).toHaveTextContent("Connect AI to continue");

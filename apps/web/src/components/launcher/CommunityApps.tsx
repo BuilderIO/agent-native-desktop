@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
@@ -91,7 +91,7 @@ function AgentSetup({
   close,
   showInstaller,
   initialUrl,
-  autoRun,
+  signal,
   onSettled,
 }: {
   task: Task;
@@ -99,7 +99,7 @@ function AgentSetup({
   showInstaller?: ShowInstaller | undefined;
   initialUrl?: string;
   /** Only a chat request starts the import automatically. */
-  autoRun?: boolean;
+  signal?: AbortSignal;
   onSettled?: (result: ChatImportResult) => void;
 }) {
   const gt = useGT();
@@ -128,6 +128,9 @@ function AgentSetup({
   const repo = app?.repo ?? catalog?.repo ?? githubRepo(url);
   const valid = task.action !== "githubImport" || validRepo(repo);
   const invalidUrl = !!url && !valid;
+  const urlError = gt("Enter a GitHub repository URL like {example}.", {
+    example: "https://github.com/owner/repo",
+  });
   // Only a plain repository import can use a managed installer. Never change a pinned community revision.
   const managed =
     showInstaller && task.action === "githubImport" && !app && !catalog && valid
@@ -157,7 +160,7 @@ function AgentSetup({
   }
   async function run() {
     if (managed) return chooseInstaller();
-    if (!selected || busy || !valid) return;
+    if (signal?.aborted || !selected || busy || !valid) return;
     setBusy(true);
     setError("");
     try {
@@ -170,6 +173,7 @@ function AgentSetup({
           ? { action: task.action, repo, ...(app ? { revision: app.revision } : {}) }
           : task,
       );
+      if (signal?.aborted) return;
       const { workspace, prompt } = result;
       const id = task.action === "githubImport" ? result.id : task.id;
       if (!workspace || !prompt || !id) {
@@ -184,25 +188,32 @@ function AgentSetup({
         prompt,
         title,
         () => {},
+        undefined,
+        signal,
       );
+      if (signal?.aborted) return;
       onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+      if (signal?.aborted) return;
       if (task.action === "githubImport") startLocalApp(id);
       else setEditor("local:" + id, true);
       close();
     } catch (e) {
-      fail(formatLauncherError(e, gt("Could not start the agent.")));
+      if (!signal?.aborted) fail(formatLauncherError(e, gt("Could not start the agent.")));
     }
   }
+  const started = useRef<AbortSignal | undefined>(undefined);
   const autoStart = useEffectEvent(() => {
-    if (!selected) onSettled?.({ status: "failed", detail: gt("Connect AI to continue") });
+    if (!valid) onSettled?.({ status: "failed", detail: urlError });
+    else if (!selected) onSettled?.({ status: "failed", detail: gt("Connect AI to continue") });
     else void run();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A chat request starts the import once when its dialog mounts, as the Import button would.
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- Same one-time start as the Import button's click.
-    if (autoRun) autoStart();
-  }, [autoRun]);
+    if (!signal || signal.aborted || started.current === signal) return;
+    started.current = signal;
+    autoStart();
+  }, [signal]);
   return (
     <Dialog
       open
@@ -247,9 +258,7 @@ function AgentSetup({
               />
               {invalidUrl ? (
                 <p id={urlHint} role="alert" className="text-xs text-destructive">
-                  {gt("Enter a GitHub repository URL like {example}.", {
-                    example: "https://github.com/owner/repo",
-                  })}
+                  {urlError}
                 </p>
               ) : (
                 <p id={urlHint} className="text-xs text-muted-foreground">
@@ -340,10 +349,12 @@ function AgentSetup({
 
 /** Chat entry to Import from GitHub: the same dialog, prefilled and started once. */
 export function ChatGitHubImport({
+  signal,
   repo,
   onSettled,
   close,
 }: {
+  signal: AbortSignal;
   repo: string;
   onSettled: (result: ChatImportResult) => void;
   close: () => void;
@@ -352,7 +363,7 @@ export function ChatGitHubImport({
     <AgentSetup
       task={{ action: "githubImport" }}
       initialUrl={repo}
-      autoRun
+      signal={signal}
       onSettled={onSettled}
       close={() => {
         onSettled({ status: "failed" });
