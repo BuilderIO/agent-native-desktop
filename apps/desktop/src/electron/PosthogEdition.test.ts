@@ -77,7 +77,10 @@ it("retries PostHog prerequisites under a long profile and installs the patched 
       entryMarker: "root",
       editableRoots: ["frontend/src/", "frontend/build.mjs"],
       sparseRules: ["/*", "!/ee/"],
+      installFilters: ["@posthog/frontend..."],
       workspacePrereqs: [{ dir: "", filters: ["@posthog/quill..."] }],
+      build: { program: "node", args: ["build.mjs"] },
+      distDir: "dist",
     };
     const root = NodePath.join(base, "long-profile-".repeat(10), "editor-source");
     const tempLog = NodePath.join(base, "prereq-temp");

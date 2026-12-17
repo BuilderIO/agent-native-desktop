@@ -7074,6 +7074,7 @@
   "f0003aa75b3a1898": "Your unsaved changes are in the way. Save or discard them, then try again.",
   "1f20b9ee181cbf3d": "Your unsaved changes overlap with this update, so nothing was changed.",
   "9bd7a4d7ec9db71c": "연결 상태를 확인하고 다시 시도하세요.",
+  "746703cbc4d861f1": "Downloading source and tools (first time only)",
   "2a1419da20c2bb27": "대기 중",
   "d5161033ace44d3e": "실행 취소 중…",
   "59fdc056c8b643c3": "Connect AI to finish installing {name}",
@@ -15139,5 +15140,17 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "ec93cbf3c3c37e5d": "선택 영역에 대해 질문",
+  "394d0c4de3a9ac71": "선택한 셀에 대해 에이전트에게 물어보세요. 보내기 전에 공유되는 내용을 정확히 확인할 수 있습니다.",
+  "be9ca9ce203dc5ed": "스프레드시트",
+  "fb53d9accb9d79f7": "수식, 서식, 필터, 정렬, 댓글을 사용해 시트를 만드세요.",
+  "3311bb444778a691": "완료한 편집은 그때마다 이 Mac에 저장되므로, 다시 열면 시트가 그대로 있습니다.",
+  "78a8bc10ec81eee5": "끌 수 있는 모드로 수식 도우미나 질문 버튼을 추가하세요.",
+  "8f35cd355e2d653a": "모드는 이 기기의 이 창만 변경합니다. 셀 데이터는 절대 변경하지 않습니다.",
+  "fd1c54c46b754619": "선택한 셀에 대해 에이전트에게 물어보세요. 보내기 전에 공유되는 내용을 확인할 수 있습니다.",
+  "1c8fe67cd5a9707b": "질문을 누르기 전에는 어떤 것도 Mac 밖으로 나가지 않습니다. Excel 파일 가져오기와 내보내기는 포함되지 않습니다.",
+  "72713fb654eed58c": "이 Mac에 저장되는 스프레드시트를 만들고 선택한 셀에 대해 에이전트에게 물어보세요.",
+  "3d5157d4cf8fc3f3": "스프레드시트",
+  "c9baf6d5bc96ebd9": "Univer Sheets는 수식, 서식, 필터, 정렬, 댓글을 지원하는 오픈소스 스프레드시트입니다. 이 앱은 이 기기에서 Univer의 오픈소스 시트를 빌드하고, 완료한 편집을 그때마다 이 Mac에 저장합니다. Excel 파일 가져오기와 내보내기는 포함되지 않습니다. 선택한 셀에 대해 에이전트에게 묻는 것과 같이 추가한 모드는 이 창만 변경하며, 각각 끌 수 있습니다."
 }

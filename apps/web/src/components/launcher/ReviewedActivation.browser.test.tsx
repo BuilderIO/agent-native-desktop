@@ -22,6 +22,7 @@ vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: host.tabs }),
   t3App: { id: "t3" },
   didReloadT3: vi.fn(),
+  isLocalBuildId: (id: string) => id === "posthog" || id === "univer",
 }));
 vi.mock("./reopenEditor", () => ({
   reopenEditor: async (id: string) => {

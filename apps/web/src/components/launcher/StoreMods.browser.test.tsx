@@ -5,6 +5,7 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import { act, render } from "../../../test/render";
 import { modJobStore } from "./modJobs";
 import { featuredT3Mods, StoreMods } from "./StoreMods";
@@ -318,6 +319,45 @@ function mockLocalCatalog() {
         },
   );
 }
+
+it.each([
+  { cold: true, label: "explains first-time source setup on the Store card" },
+  { cold: false, label: "adds nothing when the source is already prepared" },
+])("$label", async ({ cold }) => {
+  const id = "excalidraw:" + editorSourceById("excalidraw")!.reviewedPatchSha256;
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) =>
+    action === "reviewedList"
+      ? {
+          reviewedStatus: {
+            items: [
+              {
+                id,
+                appId: "excalidraw",
+                name: "Code window",
+                description: "Format snippets",
+                installed: false,
+                phase: "building",
+                operation: "install",
+                canUndo: false,
+                ...(cold && { setupGB: 6 }),
+              },
+            ],
+            busy: true,
+            canRetry: false,
+          },
+        }
+      : { mods: [], editorPatches: ["excalidraw"] },
+  );
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query="code window" onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  const note = screen.getByText("Downloading source and tools (first time only)");
+  await expect.element(screen.getByRole("progressbar")).toBeVisible();
+  if (cold) await expect.element(note).toBeVisible();
+  else await expect.element(note).not.toBeInTheDocument();
+});
 
 it("narrows the Store to one source app from the app dropdown without syncing", async () => {
   mockLocalCatalog();

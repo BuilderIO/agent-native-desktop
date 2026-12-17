@@ -45,6 +45,7 @@ import {
   alwaysOnFriendlyName,
   buildAlwaysOnMentionPrompt,
   decideAlwaysOnDelivery,
+  isEditorMentionApp,
   isSafeAlwaysOnAppPath,
   type AlwaysOnDropReason,
   selectNativeAssistantModel,
@@ -500,11 +501,7 @@ const make = Effect.gen(function* () {
       const bots = yield* store.listBots;
       let bot = bots.find((entry) => entry.handle === input.handle);
       if (input.editorProvider !== undefined) {
-        if (
-          !input.source ||
-          input.senderIsOwner !== true ||
-          (input.app !== "figcraft" && input.app !== "photocraft" && input.app !== "posthog")
-        ) {
+        if (!input.source || input.senderIsOwner !== true || !isEditorMentionApp(input.app)) {
           return yield* failure("Provider mentions require an editor discussion.");
         }
         const available = yield* providers.getProviders;
