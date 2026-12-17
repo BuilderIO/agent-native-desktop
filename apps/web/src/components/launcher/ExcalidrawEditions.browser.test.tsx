@@ -15,6 +15,10 @@ vi.mock("./reviewedGetQueue", () => ({
   subscribeToGets: () => () => {},
   hasPendingGets: mocks.busy,
 }));
+vi.mock("./drawingPreview", async (original) => ({
+  ...(await original<typeof import("./drawingPreview")>()),
+  drawingIsEmpty: async () => true,
+}));
 vi.mock("./FigcraftTabs", () => ({
   // Keep a real WindowProxy without loading the editor over the network.
   EditorFrame: ({ url }: { url: string }) => (
@@ -78,4 +82,30 @@ it("refreshes an occupied local editor once after Get and waits for the new gues
   ready(guest);
   ready(guest);
   expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "0.18.1");
+});
+
+it("moves a website tab to the saved local edition without pending mods", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  mocks.busy.mockReset().mockReturnValue(false);
+  mocks.updated.mockReset();
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "2" });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url="https://excalidraw.com/" edition={0} visible />
+    </GTProvider>,
+  );
+  const frame = () =>
+    [...screen.container.querySelectorAll("iframe")].find((item) => item.src === url);
+  await vi.waitFor(() => expect(frame()?.contentDocument?.body.textContent).toBe("local"));
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      origin,
+      source: frame()!.contentWindow,
+      data: { channel: "excalidraw:preview-ready" },
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "2"),
+  );
 });

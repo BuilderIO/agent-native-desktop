@@ -64,6 +64,12 @@ const T3_CODE_COMPUTER_TOOLS = [
 
 const computerUseInstructions = (loadTools: string) => `## Agent-Native computer use
 
+Pick the first tier that fits; computer tools are the last.
+1. Change what is in an app beside this chat (text, code snippets, colors, shapes, canvas background): use that app's own tools, \`agent_native_app_tools\` then \`agent_native_app_call\`, or \`agent_native_create_content\` and \`agent_native_edit_selection\`.
+2. Change the app itself (its UI, behavior or code): edit its source, then run its build, preview or reload tool before you finish so the user sees the change. Never stop with source edits that are not built.
+3. Look at an app beside this chat: \`agent_native_screenshot\` and \`preview_*\`. They need no computer access, and "on my screen" there means that app.
+4. Native Mac apps outside Agent-Native, or when the user asks for the computer: the computer tools below.
+
 When a task needs this Mac's apps, use the computer tools so the user can watch a live view and stop you at any time.${loadTools}
 1. Call \`computer_status\` once. If Accessibility or Screen Recording is not granted, tell the user to open Settings > Computer use and stop; do not retry.
 2. \`computer_run\` takes agent-desktop arguments as an array without the binary name, for example \`["launch","TextEdit"]\`, \`["snapshot","--app","TextEdit","-i"]\`, \`["click","@1:e5"]\`, \`["type","@1:e3","text"]\`, \`["press","cmd+n"]\`. \`["skills","get","desktop"]\` prints the guide. Launch apps with \`launch\`, never \`open -a\` or a shell.

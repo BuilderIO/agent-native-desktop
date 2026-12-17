@@ -2,6 +2,7 @@ import {
   ALWAYS_ON_SILENT_REPLY,
   ALWAYS_ON_WAKE_MARKER,
   isAlwaysOnWelcomePrompt,
+  readAlwaysOnMentionPrompt,
   alwaysOnInlineAppMatches,
 } from "@t3tools/shared/alwaysOnPolicy";
 
@@ -159,4 +160,26 @@ export function hideAlwaysOnWakeNoise(entries: TimelineEntry[]): TimelineEntry[]
   });
   filtered.set(entries, result);
   return result;
+}
+
+const mentionShown = new WeakMap<TimelineEntry[], TimelineEntry[]>();
+
+/** A mention reaches the agent with instructions and JSON, but the person only ever wrote the comment. */
+export function showMentionComments(entries: TimelineEntry[]): TimelineEntry[] {
+  const cached = mentionShown.get(entries);
+  if (cached !== undefined) return cached;
+  let changed = false;
+  const result = entries.map((entry) => {
+    if (entry.kind !== "message" || entry.message.role !== "user") return entry;
+    const mention = readAlwaysOnMentionPrompt(entry.message.text);
+    if (mention === null) return entry;
+    changed = true;
+    return {
+      ...entry,
+      message: { ...entry.message, text: mention.text, appSelection: mention.selection },
+    };
+  });
+  const shown = changed ? result : entries;
+  mentionShown.set(entries, shown);
+  return shown;
 }

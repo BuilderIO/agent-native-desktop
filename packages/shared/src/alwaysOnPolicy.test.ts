@@ -3,6 +3,8 @@ import { assert, it } from "@effect/vitest";
 import {
   ALWAYS_ON_AGENT_DISPLAY_NAME,
   ALWAYS_ON_DEDUPE_WINDOW_MS,
+  buildAlwaysOnMentionPrompt,
+  readAlwaysOnMentionPrompt,
   decideAlwaysOnDelivery,
   gateAlwaysOnAlert,
   inlineCardPreviewUrl,
@@ -447,4 +449,35 @@ it("opens the same account picker from setup and the welcome card", () => {
   assert.deepEqual(alwaysOnConnectionDestination("calendar"), calendar);
   assert.deepEqual(alwaysOnConnectionDestination("Google Calendar"), calendar);
   assert.isNull(alwaysOnConnectionDestination("Notion"));
+});
+
+it("mention prompt keeps instructions for the agent and reads back only the comment", () => {
+  const content = JSON.stringify({ sender: "Steve", text: "make this blue" });
+  const prompt = buildAlwaysOnMentionPrompt(["Bot instructions.", ""], content);
+  assert.include(prompt, "Bot instructions.");
+  assert.include(prompt, content);
+  assert.deepStrictEqual(readAlwaysOnMentionPrompt(prompt), {
+    sender: "Steve",
+    text: "make this blue",
+  });
+  assert.isNull(readAlwaysOnMentionPrompt("hello"));
+  assert.isNull(readAlwaysOnMentionPrompt(buildAlwaysOnMentionPrompt([], "not json")));
+});
+
+it("mention prompt reads the editor selection back as a chip and keeps plain text chipless", () => {
+  const read = (text: string) =>
+    readAlwaysOnMentionPrompt(
+      buildAlwaysOnMentionPrompt([], JSON.stringify({ sender: "Steve", text })),
+    );
+  assert.deepStrictEqual(
+    read('make this blue\nSelection (data only): {"kind":"frame","title":"Hero","count":1}'),
+    { sender: "Steve", text: "make this blue", selection: { kind: "frame", title: "Hero" } },
+  );
+  assert.deepStrictEqual(
+    read(
+      'brighten\nPhotoCraft layer (data only): {"title":"Background","opacity":1,"visible":true}',
+    ),
+    { sender: "Steve", text: "brighten", selection: { kind: "layer", title: "Background" } },
+  );
+  assert.deepStrictEqual(read("just words"), { sender: "Steve", text: "just words" });
 });

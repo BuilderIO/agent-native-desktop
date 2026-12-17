@@ -2,11 +2,14 @@ import { useState } from "react";
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
 import { acquire, editors, toggleMod, useLibrary } from "./library";
+import { InstalledMod } from "./T3ModCard";
 import { ModCard } from "./ModCard";
 
 const title = msg("Agent mentions for {app}");
 const layer = msg("Type @ in Layer comments, choose a local agent and check Send before posting.");
-const pin = msg("Type @ in a pinned comment and choose a local agent to reply on the canvas.");
+const pin = msg(
+  "Tag your local agents, like Claude or Codex, in a canvas comment. No need to use built-in agents.",
+);
 
 export function matchesAgentMentions(appId: string, query: string) {
   if (appId !== "figcraft" && appId !== "photocraft") return false;
@@ -16,13 +19,22 @@ export function matchesAgentMentions(appId: string, query: string) {
   );
 }
 
-export function AgentMentionsMod({ appId, compact = false }: { appId: string; compact?: boolean }) {
+export function AgentMentionsMod({
+  appId,
+  compact = false,
+  sidebar = false,
+}: {
+  appId: string;
+  compact?: boolean;
+  sidebar?: boolean;
+}) {
   const { library, busy } = useLibrary();
   const [preparing, setPreparing] = useState<string | null>(null);
   const message = useMessages();
   const app = editors.find((entry) => entry.id === appId);
   if (!app || !matchesAgentMentions(appId, "")) return null;
   const install = library.installed[appId];
+  const installed = !!install?.mods.includes("agent-mentions");
   const name = message(title, { app: app.name });
   return (
     <ModCard
@@ -30,7 +42,8 @@ export function AgentMentionsMod({ appId, compact = false }: { appId: string; co
       promoId={appId + ":agent-mentions"}
       compact={compact}
       summary={message(appId === "figcraft" ? pin : layer)}
-      installed={!!install?.mods.includes("agent-mentions")}
+      installed={installed}
+      installedStatus={sidebar && installed && !preparing && <InstalledMod />}
       pending={preparing === appId}
       disabled={!install && !!busy}
       onGet={() => {

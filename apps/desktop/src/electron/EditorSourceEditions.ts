@@ -7,6 +7,7 @@ import {
   writeAdapted,
   type AdaptedMod,
 } from "./AdaptedMods.ts";
+import { rebuildSaved } from "./ProductionBuild.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import {
   commitReviewed,
@@ -31,6 +32,13 @@ import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 import { renderPosthogShell } from "./PosthogShell.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
+import {
+  checkpointTitleForPatch,
+  createCheckpoints,
+  originalCheckpoint,
+  reviewedTitle,
+  type CheckpointEntry,
+} from "./Checkpoints.ts";
 
 import { finalizeSquooshDist } from "./SquooshLocalAssets.ts";
 import {
@@ -123,6 +131,9 @@ export interface EditorSourceStatus {
   readonly rollbackUnavailableReason?: string;
   readonly preview: boolean;
   readonly previewing: boolean;
+  /** Both an unmodified build and a kept edition are on disk, so the two can be compared. */
+  readonly canViewOriginal?: boolean;
+  readonly viewingOriginal?: boolean;
   readonly building?: boolean;
   readonly buildAction?: "prepare" | "preview" | "upgrade";
   readonly buildStartedAt?: number;
@@ -160,6 +171,8 @@ export interface EditorSourceEditionsOptions {
   /** A first build moves from download to install to build; null when the job ends. */
   readonly onStage?: (app: string, stage: GetStage | null, startedAt: number) => void;
   readonly basePatchesDir?: (id: string) => string | undefined;
+  /** The unmodified build shipped inside the app, for editors that have one. */
+  readonly bundledStock?: (id: string) => string | undefined;
   readonly skylineIdentityReady?: () => boolean;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
   readonly env?: NodeJS.ProcessEnv;
@@ -562,6 +575,9 @@ export function createEditorSourceEditions(
   const cargoHome = NodePath.join(root, "cargo-home");
   const fontsBase = NodePath.join(root, "fonts");
   const previewing = new Set<string>();
+  // Serves the unmodified build in place of the kept edition. Never written to disk:
+  // comparing never moves, deletes or rebuilds an edition, and a restart shows the kept one.
+  const showingOriginal = new Set<string>();
   // Status and protocol reads recreate appManager. Dismissing the warning
   // doesn't repair a build, so remember the broken selection across reads.
   const failedSelections = new Map<string, string>();
@@ -826,6 +842,36 @@ export function createEditorSourceEditions(
       }
     }
 
+    // Names the version the next published save creates. Calls for one app are serialized.
+    let checkpointTitle: string | undefined;
+    // Every saved version lands in the history. History never blocks a save.
+    async function track(old: State | undefined, next: State) {
+      const moved = !!old && old.active.id !== next.active.id;
+      if (!moved && old?.saved?.id === next.saved?.id) return;
+      const title = checkpointTitle ?? "Saved changes";
+      checkpointTitle = undefined;
+      try {
+        const repo = checkout(next.active);
+        const book = createCheckpoints(repo.git);
+        if (old && moved) await book.carry(checkout(old.active).workspace);
+        const entry = {
+          baseTree: await repo.baseTree(),
+          baseRevision: next.active.revision,
+          basePatchDigest: next.active.basePatchDigest,
+        };
+        // Versions kept before history existed become its first entry.
+        if (!moved && old?.saved && !(await book.list()).length)
+          await book.record({
+            ...entry,
+            tree: await repo.savedTree(old.saved),
+            title: "Earlier changes",
+          });
+        await book.record({ ...entry, tree: await repo.savedTree(next.saved), title });
+      } catch {
+        // A missing history entry only shortens the list.
+      }
+    }
+
     async function publish(
       old: State | undefined,
       next: State,
@@ -840,6 +886,8 @@ export function createEditorSourceEditions(
         await NodeFSP.rm(stage, { force: true });
         throw error;
       }
+      // Before cleanup, so a retired checkout can still hand its history over.
+      await track(old, next);
       if (old && !opts.deferCleanup) {
         await cleanupRetired(old, next);
       }
@@ -914,6 +962,11 @@ export function createEditorSourceEditions(
       );
     }
 
+    // Both Bun and pnpm prerequisites run tsx. Its Unix socket must fit even under a long profile path.
+    function prerequisiteTemp() {
+      return NodeFSP.mkdtempDisposable("/tmp/an-prereq-");
+    }
+
     async function ensureBunDepsAndPrereqs(workspace: string) {
       if (spec.kind !== "bun-vite") return;
       const readyMarker = NodePath.join(workspace, ".agent-native-bun-prereqs-ready");
@@ -943,8 +996,7 @@ export function createEditorSourceEditions(
           timeout: 300_000,
         });
       }
-      // tsx binds a Unix socket under TMPDIR. The profile path alone can exceed macOS's socket limit.
-      await using scratch = await NodeFSP.mkdtempDisposable("/tmp/an-hf-");
+      await using scratch = await prerequisiteTemp();
       for (const filter of spec.workspacePrereqFilters) {
         await run(spec, workspace, "bun", ["run", "--filter", filter, "build"], {
           env: { ...bunEnv, TMPDIR: scratch.path },
@@ -1023,6 +1075,7 @@ export function createEditorSourceEditions(
         ["install", "--frozen-lockfile", "--ignore-scripts", "--filter", "@posthog/frontend..."],
         { env: pnpmEnv, timeout: 900_000 },
       );
+      await using scratch = await prerequisiteTemp();
       for (const prereq of spec.workspacePrereqs) {
         await run(
           spec,
@@ -1031,7 +1084,7 @@ export function createEditorSourceEditions(
           prereq.filters
             ? [...prereq.filters.flatMap((filter) => ["--filter", filter]), "build"]
             : ["run", "build"],
-          { env: pnpmEnv, timeout: 900_000 },
+          { env: { ...pnpmEnv, TMPDIR: scratch.path }, timeout: 900_000 },
         );
       }
       await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
@@ -1686,6 +1739,7 @@ export function createEditorSourceEditions(
 
       return {
         workspace,
+        git,
         prepared: async () =>
           !!(await exists(NodePath.join(workspace, ".git")))?.isDirectory() &&
           !!(await exists(entryFile))?.isFile(),
@@ -1808,7 +1862,8 @@ export function createEditorSourceEditions(
                 () => false,
               )
             : false;
-          if (!stockOk) {
+          // The Angular build reads the workspace, so it is the original only at the base tree.
+          if (!stockOk && (await repo.snapshot()) === (await repo.baseTree())) {
             const stock = await trackJob("prepare", async () =>
               repo.build(await repo.baseTree(), undefined, []),
             );
@@ -2161,6 +2216,7 @@ export function createEditorSourceEditions(
         await verify(current.saved);
         const stored = await readAdapted(current.saved && paths.dir(current.saved));
         const resolved = adaptedChange(stored, change, addition);
+        checkpointTitle = reviewedTitle(change);
         const affected = (mod: AdaptedMod) => change.patches.some((item) => item.id === mod.id);
         const removing = stored.find(affected)?.draftPatch;
         let draftPatch = addition?.draftPatch ?? removing;
@@ -2201,6 +2257,7 @@ export function createEditorSourceEditions(
           await refresh(repo.workspace);
         }
         previewing.delete(id);
+        showingOriginal.delete(id);
       } finally {
         untrack();
       }
@@ -2222,6 +2279,76 @@ export function createEditorSourceEditions(
         return cleaned;
       }
       return state;
+    }
+
+    async function checkpoints(): Promise<{ checkpoints: CheckpointEntry[]; dirty: boolean }> {
+      const state = await read();
+      if (!state) return { checkpoints: [], dirty: false };
+      const repo = checkout(state.active);
+      if (!(await repo.prepared())) return { checkpoints: [], dirty: false };
+      const saved = await repo.savedTree(state.saved);
+      const draft = await repo.snapshot().catch(() => saved);
+      return {
+        checkpoints: await createCheckpoints(repo.git).entries(saved, await repo.baseTree()),
+        dirty: draft !== saved,
+      };
+    }
+
+    async function saveCheckpoint() {
+      const state = await read();
+      if (!state) throw new Error(`Open ${spec.name} before saving a checkpoint.`);
+      const repo = checkout(state.active);
+      const saved = await repo.savedTree(state.saved);
+      const draft = await repo.snapshot();
+      await createCheckpoints(repo.git).record({
+        tree: draft,
+        baseTree: await repo.baseTree(),
+        baseRevision: state.active.revision,
+        basePatchDigest: state.active.basePatchDigest,
+        title:
+          draft === saved ? "Checkpoint" : checkpointTitleForPatch(await repo.patch(saved, draft)),
+      });
+    }
+
+    // Restoring only ever adds versions: unsaved edits are saved first, then the target is rebuilt.
+    async function restoreCheckpoint(checkpointId: string) {
+      const existing = await read();
+      if (!existing) throw new Error(`Open ${spec.name} before restoring a version.`);
+      const state = await recoverPending(existing);
+      if (state.preview || state.pendingTree)
+        throw new Error("Keep or discard the current preview first.");
+      const repo = checkout(state.active);
+      await verify(state.saved);
+      const book = createCheckpoints(repo.git);
+      const baseTree = await repo.baseTree();
+      const target =
+        checkpointId === originalCheckpoint ? undefined : await book.find(checkpointId);
+      const title = target?.title ?? "Original";
+      const draft = await repo.snapshot();
+      const saved = await repo.savedTree(state.saved);
+      if (draft !== saved)
+        await book.record({
+          tree: draft,
+          baseTree,
+          baseRevision: state.active.revision,
+          basePatchDigest: state.active.basePatchDigest,
+          title: `Before restoring ${title}`,
+        });
+      const tree = target ? await book.replay(target, baseTree) : baseTree;
+      if (tree === saved) {
+        await repo.replace(draft, saved, state);
+        return status();
+      }
+      await repo.replace(draft, tree, state);
+      checkpointTitle = `Restored: ${title}`;
+      try {
+        await preview(await repo.patch(saved, tree), repo.workspace);
+      } catch (error) {
+        checkpointTitle = undefined;
+        await repo.replace(tree, draft).catch(() => undefined);
+        throw error;
+      }
+      return status();
     }
 
     const proposalHost = (): ModProposalHost => ({
@@ -2394,6 +2521,7 @@ export function createEditorSourceEditions(
         } else {
           await publish(state, { ...state, preview: candidate });
           previewing.add(id);
+          showingOriginal.delete(id);
         }
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {
@@ -2417,9 +2545,13 @@ export function createEditorSourceEditions(
       try {
         await publish(state, { ...state, preview: candidate });
         previewing.add(id);
-        return await save();
+        showingOriginal.delete(id);
+        const installed = await save();
+        await cloneOriginal().catch(() => undefined);
+        return installed;
       } catch (error) {
         previewing.delete(id);
+        showingOriginal.delete(id);
         await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
         throw error;
       }
@@ -2442,6 +2574,7 @@ export function createEditorSourceEditions(
       }
       await keep(state, shown);
       previewing.delete(id);
+      showingOriginal.delete(id);
       return status();
     }
     async function keep(state: State, shown: Edition) {
@@ -2450,6 +2583,9 @@ export function createEditorSourceEditions(
       const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
       // A partial write mixed with newer edits must remain private to this workspace.
       await remember(shown, state.active, state.pendingDraft ? "reviewed" : kind);
+      checkpointTitle ??= checkpointTitleForPatch(
+        await NodeFSP.readFile(paths.delta(shown), "utf8").catch(() => ""),
+      );
       await publish(state, {
         active: state.active,
         ...(state.stock ? { stock: state.stock } : {}),
@@ -2480,6 +2616,7 @@ export function createEditorSourceEditions(
       });
       await history.unstage().catch(() => undefined);
       previewing.delete(id);
+      showingOriginal.delete(id);
       return status();
     }
 
@@ -2515,6 +2652,7 @@ export function createEditorSourceEditions(
         });
         await active.replace(before, await active.savedTree(previous), state);
       }
+      checkpointTitle = "Undid last change";
       await publish(state, {
         active: prior ?? state.active,
         ...(state.stock && !prior ? { stock: state.stock } : {}),
@@ -2522,6 +2660,7 @@ export function createEditorSourceEditions(
         skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
       });
       previewing.delete(id);
+      showingOriginal.delete(id);
       return status();
     }
 
@@ -2646,6 +2785,7 @@ export function createEditorSourceEditions(
           await old.assertClean(state.saved);
         }
         install?.signal.throwIfAborted();
+        checkpointTitle = install ? reviewedTitle(install) : `Updated ${spec.name}`;
         await publish(state, next);
       } catch (error) {
         if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });
@@ -2660,6 +2800,17 @@ export function createEditorSourceEditions(
         await remember(installed, nextRef, "reviewed");
         await refresh(stage);
       }
+    }
+
+    // A Desktop release can change the bundled native patch while the editor keeps its
+    // version, so the package update never runs. The kept edition then misses guest fixes.
+    async function nativeBaseChanged() {
+      const state = await read();
+      if (!state?.saved || state.preview || state.pendingTree) return false;
+      if (state.active.revision !== spec.revision || state.skipAutomatic === spec.revision)
+        return false;
+      const base = await loadBasePatches(spec, basePatchesDir(id)).catch(() => undefined);
+      return !!base && state.active.basePatchDigest !== base.digest;
     }
 
     function checkoutVersion(ref: Checkout): string | undefined {
@@ -2815,6 +2966,7 @@ export function createEditorSourceEditions(
           serial(id, async () => {
             await publish(state, nextState, { deferCleanup: true });
             previewing.delete(id);
+            showingOriginal.delete(id);
           }),
         revert: () =>
           serial(id, async () => {
@@ -2859,6 +3011,9 @@ export function createEditorSourceEditions(
         ...(rb.reason ? { rollbackUnavailableReason: rb.reason } : {}),
         preview: !!state?.preview,
         previewing: previewing.has(id) && !!state?.preview,
+        ...(state?.saved && !(previewing.has(id) && state.preview) && hasOriginal(state)
+          ? { canViewOriginal: true, ...(showingOriginal.has(id) ? { viewingOriginal: true } : {}) }
+          : {}),
         ...(job ? { building: true, buildAction: job.action, buildStartedAt: job.startedAt } : {}),
         coldBuild,
         ...(lastBuild ? { lastBuild } : {}),
@@ -2906,6 +3061,89 @@ export function createEditorSourceEditions(
       return { verifyAsset: await posthogAssets.ready };
     }
 
+    function hasOriginal(state: State) {
+      if (state.stock) return state.stock.sourceDigest !== state.saved?.sourceDigest;
+      return !!options.bundledStock?.(id);
+    }
+
+    // The first install is the unmodified build. A clone keeps it as the original
+    // after later edits replace it, without a second build or a shared directory.
+    async function cloneOriginal() {
+      const state = await read();
+      if (!state?.saved || state.stock || options.bundledStock?.(id)) return;
+      const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "edition-"));
+      const stock: Edition = { ...state.saved, id: NodePath.basename(stage) };
+      try {
+        await NodeFSP.cp(paths.dir(state.saved), stage, {
+          recursive: true,
+          mode: NodeFSP.constants.COPYFILE_FICLONE,
+        });
+        await verify(stock);
+        await publish(state, { ...state, stock });
+      } catch (error) {
+        await NodeFSP.rm(stage, { recursive: true, force: true });
+        throw error;
+      }
+    }
+
+    // Most editors build from their workspace, which holds the user's edits. Build the
+    // original once from a private checkout at the base tree instead.
+    async function ensureOriginal() {
+      const state = await read();
+      if (!state?.saved || state.stock || state.preview || state.pendingTree) return false;
+      if (options.bundledStock?.(id)) return false;
+      const repo = checkout(state.active);
+      if (!(await repo.prepared())) return false;
+      await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(paths.appDir, "original-"));
+      const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
+      await fetchRepo(temp.path, repo.workspace, state.active.revision);
+      await writeExcludeAndGuide(temp.path);
+      await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
+      const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
+      const base = await isolated.baseTree();
+      if (base !== root) await isolated.replace(root, base);
+      const stock = await isolated.build(base, undefined, []);
+      try {
+        await publish(state, { ...state, stock });
+      } catch (error) {
+        await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
+        throw error;
+      }
+      return true;
+    }
+
+    async function originalDist(state: State): Promise<EditorActiveDist | undefined> {
+      if (state.stock) {
+        const verified = await forServing(state.stock).catch(() => undefined);
+        const activeVersion = checkoutVersion(state.active);
+        if (verified)
+          return {
+            ...verified,
+            dir: paths.dist(state.stock),
+            id: state.stock.id,
+            preview: false,
+            ...(activeVersion ? { version: activeVersion } : {}),
+          };
+      }
+      const bundled = options.bundledStock?.(id);
+      return bundled
+        ? { dir: bundled, id: "default", preview: false, version: spec.version }
+        : undefined;
+    }
+
+    async function viewOriginal(original: boolean) {
+      if (!original) {
+        showingOriginal.delete(id);
+        return status();
+      }
+      const state = await read();
+      if (!state?.saved || (previewing.has(id) && state.preview) || !(await originalDist(state))) {
+        throw new Error(`The original ${spec.name} is not on this computer.`);
+      }
+      showingOriginal.add(id);
+      return status();
+    }
+
     async function activeDist(): Promise<EditorActiveDist | undefined> {
       const warn = (key: string) => {
         if (failedSelections.get(id) === key) return;
@@ -2933,6 +3171,12 @@ export function createEditorSourceEditions(
         }
         options.onFallback?.(spec.name);
         previewing.delete(id);
+        showingOriginal.delete(id);
+      }
+      if (showingOriginal.has(id) && state.saved) {
+        const original = await originalDist(state);
+        if (original) return original;
+        showingOriginal.delete(id);
       }
       const candidates: ReadonlyArray<readonly [Edition | undefined, string | undefined]> = [
         [state.saved, activeVersion],
@@ -2940,7 +3184,9 @@ export function createEditorSourceEditions(
           state.saved ? state.previous : undefined,
           state.prior ? checkoutVersion(state.prior) : activeVersion,
         ],
-        [state.stock, activeVersion],
+        // Only the Angular stock build stands in for a missing kept edition. Other stock
+        // builds exist for comparing, and those editors fall back to their website.
+        [spec.kind === "node-angular" ? state.stock : undefined, activeVersion],
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
@@ -3043,16 +3289,42 @@ export function createEditorSourceEditions(
       baseInfo,
       shareDiff,
       stageImported,
+      async rebuild() {
+        const state = await read();
+        if (
+          !state?.saved ||
+          state.preview ||
+          state.pendingTree ||
+          state.pendingDraft ||
+          state.active.revision !== spec.revision ||
+          state.active.basePatchDigest !== (await loadBasePatches(spec, basePatchesDir(id))).digest
+        )
+          throw new Error("Finish reviewing or updating the app before rebuilding.");
+        const active = checkout(state.active);
+        await rebuildSaved(state.saved, paths.dir, {
+          clean: () => active.assertClean(state.saved),
+          build: (tree, latest, mods) =>
+            trackJob("preview", () => active.build(tree, latest, mods)),
+          verify,
+          publish: (saved) => publish(state, { ...state, saved }),
+        });
+      },
       preview,
       installBase,
       save,
       discard,
       rollback,
+      checkpoints,
+      saveCheckpoint,
+      restoreCheckpoint,
       upgrade,
+      nativeBaseChanged,
       inspectPackageStatus,
       preparePackageRollback,
       reconcilePackageRollback,
       status,
+      viewOriginal,
+      ensureOriginal,
       activeDist,
     };
   }
@@ -3061,6 +3333,8 @@ export function createEditorSourceEditions(
     registerModProposalHost(NodePath.join(root, id), () => appManager(id).proposalHost());
 
   const queues = new Map<string, Promise<unknown>>();
+  // One background attempt per app and launch. A failed build is not retried on every read.
+  const originalAttempts = new Set<string>();
   function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
     const prev = queues.get(id) ?? Promise.resolve();
     const next = prev.catch(() => undefined).then(fn);
@@ -3076,6 +3350,7 @@ export function createEditorSourceEditions(
 
   return {
     supported: (id: string) => !!resolveSpec(id),
+    building: (id: string) => activeJobs.has(id),
     blocked: (id: string) =>
       resolveSpec(id)?.kind === "npm-vite" && !skylineIdentityReady() ? "identity" : undefined,
     ensureTools: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
@@ -3116,13 +3391,19 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).preview(reviewedPatch)),
     applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
+    rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),
     installBase: (id: string) => serial(id, () => appManager(id).installBase()),
     save: (id: string) => serial(id, () => appManager(id).save()),
     discard: (id: string, reviewedPatch?: string) =>
       serial(id, () => appManager(id).discard(reviewedPatch)),
     rollback: (id: string, failedUpgrade?: string) =>
       serial(id, () => appManager(id).rollback(failedUpgrade)),
+    checkpoints: (id: string) => serial(id, () => appManager(id).checkpoints()),
+    saveCheckpoint: (id: string) => serial(id, () => appManager(id).saveCheckpoint()),
+    restoreCheckpoint: (id: string, checkpointId: string) =>
+      serial(id, () => appManager(id).restoreCheckpoint(checkpointId)),
     upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
+    nativeBaseChanged: (id: string) => serial(id, () => appManager(id).nativeBaseChanged()),
     inspectPackageStatus: (
       id: string,
       context: { readonly version: string; readonly previousVersion?: string },
@@ -3136,6 +3417,18 @@ export function createEditorSourceEditions(
       context: { readonly fromVersion: string; readonly toVersion: string },
     ) => serial(id, () => appManager(id).reconcilePackageRollback(context)),
     status: (id: string) => appManager(id).status(),
+    viewOriginal: (id: string, original: boolean) =>
+      serial(id, () => appManager(id).viewOriginal(original)),
+    ensureOriginal: (id: string) => {
+      if (originalAttempts.has(id) || !resolveSpec(id)) return Promise.resolve();
+      return serial(id, async () => {
+        if (originalAttempts.has(id)) return;
+        const attempted = await appManager(id)
+          .ensureOriginal()
+          .catch(() => true);
+        if (attempted) originalAttempts.add(id);
+      });
+    },
     activeDist: (id: string) => appManager(id).activeDist(),
   };
 }

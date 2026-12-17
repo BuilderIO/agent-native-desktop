@@ -24,6 +24,8 @@ vi.mock("~/composerDraftStore", () => ({
 
 const toolbarRequest =
   "Add a labeled toolbar at the top of FigCraft with a Classic tools option in the View menu.";
+// The clean checkout each started turn records as its source baseline.
+const baseline = { digest: "", stamp: undefined };
 
 it.each([
   "Please add a labelled toolbar to FigCraft with an option in the View menu.",
@@ -64,6 +66,32 @@ it.each([
   ["figcraft", "excalidraw", "Add a button to FigCraft’s toolbar to export to Excalidraw"],
   ["excalidraw", "figcraft", "Add a button to the Excalidraw toolbar to import from FigCraft"],
   [
+    "figcraft",
+    "excalidraw",
+    "Customize the FigCraft app in code. Change the top-right Share button label to “Share file”.",
+  ],
+  ["figcraft", "excalidraw", "Customize FigCraft so the Share button reads “Share file”."],
+  [
+    "photocraft",
+    "excalidraw",
+    "Change the blue New… button on PhotoCraft’s home screen to say “New canvas…”. Keep the same action and layout.",
+  ],
+  ["excalidraw", "figcraft", "Change Excalidraw so the Share button reads Share file"],
+  ["excalidraw", "figcraft", "Make the Share button in Excalidraw say Share file"],
+  ["excalidraw", "figcraft", "Edit the Excalidraw source so the Share button reads Share file"],
+  ["super-productivity", "figcraft", "Make the Start button in Super Productivity say “Begin”"],
+  [
+    "figcraft",
+    "excalidraw",
+    "Change FigCraft so the Share button says “Share file”. Leave the canvas untouched.",
+  ],
+  ["super-productivity", "figcraft", "Please customize Super Productivity so tasks start paused."],
+  [
+    "figcraft",
+    "excalidraw",
+    "Change the app so the top-right Share button in FigCraft reads “Share file”.",
+  ],
+  [
     "super-productivity",
     "figcraft",
     "Add a toolbar button in Super Productivity to open the current task",
@@ -83,6 +111,17 @@ it.each([
   "Add a label to the toolbar in this frame",
   "Add a labeled toolbar to FigCraft with a View menu option as HTML markup",
   toolbarRequest + " `<button>Classic tools</button>`",
+  "Change the blue New… button on FigCraft’s home screen mockup to say “New canvas…”",
+  "Change the blue New… button on FigCraft’s home screen to say “New canvas…” in this frame",
+  "Change FigCraft so the selected rectangle is blue",
+  "Change the FigCraft drawing so the Share button reads Share file",
+  "Make the selected Share button in FigCraft say Share file",
+  "Make the Share button in FigCraft say Share file on this canvas",
+  "Edit the FigCraft source text so it fits in this frame",
+  "Customize the color of this rectangle",
+  "Customize this rectangle so its fill matches the background",
+  "Customize the FigCraft mockup so its Share button is blue",
+  "How do I customize FigCraft so the Share button is larger?",
   "Rename the selected Discover frame to Trail guide",
   "Draw a flowchart showing how to add a toolbar button",
   "Create a mockup of a toolbar with a new export button",
@@ -111,6 +150,31 @@ it.each([
   "Let me see a few examples of plugins",
 ])("keeps canvas content and unresolved intent in chat: %s", (prompt) => {
   expect(editorFeatureTarget("figcraft", prompt)).toBeUndefined();
+});
+
+it("routes only a publish request or an open listing refinement to the managed app", () => {
+  expect(editorFeatureTarget("posthog", "Publish this as a mod")).toMatchObject({
+    id: "posthog",
+    listing: "create",
+  });
+  expect(editorFeatureTarget("t3", "Please publish my custom mod.")?.id).toBe("t3");
+  expect(editorFeatureTarget("figcraft", "Publish custom mod")?.id).toBe("figcraft");
+  expect(
+    editorFeatureTarget(
+      "posthog",
+      "Publish my custom mod for the Options button only. Leave out the other layout change.",
+    )?.listing,
+  ).toBe("create");
+  expect(editorFeatureTarget("posthog", "Don't publish this as a mod")).toBeUndefined();
+  expect(editorFeatureTarget("posthog", 'Add a label "Publish this as a mod"')).toBeUndefined();
+  expect(editorFeatureTarget("posthog", "How do I publish this as a mod?")).toBeUndefined();
+  const refine = "Name it Simple buttons, use 🪶 and replace the first screenshot.";
+  expect(editorFeatureTarget("posthog", refine)).toBeUndefined();
+  expect(editorFeatureTarget("posthog", refine, true)).toMatchObject({
+    id: "posthog",
+    listing: "refine",
+  });
+  expect(editorFeatureTarget("unknown", refine, true)).toBeUndefined();
 });
 
 function setup() {
@@ -159,7 +223,12 @@ it("starts one turn with the original request and only the verified workspace", 
     [{ action: "editorPrepare", id: "figcraft" }],
     [{ action: "sourceDraft", id: "figcraft", workspace }],
   ]);
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent: current });
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    ...request,
+    workspace,
+    isCurrent: current,
+    baseline,
+  });
 });
 
 it("prepares T3 from ordinary chat and starts the same guarded source turn", async () => {
@@ -177,7 +246,12 @@ it("prepares T3 from ordinary chat and starts the same guarded source turn", asy
     [{ action: "prepare" }],
     [{ action: "sourceDraft", id: "t3", workspace }],
   ]);
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...input, workspace, isCurrent: current });
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    ...input,
+    workspace,
+    isCurrent: current,
+    baseline,
+  });
 });
 
 it("preserves the current model, permission mode and thread on a failed start and retry", async () => {
@@ -193,8 +267,8 @@ it("preserves the current model, permission mode and thread on a failed start an
   await expect(attempt()).rejects.toThrow("offline");
   expect(await attempt()).toBe("started");
   expect(send.mock.calls).toEqual([
-    [{ ...original, workspace, isCurrent }],
-    [{ ...original, workspace, isCurrent }],
+    [{ ...original, workspace, isCurrent, baseline }],
+    [{ ...original, workspace, isCurrent, baseline }],
   ]);
 });
 
@@ -208,7 +282,7 @@ it("reuses the same source session for follow-up features after verifying its fo
     id: request.appId,
     workspace,
   });
-  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ ...request, workspace, isCurrent, baseline });
 });
 
 it("refuses to edit an unreviewed draft and never discards or stages changes", async () => {

@@ -11,14 +11,23 @@ const attempts = new WeakSet<ReadonlySet<string>>();
 export function ReviewedActivation({
   appId,
   pending,
+  onReload,
 }: {
   appId: string;
   pending: ReadonlySet<string>;
+  // Remounts the tab on its saved build. The frame reopens at the page the guest last reported.
+  onReload?: () => void;
 }) {
   const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets(appId));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host owns the loaded guest and its document safety check.
   useEffect(() => {
-    if (busy || appId !== "t3" || !pending.size || attempts.has(pending)) return;
+    if (busy || !pending.size || attempts.has(pending)) return;
+    if (appId === "posthog" && onReload) {
+      attempts.add(pending);
+      onReload();
+      return;
+    }
+    if (appId !== "t3") return;
     attempts.add(pending);
     void source({ action: "reopenT3" })
       .then((reply) => {
@@ -29,7 +38,7 @@ export function ReviewedActivation({
       .catch(() => {
         // Leave the pending notice and manual Reopen available.
       });
-  }, [appId, busy, pending]);
+  }, [appId, busy, pending, onReload]);
   return appId === "excalidraw" ? <LocalRefresh pending={pending} busy={busy} /> : null;
 }
 

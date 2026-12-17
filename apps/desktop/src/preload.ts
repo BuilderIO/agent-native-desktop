@@ -59,6 +59,9 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       operation?.action === "shortcutPreference" ||
       ((operation?.action === "shortcut" ||
         operation?.action === "desktopShortcut" ||
+        operation?.action === "macAppStatus" ||
+        operation?.action === "macAppInstall" ||
+        operation?.action === "macAppRemove" ||
         operation?.action === "standaloneStatus" ||
         operation?.action === "standaloneInstall" ||
         operation?.action === "standaloneOpen") &&
@@ -67,6 +70,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       return Promise.reject(new Error("The T3 shortcut is not available here."));
     return ipcRenderer.invoke(channel, payload);
   }
+  let prepareSequence = 0;
   contextBridge.exposeInMainWorld("launcherPackages", {
     enabledByDefault,
     t3ShortcutSupported,
@@ -74,7 +78,27 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     t3Supported: process.platform === "darwin" && process.arch === "arm64",
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the launcher's native tool capability.
     macToolsSupported: process.platform === "darwin" && ["arm64", "x64"].includes(process.arch),
-    source: (request: unknown) => invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, request),
+    source: async (request: unknown, onPreparing?: () => void) => {
+      if (
+        typeof onPreparing !== "function" ||
+        !request ||
+        typeof request !== "object" ||
+        !("action" in request) ||
+        (request.action !== "prepare" && request.action !== "editorPrepare")
+      )
+        return invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, request);
+      // The same window can reload while an earlier source request is pending.
+      const requestId = `${performance.timeOrigin}:${++prepareSequence}`;
+      const report = (_event: Electron.IpcRendererEvent, id: unknown) => {
+        if (id === requestId) onPreparing();
+      };
+      ipcRenderer.on(IpcChannels.LAUNCHER_SOURCE_PREPARING_CHANNEL, report);
+      try {
+        return await invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, { ...request, requestId });
+      } finally {
+        ipcRenderer.removeListener(IpcChannels.LAUNCHER_SOURCE_PREPARING_CHANNEL, report);
+      }
+    },
     onControl: (listener: (request: unknown) => unknown) => {
       const handler = (event: Electron.IpcRendererEvent, request: unknown) => {
         const port = event.ports[0];
@@ -118,6 +142,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
           typeof app === "string" &&
           typeof startedAt === "number" &&
           (stage === null ||
+            stage === "approval" ||
             stage === "downloading" ||
             stage === "installing" ||
             stage === "building")

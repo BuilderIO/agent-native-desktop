@@ -6,7 +6,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  CUSTOM_APP_SIGN_IN_PROMPT,
+  customAppUsesLabs,
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
   type CustomAppGithubAuth,
@@ -90,6 +90,46 @@ function reportFailure(result: AtomCommandResult<unknown, unknown>) {
 
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
 
+/** Opens a chat on the app's own source, optionally with a request already written. */
+export function useCustomAppAgentChat(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const prepare = useAtomCommand(prepareCustomApp);
+  const canPrepare = useAtomValue(prepareCustomApp.permissionAtom(environmentId));
+  const workspace = useOpenLocalWorkspace();
+  const newThread = useNewThreadHandler();
+  const reason = !canPrepare
+    ? gt("This connection does not have permission to change custom apps")
+    : !workspace.ready
+      ? gt("This computer's server is not connected yet")
+      : null;
+  const open = async (appId: string, appName: string, request = "") => {
+    const platform = window.desktopBridge?.getClientPlatform();
+    if (reason || !isPlatform(platform)) return;
+    // Prepare is idempotent: it returns the existing fork, so the draft binds to this exact app.
+    const prepared = await prepare({ environmentId, input: { appId } });
+    if (prepared._tag !== "Success") return reportFailure(prepared);
+    const draft = editWithAgentDraft(appName, prepared.value.appPath);
+    const response = await workspace.open(
+      {
+        version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
+        requestId: randomUUID(),
+        type: "open-workspace",
+        workspaceRoot: prepared.value.path,
+        platform,
+      },
+      (projectRef) => newThread(projectRef, { ...draft, prompt: draft.prompt + request }),
+    );
+    if (!response.ok) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not open the editing chat")),
+        description: response.message,
+      });
+    }
+  };
+  return { reason, open };
+}
+
 function EditWithAgentItem({
   environmentId,
   appId,
@@ -103,43 +143,11 @@ function EditWithAgentItem({
   disabled: boolean;
   onBusy: (busy: boolean) => void;
 }) {
-  const gt = useGT();
-  const prepare = useAtomCommand(prepareCustomApp);
-  const canPrepare = useAtomValue(prepareCustomApp.permissionAtom(environmentId));
-  const workspace = useOpenLocalWorkspace();
-  const newThread = useNewThreadHandler();
-  const reason = !canPrepare
-    ? gt("This connection does not have permission to change custom apps")
-    : !workspace.ready
-      ? gt("This computer's server is not connected yet")
-      : null;
-  const run = async (platform: DesktopAppActivationPlatform) => {
-    // Prepare is idempotent: it returns the existing fork, so the draft binds to this exact app.
-    const prepared = await prepare({ environmentId, input: { appId } });
-    if (prepared._tag !== "Success") return reportFailure(prepared);
-    const response = await workspace.open(
-      {
-        version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
-        requestId: randomUUID(),
-        type: "open-workspace",
-        workspaceRoot: prepared.value.path,
-        platform,
-      },
-      (projectRef) => newThread(projectRef, editWithAgentDraft(appName, prepared.value.appPath)),
-    );
-    if (!response.ok) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not open the editing chat")),
-        description: response.message,
-      });
-    }
-  };
+  const { reason, open } = useCustomAppAgentChat(environmentId);
   const edit = () => {
-    const platform = window.desktopBridge?.getClientPlatform();
-    if (disabled || reason || !isPlatform(platform)) return;
+    if (disabled || reason) return;
     onBusy(true);
-    void run(platform).finally(() => onBusy(false));
+    void open(appId, appName).finally(() => onBusy(false));
   };
   return (
     <MenuItem disabled={disabled || reason !== null} title={reason ?? undefined} onClick={edit}>
@@ -238,11 +246,14 @@ function CustomAppVersionSubmenu({
   const [open, setOpen] = useState(false);
   const [github, setGithub] = useState<CustomAppGithubAuth | null>(null);
   const [accessUnreadable, setAccessUnreadable] = useState(false);
-  const hasLabsAccess = github?.labsAccess === "allowed";
-  const canTransferMods = saveAsModAvailable(appId, record, hasLabsAccess);
+  // Public apps are open to everyone, so only Labs apps wait on a sign-in and an access check.
+  const usesLabs = customAppUsesLabs(appId);
+  const hasAccess = !usesLabs || github?.labsAccess === "allowed";
+  const canTransferMods = saveAsModAvailable(appId, record, hasAccess);
   const [deviceCode, setDeviceCode] = useState<CustomAppGithubSignIn | null>(null);
   const awaitingSignIn = open && deviceCode !== null && github?.signedIn !== true;
   const refreshGithub = useEffectEvent(async () => {
+    if (!usesLabs) return;
     const result = await checkGithub({ environmentId, input: {} });
     if (result._tag === "Success") {
       setAccessUnreadable(result.value.labsAccess === undefined);
@@ -278,7 +289,7 @@ function CustomAppVersionSubmenu({
 
   const changeMode = async (mode: string) => {
     if (unavailable || !record || !canSelect || (mode !== "custom" && mode !== "prod")) return;
-    if (mode === "custom" && (!hasLabsAccess || selectReason)) return;
+    if (mode === "custom" && (!hasAccess || selectReason)) return;
     setBusy(true);
     const result = await select({ environmentId, input: { appId, mode } });
     reportFailure(result);
@@ -387,7 +398,7 @@ function CustomAppVersionSubmenu({
                 </span>
               </MenuRadioItem>
             </DisabledReason>
-            {hasLabsAccess ? (
+            {hasAccess ? (
               <DisabledReason reason={selectReason}>
                 <MenuRadioItem value="custom" disabled={unavailable || selectReason !== null}>
                   <span className="flex items-center justify-between gap-3">
@@ -400,8 +411,11 @@ function CustomAppVersionSubmenu({
           </MenuRadioGroup>
         </MenuGroup>
         <MenuSeparator />
-        {github && !github.signedIn ? (
+        {usesLabs && github && !github.signedIn ? (
           <>
+            <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
+              <T>Sign in to GitHub to customize this app's code and install mods.</T>
+            </p>
             {deviceCode ? (
               <p role="status" className="max-w-64 px-2 py-1.5 text-xs">
                 <T>
@@ -419,7 +433,32 @@ function CustomAppVersionSubmenu({
               title={!canSignIn ? permissionReason : undefined}
               onClick={() => void signIn()}
             >
-              {CUSTOM_APP_SIGN_IN_PROMPT}
+              <T>Sign in with GitHub</T>
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        ) : null}
+        {github?.signedIn && github.labsAccess === "denied" ? (
+          <>
+            <div role="status" className="max-w-64 space-y-1 px-2 py-1.5 text-xs">
+              <p className="font-medium text-foreground">
+                <T>You can't customize this app</T>
+              </p>
+              <p className="text-muted-foreground">
+                <T>
+                  You don't have access to the private repository for this app, so you can't
+                  customize its code or install mods.
+                </T>
+              </p>
+              <p className="text-muted-foreground">
+                <T>
+                  If you're on the Builder team, check your GitHub org / SSO authorization and
+                  retry.
+                </T>
+              </p>
+            </div>
+            <MenuItem closeOnClick={false} onClick={() => void refreshGithub()}>
+              <T>Check access</T>
             </MenuItem>
             <MenuSeparator />
           </>
@@ -429,7 +468,7 @@ function CustomAppVersionSubmenu({
             <MenuGroupLabel>{gt("Could not verify app repository access")}</MenuGroupLabel>
           </MenuGroup>
         ) : null}
-        {hasLabsAccess && !record && state.isSuccess ? (
+        {hasAccess && !record && state.isSuccess ? (
           <MenuItem disabled>
             <T>Ask the AI to change this app</T>
           </MenuItem>
@@ -439,7 +478,7 @@ function CustomAppVersionSubmenu({
             <T>Switch to production app</T>
           </MenuItem>
         ) : null}
-        {hasLabsAccess || record?.localPreview ? (
+        {hasAccess || record?.localPreview ? (
           <MenuItem
             disabled={unavailable || (record?.localPreview ? !canStop : !canPrepare)}
             onClick={() => void localEditing()}
@@ -447,7 +486,7 @@ function CustomAppVersionSubmenu({
             {record?.localPreview ? gt("Stop local editing") : gt("Prepare local editing")}
           </MenuItem>
         ) : null}
-        {editWithAgentAvailable(appId, record, hasLabsAccess) ? (
+        {editWithAgentAvailable(appId, record, hasAccess) ? (
           <EditWithAgentItem
             environmentId={environmentId}
             appId={appId}
@@ -473,7 +512,7 @@ function CustomAppVersionSubmenu({
             />
           </>
         ) : null}
-        {hasLabsAccess && record ? (
+        {hasAccess && record ? (
           <>
             <MenuItem
               disabled={unavailable || resyncReason !== null}
@@ -492,7 +531,7 @@ function CustomAppVersionSubmenu({
             </MenuItem>
           </>
         ) : null}
-        {hasLabsAccess && record?.installedMods && record.installedMods.length > 0 ? (
+        {hasAccess && record?.installedMods && record.installedMods.length > 0 ? (
           <MenuGroup>
             <MenuSeparator />
             <MenuGroupLabel>
@@ -542,7 +581,7 @@ function CustomAppVersionSubmenu({
             })}
           </MenuGroup>
         ) : null}
-        {hasLabsAccess && menu.conflicts.length > 0 ? (
+        {hasAccess && menu.conflicts.length > 0 ? (
           <MenuGroup>
             <MenuSeparator />
             <MenuGroupLabel>

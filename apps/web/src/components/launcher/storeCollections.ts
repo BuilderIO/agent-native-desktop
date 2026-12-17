@@ -50,7 +50,7 @@ const collections = [
       "figcraft",
       "design",
       "photocraft",
-      "blender",
+      "sculta",
       "squoosh",
       "pixelorama",
       "svgedit",

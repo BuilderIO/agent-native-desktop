@@ -14,6 +14,7 @@ import {
   reportWorkspaceAppError,
   useWorkspaceAppError,
   currentAppSelection,
+  dismissAppSelection,
   registerAppCaptureTarget,
   registerWorkspaceAppAssistantMentions,
 } from "@agent-native/shell";
@@ -70,6 +71,7 @@ const edit = {
   confirm: false,
 } as const;
 const visible = () => true;
+type MentionDelivery = { response: { send(text: string): void } };
 
 it.each(["figcraft", "photocraft", "photo-copy-1"])(
   "edits only the live selected document in %s side chat",
@@ -283,6 +285,17 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
         app,
         "editor:" + id,
         expect.objectContaining({ editorProvider: "pi", prompt: "What color?" }),
+      );
+      const { response } = (
+        deliver.mock.calls[0] as unknown as [string, string, MentionDelivery]
+      )[2];
+      response.send("It is **85%** of `240x240`.");
+      await vi.waitFor(() =>
+        expect(received).toContainEqual({
+          type: "reply",
+          deliveryId: "post",
+          text: "It is 85% of 240x240.",
+        }),
       );
       received.length = 0;
       toggleMod(app, "agent-mentions", false);
@@ -1243,3 +1256,62 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
     }
   },
 );
+
+it("publishes Excalidraw's selected elements as a chip and clears it on deselect and detach", async () => {
+  const origin = "https://excalidraw.com";
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const guest = frame.contentWindow!;
+  let port!: MessagePort;
+  guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
+    if (ports?.[0] instanceof MessagePort) port = ports[0];
+  };
+  const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", origin + "/")!;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      origin,
+      source: guest,
+      data: { channel: "excalidraw:ready" },
+    }),
+  );
+  const key = "editor:excalidraw";
+  const item = {
+    id: "box",
+    documentId: "board",
+    kind: "rectangle",
+    title: "Rectangle · 'Login'",
+    metadata: {
+      count: 1,
+      types: "rectangle",
+      elementIds: "box",
+      text: "Login",
+      bounds: "10,20,100,50",
+    },
+  };
+  try {
+    setEditor("excalidraw");
+    port.postMessage({ type: "selection", item });
+    await vi.waitFor(() => expect(currentAppSelection(key)?.title).toBe(item.title));
+    const chip = currentAppSelection(key)!;
+    expect(chip).toMatchObject({ appId: "excalidraw", kind: "rectangle", metadata: item.metadata });
+    const context = appViewContextForSend("draw", null, "side-chat", new Set(), {
+      selectedItem: chip,
+    });
+    const payload = JSON.stringify(context?.record.payload);
+    expect(payload).toContain("elementIds");
+    expect(payload).toContain("Login");
+    dismissAppSelection(chip, "side-chat");
+    expect(currentAppSelection(key, "side-chat")).toBeNull();
+    port.postMessage({ type: "selection", item: null });
+    await vi.waitFor(() => expect(currentAppSelection(key)).toBeNull());
+    port.postMessage({ type: "selection", item });
+    await vi.waitFor(() => expect(currentAppSelection(key)).not.toBeNull());
+    detach();
+    expect(currentAppSelection(key)).toBeNull();
+  } finally {
+    detach();
+    frame.remove();
+    port?.close();
+    setEditor(null);
+  }
+});

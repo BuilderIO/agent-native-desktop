@@ -581,6 +581,7 @@ describe("parseAppUrlOverrides", () => {
     const parsed = parseAppUrlOverrides(
       [
         "mail=http://127.0.0.1:4885/mail-2",
+        "team-chat=http://127.0.0.1:8481/slack-2?skin=reference&x=1",
         "calendar=http://localhost:4886",
         "tasks=http://[::1]:4887",
         "crm=https://evil.example.com",
@@ -593,6 +594,7 @@ describe("parseAppUrlOverrides", () => {
     );
     expect([...parsed.entries()]).toEqual([
       ["mail", "http://127.0.0.1:4885/mail-2"],
+      ["team-chat", "http://127.0.0.1:8481/slack-2?skin=reference&x=1"],
       ["calendar", "http://localhost:4886/"],
       ["tasks", "http://[::1]:4887/"],
     ]);

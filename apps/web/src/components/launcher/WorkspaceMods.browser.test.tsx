@@ -24,6 +24,8 @@ vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: false,
   hasT3Shortcut: false,
+  supportsProductionBuild: () => false,
+  productionBuild: vi.fn(),
   subscribeToT3Window: vi.fn(),
   hasSource: false,
   source: vi.fn(),
@@ -148,7 +150,8 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await listing("Mail").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
-  await screen.getByRole("button", { name: "Pause Split Reading Pane" }).click();
+  await screen.getByRole("button", { name: "Manage Split Reading Pane" }).click();
+  await page.getByRole("menuitem", { name: "Pause", exact: true }).click();
   expect(state.enabledStarterMods).toEqual(["slack-priority-feed"]);
   expect(state.pausedStarterMods).toEqual(["mail-split-pane"]);
 });
@@ -364,8 +367,13 @@ it("finds available and installed mods in the open Mail pane without leaving the
       change,
     });
     await mods.click();
+    const row = dialog.getByRole("article", { name: "Split Reading Pane", exact: true });
+    await expect.element(row.getByText("Installed", { exact: true })).toBeVisible();
+    expect(row.element().querySelector("img:not([width])")).toBeNull();
+    expect(row.getByRole("button", { name: "Pause Split Reading Pane" }).query()).toBeNull();
+    await preview.click();
     await expect
-      .element(dialog.getByRole("button", { name: "Pause Split Reading Pane" }))
+      .element(dialog.getByRole("button", { name: "Manage Split Reading Pane" }))
       .toBeEnabled();
     expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
     expect(change).not.toHaveBeenCalled();

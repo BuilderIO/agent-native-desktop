@@ -48,6 +48,18 @@ export const revertCustomAppMod = createEnvironmentRpcCommand(connectionAtomRunt
   label: "custom-apps:revert-mod",
   tag: CUSTOM_APPS_WS_METHODS.customAppsRevertMod,
 });
+export const customAppCheckpoints = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:checkpoints",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsCheckpoints,
+});
+export const restoreCustomAppCheckpoint = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:restore-checkpoint",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsRestoreCheckpoint,
+});
+export const publishCustomApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "custom-apps:publish",
+  tag: CUSTOM_APPS_WS_METHODS.customAppsPublish,
+});
 export const saveCustomAppMod = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "custom-apps:save-mod",
   tag: CUSTOM_APPS_WS_METHODS.customAppsSaveMod,

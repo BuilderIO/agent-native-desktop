@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   ),
   chat: vi.fn(async (_workspace: string, _prompt: string) => {}),
   confirm: vi.fn(async (_message: string) => true),
+  route: null as null | { kind: "server"; threadRef: { environmentId: string; threadId: string } },
+  turn: { mode: "auto", running: false, runId: "first" },
 }));
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
@@ -25,6 +27,31 @@ vi.mock("./sourceClient", async (original) => ({
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
+vi.mock("~/hooks/useThreadRouteTarget", async (original) => {
+  const real = await original<typeof import("~/hooks/useThreadRouteTarget")>();
+  return { ...real, useThreadRouteTarget: () => mocks.route ?? real.useThreadRouteTarget() };
+});
+vi.mock("~/state/entities", async (original) => {
+  const real = await original<typeof import("~/state/entities")>();
+  return {
+    ...real,
+    useQuietThreadShell: (ref: Parameters<typeof real.useQuietThreadShell>[0]) =>
+      mocks.route
+        ? ref?.threadId === mocks.route.threadRef.threadId
+          ? {
+              runtimeMode: mocks.turn.mode,
+              runtime: { status: mocks.turn.running ? "running" : "idle" },
+              latestRun: {
+                status: mocks.turn.running ? "running" : "completed",
+                runId: mocks.turn.runId,
+              },
+              hasPendingApprovals: false,
+              hasPendingUserInput: false,
+            }
+          : undefined
+        : real.useQuietThreadShell(ref),
+  };
+});
 
 const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
 const options = () => page.getByRole("button", { name: "App options", exact: true });
@@ -46,7 +73,7 @@ function setup() {
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
   enableLauncherPreview();
-  const state = { ready: false, saved: 0, changed: false, broken: false };
+  const state = { ready: false, saved: 0, changed: false, broken: false, same: false };
   mocks.source.mockImplementation(async ({ action, id }) => {
     if (action === "create") return { workspace: "/projects/reading", id: "reading" };
     if (action === "localList") {
@@ -77,8 +104,9 @@ function setup() {
         return { url: "about:blank#saved" };
       case "localSave":
         if (state.changed) throw new Error("Stale preview");
+        if (state.same) return { changed: false };
         state.saved++;
-        break;
+        return { changed: true };
       case "localRollback":
         state.saved--;
         break;
@@ -96,6 +124,7 @@ function setup() {
   return {
     state,
     [Symbol.dispose]() {
+      mocks.route = null;
       closeEditor("local:reading");
       closeEditor("local:other");
       if (previous === null) localStorage.removeItem(key);
@@ -233,6 +262,46 @@ it("reopens a saved app, edits it and removes it only after confirmation", async
   expect(frame()).toBeNull();
 });
 
+it("keeps a saved app's edits after an auto-mode turn it watched", async () => {
+  using fixture = setup();
+  fixture.state.saved = 1;
+  fixture.state.ready = true;
+  mocks.route = { kind: "server", threadRef: { environmentId: "local", threadId: "edit" } };
+  mocks.turn = { mode: "auto", running: false, runId: "earlier" };
+  await using screen = await renderLauncher();
+  const frame = () => screen.container.querySelector("iframe");
+  const saves = () => mocks.source.mock.calls.filter(([request]) => request.action === "localSave");
+  async function turn(runId: string) {
+    mocks.turn = { ...mocks.turn, running: true, runId };
+    await act(() => setEditor("local:reading", true));
+    mocks.turn = { ...mocks.turn, running: false };
+    await act(() => setEditor("local:reading", true));
+  }
+  await screen.getByRole("button", { name: "Reading list", exact: true }).click();
+  await option("Edit with agent");
+  await expect.element(screen.getByText("Compact chat")).toBeVisible();
+  // A run that finished before this editor watched it is not this editor's to keep.
+  expect(saves()).toEqual([]);
+  const before = frame();
+  await turn("edit");
+  await vi.waitFor(() => expect(frame()).not.toBe(before));
+  expect(fixture.state.saved).toBe(2);
+  expect(saves()).toEqual([
+    [{ action: "localSave", id: "reading", reviewedUrl: "about:blank#preview" }],
+  ]);
+  const kept = frame();
+  expect(kept?.getAttribute("src")).toBe("about:blank#saved");
+  fixture.state.same = true;
+  await turn("question");
+  await vi.waitFor(() => expect(saves()).toHaveLength(2));
+  await expect.element(options()).toBeEnabled();
+  expect(frame()).toBe(kept);
+  mocks.turn = { ...mocks.turn, mode: "approval-required" };
+  await turn("reviewed");
+  expect(saves()).toHaveLength(2);
+  expect(fixture.state.saved).toBe(2);
+});
+
 it("keeps an unsaved note when opening and closing a local app listing twice", async () => {
   using fixture = setup();
   fixture.state.saved = 1;
@@ -262,4 +331,20 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
     expect(current).toBe(frame);
   }
   expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localSave" }));
+});
+
+it("opens the app sharing waitlist from My Apps", async () => {
+  using fixture = setup();
+  fixture.state.saved = 1;
+  await using screen = await renderLauncher();
+  await expect
+    .element(screen.getByRole("button", { name: "Share", exact: true }))
+    .not.toBeInTheDocument();
+  await screen
+    .getByRole("button", { name: "Reading list", exact: true })
+    .click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Share..." }).click();
+  const dialog = page.getByRole("dialog", { name: "App sharing is coming soon" });
+  await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Join waitlist" })).toBeVisible();
 });

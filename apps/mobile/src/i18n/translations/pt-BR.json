@@ -4722,6 +4722,21 @@
     },
     " saiu da página e foi interrompido"
   ],
+  "796b81c4875c4feb": [
+    "O app ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " precisa de um servidor ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " mais recente neste ambiente. Atualize o servidor para usá-lo."
+  ],
   "5ef18e4d39b398bf": [
     "Não foi possível carregar o app ",
     {
@@ -5902,7 +5917,6 @@
     }
   ],
   "e03642e49bf7d42e": "Customize the code editor and agent workspace.",
-  "817cec1d8c1b54e9": "Model, animate and render 3D scenes.",
   "eed32d4aa5749c52": "Write and organize notes and docs on this Mac.",
   "1c367a7b752ece3d": "Browse and query databases.",
   "fcc9f3b4635936b1": "Edit a video on a timeline and preview it locally.",

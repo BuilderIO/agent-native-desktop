@@ -255,9 +255,9 @@ export const layer = Layer.effect(
     // before the retry. Never fails the exit path - the restart has to happen regardless.
     const reselectPrimaryPort = Effect.fn("desktop.backendPool.reselectPrimaryPort")(function* () {
       const current = yield* serverExposure.backendConfig;
-      const free = yield* DesktopBackendPortSelection.findFreeBackendPort().pipe(
-        Effect.provideService(NetService.NetService, net),
-      );
+      const free = yield* DesktopBackendPortSelection.findFreeBackendPort(
+        environment.isolatedProfile ? environment.stateDir : undefined,
+      ).pipe(Effect.provideService(NetService.NetService, net));
       if (Option.isNone(free) || free.value === current.port) return;
       yield* serverExposure.configureFromSettings({ port: free.value });
       yield* logBackendPoolWarning(

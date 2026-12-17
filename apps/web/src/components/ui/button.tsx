@@ -61,9 +61,9 @@ const buttonVariants = cva(
         glass:
           "surface-glass [--control-icon-color:var(--contrast-muted-foreground)] rounded-full border-border/60 text-foreground shadow-sm before:rounded-full [:hover,[data-pressed]]:border-border",
         "store-get":
-          "[--control-icon-color:currentColor] border-transparent bg-primary/10 font-semibold text-primary dark:bg-primary/15 [:hover,[data-pressed]]:bg-primary/15 dark:[:hover,[data-pressed]]:bg-primary/25",
+          "[--control-icon-color:currentColor] border-transparent bg-foreground font-semibold text-background [:hover,[data-pressed]]:bg-foreground/85",
         "store-open":
-          "[--control-icon-color:currentColor] border-border bg-transparent font-semibold text-muted-foreground [:hover,[data-pressed]]:bg-muted [:hover,[data-pressed]]:text-foreground",
+          "[--control-icon-color:currentColor] border-border bg-transparent font-semibold text-foreground/80 [:hover,[data-pressed]]:bg-muted [:hover,[data-pressed]]:text-foreground",
         link: "border-transparent underline-offset-4 [:hover,[data-pressed]]:underline",
         "media-close":
           "[--control-icon-color:currentColor] border-transparent bg-black/65 text-white shadow-sm ring-1 ring-white/20 [:hover,[data-pressed]]:bg-black/80 focus-visible:ring-white",

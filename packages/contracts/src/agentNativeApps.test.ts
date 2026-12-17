@@ -49,6 +49,20 @@ it("accepts only 1 to 512 visible ASCII characters without spaces for turn grant
     expect(() => decode({ grantId })).toThrow();
 });
 
+it("bounds each screen, the whole transaction and unframed drawings independently", () => {
+  const decode = Schema.decodeUnknownSync(EditorContent);
+  const target = "12345678-abcd-4000-8012-123456789012";
+  const box = { type: "rectangle", x: 0, y: 0, width: 10, height: 10, color: "#123456" };
+  const frame = { ...box, type: "frame", name: "Home" };
+  const layers = Array.from({ length: 63 }, () => box);
+  const screens = [frame, ...layers, frame, ...layers, frame, ...layers];
+  expect(decode({ target, elements: screens }).elements).toHaveLength(192);
+  expect(() => decode({ target, elements: [...screens, frame] })).toThrow();
+  expect(() => decode({ target, elements: [frame, frame, ...layers, box] })).toThrow();
+  expect(decode({ target, elements: [...layers, box] }).elements).toHaveLength(64);
+  expect(() => decode({ target, elements: [...layers, box, box] })).toThrow();
+});
+
 it("says why a drawing batch was rejected, so the next call can differ", () => {
   const decode = Schema.decodeUnknownSync(Schema.toCodecJson(EditorContent), { errors: "all" });
   const target = "12345678-abcd-4000-8012-123456789012";
