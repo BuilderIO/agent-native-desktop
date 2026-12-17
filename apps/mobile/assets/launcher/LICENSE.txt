@@ -121,6 +121,14 @@ openclaw.png
 The unmodified OpenClaw application icon (MIT). See "Store screenshots and app icons" in
 the desktop credits for the source and notice.
 
+zed.png
+The unmodified Zed application icon from v1.33.0 (GPL-3.0-or-later / Apache-2.0).
+Zed is a trademark of Zed Industries, Inc. See the desktop credits for source and notice.
+
+ghostty.png
+The unmodified Ghostty application icon from v1.4.0 (MIT). See the desktop credits
+for source and notice.
+
 comfyui.png
 The ComfyUI application icon from the ComfyUI frontend (GPL-3.0), rendered to a PNG at 256
 pixels without other changes. See "Store screenshots and app icons" in the desktop credits

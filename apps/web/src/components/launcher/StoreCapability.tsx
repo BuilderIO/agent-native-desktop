@@ -29,6 +29,8 @@ function scope(app: Listing) {
   if (isLocalWebId(app.id)) return "local";
   if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
+    if (app.id === "zed") return "zed";
+    if (app.id === "ghostty") return "ghostty";
     if (app.id === "dbeaver") return "sql";
     if (app.id === "appflowy") return "documents";
     return app.id === "mailspring" ? "mailspring" : "native";
@@ -76,6 +78,14 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "switch":
         return gt(
           "Mods run in a local copy. Save your file before switching from the website, then reopen it.",
+        );
+      case "zed":
+        return gt(
+          "Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.",
+        );
+      case "ghostty":
+        return gt(
+          "Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
         );
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");

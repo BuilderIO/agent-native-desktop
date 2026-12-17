@@ -877,6 +877,64 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Roll back to the official app at any time."),
     ],
   ],
+  zed: [
+    [
+      msg("Native speed in its own window"),
+      msg(
+        "Opens the verified official Zed macOS release directly in its own native window with no wrapper screen.",
+      ),
+      msg(
+        "Launches with an isolated Agent-Native user-data folder so your personal Zed install and ~/.config/zed stay untouched.",
+      ),
+    ],
+    [
+      msg("Reversible starter mods"),
+      msg(
+        "Turn on Assistant handoff & Git tasks or Focused editor defaults inside your isolated profile and turn either off cleanly.",
+      ),
+      msg(
+        "Removing Zed from My Apps keeps your isolated profile data and leaves any personal Zed install intact.",
+      ),
+    ],
+    [
+      msg("Prompt-driven customization"),
+      msg(
+        "Open an agent chat scoped only to Zed's isolated settings, keymaps and tasks, with one-click rollback.",
+      ),
+      msg(
+        "Zed is open source (GPL-3.0 / Apache-2.0). Agent-Native distributes no modified binary and is not endorsed by Zed Industries.",
+      ),
+    ],
+  ],
+  ghostty: [
+    [
+      msg("Native macOS terminal in its own window"),
+      msg(
+        "Opens the verified official Ghostty macOS release directly in its own native window with no wrapper screen.",
+      ),
+      msg(
+        "Loads only Agent-Native's isolated Ghostty config so your personal Ghostty install and global settings stay untouched.",
+      ),
+    ],
+    [
+      msg("Reversible starter mods"),
+      msg(
+        "Turn on Assistant scrollback & screen handoff or macOS comfort & quick terminal in a separate managed config layer.",
+      ),
+      msg(
+        "Your personal overrides in user.ghostty stay preserved when mods change or when Ghostty is removed from My Apps.",
+      ),
+    ],
+    [
+      msg("Prompt-driven customization"),
+      msg(
+        "Open an agent chat scoped only to Ghostty's isolated profile config, with one-click snapshot rollback.",
+      ),
+      msg(
+        "Ghostty is MIT-licensed open source. Agent-Native distributes no modified binary and is not endorsed by the Ghostty project.",
+      ),
+    ],
+  ],
   hyperframes: [
     [
       msg("Video and motion graphics"),
