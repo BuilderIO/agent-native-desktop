@@ -3,12 +3,12 @@ import {
   SidebarSectionTitle,
   SIDEBAR_SECTION_ADD_TRIGGER_CLASS,
 } from "@agent-native/shell";
-import type { AlwaysOnBot } from "@t3tools/contracts";
+import { useAtom } from "@effect/atom-react";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { IconCircle, IconDots, IconPlus, IconSettings } from "@tabler/icons-react";
 import { useParams } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { unreadCountForBot, useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
 import { Button } from "../ui/button";
@@ -16,19 +16,19 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AlwaysOnBotGlyph } from "./alwaysOnIcons";
 import { AlwaysOnBotDialog } from "./AlwaysOnBotDialog";
+import { assistantEditorAtom } from "./useCreateAssistant";
+import { isSidebarAssistantVisible } from "./assistantVisibility";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
 const ROW_CLASS =
   "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 pointer-coarse:pe-10 text-left text-ui text-sidebar-foreground hover:bg-sidebar-row-hover aria-[current=page]:bg-sidebar-row-active aria-[current=page]:font-emphasis";
 
-export function isSidebarAssistantVisible(bot: AlwaysOnBot, alwaysOnEnabled: boolean) {
-  return alwaysOnEnabled || !bot.isDefault;
-}
+export { isSidebarAssistantVisible };
 
 export function AlwaysOnSidebarSection({
   onNewAssistant,
 }: {
-  onNewAssistant?: (() => Promise<void>) | null;
+  onNewAssistant?: (() => void) | null;
 }) {
   const gt = useGT();
   const alwaysOn = useAlwaysOn();
@@ -36,7 +36,7 @@ export function AlwaysOnSidebarSection({
   const params = useParams({ strict: false });
   const { environmentId, state } = alwaysOn;
   const openBot = useOpenAlwaysOnBot(environmentId);
-  const [editing, setEditing] = useState<AlwaysOnBot | null>(null);
+  const [editor, setEditor] = useAtom(assistantEditorAtom);
 
   const activeThreadId = typeof params.threadId === "string" ? params.threadId : null;
   const activeBot =
@@ -56,7 +56,21 @@ export function AlwaysOnSidebarSection({
 
   if (environmentId === null || state === null) return null;
   const bots = state.bots.filter((bot) => isSidebarAssistantVisible(bot, alwaysOn.enabled));
-  if (bots.length === 0) return null;
+
+  const dialog =
+    editor?.environmentId === environmentId ? (
+      <AlwaysOnBotDialog
+        open
+        bot={editor.bot}
+        onOpenChange={(open) => {
+          if (!open) setEditor(null);
+        }}
+        onSave={async (input) =>
+          (await commands.upsertBot({ environmentId, input }))._tag === "Success"
+        }
+      />
+    ) : null;
+  if (bots.length === 0) return dialog;
 
   return (
     <section aria-label={gt("Assistants")} data-testid="always-on-sidebar">
@@ -71,7 +85,7 @@ export function AlwaysOnSidebarSection({
                     type="button"
                     aria-label={gt("New assistant")}
                     className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
-                    onClick={() => void onNewAssistant()}
+                    onClick={onNewAssistant}
                   />
                 }
               >
@@ -125,7 +139,7 @@ export function AlwaysOnSidebarSection({
                     <IconDots aria-hidden="true" />
                   </MenuTrigger>
                   <MenuPopup align="end">
-                    <MenuItem onClick={() => setEditing(bot)}>
+                    <MenuItem onClick={() => setEditor({ environmentId, bot })}>
                       <IconSettings aria-hidden="true" />
                       {gt("Edit assistant")}
                     </MenuItem>
@@ -136,18 +150,7 @@ export function AlwaysOnSidebarSection({
           );
         })}
       </div>
-      {editing ? (
-        <AlwaysOnBotDialog
-          open
-          bot={editing}
-          onOpenChange={(open) => {
-            if (!open) setEditing(null);
-          }}
-          onSave={async (input) =>
-            (await commands.upsertBot({ environmentId, input }))._tag === "Success"
-          }
-        />
-      ) : null}
+      {dialog}
     </section>
   );
 }

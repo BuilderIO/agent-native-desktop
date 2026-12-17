@@ -301,7 +301,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     await screen.getByRole("button", { name: "Uninstall" }).click();
     expect(confirmRemoval).toHaveBeenCalledWith(
       expect.stringMatching(/^Uninstall Excalidraw\?\n/),
-      expect.objectContaining({ variant: "destructive" }),
+      expect.objectContaining({ variant: "destructive", confirmLabel: "Uninstall" }),
     );
     await expect.element(screen.getByRole("button", { name: "Uninstall" })).not.toBeInTheDocument();
     expect(ensure).not.toHaveBeenCalled();

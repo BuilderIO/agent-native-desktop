@@ -1,8 +1,10 @@
 import { expect, it } from "vite-plus/test";
 
-import { STARTER_MODS } from "./starterCatalog";
+import { m } from "~/i18n/messages";
+import { MOD_COMPATIBILITY, STARTER_MODS } from "./starterCatalog";
 
-it("ships Priority Inbox and Team Chat Priority Feed in the starter catalog", () => {
+it("lists Priority Inbox and Team Chat Priority Feed for built-in apps", () => {
+  expect(m(MOD_COMPATIBILITY)).toBe("Built-in Agent-Native apps");
   expect(STARTER_MODS.map(({ id }) => id)).toEqual(
     expect.arrayContaining(["mail-priority-inbox", "slack-priority-feed"]),
   );

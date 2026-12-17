@@ -71,7 +71,7 @@ function draftFor(bot: AlwaysOnBot | null): BotDraft {
         avatarSeed: randomAvatarSeed(),
         externalProvider: undefined,
         instructions: "",
-        proactive: true,
+        proactive: false,
         wakes: [],
       }
     : {
@@ -136,6 +136,7 @@ function AlwaysOnBotForm({
 
   return (
     <form
+      className="flex min-h-0 flex-col"
       onSubmit={(event) => {
         event.preventDefault();
         if (!handleValid || saving) return;
@@ -164,7 +165,7 @@ function AlwaysOnBotForm({
               <InputGroupAddon aria-hidden>@</InputGroupAddon>
               <InputGroupInput
                 aria-label={gt("Assistant handle")}
-                aria-invalid={!handleValid}
+                aria-invalid={handleValid ? undefined : true}
                 autoCapitalize="none"
                 autoComplete="off"
                 spellCheck={false}

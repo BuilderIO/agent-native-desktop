@@ -7,6 +7,7 @@ import { create } from "zustand";
 export type LauncherTabKey = `editor:${string}` | `workspace:${string}`;
 export type LauncherThread = {
   readonly name?: string;
+  readonly nameSource?: LauncherTabKey;
   readonly visitedAt?: number;
   readonly tabs: readonly LauncherTabKey[];
   readonly active: LauncherTabKey | null;
@@ -20,13 +21,17 @@ export const useLauncherThreads = create<ReadonlyMap<string, LauncherThread>>(()
 export function showThreadTab(key: string, tab: LauncherTabKey, chat: boolean, name?: string) {
   const threads = useLauncherThreads.getState();
   const previous = threads.get(key);
-  if (previous?.active === tab && previous.chat === chat && (!name || previous.name)) return;
+  const updateName =
+    name && name !== previous?.name && (!previous?.name || previous.nameSource === tab);
+  if (previous?.active === tab && previous.chat === chat && !updateName) return;
   const tabs = previous?.tabs ?? [];
   useLauncherThreads.setState(
     new Map(threads).set(key, {
       ...previous,
       visitedAt: Date.now(),
-      ...(name && !previous?.name ? { name } : {}),
+      ...(updateName
+        ? { name, ...(tab.startsWith("editor:local:") ? { nameSource: tab } : {}) }
+        : {}),
       tabs: tabs.includes(tab) ? tabs : [...tabs, tab],
       active: tab,
       hiddenTab: undefined,

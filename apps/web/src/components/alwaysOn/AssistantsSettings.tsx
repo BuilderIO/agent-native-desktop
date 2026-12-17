@@ -29,6 +29,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AddAssistantDialog } from "./AddAssistantDialog";
 import { AlwaysOnBotDialog } from "./AlwaysOnBotDialog";
+import { isSidebarAssistantVisible } from "./assistantVisibility";
 import { BotAvatar } from "./botAppearance";
 import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
@@ -92,7 +93,8 @@ function openExternalUrl(url: string) {
 
 export function AssistantsSettings() {
   const gt = useGT();
-  const { environmentId, state, error } = useAlwaysOn();
+  const { environmentId, state, error, enabled } = useAlwaysOn();
+  const bots = state?.bots.filter((bot) => isSidebarAssistantVisible(bot, enabled)) ?? [];
   const { upsertBot } = useAlwaysOnCommands();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editor, setEditor] = useState<{ bot: AlwaysOnBot | null } | null>(null);
@@ -162,10 +164,10 @@ export function AssistantsSettings() {
           <SettingsRow title={error ?? gt("Loading assistants…")}>
             {error === null ? <Spinner aria-hidden /> : null}
           </SettingsRow>
-        ) : state.bots.length === 0 ? (
+        ) : bots.length === 0 ? (
           <SettingsRow title={gt("No assistants yet")} />
         ) : (
-          state.bots.map((bot) => (
+          bots.map((bot) => (
             <AssistantRow
               key={bot.id}
               bot={bot}
