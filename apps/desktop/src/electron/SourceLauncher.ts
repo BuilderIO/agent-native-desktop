@@ -1132,6 +1132,7 @@ export function createSourceLauncher(
             name: patch.name,
             description: patch.description,
             patch: entry.text,
+            ...(entry.replacement ? { replacement: entry.replacement } : {}),
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
