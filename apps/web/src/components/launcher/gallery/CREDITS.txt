@@ -26,6 +26,18 @@ The Apache License, Version 2.0 text appears below under "HyperFrames, StackEdit
 downloaded from upstream when the user asks for them and are not redistributed here. The Agent Native assistant bundle
 for DBeaver is original work under this repository's MIT license.
 
+Zed (GPL-3.0-or-later / Apache-2.0), copyright Zed Industries, Inc. and contributors. Zed is a trademark of Zed Industries, Inc.
+The unmodified application icon identifies Zed and is crates/zed/resources/app-icon.png at v1.33.0.
+https://github.com/zed-industries/zed/blob/v1.33.0/crates/zed/resources/app-icon.png
+Pinned official Apple silicon release: v1.33.0 (Zed-aarch64.dmg, SHA-256 5d80497d046a802b9b9f418a35a3ff6ff31ccb691bcbba4328a8f0168e626938, Apple Developer Team ID MQ55VZLNZQ).
+Zed is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
+
+Ghostty (MIT), copyright Mitchell Hashimoto and Ghostty contributors. Ghostty is a trademark of its respective owners.
+The unmodified application icon identifies Ghostty and is images/icons/icon_256.png at v1.4.0.
+https://github.com/ghostty-org/ghostty/blob/v1.4.0/images/icons/icon_256.png
+Pinned official macOS release: 1.4.0 (commit 83fb95624b0439ee660c2679b43b38c8b63769cd, Ghostty.dmg, SHA-256 3a02075dbd24318d778426af41dee5507d53ecc4578ede96912ec9ce6d18d3e8, Apple Developer Team ID 24VZTF6M5V).
+Ghostty is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
+
 Website listings added December 14, 2026
 Each hosted icon is the upstream PNG, unchanged. Each screenshot is converted to WebP.
 Icons identify only the listed upstream website. No endorsement or trademark license is implied.

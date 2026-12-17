@@ -42,6 +42,7 @@ import {
   preparedSourceCheckout,
   settledSourceTurns,
 } from "../launcher/sourceTurn";
+import { writeDBeaverScript } from "../launcher/dbeaverClient";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -55,6 +56,7 @@ import {
   AppAcquireRequest,
   ChatTabsRequest,
   AppImportRequest,
+  DBeaverScriptRequest,
   EditorApplySourceRequest,
   EditorPrepareSourceRequest,
   ThreadId,
@@ -82,6 +84,7 @@ const decodeInput = Schema.decodeUnknownSync(
     AppAcquireRequest,
     ChatTabsRequest,
     AppImportRequest,
+    DBeaverScriptRequest,
     EditorContentRequest,
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
@@ -231,6 +234,10 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "acquireApp") {
               response = isVisible(request.threadId)
                 ? await acquireById(input.app, input.action)
+                : { status: "unavailable" };
+            } else if (input.operation === "dbeaverScript") {
+              response = isVisible(request.threadId)
+                ? await writeDBeaverScript(input.sql, input.name)
                 : { status: "unavailable" };
             } else if (input.operation === "tabs") {
               response = isVisible(request.threadId)
