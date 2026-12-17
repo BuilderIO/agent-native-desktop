@@ -196,6 +196,7 @@ it.each([370, 1280])(
     await using screen = await render(store(entries));
     const shelf = screen.getByRole("region", { name: "Productivity", exact: true });
     await expect.element(shelf).toHaveLength(1);
+    const creative = screen.getByRole("region", { name: "Creative tools", exact: true });
     const glyph = screen
       .getByRole("button", { name: "Import", exact: true })
       .element()
@@ -210,7 +211,7 @@ it.each([370, 1280])(
       row.compareDocumentPosition(loading.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
-    const promos = row.querySelectorAll("article [data-art]");
+    const promos = creative.element().querySelectorAll("article [data-art]");
     expect(promos.length).toBeGreaterThanOrEqual(2);
     const first = promos[0]!;
     const img = first.querySelector("img")!;

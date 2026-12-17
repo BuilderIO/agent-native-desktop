@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { appShortcutArgument } from "@t3tools/shared/appShortcutLink";
+import { appShortcutArgument, readEditorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { launcherHome } from "./T3Shortcut.ts";
 
 const suffix = " (Agent Native)";
@@ -37,13 +37,14 @@ export function macAppBundleName(name: string): string {
 }
 
 function webUrl(url: string) {
+  if (readEditorShortcutHref(url) !== null) return url;
   const parsed = URL.parse(url);
   if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username)
     throw new Error("Choose an app with a web address.");
   return parsed.href;
 }
 
-/** The whole behavior of the applet: relaunch Agent-Native (a running copy takes the request) with the app URL. */
+/** The whole behavior of the applet: relaunch Agent-Native (a running copy takes the request) with the app URL or local app ID. */
 export function macAppScript(launcher: string, url: string): string {
   return [
     `set appPath to ${JSON.stringify(launcher)}`,
