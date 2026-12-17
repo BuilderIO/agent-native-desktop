@@ -56,32 +56,43 @@ export function ExcalidrawEditions({
     if (busy || (hasLocal && (!pending?.size || !refreshLocal))) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void source({ action: "editorStatus", id: "excalidraw" })
-      .then((reply) => {
-        const expected = window.location.protocol + "//excalidraw.artcraft.invalid/";
-        const version = reply.activeVersion ?? reply.version;
-        if (
-          signal.aborted ||
-          hasPendingGets("excalidraw") ||
-          reply.editionUrl !== expected ||
-          !version ||
-          reply.previewing
-        )
-          return;
-        if (!hasLocal) {
-          stage({ pending, url: expected, version });
-          return;
-        }
-        const frame = local.current?.querySelector("iframe");
-        if (!frame || url !== expected || !reply.saved || reply.preview || reply.building) return;
-        reloadSavedDrawing(frame, signal, () => {
-          if (!hasPendingGets("excalidraw")) setTabEdition("excalidraw", expected, version, true);
+    let retry: number | undefined;
+    const check = () =>
+      void source({ action: "editorStatus", id: "excalidraw" })
+        .then((reply) => {
+          const expected = window.location.protocol + "//excalidraw.artcraft.invalid/";
+          const version = reply.activeVersion ?? reply.version;
+          if (
+            signal.aborted ||
+            hasPendingGets("excalidraw") ||
+            reply.editionUrl !== expected ||
+            !version ||
+            reply.previewing
+          )
+            return;
+          if (!hasLocal) {
+            stage({ pending, url: expected, version });
+            return;
+          }
+          const frame = local.current?.querySelector("iframe");
+          if (!frame || url !== expected || !reply.saved || reply.preview) return;
+          // A build still running will publish the edition this tab is waiting for. Ask again.
+          if (reply.building) {
+            retry = window.setTimeout(check, 1000);
+            return;
+          }
+          reloadSavedDrawing(frame, signal, () => {
+            if (!hasPendingGets("excalidraw")) setTabEdition("excalidraw", expected, version, true);
+          });
+        })
+        .catch(() => {
+          /* keep the original and the reopen action */
         });
-      })
-      .catch(() => {
-        /* keep the original and the reopen action */
-      });
-    return () => controller.abort();
+    check();
+    return () => {
+      controller.abort();
+      window.clearTimeout(retry);
+    };
   }, [busy, pending, hasLocal, refreshLocal, url]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- readiness comes from the mounted editor, not the iframe load event.

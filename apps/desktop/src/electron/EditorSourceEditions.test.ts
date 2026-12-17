@@ -1429,7 +1429,7 @@ it("gives backup advice and disables broken Mods rollback when state.previous di
   }
 });
 
-async function excalidrawBuildTools(root: string) {
+async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
   const upstream = NodePath.join(root, "upstream");
   const bin = NodePath.join(root, "bin");
   await NodeFSP.mkdir(bin);
@@ -1490,7 +1490,7 @@ async function excalidrawBuildTools(root: string) {
     "packages/utils/package.json": "{}",
     "packages/excalidraw/package.json": "{}",
     "excalidraw-app/package.json": "{}",
-    "excalidraw-app/index.html": "Excalidraw stock\n",
+    "excalidraw-app/index.html": html,
   });
   const log = NodePath.join(root, "installs");
   return { upstream, revision, bin, log };
@@ -1606,6 +1606,82 @@ it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as
     }
   },
 );
+
+it("serves the newest edition after a reviewed mod is removed and installed again", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-redo-"));
+  const stock = ["top", "a", "b", "c", "Excalidraw", "d", "e", "f", "footer"];
+  const { upstream, revision, bin, log } = await excalidrawBuildTools(
+    tmp.path,
+    stock.join("\n") + "\n",
+  );
+  const id = "excalidraw";
+  const edit = (line: number, to: string) => {
+    const at = line === 0 ? 0 : 5;
+    const lines = stock.slice(at, at + 4);
+    const index = line === 0 ? 0 : 3;
+    return [
+      "diff --git a/excalidraw-app/index.html b/excalidraw-app/index.html",
+      "--- a/excalidraw-app/index.html",
+      "+++ b/excalidraw-app/index.html",
+      `@@ -${at + 1},4 +${at + 1},4 @@`,
+      ...lines.flatMap((text, i) => (i === index ? [`-${text}`, `+${to}`] : [` ${text}`])),
+      "",
+    ].join("\n");
+  };
+  const dark = edit(0, "Dark");
+  const code = edit(1, "Code");
+  const sha = (text: string) => NodeCrypto.hash("sha256", text);
+  await NodeFSP.mkdir(NodePath.join(tmp.path, "reviewed"));
+  await NodeFSP.writeFile(NodePath.join(tmp.path, "reviewed", revision + ".patch"), dark);
+  await NodeFSP.writeFile(NodePath.join(tmp.path, "reviewed", sha(code) + ".patch"), code);
+  await NodeFSP.writeFile(log, "");
+  const editions = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+    resolveSpec: () => ({
+      ...editorSourceById(id)!,
+      source: upstream,
+      revision,
+      reviewedPatchSha256: sha(dark),
+      additionalReviewedPatches: [{ name: "Code", description: "", sha256: sha(code) }],
+    }),
+    env: { PATH: bin, INSTALL_LOG: log },
+    basePatchesDir: () => tmp.path,
+    freeBytes: async () => 10_000_000_000,
+  });
+  await editions.ensureTools(id, async () => true);
+  await editions.prepare(id);
+  const signal = new AbortController().signal;
+  const change = (operation: "install" | "remove", text: string, name: string) => ({
+    operation,
+    patches: [{ id: id + ":" + sha(text), name, patch: text }],
+    signal,
+  });
+  const served = async () =>
+    (
+      await NodeFSP.readFile(
+        NodePath.join((await editions.activeDist(id))!.dir, "index.html"),
+        "utf8",
+      )
+    )
+      .split("\n")
+      .filter((line) => line === "Dark" || line === "Code");
+  await editions.applyReviewed(id, change("install", dark, "Dark"));
+  await editions.applyReviewed(id, change("install", code, "Code"));
+  expect(await served()).toEqual(["Dark", "Code"]);
+  await editions.applyReviewed(id, change("remove", code, "Code"));
+  expect(await served()).toEqual(["Dark"]);
+  await editions.applyReviewed(id, change("install", code, "Code"));
+  expect(await served()).toEqual(["Dark", "Code"]);
+  expect((await editions.batchPatch(id, sha(code)))?.installed).toBe(true);
+
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const saved = await editions.activeDist(id);
+  await NodeFSP.appendFile(NodePath.join(saved!.dir, "index.html"), "tampered");
+  const fallback = await editions.activeDist(id);
+  expect(fallback?.id).not.toBe(saved?.id);
+  await editions.activeDist(id);
+  expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(saved!.id));
+  warn.mockRestore();
+});
 
 it("installs Excalidraw without example apps and rebuilds the reviewed source on repeat previews", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-build-"));

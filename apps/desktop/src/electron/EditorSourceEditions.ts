@@ -628,6 +628,7 @@ export function createEditorSourceEditions(
   // Status and protocol reads recreate appManager. Dismissing the warning
   // doesn't repair a build, so remember the broken selection across reads.
   const failedSelections = new Map<string, string>();
+  const loggedFallbacks = new Set<string>();
   // appManager is created per request. Share the in-flight scan and its verified file
   // digests across PostHog's chunk requests, never the 364 MiB of asset contents.
   let posthogAssets: { key: string; ready: Promise<VerifyAsset> } | undefined;
@@ -3461,6 +3462,13 @@ export function createEditorSourceEditions(
         if (edition === state.saved) {
           if (verified) failedSelections.delete(id);
           else warn(edition.id + ":" + edition.digest);
+        }
+        if (verified && fallback && state.saved && !loggedFallbacks.has(state.saved.id)) {
+          loggedFallbacks.add(state.saved.id);
+          // @effect-diagnostics-next-line globalConsole:off - A silent fall back to an older edition must reach the main-process log.
+          console.warn(
+            `[editor-edition] ${id}: serving ${edition.id} because saved ${state.saved.id} failed verification`,
+          );
         }
         if (verified) {
           return {
