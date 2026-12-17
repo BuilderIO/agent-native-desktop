@@ -210,10 +210,32 @@ export function readModPackage(directory: string): ModPackage {
   const assets = new Set([manifest.icon, manifest.promoTile, ...manifest.screenshots]);
   requireValid(
     NodeFS.readdirSync(root).every((name) =>
-      ["mod.json", "README.md", "changes.patch", "assets"].includes(name),
+      ["mod.json", "README.md", "changes.patch", "assets", "previous"].includes(name),
     ),
     "unexpected file",
   );
+  // Earlier releases of the patch, named by their SHA-256. They stay out of the package digest.
+  const previous = NodePath.join(root, "previous");
+  if (NodeFS.existsSync(previous)) {
+    requireValid(NodeFS.lstatSync(previous).isDirectory(), "previous");
+    for (const name of NodeFS.readdirSync(previous)) {
+      const full = NodePath.join(previous, name);
+      const stat = NodeFS.lstatSync(full);
+      requireValid(
+        /^[a-f0-9]{64}\.patch$/.test(name) &&
+          stat.isFile() &&
+          stat.nlink === 1 &&
+          stat.size <= 2 * 1024 * 1024,
+        "previous patch",
+      );
+      const text = NodeFS.readFileSync(full);
+      requireValid(
+        NodeCrypto.createHash("sha256").update(text).digest("hex") === name.slice(0, -6),
+        "previous patch digest",
+      );
+      checkPatch(decode.decode(text));
+    }
+  }
   requireValid(
     NodeFS.readdirSync(NodePath.join(root, "assets")).every((name) => assets.has("assets/" + name)),
     "unlisted asset",
