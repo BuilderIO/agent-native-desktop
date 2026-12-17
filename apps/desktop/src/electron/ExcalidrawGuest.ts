@@ -115,6 +115,7 @@ function installDrawing(origin: string, url: string) {
     | undefined;
   type SceneChange = {
     id: string;
+    find?: string;
     text?: string;
     strokeColor?: string;
     backgroundColor?: string;
@@ -370,10 +371,29 @@ function installDrawing(origin: string, url: string) {
               ...(item.customData && { customData: clean(item.customData) }),
             })),
         }),
-        update(changes) {
+        update(requested) {
           const live = editor.scene.getNonDeletedElements();
           const byId = new Map(live.map((item) => [item.id, item]));
           const next = new Map<string, SceneElement>();
+          // `find` swaps one exact passage of a text element for `text`, so a rename inside a Code
+          // window keeps the rest of the snippet. A missing or repeated passage refuses the call.
+          const changes: typeof requested = [];
+          for (const request of requested) {
+            if (request.find === undefined) {
+              changes.push(request);
+              continue;
+            }
+            const source = byId.get(request.id);
+            const whole = source?.originalText ?? source?.text;
+            if (source?.type !== "text" || whole === undefined || request.text === undefined)
+              return false;
+            const at = whole.indexOf(request.find);
+            if (at < 0 || whole.indexOf(request.find, at + 1) >= 0) return false;
+            const { find: _find, ...rest } = request;
+            const text = whole.slice(0, at) + request.text + whole.slice(at + request.find.length);
+            if (text.length > 10000) return false;
+            changes.push({ ...rest, text });
+          }
           for (const change of changes) {
             const item = byId.get(change.id);
             if (!item || next.has(change.id)) return false;
