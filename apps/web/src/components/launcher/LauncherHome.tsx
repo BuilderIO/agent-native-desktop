@@ -568,7 +568,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, error, active, retry, requestedDetail } = useLibrary();
+  const { library, busy, choosing, error, active, retry, requestedDetail } = useLibrary();
+  // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
+  const working = busy === choosing ? null : busy;
   const appFlowyRequest = useAppFlowyInstall();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [localIssue, setLocalIssue] = useState(false);
@@ -1163,7 +1165,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <T>Cancel</T>
               </Button>
             </div>
-          ) : busy && preparing?.web ? (
+          ) : working && preparing?.web ? (
             <div role="status" className={cn(noticeDock, "rounded-lg bg-muted px-4 py-2")}>
               <details>
                 <summary className="flex cursor-pointer items-center gap-2">
@@ -1186,7 +1188,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <code className="block break-all text-xs">SHA-256 {preparing.web.sha256}</code>
               </details>
             </div>
-          ) : busy ? (
+          ) : working ? (
             <div
               role="status"
               className={
@@ -1199,7 +1201,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               }
             >
               {!busyTile && <Spinner size="md" aria-hidden />}
-              <GetProgressText app={busy} name={preparing?.name ?? busy} timer={!busyTile} />
+              <GetProgressText app={working} name={preparing?.name ?? working} timer={!busyTile} />
             </div>
           ) : null}
           {detail && "appId" in detail ? (

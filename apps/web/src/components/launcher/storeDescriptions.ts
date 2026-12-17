@@ -219,6 +219,9 @@ const descriptions: Readonly<Record<string, string>> = {
   hyperframes: msg(
     "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
   ),
+  syncthing: msg(
+    "Syncthing keeps folders in step between your own devices, with no cloud in the middle. It starts private: nothing is shared, announced or found on the network until you add a folder and a device yourself. Each Mac keeps its own copy of Syncthing's settings in an app folder. This is an unofficial edition: Agent Native runs the published Syncthing release on your Mac.",
+  ),
   memos: msg(
     "Memos is an open-source notebook for quick thoughts. Write a note in a line or two, tag it with #topics, attach images and files, and find it again with search. Each Mac keeps its own private copy in a local database, so there is no server to host and no account to create elsewhere. This is an unofficial edition: Agent Native runs the published Memos release on your Mac.",
   ),

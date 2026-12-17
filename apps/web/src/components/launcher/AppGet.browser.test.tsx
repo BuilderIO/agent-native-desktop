@@ -321,6 +321,35 @@ it.each(["skip", "escape"])(
   },
 );
 
+it("shows no busy indicator while the ready choice waits, and still blocks a second Get", async () => {
+  await page.viewport(1180, 780);
+  await using job = fixture();
+  await using screen = await render(<Store />);
+  const busyText = () =>
+    [...document.body.querySelectorAll("[role='status'], [role='progressbar']")]
+      .map((node) => node.textContent ?? "")
+      .filter((text) => /Preparing/.test(text));
+  const get = screen.getByRole("button", { name: "Get T3", exact: true }).first();
+  await get.click();
+  await expect.element(dialog(), { timeout: 3000 }).toBeVisible();
+  // The app is still preparing: real work shows its progress.
+  await expect.poll(busyText).not.toEqual([]);
+  await act(async () => {
+    job.opening.resolve({ version: "1" });
+    await job.opening.promise;
+  });
+  await expect.element(action("Open T3")).toBeVisible();
+  // Nothing runs now; only the user's choice is pending.
+  await vi.waitFor(() => expect(busyText()).toEqual([]));
+  expect(document.body.textContent).not.toMatch(/Preparing/);
+  const button = document.querySelector<HTMLButtonElement>('button[aria-label="Get T3"]')!;
+  expect(button.disabled).toBe(true);
+  act(() => button.click());
+  expect(job.actions.filter((name) => name === "open")).toHaveLength(1);
+  await action("Open T3").click();
+  await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
+});
+
 it("lets a new web editor open immediately without preparing a source checkout", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   const item = {
