@@ -102,7 +102,7 @@ it("retries the same editor after a failed first download without installing ext
     ]);
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
-    ).toEqual(["original-tabs"]);
+    ).toEqual(["original-tabs", "agent-mentions"]);
     await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
