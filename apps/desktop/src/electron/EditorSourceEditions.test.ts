@@ -1455,6 +1455,8 @@ async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
       echo binding > node_modules/@rollup/rollup-darwin-arm64/rollup.darwin-arm64.node
     fi
     : > packages/utils/node_modules/needed
+    /bin/mkdir -p node_modules/@excalidraw
+    /bin/ln -sfn ../../excalidraw-app node_modules/@excalidraw/app
     : > node_modules/.yarn-integrity
     if [ ! -e "$INSTALL_LOG" ]; then
       echo interrupted > "$INSTALL_LOG"
@@ -1481,6 +1483,7 @@ async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
     while [ "$1" != "--outDir" ]; do shift; done
     /bin/mkdir -p "$2"
     /bin/cp index.html "$2/index.html"
+    if [ -f ../node_modules/@excalidraw/app/codeWindow.ts ]; then echo CodeWindow >> "$2/index.html"; fi
   `,
   );
   const revision = await makeFixtureRepo(upstream, {
@@ -1495,6 +1498,128 @@ async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
   const log = NodePath.join(root, "installs");
   return { upstream, revision, bin, log };
 }
+
+// A saved Excalidraw edition whose workspace has its packages installed once.
+async function excalidrawWithDeps(root: string) {
+  const tools = await excalidrawBuildTools(root);
+  // Only the first install of the shared fixture is interrupted.
+  await NodeFSP.writeFile(tools.log, "");
+  const patchesDir = NodePath.join(root, "patches");
+  await NodeFSP.mkdir(NodePath.join(patchesDir, "reviewed"), { recursive: true });
+  const codeWindow = [
+    "diff --git a/excalidraw-app/codeWindow.ts b/excalidraw-app/codeWindow.ts",
+    "new file mode 100644",
+    "--- /dev/null",
+    "+++ b/excalidraw-app/codeWindow.ts",
+    "@@ -0,0 +1 @@",
+    "+export const code = true;",
+    "",
+  ].join("\n");
+  const digest = NodeCrypto.hash("sha256", codeWindow);
+  let revision = tools.revision;
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", revision + ".patch"), codeWindow);
+  const editions = createEditorSourceEditions(NodePath.join(root, "store"), {
+    resolveSpec: () => ({
+      ...editorSourceById("excalidraw")!,
+      source: tools.upstream,
+      revision,
+      reviewedPatchSha256: digest,
+    }),
+    env: { PATH: tools.bin, INSTALL_LOG: tools.log },
+    basePatchesDir: () => patchesDir,
+  });
+  await editions.ensureTools("excalidraw", async () => true);
+  const workspace = await editions.prepare("excalidraw");
+  const entry = NodePath.join(workspace, "excalidraw-app/index.html");
+  await NodeFSP.writeFile(entry, "Excalidraw saved\n");
+  await editions.preview("excalidraw", await editions.diff("excalidraw"));
+  await editions.save("excalidraw");
+  const installs = async () =>
+    (await NodeFSP.readFile(tools.log, "utf8")).split("\n").filter(Boolean).length;
+  expect(await installs()).toBe(1);
+  return {
+    ...tools,
+    editions,
+    workspace,
+    entry,
+    installs,
+    codeWindow: { id: "excalidraw:" + digest, name: "Code window", patch: codeWindow },
+    setRevision: (next: string) => (revision = next),
+  };
+}
+
+const linkedApp = (workspace: string) =>
+  NodeFSP.realpath(NodePath.join(workspace, "node_modules/@excalidraw/app"));
+
+it("updates Excalidraw on a new bundled base with the installed packages, linked to the new checkout", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-copy-"));
+  const fixture = await excalidrawWithDeps(tmp.path);
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  await fixture.editions.upgrade("excalidraw", false);
+  const next = await fixture.editions.prepare("excalidraw");
+  expect(next).not.toBe(fixture.workspace);
+  expect(await fixture.installs()).toBe(1);
+  expect(await linkedApp(next)).toBe(await NodeFSP.realpath(NodePath.join(next, "excalidraw-app")));
+  const dist = (await fixture.editions.activeDist("excalidraw"))!;
+  expect(await NodeFSP.readFile(NodePath.join(dist.dir, "index.html"), "utf8")).toContain(
+    "Excalidraw saved",
+  );
+});
+
+it("installs packages again when an update changes a package manifest", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-new-"));
+  const fixture = await excalidrawWithDeps(tmp.path);
+  await NodeFSP.writeFile(
+    NodePath.join(fixture.upstream, "packages/utils/package.json"),
+    '{ "version": "2" }',
+  );
+  await git(fixture.upstream, ["commit", "-qam", "Bump utils"]);
+  fixture.setRevision((await git(fixture.upstream, ["rev-parse", "HEAD"])).trim());
+  await fixture.editions.upgrade("excalidraw", false);
+  expect(await fixture.installs()).toBe(2);
+  const next = await fixture.editions.prepare("excalidraw");
+  expect(await linkedApp(next)).toBe(await NodeFSP.realpath(NodePath.join(next, "excalidraw-app")));
+});
+
+it("installs packages when copying the installed ones fails, leaving no partial copy", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-fail-"));
+  const fixture = await excalidrawWithDeps(tmp.path);
+  const unreadable = NodePath.join(fixture.workspace, "node_modules/@fixture/native/binding.node");
+  await NodeFSP.chmod(unreadable, 0o000);
+  try {
+    await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+    await fixture.editions.upgrade("excalidraw", false);
+  } finally {
+    await NodeFSP.chmod(unreadable, 0o644);
+  }
+  expect(await fixture.installs()).toBe(2);
+  const next = await fixture.editions.prepare("excalidraw");
+  expect(
+    await NodeFSP.readFile(
+      NodePath.join(next, "node_modules/@fixture/native/binding.node"),
+      "utf8",
+    ),
+  ).toBe("binding\n");
+  expect(await linkedApp(next)).toBe(await NodeFSP.realpath(NodePath.join(next, "excalidraw-app")));
+});
+
+it("builds a Get over a draft in its private checkout from that checkout's own source", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-get-"));
+  const fixture = await excalidrawWithDeps(tmp.path);
+  // An unsaved edit sends the Get through a private checkout.
+  await NodeFSP.writeFile(fixture.entry, "Excalidraw draft\n");
+  await fixture.editions.applyReviewed("excalidraw", {
+    operation: "install",
+    patches: [fixture.codeWindow],
+    signal: new AbortController().signal,
+  });
+  expect(await fixture.installs()).toBe(1);
+  const dist = (await fixture.editions.activeDist("excalidraw"))!;
+  expect(await NodeFSP.readFile(NodePath.join(dist.dir, "index.html"), "utf8")).toContain(
+    "CodeWindow",
+  );
+  expect(await NodeFSP.readFile(fixture.entry, "utf8")).toBe("Excalidraw draft\n");
+});
 
 it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as const)(
   "bounds missing Rollup recovery during reviewed Excalidraw Get (%s)",
