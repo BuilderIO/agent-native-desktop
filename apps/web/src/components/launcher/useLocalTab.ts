@@ -19,6 +19,25 @@ export function useLocalTab(
     if (!node || !visible) return;
     const target = id ? { id } : {};
     let previous = "";
+    let shown = false;
+    let turn = 0;
+    const picture = (still: string) => {
+      node.style.backgroundImage = still && `url("${still}")`;
+      node.style.backgroundSize = still && "100% 100%";
+    };
+    const place = (rect: { x: number; y: number; width: number; height: number } | null) => {
+      shown = rect !== null;
+      const restarting = id !== undefined && isAppRestarting(id);
+      return source({ action: "bounds", ...target, rect, theme: appearance }).catch(() => {
+        // A restart answers "App is closed." Report only a real stop, and place the view again
+        // once the restart ends.
+        if (restarting || (id !== undefined && isAppRestarting(id))) {
+          previous = "";
+          return;
+        }
+        failed();
+      });
+    };
     const layout = () => {
       const { x, y, width, height } = node.getBoundingClientRect();
       const blocked = Array.from(
@@ -30,16 +49,26 @@ export function useLocalTab(
       const key = JSON.stringify(rect);
       if (key === previous) return;
       previous = key;
-      const restarting = id !== undefined && isAppRestarting(id);
-      void source({ action: "bounds", ...target, rect, theme: appearance }).catch(() => {
-        // A restart answers "App is closed." Report only a real stop, and place the view again
-        // once the restart ends.
-        if (restarting || (id !== undefined && isAppRestarting(id))) {
-          previous = "";
-          return;
-        }
-        failed();
-      });
+      const current = ++turn;
+      // The picture goes once the view is back over it.
+      if (rect || !blocked || !shown) {
+        void place(rect).then(() => {
+          if (current === turn) picture("");
+        });
+        return;
+      }
+      // A menu or dialog cannot draw over the native view, so the view steps aside for it. A
+      // picture of the app takes its place first, so the app stays in view behind the menu.
+      void source({ action: "bounds", ...target, still: true })
+        .then(
+          ({ still }) => {
+            if (current === turn && still) picture(still);
+          },
+          () => undefined,
+        )
+        .then(() => {
+          if (current === turn) void place(null);
+        });
     };
     const stopRestarts = onAppRestarted((restarted) => {
       if (restarted !== id) return;
@@ -57,6 +86,8 @@ export function useLocalTab(
     });
     layout();
     return () => {
+      turn++;
+      picture("");
       stopRestarts();
       stopResize();
       overlays.disconnect();
