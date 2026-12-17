@@ -138,6 +138,43 @@ it("keeps a model in place when it is shown again after disabling all", async ()
   expect(rowSlugs(screen.container)).toEqual(order);
 });
 
+it("allows adding a hidden legacy built-in model as a custom model while still rejecting visible built-in models", async () => {
+  const onChange = vi.fn(async () => true);
+  await using screen = await render(
+    section({
+      models: [
+        { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+        {
+          slug: "claude-opus-4-7",
+          name: "Claude Opus 4.7",
+          isCustom: false,
+          isLegacy: true,
+          capabilities: null,
+        },
+      ],
+      onChange,
+    }),
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Add custom model" }));
+  const input = screen.getByRole("textbox");
+  const add = screen.getByRole("button", { name: "Add", exact: true });
+
+  // Visible current built-in model is still rejected.
+  await userEvent.fill(input, "claude-opus-5-5");
+  await userEvent.click(add);
+  await expect.element(screen.getByText("That model is already built in.")).toBeVisible();
+  expect(onChange).not.toHaveBeenCalled();
+
+  // Hidden legacy model is accepted as a custom model.
+  await userEvent.fill(input, "claude-opus-4-7");
+  await userEvent.click(add);
+  expect(onChange).toHaveBeenCalledWith([
+    { slug: "claude-opus-4-7", name: "claude-opus-4-7", capabilities: null },
+  ]);
+  await expect.element(screen.getByText("That model is already built in.")).not.toBeInTheDocument();
+});
+
 it("regroups the list when all models are disabled and enabled again", async () => {
   await using screen = await render(<StatefulModelsSection />);
   const toggle = screen.getByRole("switch", { name: "Show Model C in the model picker" });
