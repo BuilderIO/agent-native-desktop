@@ -52,7 +52,8 @@ export function editorAnswer(
     )
   )
     return null;
-  const last = rows.findLast((row) => addressed(row) && row.item.type !== "checkpoint")?.item;
+  // A sign-in or status notice can trail the reply in the same run; it is not further work.
+  const last = rows.findLast((row) => addressed(row) && !TRAILING_NOISE.has(row.item.type))?.item;
   if (
     last?.type !== "assistant_message" ||
     last.phase !== undefined ||
@@ -64,6 +65,8 @@ export function editorAnswer(
     return null;
   return last.text.trim().slice(0, 8000);
 }
+
+const TRAILING_NOISE = new Set(["checkpoint", "system_notice", "notification"]);
 
 export const NO_FINAL_REPLY = "No final reply received. Check the assistant conversation.";
 export const REPLY_FAILED =
@@ -122,4 +125,22 @@ export function watchEditorAnswer(
   const unsubscribe = appAtomRegistry.subscribe(atom, update);
   signal.addEventListener("abort", stop, { once: true });
   update(appAtomRegistry.get(atom));
+}
+
+// FigCraft pin comments are plain text, so literal markdown marks would show up as typed.
+export function plainTextReply(markdown: string) {
+  return markdown
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, "$1")
+    .replace(/^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/gm, "$1")
+    .replace(/!?\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, label: string, url: string) =>
+      label && label !== url ? `${label} (${url})` : url,
+    )
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(?<![\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, "$1")
+    .replace(/(?<![\w_])_(?=\S)([^_\n]*?\S)_(?![\w_])/g, "$1")
+    .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/^ {0,3}>[ \t]?/gm, "")
+    .replace(/^([ \t]*)[*+][ \t]+/gm, "$1- ")
+    .trim();
 }

@@ -7,6 +7,7 @@ import { readPrimaryEnvironmentId } from "~/state/environments";
 import { uniqueBlenderAssistants, type BlenderMentionTarget } from "./blenderBridge";
 import {
   appflowyAction,
+  appflowySelectedText,
   appflowyStatus,
   type AppFlowyAssistant,
   type AppFlowyPendingMention,
@@ -22,7 +23,13 @@ const APPFLOWY_DELIVERY_FAILED = msg(
   "Could not deliver this question to the assistant. Please try again.",
 );
 
-interface AppFlowyShellApis {
+export interface AppFlowyShellApis {
+  readonly publishHighlightedText?: (
+    key: string,
+    appId: string,
+    appName: string,
+    value: string,
+  ) => void;
   readonly workspaceAppAssistantMentions?: (
     environmentId: EnvironmentId | null,
     editor?: boolean,
@@ -247,4 +254,44 @@ export function useAppFlowyBridge(
   }, [active]);
 
   return { assistants };
+}
+
+/**
+ * While AppFlowy runs: shows what is highlighted in its window as the chat's "Selected text" chip.
+ * Reading it needs macOS Accessibility; without it the read is empty and no chip appears.
+ */
+export function useAppFlowySelection(running: boolean, apis: AppFlowyShellApis = shellApis()) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the native AppFlowy window's selection while it runs and clears the shell chip when it stops.
+  useEffect(() => {
+    if (!running) return;
+    const controller = new AbortController();
+    let inFlight = false;
+    let last = "";
+    const tick = async () => {
+      if (inFlight || controller.signal.aborted) return;
+      inFlight = true;
+      try {
+        const next = await appflowySelectedText();
+        if (!controller.signal.aborted && next !== last) {
+          last = next;
+          apis.publishHighlightedText?.(
+            APPFLOWY_SELECTION_KEY,
+            "appflowy",
+            m(APPFLOWY_APP_LABEL),
+            next,
+          );
+        }
+      } catch {
+        // AppFlowy may have closed between ticks.
+      }
+      inFlight = false;
+    };
+    void tick();
+    const timer = window.setInterval(() => void tick(), 1_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      apis.publishHighlightedText?.(APPFLOWY_SELECTION_KEY, "appflowy", m(APPFLOWY_APP_LABEL), "");
+    };
+  }, [running, apis]);
 }

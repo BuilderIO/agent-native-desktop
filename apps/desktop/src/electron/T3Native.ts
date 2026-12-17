@@ -7,6 +7,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 
+import { standaloneUpdateScript } from "./T3SidebarUpdate.ts";
+
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const sha = (data: Buffer) => NodeCrypto.createHash("sha256").update(data).digest("hex");
 export const nativeBuild = "2";
@@ -16,10 +18,40 @@ const release = {
 };
 type Entry = { files?: Record<string, Entry>; offset?: string; size?: number; integrity?: object };
 
+function isolatedBoot(root: string) {
+  // Finder does not inherit the launcher's environment. Pin storage before
+  // upstream boot resolves paths or requests its single-instance lock.
+  return [
+    "const qaRoot = " + JSON.stringify(root) + ";",
+    "Object.assign(process.env, " +
+      JSON.stringify({
+        HOME: root,
+        CFFIXED_USER_HOME: root,
+        CODEX_HOME: NodePath.join(root, ".codex"),
+        CLAUDE_CONFIG_DIR: NodePath.join(root, ".claude"),
+        XDG_CONFIG_HOME: NodePath.join(root, ".config"),
+        XDG_DATA_HOME: NodePath.join(root, ".local", "share"),
+        XDG_CACHE_HOME: NodePath.join(root, ".cache"),
+      }) +
+      ");",
+    'require("electron").app.setPath("home", qaRoot);',
+    'require("electron").app.setPath("appData", qaRoot);',
+    'require("electron").app.setPath("userData", qaRoot);',
+    'require("electron").app.setPath("sessionData", qaRoot);',
+    'require("electron").app.setPath("logs", qaRoot);',
+  ];
+}
+
 // Keep upstream's desktop, preload, protocol handlers, native dependencies and server
 // together. Only a kept edition can replace the packaged client. No mutable JS is
 // loaded from the workspace at runtime.
-export async function nativeArchive(input: Buffer, root: string, clientDir?: string) {
+export async function nativeArchive(
+  input: Buffer,
+  root: string,
+  clientDir?: string,
+  launcher?: string,
+  isolatedId?: string,
+) {
   const start = 8 + input.readUInt32LE(4);
   const header: Entry = JSON.parse(input.subarray(16, 16 + input.readUInt32LE(12)).toString());
   const find = (name: string) => {
@@ -60,17 +92,25 @@ export async function nativeArchive(input: Buffer, root: string, clientDir?: str
     throw new Error("Check the native profile layout for this release.");
   // Electron session/cache storage and macOS Safe Storage Keychain service name must not collide with a separately installed T3.
   const pkg = JSON.parse(read(find("package.json"))) as Record<string, unknown>;
-  pkg["name"] = "agent-native-t3-custom";
+  const identity = isolatedId ?? "agent-native-t3-custom";
+  pkg["name"] = identity;
   header.files!["package.json"] = append(Buffer.from(JSON.stringify(pkg, null, 2) + "\n"));
   desktop["main.cjs"] = append(
-    Buffer.from(main.replace(marker, 'current: "agent-native-t3-custom"')),
+    Buffer.from(main.replace(marker, "current: " + JSON.stringify(identity))),
   );
   desktop["boot.cjs"] = append(
     Buffer.from(
       [
+        ...(isolatedId ? isolatedBoot(root) : []),
         "process.env.T3CODE_HOME = " + JSON.stringify(NodePath.join(root, "profile")) + ";",
         'process.env.T3CODE_DISABLE_AUTO_UPDATE = "true";',
         'process.env.T3CODE_TELEMETRY_ENABLED = "0";',
+        // A flag-only host launch would reopen the daily profile.
+        ...(clientDir && launcher && !isolatedId
+          ? [
+              `require("electron").app.on("browser-window-created", (_, win) => (${standaloneUpdateScript(launcher)})(win.webContents, "t3code://app"));`,
+            ]
+          : []),
         'require("electron").app.once("browser-window-created", (_, win) => {',
         '  win.webContents.once("did-finish-load", () => require("node:fs").writeFile(' +
           JSON.stringify(NodePath.join(root, "launched")) +
@@ -108,7 +148,9 @@ export async function nativeArchive(input: Buffer, root: string, clientDir?: str
 
 export async function stageNativeT3(options: {
   stage: string;
+  isolatedId?: string;
   root: string;
+  launcher: string;
   cache: string;
   version: string;
   clientDir?: string | undefined;
@@ -152,7 +194,13 @@ export async function stageNativeT3(options: {
   // Read with a neutral extension so Electron's fs treats the archive as a file.
   const raw = NodePath.join(stage, "source.bin");
   await NodeFSP.rename(archive, raw);
-  const result = await nativeArchive(await NodeFSP.readFile(raw), root, clientDir);
+  const result = await nativeArchive(
+    await NodeFSP.readFile(raw),
+    root,
+    clientDir,
+    options.launcher,
+    options.isolatedId,
+  );
   const output = NodePath.join(stage, "output.bin");
   await NodeFSP.writeFile(output, result.archive);
   await NodeFSP.rename(output, archive);
@@ -160,12 +208,17 @@ export async function stageNativeT3(options: {
     (await run("/usr/bin/plutil", ["-convert", "json", "-o", "-", plist])).stdout,
   );
   if (info.CFBundleShortVersionString !== version) throw new Error("Wrong T3 desktop version.");
+  if (options.isolatedId) {
+    delete info.CFBundleURLTypes;
+    delete info.CFBundleDocumentTypes;
+  }
   Object.assign(info, {
-    CFBundleIdentifier: "com.agentnative.t3standalone",
+    CFBundleIdentifier: options.isolatedId ?? "com.agentnative.t3standalone",
     CFBundleName: "T3 (Custom)",
     CFBundleDisplayName: "T3 (Custom)",
     T3StandaloneBuild: version,
     T3NativeDesktop: nativeBuild,
+    T3SidebarUpdate: !!clientDir && !options.isolatedId,
     T3Edition: clientDir ? NodePath.basename(NodePath.dirname(clientDir)) : "stock",
     ElectronAsarIntegrity: {
       "Resources/app.asar": { algorithm: "SHA256", hash: result.headerHash },

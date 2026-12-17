@@ -147,6 +147,7 @@ it("keeps pinned apps above the footer and lists them first in the picker", asyn
     expect(settings.top - launcher.bottom).toBeLessThanOrEqual(12);
 
     await page.getByRole("combobox", { name: "Apps", exact: true }).click();
+    await expect.element(page.getByRole("option", { name: /Pantry/ })).toBeVisible();
     const options = await page.getByRole("option").all();
     const remaining = entries.filter((entry) => entry !== pantry && entry !== recipes);
     expect(options.map((option) => option.element().textContent)).toEqual(

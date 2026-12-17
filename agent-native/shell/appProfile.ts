@@ -736,19 +736,19 @@ export function registerLocalAppOrigins(
 /** `slides=http://127.0.0.1:3241` pairs point catalog apps at a local dev server. */
 export const parseAppUrlOverrides = (raw: string): ReadonlyMap<string, string> =>
   new Map(
-    raw
-      .split(",")
-      .map((pair) => pair.trim().split("="))
-      .flatMap(([app, url]) => {
-        if (!app || !url) return [];
-        const parsed = new URL(url);
-        return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-          parsed.username === "" &&
-          parsed.password === "" &&
-          ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
-          ? [[app, parsed.toString()] as const]
-          : [];
-      }),
+    raw.split(",").flatMap((pair) => {
+      const entry = pair.trim();
+      const separator = entry.indexOf("=");
+      if (separator <= 0 || separator === entry.length - 1) return [];
+      const app = entry.slice(0, separator);
+      const parsed = new URL(entry.slice(separator + 1));
+      return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.username === "" &&
+        parsed.password === "" &&
+        ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+        ? [[app, parsed.toString()] as const]
+        : [];
+    }),
   );
 
 let appUrlOverrides: ReadonlyMap<string, string> = new Map();

@@ -3,6 +3,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { selectedWorkspaceAppKey } from "@agent-native/shell";
 import { activeEditorChat, setEditor } from "./library";
+import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
+import { threadSelection, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
 import { showAppMention, showEditorMention } from "./modAppChat";
 
 const ref = { environmentId: "local", threadId: "mention-thread" } as ScopedThreadRef;
@@ -54,4 +56,27 @@ it("leaves a workspace app mention alone when that app is not on screen", async 
   const navigate = vi.fn(async () => {});
   await showAppMention({ navigate } as unknown as AnyRouter, "workspace:team-chat", ref);
   expect(navigate).not.toHaveBeenCalled();
+});
+
+it("opens the mention as a tab beside the canvas when the chat starts closed", async () => {
+  setEditor("figcraft");
+  const editorKey = "local:editor-thread";
+  const mentionKey = "local:mention-thread";
+  visitThreadTabs(editorKey, {
+    tabs: ["editor:figcraft"],
+    active: "editor:figcraft",
+    chat: false,
+  } as never);
+  threadSelection.current = editorKey;
+  try {
+    await showEditorMention({ navigate: vi.fn(async () => {}) } as unknown as AnyRouter, ref);
+    // The mention thread must carry the canvas, so its route never renders full-page.
+    const layout = useLauncherThreads.getState().get(mentionKey);
+    expect(layout?.active).toBe("editor:figcraft");
+    expect(layout?.chat).toBe(true);
+    const groups = useChatSidebarTabs.getState().groups;
+    expect(chatTabsFor(groups, editorKey)).toContain(mentionKey);
+  } finally {
+    threadSelection.current = null;
+  }
 });

@@ -8,8 +8,14 @@ const WCO_CLASS_NAME = "wco";
 const ELECTRON_CLASS_NAME = "electron";
 const ELECTRON_MACOS_CLASS_NAME = "electron-macos";
 const ELECTRON_WINDOWS_CLASS_NAME = "electron-windows";
+const WINDOW_FULLSCREEN_ATTRIBUTE = "data-window-fullscreen";
 // macOS has no overlay API; traffic lights stay inside this topbar at every zoom level.
 const MACOS_TITLEBAR_HEIGHT = 46;
+
+interface WindowFullscreenBridge {
+  readonly getWindowFullscreenState?: () => boolean;
+  readonly onWindowFullscreenStateChange?: (listener: (fullscreen: boolean) => void) => () => void;
+}
 
 interface WindowControlsOverlayLike {
   readonly visible: boolean;
@@ -101,5 +107,37 @@ export function syncDocumentElectronPlatformClasses(platform: string): () => voi
   document.documentElement.classList.add(...classNames);
   return () => {
     document.documentElement.classList.remove(...classNames);
+  };
+}
+
+export function syncDocumentWindowFullscreenAttribute(
+  platform: string,
+  bridge: WindowFullscreenBridge | null | undefined = typeof window !== "undefined"
+    ? window.desktopBridge
+    : undefined,
+): () => void {
+  if (typeof document === "undefined" || !isMacPlatform(platform)) {
+    return () => {};
+  }
+
+  const root = document.documentElement;
+  const apply = (fullscreen: boolean) => {
+    root.toggleAttribute(WINDOW_FULLSCREEN_ATTRIBUTE, fullscreen);
+  };
+
+  // Subscribe before reading the initial state so a transition between the two is never missed.
+  const unsubscribe =
+    typeof bridge?.onWindowFullscreenStateChange === "function"
+      ? bridge.onWindowFullscreenStateChange(apply)
+      : undefined;
+  const initial =
+    typeof bridge?.getWindowFullscreenState === "function"
+      ? bridge.getWindowFullscreenState() === true
+      : false;
+  apply(initial);
+
+  return () => {
+    unsubscribe?.();
+    root.removeAttribute(WINDOW_FULLSCREEN_ATTRIBUTE);
   };
 }

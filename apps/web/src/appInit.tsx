@@ -53,6 +53,7 @@ import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
+  syncDocumentWindowFullscreenAttribute,
 } from "./lib/windowControlsOverlay";
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
@@ -270,6 +271,7 @@ export function startAppServices(): AppRouter {
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);
     syncDocumentWindowControlsOverlayClass();
+    syncDocumentWindowFullscreenAttribute(navigator.platform, window.desktopBridge);
   }
 
   installDesktopPasteAsText(window.desktopBridge, window);

@@ -17,6 +17,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
+import { createLocalWebApps } from "./localWeb/index.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import {
@@ -29,9 +30,13 @@ import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { appFlowyTools } from "./AppFlowyTools.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
-import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
+import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import sourcePins from "../../../../agent-native/mods/source-lock.json" with { type: "json" };
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
+import { createDBeaverApp, defaultDBeaverRunner, DBEAVER_ASSISTANT } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
+import { createNativeSelectedTextReader } from "./NativeSelectedText.ts";
 import {
   createNativeWindowTiler,
   defaultNativeWindowMode,
@@ -60,15 +65,19 @@ import {
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
+import { installMacApp, macAppStatus, removeMacApp } from "./MacAppShortcuts.ts";
 import {
   buildT3Standalone,
   hostElectronApp,
   isT3Standalone,
+  standaloneUpdatePending,
   writeT3StandaloneConfig,
 } from "./T3Standalone.ts";
 import { createT3Updates } from "./T3Updates.ts";
+import { describeT3UpdateFailure, logT3UpdateFailure } from "./T3UpdateFailure.ts";
 import { createT3Host, guestWorkActive, type T3OpenOptions, version } from "./T3Host.ts";
 import { createT3View } from "./T3View.ts";
+import { bindSidebarUpdate, sidebarUpdateScript } from "./T3SidebarUpdate.ts";
 import { hostCapabilities } from "./T3GuestPreview.ts";
 import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
@@ -102,9 +111,17 @@ import {
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
+import { CheckpointConflictError } from "./Checkpoints.ts";
 
-// The first file identifies a proposal. Watch its artwork and metadata without reading their contents.
-async function proposalStamp(folder: string, names: readonly string[]) {
+// A version that no longer fits is an answer the History list shows, not a failure.
+const isCheckpointConflict = Schema.is(CheckpointConflictError);
+function conflictReply(error: unknown): { conflict: true } {
+  if (isCheckpointConflict(error)) return { conflict: true };
+  throw error;
+}
+
+// Leading files identify a proposal. Watch its artwork and metadata without reading their contents.
+async function proposalStamp(folder: string, names: readonly string[], identifiers = 1) {
   const files = await Promise.all(
     names.map((name) =>
       NodeFS.promises.lstat(NodePath.join(folder, name)).then(
@@ -113,7 +130,9 @@ async function proposalStamp(folder: string, names: readonly string[]) {
       ),
     ),
   );
-  return files[0] ? NodeCrypto.hash("sha256", JSON.stringify(files)) : "";
+  return files.slice(0, identifiers).some(Boolean)
+    ? NodeCrypto.hash("sha256", JSON.stringify(files))
+    : "";
 }
 
 async function chooseFolder(
@@ -262,6 +281,50 @@ function resolveBundledEditorDir(
   });
 }
 
+// Release CI writes stock.json beside a source-only app's production build: its pinned
+// version and the sha256 of every file. Get opens that build without a checkout, and each
+// served file must match its hash. A manifest for another version serves nothing.
+type BundledStock = {
+  readonly dir: string;
+  readonly id: "default";
+  readonly verifyAsset: (name: string, data: Uint8Array) => boolean;
+};
+const stockManifests = new Map<string, { readonly stamp: string; readonly files: unknown }>();
+async function bundledStock(id: string): Promise<BundledStock | null | undefined> {
+  const dir = resolveBundledEditorDir("editor-defaults", id);
+  const spec = editorSourceById(id);
+  if (!dir || !spec) return undefined;
+  const file = NodePath.join(dir, "stock.json");
+  const info = await NodeFS.promises.stat(file).catch(() => undefined);
+  if (!info) return undefined;
+  const stamp = `${info.mtimeMs}:${info.size}`;
+  let cached = stockManifests.get(file);
+  if (cached?.stamp !== stamp) {
+    const manifest = await NodeFS.promises
+      .readFile(file, "utf8")
+      .then((text): unknown => JSON.parse(text))
+      .catch(() => undefined);
+    const valid =
+      !!manifest &&
+      typeof manifest === "object" &&
+      "version" in manifest &&
+      "files" in manifest &&
+      manifest.version === spec.version &&
+      !!manifest.files &&
+      typeof manifest.files === "object";
+    cached = { stamp, files: valid ? manifest.files : undefined };
+    stockManifests.set(file, cached);
+  }
+  const files = cached.files as Readonly<Record<string, unknown>> | undefined;
+  if (!files || typeof files["index.html"] !== "string") return null;
+  return {
+    dir,
+    id: "default",
+    verifyAsset: (name, data) =>
+      Object.hasOwn(files, name) && files[name] === NodeCrypto.hash("sha256", data),
+  };
+}
+
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
   background: Schema.optional(Schema.Boolean),
@@ -337,6 +400,10 @@ export const sourceRequest = Schema.Struct({
     "editorSave",
     "editorDiscard",
     "editorRollback",
+    "editorCheckpoints",
+    "editorCheckpointSave",
+    "editorCheckpointRestore",
+    "editorViewOriginal",
     "editorUpgrade",
     "editorShare",
     "editorExport",
@@ -355,6 +422,9 @@ export const sourceRequest = Schema.Struct({
     "save",
     "discard",
     "rollback",
+    "checkpoints",
+    "checkpointSave",
+    "checkpointRestore",
     "apply",
     "submit",
     "sync",
@@ -363,7 +433,12 @@ export const sourceRequest = Schema.Struct({
     "pop",
     "dock",
     "nativeWindow",
+    "nativeSelection",
+    "windowWidth",
     "shortcut",
+    "macAppStatus",
+    "macAppInstall",
+    "macAppRemove",
     "shortcutPreference",
     "desktopShortcut",
     "standaloneStatus",
@@ -374,6 +449,9 @@ export const sourceRequest = Schema.Struct({
     "studioRemove",
     "reviewRemove",
     "opencodeRemove",
+    "localWebMods",
+    "localWebSetMod",
+    "localWebRemove",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -442,12 +520,30 @@ export const sourceRequest = Schema.Struct({
   reviewedPatch: Schema.optional(text),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  modId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
+  macApp: Schema.optional(
+    Schema.Struct({
+      name: Schema.String.check(Schema.isMaxLength(120)),
+      url: Schema.String.check(Schema.isMaxLength(2048)),
+      icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
+    }),
+  ),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  listingEdit: Schema.optional(
+    Schema.Struct({
+      title: Schema.String.check(Schema.isMaxLength(80)),
+      summary: Schema.String.check(Schema.isMaxLength(500)),
+      icon: Schema.String.check(Schema.isMaxLength(16)),
+    }),
+  ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  checkpointId: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
+  ),
   // Team mods: the listing is sanitized and capped by the team client, never trusted here.
   teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -463,9 +559,9 @@ export const sourceRequest = Schema.Struct({
   appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   dbeaverParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-  nativeWindowMode: Schema.optional(Schema.Literals(["docked", "side-by-side", "off"])),
+  nativeWindowMode: Schema.optional(Schema.Literals(["side-by-side", "off"])),
   nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
-  nativeHidden: Schema.optional(Schema.Boolean),
+  windowWidth: Schema.optional(Schema.Finite),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   rect: Schema.optional(
     Schema.NullOr(
@@ -609,6 +705,10 @@ export function createSourceLauncher(
       },
       dbeaverSource.edition,
       dbeaverSource.previewEdition,
+      () => {
+        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
+        return dir ? NodePath.join(dir, DBEAVER_ASSISTANT.packageId) : undefined;
+      },
     ),
   );
   const mailspring = createMailspringApp(
@@ -650,6 +750,10 @@ export function createSourceLauncher(
   }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    bundledStock: (id) => {
+      const dir = resolveBundledEditorDir("editor-defaults", id);
+      return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? dir : undefined;
+    },
     onFallback: reportFallback,
     onStage: reportGetStage,
     ...editorEditionsOptions,
@@ -662,6 +766,7 @@ export function createSourceLauncher(
     onFallback: () => reportFallback("OpenCode"),
     activeFrontendDist: () => editorEditions.activeDist("opencode"),
   });
+  const localWeb = createLocalWebApps((id) => NodePath.join(root, id));
   const tabs = new Map([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -671,6 +776,7 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
@@ -684,6 +790,7 @@ export function createSourceLauncher(
     ["hyperframes", installStudioRuntime],
     ["opencode", installOpenCodeRuntime],
     ["plannotator", installPlannotatorRuntime],
+    ...localWeb.installs,
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
@@ -693,50 +800,59 @@ export function createSourceLauncher(
   // An idle retry can overlap another commit. Stage one bundle at a time
   // and resolve the saved edition only when this request reaches the front.
   let standaloneSync = Promise.resolve();
-  const syncStandalone = (canRelaunch?: () => boolean) => {
+  function whenIdle(): boolean {
+    if (disposed || !standaloneRoot) return false;
+    if (!guestWorkActive(standaloneRoot)) return true;
+    if (!standaloneRetry) {
+      // @effect-diagnostics-next-line globalTimers:off -- A newer publication or launcher shutdown cancels this check.
+      standaloneRetry = setTimeout(() => {
+        standaloneRetry = undefined;
+        if (whenIdle()) void withLocalModWork(() => refreshStandalone(true));
+      }, 2000);
+      standaloneRetry.unref();
+    }
+    return false;
+  }
+  const syncStandalone = (relaunch = false) => {
+    let relaunched = false;
     const next = standaloneSync.then(async () => {
       if (disposed) return;
       if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
       const clientDir = await editions.current();
-      if (canRelaunch && (await editions.status({ clientDir })).reopenRequired)
+      if ((await editions.status({ clientDir })).reopenRequired)
         throw new Error("The saved T3 edition is unavailable.");
-      await buildT3Standalone({
+      const result = await buildT3Standalone({
         appPath: standaloneAppPath(),
         root: standaloneRoot,
         electronApp: hostElectronApp(),
         runtimeDir: NodePath.join(root, "t3-host", "runtime", version),
         editionsRoot: NodePath.join(root, "t3-source"),
-        native: { clientDir, ...(canRelaunch && { canRelaunch }) },
+        native: { clientDir, ...(relaunch && { canRelaunch: whenIdle }) },
       });
+      relaunched = "relaunched" in result && result.relaunched === true;
       await writeT3StandaloneConfig(standaloneRoot, { clientDir });
+      clearTimeout(standaloneRetry);
+      standaloneRetry = undefined;
     });
     standaloneSync = next.catch(() => {});
-    return next;
+    return next.then(() => relaunched);
   };
+  async function standaloneStatus() {
+    const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
+    if (!enabled) return { enabled };
+    const clientDir = await editions.current();
+    const updatePending = await standaloneUpdatePending(standaloneAppPath(), clientDir);
+    return { enabled, updatePending, reopenBlocked: !!standaloneRetry };
+  }
   const refreshStandalone = async (relaunch = false): Promise<void> => {
-    if (
-      disposed ||
-      !t3Supported ||
-      !standaloneRoot ||
-      !NodeFS.existsSync(NodePath.join(standaloneRoot, "standalone.json"))
-    )
-      return;
+    // The installed native bundle owns its edition marker. The launcher sidecar
+    // can be missing after an interrupted write and is recreated by a good sync.
+    if (disposed || !t3Supported || !standaloneRoot) return;
     clearTimeout(standaloneRetry);
     standaloneRetry = undefined;
-    const dataRoot = standaloneRoot;
-    function whenIdle() {
-      if (disposed) return false;
-      if (!guestWorkActive(dataRoot)) return true;
-      // @effect-diagnostics-next-line globalTimers:off -- A newer publication or launcher shutdown cancels this check.
-      standaloneRetry = setTimeout(() => {
-        if (whenIdle()) void withLocalModWork(() => refreshStandalone(true));
-      }, 2000);
-      standaloneRetry.unref();
-      return false;
-    }
     try {
       if (!(await isT3Standalone(standaloneAppPath()))) return;
-      await syncStandalone(relaunch ? whenIdle : undefined);
+      await syncStandalone(relaunch);
     } catch {
       if (standaloneRetry || disposed) return;
       updateError =
@@ -746,7 +862,7 @@ export function createSourceLauncher(
   };
   const launched = (current: NodeFS.Stats, previous: NodeFS.Stats) => {
     if (current.mtimeMs > previous.mtimeMs && shellWindow && !disposed)
-      void updates.onOpen(() => upgrade(true));
+      void updates.onOpen(() => withLocalModWork(() => upgrade(true)));
   };
   const store = createSourceModStore();
   const editorFiles = createEditorModFile();
@@ -770,7 +886,7 @@ export function createSourceLauncher(
   const requesters = new Map<string, Electron.WebContents>();
   function reportGetStage(
     app: string,
-    stage: GetStage | null,
+    stage: GetStage | "approval" | null,
     startedAt: number,
     explicitOwner?: Electron.WebContents,
   ) {
@@ -809,13 +925,30 @@ export function createSourceLauncher(
     await Promise.all([host.stop(), closing]);
     await appearance.drain();
   }
+  let openingCustomClient = false;
   async function load(
     path?: string,
     options: T3OpenOptions = {},
     onClientFailure?: (error: unknown) => Promise<void>,
   ) {
     if (closeRequested) return;
-    view ??= createT3View(appearance);
+    openingCustomClient = !!path;
+    view ??= createT3View({
+      async bind(contents, guestOrigin) {
+        await appearance.bind(contents, guestOrigin);
+        if (!openingCustomClient || contents.isDestroyed()) return;
+        const available = await Promise.all([editions.status(), updates.status()]).then(
+          ([status, release]) => !!status.updatePending || !!release.available,
+          () => false,
+        );
+        if (contents.isDestroyed()) return;
+        bindSidebarUpdate(contents, guestOrigin, sidebarUpdateScript(available), () =>
+          requestT3Update(
+            () => !contents.isDestroyed() && contents.getURL().startsWith(guestOrigin + "/"),
+          ),
+        );
+      },
+    });
     loaded = undefined;
     // A download or server failure happens before the client runs. Switching editions cannot fix it.
     const url = await host.open(path, options).catch(async (error: unknown) => {
@@ -842,8 +975,8 @@ export function createSourceLauncher(
       if (!path || closeRequested || disposed) throw error;
       // Only an unmodified replay with a verified predecessor may move the pointer back.
       const previous = await editions.rollback(path).catch(() => undefined);
-      await refreshStandalone();
       await load(previous, { deferMacAgents: options.deferMacAgents === true });
+      if (previous) await refreshStandalone(true);
       if (loaded && !previous) pendingClient = { clientDir: path, running: new Set() };
       updateError = "Could not open the saved edition.";
     });
@@ -1242,22 +1375,34 @@ export function createSourceLauncher(
     updateError = undefined;
     try {
       const current = automatic ? await editions.status() : undefined;
-      if (!automatic || (current?.updatePending && !current.skipAutomatic)) {
-        if (automatic) reportReplay("running");
+      if (!automatic || (current?.updatePending && !current.preview && !current.skipAutomatic)) {
+        if (automatic || checkingUpdate) reportReplay("running");
         try {
           const outcome = await editions.upgrade(automatic);
           if (outcome === "skipped") return false;
-          await refreshStandalone();
         } catch (error) {
           if (automatic) reportReplay("failed");
           throw error;
         }
-        if (automatic) reportReplay("succeeded");
-        // The running guest may have a live agent turn. Only an explicit request may restart it.
-        if (!automatic && loaded && !disposed) await production();
+        // Only an explicit request restarts the embedded guest. Work can start during the build.
+        if (!automatic && loaded && view && !disposed && !closeRequested) {
+          if (host.workActive()) {
+            const clientDir = await editions.current();
+            pendingClient = { clientDir, running: pendingClient?.running };
+          } else if (await view.closeForReopen()) {
+            await appearance.drain();
+            await production({ deferMacAgents: true });
+          } else {
+            updateError = "Reopen T3 to use your updated edition.";
+          }
+        }
+        // A failed first load may already have restored the verified predecessor.
+        if (!updateError) await refreshStandalone(true);
+        if (automatic && !updateError) reportReplay("succeeded");
       }
       return true;
     } catch (error) {
+      logT3UpdateFailure(error);
       updateError = "Could not update the saved edition.";
       if (!automatic) throw error;
       return false;
@@ -1337,6 +1482,7 @@ export function createSourceLauncher(
       case "status":
       case "bounds":
       case "catalog":
+      case "localWebMods":
       case "sourceDraft":
       case "editorStatus":
       case "styleStatus":
@@ -1370,6 +1516,7 @@ export function createSourceLauncher(
     mode: () => nativeWindowMode ?? defaultNativeWindowMode(),
     workAreaFor: (bounds) => screenFor(bounds),
   });
+  const readNativeSelection = createNativeSelectedTextReader();
   // Runs beside the launch so a slow or refused placement never delays or fails it.
   function tileNativeApp(owner: Electron.WebContents | undefined, processName: string) {
     if (!owner || owner.isDestroyed()) return;
@@ -1395,7 +1542,7 @@ export function createSourceLauncher(
       theme,
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
-      nativeHidden,
+      windowWidth,
       mod,
       page,
       retryStartup,
@@ -1403,13 +1550,17 @@ export function createSourceLauncher(
       reviewedUrl,
       frequency,
       id,
+      modId,
       version: release,
       workspace: expectedWorkspace,
       enabled,
+      macApp,
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      listingEdit,
       receiptId,
+      checkpointId,
       teamKey,
       teamBase,
       teamEnv,
@@ -1557,8 +1708,25 @@ export function createSourceLauncher(
               app === "t3"
                 ? reviewed?.find((m) => m.base === base && m.patch === row.patch)
                 : undefined;
+            const editor = spec && packageForPatch(spec.id, NodeCrypto.hash("sha256", row.patch));
+            const dir =
+              spec && editor && resolveBundledEditorDir("editor-mods", editorModsName(spec.id));
+            let guide: string | undefined;
+            if (dir && editor && editor.manifest.base === spec?.revision) {
+              const pkg = readModPackage(NodePath.join(dir, editor.id));
+              const pins: Record<string, string> = sourcePins;
+              if (
+                pkg.digest !== pins[editor.manifest.app + "/" + editor.id] ||
+                pkg.patch !== row.patch
+              )
+                throw new Error(
+                  "The mod package changed. Reinstall the reviewed version before adapting it.",
+                );
+              guide = pkg.readme;
+            }
             return {
               ...packaged,
+              ...(guide ? { context: guide } : {}),
               version: 1,
               app,
               base: spec?.revision ?? base,
@@ -1658,8 +1826,12 @@ export function createSourceLauncher(
           "save",
           "discard",
           "rollback",
+          "checkpointSave",
+          "checkpointRestore",
           "studioRemove",
           "opencodeRemove",
+          "localWebSetMod",
+          "localWebRemove",
         ].includes(action))
     )
       throw new Error("A mod is being installed for this app.");
@@ -1674,7 +1846,17 @@ export function createSourceLauncher(
       return {};
     }
     if (action === "standaloneStatus") {
-      return { enabled: t3Supported && (await isT3Standalone(standaloneAppPath())) };
+      return standaloneStatus();
+    }
+    if (action === "macAppStatus" || action === "macAppInstall" || action === "macAppRemove") {
+      if (!macApp) throw new Error("Choose an app.");
+      const result =
+        action === "macAppStatus"
+          ? await macAppStatus(macApp.name, macApp.url)
+          : action === "macAppInstall"
+            ? await installMacApp(macApp)
+            : await removeMacApp(macApp.name);
+      return { macApp: result };
     }
     if (action === "desktopShortcut") {
       const standalone =
@@ -1905,7 +2087,17 @@ export function createSourceLauncher(
       const editorBase = id === "t3" ? undefined : await editorEditions.base(id);
       const pin = id === "t3" ? base : editorBase?.specRevision;
       if (!pin) throw new Error("Open a supported version.");
-      const proposal = await readModProposal(expectedWorkspace, id, pin);
+      if (
+        listingEdit &&
+        (action !== "modProposal" || !owner || owner.isDestroyed() || !reviewedDigest)
+      )
+        throw new Error("Open the listing before editing.");
+      const proposal = await readModProposal(
+        expectedWorkspace,
+        id,
+        pin,
+        listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
+      );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
       if (action === "modProposal")
         return {
@@ -1949,8 +2141,12 @@ export function createSourceLauncher(
       if (action === "githubStatus") return { github: await github.metadata(id) };
       if (action === "githubUpdate") return github.prepareUpdate(id);
       await apps.open(id);
-      if ((await github.metadata(id))?.isPrivate) throw new Error("Private apps cannot be listed.");
+      const imported = await github.metadata(id);
+      if (imported?.isPrivate) throw new Error("Private apps cannot be listed.");
       if (action === "communityStamp") {
+        // Imported builds can rewrite listing assets during ordinary edits.
+        // Keep their listing behind the explicit Publish action.
+        if (imported) return { proposalStamp: "" };
         const dir = await apps.workspace(id);
         return {
           proposalStamp: await proposalStamp(dir, [
@@ -2004,8 +2200,7 @@ export function createSourceLauncher(
           return { url: await apps.preview(id) };
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
-          await github.save(id, reviewedUrl);
-          break;
+          return { changed: await github.save(id, reviewedUrl) };
         case "localDiscard":
           await github.discard(id);
           break;
@@ -2060,12 +2255,11 @@ export function createSourceLauncher(
           ? await editions.diff(expectedWorkspace)
           : await editorEditions.diff(id, expectedWorkspace);
       const folder = NodePath.join(expectedWorkspace, modProposalFolder);
-      const stamp = await proposalStamp(folder, [
-        "mod.json",
-        "listing.json",
-        "tile-1.png",
-        "tile-2.png",
-      ]);
+      const stamp = await proposalStamp(
+        folder,
+        ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
+        2,
+      );
       return {
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
         ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
@@ -2088,8 +2282,19 @@ export function createSourceLauncher(
         let cancelled = false;
         try {
           await editorEditions.ensureTools(id!, async (plan) => {
-            const approved = !disposed && (await confirmEditorSetup(plan, owner));
-            cancelled = !approved || disposed;
+            const showApproval =
+              !disposed &&
+              owner &&
+              (action === "editorInstall" || (action === "editorPrepare" && !requestId));
+            // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the prompt.
+            const startedAt = Date.now();
+            if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
+            try {
+              const approved = !disposed && (await confirmEditorSetup(plan, owner));
+              cancelled = !approved || disposed;
+            } finally {
+              if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
+            }
             if (!cancelled) reportPreparing();
             return !cancelled;
           });
@@ -2112,7 +2317,8 @@ export function createSourceLauncher(
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (id === "hyperframes" || id === "opencode") return reply;
-        const active = await editorEditions.activeDist(id!);
+        const active =
+          (await editorEditions.activeDist(id!)) ?? (await bundledStock(id!).catch(() => null));
         return {
           ...reply,
           ...(active ? { editionUrl: `${editionScheme}//${id}.artcraft.invalid/` } : {}),
@@ -2120,6 +2326,7 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus":
+          void editorEditions.ensureOriginal(id!).catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorPrepare":
           return prepareEditorSource();
@@ -2173,6 +2380,21 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorViewOriginal":
+          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true));
+        case "editorCheckpoints":
+          return await editorEditions.checkpoints(id);
+        case "editorCheckpointSave":
+          await editorEditions.saveCheckpoint(id);
+          return await editorEditions.checkpoints(id);
+        case "editorCheckpointRestore": {
+          if (!checkpointId) throw new Error("Choose a version to restore.");
+          const setupIssue = await setupEditor();
+          if (setupIssue) return setupReply(setupIssue);
+          return await editorEditions
+            .restoreCheckpoint(id, checkpointId)
+            .then(withEditionUrl, conflictReply);
+        }
         case "editorShare":
           // Only the saved edition is ever offered, never the live draft.
           return { share: (await editorEditions.shareDiff(id)) ?? null };
@@ -2247,6 +2469,8 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+      return localWeb.handle(action, id, modId, enabled);
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") await tab.close();
@@ -2271,9 +2495,20 @@ export function createSourceLauncher(
     }
     if (action === "nativeWindow") {
       if (requestedNativeMode) nativeWindowMode = requestedNativeMode;
-      if (nativeProcess && nativeHidden !== undefined)
-        nativeTiler.setHidden(nativeProcess, nativeHidden);
       return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
+    }
+    if (action === "nativeSelection") {
+      return { nativeSelectedText: nativeProcess ? await readNativeSelection(nativeProcess) : "" };
+    }
+    if (action === "windowWidth") {
+      const { BrowserWindow } = await import("electron");
+      const shell = owner && BrowserWindow.fromWebContents(owner);
+      if (!shell || windowWidth === undefined || shell.isFullScreen() || shell.isMaximized())
+        return {};
+      const bounds = shell.getBounds();
+      const [minimum] = shell.getMinimumSize();
+      shell.setBounds({ ...bounds, width: Math.max(Math.round(windowWidth), minimum ?? 0) }, true);
+      return { windowWidth: bounds.width };
     }
     if (action === "dock") {
       view?.dock();
@@ -2337,19 +2572,26 @@ export function createSourceLauncher(
           const appPath = standaloneAppPath();
           if (action === "standaloneOpen" && !(await isT3Standalone(appPath)))
             throw new Error("Install the Mac app first.");
-          await syncStandalone();
-          if (action === "standaloneOpen") {
+          const open = action === "standaloneOpen";
+          const relaunched = await syncStandalone(open).catch((error: unknown) => {
+            if (open && standaloneRetry) return false;
+            throw error;
+          });
+          if (open && standaloneRetry) return { enabled: true, reopenBlocked: true };
+          if (open && !relaunched && !disposed) {
             const { shell } = await import("electron");
             if (await shell.openPath(appPath)) throw new Error("Could not open the Mac app.");
           }
           return { enabled: true };
         }
         case "upgrade": {
-          if (previewing) throw new Error("Keep or discard the preview before updating.");
-          if (!(await editions.status()).updatePending) break;
+          if (previewing) throw new Error("Finish your changes before updating.");
+          const status = await editions.status();
+          if (status.preview) throw new Error("Finish your changes before updating.");
+          if (!status.updatePending) break;
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
-          await upgrade(false);
+          appliedDraft = await upgrade(false);
           break;
         }
         case "reopenT3": {
@@ -2503,6 +2745,23 @@ export function createSourceLauncher(
           installing = undefined;
           await production();
           break;
+        case "checkpoints":
+          return await editions.checkpoints();
+        case "checkpointSave":
+          await editions.saveCheckpoint();
+          return await editions.checkpoints();
+        case "checkpointRestore": {
+          if (!checkpointId || previewing) throw new Error("Keep or discard the preview first.");
+          const setupIssue = await setup();
+          if (setupIssue) return { setupIssue };
+          const restored = await editions
+            .restoreCheckpoint(checkpointId)
+            .then((clientDir) => ({ clientDir }), conflictReply);
+          if (!("clientDir" in restored)) return restored;
+          await publishT3Client(restored.clientDir);
+          appliedDraft = true;
+          return { applied: true };
+        }
         case "discard":
           await editions.discard(reviewedPatch);
           installing = undefined;
@@ -2577,7 +2836,128 @@ export function createSourceLauncher(
       );
     });
   }
-  const unsubscribe = listenForT3Shortcut(openWindow);
+  let checkingUpdate = false;
+  async function requestT3Update(stillEnabled: () => boolean) {
+    const owner = shellWindow;
+    if (
+      !t3Supported ||
+      checkingUpdate ||
+      !owner ||
+      owner.isDestroyed() ||
+      disposed ||
+      !stillEnabled()
+    )
+      return;
+    checkingUpdate = true;
+    const current = () =>
+      !disposed &&
+      !closeRequested &&
+      !owner.isDestroyed() &&
+      shellWindow === owner &&
+      stillEnabled();
+    try {
+      const { BrowserWindow, dialog } = await import("electron");
+      const parent = BrowserWindow.fromWebContents(owner);
+      if (!parent || parent.isDestroyed()) return;
+      const ask = async (message: string, detail: string, confirm = false) => {
+        if (!current() || parent.isDestroyed()) return false;
+        const options: Electron.MessageBoxOptions = {
+          message,
+          detail,
+          buttons: confirm ? ["Update with mods", "Cancel"] : ["OK"],
+          defaultId: 0,
+          cancelId: confirm ? 1 : 0,
+        };
+        const result = await dialog.showMessageBox(parent, options);
+        return current() && !parent.isDestroyed() && result.response === 0;
+      };
+      const blocked = () =>
+        busy || updating || previewing || installer.active("t3") || host.workActive();
+      try {
+        const status = await editions.status();
+        if (!current()) return;
+        if (blocked() || status.preview) {
+          await ask("T3 is busy", "Finish your current task or changes before updating.");
+          return;
+        }
+        if (!status.updatePending) {
+          const installed = await standaloneStatus();
+          if (installed.reopenBlocked) {
+            await ask("Update queued", "T3 (Custom) will restart when its work finishes.");
+            return;
+          }
+          if (installed.updatePending) {
+            if (
+              !(await ask(
+                "Update T3 (Custom)?",
+                "Use your latest saved edition. The Mac app will restart when idle.",
+                true,
+              )) ||
+              blocked()
+            )
+              return;
+            const result = await handle({ action: "standaloneOpen" }, owner);
+            if ("reopenBlocked" in result && result.reopenBlocked)
+              await ask("Update queued", "T3 (Custom) will restart when its work finishes.");
+            return;
+          }
+          const { available } = await updates.check();
+          await ask(
+            available ? `T3 ${available} has been released` : "T3 is up to date",
+            available
+              ? "You can rebuild with your mods when Agent-Native includes this version."
+              : "You have the latest version available in Agent-Native.",
+          );
+          return;
+        }
+        if (
+          !(await ask(
+            "Update T3 with your mods?",
+            "Download the latest available version and rebuild with your mods. T3 will restart when idle.",
+            true,
+          ))
+        )
+          return;
+        if (blocked()) return;
+        const result = await handle({ action: "upgrade" }, owner);
+        if ("setupIssue" in result && result.setupIssue === "cancelled") {
+          return;
+        }
+        if (
+          ("setupIssue" in result && result.setupIssue) ||
+          ("updatePending" in result && result.updatePending) ||
+          updateError
+        )
+          throw new Error("Update incomplete");
+        reportReplay("succeeded");
+      } catch (error) {
+        logT3UpdateFailure(error);
+        if (updateError) reportReplay("failed");
+        await ask("Could not update T3", describeT3UpdateFailure(error, updateError));
+      }
+    } finally {
+      checkingUpdate = false;
+    }
+  }
+  // Rebuild kept editions made against an older bundled native patch, once per launch, so
+  // they get the guest fixes this release ships. The update replays the user's edits and
+  // mods onto the new base. A failure leaves the last good edition serving, and Mods keeps
+  // offering the update.
+  async function refreshStaleEditions() {
+    for (const { id } of editorSourceSpecs) {
+      if (disposed) return;
+      if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) continue;
+      if (installer.active(id) || (await builds.paused(id))) continue;
+      if (!(await editorEditions.nativeBaseChanged(id).catch(() => false))) continue;
+      await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
+    }
+  }
+  // @effect-diagnostics-next-line globalTimers:off -- The launcher owns this one-shot timer and clears it on disposal.
+  const staleRefresh = setTimeout(() => void refreshStaleEditions(), 30_000);
+  staleRefresh.unref();
+  const unsubscribe = listenForT3Shortcut(openWindow, (enabled) => {
+    void requestT3Update(enabled).catch(() => {});
+  });
   return {
     handle,
     serve: (request: Request) => apps.serve(request),
@@ -2660,6 +3040,8 @@ export function createSourceLauncher(
       if (packageVersion && spec && packageVersion !== spec.version) {
         return undefined;
       }
+      const stock = await bundledStock(id).catch(() => null);
+      if (stock !== undefined) return stock ?? undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
         return { dir: fallback, id: "default" };
@@ -2677,6 +3059,7 @@ export function createSourceLauncher(
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
+      clearTimeout(staleRefresh);
       installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(

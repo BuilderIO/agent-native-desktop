@@ -8,7 +8,7 @@ import { Button } from "../ui/button";
 import { Sheet, SheetHeader, SheetTitle, SheetDescription, SheetPopup } from "../ui/sheet";
 import { ModCollection } from "./ModCard";
 import { ReviewedProgress } from "./ReviewedProgress";
-import { GetProgressText } from "./getProgress";
+import { GetProgressText, useGetStage } from "./getProgress";
 import { StoreActionButton } from "./StoreActionButton";
 import { Spinner } from "../ui/spinner";
 import { ReviewedCard, reviewedCardsForApp } from "./AppDetailMods";
@@ -25,14 +25,17 @@ export function AppGet({
   installed,
   actionLabel,
   busyAppId,
+  prominent = false,
 }: {
   app: ArtcraftApp;
   reviewed: ReviewedMods;
   installed: boolean;
   actionLabel: string;
   busyAppId: string | null;
+  prominent?: boolean;
 }) {
   const gt = useGT();
+  const progress = useGetStage(app.id);
   const [choice, setChoice] = useState<PromiseWithResolvers<void> | null>(null);
   const [ready, setReady] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Release an outstanding launch if the Store leaves the tree.
@@ -43,7 +46,7 @@ export function AppGet({
   function start() {
     if (busyAppId || choice) return;
     if (installed) {
-      void acquire(app, "open");
+      void acquire(app, "storeOpen");
       return;
     }
     const loadingChoices =
@@ -69,10 +72,14 @@ export function AppGet({
   return (
     <>
       {busyAppId === app.id ? (
-        <ReviewedProgress label={gt("Preparing…")} name={app.name} />
+        <ReviewedProgress
+          label={progress?.stage === "approval" ? gt("Waiting for approval") : gt("Preparing…")}
+          name={app.name}
+        />
       ) : (
         <StoreActionButton
           installed={installed}
+          prominent={prominent}
           disabled={!!busyAppId}
           aria-label={gt("{action} {name}", { action: actionLabel, name: app.name })}
           onClick={start}

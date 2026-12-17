@@ -35,6 +35,7 @@
     "./icons": "./icons.tsx",
     "./appTags": "./appTags.ts",
     "./modAdaptationModel": "./modAdaptationModel.ts",
+    "./sourcePackages": "./sourcePackages.ts",
     "./editorSources": "./editorSources.ts",
     "./githubDesktopSource": "./githubDesktopSource.ts"
   },

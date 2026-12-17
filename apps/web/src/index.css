@@ -128,6 +128,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      docked sheets, then the floating preview player (47–49, see
      previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up). */
   --z-sheet: 46;
+  /* Shell topbar controls (sidebar toggle, panel layout, PR actions) stay below sheets. */
+  --z-shell-controls: 45;
   --glass-blur: 12px;
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
@@ -1821,6 +1823,11 @@ body {
 .electron-macos {
   --workspace-controls-left: var(--desktop-window-controls-inset, 90px);
   --workspace-topbar-height: 46px;
+}
+
+/* Fullscreen hides macOS traffic lights, so controls return to the corner across every surface. */
+.electron-macos[data-window-fullscreen] {
+  --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);
 }
 
 /* Keep native window controls clear when navigation becomes a sheet. */

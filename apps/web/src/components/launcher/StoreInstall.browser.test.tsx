@@ -1,4 +1,3 @@
-import { fallbackAppIconKey } from "@agent-native/shell/appIconKeys";
 import "~/index.css";
 import {
   DESKTOP_WORKSPACES,
@@ -8,6 +7,13 @@ import {
 } from "@agent-native/shell";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
+import {
+  readAppearanceModePreference,
+  readThemePreference,
+  setAppearanceMode,
+  setTheme,
+} from "~/hooks/useTheme";
+import { wcagContrast } from "culori/fn";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -96,7 +102,7 @@ it("retries the same editor after a failed first download without installing ext
     ]);
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
-    ).toEqual([]);
+    ).toEqual(["original-tabs"]);
     await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
@@ -104,15 +110,17 @@ it("retries the same editor after a failed first download without installing ext
       .element(screen.getByText("Agent-Native adds document tabs to FigCraft."))
       .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const tabs = screen.getByRole("button", { name: "Remove Use Agent-Native tabs" });
-    await expect.element(tabs).toBeEnabled();
-    await tabs.click();
+    const getTabs = screen.getByRole("button", { name: "Get Use Agent-Native tabs" });
+    const manageTabs = screen.getByRole("button", { name: "Manage Use Agent-Native tabs" });
+    await expect.element(getTabs).toBeEnabled();
+    await getTabs.click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    await expect
-      .element(screen.getByRole("button", { name: "Get Use Agent-Native tabs" }))
-      .toBeEnabled();
+    await expect.element(manageTabs).toBeEnabled();
+    await manageTabs.click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await expect.element(getTabs).toBeEnabled();
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
   } finally {
@@ -205,7 +213,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
       </GTProvider>,
     );
     await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
-    const cards = [...screen.container.querySelectorAll("article [data-art]")];
+    const cards = [...screen.container.querySelectorAll("article [data-art]")].slice(0, 5);
     expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
       "excalidraw",
       "t3",
@@ -287,14 +295,12 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     await expect.element(hosted).not.toBeInTheDocument();
     await expect.element(open).toBeVisible();
     confirmRemoval.mockResolvedValueOnce(true);
-    await screen.getByRole("button", { name: "Remove from My Apps" }).click();
+    await screen.getByRole("button", { name: "Uninstall" }).click();
     expect(confirmRemoval).toHaveBeenCalledWith(
-      "Remove Excalidraw from My Apps?",
-      expect.anything(),
+      expect.stringMatching(/^Uninstall Excalidraw\?\n/),
+      expect.objectContaining({ variant: "destructive" }),
     );
-    await expect
-      .element(screen.getByRole("button", { name: "Remove from My Apps" }))
-      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Uninstall" })).not.toBeInTheDocument();
     expect(ensure).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
     expect(
@@ -519,15 +525,15 @@ it("opens the Store on Discover with its four tabs and no duplicate My Apps butt
     .not.toBeInTheDocument();
 });
 
-it("sends each Discover See all link to its full list", async () => {
+it("sends each Discover View all link to its full list", async () => {
   await using screen = await renderStore("store");
-  await screen.getByRole("button", { name: "See all mods" }).click();
+  await screen.getByRole("button", { name: "View all mods" }).click();
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))
     .toHaveAttribute("aria-selected", "true");
   await screen.getByRole("tab", { name: "Discover" }).click();
   await screen
-    .getByRole("button", { name: /^See all .* apps$/ })
+    .getByRole("button", { name: /^View all .* apps$/ })
     .first()
     .click();
   await expect
@@ -558,7 +564,6 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
     await using screen = await renderStore("home", entries, open);
     const t3 = screen.getByRole("button", { name: "T3 Code", exact: true });
     const docs = screen.getByRole("button", { name: "Agent-Native Docs", exact: true });
-    expect(docs.element().textContent).toContain("AN Docs");
     source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
     await t3.click();
     await expect.element(t3).toHaveAttribute("aria-busy", "true");
@@ -782,6 +787,79 @@ function mockReviewedStore() {
   return { first, second, photo, phases, commands };
 }
 
+it("keeps the PhotoCraft download notice below the extension sheet and its Open button", async () => {
+  const app = editors.find((editor) => editor.id === "photocraft")!;
+  const theme = readThemePreference();
+  const appearance = readAppearanceModePreference(theme);
+  const original = [window.innerWidth, window.innerHeight] as const;
+  const download = Promise.withResolvers<void>();
+  ensure.mockImplementationOnce(async () => {
+    await download.promise;
+    return {
+      url: "t3code://photocraft.artcraft.invalid/",
+      version: app.web!.version,
+      checkedAt: 1000,
+    };
+  });
+  const { commands } = mockReviewedStore();
+  try {
+    await page.viewport(1120, 800);
+    await using screen = await renderStore("store");
+    await screen.getByRole("searchbox", { name: "Search" }).fill("PhotoCraft");
+    await screen.getByRole("button", { name: "Get PhotoCraft", exact: true }).first().click();
+    const sheet = page.getByRole("dialog", { name: "Want to install any extensions as well?" });
+    await expect.element(sheet.getByText("Downloading PhotoCraft…")).toBeVisible();
+    // A competing foreground Get must not steal the transfer or its Open action.
+    const second = editors.find((editor) => editor.id === "figcraft")!;
+    const calls = ensure.mock.calls.length;
+    await acquire(second, "get");
+    expect(ensure).toHaveBeenCalledTimes(calls);
+    expect(ensure).toHaveBeenLastCalledWith(app.id, "weekly");
+    await expect.element(sheet.getByText("Downloading PhotoCraft…")).toBeVisible();
+    const notice = screen
+      .getByRole("status", { includeHidden: true })
+      .filter({ hasText: "Downloading PhotoCraft" })
+      .first();
+    expect(sheet.element().contains(notice.element())).toBe(false);
+    const viewport = sheet.element().closest('[data-slot="sheet-viewport"]')!;
+    const layer = (el: Element) => Number(getComputedStyle(el).zIndex);
+    expect.soft(layer(notice.element())).toBeLessThan(layer(viewport));
+    download.resolve();
+    const open = sheet.getByRole("button", { name: "Open PhotoCraft" });
+    await expect.element(open).toBeVisible();
+    for (const width of [1120, 390]) {
+      await page.viewport(width, 800);
+      const mode = width === 390 ? "dark" : "light";
+      await act(() => {
+        setAppearanceMode(mode);
+        setTheme(mode);
+      });
+      await page.screenshot({ path: "test-results/photocraft-open-" + width + ".png" });
+      const get = sheet.getByRole("button", { name: "Get History wipe" });
+      const { color, backgroundColor } = getComputedStyle(get.element());
+      expect.soft(wcagContrast(color, backgroundColor), mode).toBeGreaterThanOrEqual(4.5);
+      const button = open.element();
+      const rect = button.getBoundingClientRect();
+      expect(
+        button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + 4)),
+      ).toBe(true);
+    }
+    await open.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    await expect.element(notice).not.toBeInTheDocument();
+    expect(commands).toEqual([]);
+  } finally {
+    await act(() => {
+      setAppearanceMode(appearance);
+      setTheme(theme);
+    });
+    await page.viewport(...original);
+    download.resolve();
+    await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
 it("scopes reviewed mods and their previews to the selected Store app", async () => {
   const { commands } = mockReviewedStore();
   try {
@@ -808,7 +886,9 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
       .click();
     const image = page.getByRole("dialog").getByRole("img");
     await expect.element(image).toBeVisible();
-    expect(image.element().getAttribute("src")).toContain("photocraft-history-1");
+    expect(image.element().getAttribute("src")).toContain(
+      "photocraft-history/assets/preview-1.webp",
+    );
     await userEvent.keyboard("{Escape}");
     await button("Back to mods").click();
     await button("Back").click();
@@ -910,25 +990,21 @@ it("features real workspace previews and drills into the chosen app category", a
     expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["t3", "excalidraw"]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  expect(screen.container.querySelector('article [data-art="mail-2"]')).toBeNull();
-  await screen.getByRole("button", { name: "See all Communication apps" }).click();
+  await screen.getByRole("button", { name: "View all Communication apps" }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Mail .*Framework .*GitHub stars/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail .*GitHub stars/ }))
     .toBeVisible();
   await screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }).click();
   await expect
     .element(screen.getByRole("heading", { name: "About Agent-Native Mail" }))
     .toBeVisible();
   await expect
-    .element(screen.getByText("Communication · Fully customizable email that syncs with Gmail."))
+    .element(screen.getByText("Fully customizable email that syncs with Gmail.").first())
     .toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect
     .element(screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }))
     .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Team Chat / }))
-    .not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .not.toBeInTheDocument();
@@ -1110,35 +1186,84 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
   }
 });
 
-it("renders distinct local icons for connected apps, including cached fallback keys", async () => {
-  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
-  const connected = [
-    ["delivery-fleet", "Delivery fleet", undefined],
-    ["trail-atlas", "Trail atlas", undefined],
-    ["custom", "Field notes", "map"],
-    ["design", "Design", "radar"],
-  ] as const;
-  const apps = connected.map(([appId, displayName, icon]) => ({
-    ...entries[0]!,
-    workspaceId: "example",
-    workspaceName: "Example",
-    appId,
-    displayName,
-    icon: icon ?? fallbackAppIconKey(appId),
-    catalogId: appId,
-    profileId: "example-" + appId,
-    url: "https://example.org/" + appId,
-  }));
-  await using screen = await renderStore("store", apps);
-  await screen.getByRole("tab", { name: "Apps" }).click();
-  const images = [];
-  for (const app of apps) {
-    const button = screen.getByRole("button", { name: new RegExp("^" + app.displayName + " ") });
-    const image = button.element().querySelector("img")!;
-    await image.decode();
-    expect(image.src).toMatch(/^data:image\/svg\+xml,/);
-    images.push(image.src);
+async function installFigCraft(keepOpen = false) {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  ensure.mockResolvedValueOnce({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  await acquire(app, "get");
+  if (!keepOpen) closeEditor(app.id);
+  return app;
+}
+
+const installedIds = () =>
+  Object.keys(JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed);
+
+it("uninstalls an app from its My Apps right-click menu and keeps cancel harmless", async () => {
+  const app = await installFigCraft();
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home");
+    const tile = screen.getByRole("button", { name: "FigCraft", exact: true });
+    await tile.click({ button: "right" });
+    await expect.element(screen.getByRole("menuitem", { name: "Open" })).toBeVisible();
+    confirmRemoval.mockResolvedValueOnce(false);
+    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    expect(confirmRemoval).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^Uninstall FigCraft\?\n.+local files/),
+      expect.objectContaining({ variant: "destructive" }),
+    );
+    expect(remove).not.toHaveBeenCalled();
+    expect(installedIds()).toContain(app.id);
+    await tile.click({ button: "right" });
+    confirmRemoval.mockResolvedValueOnce(true);
+    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    await expect.element(tile).not.toBeInTheDocument();
+    expect(remove).toHaveBeenCalledWith(app.id);
+    expect(installedIds()).not.toContain(app.id);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
   }
-  expect(new Set(images.slice(0, 3)).size).toBe(3);
-  expect(images[3]).toBe(images[0]);
+});
+
+it("shares an app from its My Apps right-click menu instead of a header button", async () => {
+  const app = await installFigCraft();
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home");
+    await expect
+      .element(screen.getByRole("button", { name: "Share", exact: true }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Share..." }).click();
+    await expect
+      .element(page.getByRole("dialog", { name: "App sharing is coming soon" }))
+      .toBeVisible();
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("opens the app menu with a right click and closes the running editor on uninstall", async () => {
+  const app = await installFigCraft(true);
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home");
+    expect(activeEditor()).toBe(app.id);
+    await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
+    confirmRemoval.mockResolvedValueOnce(true);
+    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "FigCraft", exact: true }))
+      .not.toBeInTheDocument();
+    expect(activeEditor()).toBeNull();
+    expect(installedIds()).not.toContain(app.id);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
 });

@@ -126,7 +126,7 @@ it("sends only the clicked installed revision to Update and retries a failed upd
   await expect.element(screen.getByText("Build failed")).toBeVisible();
   await page.screenshot({ path: "test-results/reviewed-update-failure.png" });
   await screen.getByRole("button", { name: "Retry Inbox" }).click();
-  await expect.element(screen.getByText("Installed")).toBeVisible();
+  await expect.element(screen.getByText("Manage", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/reviewed-updated.png" });
   expect(resume).not.toHaveBeenCalled();
   expect(commands()).toEqual([

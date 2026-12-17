@@ -11,6 +11,10 @@
       "types": "./src/appActionApproval.ts",
       "import": "./src/appActionApproval.ts"
     },
+    "./localWebApps": {
+      "types": "./src/localWebApps.ts",
+      "import": "./src/localWebApps.ts"
+    },
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"
@@ -66,6 +70,10 @@
     "./projectFavicon": {
       "types": "./src/projectFavicon.ts",
       "import": "./src/projectFavicon.ts"
+    },
+    "./projectMonogram": {
+      "types": "./src/projectMonogram.ts",
+      "import": "./src/projectMonogram.ts"
     },
     "./mobileSourceMaps": {
       "types": "./src/mobileSourceMaps.ts",
@@ -354,6 +362,10 @@
     "./labsDesktopOnboarding": {
       "types": "./src/labsDesktopOnboarding.ts",
       "import": "./src/labsDesktopOnboarding.ts"
+    },
+    "./appShortcutLink": {
+      "types": "./src/appShortcutLink.ts",
+      "import": "./src/appShortcutLink.ts"
     },
     "./promptLinks": {
       "types": "./src/promptLinks.ts",

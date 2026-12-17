@@ -340,7 +340,7 @@ it("lets a new web editor open immediately without preparing a source checkout",
               {
                 ...item,
                 name: "Fixed Dark Mode",
-                id: "excalidraw:058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+                id: "excalidraw:cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
               },
               item,
             ],

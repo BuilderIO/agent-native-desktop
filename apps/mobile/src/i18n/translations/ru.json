@@ -4776,6 +4776,21 @@
     },
     " покинуло свою страницу и было остановлено"
   ],
+  "796b81c4875c4feb": [
+    "Приложению ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " нужен более новый сервер ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " в этом окружении. Обновите сервер, чтобы использовать его."
+  ],
   "5ef18e4d39b398bf": [
     "Не удалось загрузить приложение ",
     {
@@ -5986,6 +6001,7 @@
   "fcc9f3b4635936b1": "Edit a video on a timeline and preview it locally.",
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "Подключите своего провайдера ИИ и поручите OpenCode работу над локальным проектом.",
+  "e90b89937ff730e5": "Быстро записывайте заметки и мысли в личный блокнот на этом Mac.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",

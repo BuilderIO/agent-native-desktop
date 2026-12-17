@@ -3,6 +3,7 @@ import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { DESKTOP_ORIGIN_ALLOWLIST } from "@agent-native/shell/appProfile";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import type { Preferences } from "../../persistence/mobile-preferences";
 
 export type LauncherApps = NonNullable<Preferences["launcherApps"]>;
@@ -131,6 +132,15 @@ const desktopTools = [
     source: "https://github.com/anomalyco/opencode",
   },
   {
+    id: "memos",
+    name: "Memos",
+    category: "Productivity",
+    get summary() {
+      return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
+    },
+    source: "https://github.com/usememos/memos",
+  },
+  {
     id: "markmap",
     name: "Markmap",
     category: "Diagrams",
@@ -221,6 +231,8 @@ const desktopTools = [
     source: "https://github.com/dreampuf/GraphvizOnline",
   },
 ];
+// A local web app is advertised only once the desktop can Get it, so Memos stays out of this list
+// until prompt editing enables it.
 export const desktopOnlyApps = [...desktopTools, ...artcraftCatalog].filter(
-  ({ id }) => !touchIds.has(id),
+  ({ id }) => !touchIds.has(id) && (!isLocalWebId(id) || isLocalWebEditable(id)),
 );

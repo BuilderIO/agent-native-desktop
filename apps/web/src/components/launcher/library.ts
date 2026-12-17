@@ -12,6 +12,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
+import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -125,6 +126,18 @@ const opencodeApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/anomalyco/opencode",
 };
+const memosApp: ArtcraftApp = {
+  id: "memos",
+  name: "Memos",
+  get summary() {
+    return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
+  },
+  get category() {
+    return m(msg("Productivity"));
+  },
+  url: "",
+  source: "https://github.com/usememos/memos",
+};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -199,6 +212,7 @@ export const editors = [
   posthogApp,
   skylineApp,
   opencodeApp,
+  memosApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -229,6 +243,7 @@ export function isAppTab(id: string) {
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
+    isLocalWebId(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
   );
@@ -241,7 +256,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog has no packaged build. It is built from its pinned source on this device.
+  // PostHog opens its release build, or builds from its pinned source on this device.
   if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
@@ -255,6 +270,7 @@ export function canGet(app: ArtcraftApp) {
   if (app.id === mailspringApp.id || isGitDesktopApp(app) || app.id === skylineApp.id) return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
+  if (isLocalWebId(app.id)) return isLocalWebEditable(app.id) && hasMacTools;
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
@@ -313,6 +329,8 @@ type Tab = {
   url: string;
   version: string;
   pendingMods?: ReadonlySet<string>;
+  /** Changes this tab reloaded for whose frame has not painted yet. */
+  loadingMods?: ReadonlySet<string>;
   openingJobs?: ReadonlySet<string>;
 };
 export function canMatchTheme({ app, version, url }: Tab) {
@@ -339,6 +357,8 @@ type Session = {
   proposalMessage?: string | undefined;
   proposalWorkspace?: string | undefined;
   panel: "chat" | "mods" | null;
+  // Chat stays open next to the Mods drawer while the app pane keeps room.
+  modsBesideChat: boolean;
   requestedMod: SourceMod | null;
   // An app page the Store opens with, set by a link from outside the Store.
   requestedDetail: string | null;
@@ -347,8 +367,8 @@ type Session = {
   pickerOpen: boolean;
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
   appPaneHidden: boolean;
-  // A saved app is starting. The pane and chat layout show at once, before the tab exists.
-  opening: { id: string; name: string; chat: boolean } | null;
+  // A Recent restores its saved chat layout. Store Open has no chat until the app is ready.
+  opening: { id: string; name: string; chat?: boolean } | null;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -390,6 +410,7 @@ let session: Session = {
   styleWorkspace: null,
   sourceChat: false,
   panel: null,
+  modsBesideChat: false,
   requestedMod: null,
   requestedDetail: null,
   pickerOpen: false,
@@ -408,6 +429,15 @@ function subscribe(fn: () => void) {
 function snapshot() {
   return session;
 }
+/** Calls `listener` whenever the active editor changes or closes. */
+export function subscribeActiveEditor(listener: (id: string | null) => void) {
+  let previous = session.active;
+  return subscribe(() => {
+    if (session.active === previous) return;
+    previous = session.active;
+    listener(previous);
+  });
+}
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
   function update() {
@@ -425,7 +455,11 @@ export function activeSourceChat(workspace: string) {
     : null;
 }
 export function visibleChatEditor() {
-  return session.sideChat && session.panel === "chat" ? session.active : null;
+  return session.sideChat && isChatShown(session) ? session.active : null;
+}
+/** The mod workspace of the visible source side chat, if one is open. */
+export function visibleSourceWorkspace() {
+  return visibleChatEditor() && session.sourceChat ? session.styleWorkspace : null;
 }
 export function activeEditorChat() {
   return session.styleWorkspace ? null : visibleChatEditor();
@@ -575,8 +609,21 @@ export async function openEditorMods(app: ArtcraftApp) {
   await acquire(app, "open");
   if (session.active === app.id) patch({ panel: "mods" });
 }
+/** Whether the chat column is showing, alone or beside the Mods drawer. */
+export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
+  return state.panel === "chat" || (state.panel === "mods" && state.modsBesideChat);
+}
+/** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
+export function showModsDrawer() {
+  if (session.panel !== "mods") toggleDrawer();
+}
 export function toggleDrawer() {
-  patch({ panel: session.panel === "mods" ? null : "mods" });
+  if (session.panel === "mods") {
+    patch({ panel: isChatShown(session) ? "chat" : null, modsBesideChat: false });
+    return;
+  }
+  // The conversation and its draft stay in view at every width.
+  patch({ panel: "mods", modsBesideChat: isChatShown(session) });
 }
 export function openDrawingChat() {
   if (session.active !== excalidraw.id || session.appPaneHidden) return;
@@ -595,8 +642,9 @@ export function revealEditorChat() {
 }
 export function toggleEditorChat() {
   // Closing the chat must never leave the window with no pane at all.
-  if (session.sideChat && !session.appPaneHidden)
-    patch({ panel: session.panel === "chat" ? null : "chat" });
+  if (!session.sideChat || session.appPaneHidden) return;
+  if (session.panel === "mods" && session.modsBesideChat) patch({ modsBesideChat: false });
+  else patch({ panel: session.panel === "chat" ? null : "chat" });
 }
 export function setAppPaneHidden(hidden: boolean) {
   if (session.appPaneHidden === hidden) return;
@@ -804,7 +852,8 @@ function withInstall(id: string, version: string, checkedAt: number) {
     version,
     checkedAt,
     schedule: latest?.schedule ?? "weekly",
-    mods: latest?.mods ?? [],
+    // Absence of this id means launcher tabs, so only a record that never existed starts upstream.
+    mods: latest?.mods ?? (id === "figcraft" ? ["original-tabs"] : []),
   };
   return { ...library, installed: { ...library.installed, [id]: saved } };
 }
@@ -994,23 +1043,51 @@ async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
   }
 }
 
+let captureStore: ((appId: string) => () => void) | undefined;
+export function onStoreOpen(capture: (appId: string) => () => void) {
+  captureStore = capture;
+  return () => {
+    if (captureStore === capture) captureStore = undefined;
+  };
+}
+
+/** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
+export async function acquireById(id: string, action: "get" | "open") {
+  const app = editors.find((entry) => entry.id === id);
+  if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
+    return { status: "unavailable" as const };
+  if (session.busy) return { status: "busy" as const };
+  const startedAt = selection;
+  await acquire(app, action);
+  if (!session.error && session.tabs.some((tab) => tab.app.id === app.id))
+    return { status: "opened" as const, detail: app.name };
+  if (session.error) return { status: "failed" as const, detail: session.error };
+  // No error and no tab: the person chose another app, or declined setup. Neither is a failure.
+  return selection !== startedAt
+    ? { status: "superseded" as const, detail: app.name }
+    : { status: "declined" as const, detail: app.name };
+}
+
 export async function acquire(
   app: ArtcraftApp,
-  action: "get" | "open" | "check",
+  request: "get" | "open" | "storeOpen" | "check",
   modId?: string,
   retryStartup = false,
   beforeOpen?: () => Promise<void>,
   prerequisite?: AbortSignal,
 ) {
+  const action = request === "storeOpen" ? "open" : request;
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (current && prerequisite) return;
+  const rememberStore = request === "storeOpen" ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current && !reopenAppFlowy) {
     if (modId) toggleMod(app.id, modId, true);
     if (action !== "open" && app.id !== t3App.id) return;
+    rememberStore?.();
     recordLaunch(app.id);
     setEditor(app.id);
     return;
@@ -1030,7 +1107,9 @@ export async function acquire(
     ? { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() }
     : null;
   if (readiness) openingForMods.set(app.id, readiness);
-  patch({ busy: app.id, error: "" });
+  const opening =
+    request === "storeOpen" && !isNativeApp(app) ? { id: app.id, name: app.name } : null;
+  patch({ busy: app.id, error: "", ...(opening && { opening }) });
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
@@ -1039,6 +1118,7 @@ export async function acquire(
       prerequisite &&
       (app.id === "hyperframes" ||
         app.id === "opencode" ||
+        isLocalWebId(app.id) ||
         app.id === "plannotator" ||
         app.id === t3App.id)
         ? await prepareGuest(app, prerequisite)
@@ -1082,8 +1162,18 @@ export async function acquire(
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (action === "get" && app.id === posthogApp.id) {
-      const installed = await source({ action: "editorInstall", id: app.id });
+    // A verified production build ships with the release. Opening it needs no checkout;
+    // source setup waits until the user edits or adds a mod.
+    const stockStatus =
+      sourceEditable && !modId && (action === "get" || (action === "open" && !app.url))
+        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        : null;
+    const stockReady = !!stockStatus?.editionUrl;
+    if (!stockReady && action === "get" && app.id === posthogApp.id) {
+      // The build can reject with compiler output containing local paths.
+      const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
+        throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
+      });
       if (installed.setupIssue === "cancelled") {
         trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
         patch({ busy: null });
@@ -1098,7 +1188,11 @@ export async function acquire(
             { name: app.name },
           ),
         );
-    } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
+    } else if (
+      !stockReady &&
+      sourceEditable &&
+      (action === "get" || (action === "open" && !app.url))
+    ) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
@@ -1108,9 +1202,20 @@ export async function acquire(
       }
       if (!prepared.workspace) throw new Error(m(msg("Could not set up this app. Try again.")));
     }
+    const waitForChoice = () => {
+      readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
+      return requestedFrom === selection ? beforeOpen?.() : undefined;
+    };
+    // A hosted editor is ready immediately. A mod can finish while the picker
+    // is open, before there is a tab to notify, so choose the edition at Open.
+    const hostedEditor = sourceEditable && !!app.url;
+    if (beforeOpen && hostedEditor) await waitForChoice();
+    // A mod can finish while a hosted editor's picker is open, so read the status again.
     const managedSourceEdition =
       action !== "check" && sourceEditable
-        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        ? stockReady && !(beforeOpen && hostedEditor)
+          ? stockStatus
+          : await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
     if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
       throw new Error(m(msg("Could not open this app. Try again.")));
@@ -1144,10 +1249,7 @@ export async function acquire(
                     checkedAt: Date.now(),
                   }
                 : { url: app.url, version: "web", checkedAt: Date.now() };
-    // First Get can prepare the app behind an optional selection of reviewed mods.
-    // Hold only presentation. The user's choice never waits for a mod build.
-    readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
-    if (beforeOpen && requestedFrom === selection) await beforeOpen();
+    if (beforeOpen && !hostedEditor) await waitForChoice();
     if (appFlowyVersion && !prerequisite && action !== "check" && requestedFrom === selection) {
       setGetStage(app.id, "opening");
       const launched = await appflowyLaunch();
@@ -1177,6 +1279,7 @@ export async function acquire(
     const openAfterGet =
       action === "get" && (localPackage(app) || isNativeApp(app) || appTab || sourceEditable);
     if ((action === "open" || openAfterGet || app.id === t3App.id) && requestedFrom === selection) {
+      rememberStore?.();
       if (reopenAppFlowy) {
         recordLaunch(app.id);
         setEditor(app.id);
@@ -1200,9 +1303,10 @@ export async function acquire(
         /^(?:T3 download failed|fetch failed|Failed to fetch)\b/i.test(reason)
           ? m(msg("Could not download {name}"), { name: app.name })
           : reason,
-      retry: () => void acquire(app, action, modId, true),
+      retry: () => void acquire(app, request, modId, true),
     });
   } finally {
+    if (opening && session.opening === opening) patch({ opening: null });
     setGetStage(app.id, null);
     if (readiness) {
       readiness.resolve(false);
@@ -1228,21 +1332,70 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }
 
+// Tabs whose frame reports its own first paint after a reload. Others count as loaded at once.
+const paintedFrames = new Map<string, number>();
+
+export function trackFramePaint(appId: string) {
+  paintedFrames.set(appId, (paintedFrames.get(appId) ?? 0) + 1);
+  return () => {
+    const count = (paintedFrames.get(appId) ?? 1) - 1;
+    if (count) paintedFrames.set(appId, count);
+    else paintedFrames.delete(appId);
+  };
+}
+
+/** The frame showing `url` painted, so the changes it reloaded for are on screen. */
+export function noteFramePainted(appId: string, url: string) {
+  const tabs = session.tabs.map((tab) =>
+    tab.app.id === appId && tab.url === url && tab.loadingMods?.size
+      ? { ...tab, loadingMods: new Set<string>() }
+      : tab,
+  );
+  if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
+}
+
+/**
+ * Resolves true once every tab that held `changeId` painted it. A change no tab held, a closed
+ * tab or `timeoutMs` passing resolves false: nothing on screen shows the change.
+ */
+export function waitForModLoaded(changeId: string, timeoutMs: number) {
+  const holds = (tab: Tab) => !!(tab.pendingMods?.has(changeId) || tab.loadingMods?.has(changeId));
+  const holders = session.tabs.filter(holds).map((tab) => tab.app.id);
+  if (!holders.length) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const stop = subscribe(() => {
+      if (holders.some((id) => !session.tabs.some((tab) => tab.app.id === id))) finish(false);
+      else if (!session.tabs.some(holds)) finish(true);
+    });
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    function finish(value: boolean) {
+      stop();
+      clearTimeout(timer);
+      resolve(value);
+    }
+  });
+}
+
 export function didReloadT3(expected?: ReadonlySet<string>) {
   const tab = session.tabs.find((item) => item.app.id === t3App.id);
   if (tab?.pendingMods?.size && (!expected || expected === tab.pendingMods))
     setTabEdition(t3App.id, tab.url);
 }
 
-export function setTabEdition(id: string, url: string, version?: string) {
+/** `painted`: the caller already saw the new frame on screen, as a staged swap does. */
+export function setTabEdition(id: string, url: string, version?: string, painted = false) {
   const current = session.tabs.find((tab) => tab.app.id === id);
   if (!current) return;
   const nextVersion = version ?? current.version;
   const installed = session.library.installed[id];
+  const loadingMods =
+    painted || !paintedFrames.has(id)
+      ? new Set<string>()
+      : new Set([...(current.loadingMods ?? []), ...(current.pendingMods ?? [])]);
   patch({
     tabs: session.tabs.map((tab) =>
       tab.app.id === id
-        ? { ...tab, url, version: nextVersion, pendingMods: new Set<string>() }
+        ? { ...tab, url, version: nextVersion, pendingMods: new Set<string>(), loadingMods }
         : tab,
     ),
     ...(installed && installed.version !== nextVersion
@@ -1362,12 +1515,14 @@ export async function restorePackage(app: ArtcraftApp, version: string, sourceVe
 }
 
 export async function removeEditor(app: ArtcraftApp) {
-  if (session.busy || packageTab(session.tabs, app.id)) return;
+  if (session.busy) return;
+  closeEditor(app.id);
   patch({ busy: app.id, error: "" });
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
+    else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });

@@ -1,6 +1,7 @@
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT } from "gt-react";
 import {
   canLaunch,
@@ -24,6 +25,7 @@ function scope(app: Listing) {
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
+  if (isLocalWebId(app.id)) return "local";
   if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
     if (app.id === "dbeaver") return "sql";
@@ -75,6 +77,10 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         );
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
+      case "local":
+        return gt(
+          "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
+        );
       case "git":
         return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":

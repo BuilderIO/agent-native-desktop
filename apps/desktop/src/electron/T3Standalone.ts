@@ -52,7 +52,11 @@ export interface T3StandaloneConfig {
   readonly clientDir?: string | undefined;
 }
 
-const standaloneBundleId = "com.agentnative.t3standalone";
+const profileRoot = process.env.AGENT_NATIVE_PROFILE_ROOT;
+const standaloneBundleId = profileRoot
+  ? "com.agentnative.t3standalone.qa" +
+    NodeCrypto.createHash("sha256").update(profileRoot).digest("hex").slice(0, 16)
+  : "com.agentnative.t3standalone";
 const buildMarker = "T3StandaloneBuild";
 const configFile = "standalone.json";
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,39}$/;
@@ -257,7 +261,9 @@ function validate(spec: T3StandaloneSpec) {
   for (const privateProfile of [
     NodePath.join(home, ".t3"),
     NodePath.join(home, ".agent-native-desktop"),
-    NodePath.join(home, ".agent-native-desktop-proof"),
+    ...(profileRoot && root === NodePath.join(profileRoot, "T3 (Custom)")
+      ? []
+      : [NodePath.join(home, ".agent-native-desktop-proof")]),
   ]) {
     if (root === privateProfile || isInside(privateProfile, root))
       throw new Error("The standalone profile cannot live inside another app's profile.");
@@ -286,6 +292,24 @@ async function assertReplaceable(appPath: string, bundleId: string) {
   )
     throw new Error(`${appPath} exists and is not a standalone T3 build. It was left untouched.`);
   return plist as Record<string, unknown>;
+}
+
+function matchesEdition(
+  info: Record<string, unknown>,
+  client: string | undefined,
+  version: string,
+) {
+  return (
+    info["T3NativeDesktop"] === nativeBuild &&
+    info["T3StandaloneBuild"] === version &&
+    info["T3Edition"] === (client ? NodePath.basename(NodePath.dirname(client)) : "stock") &&
+    (!client || !!profileRoot || info["T3SidebarUpdate"] === true)
+  );
+}
+
+export async function standaloneUpdatePending(appPath: string, client: string | undefined) {
+  const info = await assertReplaceable(appPath, standaloneBundleId);
+  return !!info && !matchesEdition(info, client, t3Guest.version);
 }
 
 // Ask the exact running bundle to quit normally. Never address an app by name,
@@ -320,12 +344,7 @@ async function quitForReplacement(
   if (processes.length === 0) return false;
   const executable = NodePath.join(appPath, "Contents", "MacOS", "T3 (Custom)");
   const owners = processes.filter((row) => row.executable === executable);
-  if (
-    owners.length !== 1 ||
-    info.CFBundleExecutable !== "T3 (Custom)" ||
-    (info.T3NativeDesktop !== nativeBuild && info.T3StandaloneEditionSwitch !== true) ||
-    !canRelaunch?.()
-  )
+  if (owners.length !== 1 || info.CFBundleExecutable !== "T3 (Custom)" || !canRelaunch?.())
     throw new Error("Quit T3 (Custom) before updating its Mac app.");
   await execFile(
     "/usr/bin/osascript",
@@ -370,22 +389,17 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         !(await NodeFSP.lstat(client)).isDirectory())
     )
       throw new Error("Invalid saved T3 edition.");
-    const edition = client ? NodePath.basename(NodePath.dirname(client)) : "stock";
-    const info = replacing
-      ? await readPlist(NodePath.join(cfg.appPath, "Contents", "Info.plist"))
-      : {};
-    if (
-      info["T3NativeDesktop"] === nativeBuild &&
-      info["T3StandaloneBuild"] === cfg.pin.version &&
-      info["T3Edition"] === edition
-    )
+    if (replacing && matchesEdition(replacing, client, cfg.pin.version))
       return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
     const parent = NodePath.dirname(cfg.appPath);
     await NodeFSP.mkdir(parent, { recursive: true });
     const stage = await NodeFSP.mkdtemp(NodePath.join(parent, ".t3-build-"));
     let keepPrevious = false;
+    let relaunched = false;
     try {
       const bundle = await stageNativeT3({
+        launcher: cfg.electronApp,
+        ...(profileRoot && { isolatedId: standaloneBundleId }),
         stage,
         root: cfg.root,
         cache: NodePath.join(cfg.root, "desktop-cache"),
@@ -417,7 +431,10 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         }
         await NodeFSP.rename(bundle, cfg.appPath);
         installed = true;
-        if (reopen) await launch();
+        if (reopen) {
+          await launch();
+          relaunched = true;
+        }
         keepPrevious = false;
       } catch (error) {
         if (installed) {
@@ -438,8 +455,9 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
     } finally {
       if (!keepPrevious) await NodeFSP.rm(stage, { recursive: true, force: true });
     }
-    if (spec.register !== false) await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
-    return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
+    if (!profileRoot && spec.register !== false)
+      await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
+    return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root, relaunched };
   }
   const replacing = await assertReplaceable(cfg.appPath, cfg.bundleId);
   const sourceContents = NodePath.join(cfg.electronApp, "Contents");
@@ -556,8 +574,26 @@ export async function isT3Standalone(
     !!plist &&
     (mode === "include-legacy" ||
       plist["T3NativeDesktop"] === nativeBuild ||
-      plist["T3StandaloneEditionSwitch"] === true)
+      plist["T3StandaloneEditionSwitch"] === true ||
+      isEarlierOwnBuild(plist))
   );
+}
+
+const semver = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
+
+// An earlier branded shell or first native build still carries our bundle ID, build marker and
+// executable name. Recognising it lets the managed rebuild replace it. A newer build or a
+// look-alike with another executable stays untouched.
+function isEarlierOwnBuild(plist: Record<string, unknown>) {
+  const build = plist[buildMarker];
+  if (plist["CFBundleExecutable"] !== "T3 (Custom)" || typeof build !== "string") return false;
+  const [had, now] = [semver.exec(build), semver.exec(t3Guest.version)];
+  if (!had || !now) return false;
+  for (let i = 1; i <= 3; i++) {
+    const [x, y] = [Number(had[i]), Number(now[i])];
+    if (x !== y) return x < y;
+  }
+  return true;
 }
 
 /** Removes a standalone build and its LaunchServices record. Refuses anything that is not one of our builds. */

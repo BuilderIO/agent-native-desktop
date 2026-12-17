@@ -1,13 +1,22 @@
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { fakeTimers, render } from "../../../test/render";
-import { setEditor } from "./library";
+import type { SourceBuild } from "./applySourceDraft";
+import { setEditor, showModListing } from "./library";
+import type { SourceTurn } from "./requestedSourceEdit";
 import { rememberSourceDraft, sourceBaseline } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
 const source = vi.hoisted(() => vi.fn<() => Promise<{ draftDigest?: string }>>());
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source }));
+const build = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<SourceBuild>>());
+const running = vi.hoisted(() => vi.fn<() => Promise<string> | null>(() => null));
+vi.mock("./applySourceDraft", async (original) => ({
+  ...(await original<typeof import("./applySourceDraft")>()),
+  buildSourceEdits: build,
+  runningSourceBuild: running,
+}));
 const workspace = "/managed/figcraft";
 function open(id = "figcraft", path = workspace) {
   setEditor(id, true, { source: path });
@@ -15,13 +24,21 @@ function open(id = "figcraft", path = workspace) {
     [Symbol.dispose]() {
       setEditor(null);
       source.mockReset();
+      build.mockReset();
+      running.mockReturnValue(null);
     },
   };
 }
 
 function view(
   messageId: string,
-  options: { pending?: boolean; settled?: boolean; failed?: boolean } = {},
+  options: {
+    pending?: boolean;
+    settled?: boolean;
+    failed?: boolean;
+    completed?: boolean;
+    turn?: SourceTurn;
+  } = {},
 ) {
   return (
     <GTProvider translations={{ en: {} }} locale="en">
@@ -156,6 +173,8 @@ it("keeps source changes visible with a new or existing Store listing", async ()
   await expect
     .element(screen.getByText("Source changes detected. Review before building."))
     .toBeVisible();
+  expect(screen.getByRole("button", { name: "Review mod listing" }).query()).toBeNull();
+  showModListing(workspace);
   await expect.element(screen.getByRole("button", { name: "Review mod listing" })).toBeVisible();
 
   source.mockResolvedValue(earlier);
@@ -191,4 +210,82 @@ it("shows only the prepared message's source status in the original canvas chat"
   setEditor("excalidraw", true);
   await screen.rerender(view("prepared", { pending: true }));
   expect(screen.getByRole("status").query()).toBeNull();
+});
+
+// A finished turn in the given runtime mode, as the chat timeline passes it.
+function finished(messageId: string, runtimeMode = "auto") {
+  const turn = {
+    environmentId: "local",
+    run: { id: "run", threadId: "thread", userMessageId: messageId, status: "completed" },
+    projection: {
+      thread: { id: "thread", runtimeMode, interactionMode: "default" },
+      attempts: [{ runId: "run", startedModes: { runtimeMode } }],
+      nodes: [],
+      runtimeRequests: [],
+      turnItems: [],
+    },
+  };
+  return { completed: true, turn: turn as unknown as SourceTurn };
+}
+
+it.each(["t3", "excalidraw"])(
+  "builds and reloads the %s checkout once after an auto turn edits it",
+  async (id) => {
+    using _editor = open(id);
+    const done = Promise.withResolvers<SourceBuild>();
+    build.mockReturnValue(done.promise);
+    source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
+    await rememberSourceDraft(workspace, "edit");
+    await using screen = await render(view("edit", finished("edit")));
+    await expect.element(screen.getByText("Building preview…")).toBeVisible();
+    expect(build).toHaveBeenCalledWith(id, workspace, "edited", "edit");
+    done.resolve({ applied: true, changeId: "change", owner: "edit" });
+    await expect.element(screen.getByText("Installed")).toBeVisible();
+    await screen.rerender(view("other", finished("other")));
+    await screen.rerender(view("edit", finished("edit")));
+    await expect.element(screen.getByText("Installed")).toBeVisible();
+    expect(build).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("keeps Review without building for board-only, approval-required and unknown-baseline turns", async () => {
+  using _editor = open();
+  source.mockResolvedValue({ draftDigest: "earlier" });
+  await rememberSourceDraft(workspace, "board");
+  await using screen = await render(view("board", finished("board")));
+  await expect
+    .element(screen.getByText("No new source changes. Earlier edits remain."))
+    .toBeVisible();
+
+  source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
+  await rememberSourceDraft(workspace, "strict");
+  await screen.rerender(view("strict", finished("strict", "approval-required")));
+  await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
+
+  await screen.rerender(view("unknown", finished("unknown")));
+  await expect.element(screen.getByText("Source edits available for review.")).toBeVisible();
+  expect(build).not.toHaveBeenCalled();
+});
+
+it("credits only the saving turn when a follow-up joins the first turn's build", async () => {
+  using _editor = open();
+  const done = Promise.withResolvers<SourceBuild>();
+  build.mockReturnValue(done.promise);
+  source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
+  await rememberSourceDraft(workspace, "first");
+  await using screen = await render(view("first", finished("first")));
+  await expect.element(screen.getByText("Building preview…")).toBeVisible();
+
+  running.mockReturnValue(Promise.resolve("edited"));
+  await rememberSourceDraft(workspace, "follow");
+  await screen.rerender(view("follow", finished("follow")));
+  await expect.poll(() => build.mock.calls.length).toBe(2);
+  await expect.element(screen.getByText("Building preview…")).toBeVisible();
+  done.resolve({ applied: true, changeId: "change", owner: "first" });
+  // The follow-up saved nothing of its own, so it gets no receipt for the first turn's save.
+  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  expect(screen.getByText(/Installed|Saved/).query()).toBeNull();
+  expect(screen.getByText("Earlier edits remain", { exact: false }).query()).toBeNull();
+  await screen.rerender(view("first", finished("first")));
+  await expect.element(screen.getByText("Installed")).toBeVisible();
 });

@@ -51,21 +51,16 @@ const PLACE_SCRIPT = `on run argv
   return "timeout"
 end run`;
 
-export type NativeWindowMode = "docked" | "side-by-side" | "off";
+export type NativeWindowMode = "side-by-side" | "off";
 
-const nativeWindowModes: readonly NativeWindowMode[] = ["docked", "side-by-side", "off"];
+const nativeWindowModes: readonly NativeWindowMode[] = ["side-by-side", "off"];
 
 export interface TileWindow {
   readonly getBounds: () => Rect;
-  readonly getContentBounds: () => Rect;
-  readonly on: (event: DockEvent, listener: () => void) => unknown;
-  readonly removeListener: (event: DockEvent, listener: () => void) => unknown;
   readonly setBounds: (bounds: Rect) => void;
   readonly isFullScreen: () => boolean;
   readonly isDestroyed: () => boolean;
 }
-
-export type DockEvent = "move" | "resize" | "minimize" | "restore" | "hide" | "show" | "closed";
 
 export interface NativeWindowTilerOptions {
   readonly platform?: NodeJS.Platform;
@@ -73,7 +68,7 @@ export interface NativeWindowTilerOptions {
   readonly workAreaFor: (bounds: Rect) => Rect;
   /** Runs osascript; rejects when it fails, such as when Accessibility is not granted. */
   readonly runScript?: (script: string, args: readonly string[]) => Promise<string>;
-  /** Read at each launch. Defaults to docked; AGENT_NATIVE_NATIVE_WINDOW_MODE overrides it. */
+  /** Read at each launch. Defaults to side by side; AGENT_NATIVE_NATIVE_WINDOW_MODE overrides it. */
   readonly mode?: () => NativeWindowMode;
 }
 
@@ -93,58 +88,14 @@ const defaultRunScript = (script: string, args: readonly string[]) =>
 
 export const defaultNativeWindowMode = (): NativeWindowMode => {
   const value = process.env.AGENT_NATIVE_NATIVE_WINDOW_MODE;
-  return nativeWindowModes.find((mode) => mode === value) ?? "docked";
+  return nativeWindowModes.find((mode) => mode === value) ?? "side-by-side";
 };
 
-// Moves an already placed window, or shows and hides the whole app. Never waits.
-const MOVE_SCRIPT = `on run argv
-  set procName to item 1 of argv
-  tell application "System Events"
-    if not (exists process procName) then return "gone"
-    tell process procName
-      if (count of windows) is 0 then return "gone"
-      set position of window 1 to {(item 2 of argv) as integer, (item 3 of argv) as integer}
-      set size of window 1 to {(item 4 of argv) as integer, (item 5 of argv) as integer}
-      set visible to true
-    end tell
-  end tell
-  return "ok"
-end run`;
-
-const HIDE_SCRIPT = `on run argv
-  tell application "System Events"
-    if exists process (item 1 of argv) then set visible of process (item 1 of argv) to false
-  end tell
-  return "ok"
-end run`;
-
-/** The native app covers the right pane of the shell's content area. */
-export function dockRect(contentBounds: Rect): Rect {
-  return tileRects(contentBounds).right;
-}
-
-export interface NativeDock {
-  /** Hides the native window (another tab, a host modal or drawer) or puts it back over the pane. */
-  readonly setHidden: (hidden: boolean) => void;
-  readonly dispose: () => void;
-}
-
-const DOCK_EVENTS: readonly DockEvent[] = [
-  "move",
-  "resize",
-  "minimize",
-  "restore",
-  "hide",
-  "show",
-  "closed",
-];
-
-/** Places a just-launched native app next to or over Agent Native. Every method is safe: failures are results. */
+/** Places a just-launched native app next to Agent Native. Every method is safe: failures are results. */
 export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
   const platform = options.platform ?? HostProcess.Platform.defaultValue();
   const runScript = options.runScript ?? defaultRunScript;
   const mode = options.mode ?? defaultNativeWindowMode;
-  const docks = new Map<string, { shell: TileWindow; dock: NativeDock }>();
 
   const rectArgs = (processName: string, rect: Rect) => [
     processName,
@@ -164,54 +115,6 @@ export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
     return { tiled: true };
   }
 
-  async function docked(shell: TileWindow, processName: string): Promise<TileResult> {
-    docks.get(processName)?.dock.dispose();
-    const placed = await runScript(
-      PLACE_SCRIPT,
-      rectArgs(processName, dockRect(shell.getContentBounds())),
-    );
-    if (placed !== "ok") return { tiled: false, reason: "window-not-found" };
-    if (shell.isDestroyed()) return { tiled: false, reason: "shell-unavailable" };
-
-    let hiddenByHost = false;
-    let hiddenByShell = false;
-    let latest = Promise.resolve();
-    const apply = () => {
-      latest = latest.then(async () => {
-        try {
-          if (shell.isDestroyed()) return;
-          if (hiddenByHost || hiddenByShell) await runScript(HIDE_SCRIPT, [processName]);
-          else
-            await runScript(MOVE_SCRIPT, rectArgs(processName, dockRect(shell.getContentBounds())));
-        } catch {
-          // Accessibility was revoked or the app quit: leave both windows alone.
-        }
-      });
-    };
-    const onEvent = (event: DockEvent) => () => {
-      if (event === "closed") return dispose();
-      if (event === "minimize" || event === "hide") hiddenByShell = true;
-      if (event === "restore" || event === "show") hiddenByShell = false;
-      apply();
-    };
-    const listeners = DOCK_EVENTS.map((event) => [event, onEvent(event)] as const);
-    function dispose() {
-      for (const [event, listener] of listeners) shell.removeListener(event, listener);
-      if (docks.get(processName)?.dock === dock) docks.delete(processName);
-    }
-    const dock: NativeDock = {
-      setHidden(hidden) {
-        if (hiddenByHost === hidden) return;
-        hiddenByHost = hidden;
-        apply();
-      },
-      dispose,
-    };
-    for (const [event, listener] of listeners) shell.on(event, listener);
-    docks.set(processName, { shell, dock });
-    return { tiled: true };
-  }
-
   async function tile(shell: TileWindow, processName: string): Promise<TileResult> {
     if (platform !== "darwin") return { tiled: false, reason: "unsupported-platform" };
     try {
@@ -219,18 +122,11 @@ export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
       if (current === "off") return { tiled: false, reason: "disabled" };
       if (shell.isDestroyed() || shell.isFullScreen())
         return { tiled: false, reason: "shell-unavailable" };
-      return current === "docked"
-        ? await docked(shell, processName)
-        : await sideBySide(shell, processName);
+      return await sideBySide(shell, processName);
     } catch {
       return { tiled: false, reason: "accessibility-unavailable" };
     }
   }
 
-  /** The renderer calls this when the native app's tab is not showing or a host modal is open. */
-  function setHidden(processName: string, hidden: boolean) {
-    docks.get(processName)?.dock.setHidden(hidden);
-  }
-
-  return { tile, setHidden };
+  return { tile };
 }

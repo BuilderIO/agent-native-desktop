@@ -164,3 +164,7 @@ export async function appflowySourceReview(): Promise<string> {
   const reply = await source({ action: "appflowySourceReview" });
   return reply.patch ?? "";
 }
+
+/** The text highlighted in the AppFlowy window, or "" when nothing is selected or Accessibility is off. */
+export const appflowySelectedText = async () =>
+  (await source({ action: "nativeSelection", nativeProcess: "AppFlowy" })).nativeSelectedText ?? "";

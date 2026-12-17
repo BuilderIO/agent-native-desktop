@@ -1,3 +1,4 @@
+import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
 export interface RustTrunkEditorSourceSpec {
@@ -150,7 +151,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/figcraft",
     version: "0.20.0",
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
-    reviewedPatchSha256: "da6dde806ce72ab618fe8cfcab525bf1c1700d63d2670fff1e62554f28e521ec",
+    reviewedPatchSha256: sourcePackages["figcraft-classic"].patchId,
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -168,7 +169,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/photocraft",
     version: "0.24.6",
     revision: "3d66f4ef4448acd3ff969884df052d4b8cacf2f7",
-    reviewedPatchSha256: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
+    reviewedPatchSha256: sourcePackages["photocraft-history"].patchId,
     webDir: "apps/photocraft-web",
     cargoBin: "photocraft-web",
     cargoProfile: "wasm-release",
@@ -177,6 +178,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     minRustMinor: 100,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
+    additionalReviewedPatches: [
+      {
+        name: "Darkroom Layout",
+        description:
+          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
+        sha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+      },
+    ],
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],
   },
@@ -187,7 +196,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/storytold/pdfcraft",
     version: "0.23.2",
     revision: "1955e5635f37405e001a086eb00f06762d3296a7",
-    reviewedPatchSha256: "435be41446951b7f5a6001eaa02b89704c63d7a545c95d1960834016831b9a82",
+    reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
     webDir: "apps/pdfcraft-web",
     cargoBin: "pdfcraft-web",
     cargoProfile: "release",
@@ -205,13 +214,12 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/excalidraw/excalidraw",
     version: "0.18.1",
     revision: "a2ec2889babf7d2295469c6d90ebe77fae57df84",
-    reviewedPatchSha256: "20efb4204e767e3bb67b712003367ef8965d416e8ca28de02126b9aff308432c",
+    reviewedPatchSha256: sourcePackages["excalidraw-code"].patchId,
     additionalReviewedPatches: [
       {
         name: "Fixed Dark Mode",
-        description:
-          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
-        sha256: "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+        description: sourcePackages["excalidraw-dark"].manifest.description,
+        sha256: sourcePackages["excalidraw-dark"].patchId,
       },
     ],
     webDir: "excalidraw-app",
@@ -227,7 +235,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/GoogleChromeLabs/squoosh",
     version: "2.0.0-e8d35e0",
     revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
-    reviewedPatchSha256: "0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b",
+    reviewedPatchSha256: sourcePackages["squoosh-batch"].patchId,
     webDir: ".",
     nodeMajor: 22,
     entryMarker: "squoosh",
@@ -240,19 +248,19 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/super-productivity/super-productivity",
     version: "20.3.2",
     revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
-    reviewedPatchSha256: "a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+    reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
     additionalReviewedPatches: [
       {
         name: "All Tasks",
         description:
           "See every task across Inbox, projects and backlog in one filterable master list.",
-        sha256: "968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+        sha256: sourcePackages["super-productivity-alltasks"].patchId,
       },
       {
         name: "Overdue Fresh Start",
         description:
           "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
-        sha256: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+        sha256: sourcePackages["super-productivity-freshstart"].patchId,
       },
     ],
     webDir: ".",
@@ -267,7 +275,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/heygen-com/hyperframes",
     version: "0.10.42",
     revision: "929059f380980ee733dcf44edc1784ac25eabab1",
-    reviewedPatchSha256: "ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f",
+    reviewedPatchSha256: sourcePackages["hyperframes-narration"].patchId,
     webDir: "packages/studio",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -286,7 +294,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/PostHog/posthog",
     version: "2026-12-15",
     revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
-    reviewedPatchSha256: "46c1372b91e722e22ae091ee85e9fcb417f8a1783fa5784082f4e2b80ffe7f44",
+    reviewedPatchSha256: sourcePackages["posthog-dense"].patchId,
     webDir: "frontend",
     nodeMajor: 26,
     pnpmVersion: "11.28.5",
@@ -322,7 +330,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/anomalyco/opencode",
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
-    reviewedPatchSha256: "d46b30584fba11790c75df60edf8f8553d63effe0c45d42b67552c61d8a1da86",
+    reviewedPatchSha256: sourcePackages["opencode-review"].patchId,
     webDir: "packages/app",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -343,22 +351,13 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
-  figcraft:
-    "Dock the tools in a full-width top bar, with layers docked on the left and properties on the right, like classic Figma. Reuse the existing tool actions and flyouts and keep every control reachable. Preserve keyboard shortcuts and allow narrow windows without clipping. Verify that drawing a shape and undoing it still works.",
-  photocraft:
-    "Let me pin a History state or snapshot and drag a divider over the canvas to compare it with the live image. Align both sides through zoom and pan, including at 200%. Escape should exit comparison without changing history, layers, pixels or selection. Verify that Undo still reverses the last real edit.",
-  pdfcraft:
-    "In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show both readings side by side and let me keep or replace each region. Apply the selected replacements in one undoable edit. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once.",
-  hyperframes:
-    "Add a Narration panel to Studio. Select a sentence to seek to its cue, listen to the original and audition a local audio file. Show the available time and label estimated word timings. Block takes that overlap the next cue, including after an outside edit. Apply the audio and caption together without overwriting other assets or moving neighboring clips. Test Undo and reopen on a sample project. Leave my actual project and the Studio server untouched.",
-  opencode:
-    "In the review panel, let me mark each file the agent changed as reviewed. Show how many of the changed files I have reviewed. Marking a file moves to the next unreviewed file. Keep my marks for each session across restarts, and clear a file's mark when the agent changes it again. Leave the diff, comments and file tree as they are.",
-  squoosh:
-    "Let me drop several images into Squoosh to compress them one at a time. Show each thumbnail, original and JPEG sizes, a total, Download, Compare and Remove with Undo. Give duplicate names distinct filenames. Keep successful results available when an image fails, when I leave Compare or when I undo a removal. Leave original files untouched and keep the single-image editor.",
-  excalidraw:
-    "Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.",
-  "super-productivity":
-    "Add a Daily Focus 3 cap on the Today list. Let me pin up to 3 top tasks, show X / 3 done progress and collapse the remaining non-urgent queue without deleting anything. Keep urgent and due-today deadline tasks visible even when the queue is collapsed. Persist my picks for the day and verify completing, reopening and toggling Focus 3 off.",
-  posthog:
-    "Make dashboards denser so more charts fit on one screen. Use shorter rows and tighter gaps between tiles without changing what a chart shows. Verify that dragging and resizing a tile still work and that the layout returns to stock when the change is off.",
+  figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
+  photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
+  pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
+  hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
+  opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
+  squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,
+  excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
+  "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
+  posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
 } as const;

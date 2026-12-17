@@ -21,6 +21,10 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import {
+  syncDocumentElectronPlatformClasses,
+  syncDocumentWindowFullscreenAttribute,
+} from "../../lib/windowControlsOverlay";
 import { SimpleOnboardingPage } from "./SimpleOnboardingPage";
 
 const mocks = vi.hoisted(() => ({
@@ -666,4 +670,53 @@ it("opens the store once after connecting ChatGPT without a second sign-in", asy
   await vi.waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith("chatgpt"), {
     timeout: 3500,
   });
+});
+
+it("clears the macOS traffic-light inset on the Welcome header in fullscreen and restores it on exit", async ({
+  onTestFinished,
+}) => {
+  await page.viewport(1280, 800);
+  const root = document.documentElement;
+  const inset = "--desktop-window-controls-inset";
+  const priorInset = root.style.getPropertyValue(inset);
+  let listener: ((value: boolean) => void) | undefined;
+  const disposePlatform = syncDocumentElectronPlatformClasses("MacIntel");
+  const disposeFullscreen = syncDocumentWindowFullscreenAttribute("MacIntel", {
+    getWindowFullscreenState: () => false,
+    onWindowFullscreenStateChange: (cb) => {
+      listener = cb;
+      return () => {
+        listener = undefined;
+      };
+    },
+  });
+  root.style.setProperty(inset, "90px");
+  onTestFinished(() => {
+    disposeFullscreen();
+    disposePlatform();
+    root.style.setProperty(inset, priorInset);
+  });
+
+  const { bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <WelcomeSettingsDialog environmentId={environmentId} />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Open", exact: true }).click();
+  const settingsButton = page.getByRole("button", { name: "Settings", exact: true });
+  await expect.element(settingsButton).toBeVisible();
+
+  // Normal macOS window reserves space for traffic lights.
+  expect(settingsButton.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(89.9);
+
+  // Fullscreen hides traffic lights, so the header returns to the corner.
+  listener?.(true);
+  expect(settingsButton.element().getBoundingClientRect().left).toBeLessThan(24);
+
+  // Leaving fullscreen restores the traffic-light inset.
+  listener?.(false);
+  expect(settingsButton.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(89.9);
 });

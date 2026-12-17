@@ -87,6 +87,40 @@ describe("sidebar pointer lifecycle", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
+  // regression: an embedded app's webview taking focus mid-press swallowed every sidebar row click
+  it.each([
+    ["the window blurs", () => window.dispatchEvent(new Event("blur"))],
+    ["the window resizes", () => window.dispatchEvent(new Event("resize"))],
+  ])("keeps the click of a press that is not yet a drag when %s", (_name, interrupt) => {
+    using _environment = setup();
+    const press = gesture();
+    interrupt();
+    document.dispatchEvent(pointer("pointerup", { buttons: 0 }));
+    const onClick = vi.fn();
+    document.body.addEventListener("click", onClick);
+    document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.body.removeEventListener("click", onClick);
+
+    expect(press.onCancel).not.toHaveBeenCalled();
+    expect(press.onStart).not.toHaveBeenCalled();
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("still cancels a live drag and swallows its release when the window blurs", () => {
+    using _environment = setup();
+    const drag = gesture();
+    document.dispatchEvent(pointer("pointermove", { clientX: 40, clientY: 40 }));
+    window.dispatchEvent(new Event("blur"));
+    const onClick = vi.fn();
+    document.body.addEventListener("click", onClick);
+    document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.body.removeEventListener("click", onClick);
+
+    expect(drag.onStart).toHaveBeenCalledOnce();
+    expect(drag.onCancel).toHaveBeenCalledOnce();
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
   // regression: #17373 a zero-button release outside a drop target must cancel, not reorder
   it("cancels a missed sidebar release without committing a reorder", () => {
     using _environment = setup();

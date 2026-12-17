@@ -2,11 +2,12 @@ import type { InstalledMod } from "@t3tools/contracts";
 
 const MOD_TRAILER_LINE = /^Mod:\s*([a-z0-9-]+(?:\/[a-z0-9-]+)?(?:@[A-Za-z0-9._-]+)?)\s*$/i;
 const REVERT_LINE = /^This reverts commit ([0-9a-f]{7,40})\.?$/i;
+const RESTORED_LINE = /^Restored-To: (original|[0-9a-f]{40})$/im;
 
 /**
- * Parses `git log --format=%H%x1f%aI%x1f%s%x1f%b%x1e origin/main..HEAD` into active installed
- * mods. Commits reverted by a newer commit on the branch are excluded so `git log` remains
- * the single source of truth with no drifting sidecar file.
+ * Parses `git log --format=%H%x1f%aI%x1f%s%x1f%b%x1e origin/main..HEAD` into active mods.
+ * Reverted commits, and commits a later `Restored-To` skips over, no longer count. A restore
+ * target a rebase rewrote is ignored rather than hiding every older mod.
  */
 export function parseInstalledModsFromGitLog(stdout: string): readonly InstalledMod[] {
   const rawRecords = stdout
@@ -30,8 +31,15 @@ export function parseInstalledModsFromGitLog(stdout: string): readonly Installed
   // Rebase rewrites SHAs. Two saves of the same recipe still have distinct instance IDs.
   const revertedInstances = new Set<string>();
   const installed: InstalledMod[] = [];
+  const known = new Set(commits.map((commit) => commit.commitSha.toLowerCase()));
+  // Set while walking past commits a restore undid. Original is never in the log, so all stop.
+  let restoredTo: string | undefined;
 
   for (const commit of commits) {
+    const sha = commit.commitSha.toLowerCase();
+    if (restoredTo && restoredTo !== sha) continue;
+    const target = RESTORED_LINE.exec(commit.body)?.[1]?.toLowerCase();
+    restoredTo = target === "original" || (target && known.has(target)) ? target : undefined;
     const lines = commit.body.split(/\r?\n/);
     for (const line of lines) {
       const removed = /^Reverted-Mod-Instance: ([a-f0-9-]+)$/i.exec(line.trim())?.[1];

@@ -4718,6 +4718,20 @@
     },
     " 앱이 페이지를 벗어나 중지되었습니다"
   ],
+  "796b81c4875c4feb": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 앱에는 이 환경에 더 최신 ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " 서버가 필요합니다. 사용하려면 서버를 업데이트하세요."
+  ],
   "5ef18e4d39b398bf": [
     {
       "i": 1,
@@ -5893,6 +5907,7 @@
   "fcc9f3b4635936b1": "Edit a video on a timeline and preview it locally.",
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "나만의 AI 제공업체를 연결하고 OpenCode가 로컬 프로젝트에서 작업하게 하세요.",
+  "e90b89937ff730e5": "이 Mac의 비공개 노트에 메모와 생각을 빠르게 기록하세요.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",

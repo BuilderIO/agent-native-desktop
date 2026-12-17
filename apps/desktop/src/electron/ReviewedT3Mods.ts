@@ -1,15 +1,18 @@
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import {
+  simpleSidebar as sidebar,
+  agentInbox as inbox,
+  browserElementPicker as picker,
+} from "./PackagedT3.ts";
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json" };
 import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json" };
-import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
-import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
-import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import { T3_GUEST_PREVIEW_CAPABILITY } from "./T3GuestPreviewContract.ts";
 
 const previousSidebarId = "4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
@@ -17,13 +20,13 @@ const sidebarV3Id = "3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db91
 const sidebarV4Id = "ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434";
 const sidebarV5Id = "6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad";
 const sidebarV6Id = "24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91";
-const sidebarId = "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32";
+const sidebarId = sourcePackages["simple-sidebar"].patchId;
 const sidebarV2Id = "878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e";
 
 const pickerV1Id = "3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6";
-const pickerId = "52c4b73d3565dcaef85e105329a6a46bc45c6e3c1e2cbfdfc958f9514a2eb168";
+const pickerId = sourcePackages["browser-element-picker"].patchId;
 const inboxV2Id = "a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0";
-const inboxId = "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343";
+const inboxId = sourcePackages["agent-inbox"].patchId;
 const previousInboxId = "dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b";
 export const reviewedRevisions = [
   {
@@ -71,10 +74,7 @@ export const reviewedT3Mods = new Map<
     capability?: string;
   }
 >([
-  [sidebarId, { name: "Simple Sidebar", payload: sidebar }],
-  [
-    pickerId,
-    { name: "Browser Element Picker", payload: picker, capability: T3_GUEST_PREVIEW_CAPABILITY },
-  ],
-  [inboxId, { name: "Inbox", payload: inbox }],
+  [sidebarId, { name: sidebar.name, payload: sidebar }],
+  [pickerId, { name: picker.name, payload: picker, capability: T3_GUEST_PREVIEW_CAPABILITY }],
+  [inboxId, { name: inbox.name, payload: inbox }],
 ]);

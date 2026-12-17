@@ -491,3 +491,71 @@ export function editorRecipients(
       ),
   );
 }
+
+/** First line of a mention prompt: the person wrote only the comment inside it, not the instructions around it. */
+const ALWAYS_ON_MENTION_MARKER = "[always-on mention]";
+
+/** The agent gets every paragraph; the JSON message content is always last. */
+export function buildAlwaysOnMentionPrompt(paragraphs: ReadonlyArray<string>, content: string) {
+  return [ALWAYS_ON_MENTION_MARKER, ...paragraphs.filter(Boolean), content].join("\n\n");
+}
+
+/** Editors append context lines like `PhotoCraft layer (data only): {...}` for the agent; the person never typed them. */
+const EDITOR_DATA_LINE = /\n[^\n]*\(data only\): [{[][^\n]*$/;
+
+/** The editor item a mention was written about, read back from its context line. */
+export interface MentionSelection {
+  readonly kind: string;
+  readonly title: string;
+}
+
+function readSelectionLine(line: string): MentionSelection | null {
+  const match = /^(Selection|PhotoCraft layer) \(data only\): ([{[].*)$/.exec(line);
+  if (!match) return null;
+  try {
+    const data = JSON.parse(match[2]!) as { kind?: unknown; title?: unknown };
+    if (typeof data.title !== "string" || data.title === "") return null;
+    return {
+      kind:
+        match[1] === "PhotoCraft layer" ? "layer" : typeof data.kind === "string" ? data.kind : "",
+      title: data.title,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function stripEditorDataLines(comment: string): { text: string; selection?: MentionSelection } {
+  let text = comment;
+  let selection: MentionSelection | undefined;
+  for (
+    let match = EDITOR_DATA_LINE.exec(text);
+    match !== null;
+    match = EDITOR_DATA_LINE.exec(text)
+  ) {
+    // The line nearest the comment text wins, so the last one stripped is kept.
+    selection = readSelectionLine(match[0].slice(1)) ?? selection;
+    text = text.slice(0, match.index);
+  }
+  return selection ? { text, selection } : { text };
+}
+
+/** What the person wrote in a mention prompt, or null when the text is not one. */
+export function readAlwaysOnMentionPrompt(text: string): {
+  readonly sender: string;
+  readonly text: string;
+  readonly selection?: MentionSelection;
+} | null {
+  if (!text.startsWith(ALWAYS_ON_MENTION_MARKER)) return null;
+  const content = text.slice(text.lastIndexOf("\n\n") + 2);
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const { sender, text: comment } = parsed as { sender?: unknown; text?: unknown };
+    return typeof sender === "string" && typeof comment === "string"
+      ? { sender, ...stripEditorDataLines(comment) }
+      : null;
+  } catch {
+    return null;
+  }
+}

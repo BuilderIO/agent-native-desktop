@@ -2,6 +2,7 @@ import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
+import type { LocalWebModState } from "./localWebClient";
 import type { GitDesktopStatus } from "./gitDesktopClient";
 import type { GitDesktopSourceStatus } from "./gitSourceClient";
 import type { MailspringStatus } from "./mailspringClient";
@@ -125,6 +126,8 @@ type Request = {
   action:
     | "productionBuild"
     | "nativeWindow"
+    | "nativeSelection"
+    | "windowWidth"
     | "cancelOpen"
     | "reviewedAdapt"
     | "reviewedInspect"
@@ -183,6 +186,10 @@ type Request = {
     | "editorSave"
     | "editorDiscard"
     | "editorRollback"
+    | "editorCheckpoints"
+    | "editorCheckpointSave"
+    | "editorCheckpointRestore"
+    | "editorViewOriginal"
     | "editorUpgrade"
     | "editorShare"
     | "editorExport"
@@ -205,6 +212,9 @@ type Request = {
     | "save"
     | "discard"
     | "rollback"
+    | "checkpoints"
+    | "checkpointSave"
+    | "checkpointRestore"
     | "apply"
     | "submit"
     | "sync"
@@ -214,6 +224,9 @@ type Request = {
     | "dock"
     | "shortcut"
     | "desktopShortcut"
+    | "macAppStatus"
+    | "macAppInstall"
+    | "macAppRemove"
     | "standaloneStatus"
     | "standaloneInstall"
     | "standaloneOpen"
@@ -222,6 +235,9 @@ type Request = {
     | "studioRemove"
     | "reviewRemove"
     | "opencodeRemove"
+    | "localWebMods"
+    | "localWebSetMod"
+    | "localWebRemove"
     | "blenderStatus"
     | "blenderInstall"
     | "blenderLaunch"
@@ -287,24 +303,28 @@ type Request = {
   reviewedPatch?: string;
   reviewedUrl?: string;
   id?: string;
+  modId?: string;
   version?: string;
   repo?: string;
   slug?: string;
   revision?: string;
   editionId?: string;
   enabled?: boolean;
+  macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
+  listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
+  checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
   gitAction?: string;
   gitParams?: Record<string, unknown>;
   gitRepo?: string;
   gitMod?: string;
-  nativeWindowMode?: "docked" | "side-by-side" | "off";
+  nativeWindowMode?: "side-by-side" | "off";
   nativeProcess?: string;
-  nativeHidden?: boolean;
+  windowWidth?: number;
   appflowyAction?: string;
   appflowyParams?: Record<string, unknown>;
   dbeaverAction?: string;
@@ -353,6 +373,8 @@ type Reply = Partial<SourceStatus> & {
   cancelled?: boolean;
   hasProposal?: boolean;
   proposalStamp?: string;
+  /** localSave kept a new version rather than the one already saved. */
+  changed?: boolean;
   modDraft?: ProposedMod;
   proposalDigest?: string;
   receipt?: ReviewReceipt;
@@ -360,6 +382,7 @@ type Reply = Partial<SourceStatus> & {
   receiptError?: string;
   publicMods?: PublishedMod[];
   downloaded?: boolean;
+  macApp?: { supported: boolean; installed: boolean };
   github?: {
     repo: string;
     revision: string;
@@ -412,6 +435,7 @@ type Reply = Partial<SourceStatus> & {
   item?: SourceMod;
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
+  localWebMods?: readonly LocalWebModState[];
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
   git?: GitDesktopStatus;
@@ -420,13 +444,22 @@ type Reply = Partial<SourceStatus> & {
   appflowy?: AppFlowyStatus;
   appflowySource?: AppFlowySourceStatus;
   appflowyResult?: Record<string, unknown>;
-  nativeWindowMode?: "docked" | "side-by-side" | "off";
+  nativeWindowMode?: "side-by-side" | "off";
+  nativeSelectedText?: string;
+  windowWidth?: number;
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";
+  checkpoints?: import("./CheckpointPopover").CheckpointEntry[];
+  dirty?: boolean;
+  /** The chosen version no longer fits the current app. */
+  conflict?: boolean;
+  /** The unmodified build and the kept edition are both on this computer. */
+  canViewOriginal?: boolean;
+  viewingOriginal?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {

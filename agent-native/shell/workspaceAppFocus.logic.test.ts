@@ -167,6 +167,28 @@ describe("keepAppKeyboardFocus", () => {
     expect(t.guest.focus).toHaveBeenCalledTimes(4);
   });
 
+  // regression: focus handed to the guest mid-press blurred the window and every sidebar row click was lost
+  it("holds every handoff until a press in the shell is released", () => {
+    const t = setup(sidebarRow);
+    t.paint();
+    t.guest.focus.mockClear();
+    t.doc.emit("pointerdown", sidebarRow);
+    for (const listener of t.winListeners) listener();
+    t.paint();
+    for (const listener of t.guestListeners) listener();
+    t.paint();
+    t.doc.emit("visibilitychange");
+    t.paint();
+    expect(t.guest.focus).not.toHaveBeenCalled();
+    t.doc.emit("pointerup", sidebarRow);
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
+    t.doc.emit("pointerdown", sidebarRow);
+    t.doc.emit("pointercancel", sidebarRow);
+    t.paint();
+    expect(t.guest.focus).toHaveBeenCalledOnce();
+  });
+
   it("hands focus back after a shell chrome click but not after a click elsewhere", () => {
     const t = setup(sidebarRow);
     t.paint();

@@ -166,7 +166,11 @@ it("returns each editor document to its own draft or promoted conversation", asy
     await act(start);
     await at("/draft/chat-5");
     drafts.setPrompt(created[4]!, "keep this canvas draft");
-    await act(() => toggleDrawer());
+    // Hide the chat beside the drawer, as an explicit choice.
+    await act(() => {
+      toggleDrawer();
+      toggleEditorChat();
+    });
     await act(start);
     await at("/draft/chat-6");
     await act(() => setEditor(photo.id, true, "/source"));
@@ -227,17 +231,12 @@ it("returns each editor document to its own draft or promoted conversation", asy
     const selectedTab = () =>
       screen.container.querySelector('[data-launcher-tab-target][aria-current="page"]')
         ?.textContent;
-    const jump = async (command: string, name: string) => {
+    // Chat navigation shortcuts belong to the sidebar; the app tab strip never takes them.
+    const tabBefore = selectedTab();
+    for (const command of ["thread.previous", "thread.next", "thread.jump.1", "thread.jump.9"]) {
       await act(() => dispatchMenuAction(command));
-      await vi.waitFor(() => expect(selectedTab()).toContain(name));
-      await at("/draft/chat-11");
-    };
-    await jump("thread.jump.1", fig.name);
-    await jump("thread.previous", "T3 Code");
-    await jump("thread.next", fig.name);
-    await jump("thread.jump.2", photo.name);
-    await jump("thread.jump.9", "T3 Code");
-    await jump("thread.jump.2", photo.name);
+      expect(selectedTab()).toBe(tabBefore);
+    }
 
     // Focused guest webviews forward the new-tab shortcut as a menu action.
     await act(() => dispatchMenuAction("workspaceApp.newTab"));

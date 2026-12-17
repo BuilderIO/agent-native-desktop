@@ -63,6 +63,8 @@ export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Prom
 /** A mention from a canvas opens its conversation beside that canvas, never behind it. */
 export async function showEditorMention(router: AnyRouter, ref: ScopedThreadRef): Promise<void> {
   if (!activeEditor()) return;
+  // Carry the canvas and chat tabs onto the mention thread so its route opens beside the canvas.
+  addAgentChatTab(ref);
   revealEditorChat();
   await openModChat(router, ref).catch(() => {});
 }

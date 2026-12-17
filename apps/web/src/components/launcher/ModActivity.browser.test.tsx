@@ -1,4 +1,5 @@
 import "~/index.css";
+import { runAdvancedAction } from "./customModAdvanced";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { rememberThreadLayout } from "~/appChatStore";
@@ -67,7 +68,7 @@ it("opens a completed job after the first silent attempt had no model", async ()
   const job = modJobStore.begin([item.id], [item])!;
   createThread.mockResolvedValueOnce(null);
   await attachModJobChat(modJobStore, job.id, modJobGateway);
-  modJobStore.observe({ busy: false, items: [{ ...item, installed: true }] });
+  modJobStore.observe({ busy: false, items: [{ ...item, phase: "failed" }] });
   expect(modJobStore.get(job.id)?.chat).toBe("unavailable");
   const other = modJobStore.beginT3Update();
   modJobStore.finishT3Update("succeeded");
@@ -78,8 +79,9 @@ it("opens a completed job after the first silent attempt had no model", async ()
       <ModActivity />
     </GTProvider>,
   );
-  const row = screen.getByText("Installed Code window").element().parentElement!;
-  const open = page.elementLocator(row).getByRole("button", { name: "Open chat" });
+  // Only the failed job offers a chat. A finished, unasked install has none.
+  const open = screen.getByRole("button", { name: "Open chat" });
+  expect(screen.getByRole("button").elements()).toHaveLength(1);
   await open.click();
   expect(createThread).toHaveBeenCalledTimes(2);
   await vi.waitFor(() =>
@@ -90,7 +92,7 @@ it("opens a completed job after the first silent attempt had no model", async ()
   expect(modJobStore.get(other.id)?.chat).toBe("pending");
   expect(sendTurn).not.toHaveBeenCalled();
   expect(modJobStore.get(job.id)).toMatchObject({
-    status: "succeeded",
+    status: "failed",
     chat: "ready",
     thread: dest,
     asked: false,
@@ -210,7 +212,12 @@ it("opens a failure toast in the collapsed app draft and selects the right queue
         phase: "idle" as const,
       };
       const job = modJobStore.begin([item.id], [item])!;
-      modJobStore.patch(job.id, (j) => ({ ...j, thread: current!.ref, chat: "ready" }));
+      modJobStore.patch(job.id, (j) => ({
+        ...j,
+        thread: current!.ref,
+        chat: "ready",
+        asked: true,
+      }));
       return item;
     };
     const failed = bind("Excalidraw");
@@ -227,7 +234,7 @@ it("opens a failure toast in the collapsed app draft and selects the right queue
     expect(screen.getByRole("button", { name: "Ask agent for help" }).query()).toBeNull();
     toggleEditorChat();
     const row = screen.getByText("Installing Diagram tools").element().parentElement!;
-    await page.elementLocator(row).getByRole("button", { name: "Open chat" }).click();
+    await page.elementLocator(row).getByRole("button", { name: "See progress" }).click();
     await expect.element(screen.getByRole("status")).toHaveTextContent("Installing Diagram tools");
     expect(activeEditorChat()).toBe("excalidraw");
     expect(drafts.getComposerDraft(draft)?.prompt).toBe("keep this prompt");
@@ -244,7 +251,7 @@ it("opens a failure toast in the collapsed app draft and selects the right queue
     threadSelection.current = null;
     setEditor(null);
     useLauncherThreads.setState(new Map(), true);
-    await page.elementLocator(row).getByRole("button", { name: "Open chat" }).click();
+    await page.elementLocator(row).getByRole("button", { name: "See progress" }).click();
     await vi.waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({
         to: "/draft/$draftId",
@@ -427,13 +434,13 @@ it("clears the live chat status after T3 rollback but keeps the successful Get i
     const summary = screen.getByText("Installed New Chat in Last Project");
     await expect.element(summary).toBeVisible();
     await screen.getByRole("button", { name: "Custom mods" }).click();
-    const rollback = screen.getByRole("button", { name: "Roll back" });
-    await rollback.click();
-    await expect.element(rollback).toBeEnabled();
+    const rollback = () => vi.waitFor(() => expect(runAdvancedAction("t3", "restore")).toBe(true));
+    await rollback();
+    await vi.waitFor(() => expect(confirmRollback).toHaveBeenCalledTimes(1));
     expect(source).not.toHaveBeenCalledWith({ action: "rollback" });
     await expect.element(summary).toBeVisible();
-    await rollback.click();
-    await expect.element(rollback).not.toBeInTheDocument();
+    await rollback();
+    await vi.waitFor(() => expect(source).toHaveBeenCalledWith({ action: "rollback" }));
     await screen.getByRole("button", { name: "Back to mods" }).click();
     await expect.element(screen.getByRole("button", { name: "Get " + item.name })).toBeVisible();
     await expect.element(summary).not.toBeInTheDocument();
@@ -450,4 +457,36 @@ it("clears the live chat status after T3 rollback but keeps the successful Get i
     source.mockReset();
     confirmRollback.mockReset();
   }
+});
+
+it("offers no chat for a running install that has not asked an agent", async () => {
+  using _storage = stubGlobal("localStorage", createMemoryStorage());
+  const [{ ModActivity }, { modJobStore }] = await Promise.all([
+    import("./ModActivity"),
+    import("./modJobs"),
+  ]);
+  const item = {
+    id: "excalidraw:plain",
+    appId: "excalidraw",
+    name: "Plain patch",
+    installed: false,
+    phase: "building" as const,
+  };
+  const job = modJobStore.begin([item.id], [item])!;
+  modJobStore.patch(job.id, (j) => ({
+    ...j,
+    thread: { environmentId: "local", threadId: "t" },
+    chat: "ready",
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModActivity />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Installing Plain patch")).toBeVisible();
+  const row = screen.getByText("Installing Plain patch").element().parentElement!;
+  expect(row.querySelector("button")).toBeNull();
+  modJobStore.patch(job.id, (j) => ({ ...j, asked: true }));
+  await vi.waitFor(() => expect(row.querySelector("button")?.textContent).toBe("See progress"));
+  modJobStore.observe({ busy: false, items: [{ ...item, installed: true, phase: "installed" }] });
 });

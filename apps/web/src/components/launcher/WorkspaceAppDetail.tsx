@@ -9,10 +9,11 @@ import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { descriptionFor } from "./storeDescriptions";
 import { StoreGallery, galleryImages } from "./StoreGallery";
-import { ProjectLinks } from "./ProjectLinks";
+import { GitHubStars, ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
 import { StoreCapability } from "./StoreCapability";
 import { AppDetailTabs } from "./AppDetailTabs";
@@ -49,10 +50,18 @@ export function WorkspaceModsButton({ app }: { readonly app: ShellAppEntry }) {
   if (!hasWorkspaceMods(app)) return null;
   return (
     <Sheet>
-      <Dialog.Trigger render={<Button variant="ghost" size="sm" />}>
-        <PuzzleIcon className="size-4" />
-        {gt("Mods")}
-      </Dialog.Trigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Dialog.Trigger
+              render={<Button variant="ghost" size="icon-sm" aria-label={gt("Mods")} />}
+            />
+          }
+        >
+          <PuzzleIcon className="size-4" />
+        </TooltipTrigger>
+        <TooltipPopup>{gt("Mods")}</TooltipPopup>
+      </Tooltip>
       <SheetPopup>
         <SheetHeader>
           <SheetTitle>{gt("{name} mods", { name: workspaceAppName(app) })}</SheetTitle>
@@ -95,24 +104,26 @@ export function WorkspaceAppDetail({
         <ChevronLeftIcon />
         <T>Back</T>
       </Button>
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="shrink-0 [&>*]:size-16">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 @md:flex">
+        <div className="shrink-0 [&>*]:size-20 [&>span]:rounded-2xl @lg:[&>*]:size-24">
           <AppTile app={detail} />
         </div>
-        <div className="min-w-0 flex-1 wrap-anywhere">
-          <h1 className="text-2xl font-bold tracking-tight">{name}</h1>
-          <p className="text-sm text-muted-foreground">
-            {[category, subtitle(detail)].filter(Boolean).join(" · ")}
-          </p>
+        <div className="min-w-0 flex-1 @max-md:contents">
+          <div className="min-w-0 wrap-anywhere">
+            <h1 className="text-2xl font-bold tracking-tight">{name}</h1>
+            <p className="text-sm text-muted-foreground">{subtitle(detail)}</p>
+          </div>
+          <div className="@md:mt-3">
+            <StoreActionButton
+              installed
+              prominent
+              onClick={open}
+              aria-label={gt("Open {name}", { name })}
+            >
+              <T>Open</T>
+            </StoreActionButton>
+          </div>
         </div>
-        <StoreActionButton
-          className="@max-md:w-full"
-          installed
-          onClick={open}
-          aria-label={gt("Open {name}", { name })}
-        >
-          <T>Open</T>
-        </StoreActionButton>
       </div>
       <StoreCapability app={detail} />
       <AppDetailTabs
@@ -127,6 +138,10 @@ export function WorkspaceAppDetail({
           )
         }
       >
+        <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
+          <GitHubStars />
+          {category ? <span>{category}</span> : null}
+        </div>
         {detail.catalogId ? <StoreGallery id={detail.catalogId} name={name} /> : null}
         <ProjectLinks />
       </AppDetailTabs>

@@ -18,6 +18,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { acquire, closeEditor, editors, noteModChanges, setEditor, setTabEdition } from "./library";
+import { applySourceDraft } from "./applySourceDraft";
 import { SourceDraftReview } from "./SourceDraftReview";
 import { rememberSourceDraft } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
@@ -198,10 +199,11 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
   const read = vi.fn(async () => ({ draftDigest: digest }));
   source.mockReset().mockImplementation(({ action, reviewedPatch }) => {
     if (action === "sourceDraft") return read();
-    if (action === "editorReview") return Promise.resolve({ patch });
+    if (action === "editorReview") return review();
     if (action === "editorApplyDraft") apply(reviewedPatch);
     return Promise.resolve({ applied: true });
   });
+  const review = vi.fn(async () => ({ patch }));
   setEditor(id, true);
   try {
     read.mockResolvedValueOnce({ draftDigest: "" });
@@ -233,7 +235,11 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
     await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeEnabled();
     expect(button.query()).toBeNull();
     expect(detail).not.toHaveBeenCalled();
+    // The Auto turn builds on its own. A stale review falls back to the exact-edit Apply.
+    review.mockResolvedValueOnce({ patch: `${patch}\n` });
     await screen.rerender(view());
+    await vi.waitFor(() => expect(detail).toHaveBeenCalled());
+    expect(apply).not.toHaveBeenCalled();
     expect(detail).toHaveBeenCalledWith(
       expect.objectContaining({ threadId: thread.id, itemId: item.id }),
     );
@@ -358,4 +364,22 @@ it("keeps a successful OpenCode review receipt when the same conversation reopen
     closeEditor(id);
     source.mockReset();
   }
+});
+
+it("records a lost same-line race as rejected without preparing a build-failure recovery", async () => {
+  const onFailure = vi.fn();
+  const lost = vi.fn(async () => {
+    throw new Error("The draft changed during the build.");
+  });
+  const broken = vi.fn(async () => {
+    throw new Error("vite build failed");
+  });
+  await expect(
+    applySourceDraft("figcraft", "/managed/figcraft", "patch", "turn", lost, onFailure),
+  ).resolves.toBeUndefined();
+  expect(onFailure).not.toHaveBeenCalled();
+  await expect(
+    applySourceDraft("figcraft", "/managed/figcraft", "patch", "turn", broken, onFailure),
+  ).resolves.toBeUndefined();
+  expect(onFailure).toHaveBeenCalledExactlyOnceWith(new Error("vite build failed"));
 });
