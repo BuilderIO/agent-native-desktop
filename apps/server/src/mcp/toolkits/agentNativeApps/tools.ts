@@ -1,5 +1,6 @@
 import {
   AppAcquireRequest,
+  DBeaverScriptRequest,
   AppImportRequest,
   AppAcquireResult,
   EditorChartReadResult,
@@ -438,6 +439,21 @@ const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const DBeaverScriptTool = Tool.make("agent_native_dbeaver_script", {
+  ...shared,
+  description:
+    'Write SQL as a script in the user\'s DBeaver and open it in the editor, with no screen control or computer-use permission. Use for any ask to write, draft, add or open SQL in DBeaver, such as "write SELECT 42": pass the SQL and a short name. It saves and opens only; it never runs the SQL, so tell the user to run it in DBeaver. Starts DBeaver if needed. Reports opened, unavailable (DBeaver is not installed here, or this chat is not visible) or failed with the reason.',
+  parameters: Schema.Struct({
+    sql: DBeaverScriptRequest.fields.sql,
+    name: DBeaverScriptRequest.fields.name,
+  }),
+  success: AppAcquireResult,
+})
+  .annotate(Tool.Title, "Write DBeaver script")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const AgentNativeAppsToolkit = Toolkit.make(
   CreateContentTool,
   GitContextTool,
@@ -452,6 +468,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppOpenTool,
   AppGetTool,
   AppImportGithubTool,
+  DBeaverScriptTool,
 );
 
 // Its own toolkit, registered outside `layerTools` like `tool_search`: only the chat a PostHog

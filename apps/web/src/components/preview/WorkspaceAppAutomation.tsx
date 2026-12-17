@@ -37,6 +37,7 @@ import {
   waitForModLoaded,
 } from "../launcher/library";
 import { latestSourceTurn, preparedSourceCheckout } from "../launcher/sourceTurn";
+import { writeDBeaverScript } from "../launcher/dbeaverClient";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -49,6 +50,7 @@ import {
 import {
   AppAcquireRequest,
   AppImportRequest,
+  DBeaverScriptRequest,
   EditorApplySourceRequest,
   EditorBackgroundRequest,
   EditorChartReadRequest,
@@ -71,6 +73,7 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
     AppImportRequest,
+    DBeaverScriptRequest,
     EditorContentRequest,
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
@@ -203,6 +206,10 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "acquireApp") {
               response = isVisible(request.threadId)
                 ? await acquireById(input.app, input.action)
+                : { status: "unavailable" };
+            } else if (input.operation === "dbeaverScript") {
+              response = isVisible(request.threadId)
+                ? await writeDBeaverScript(input.sql, input.name)
                 : { status: "unavailable" };
             } else if (input.operation === "importGithubApp") {
               response = isVisible(request.threadId)

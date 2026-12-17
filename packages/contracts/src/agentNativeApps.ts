@@ -587,6 +587,12 @@ export const AppImportRequest = Schema.Struct({
   operation: Schema.Literal("importGithubApp"),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
+/** Writes a SQL script into the managed DBeaver workspace and opens it there. Never runs SQL. */
+export const DBeaverScriptRequest = Schema.Struct({
+  operation: Schema.Literal("dbeaverScript"),
+  name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
+  sql: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200_000)),
+});
 export const AppAcquireResult = Schema.Struct({
   status: Schema.Literals(["opened", "busy", "unavailable", "failed"]),
   message: Schema.String,
