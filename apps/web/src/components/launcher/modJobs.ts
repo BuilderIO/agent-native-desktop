@@ -1,3 +1,4 @@
+import type { ReviewedFailure } from "@t3tools/contracts";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { msg } from "gt-react";
@@ -20,15 +21,7 @@ export type ModJobPhase =
   | "installed"
   | "failed"
   | "cancelled";
-export type ModJobFailureKind =
-  | "conflict"
-  | "irreversible"
-  | "draft-changed"
-  | "unsaved-edits"
-  | "edits-conflict"
-  | "disk-space"
-  | "network"
-  | "unknown";
+export type ModJobFailureKind = ReviewedFailure["kind"];
 export type ModJobChatState = "pending" | "ready" | "unavailable" | "on-demand";
 
 export type ModJobItem = {
@@ -69,6 +62,7 @@ export type InstallerItem = {
   reopenRequired?: boolean;
   phase: "idle" | ModJobPhase;
   error?: string;
+  failure?: ReviewedFailure;
 };
 export type InstallerStatus = {
   items: readonly InstallerItem[];
@@ -79,7 +73,12 @@ export type InstallerStatus = {
 const KEEP = 20;
 const STORAGE_KEY = "agent-native.modJobs.v1";
 
-const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
+export const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
+  "blocked-preview": msg("Review your unsaved changes in Custom mods."),
+  "operation-unavailable": msg("This change can no longer be undone."),
+  "stale-revision": msg("This update is no longer available. Refresh the catalog."),
+  "deletion-prevented": msg("This update would delete a file. Your current version was kept."),
+  "no-change": msg("No changes found."),
   conflict: msg("This mod conflicts with other changes you have installed."),
   irreversible: msg("This change could not be made safely reversible, so it was not installed."),
   "draft-changed": msg("Your draft changed while the mod was installing."),
@@ -100,7 +99,7 @@ export function errorDetail(error: string | undefined): string | undefined {
   return text || undefined;
 }
 
-/** Maps the installer's message to a fixed kind; the message itself is never kept. */
+/** Compatibility for older hosts and operations without a typed result. */
 export function classifyFailure(error: string | undefined): ModJobFailureKind {
   const text = (error ?? "").toLowerCase();
   if (
@@ -178,7 +177,7 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
       return {
         ...item,
         phase: "failed",
-        failure: classifyFailure(live.error),
+        failure: live.failure?.kind ?? classifyFailure(live.error),
         detail: errorDetail(live.error),
       };
     }
