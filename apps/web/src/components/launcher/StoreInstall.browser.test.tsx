@@ -616,9 +616,9 @@ it("keeps each Store listing free of badges and its limits on its page, on both 
       /^Preview motion graphics/,
       /Rendering and export aren’t available/,
     ],
-    ["Apps", /^PdfCraft /, null, /Mods run in a local web build/],
-    ["Apps", /^Squoosh /, null, /Save your file before switching/],
-    ["Apps", /^FilmCraft /, null, /Use the original app/],
+    ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local web build/],
+    ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
+    ["Apps", /^FilmCraft (?!View app)/, null, /Use the original app/],
   ] as const) {
     await screen.getByRole("tab", { name: tab }).click();
     const listing = screen.getByRole("button", { name }).first();
@@ -893,7 +893,7 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await button("Back to mods").click();
     await button("Back").click();
     await screen.getByRole("tab", { name: "Apps" }).click();
-    await button(/^PdfCraft /).click();
+    await button("PdfCraft View app").click();
     await tab.click();
     await expect.element(button("Get Compare OCR")).toBeVisible();
     await expect.element(button("Get History wipe")).not.toBeInTheDocument();

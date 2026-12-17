@@ -21,6 +21,6 @@ export function StoreModArt({
     return (
       <ModPreviewArt modId={modId} className="aspect-[16/10] h-auto max-w-xl rounded-xl border" />
     );
-  if (detail) return <ScreenshotGallery modId={modId} name={name} images={images} />;
+  if (detail) return <ScreenshotGallery name={name} images={images} />;
   return <img src={src} alt="" className="h-32 w-full rounded-xl object-contain" />;
 }

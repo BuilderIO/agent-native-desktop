@@ -155,12 +155,7 @@ export function ModCard(props: ModCardProps) {
         </div>
         {message}
         {images.length > 0 && (
-          <ScreenshotGallery
-            name={props.screenshotName ?? name}
-            images={images}
-            modId={promoId}
-            heading={pitch}
-          />
+          <ScreenshotGallery name={props.screenshotName ?? name} images={images} heading={pitch} />
         )}
         {!images.length && props.fallbackGallery}
         <div className="grid">
