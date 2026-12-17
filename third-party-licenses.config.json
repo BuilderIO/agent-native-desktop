@@ -49,6 +49,13 @@
       "noticeFile": "agent-native/mods/super-productivity/LICENSE"
     },
     {
+      "name": "Univer (modified as an edition built on your Mac, Store listing source)",
+      "bundles": ["desktop", "web"],
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/dream-num/univer/tree/fbd23961232b6704a14c4ff91ab567f20d89023e",
+      "noticeFile": "agent-native/mods/univer/LICENSE"
+    },
+    {
       "name": "T3 Code",
       "bundles": ["desktop", "web"],
       "license": "MIT",

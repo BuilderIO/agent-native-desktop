@@ -454,7 +454,8 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       app !== "posthog" &&
       app !== "wordcraft" &&
       app !== "deckcraft" &&
-      app !== "gridcraft") ||
+      app !== "gridcraft" &&
+      app !== "univer") ||
       url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;
@@ -465,7 +466,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
   // Use the same gate for the visible picker and late posts from a mounted guest.
-  let mentionsEnabled = app === "posthog";
+  let mentionsEnabled = app === "posthog" || app === "univer";
   const roster = () => (mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null);
   const sync = () => {
     const target = roster();
