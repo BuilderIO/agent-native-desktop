@@ -71,7 +71,7 @@ export function AppGet({
   }
   return (
     <>
-      {busyAppId === app.id ? (
+      {busyAppId === app.id && !(choice && ready) ? (
         <ReviewedProgress
           label={progress?.stage === "approval" ? gt("Waiting for approval") : gt("Preparing…")}
           name={app.name}

@@ -347,6 +347,8 @@ type Session = {
   tabs: Tab[];
   active: string | null;
   busy: string | null;
+  // The app whose Get is only waiting for the user's choice: nothing is running for it.
+  choosing: string | null;
   error: string;
   retry?: (() => void) | undefined;
   // The draft route stays attached when both panels are closed or Mods is open.
@@ -404,6 +406,7 @@ let session: Session = {
   tabs: [],
   active: null,
   busy: null,
+  choosing: null,
   error: "",
   sideChat: false,
   styleWorkspace: null,
@@ -1201,9 +1204,15 @@ export async function acquire(
       }
       if (!prepared.workspace) throw new Error(m(msg("Could not set up this app. Try again.")));
     }
-    const waitForChoice = () => {
+    const waitForChoice = async () => {
       readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
-      return requestedFrom === selection ? beforeOpen?.() : undefined;
+      if (requestedFrom !== selection || !beforeOpen) return;
+      patch({ choosing: app.id });
+      try {
+        await beforeOpen();
+      } finally {
+        if (session.choosing === app.id) patch({ choosing: null });
+      }
     };
     // A hosted editor is ready immediately. A mod can finish while the picker
     // is open, before there is a tab to notify, so choose the edition at Open.
