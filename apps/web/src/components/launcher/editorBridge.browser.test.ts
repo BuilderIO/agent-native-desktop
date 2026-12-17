@@ -24,7 +24,8 @@ import {
   attachEditorBridge,
   editVisibleSelection,
   editorForSend,
-  createVisibleContent,
+  createVisibleContent as createVisibleContentResult,
+  updateVisibleScene,
   grantSelectedChartRead,
   readSelectedChart,
 } from "./editorBridge";
@@ -71,6 +72,9 @@ const edit = {
   confirm: false,
 } as const;
 const visible = () => true;
+// Most create checks only care whether the content landed.
+const createVisibleContent = (...args: Parameters<typeof createVisibleContentResult>) =>
+  createVisibleContentResult(...args).then((result) => result.applied);
 type MentionDelivery = { response: { send(text: string): void } };
 
 it.each(["figcraft", "photocraft", "photo-copy-1"])(
@@ -215,7 +219,7 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
 );
 
 it.each(["figcraft", "photocraft", "photo-copy-1"])(
-  "gates explicit mentions in %s on its own installed mod",
+  "offers local agents in %s with no setup and gates them on its own installed mod",
   async (id) => {
     const app = id.startsWith("photo-copy-") ? "photocraft" : id;
     const editor = editors.find((entry) => entry.id === app)!;
@@ -253,14 +257,15 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
     try {
       setEditor(id);
       const empty = { type: "assistants", assistants: [] };
-      await vi.waitFor(() => expect(received).toContainEqual(empty));
+      const roster = { type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] };
+      await vi.waitFor(() => expect(received).toContainEqual(roster));
+      expect(received).not.toContainEqual(empty);
+      toggleMod(app, "agent-mentions", false);
+      await vi.waitFor(() => expect(received.at(-1)).toEqual(empty));
+      port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "off" }, id: 0 });
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 0, ok: false }));
       toggleMod(app, "agent-mentions", true);
-      await vi.waitFor(() =>
-        expect(received).toContainEqual({
-          type: "assistants",
-          assistants: [{ name: "Local", handle: "editor-pi" }],
-        }),
-      );
+      await vi.waitFor(() => expect(received.at(-1)).toEqual(roster));
       expect(deliver).not.toHaveBeenCalled();
       if (app === "photocraft") {
         port.postMessage({ type: "mention", mention, id: 1 });
@@ -313,6 +318,70 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
     }
   },
 );
+
+it("offers local agents in a PhotoCraft copy opened from FigCraft before PhotoCraft is installed", async () => {
+  const fig = editors.find((entry) => entry.id === "figcraft")!;
+  await acquire(fig, "get");
+  const deliver = vi.fn(async () => true);
+  const stop = registerWorkspaceAppAssistantMentions({
+    environmentId: EnvironmentId.make("local"),
+    editorsOnly: true,
+    assistants: [],
+    editorRecipients: [
+      { name: "Local", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
+    ],
+    deliver,
+  });
+  let port!: MessagePort;
+  const received: unknown[] = [];
+  const guest = {
+    postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+      port = ports[0]!;
+      port.onmessage = ({ data }) => received.push(data);
+    },
+  } as unknown as Window;
+  const id = "photo-copy-2";
+  const detach = attachEditorBridge(
+    guest,
+    id,
+    id,
+    location.protocol + "//photocraft.artcraft.invalid/",
+  )!;
+  try {
+    setEditor(id);
+    await vi.waitFor(() =>
+      expect(received).toContainEqual({
+        type: "assistants",
+        assistants: [{ name: "Local", handle: "editor-pi" }],
+      }),
+    );
+    port.postMessage({
+      type: "selection",
+      documentId: "7",
+      item: { id: "2", documentId: "7", title: "Violet", kind: "layer", metadata: { count: 1 } },
+    });
+    const mention = {
+      handle: "editor-pi",
+      prompt: "Hi",
+      source: "session:7:layer-2",
+      deliveryId: "copy",
+    };
+    port.postMessage({ type: "mention", mention, id: 1 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: true }));
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(
+      "photocraft",
+      "editor:" + id,
+      expect.objectContaining({ editorProvider: "pi", prompt: "Hi" }),
+    );
+  } finally {
+    detach();
+    stop();
+    port.close();
+    setEditor(null);
+    closeEditor(fig.id);
+    await removeEditor(fig);
+  }
+});
 
 it("scopes a PostHog mention to the selected insight and rejects mismatches", async () => {
   const deliver = vi.fn(async () => true);
@@ -758,6 +827,16 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
             "Circle × 2 · Rectangle × 1 · Arrow × 1 · Ellipse × 1",
           ],
           [[circle, label, arrow, { ...label, text: "Finish" }], "Start · Finish"],
+          [
+            [
+              rectangle,
+              { ...circle, x: 240 },
+              { ...circle, type: "triangle" },
+              { ...circle, type: "diamond" },
+              { ...circle, type: "hexagon" as "rectangle" },
+            ],
+            "Rectangle × 1 · Circle × 1 · Triangle × 1 · Diamond × 1 · Other × 1",
+          ],
         ] as const) {
           const target = String(payload()?.createTarget);
           const confirm = vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(false);
@@ -1001,6 +1080,46 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         expect(await imageBatch(attached())).toBe(true);
         expect(sent.at(-1)).toMatchObject({ elements: [frames[0], { ...circle, imageRef }] });
       }
+      if (app === "excalidraw") {
+        // A code window needs the v10 capability the guest advertises; without it no dialog opens.
+        const windowObject = {
+          ...circle,
+          type: "codeWindow",
+          codeWindow: { language: "json", code: "{}" },
+        } as const;
+        const request = (target: string) => ({
+          operation: "createContent" as const,
+          target,
+          confirm: true,
+          elements: [windowObject, { ...windowObject, x: 500 }],
+        });
+        const missing = vi.mocked(requestConfirmDialog).mockClear();
+        expect(
+          await createVisibleContentResult(
+            request(String(payload()?.createTarget)),
+            "thread",
+            "local",
+            visible,
+          ),
+        ).toEqual({ applied: false, reason: "input-refused" });
+        expect(missing).not.toHaveBeenCalled();
+        port!.postMessage({ type: "canvas", target, codeWindow: true }, []);
+        const supported = vi.mocked(requestConfirmDialog).mockClear();
+        await vi.waitFor(async () => {
+          supported.mockResolvedValueOnce(false);
+          await createVisibleContent(
+            request(String(payload()?.createTarget)),
+            "thread",
+            "local",
+            visible,
+          );
+          expect(supported).toHaveBeenCalledWith(
+            "Add editable objects to this Excalidraw board?\nCode window × 2",
+          );
+        });
+        port!.postMessage({ type: "canvas", target }, []);
+        await vi.waitFor(() => expect(payload()).toHaveProperty("createTarget"));
+      }
     } finally {
       vi.mocked(requestConfirmDialog).mockReset();
       detach();
@@ -1011,6 +1130,274 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
     }
   },
 );
+
+it("names each create refusal with one bounded reason for the local trace", async () => {
+  const origin = "https://excalidraw.com";
+  const key = "editor:excalidraw";
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const guest = frame.contentWindow!;
+  const sent: string[] = [];
+  const held: string[] = [];
+  const updates: unknown[] = [];
+  let updateReply: Record<string, unknown> = { ok: true };
+  let hold = false;
+  let reply: Record<string, unknown> = { ok: true };
+  let port!: MessagePort;
+  guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
+    if (!(ports?.[0] instanceof MessagePort)) return;
+    port = ports[0];
+    port.onmessage = ({ data }) => {
+      if (data.type === "updateElements") {
+        updates.push(data.target);
+        port.postMessage({ type: "editResult", id: data.id, ...updateReply }, []);
+        return;
+      }
+      if (data.type !== "createContent") return;
+      sent.push(data.id);
+      if (hold) held.push(data.id);
+      else port.postMessage({ type: "editResult", id: data.id, ...reply }, []);
+    };
+  };
+  const capture = (token: string) =>
+    registerAppCaptureTarget({
+      key,
+      appId: "excalidraw",
+      appName: "excalidraw",
+      token,
+      kind: "editor-frame",
+      getElement: () => frame,
+    });
+  let clear = capture("mounted");
+  const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", origin + "/")!;
+  const circle = { type: "ellipse", x: 10, y: 10, width: 120, height: 120, color: "#ff8800" };
+  // Messages on one port arrive in order, so a selection after a canvas proves the canvas landed.
+  let revision = 0;
+  const publish = async (canvas: string | null) => {
+    const id = String(++revision);
+    port.postMessage({ type: "canvas", target: canvas }, []);
+    port.postMessage({
+      type: "selection",
+      item: { id, documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
+    });
+    await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe(id));
+  };
+  const token = () => {
+    const context = appViewContextForSend("Draw an orange circle", null, "test", new Set(), {
+      editor: editorForSend("thread", "local"),
+    });
+    if (!context) throw new Error("No app view context");
+    context.markDelivered();
+    return String((context.record.payload as { createTarget?: string }).createTarget);
+  };
+  const create = (
+    target: string,
+    confirm = false,
+    shown = visible,
+    elements: ReadonlyArray<object> = [circle],
+  ) =>
+    createVisibleContentResult(
+      { operation: "createContent", target, confirm, elements } as Parameters<
+        typeof createVisibleContentResult
+      >[0],
+      "thread",
+      "local",
+      shown,
+    );
+  try {
+    setEditor("excalidraw", true);
+    window.dispatchEvent(
+      new MessageEvent("message", { origin, source: guest, data: { channel: "excalidraw:ready" } }),
+    );
+    await publish(target);
+    expect(await create(token())).toEqual({ applied: true });
+    // Each refusal carries one category and nothing else: no content, no element IDs.
+    const outcomes: Record<string, unknown>[] = [];
+    const record = async (outcome: Promise<Record<string, unknown>>) => {
+      const result = await outcome;
+      expect(Object.keys(result).toSorted()).toEqual(
+        result.applied ? ["applied"] : ["applied", "reason"],
+      );
+      outcomes.push(result);
+    };
+    const used = token();
+    await create(used);
+    await record(create(used));
+    await record(create(token(), false, () => false));
+    await record(create(token(), false, visible, [{ ...circle, type: "frame", name: "Home" }]));
+    const mocked = vi.mocked(requestConfirmDialog);
+    mocked.mockReset().mockResolvedValueOnce(false);
+    await record(create(token(), true));
+    let approve!: (approved: boolean) => void;
+    mocked.mockImplementationOnce(() => new Promise((resolve) => (approve = resolve)));
+    const asking = token();
+    const first = create(asking, true);
+    await record(create(asking, true));
+    approve(true);
+    await first;
+    mocked.mockImplementationOnce(async () => {
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+      return true;
+    });
+    await record(create(token(), true).finally(() => vi.mocked(Date.now).mockRestore()));
+    mocked.mockImplementationOnce(async () => {
+      clear();
+      clear = capture("remounted");
+      return true;
+    });
+    await record(create(token(), true));
+    hold = true;
+    const inFlight = create(token());
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    await record(create(token()));
+    port.postMessage({ type: "editResult", id: held.shift(), ok: true }, []);
+    expect(await inFlight).toEqual({ applied: true });
+    hold = false;
+    // Guest categories pass through; anything unlisted, such as an element ID, becomes "unknown".
+    for (const reason of ["guest-no-aim-modal", "guest-stale-target", "#element-7", 7]) {
+      reply = { ok: false, reason };
+      await record(create(token()));
+    }
+    // A guest that predates reasons still refuses, with nothing to name.
+    reply = { ok: false };
+    expect(await create(token())).toEqual({ applied: false });
+    expect(outcomes).toEqual(
+      [
+        "grant-revoked",
+        "frame-hidden",
+        "input-refused",
+        "dialog-declined",
+        "dialog-busy",
+        "grant-expired",
+        "capture-changed",
+        "post-busy",
+        "guest-no-aim-modal",
+        "guest-stale-target",
+        "unknown",
+        "unknown",
+      ].map((reason) => ({ applied: false, reason })),
+    );
+    // Auto edits the open board without a dialog; the confirm flag the server sets below Auto
+    // still asks, and a decline changes nothing.
+    const updateResult = (confirm: boolean, shown = visible) =>
+      updateVisibleScene(
+        { operation: "updateElements", confirm, elements: [{ id: "a", text: "Hi" }] } as Parameters<
+          typeof updateVisibleScene
+        >[0],
+        shown,
+      );
+    const update = async (confirm: boolean, shown = visible) =>
+      (await updateResult(confirm, shown)).applied;
+    mocked.mockReset();
+    updates.length = 0;
+    expect(await update(false)).toBe(true);
+    expect(mocked).not.toHaveBeenCalled();
+    expect(updates).toEqual([target]);
+    expect(await update(false, () => false)).toBe(false);
+    expect(updates).toHaveLength(1);
+    mocked.mockResolvedValueOnce(false);
+    expect(await update(true)).toBe(false);
+    expect(mocked).toHaveBeenCalledTimes(1);
+    expect(updates).toHaveLength(1);
+    mocked.mockResolvedValueOnce(true);
+    expect(await update(true)).toBe(true);
+    expect(updates).toHaveLength(2);
+    // The guest's refusal reason reaches the server, which tells the model to wait for the person.
+    updateReply = { ok: false, reason: "guest-label-editing" };
+    expect(await updateResult(false)).toEqual({ applied: false, reason: "guest-label-editing" });
+    updateReply = { ok: false, reason: "<script>" };
+    expect(await updateResult(false)).toEqual({ applied: false, reason: "unknown" });
+    updateReply = { ok: true };
+  } finally {
+    vi.mocked(requestConfirmDialog).mockReset();
+    detach();
+    clear();
+    frame.remove();
+    port?.close();
+    setEditor(null);
+  }
+});
+
+// Controlled fixture: an outstanding Confirm while the guest publishes a new canvas target.
+// The guest rotates its target for any new scene array, so a harmless remeasure (same scene,
+// new array) and a real intervening edit reach the host as the same message.
+it.each([
+  ["harmless remeasure", { type: "canvas", sameSnapshot: true }],
+  ["real intervening edit", { type: "canvas" }],
+])("reports the refusal when a %s lands during Confirm", async (_case, message) => {
+  const origin = "https://excalidraw.com";
+  const key = "editor:excalidraw";
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const guest = frame.contentWindow!;
+  const sent: unknown[] = [];
+  let port!: MessagePort;
+  guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
+    if (!(ports?.[0] instanceof MessagePort)) return;
+    port = ports[0];
+    port.onmessage = ({ data }) => {
+      if (data.type !== "createContent") return;
+      sent.push(data);
+      port.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+    };
+  };
+  const clear = registerAppCaptureTarget({
+    key,
+    appId: "excalidraw",
+    appName: "excalidraw",
+    token: "mounted",
+    kind: "editor-frame",
+    getElement: () => frame,
+  });
+  const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", origin + "/")!;
+  try {
+    setEditor("excalidraw", true);
+    window.dispatchEvent(
+      new MessageEvent("message", { origin, source: guest, data: { channel: "excalidraw:ready" } }),
+    );
+    port.postMessage({ type: "canvas", target }, []);
+    const context = await vi.waitFor(() => {
+      const prepared = appViewContextForSend("Draw an orange circle", null, "test", new Set(), {
+        editor: editorForSend("thread", "local"),
+      });
+      expect(prepared?.record.payload).toHaveProperty("createTarget");
+      return prepared!;
+    });
+    context.markDelivered();
+    const token = (context.record.payload as { createTarget: string }).createTarget;
+    vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+      port.postMessage({ ...message, target: "22345678-abcd-4000-8012-123456789012" }, []);
+      port.postMessage({
+        type: "selection",
+        item: { id: "after", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
+      });
+      await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("after"));
+      return true;
+    });
+    expect(
+      await createVisibleContentResult(
+        {
+          operation: "createContent",
+          target: token,
+          confirm: true,
+          elements: [{ type: "ellipse", x: 0, y: 0, width: 80, height: 80, color: "#ff8800" }],
+        },
+        "thread",
+        "local",
+        visible,
+      ),
+    ).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(requestConfirmDialog).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+  } finally {
+    vi.mocked(requestConfirmDialog).mockReset();
+    detach();
+    clear();
+    frame.remove();
+    port?.close();
+    setEditor(null);
+  }
+});
 
 it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.invalid"])(
   "checks the active frame and user input for paste and Excalidraw links on %s",

@@ -235,6 +235,7 @@ function quitFromSystem(
     Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ source });
       const electronApp = yield* ElectronApp.ElectronApp;
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
       const state = yield* DesktopState.DesktopState;
       yield* Ref.set(state.quitting, true);
       yield* logLifecycleInfo("system quit requested", { source });
@@ -250,7 +251,15 @@ function quitFromSystem(
       );
       const allowed = () => quit.phase === "allowed";
       if (allowed()) return;
-      const completed = yield* requestDesktopShutdownAndWait();
+      // A window close here would ask about unsaved work on a window nobody may see and cancel
+      // the quit; nobody can answer a signal, so destroy windows as a confirmed quit does.
+      const completed = yield* requestDesktopShutdownAndWait(
+        electronWindow.destroyAll.pipe(
+          Effect.catchCause((cause) =>
+            logLifecycleError("failed to destroy windows before system quit", { cause }),
+          ),
+        ),
+      );
       if (allowed()) return;
       quit.phase = "allowed";
       if (source === "shutdown" || !completed) yield* electronApp.exit(0);
@@ -400,12 +409,26 @@ export const make = DesktopLifecycle.of({
         Effect.ignore,
         Effect.forkScoped,
       );
-      yield* addScopedListener(process, "SIGINT", () => {
-        quitFromSystem("SIGINT", runEffect, quit);
-      });
-      yield* addScopedListener(process, "SIGTERM", () => {
-        quitFromSystem("SIGTERM", runEffect, quit);
-      });
+      const signals = [
+        ["SIGINT", () => quitFromSystem("SIGINT", runEffect, quit)],
+        ["SIGTERM", () => quitFromSystem("SIGTERM", runEffect, quit)],
+      ] as const;
+      for (const [signal, listener] of signals) yield* addScopedListener(process, signal, listener);
+      // Once ready, Electron's handler replaces Node's: it quits through before-quit, asking about
+      // unsaved work on windows nobody may see. Re-adding only these listeners reinstalls Node's;
+      // it also drops NodeRuntime.runMain's, which would interrupt the app mid-quit.
+      yield* electronApp.whenReady.pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            for (const [signal, listener] of signals) {
+              process.removeAllListeners(signal);
+              process.on(signal, listener);
+            }
+          }),
+        ),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
     }
 
     // Unscoped: the app scope closes before Electron exits, and every exit path must run this.

@@ -235,7 +235,31 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
   return result.response === 0 && !owner?.isDestroyed();
 }
 
-async function confirmEditorSetup(plan: EditorSetupPlan, owner?: Electron.WebContents) {
+// A window the user hid (Cmd+H) keeps the request waiting rather than declining it; the sheet
+// opens when the window is next shown. Closing the window or cancelling the request ends the wait.
+function waitUntilShown(parent: Electron.BrowserWindow, signal?: AbortSignal) {
+  return new Promise<boolean>((resolve) => {
+    const finish = (shown: boolean) => {
+      parent.off("show", onShow);
+      parent.off("closed", onClosed);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(shown);
+    };
+    const onShow = () => finish(!parent.isDestroyed() && parent.isFocusable());
+    const onClosed = () => finish(false);
+    const onAbort = () => finish(false);
+    parent.on("show", onShow);
+    parent.on("closed", onClosed);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
+async function confirmEditorSetup(
+  plan: EditorSetupPlan,
+  owner?: Electron.WebContents,
+  signal?: AbortSignal,
+) {
   const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
     import("electron"),
     import("../i18n/messages.ts"),
@@ -271,10 +295,29 @@ async function confirmEditorSetup(plan: EditorSetupPlan, owner?: Electron.WebCon
     defaultId: 0,
     cancelId: 1,
   };
-  const result = await (parent
-    ? dialog.showMessageBox(parent, options)
-    : dialog.showMessageBox(options));
-  return result.response === 0 && !owner?.isDestroyed();
+  if (parent && !parent.isDestroyed()) {
+    // A window that cannot take focus is kept out of reach on purpose, so decline: nothing is
+    // installed without the user seeing and approving this prompt.
+    if (!parent.isFocusable()) return false;
+    // A hidden window is not brought to the front for the sheet; wait until the user shows it.
+    if (!parent.isVisible() && !parent.isMinimized() && !(await waitUntilShown(parent, signal)))
+      return false;
+    // A sheet on a minimized or background window is never seen, so bring its window forward first.
+    if (parent.isMinimized()) parent.restore();
+    parent.show();
+    parent.focus();
+  }
+  if (signal?.aborted) return false;
+  const aborted = new Promise<false>((resolve) =>
+    signal?.addEventListener("abort", () => resolve(false), { once: true }),
+  );
+  const shown = (
+    parent
+      ? dialog.showMessageBox(parent, { ...options, ...(signal ? { signal } : {}) })
+      : dialog.showMessageBox(options)
+  ).then((result) => result.response === 0 && !owner?.isDestroyed());
+  // The native box can outlive the request where it does not honour the signal.
+  return Promise.race([shown, aborted]);
 }
 
 function resolveBundledEditorDir(
@@ -321,6 +364,7 @@ export const sourceRequest = Schema.Struct({
   action: Schema.Literals([
     "productionBuild",
     "cancelOpen",
+    "cancelApproval",
     "reviewedAdapt",
     "reviewedApply",
     "reviewedInspect",
@@ -519,6 +563,18 @@ export const sourceRequest = Schema.Struct({
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: the editorStatus frames key the user agreed to reload.
+  frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+  // editorViewOriginal: the user confirmed losing unsaved work in those frames.
+  consented: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: names one switch, so a later `cancel` can drop it before it happens.
+  switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  // editorViewOriginal: epoch ms from which the switch must not happen; its views thaw after.
+  expiresAt: Schema.optional(Schema.Finite),
+  // editorViewOriginal: drop the switch `switchId` instead of switching.
+  cancel: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: hold the views in other windows for `switchId` instead of switching.
+  hold: Schema.optional(Schema.Boolean),
   macApp: Schema.optional(
     Schema.Struct({
       name: Schema.String.check(Schema.isMaxLength(120)),
@@ -558,6 +614,8 @@ export const sourceRequest = Schema.Struct({
   nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   windowWidth: Schema.optional(Schema.Finite),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
+  // bounds: answer a picture of the placed app view instead of moving it.
+  still: Schema.optional(Schema.Literal(true)),
   rect: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -919,6 +977,8 @@ export function createSourceLauncher(
   let updating = false;
   let updateError: string | undefined;
   let disposed = false;
+  // The pending setup approval per app, so the card can cancel a prompt nobody can see.
+  const approvals = new Map<string, AbortController>();
   let view: ReturnType<typeof createT3View> | undefined;
   let previewing = false;
   // The installer describes the saved edition. Keep the open guest's original
@@ -1132,6 +1192,7 @@ export function createSourceLauncher(
             name: patch.name,
             description: patch.description,
             patch: entry.text,
+            ...(entry.replacement ? { replacement: entry.replacement } : {}),
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
@@ -1456,7 +1517,12 @@ export function createSourceLauncher(
         (id === "t3" ? busy === "applyDraft" || updating : editorEditions.building(id)),
     };
   }
-  function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+  // `commit` decides, inside the serialized work, whether a version switch still applies.
+  function handle(
+    request: typeof sourceRequest.Type,
+    owner?: Electron.WebContents,
+    commit?: (flip: () => void) => void | Promise<void>,
+  ) {
     if (request.action === "productionBuild") {
       const { id, command } = request;
       if (
@@ -1481,6 +1547,11 @@ export function createSourceLauncher(
       requesters.set(requestApp, owner);
     }
     if (request.action === "cancelOpen") return gets.cancel(request.requestId, owner);
+    if (request.action === "cancelApproval") {
+      const pending = request.id ? approvals.get(request.id) : undefined;
+      pending?.abort();
+      return Promise.resolve({ cancelled: !!pending });
+    }
     if (isBackgroundOpen) {
       const { id, requestId } = request;
       if (disposed || !request.background || !requestId || !owner)
@@ -1527,7 +1598,7 @@ export function createSourceLauncher(
       case "nativeExternalStatus":
         return dispatch(request, owner);
       default:
-        return withLocalModWork(() => dispatch(request, owner));
+        return withLocalModWork(() => dispatch(request, owner, undefined, commit));
     }
   }
   // The mode lives for the app session; AGENT_NATIVE_NATIVE_WINDOW_MODE sets the starting value.
@@ -1552,6 +1623,20 @@ export function createSourceLauncher(
       .catch(() => {});
   }
 
+  // A shell menu or dialog cannot draw over a native app view, so the view steps aside for it.
+  // The renderer shows this picture in its place, so the app does not blank out.
+  async function pictureOf(contents: Electron.WebContents | undefined) {
+    if (!contents) return undefined;
+    const picture = await Promise.race([
+      contents.capturePage(),
+      new Promise<undefined>((resolve) => {
+        // @effect-diagnostics-next-line globalTimers:off -- Bounds one capture; a stalled guest gives way.
+        setTimeout(resolve, 500);
+      }),
+    ]).catch(() => undefined);
+    return picture && !picture.isEmpty() ? picture.toDataURL() : undefined;
+  }
+
   async function dispatch(
     {
       action,
@@ -1561,6 +1646,7 @@ export function createSourceLauncher(
       slug,
       ids,
       rect,
+      still,
       theme,
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
@@ -1602,6 +1688,7 @@ export function createSourceLauncher(
     }: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
     target?: typeof pendingClient,
+    commit?: (flip: () => void) => void | Promise<void>,
   ) {
     if (disposed) throw new Error("Launcher closed.");
     // Only the initiating window and request should show progress, and only after consent.
@@ -2359,11 +2446,16 @@ export function createSourceLauncher(
               (action === "editorInstall" || (action === "editorPrepare" && !requestId));
             // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the prompt.
             const startedAt = Date.now();
+            let approval: AbortController | undefined;
             if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
             try {
-              const approved = !disposed && (await confirmEditorSetup(plan, owner));
+              approval = new AbortController();
+              approvals.set(plan.appId, approval);
+              const approved =
+                !disposed && (await confirmEditorSetup(plan, owner, approval.signal));
               cancelled = !approved || disposed;
             } finally {
+              if (approvals.get(plan.appId) === approval) approvals.delete(plan.appId);
               if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
             }
             if (!cancelled) reportPreparing();
@@ -2398,7 +2490,11 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus":
-          void editorEditions.ensureOriginal(id!).catch(() => undefined);
+          // The original is built once, after any pending native patch refresh, so it matches
+          // the base the app will serve. A skipped or failed refresh still gets one.
+          void refreshStale(id!)
+            .then(() => (disposed ? undefined : editorEditions.ensureOriginal(id!)))
+            .catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorStock": {
           // Fetches the release build pinned for this app. A kept edition stays in use.
@@ -2460,7 +2556,7 @@ export function createSourceLauncher(
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
         case "editorViewOriginal":
-          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true));
+          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true, commit));
         case "editorCheckpoints":
           return await editorEditions.checkpoints(id);
         case "editorCheckpointSave":
@@ -2570,8 +2666,10 @@ export function createSourceLauncher(
           if (!chosen) return { cancelled: true };
         }
         return tab.open(owner);
-      } else if (action === "bounds" && owner) tab.bounds(owner, rect ?? null);
-      else throw new Error("Invalid app tab request.");
+      } else if (action === "bounds" && owner) {
+        if (still) return { still: await pictureOf(tab.capture(owner)) };
+        tab.bounds(owner, rect ?? null);
+      } else throw new Error("Invalid app tab request.");
       return {};
     }
     if (
@@ -2585,6 +2683,7 @@ export function createSourceLauncher(
     }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
+      if (still) return { still: owner && (await pictureOf(view?.capture(owner))) };
       if (owner) view?.bounds(owner, rect ?? null, theme);
       return {};
     }
@@ -3034,17 +3133,34 @@ export function createSourceLauncher(
       checkingUpdate = false;
     }
   }
-  // Rebuild kept editions made against an older bundled native patch, once per launch, so
-  // they get the guest fixes this release ships. The update replays the user's edits and
-  // mods onto the new base. A failure leaves the last good edition serving, and Mods keeps
-  // offering the update.
+  // Rebuild kept editions made on an older bundled native patch, once per launch, replaying the
+  // user's edits and mods onto the new base. A failure keeps the last good edition serving and
+  // Mods keeps offering the update. Opening the app starts it early; a skipped one may run later.
+  // Resolves true when the refresh was skipped for now and may run later.
+  async function refreshStaleEdition(id: string) {
+    if (disposed) return false;
+    if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) return false;
+    if (installer.active(id) || (await builds.paused(id))) return true;
+    if (!(await editorEditions.nativeBaseChanged(id).catch(() => false)) || disposed) return false;
+    await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
+    return false;
+  }
+  const staleRefreshes = new Map<string, Promise<void>>();
+  function refreshStale(id: string) {
+    let refresh = staleRefreshes.get(id);
+    if (!refresh) {
+      refresh = refreshStaleEdition(id).then(
+        (skipped) => void (skipped && staleRefreshes.delete(id)),
+        () => void staleRefreshes.delete(id),
+      );
+      staleRefreshes.set(id, refresh);
+    }
+    return refresh;
+  }
   async function refreshStaleEditions() {
     for (const { id } of editorSourceSpecs) {
       if (disposed) return;
-      if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) continue;
-      if (installer.active(id) || (await builds.paused(id))) continue;
-      if (!(await editorEditions.nativeBaseChanged(id).catch(() => false))) continue;
-      await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
+      await refreshStale(id);
     }
   }
   // @effect-diagnostics-next-line globalTimers:off -- The launcher owns this one-shot timer and clears it on disposal.

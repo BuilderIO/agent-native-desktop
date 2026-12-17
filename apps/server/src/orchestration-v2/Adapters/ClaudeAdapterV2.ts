@@ -19,6 +19,7 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivity";
+import { summarizeAgentNativeToolCall } from "@t3tools/shared/appActionApproval";
 import { field, text } from "../unknownField.ts";
 import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from "../workflowAgentAnswers.ts";
 import {
@@ -4535,6 +4536,16 @@ function withoutTrailingHighSurrogate(text: string): string {
 }
 
 function summarizeClaudeToolRequest(toolName: string, input: ClaudeNativeToolInput): string {
+  const rawInput = claudeNativeToolInputValue(input);
+  const agentNativeSummary = summarizeAgentNativeToolCall(toolName, rawInput);
+  if (agentNativeSummary !== null) {
+    const serialized = jsonStringifyForTool(rawInput);
+    const body =
+      serialized.length <= 400
+        ? serialized
+        : `${withoutTrailingHighSurrogate(serialized.slice(0, 397))}...`;
+    return `${agentNativeSummary}\n\n${body}`;
+  }
   const command = firstStringInputField(input, ["command", "cmd", "script"]);
   if (command !== undefined) {
     return `${toolName}: ${withoutTrailingHighSurrogate(command.slice(0, 400))}`;
@@ -4543,7 +4554,7 @@ function summarizeClaudeToolRequest(toolName: string, input: ClaudeNativeToolInp
   if (path !== undefined) {
     return `${toolName}: ${withoutTrailingHighSurrogate(path.slice(0, 400))}`;
   }
-  const serialized = jsonStringifyForTool(claudeNativeToolInputValue(input));
+  const serialized = jsonStringifyForTool(rawInput);
   return serialized.length <= 400
     ? `${toolName}: ${serialized}`
     : `${toolName}: ${withoutTrailingHighSurrogate(serialized.slice(0, 397))}...`;
@@ -6915,8 +6926,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             },
           });
         });
-        // Only a turn's first API request is startup; later ones are the model at work.
-        const requestedTurns = new WeakSet<ActiveClaudeTurnContext>();
+        // Only a process's first API request is startup; a reused process is already connected.
+        const requestedQueries = new WeakSet<ClaudeAgentSdkQuerySession>();
         let connectingTurn: ActiveClaudeTurnContext | undefined;
 
         const persistAttachmentBudget = Effect.fnUntraced(function* (nativeThreadId: string) {
@@ -11462,9 +11473,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               if (
                 message.type === "system" &&
                 message.subtype === "status" &&
-                !requestedTurns.has(context)
+                !requestedQueries.has(input.query)
               ) {
-                requestedTurns.add(context);
+                requestedQueries.add(input.query);
                 connectingTurn = context;
                 yield* reportStartupPhase("connecting");
               }
@@ -13990,7 +14001,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ),
             ),
           );
-          // The SDK spawns the CLI per turn, so only the open waits for a provider update.
+          // The SDK spawns the CLI when a query opens, so only the open waits for a provider update.
           const { program, querySession } = yield* (
             adapterOptions.installationGate === undefined
               ? openQueryRuntime

@@ -50,6 +50,10 @@ export function useGetStage(app: string) {
   return useSyncExternalStore(subscribe, () => stages.get(app));
 }
 
+export function useGetStages() {
+  return useSyncExternalStore(subscribe, () => stages);
+}
+
 export function formatElapsed(startedAt: number, now: number) {
   const totalSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
   const minutes = Math.floor(totalSeconds / 60);
@@ -59,7 +63,7 @@ export function formatElapsed(startedAt: number, now: number) {
 
 const SHOW_ELAPSED_AFTER_MS = 10_000;
 
-function Elapsed({ startedAt }: { startedAt: number | undefined }) {
+export function Elapsed({ startedAt }: { startedAt: number | undefined }) {
   const [mountedAt] = useState(Date.now);
   const [now, setNow] = useState(Date.now);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The clock is the external source this label displays.

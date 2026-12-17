@@ -1002,6 +1002,95 @@ describe("Pi tool discovery permissions", () => {
     assert.equal(details[3], raw);
   });
 
+  it("summarizes Agent-Native canvas and editor approvals in plain language while preserving sha256 keys", async () => {
+    const bridge = await loadMcpBridge({
+      modern: true,
+      runtimeMode: "approval-required",
+      extraTools: [
+        { name: "agent_native_create_content", description: "Create content." },
+        { name: "agent_native_edit_selection", description: "Edit selection." },
+        { name: "agent_native_set_canvas_background", description: "Set canvas background." },
+      ],
+    });
+    const hook = bridge.handlers.get("tool_call") as unknown as (
+      event: { toolName: string; input: unknown },
+      ctx: { ui: { confirm: (title: string, detail: string) => Promise<boolean> } },
+    ) => Promise<{ block: boolean } | undefined>;
+    const prompts: Array<{ title: string; detail: string }> = [];
+    const ask = (toolName: string, input: unknown) =>
+      hook(
+        { toolName, input },
+        {
+          ui: {
+            confirm: async (title, detail) => {
+              prompts.push({ title, detail });
+              return false;
+            },
+          },
+        },
+      );
+
+    const largeScene = {
+      target: "97710479-d4a3-4b11-9e01-abc123",
+      elements: [
+        { type: "frame", name: "Winter Cottage", x: 0, y: 0, width: 1200, height: 800 },
+        ...Array.from({ length: 30 }, (_, index) => ({
+          type: index % 2 === 0 ? "rectangle" : "ellipse",
+          name: index === 0 ? "Door Step" : `Layer ${index}`,
+          x: 100 + index * 10,
+          y: 200 + index * 10,
+          width: 100,
+          height: 80,
+        })),
+      ],
+    };
+    const res1 = await ask("mcp__t3-code__agent_native_create_content", largeScene);
+    assert.equal(res1?.block, true);
+    assert.equal(prompts[0]?.title, "Allow mcp__t3-code__agent_native_create_content?");
+    assert.isTrue(
+      prompts[0]!.detail.startsWith(
+        "Create 1 frame (Winter Cottage) with 15 rectangles, 15 ellipses in the open app.\n\n{",
+      ),
+    );
+    assert.match(prompts[0]!.detail, /more characters not shown \(sha256 [0-9a-f]{64}\)$/);
+
+    // Excalidraw sibling app: 4 shapes including diamond & triangle
+    await ask("mcp__t3_code__agent_native_create_content", {
+      target: "board-1",
+      elements: [
+        { type: "rectangle", x: 0, y: 0, width: 80, height: 40 },
+        { type: "ellipse", x: 100, y: 0, width: 60, height: 60 },
+        { type: "diamond", x: 200, y: 0, width: 80, height: 80 },
+        { type: "triangle", x: 300, y: 0, width: 80, height: 80 },
+      ],
+    });
+    assert.isTrue(
+      prompts[1]!.detail.startsWith(
+        "Add 4 editable objects (1 rectangle, 1 circle, 1 diamond, 1 triangle) to the canvas.\n\n{",
+      ),
+    );
+
+    // PhotoCraft / FigCraft selection edit + Excalidraw background
+    await ask("mcp__t3-code__agent_native_edit_selection", {
+      target: "sel-1",
+      name: "Hero Title",
+      fill: "#1e293b",
+      opacity: 0.75,
+    });
+    assert.isTrue(
+      prompts[2]!.detail.startsWith(
+        'Edit the selected object (rename to "Hero Title", fill #1e293b, opacity 75%).\n\n{',
+      ),
+    );
+    await ask("mcp__t3-code__agent_native_set_canvas_background", { color: "#0f172a" });
+    assert.isTrue(prompts[3]!.detail.startsWith("Change the canvas background to #0f172a.\n\n{"));
+
+    // User extension overriding the tool name must NOT receive the trusted bridge summary
+    bridge.setBridgeSourcePath("/user/replacement.ts");
+    await ask("mcp__t3-code__agent_native_set_canvas_background", { color: "#ffffff" });
+    assert.equal(prompts[4]!.detail, JSON.stringify({ color: "#ffffff" }, null, 2));
+  });
+
   it.each(["approval-required", "auto-accept-edits", "auto"])(
     "allows annotated T3 reads in %s while gating mutations and replacements",
     async (runtimeMode) => {

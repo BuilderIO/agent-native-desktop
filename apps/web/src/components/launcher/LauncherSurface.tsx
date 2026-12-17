@@ -38,6 +38,7 @@ import {
   isNativeApp,
   setPickerOpen,
   isChatShown,
+  liveTab,
   setTabEdition,
   useLibrary,
 } from "./library";
@@ -55,6 +56,7 @@ import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
 import { LocalWebAskDialog } from "./LocalWebAskDialog";
+import { trackAppRestart } from "./appRestarts";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
@@ -284,7 +286,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
-  const reloadEdition = async (id: string) => {
+  const reloadEditionNow = async (id: string) => {
     if (id === "hyperframes" || id === "opencode" || isLocalWebId(id)) {
       try {
         await source({ action: "close", id });
@@ -297,7 +299,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
             ? gt("OpenCode stopped. Reopen it to continue.")
             : isLocalWebId(id)
               ? gt("{name} stopped. Reopen it to continue.", {
-                  name: tabs.find((entry) => entry.app.id === id)?.app.name ?? "",
+                  name: liveTab(id)?.app.name ?? "",
                 })
               : gt("HyperFrames stopped. Reopen it to continue editing."),
         );
@@ -306,7 +308,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
       return;
     }
-    const currentTab = tabs.find((entry) => entry.app.id === id);
+    // Read the live tab. A reload queued behind another runs after the first one changed the tab,
+    // and the render-time list would still show the old address.
+    const currentTab = liveTab(id);
     if (currentTab && !currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
       let reply: Awaited<ReturnType<typeof source>>;
       try {
@@ -388,6 +392,34 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     }
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
   };
+  // A second reload that closes the app while the first is still starting aborts that start, and
+  // the failed start would close the whole pane. Reload one at a time per app, and let a reload
+  // queued behind a running one serve every later request, because it reads the latest folder.
+  const reloadSlots = useRef(
+    new Map<string, { running?: Promise<void> | undefined; queued?: Promise<void> | undefined }>(),
+  );
+  const reloadEdition = (id: string): Promise<void> => trackAppRestart(id, () => queueReload(id));
+  const queueReload = (id: string): Promise<void> => {
+    const slot = reloadSlots.current.get(id) ?? {};
+    reloadSlots.current.set(id, slot);
+    if (slot.queued) return slot.queued;
+    const start = () => {
+      const run = reloadEditionNow(id)
+        .catch(() => {})
+        .finally(() => {
+          if (slot.running === run) slot.running = undefined;
+        });
+      slot.running = run;
+      return run;
+    };
+    if (!slot.running) return start();
+    const queued = slot.running.then(() => {
+      slot.queued = undefined;
+      return start();
+    });
+    slot.queued = queued;
+    return queued;
+  };
   const tab = tabs.find((t) => t.app.id === active);
   // Keep the workspace mounted when the first editor opens or the last one closes.
   const listing = panel === "chat" && active && proposalMessage && proposalWorkspace;
@@ -457,6 +489,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     appId={app.id}
                     pending={pendingMods}
                     onReload={() => void reloadEdition(app.id)}
+                    notice={!drawer}
                   />
                 ) : null}
                 {isLocalApp(app) ? (

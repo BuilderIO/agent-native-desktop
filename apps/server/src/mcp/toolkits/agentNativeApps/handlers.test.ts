@@ -19,6 +19,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
@@ -107,7 +108,19 @@ const run = <A, E>(
     /** Refuses opens that name a profile, like a browser pane that lists only its own profiles. */
     readonly rejectsProfiles?: boolean;
     readonly planMode?: boolean;
-    readonly editorTurn?: { appId: string; prompt: string; runId: RunId; provider?: string };
+    readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+    readonly editorTurn?: {
+      appId: string;
+      prompt: string;
+      runId: RunId;
+      provider?: string;
+      /** Messages steered into the running turn, in order, after the one that started it. */
+      steers?: ReadonlyArray<{
+        readonly prompt: string;
+        readonly creationSource?: "web" | "server";
+        readonly view?: { readonly appId: string; readonly sourceEditor?: string } | undefined;
+      }>;
+    };
     readonly call?: (
       tool: string,
       args: unknown,
@@ -286,36 +299,63 @@ const run = <A, E>(
                   messageRoles: ["user"],
                 });
                 const turn = appsOverrides.editorTurn;
+                const userMessage = (
+                  suffix: string,
+                  text: string,
+                  seconds: number,
+                  creationSource: "web" | "server",
+                  view: { readonly appId: string; readonly sourceEditor?: string } | undefined,
+                ) => ({
+                  id: MessageId.make("message:" + shell.activeRunId + suffix),
+                  threadId: id,
+                  runId: shell.activeRunId,
+                  nodeId: null,
+                  createdBy: "user" as const,
+                  creationSource,
+                  role: "user" as const,
+                  text,
+                  attachments: [],
+                  streaming: false,
+                  createdAt: DateTime.add(shell.createdAt, { seconds }),
+                  updatedAt: shell.updatedAt,
+                  ...(view
+                    ? {
+                        context: {
+                          version: 1 as const,
+                          records: [
+                            {
+                              version: 1 as const,
+                              contextId: ComposerContextId.make(
+                                "view" + suffix.replaceAll(":", "-"),
+                              ),
+                              kind: "app-view" as const,
+                              label: "Editor",
+                              payload: view,
+                            },
+                          ],
+                        },
+                      }
+                    : {}),
+                });
+                const steers = (turn?.steers ?? []).map((steer, index) =>
+                  userMessage(
+                    ":steer" + (index + 1),
+                    steer.prompt,
+                    index + 1,
+                    steer.creationSource ?? "web",
+                    steer.view,
+                  ),
+                );
                 return {
                   ...McpToolAccessTestkit.idleThreadProjection(shell),
+                  // Newest first, so a check that trusts storage order instead of time fails.
                   messages: turn
                     ? [
-                        {
-                          id: MessageId.make("message:" + shell.activeRunId),
-                          threadId: id,
-                          runId: shell.activeRunId,
-                          nodeId: null,
-                          createdBy: "user" as const,
-                          creationSource: "web" as const,
-                          role: "user" as const,
-                          text: turn.prompt,
-                          attachments: [],
-                          streaming: false,
-                          createdAt: shell.createdAt,
-                          updatedAt: shell.updatedAt,
-                          context: {
-                            version: 1 as const,
-                            records: [
-                              {
-                                version: 1 as const,
-                                contextId: ComposerContextId.make("view"),
-                                kind: "app-view" as const,
-                                label: "Editor",
-                                payload: { appId: turn.appId, sourceEditor: "attached" },
-                              },
-                            ],
-                          },
-                        },
+                        ...steers.toReversed(),
+                        userMessage("", turn.prompt, 0, "web", {
+                          appId: turn.appId,
+                          sourceEditor: "attached",
+                        }),
                       ]
                     : [],
                 };
@@ -324,6 +364,7 @@ const run = <A, E>(
               Effect.sync(() => ({
                 ...McpToolAccessTestkit.liveThreadShell(id, {
                   ...(appsOverrides.planMode ? { interactionMode: "plan" } : {}),
+                  ...(appsOverrides.runtimeMode ? { runtimeMode: appsOverrides.runtimeMode } : {}),
                   ...(appsOverrides.editorTurn
                     ? {
                         runtimeMode: "auto",
@@ -701,6 +742,56 @@ describe("agent_native_create_content", () => {
       { type: "text", x: 0, y: 0, width: 140, height: 32, color: "#202122", text: "Plan" },
     ],
   };
+  it.effect.each([
+    { response: { applied: true }, attributes: { "canvas.create.applied": true } },
+    {
+      response: { applied: false, reason: "grant-revoked" },
+      attributes: { "canvas.create.applied": false, "canvas.create.reason": "grant-revoked" },
+    },
+    {
+      response: { applied: false, reason: "#element-7" },
+      attributes: { "canvas.create.applied": false, "canvas.create.reason": "unknown" },
+    },
+    {
+      response: { applied: false },
+      attributes: { "canvas.create.applied": false, "canvas.create.reason": "legacy" },
+    },
+  ])(
+    "traces the create outcome $attributes without changing the result",
+    ({ response, attributes }) => {
+      const spans: Array<Tracer.NativeSpan> = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      return run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_create_content", input).pipe(
+              Effect.withTracer(tracer),
+            );
+            expect(Object.keys(result.structuredContent ?? {}).toSorted()).toEqual([
+              "applied",
+              "message",
+            ]);
+            expect(result.structuredContent).toMatchObject({ applied: response.applied });
+            const create = spans.find((span) => span.name === "AgentNativeApps.createContent");
+            expect(
+              Object.fromEntries(
+                [...(create?.attributes ?? [])].filter(([key]) => key.startsWith("canvas.create.")),
+              ),
+            ).toEqual(attributes);
+          }),
+        [],
+        undefined,
+        { paneResponse: () => response },
+      );
+    },
+  );
   it.effect("refuses a plan-mode write even with preview access", () =>
     run(
       ["preview"],
@@ -722,6 +813,72 @@ describe("agent_native_create_content", () => {
         expect(result.isError).toBe(true);
         expect(invocations).toHaveLength(0);
       }),
+    ),
+  );
+  it.effect("skips confirmation in Auto and still asks below it", () =>
+    Effect.gen(function* () {
+      for (const [runtimeMode, confirm] of [
+        ["auto", false],
+        ["full-access", false],
+        ["auto-accept-edits", true],
+        ["approval-required", true],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              yield* call("agent_native_create_content", input);
+              expect(invocations[0]?.input).toMatchObject({ confirm });
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+          { runtimeMode },
+        );
+      }
+    }),
+  );
+  it.effect("tells the model a busy editor is busy, not that approval was missing", () =>
+    Effect.gen(function* () {
+      for (const [reason, busy] of [
+        ["post-busy", true],
+        ["dialog-declined", false],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              const created = yield* call("agent_native_create_content", input);
+              const updated = yield* call("agent_native_update_elements", {
+                elements: [{ id: "a", text: "Hi" }],
+              });
+              for (const result of [created, updated]) {
+                expect(result.structuredContent).toMatchObject({ applied: false });
+                const message = text(result);
+                expect(message.includes("busy")).toBe(busy);
+                expect(/approval|not confirmed|unconfirmed/i.test(message)).toBe(!busy);
+              }
+            }),
+          [],
+          undefined,
+          { paneResponse: () => ({ applied: false, reason }) },
+        );
+      }
+    }),
+  );
+  it.effect("tells the model to wait when the person is typing in the label it updates", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_update_elements", {
+            elements: [{ id: "a", text: "Hi" }],
+          });
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toMatch(/typing in that label.*read the elements again/i);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason: "guest-label-editing" }) },
     ),
   );
   it.effect(
@@ -1080,6 +1237,90 @@ describe("agent_native_app_open", () => {
       }),
   );
 
+  it.effect(
+    "prepares a steered refinement against the turn's editor, keyed by the latest message",
+    () =>
+      Effect.gen(function* () {
+        for (const view of [
+          undefined,
+          { appId: "excalidraw", sourceEditor: "attached" },
+          { appId: "excalidraw" },
+        ]) {
+          const runId = RunId.make("run:steered");
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_prepare_source", {});
+                expect(result.structuredContent, text(result)).toMatchObject({
+                  prepared: true,
+                  workspace: "/managed/excalidraw",
+                });
+                expect(invocations).toHaveLength(1);
+                expect(invocations[0]).toMatchObject({
+                  operation: "workspaceApp",
+                  input: {
+                    operation: "prepareSource",
+                    appId: "excalidraw",
+                    runId,
+                    messageId: "message:" + runId + ":steer2",
+                  },
+                });
+              }),
+            [],
+            { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+            {
+              editorTurn: {
+                appId: "excalidraw",
+                prompt: "Change UI Library to My Library",
+                runId,
+                steers: [
+                  { prompt: "Actually make that label Shape Library instead.", view },
+                  { prompt: "And keep the icon." },
+                ],
+              },
+              paneResponse: () => ({ workspace: "/managed/excalidraw" }),
+            },
+          );
+        }
+      }),
+  );
+
+  it.effect(
+    "declines a steer that names another app, a prepared source, or came from outside the chat",
+    () =>
+      Effect.gen(function* () {
+        for (const steer of [
+          { prompt: "Change T3 instead", view: { appId: "t3", sourceEditor: "attached" } },
+          { prompt: "Use my copy", view: { appId: "excalidraw", sourceEditor: "prepared" } },
+          { prompt: "Change the T3 sidebar", view: { appId: "t3" } },
+          { prompt: "Approved, go on", creationSource: "server" as const },
+        ]) {
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_prepare_source", {});
+                expect(result.structuredContent).toMatchObject({ prepared: false });
+                expect(text(result)).toContain("No eligible editor is attached to this turn");
+                expect(invocations).toHaveLength(0);
+              }),
+            [],
+            { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+            {
+              editorTurn: {
+                appId: "excalidraw",
+                prompt: "Change UI Library to My Library",
+                runId: RunId.make("run:steered"),
+                steers: [steer],
+              },
+              paneResponse: () => ({ workspace: "/managed/excalidraw" }),
+            },
+          );
+        }
+      }),
+  );
+
   it.effect("returns the reloaded app's screenshot so the agent checks it before replying", () =>
     run(
       ["preview"],
@@ -1136,6 +1377,7 @@ describe("agent_native_app_open", () => {
               const result = yield* call("agent_native_apply_source", {});
               expect(result.structuredContent).toMatchObject({ applied: true, loaded: false });
               expect(text(result)).toContain("saved, not done");
+              expect(text(result)).toContain("Reopen");
               expect(text(result)).not.toMatch(/reloaded|Review|Keep|Build preview/);
               expect(invocations).toHaveLength(1);
             }),

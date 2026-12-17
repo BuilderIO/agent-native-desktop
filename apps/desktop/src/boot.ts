@@ -3,6 +3,15 @@ const path = require("node:path") as typeof import("node:path");
 const fs = require("node:fs") as typeof import("node:fs");
 const os = require("node:os") as typeof import("node:os");
 const inspector = require("node:inspector") as { close(): void; url(): string | undefined };
+// Electron answers an uncaught main-process error with a modal and leaves the process idle, so a
+// launch that boot refuses reports why and exits instead.
+function failBoot(error: unknown) {
+  process.stderr.write(
+    `Agent Native could not start: ${error instanceof Error ? error.message : String(error)}\n`,
+  );
+  process.exit(1);
+}
+process.on("uncaughtException", failBoot);
 const { parseAppUrlOverrides } =
   require("@agent-native/shell/appUrlOverrides") as typeof import("@agent-native/shell/appUrlOverrides");
 const desktopSmokeFlag = "--agent-native-desktop-smoke";
@@ -462,5 +471,6 @@ if (desktopSmoke) {
 } else if (isolated) {
   require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
 }
+process.off("uncaughtException", failBoot);
 require("./compileCache.cjs");
 require("./main.cjs");

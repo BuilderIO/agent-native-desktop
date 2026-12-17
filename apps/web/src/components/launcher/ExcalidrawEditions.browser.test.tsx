@@ -6,10 +6,11 @@ import { ExcalidrawEditions } from "./ExcalidrawEditions";
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   updated: vi.fn(),
+  settled: vi.fn(),
   busy: vi.fn(),
 }));
 
-vi.mock("./library", () => ({ setTabEdition: mocks.updated }));
+vi.mock("./library", () => ({ setTabEdition: mocks.updated, settleTabMods: mocks.settled }));
 vi.mock("./sourceClient", () => ({ source: mocks.status }));
 vi.mock("./reviewedGetQueue", () => ({
   subscribeToGets: () => () => {},
@@ -81,7 +82,13 @@ it("refreshes an occupied local editor once after Get and waits for the new gues
   expect(mocks.updated).not.toHaveBeenCalled();
   ready(guest);
   ready(guest);
-  expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "0.18.1", true);
+  expect(mocks.updated).toHaveBeenCalledExactlyOnceWith(
+    "excalidraw",
+    url,
+    "0.18.1",
+    true,
+    expect.any(Set),
+  );
 });
 
 it("moves a website tab to the saved local edition without pending mods", async () => {
@@ -108,4 +115,130 @@ it("moves a website tab to the saved local edition without pending mods", async 
   await vi.waitFor(() =>
     expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "2", true),
   );
+});
+
+it("asks again while the host is still building and then reloads the saved edition", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  const saved = { editionUrl: url, saved: true, activeVersion: "3" };
+  mocks.busy.mockReset().mockReturnValue(false);
+  mocks.updated.mockReset();
+  mocks.status
+    .mockReset()
+    .mockResolvedValueOnce({ ...saved, building: true })
+    .mockResolvedValue(saved);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible pending={new Set(["code"])} />
+    </GTProvider>,
+  );
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
+  expect(mocks.status.mock.calls.length).toBeGreaterThan(1);
+});
+
+it("counts a reloaded frame's changes as loaded even when a quick Get cancels the wait", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  mocks.busy.mockReset().mockReturnValue(false);
+  mocks.updated.mockReset();
+  mocks.settled.mockReset();
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "3" });
+  const pending = new Set(["code"]);
+  const view = (changes = pending) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible pending={changes} />
+    </GTProvider>
+  );
+  mocks.busy.mockReturnValue(true);
+  await using screen = await render(view(new Set(["code", "dark"])));
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  mocks.busy.mockReturnValue(false);
+  await screen.rerender(view(new Set(["code", "dark"])));
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
+  // The frame loads the saved edition, then the next Get starts before it reports ready.
+  frame.dispatchEvent(new Event("load"));
+  expect(mocks.settled).toHaveBeenCalledExactlyOnceWith("excalidraw", new Set(["code", "dark"]));
+  mocks.busy.mockReturnValue(true);
+  await screen.rerender(view(new Set(["code", "dark"])));
+  expect(mocks.updated).not.toHaveBeenCalled();
+});
+
+it("counts a Remove's reload as loaded when its frame loads after a quick Get cancelled the wait", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  mocks.busy.mockReset().mockReturnValue(true);
+  mocks.updated.mockReset();
+  mocks.settled.mockReset();
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "3" });
+  const view = (changes: ReadonlySet<string>) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible pending={changes} />
+    </GTProvider>
+  );
+  const removed = new Set(["code"]);
+  await using screen = await render(view(removed));
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  mocks.busy.mockReturnValue(false);
+  await screen.rerender(view(removed));
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
+  // The guest accepted the reload and is navigating when Get starts, before the frame's load event.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      origin,
+      source: frame.contentWindow,
+      data: { channel: "excalidraw:reload-started" },
+    }),
+  );
+  mocks.busy.mockReturnValue(true);
+  await screen.rerender(view(removed));
+  expect(post).toHaveBeenLastCalledWith({ channel: "excalidraw:cancel-reload" }, origin);
+  expect(mocks.settled).not.toHaveBeenCalled();
+  // The guest had already navigated, so the frame now runs the Remove's edition.
+  frame.dispatchEvent(new Event("load"));
+  expect(mocks.settled).toHaveBeenCalledExactlyOnceWith("excalidraw", removed);
+  expect(mocks.updated).not.toHaveBeenCalled();
+});
+
+it("stops listening for a reload the guest declined, so a later load settles nothing", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  mocks.busy.mockReset().mockReturnValue(true);
+  mocks.updated.mockReset();
+  mocks.settled.mockReset();
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "3" });
+  const view = (changes: ReadonlySet<string>) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible pending={changes} />
+    </GTProvider>
+  );
+  const pending = new Set(["code"]);
+  await using screen = await render(view(pending));
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  mocks.busy.mockReturnValue(false);
+  await screen.rerender(view(pending));
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
+  // An unsaved guest never announces a reload. Get cancels the wait.
+  mocks.busy.mockReturnValue(true);
+  await screen.rerender(view(pending));
+  // A later load of this frame (Cmd+R, crash recovery) is not this reload.
+  frame.dispatchEvent(new Event("load"));
+  expect(mocks.settled).not.toHaveBeenCalled();
+  expect(mocks.updated).not.toHaveBeenCalled();
 });

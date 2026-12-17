@@ -39,3 +39,23 @@ it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
     }
   },
 );
+
+it.each(editorSourceSpecs.filter((entry) => entry.previousReviewedPatchSha256?.length))(
+  "$id: every earlier reviewed version ships its exact patch",
+  async (spec) => {
+    const dir = NodePath.join(
+      mods,
+      editorModsName(spec.id),
+      packageForPatch(spec.id, spec.reviewedPatchSha256!)!.id,
+      "previous",
+    );
+    expect(NodeFS.readdirSync(dir).toSorted()).toEqual(
+      spec.previousReviewedPatchSha256!.map((digest) => digest + ".patch").toSorted(),
+    );
+    for (const digest of spec.previousReviewedPatchSha256!) {
+      const text = NodeFS.readFileSync(NodePath.join(dir, digest + ".patch"), "utf8");
+      expect(NodeCrypto.hash("sha256", text)).toBe(digest);
+      expect(validEditorPatch(spec, text)).toBe(true);
+    }
+  },
+);

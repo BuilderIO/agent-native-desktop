@@ -35,6 +35,7 @@ import {
 
 import {
   type CustomModelDefinition,
+  isCurrentChatModel,
   readCustomModelEntries,
   toCustomModelSetting,
 } from "@t3tools/shared/model";
@@ -235,21 +236,33 @@ export function deriveProviderModelsForDisplay(input: {
       model.isCustom ? Result.succeed([model.slug, model] as const) : Result.failVoid,
     ),
   );
-  const serverModels = input.liveModels?.filter((model) => !model.isCustom) ?? [];
-  const serverSlugs = new Set(serverModels.map((model) => model.slug));
-  const customModels = input.customModels.flatMap((entry) =>
-    serverSlugs.has(entry.slug)
-      ? []
-      : [
-          {
-            slug: entry.slug,
-            name: entry.name,
-            isCustom: true,
-            capabilities:
-              entry.capabilities ?? liveCustomModelsBySlug.get(entry.slug)?.capabilities ?? null,
-          },
-        ],
+  const customSlugs = new Set(input.customModels.map((entry) => entry.slug));
+  const rawServerModels = input.liveModels?.filter((model) => !model.isCustom) ?? [];
+  const hiddenBuiltInBySlug = new Map(
+    rawServerModels
+      .filter((model) => model.isLegacy || !isCurrentChatModel(model.slug, model.name))
+      .map((model) => [model.slug, model] as const),
   );
+  const serverModels = rawServerModels.filter(
+    (model) => !(hiddenBuiltInBySlug.has(model.slug) && customSlugs.has(model.slug)),
+  );
+  const serverSlugs = new Set(serverModels.map((model) => model.slug));
+  const customModels = input.customModels.flatMap((entry) => {
+    if (serverSlugs.has(entry.slug)) return [];
+    const hiddenBuiltIn = hiddenBuiltInBySlug.get(entry.slug);
+    return [
+      {
+        slug: entry.slug,
+        name: hiddenBuiltIn && entry.name === entry.slug ? hiddenBuiltIn.name : entry.name,
+        isCustom: true,
+        capabilities:
+          entry.capabilities ??
+          liveCustomModelsBySlug.get(entry.slug)?.capabilities ??
+          hiddenBuiltIn?.capabilities ??
+          null,
+      },
+    ];
+  });
   return [...serverModels, ...customModels];
 }
 

@@ -101,8 +101,10 @@ it.each([
     await expect.element(gallery).toBeVisible();
     expect(gallery.element().querySelector("img")?.src).toBe(src);
     for (const frame of gallery.element().querySelectorAll("button")) {
+      const img = frame.querySelector("img")!;
+      await img.decode();
       const { width, height } = frame.getBoundingClientRect();
-      expect(width / height).toBeCloseTo(1.6, 2);
+      expect(width / height).toBeCloseTo(img.naturalWidth / img.naturalHeight, 2);
     }
     await get.click();
     expect(select).toHaveBeenCalledOnce();
@@ -224,7 +226,7 @@ it("keeps Git and Calendar descriptions on the page without tinted panels or obs
 });
 
 it.each([320, 1100])(
-  "stacks app screenshots on narrow surfaces and scrolls horizontally on wide surfaces at %i px",
+  "keeps all screenshots in one proportional scrolling strip at %i px",
   async (width) => {
     await page.viewport(width + 40, 820);
     const view = (id: string) => (
@@ -237,6 +239,7 @@ it.each([320, 1100])(
     await using screen = await render(view("figcraft"));
     for (const [id, count] of [
       ["figcraft", 4],
+      ["designcraft", 3],
       ["drawdb", 1],
       ["forms-2", 0],
     ] as const) {
@@ -246,29 +249,26 @@ it.each([320, 1100])(
       expect(screen.container.scrollWidth).toBeLessThanOrEqual(width + 40);
       const more = screen.getByRole("button", { name: "Show more", exact: true });
       const shots = screen.getByRole("button", { name: /^Enlarge / });
-      if (width === 320 && count > 2) {
-        expect(shots.elements()).toHaveLength(2);
-        await more.click();
-        expect(shots.elements()).toHaveLength(count);
-        await screen.getByRole("button", { name: "Show less" }).click();
-        expect(shots.elements()).toHaveLength(2);
-        await more.click();
-      } else expect(more.query()).toBeNull();
+      expect(more.query()).toBeNull();
       const frames = shots.elements();
       expect(frames).toHaveLength(count);
       if (count === 0) continue;
       const strip = frames[0]!.parentElement!;
       const top = frames[0]!.getBoundingClientRect().top;
-      for (const [index, frame] of frames.entries()) {
+      for (const frame of frames) {
+        const img = frame.querySelector("img")!;
+        await img.decode();
         const rect = frame.getBoundingClientRect();
-        if (width === 320 && index > 0)
-          expect(rect.top).toBeGreaterThan(frames[index - 1]!.getBoundingClientRect().bottom);
-        else expect(rect.top).toBeCloseTo(top);
-        expect(rect.width / rect.height).toBeCloseTo(1.6, 2);
+        expect(rect.top).toBeCloseTo(top);
+        expect(rect.height).toBe(frames[0]!.getBoundingClientRect().height);
+        expect(rect.width / rect.height).toBeCloseTo(img.naturalWidth / img.naturalHeight, 2);
         expect(rect.bottom).toBeLessThan(text.getBoundingClientRect().top);
       }
-      if (width === 320) expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
-      else if (count > 1) {
+      if (id === "designcraft") {
+        const widths = frames.map((frame) => frame.getBoundingClientRect().width);
+        expect(Math.max(...widths)).toBeGreaterThan(Math.min(...widths) * 1.9);
+      }
+      if (count > 1) {
         expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
         expect(getComputedStyle(strip).overflowX).toBe("auto");
       }

@@ -170,7 +170,7 @@ function makeFakeBrowserWindow() {
     isMaximized: vi.fn(() => false),
     isMinimized: vi.fn(() => false),
     isVisible: vi.fn(() => true),
-    loadURL: vi.fn(() => Promise.resolve()),
+    loadURL: vi.fn<(url: string) => Promise<void>>(() => Promise.resolve()),
     maximize: vi.fn(),
     on: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
       registerWindowListener(eventName, listener, false);
@@ -550,6 +550,7 @@ const makeSplashScenario = (createOutcomes: readonly (Electron.BrowserWindow | n
           }),
         ),
       ),
+      Layer.merge(DesktopState.layer),
     );
 
     return { layer, createCalls, mainWindow, revealedWindows } as const;
@@ -1293,7 +1294,7 @@ describe("DesktopWindow", () => {
         if (!close) {
           return yield* Effect.die("window close listener was not registered");
         }
-        close();
+        close({ preventDefault: () => {} });
         yield* Effect.promise(() => Promise.resolve());
 
         assert.deepEqual(mainWindowBoundsUpdates, [{ x: 220, y: 140, width: 1380, height: 920 }]);
@@ -1395,7 +1396,7 @@ describe("DesktopWindow", () => {
           return yield* Effect.die("window lifecycle listeners were not registered");
         }
 
-        close();
+        close({ preventDefault: () => {} });
         yield* Effect.promise(() => Promise.resolve());
         assert.deepEqual(mainWindowBoundsUpdates, []);
 
@@ -1638,7 +1639,7 @@ describe("DesktopWindow", () => {
         if (!close) {
           return yield* Effect.die("window close listener was not registered");
         }
-        close();
+        close({ preventDefault: () => {} });
         yield* Deferred.await(writeStarted);
         fakeWindow.isDestroyed.mockReturnValue(true);
 
@@ -1691,7 +1692,7 @@ describe("DesktopWindow", () => {
         if (!close) {
           return yield* Effect.die("window close listener was not registered");
         }
-        close();
+        close({ preventDefault: () => {} });
         yield* Effect.promise(() => Promise.resolve());
 
         assert.deepEqual(invocationOrder, [0, 1]);
@@ -2051,6 +2052,79 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("lets only the focused local FigCraft and Excalidraw frames copy from a click", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const answerPermission = vi.mocked(
+          fakeWindow.window.webContents.session.setPermissionRequestHandler,
+        ).mock.lastCall?.[0];
+        if (!answerPermission) {
+          return yield* Effect.die("permission request handler was not registered");
+        }
+        const scheme = new URL(fakeWindow.window.webContents.getURL()).protocol;
+        const figcraft = scheme + "//figcraft.artcraft.invalid/";
+        const excalidraw = scheme + "//excalidraw.artcraft.invalid/";
+        // The shell answers whether a click is live; nothing here reaches the OS clipboard.
+        const ask = (
+          url: string,
+          {
+            permission = "clipboard-sanitized-write",
+            clicked = true,
+            focused = true,
+            focusedUrl = url,
+          }: {
+            permission?: "clipboard-sanitized-write" | "clipboard-read";
+            clicked?: boolean;
+            focused?: boolean;
+            focusedUrl?: string;
+          } = {},
+        ) =>
+          new Promise<boolean>((resolve) => {
+            const mainFrame = { executeJavaScript: vi.fn(async () => clicked) };
+            const contents = {
+              mainFrame,
+              focusedFrame: { url: focusedUrl, parent: mainFrame },
+              getURL: fakeWindow.window.webContents.getURL,
+              isDestroyed: () => false,
+              isFocused: () => focused,
+            };
+            answerPermission(contents as unknown as Electron.WebContents, permission, resolve, {
+              isMainFrame: false,
+              requestingUrl: url,
+            } as Parameters<typeof answerPermission>[3]);
+          });
+
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft)));
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft + "?control")));
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft + "boards/1?control#layer")));
+        assert.isTrue(yield* Effect.promise(() => ask(excalidraw)));
+        for (const denied of [
+          scheme + "//figcraft.artcraft.invalid:8080/",
+          scheme + "//photocraft.artcraft.invalid/",
+          "https://figcraft.artcraft.invalid/",
+        ]) {
+          assert.isFalse(yield* Effect.promise(() => ask(denied)), denied);
+        }
+        assert.isFalse(
+          yield* Effect.promise(() => ask(figcraft, { permission: "clipboard-read" })),
+        );
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { clicked: false })));
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { focused: false })));
+        // A FigCraft frame in a background tab cannot write while another frame has focus.
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { focusedUrl: excalidraw })));
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("offers to copy the bare address when right-clicking a mailto link", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
@@ -2111,9 +2185,21 @@ describe("DesktopWindow", () => {
 
         yield* Effect.gen(function* () {
           const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          const state = yield* DesktopState.DesktopState;
+          const splashHtml = () =>
+            decodeURIComponent(String(splash.loadURL.mock.calls.at(-1)?.[0]).split(",")[1] ?? "");
 
           yield* desktopWindow.showConnectingSplash;
           assert.equal(yield* Ref.get(scenario.createCalls), 1);
+          yield* TestClock.adjust("1 second");
+          assert.include(splashHtml(), "Connecting to WSL…");
+          const initialLoads = splash.loadURL.mock.calls.length;
+          yield* TestClock.adjust("1 second");
+          assert.equal(splash.loadURL.mock.calls.length, initialLoads);
+
+          yield* Ref.set(state.databaseMigrationProgress, { current: 2, total: 7 });
+          yield* TestClock.adjust("1 second");
+          assert.include(splashHtml(), "Upgrading database (2 of 7)");
 
           const readyExit = yield* Effect.exit(
             desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773")),
@@ -2122,11 +2208,24 @@ describe("DesktopWindow", () => {
           assert.equal(yield* Ref.get(scenario.createCalls), 2);
           assert.isTrue(Option.isNone(yield* Ref.get(scenario.mainWindow)));
 
+          yield* Ref.set(state.databaseMigrationProgress, { current: 3, total: 7 });
+          yield* TestClock.adjust("1 second");
+          assert.include(splashHtml(), "Upgrading database (3 of 7)");
+          yield* Ref.set(state.databaseMigrationProgress, null);
+          yield* TestClock.adjust("1 second");
+          assert.include(splashHtml(), "Connecting to WSL…");
+          assert.notInclude(splashHtml(), "Upgrading database");
+
           yield* desktopWindow.activate;
           assert.equal(yield* Ref.get(scenario.createCalls), 3);
           const registeredMain = yield* Ref.get(scenario.mainWindow);
           assert.isTrue(Option.isSome(registeredMain));
           assert.equal(Option.getOrThrow(registeredMain), main.window);
+          splash.windowListeners.get("closed")?.();
+          const loadsAtClose = splash.loadURL.mock.calls.length;
+          yield* Ref.set(state.databaseMigrationProgress, { current: 4, total: 7 });
+          yield* TestClock.adjust("2 seconds");
+          assert.equal(splash.loadURL.mock.calls.length, loadsAtClose);
         }).pipe(Effect.provide(scenario.layer));
       }),
   );

@@ -876,3 +876,169 @@ index f0defc5..4a53d0d 100644
      fn clipboard_set_text(&mut self, _s: &str) {}
      /// Give native services access to the window context for platform clipboard output.
      fn set_egui_context(&mut self, _ctx: &egui::Context) {}
+diff --git a/crates/ui-egui/src/canvas/comments.rs b/crates/ui-egui/src/canvas/comments.rs
+index 922214a..ea26de1 100644
+--- a/crates/ui-egui/src/canvas/comments.rs
++++ b/crates/ui-egui/src/canvas/comments.rs
+@@ -816,11 +816,14 @@ fn message(
+ }
+ 
+ /// The popover's place next to a pin's spot, inside `bounds`.
+-fn popover_pos(anchor: Pos2, bounds: Rect) -> Pos2 {
++pub(crate) fn popover_pos(anchor: Pos2, bounds: Rect) -> Pos2 {
+     let mut p = anchor + vec2(PIN + 8.0, -PIN);
+     if p.x + POPOVER_W > bounds.max.x - 8.0 {
+         p.x = anchor.x - POPOVER_W - 8.0;
+     }
++    // A canvas narrower than the popover still keeps its left edge on the canvas, never over the
++    // Layers panel beside it.
++    p.x = p.x.clamp(bounds.min.x + 8.0, (bounds.max.x - POPOVER_W - 8.0).max(bounds.min.x + 8.0));
+     p.y = p.y.clamp(bounds.min.y + 8.0, (bounds.max.y - 200.0).max(bounds.min.y + 8.0));
+     p
+ }
+diff --git a/crates/ui-egui/src/comments_tests.rs b/crates/ui-egui/src/comments_tests.rs
+index b2911d5..11fb884 100644
+--- a/crates/ui-egui/src/comments_tests.rs
++++ b/crates/ui-egui/src/comments_tests.rs
+@@ -9,7 +9,7 @@ use egui::{Event, Key, Modifiers, Pos2, pos2, vec2};
+ use figcraft_engine::Session;
+ use serde_json::{Value, json};
+ 
+-use crate::comments::{cluster, insert_mention, mention_matches, mention_query, start_draft};
++use crate::comments::{cluster, insert_mention, mention_matches, mention_query, popover_pos, start_draft};
+ use crate::present_tests::{Ui, id};
+ use crate::{FigApp, Services};
+ 
+@@ -488,3 +488,13 @@ fn copy_for_ai_skips_resolved_threads_in_the_panel_list() {
+     assert!(!text.contains("Old resolved"), "{text}");
+     assert!(text.contains("comment.reply") && text.contains("comment.resolve"), "{text}");
+ }
++
++#[test]
++fn the_popover_stays_on_a_narrow_canvas() {
++    // A ~300 px canvas beside the Layers panel: the popover never starts left of the canvas.
++    let bounds = egui::Rect::from_min_max(pos2(260.0, 0.0), pos2(560.0, 900.0));
++    for x in [270.0, 400.0, 540.0] {
++        let p = popover_pos(pos2(x, 300.0), bounds);
++        assert!(p.x >= bounds.min.x + 8.0, "anchor {x}: popover at {} is over the Layers panel", p.x);
++    }
++}
+diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
+index 2861109..1685886 100644
+--- a/crates/ui-egui/src/toolbar.rs
++++ b/crates/ui-egui/src/toolbar.rs
+@@ -39,6 +39,7 @@ fn glyph_rect(r: Rect) -> Rect {
+     Rect::from_center_size(r.center(), vec2(GLYPH, GLYPH))
+ }
+ 
++#[derive(Clone, Copy)]
+ struct Group {
+     key: &'static str,
+     /// The flyout button's name for screen readers.
+@@ -194,6 +195,20 @@ fn main_width(groups: &[Group], board: bool) -> f32 {
+     PAD * 2.0 + tools + (groups.len() as f32 + gaps) * GAP + TOOL_CELL + DIVIDER + end
+ }
+ 
++/// The tool groups in drawing order. When the pill is narrower than its items (a split-screen
++/// editor pane), Comment moves up next to Move so it stays on screen; everything else keeps its
++/// order and stays reachable by scrolling the pill.
++fn comment_up_front(groups: &[Group], overflowing: bool) -> Vec<Group> {
++    let mut out = groups.to_vec();
++    if overflowing {
++        if let Some(i) = out.iter().position(|g| g.key == "comment") {
++            let comment = out.remove(i);
++            out.insert(1.min(out.len()), comment);
++        }
++    }
++    out
++}
++
+ /// The main toolbar pill: the tool groups with their flyouts, Actions, then the
+ /// Draw · Design · Prototype · Animation · Inspect mode switcher (on a board, its two buttons).
+ fn main_toolbar(app: &mut FigApp, ui: &mut Ui, canvas: Rect, t: &Tokens, board: bool) {
+@@ -201,6 +216,8 @@ fn main_toolbar(app: &mut FigApp, ui: &mut Ui, canvas: Rect, t: &Tokens, board:
+     let width = main_width(groups, board);
+     let rect = pill(ui, &mut app.ui.nav, canvas, width, t);
+     let cy = rect.center().y;
++    let ordered = comment_up_front(groups, width > rect.width());
++    let groups = &ordered[..];
+     let scroll = pill_scroll(ui, rect, width);
+     let outer_clip = ui.clip_rect();
+     ui.set_clip_rect(rect.intersect(outer_clip));
+@@ -738,6 +755,28 @@ mod tests {
+         assert_eq!(pill_rect(Rect::from_min_size(pos2(0.0, 0.0), vec2(4.0, 4.0)), full).width(), 0.0);
+     }
+ 
++    /// On a ~300 px canvas (the editor pane beside the sidebar and chat) the first screenful of the
++    /// pill holds Move and Comment; wide canvases keep the usual order.
++    #[test]
++    fn comment_stays_on_screen_in_a_narrow_pill() {
++        let narrow = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 900.0));
++        let width = main_width(GROUPS, false);
++        let pill = pill_rect(narrow, width);
++        let order = comment_up_front(GROUPS, width > pill.width());
++        let mut x = PAD;
++        let mut shown = vec![];
++        for g in order {
++            if x + TOOL_CELL <= pill.width() {
++                shown.push(g.key);
++            }
++            x += TOOL_CELL + if g.has_flyout() { FLYOUT_GAP + FLYOUT_W } else { 0.0 } + GAP;
++        }
++        assert!(shown.contains(&"comment"), "{shown:?}");
++        let keys = |v: Vec<Group>| v.iter().map(|g| g.key).collect::<Vec<_>>();
++        assert_eq!(keys(comment_up_front(GROUPS, false)), keys(GROUPS.to_vec()));
++        assert_eq!(comment_up_front(GROUPS, true).len(), GROUPS.len());
++    }
++
+     /// The width the pill asks for is the width its items take — the groups, Actions, the divider
+     /// and the end (the mode switcher, or a board's two buttons), PAD in from either end and one
+     /// GAP apart — so its last item ends exactly PAD from its right edge.
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index f4c5c94..2bb2d3d 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -95,7 +95,13 @@ impl FigApp {
+ 
+     /// Show command `id`'s error.
+     pub(crate) fn failed(&mut self, id: &str, e: &figcraft_engine::EngineError) {
+-        let msg = e.to_string();
++        let msg = match e {
++            // Play or Preview with no frame to start from: say what to do, not the engine's parameter error.
++            figcraft_engine::EngineError::BadParams { cmd, msg } if matches!(cmd.as_str(), "proto.present" | "proto.preview") && msg == "no frame to present" => {
++                crate::i18n::tr("Add a frame to play your prototype").to_string()
++            }
++            _ => e.to_string(),
++        };
+         // A plugin's failure text may carry CR or terminal controls: log it escaped.
+         log::warn!("{id}: {}", msg.escape_debug());
+         self.show_error(msg);
+diff --git a/crates/ui-egui/src/present_tests.rs b/crates/ui-egui/src/present_tests.rs
+index 8788317..f7aea04 100644
+--- a/crates/ui-egui/src/present_tests.rs
++++ b/crates/ui-egui/src/present_tests.rs
+@@ -262,3 +262,24 @@ fn full_window_presenter_shares_the_player() {
+     assert!(u.app.ui.preview.is_none());
+     assert!(crate::control::handle(&mut u.app, &u.ctx, "ui.set", &json!({"presentScroll": [0, 1]})).is_err(), "nothing presented");
+ }
++
++#[test]
++fn play_and_preview_without_a_frame_say_what_to_do() {
++    let friendly = Some("Add a frame to play your prototype");
++    for cmd in ["proto.present", "proto.preview"] {
++        let mut u = Ui::new(Session::new());
++        assert!(u.app.run(cmd, json!({})).is_none());
++        assert_eq!(u.app.ui.last_error.as_deref(), friendly, "{cmd}");
++    }
++    // Other failures keep the engine's text.
++    let mut u = Ui::new(Session::new());
++    u.app.run("proto.preview", json!({"start": 987_654}));
++    assert!(u.app.ui.last_error.as_deref().is_some_and(|e| e.contains("proto.preview")), "{:?}", u.app.ui.last_error);
++}
++
++#[test]
++fn play_with_a_frame_opens_the_player_without_an_error() {
++    let (mut u, a, _, _) = setup();
++    assert_eq!(u.app.run("proto.present", json!({})).unwrap()["start"], json!(a));
++    assert_eq!(u.app.ui.last_error, None);
++}

@@ -13,7 +13,7 @@ import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
@@ -61,6 +61,7 @@ const desktop = vi.hoisted(() => ({
   stop: vi.fn(async () => {}),
   load: vi.fn(async (_url: string, _expectedClient?: string) => {}),
   bounds: vi.fn(),
+  capture: vi.fn((_owner: unknown): unknown => undefined),
   dispose: vi.fn(),
   popOut: vi.fn(),
   shortcut: vi.fn<(stillEnabled: () => boolean) => void>(),
@@ -155,8 +156,26 @@ vi.mock("./T3Shortcut.ts", () => ({
 vi.mock("./SourceEditions.ts", () => ({
   createSourceEditions: () => desktop,
 }));
+type EditorEditions = ReturnType<
+  typeof import("./EditorSourceEditions.ts").createEditorSourceEditions
+>;
+// Lets a test stand in for parts of the real editor editions.
+const editorHooks = vi.hoisted(() => ({
+  wrap: undefined as ((editions: EditorEditions) => EditorEditions) | undefined,
+}));
+vi.mock("./EditorSourceEditions.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./EditorSourceEditions.ts")>();
+  return {
+    ...real,
+    createEditorSourceEditions: (...args: Parameters<typeof real.createEditorSourceEditions>) => {
+      const editions = real.createEditorSourceEditions(...args);
+      return editorHooks.wrap?.(editions) ?? editions;
+    },
+  };
+});
 beforeEach(() => {
   vi.clearAllMocks();
+  editorHooks.wrap = undefined;
 });
 async function fixture(openExternal?: (url: string) => Promise<void>) {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
@@ -462,6 +481,21 @@ it("builds AppFlowy from the pinned source with no edits, but never without a re
   );
 });
 
+it("answers a picture of the T3 view for a menu over it, without moving the view", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  const owner = windowOwner() as unknown as Electron.WebContents;
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  desktop.capture.mockReturnValue({
+    capturePage: async () => ({ isEmpty: () => false, toDataURL: () => png }),
+  });
+  expect(await app.handle({ action: "bounds", still: true }, owner)).toEqual({ still: png });
+  expect(desktop.capture).toHaveBeenCalledWith(owner);
+  expect(desktop.bounds).not.toHaveBeenCalled();
+  // Off screen there is nothing to show.
+  desktop.capture.mockReturnValue(undefined);
+  expect(await app.handle({ action: "bounds", still: true }, owner)).toEqual({});
+});
 it("returns T3 to the launcher without restarting the host or replacing the guest", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });
@@ -2145,6 +2179,205 @@ it("reports source preparation only after approval and only to the requesting wi
   }
 });
 
+it("brings the window forward for setup approval and lets the card cancel a prompt that never answers", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-approval-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const { BrowserWindow } = await import("electron");
+  const parent = {
+    isDestroyed: () => false,
+    isFocusable: () => true,
+    isVisible: () => false,
+    isMinimized: vi.fn(() => true),
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+  };
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+    parent as unknown as Electron.BrowserWindow,
+  );
+  desktop.showMessageBox.mockImplementationOnce(() => new Promise(() => {}));
+  try {
+    const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+    await vi.waitFor(() => expect(desktop.showMessageBox).toHaveBeenCalled());
+    expect(parent.restore).toHaveBeenCalledOnce();
+    expect(parent.show).toHaveBeenCalledOnce();
+    expect(parent.focus).toHaveBeenCalledOnce();
+    expect(desktop.showMessageBox).toHaveBeenLastCalledWith(
+      parent,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    await app.handle({ action: "cancelApproval", id: "squoosh" }, owner);
+    expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+    const stages = vi
+      .mocked(owner.send)
+      .mock.calls.filter(([name]) => name === "desktop:launcher-get-stage")
+      .map(([, update]) => update);
+    expect(stages.at(-1)).toMatchObject({ app: "squoosh", stage: null });
+    expect(await app.handle({ action: "cancelApproval", id: "squoosh" }, owner)).toEqual({
+      cancelled: false,
+    });
+  } finally {
+    await app.dispose();
+  }
+});
+
+it("declines setup for a non-focusable window without showing, focusing, or prompting", async () => {
+  const state = { focusable: false, visible: true, minimized: false };
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-approval-hidden-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const { BrowserWindow } = await import("electron");
+  const parent = {
+    isDestroyed: () => false,
+    isFocusable: () => state.focusable,
+    isVisible: () => state.visible,
+    isMinimized: () => state.minimized,
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+  };
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+    parent as unknown as Electron.BrowserWindow,
+  );
+  desktop.showMessageBox.mockClear();
+  try {
+    expect(await app.handle({ action: "editorInstall", id: "squoosh" }, owner)).toMatchObject({
+      setupIssue: "cancelled",
+    });
+    expect(parent.restore).not.toHaveBeenCalled();
+    expect(parent.show).not.toHaveBeenCalled();
+    expect(parent.focus).not.toHaveBeenCalled();
+    expect(desktop.showMessageBox).not.toHaveBeenCalled();
+  } finally {
+    await app.dispose();
+  }
+});
+
+describe("setup for a window the user hid", () => {
+  async function hidden() {
+    const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-approval-held-"));
+    const { editorOpts } = await squooshTestSource({ path: tmp });
+    const app = createSourceLauncher(
+      NodePath.join(tmp, "progress"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      editorOpts,
+    );
+    const owner = windowOwner();
+    const { BrowserWindow } = await import("electron");
+    const events = new NodeEvents.EventEmitter();
+    const state = { visible: false };
+    const parent = Object.assign(events, {
+      isDestroyed: () => false,
+      isFocusable: () => true,
+      isVisible: () => state.visible,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(() => {
+        state.visible = true;
+      }),
+      focus: vi.fn(),
+    });
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+      parent as unknown as Electron.BrowserWindow,
+    );
+    desktop.showMessageBox.mockClear();
+    return {
+      app,
+      owner,
+      parent,
+      state,
+      dispose: async () => {
+        await app.dispose();
+        await NodeFSP.rm(tmp, { recursive: true, force: true });
+      },
+    };
+  }
+  const listeners = (parent: NodeEvents.EventEmitter) =>
+    parent.listenerCount("show") + parent.listenerCount("closed");
+
+  it("holds the prompt until the window is shown, then asks", async () => {
+    const { app, owner, parent, state, dispose } = await hidden();
+    desktop.showMessageBox.mockImplementationOnce(async () => ({ response: 1 }));
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("show")).toBe(1));
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+      expect(parent.show).not.toHaveBeenCalled();
+      expect(parent.focus).not.toHaveBeenCalled();
+      state.visible = true;
+      parent.emit("show");
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      expect(listeners(parent)).toBe(0);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("ends the wait when the request is cancelled, and never asks afterwards", async () => {
+    const { app, owner, parent, dispose } = await hidden();
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("show")).toBe(1));
+      await app.handle({ action: "cancelApproval", id: "squoosh" }, owner);
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(listeners(parent)).toBe(0);
+      parent.emit("show");
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+      expect(parent.show).not.toHaveBeenCalled();
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("ends the wait when the window closes", async () => {
+    const { app, owner, parent, dispose } = await hidden();
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("closed")).toBe(1));
+      parent.emit("closed");
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(listeners(parent)).toBe(0);
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+    } finally {
+      await dispose();
+    }
+  });
+});
+
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "squoosh-public-"),
@@ -3353,4 +3586,106 @@ it("persists the production build pause per app and publishes a manual rebuild o
   } finally {
     await cold.dispose();
   }
+});
+
+// An Excalidraw kept on an older bundled native patch. Records the automatic update and each
+// original build, with the base the original would be built on.
+function keptOnOldNativePatch(due: boolean, update: () => Promise<void>) {
+  const id = "excalidraw";
+  const events: string[] = [];
+  let base = "old";
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    nativeBaseChanged: async (app) =>
+      app === id ? due && base === "old" : editions.nativeBaseChanged(app),
+    upgrade: async (app, automatic) => {
+      if (app !== id) return editions.upgrade(app, automatic);
+      events.push(`update ${automatic ? "automatic" : "manual"}`);
+      await update();
+      base = "new";
+    },
+    ensureOriginal: async (app) => {
+      if (app === id) events.push(`original on ${base} base`);
+      else await editions.ensureOriginal(app);
+    },
+  });
+  return { id, events };
+}
+
+it("builds the original only after a pending native patch update, on the new base", async () => {
+  let finish = () => {};
+  const kept = keptOnOldNativePatch(true, () => new Promise<void>((done) => (finish = done)));
+  await using app = await fixture();
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic"]));
+  await app.handle({ action: "editorStatus", id: kept.id });
+  expect(kept.events).toEqual(["update automatic"]);
+  finish();
+  await vi.waitFor(() =>
+    expect(kept.events).toEqual([
+      "update automatic",
+      "original on new base",
+      "original on new base",
+    ]),
+  );
+  // The update runs once per launch.
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toHaveLength(4));
+  expect(kept.events.slice(1)).toEqual(Array(3).fill("original on new base"));
+});
+
+it("builds the original right away when no native patch update is due", async () => {
+  const kept = keptOnOldNativePatch(false, async () => {});
+  await using app = await fixture();
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["original on old base"]));
+});
+
+it("still builds the original when the native patch update fails, as for unsaved edits", async () => {
+  const kept = keptOnOldNativePatch(true, async () => {
+    throw new Error("Save or discard your edits first.");
+  });
+  await using app = await fixture();
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic", "original on old base"]));
+});
+
+it("builds the original while automatic builds are paused and updates once they resume", async () => {
+  const kept = keptOnOldNativePatch(true, async () => {});
+  await using app = await fixture();
+  const decode = Schema.decodeUnknownSync(sourceRequest);
+  const build = (command: string) => decode({ action: "productionBuild", id: kept.id, command });
+  await app.handle(build("pause"));
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["original on old base"]));
+  await app.handle(build("resume"));
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() =>
+    expect(kept.events).toEqual([
+      "original on old base",
+      "update automatic",
+      "original on new base",
+    ]),
+  );
+});
+
+it("builds no original once Desktop closes during a pending native patch update", async () => {
+  let stop = () => {};
+  const kept = keptOnOldNativePatch(
+    true,
+    () =>
+      new Promise<void>(
+        (_, fail) => (stop = () => fail(new Error("Desktop closed during the build."))),
+      ),
+  );
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "quit-"));
+  const app = createSourceLauncher(root.path);
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic"]));
+  const closing = app.dispose();
+  stop();
+  await closing;
+  // Let the stopped update's continuation run before checking that it started nothing.
+  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+  expect(kept.events).toEqual(["update automatic"]);
 });

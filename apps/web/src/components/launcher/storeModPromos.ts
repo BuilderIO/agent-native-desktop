@@ -7,6 +7,7 @@ import type { MessageResolver } from "~/i18n/messages";
 
 // The Store's own mod picks. `search` narrows the Mods tab to the mod.
 const picks = [
+  { id: "photocraft-darkroom", name: msg("Darkroom Layout"), search: "darkroom" },
   { id: "figcraft-classic", name: msg("Classic UI"), search: "classic ui" },
   { id: "excalidraw-dark", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", name: msg("Code window"), search: "code window" },

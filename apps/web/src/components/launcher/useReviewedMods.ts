@@ -10,7 +10,9 @@ import {
   getQueueSnapshot,
   getRow,
   hasGet,
+  markGetSubmitted,
   observeGets,
+  rejectGetSubmission,
   subscribeToGets,
 } from "./reviewedGetQueue";
 
@@ -110,6 +112,8 @@ function recover(status: ReviewedStatus): ReviewedStatus {
 const subscribers = new Set<() => void>();
 let state: ReviewedStatus = { loading: true, items: [], busy: false, canRetry: false };
 let sequence = 0;
+let mutationSequence = 0;
+let appliedMutation = 0;
 let pollFailures = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 function update(next: ReviewedStatus) {
@@ -175,7 +179,9 @@ async function request(
     ids.every((id) => state.items.some((item) => item.id === id && item.submitting))
   )
     return;
+  const isMutation = action !== "reviewedList";
   const token = ++sequence;
+  const mutationToken = isMutation ? ++mutationSequence : mutationSequence;
   clearTimeout(timer);
   const wasBusy = state.busy;
   const previousItems = state.items;
@@ -236,7 +242,18 @@ async function request(
   }
   try {
     const { reviewedStatus } = await source({ action: restart ? "reviewedInstall" : action, ids });
-    if (token !== sequence) return;
+    if (action === "reviewedInstall") {
+      for (const id of ids) markGetSubmitted(id);
+    }
+    const stale = isMutation ? mutationToken < appliedMutation : token !== sequence;
+    if (stale) {
+      if (isMutation && reviewedStatus) {
+        modJobStore.observe({ ...observeGets(recover(reviewedStatus)), interrupted });
+        if (!timer) timer = setTimeout(() => void refresh(), 600);
+      }
+      return;
+    }
+    if (isMutation) appliedMutation = mutationToken;
     pollFailures = 0;
     if (!reviewedStatus) {
       observeGets({ ...state, busy: false });
@@ -246,14 +263,25 @@ async function request(
     // T3 can activate each saved edition before the rest of the queue settles.
     if (reviewedStatus.t3Current) didReloadT3();
     if (state.busy) {
-      const previous = new Map(state.items.map((item) => [item.id, item.installed]));
+      const previous = new Map(state.items.map((item) => [item.id, item]));
+      const updated = (before: ReviewedMod | undefined, item: ReviewedMod) =>
+        !!before?.installed && item.installed && !!before.updateAvailable && !item.updateAvailable;
       noteModChanges(
-        reviewedStatus.items.filter(
-          (item) =>
-            !(reviewedStatus.t3Current && item.appId === "t3") &&
-            previous.has(item.id) &&
-            previous.get(item.id) !== item.installed,
-        ),
+        reviewedStatus.items
+          .filter((item) => {
+            const before = previous.get(item.id);
+            // An update keeps the mod installed but replaces its code, so the open app is stale too.
+            return (
+              !(reviewedStatus.t3Current && item.appId === "t3") &&
+              !!before &&
+              (before.installed !== item.installed || updated(before, item))
+            );
+          })
+          .map((item) => ({
+            appId: item.appId,
+            id: item.id,
+            update: updated(previous.get(item.id), item),
+          })),
       );
     }
     const next = recover(reviewedStatus);
@@ -266,7 +294,12 @@ async function request(
       window.dispatchEvent(new Event("launcher-mods-changed"));
     }
   } catch (error) {
-    if (token !== sequence) return;
+    if (action === "reviewedInstall" || queuedJob) {
+      const reason = error instanceof Error ? error.message : String(error);
+      for (const id of ids) rejectGetSubmission(id, reason);
+    }
+    const stale = isMutation ? mutationToken < appliedMutation : token !== sequence;
+    if (stale) return;
     if (job) {
       const jobsBefore = modJobStore.list();
       modJobStore.patch(job.id, (j) => ({ ...j, status: "failed", failure: "unknown" }));

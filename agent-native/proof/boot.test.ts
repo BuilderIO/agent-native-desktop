@@ -7,6 +7,17 @@ import * as NodePath from "node:path";
 import { configureQaCdp } from "./qaCdp.ts";
 import { parseAppUrlOverrides } from "../shell/appUrlOverrides.ts";
 
+// What boot leaves on the real process: its error listeners, what it printed, how it exited.
+interface BootProcess {
+  readonly uncaught: Set<(error: unknown) => void>;
+  stderr: string;
+  exitCode?: number;
+}
+
+function bootProcess(): BootProcess {
+  return { uncaught: new Set(), stderr: "" };
+}
+
 async function boot(
   argv: string[],
   existingHome?: string,
@@ -22,6 +33,7 @@ async function boot(
     onInspectorClose?: () => void;
     qaQuarantined?: boolean;
     existsSync?: (path: string) => boolean;
+    process?: BootProcess;
   },
 ) {
   const source = await NodeFSP.readFile(
@@ -56,11 +68,26 @@ async function boot(
       switches.delete(name);
     },
   };
+  const real = options?.process ?? bootProcess();
   NodeVM.runInNewContext(code, {
     URL,
     process: {
       argv,
       env,
+      on(event: string, listener: (error: unknown) => void) {
+        if (event === "uncaughtException") real.uncaught.add(listener);
+      },
+      off(event: string, listener: (error: unknown) => void) {
+        if (event === "uncaughtException") real.uncaught.delete(listener);
+      },
+      stderr: {
+        write(text: string) {
+          real.stderr += text;
+        },
+      },
+      exit(code: number) {
+        real.exitCode = code;
+      },
       platform: options?.platform ?? "darwin",
       versions: { electron: "test" },
       execPath:
@@ -149,6 +176,27 @@ async function boot(
   });
   return { env, harness, switches, inspectorCloseCount, activationPolicy, focusable, shortcut };
 }
+
+NodeTest.test("a launch boot refuses prints why and exits instead of idling", async () => {
+  const real = bootProcess();
+  const failure = await boot(["--agent-native-proof-typo"], undefined, { process: real }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  NodeAssert.match(String(failure), /Malformed proof option/);
+  // Node hands the thrown error to the process's listeners. With none, Electron shows its modal.
+  NodeAssert.equal(real.uncaught.size, 1);
+  for (const listener of real.uncaught) listener(failure);
+  NodeAssert.equal(real.stderr, "Agent Native could not start: Malformed proof option\n");
+  NodeAssert.equal(real.exitCode, 1);
+});
+
+NodeTest.test("a launch boot accepts leaves later errors to the app", async () => {
+  const real = bootProcess();
+  await boot([], undefined, { process: real });
+  NodeAssert.equal(real.uncaught.size, 0);
+  NodeAssert.equal(real.exitCode, undefined);
+});
 
 NodeTest.test(
   "shipped launches keep the real home so the keychain resolves (operator opt-out)",

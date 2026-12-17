@@ -60,7 +60,26 @@ vi.mock("node:child_process", async (importOriginal) => {
   Object.defineProperty(execFile, promisify.custom, {
     value: (real.execFile as unknown as Record<symbol, unknown>)[promisify.custom],
   });
-  return { ...real, execFile };
+  // Build tools run through spawn: the same remote, and a quit once the files land, which the
+  // caller never hears about.
+  function spawn(command: string, args: string[], options: NodeChildProcess.SpawnOptions) {
+    const translated =
+      command !== "git" ? args : args.map((arg) => (arg === remote ? fixture.origin : arg));
+    if (command === "git" && args.includes("fetch") && !args.includes(remote)) {
+      options = { ...options, env: { ...options.env, GIT_EXEC_PATH: fixture.origin } };
+    }
+    const child = real.spawn(command, translated, options);
+    const landed = cut.files;
+    if (landed && command.endsWith("git") && args[2] === "apply" && !args.includes("--cached")) {
+      cut.files = undefined;
+      child.on("close", () => landed());
+      const on = child.on.bind(child);
+      child.on = ((event: string, listener: (...values: unknown[]) => void) =>
+        event === "close" ? child : on(event, listener)) as typeof child.on;
+    }
+    return child;
+  }
+  return { ...real, execFile, spawn };
 });
 
 // Set to end a Keep at the saved-version commit, as quitting the app there would.

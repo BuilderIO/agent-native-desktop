@@ -39,8 +39,10 @@ it("releases keyboard focus when an editor hides and keeps its document mounted"
   expect(screen.container.querySelector("iframe")).toBe(frame);
 });
 
-it("grants write only to the two Excalidraw frame sources without enabling popups", async () => {
+it("grants write only to the Excalidraw and local FigCraft frames without enabling popups", async () => {
   const local = location.protocol + "//excalidraw.artcraft.invalid/";
+  // FigCraft copies inside its own copy event, so Cmd+C needs the frame to allow writes.
+  const figcraft = location.protocol + "//figcraft.artcraft.invalid/";
   const editor = (editorId: string, url: string) => (
     <EditorFrame
       editorId={editorId}
@@ -58,6 +60,10 @@ it("grants write only to the two Excalidraw frame sources without enabling popup
     ["excalidraw", "about:blank", false],
     ["excalidraw", local + "other", false],
     ["filmcraft", local, false],
+    ["figcraft", figcraft, true],
+    ["figcraft", "about:blank", false],
+    ["figcraft", figcraft + "other", false],
+    ["excalidraw", figcraft, false],
   ] as const) {
     await screen.rerender(editor(id, url));
     expect(frame.allow).toBe(allowed ? "clipboard-write 'src'" : "");
@@ -126,4 +132,31 @@ it("counts a reloaded editor as painted only once its delayed hydration shows co
   await vi.waitFor(() => expect(shown).toHaveLength(1), { timeout: 5000 });
   expect(shown[0]).toBe("Hydrated editor");
   URL.revokeObjectURL(url);
+});
+
+it("pushes the current appearance again when the editor reloads itself in place", async () => {
+  const url = location.origin + "/__editor-reload__/";
+  await using screen = await render(
+    <EditorFrame
+      editorId="deckcraft"
+      name="DeckCraft"
+      url={url}
+      unified={false}
+      appearance="dark"
+      visible
+    />,
+  );
+  const frame = screen.container.querySelector("iframe")!;
+  const themes: string[][] = [];
+  frame.addEventListener("load", () => {
+    const received: string[] = [];
+    themes.push(received);
+    frame.contentWindow!.addEventListener("message", (event) => {
+      if (event.data?.channel === "artcraft:appearance") received.push(event.data.theme);
+    });
+  });
+  await vi.waitFor(() => expect(themes).toEqual([["dark"]]), { timeout: 5000 });
+  // Reload App replaces the guest document at the same address without touching the iframe.
+  frame.contentWindow!.location.replace(frame.src);
+  await vi.waitFor(() => expect(themes).toEqual([["dark"], ["dark"]]), { timeout: 5000 });
 });

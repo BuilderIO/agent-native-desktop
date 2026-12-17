@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { FolderOpenIcon, MessageSquareIcon } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../ui/button";
 import {
@@ -14,6 +14,7 @@ import {
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
 import {
   codeServerAssistantRoster,
   deliverCodeServerMention,
@@ -23,6 +24,7 @@ import {
   subscribeCodeServerSelection,
   type CodeServerAssistantOption,
 } from "./codeServerMention";
+import { formatLauncherError } from "./launcherError";
 import { source } from "./sourceClient";
 
 const EMPTY_ASSISTANTS: readonly CodeServerAssistantOption[] = [];
@@ -41,12 +43,12 @@ export function CodeServerActions({
   const gt = useGT();
   const [project, setProject] = useState<string | undefined>();
   const [switching, setSwitching] = useState(false);
+  const rejectionToast = useRef<ReturnType<typeof toastManager.add>>(undefined);
   const [askOpen, setAskOpen] = useState(false);
   const [selectedHandle, setSelectedHandle] = useState("");
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [pickError, setPickError] = useState("");
 
   const assistants = useSyncExternalStore(
     subscribeCodeServerAssistants,
@@ -62,9 +64,7 @@ export function CodeServerActions({
     let live = true;
     void source({ action: "codeServerStatus" }).then(
       (reply) => {
-        if (!live) return;
-        setProject(reply.path);
-        setPickError("");
+        if (live) setProject(reply.path);
       },
       () => {},
     );
@@ -86,10 +86,16 @@ export function CodeServerActions({
     });
   }, [visible, hasAssistants]);
 
+  function dismissRejection() {
+    if (rejectionToast.current === undefined) return;
+    toastManager.close(rejectionToast.current);
+    rejectionToast.current = undefined;
+  }
+
   function switchFolder() {
     if (switching) return;
     setSwitching(true);
-    setPickError("");
+    dismissRejection();
     void source({ action: "codeServerPickProject" })
       .then(
         (reply) => {
@@ -100,11 +106,14 @@ export function CodeServerActions({
         },
         (cause: unknown) => {
           // A rejected selection leaves the active project untouched but says why.
-          setPickError(
-            cause instanceof Error && cause.message
-              ? cause.message
-              : gt("Could not switch to that folder. Choose another folder."),
-          );
+          dismissRejection();
+          rejectionToast.current = toastManager.add({
+            type: "error",
+            title: formatLauncherError(
+              cause,
+              gt("Could not switch to that folder. Choose another folder."),
+            ),
+          });
         },
       )
       .finally(() => {
@@ -156,11 +165,6 @@ export function CodeServerActions({
             <FolderOpenIcon className="size-4" />
             {folderLabel ? gt("Folder: {name}", { name: folderLabel }) : gt("Switch folder")}
           </Button>
-          {pickError ? (
-            <p role="alert" className="max-w-64 text-xs text-destructive">
-              {pickError}
-            </p>
-          ) : null}
           {assistants.length > 0 ? (
             <Button
               size="sm"

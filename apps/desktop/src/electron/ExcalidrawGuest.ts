@@ -19,7 +19,7 @@ function installDrawing(origin: string, url: string) {
     // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
     target = available() ? crypto.randomUUID() : null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
-    port?.postMessage({ type: "canvas", target });
+    port?.postMessage({ type: "canvas", target, codeWindow: !!codeWindowApi() });
     syncSelection();
   };
 
@@ -110,6 +110,9 @@ function installDrawing(origin: string, url: string) {
     | {
         read(): { available: true; background?: string | undefined; elements: object[] };
         update(changes: SceneChange[]): boolean;
+        // True while the person is typing in one of these elements or in a label inside one:
+        // Excalidraw's open text editor writes its own text back when it closes.
+        editing(ids: string[]): boolean;
         background(color: string): boolean;
       }
     | undefined;
@@ -130,6 +133,7 @@ function installDrawing(origin: string, url: string) {
     verify?: () => boolean;
   };
   let pending: RelativeInsert | undefined;
+  let creatingCodeWindow = false;
 
   // Only the frame knows scene coordinates. Pin the unique references to the
   // target so an in-place edit while the approval is open can't retarget it.
@@ -210,7 +214,7 @@ function installDrawing(origin: string, url: string) {
         isLoading?: boolean;
         newElement?: unknown;
         multiElement?: unknown;
-        editingTextElement?: unknown;
+        editingTextElement?: { id?: string; containerId?: string | null } | null;
         editingLinearElement?: unknown;
         selectedElementsAreBeingDragged?: boolean;
         selectedElementIds?: Record<string, boolean>;
@@ -338,6 +342,10 @@ function installDrawing(origin: string, url: string) {
         updated: Date.now(),
       });
       sceneApi = {
+        editing: (ids) => {
+          const open = editor.state.editingTextElement;
+          return !!open && ids.some((id) => id === open.id || id === open.containerId);
+        },
         read: () => ({
           available: true,
           background: editor.state.viewBackgroundColor,
@@ -438,7 +446,15 @@ function installDrawing(origin: string, url: string) {
             text.width = Math.max(...lines.map((line) => measure(line, text)), 1);
             text.height = lines.length * lineHeight;
             let shape = box;
-            if (text.height > inner(box, "height")) {
+            // Like a native edit, a box grows to fit its text and a box sized to its old text
+            // shrinks to fit the new one; a box the person sized larger keeps its height.
+            const before = byId.get(text.id);
+            const fitted =
+              !!before && Math.abs(box.height - outerHeight(before.height, box.type)) < 1;
+            if (
+              text.height > inner(box, "height") ||
+              (fitted && outerHeight(text.height, box.type) < box.height)
+            ) {
               const base = byId.get(box.id) ?? box;
               shape = {
                 ...(next.get(box.id) ?? stamp(box, base)),
@@ -602,6 +618,7 @@ function installDrawing(origin: string, url: string) {
           link.rel = "noreferrer";
           link.target = "_self";
           navigating = true;
+          window.parent.postMessage({ channel: "excalidraw:reload-started" }, origin);
           link.click();
         } catch {
           // Storage or the scene may be unavailable. Keep the live editor.
@@ -854,7 +871,10 @@ function installDrawing(origin: string, url: string) {
   // Use only relationships within the requested batch. Excalidraw remaps these
   // temporary ids and creates both sides of each binding in the same paste.
   function drawingElements(elements: Batch) {
-    const nodes = elements.filter((e) => e.type === "rectangle" || e.type === "ellipse");
+    const nodes = elements.filter(
+      (e) => e.type === "rectangle" || e.type === "ellipse" || e.type === "diamond",
+    );
+    const filled = elements.filter((e) => e.type === "triangle" || nodes.includes(e));
     const connections = new Map<Item, { start: { id: string }; end: { id: string } }>();
     const ids = new Map<Item, string>();
     const reference = (node: Item) => {
@@ -917,12 +937,64 @@ function installDrawing(origin: string, url: string) {
       bound.add(label);
     }
 
-    const textStyle = ({ text, height, color }: Item) => ({
-      text,
-      strokeColor: color,
+    // Shapes are filled with their own color, so text drawn over one must stay legible against it in both themes.
+    const rgb = (hex: string) => {
+      const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+      if (!m?.[1]) return;
+      const full = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+      return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255);
+    };
+    // Dark mode renders the canvas through invert(93%) hue-rotate(180deg), which shifts hues too.
+    const inDarkMode = ([r = 0, g = 0, b = 0]: number[]) =>
+      [
+        [-0.574, 1.43, 0.144],
+        [0.426, 0.43, 0.144],
+        [0.426, 1.43, -0.856],
+      ].map(([x = 0, y = 0, z = 0]) =>
+        Math.min(
+          1,
+          Math.max(0, x * (0.93 - 0.86 * r) + y * (0.93 - 0.86 * g) + z * (0.93 - 0.86 * b)),
+        ),
+      );
+    const luminance = (channels: number[]) => {
+      const [r = 0, g = 0, b = 0] = channels.map((v) =>
+        v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+      );
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: number[], b: number[]) => {
+      const [x, y] = [luminance(a), luminance(b)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    const worstContrast = (ink: number[], back: number[]) =>
+      Math.min(contrast(ink, back), contrast(inDarkMode(ink), inDarkMode(back)));
+    const onFill = (text: Item, fill: string | undefined) => {
+      const ink = rgb(text.color);
+      const back = fill === undefined ? undefined : rgb(fill);
+      if (!ink || !back || worstContrast(ink, back) >= 3) return text.color;
+      const score = (ink: string) => worstContrast(rgb(ink) ?? [], back);
+      const best = score("#ffffff") >= score("#1e1e1e") ? "#ffffff" : "#1e1e1e";
+      return score(best) < 3 && score("#000000") > score(best) ? "#000000" : best;
+    };
+    const shapeBehind = (text: Item) => {
+      const cx = text.x + text.width / 2;
+      const cy = text.y + text.height / 2;
+      return filled.findLast((n) => {
+        const dx = Math.abs(cx - n.x - n.width / 2);
+        const dy = cy - n.y;
+        if (dy < 0 || dy > n.height || dx > n.width / 2) return false;
+        if (n.type === "triangle") return dx <= (dy / n.height) * (n.width / 2);
+        if (n.type === "diamond")
+          return dx / (n.width / 2) + Math.abs(dy - n.height / 2) / (n.height / 2) <= 1;
+        return true;
+      });
+    };
+    const textStyle = (item: Item, fill = shapeBehind(item)?.color) => ({
+      text: item.text,
+      strokeColor: onFill(item, fill),
       fontSize: Math.max(
         8,
-        Math.min(256, Math.round(height / 1.25 / (text?.split("\n").length ?? 1))),
+        Math.min(256, Math.round(item.height / 1.25 / (item.text?.split("\n").length ?? 1))),
       ),
     });
     return elements
@@ -950,6 +1022,23 @@ function installDrawing(origin: string, url: string) {
           };
         }
         if (type === "text") return { ...base, ...textStyle(element) };
+        if (type === "triangle") {
+          return {
+            ...base,
+            type: "line",
+            polygon: true,
+            width,
+            height,
+            backgroundColor: color,
+            fillStyle: "solid",
+            points: [
+              [width / 2, 0],
+              [width, height],
+              [0, height],
+              [width / 2, 0],
+            ],
+          };
+        }
         const label = labels.get(element);
         return {
           ...base,
@@ -958,10 +1047,28 @@ function installDrawing(origin: string, url: string) {
           height,
           backgroundColor: color,
           fillStyle: "solid",
-          label: label && textStyle(label),
+          label: label && textStyle(label, color),
         };
       });
   }
+
+  type CodeWindowApi = {
+    version: 1;
+    create: (input: {
+      language: string;
+      title?: string;
+      code: string;
+      x: number;
+      y: number;
+      width: number;
+    }) => Promise<{ id: string; textId: string }>;
+  };
+  // Only the Code window mod (v10+) can build a native one. Stock Excalidraw has no such API.
+  const codeWindowApi = () => {
+    const api = (window as unknown as { __agentNativeCodeWindow?: CodeWindowApi })
+      .__agentNativeCodeWindow;
+    return api?.version === 1 && typeof api.create === "function" ? api : undefined;
+  };
 
   function create(elements: Batch) {
     const canvas = aimAtBoard();
@@ -1044,20 +1151,24 @@ function installDrawing(origin: string, url: string) {
       ) {
         // Existing-element access leaves the one-shot createTarget alone. The host sends the
         // target this frame last announced, so a replaced or hidden board refuses it.
-        const reply = (ok: boolean, result?: object) =>
-          connection.postMessage({ type: "editResult", id: data.id, ok, data: result }, []);
-        if (
-          !sceneApi ||
-          !target ||
-          data.target !== target ||
-          // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
-          !(Date.now() < data.expires) ||
-          !available()
-        )
-          return reply(false);
+        // A refusal names one bounded category, like createContent's, never content.
+        const reply = (ok: boolean, result?: object, reason?: string) =>
+          connection.postMessage(
+            { type: "editResult", id: data.id, ok, data: result, ...(!ok && reason && { reason }) },
+            [],
+          );
+        if (!sceneApi || !available()) return reply(false, undefined, "guest-unavailable");
+        // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
+        if (!target || data.target !== target || !(Date.now() < data.expires))
+          return reply(false, undefined, "guest-stale-target");
         try {
           if (data.type === "readElements") return reply(true, sceneApi.read());
-          if (pending) return reply(false);
+          if (pending || creatingCodeWindow) return reply(false, undefined, "guest-pending");
+          if (
+            data.type === "updateElements" &&
+            sceneApi.editing(data.elements.map((change: { id: string }) => change.id))
+          )
+            return reply(false, undefined, "guest-label-editing");
           return reply(
             data.type === "updateElements"
               ? sceneApi.update(data.elements)
@@ -1068,20 +1179,56 @@ function installDrawing(origin: string, url: string) {
         }
       }
       if (data?.type !== "createContent") return;
-      const result = (ok: boolean) =>
-        connection.postMessage({ type: "editResult", id: data.id, ok }, []);
+      // A refusal names one bounded category for the host's local trace, never content.
+      const result = (ok: boolean, reason?: string) =>
+        connection.postMessage(
+          { type: "editResult", id: data.id, ok, ...(!ok && reason && { reason }) },
+          [],
+        );
       // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
-      if (!target || data.target !== target || !(Date.now() < data.expires) || !available())
-        return result(false);
-      if (pending) return result(false);
+      if (!target || data.target !== target || !(Date.now() < data.expires))
+        return result(false, "guest-stale-target");
+      if (!available()) return result(false, "guest-unavailable");
+      if (pending || creatingCodeWindow) return result(false, "guest-pending");
       const pinned = data.placement && anchors?.get(data.placement.anchor);
-      if (data.placement && (!batchTag || !pinned)) return result(false);
+      if (data.placement && (!batchTag || !pinned)) return result(false, "guest-no-anchor");
       const request: RelativeInsert | undefined = data.placement
         ? { tag: batchTag + "/" + target, pinned, placement: data.placement }
         : undefined;
+      if (data.elements.some((e: { type?: string }) => e.type === "codeWindow")) {
+        const api = codeWindowApi();
+        if (!api) return result(false, "guest-unavailable");
+        const [e] = data.elements;
+        if (data.placement || data.elements.length !== 1 || !e.codeWindow)
+          return result(false, "input-refused");
+        creatingCodeWindow = true;
+        target = null;
+        const started = board();
+        void (async () => {
+          let applied = true;
+          try {
+            await api.create({ ...e.codeWindow, x: e.x, y: e.y, width: e.width });
+          } catch {
+            applied = false;
+          }
+          creatingCodeWindow = false;
+          // The font load is asynchronous: the board may have changed or hidden meanwhile.
+          result(
+            applied && available() && board() === started,
+            !applied ? "unknown" : !available() ? "guest-unavailable" : "guest-stale-target",
+          );
+          refresh();
+        })();
+        return;
+      }
       pending = request;
       target = null;
       const paste = create(data.elements);
+      const unaimed = paste
+        ? undefined
+        : document.querySelector(".Modal, .excalidraw-wysiwyg")
+          ? "guest-no-aim-modal"
+          : "guest-no-aim-not-canvas";
       // Excalidraw prevents the default only after its asynchronous native paste.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -1101,7 +1248,13 @@ function installDrawing(origin: string, url: string) {
                 cancelable: true,
               }),
             );
-          result(applied);
+          result(
+            applied,
+            unaimed ??
+              (paste?.defaultPrevented === true && !available()
+                ? "guest-unavailable"
+                : "guest-paste-unhandled"),
+          );
           refresh();
         }),
       );

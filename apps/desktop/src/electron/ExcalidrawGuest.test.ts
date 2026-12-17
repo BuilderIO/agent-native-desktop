@@ -55,6 +55,8 @@ function drawingGuest(
   };
   if (scene) Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
   const setData = vi.fn();
+  const frames = { held: false, queue: [] as (() => void)[] };
+  let intersect = (_entries: { isIntersecting: boolean }[]) => {};
   const page = {
     activeElement: root,
     hidden: false,
@@ -78,11 +80,12 @@ function drawingGuest(
     },
     IntersectionObserver: class {
       constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = callback;
         callback([{ isIntersecting: true }]);
       }
       observe() {}
     },
-    requestAnimationFrame: (fn: () => void) => fn(),
+    requestAnimationFrame: (fn: () => void) => (frames.held ? frames.queue.push(fn) : fn()),
   });
   const connect = (from: string) =>
     win.dispatchEvent(
@@ -112,7 +115,30 @@ function drawingGuest(
       },
     });
   const change = () => listeners.forEach((callback) => callback());
-  return { win, port, canvas, root, page, setData, target, send, ui, editor, change };
+  const reshow = () => intersect([{ isIntersecting: true }]);
+  const flush = () => {
+    frames.held = false;
+    while (frames.queue.length) frames.queue.shift()!();
+  };
+  const outcome = () =>
+    port.postMessage.mock.calls.findLast(([data]) => data.type === "editResult")?.[0];
+  return {
+    win,
+    port,
+    canvas,
+    root,
+    page,
+    setData,
+    target,
+    send,
+    ui,
+    editor,
+    change,
+    frames,
+    reshow,
+    flush,
+    outcome,
+  };
 }
 
 it("invalidates queued inserts when a file replaces the scene even if the original returns", () => {
@@ -174,7 +200,7 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
         });
       },
     );
-    const { port, canvas, editor, setData, target } = drawingGuest(
+    const { port, canvas, editor, setData, target, frames, reshow, flush, outcome } = drawingGuest(
       { getNonDeletedElements: () => scene },
       insert,
       href,
@@ -206,6 +232,15 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
       expect(send(side)).toBe(true);
       expect(scene.pop()).toMatchObject({ x, y });
     }
+    // A fresh target can arrive while a placed paste still waits for its frames.
+    frames.held = true;
+    send("below");
+    reshow();
+    send("below");
+    expect(outcome()).toMatchObject({ ok: false, reason: "guest-pending" });
+    flush();
+    expect(outcome()).toEqual({ type: "editResult", id: "request", ok: true });
+    expect(scene.pop()).toMatchObject({ x: 402, y: 770 });
     // Native consumption isn't success when the editor snaps off axis.
     snap = 10;
     expect(send("below")).toBe(false);
@@ -215,7 +250,7 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     expect(send("below")).toBe(false);
     scene.push({ ...arrow, id: "other" });
     expect(send("below")).toBe(false);
-    expect(insert).toHaveBeenCalledTimes(5);
+    expect(insert).toHaveBeenCalledTimes(6);
   },
 );
 
@@ -274,6 +309,77 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
       { type: "text", x: 5, y: 10, fontSize: 20, strokeColor: "#000011", text: "<script>" },
     ],
   });
+});
+
+it("names each create refusal with one bounded category and nothing else", () => {
+  const { port, canvas, page, target, send, ui, reshow, outcome } = drawingGuest();
+  const reason = () => outcome()?.reason;
+  const initial = target();
+  send(initial, 0);
+  expect(reason()).toBe("guest-stale-target");
+  send("wrong");
+  expect(reason()).toBe("guest-stale-target");
+  page.hidden = true;
+  send(initial);
+  expect(reason()).toBe("guest-unavailable");
+  page.hidden = false;
+  ui.modal = true;
+  send(target());
+  expect(reason()).toBe("guest-no-aim-modal");
+  ui.modal = false;
+  ui.blocked = true;
+  send(target());
+  expect(reason()).toBe("guest-no-aim-not-canvas");
+  ui.blocked = false;
+  send(target());
+  expect(reason()).toBe("guest-paste-unhandled");
+  let hideOnPaste = true;
+  canvas.addEventListener("paste", (event) => {
+    event.preventDefault();
+    if (hideOnPaste) page.hidden = true;
+  });
+  send(target());
+  expect(reason()).toBe("guest-unavailable");
+  page.hidden = false;
+  hideOnPaste = false;
+  reshow();
+  port.onmessage({
+    data: {
+      id: "request",
+      type: "createContent",
+      target: target(),
+      expires: Number.MAX_SAFE_INTEGER,
+      elements: [{ type: "ellipse", x: 0, y: 0, width: 40, height: 40 }],
+      placement: { anchor: "missing", side: "below" },
+    },
+  });
+  expect(reason()).toBe("guest-no-anchor");
+  send(target());
+  expect(outcome()).toEqual({ type: "editResult", id: "request", ok: true });
+  for (const [data] of port.postMessage.mock.calls.filter(([m]) => m.type === "editResult")) {
+    expect(Object.keys(data).toSorted()).toEqual(
+      data.ok ? ["id", "ok", "type"] : ["id", "ok", "reason", "type"],
+    );
+  }
+});
+
+it("rotates the target when a measure replaces the scene array with identical content", () => {
+  const elements = [{ id: "box", type: "rectangle", x: 20, y: 20, width: 90, height: 40 }];
+  let scene = elements;
+  let notify = () => {};
+  const { canvas, target, send, outcome } = drawingGuest({
+    getNonDeletedElements: () => scene,
+    onUpdate(callback: () => void) {
+      notify = callback;
+    },
+  });
+  canvas.addEventListener("paste", (event) => event.preventDefault());
+  const confirmed = target();
+  scene = elements.map((element) => ({ ...element }));
+  notify();
+  expect(target()).not.toBe(confirmed);
+  send(confirmed);
+  expect(outcome()).toMatchObject({ ok: false, reason: "guest-stale-target" });
 });
 
 it("binds only unambiguous in-batch diagram nodes and their labels in one native paste", () => {
@@ -343,6 +449,79 @@ it("binds only unambiguous in-batch diagram nodes and their labels in one native
   expect(note).toMatchObject({ type: "text", x: 201, y: 1 });
   const [node] = paste(left, right, arrow, label, { ...label, text: "Also" });
   expect(node.label).toBeUndefined();
+});
+
+it("keeps created text readable on the shapes it sits over and leaves readable colors alone", () => {
+  const { send, target, setData } = drawingGuest();
+  const paste = (...items: object[]) => {
+    send(target(), Number.MAX_SAFE_INTEGER, items);
+    return JSON.parse(setData.mock.calls.at(-1)?.[1]).elements;
+  };
+  const dark = "#1e1e1e";
+  const box = (x: number, color = dark) => ({
+    type: "rectangle",
+    x,
+    y: 100,
+    width: 200,
+    height: 100,
+    color,
+  });
+  const word = (text: string, x: number, color = dark) => ({
+    type: "text",
+    text,
+    x,
+    y: 135,
+    width: 100,
+    height: 30,
+    color,
+  });
+  const row = [100, 360, 620];
+  const result = paste(
+    ...row.map((x) => box(x)),
+    ...["Plan", "Build", "Ship"].map((t, i) => word(t, row[i]! + 50)),
+  );
+  expect(result).toHaveLength(6);
+  const [first, , , text] = result;
+  expect(first).toMatchObject({ x: 100, y: 100, width: 200, height: 100, backgroundColor: dark });
+  expect(result.slice(0, 3).every((e: { label?: unknown }) => !e.label)).toBe(true);
+  expect(result.slice(3).map((e: { strokeColor: string }) => e.strokeColor)).toEqual(
+    Array(3).fill("#ffffff"),
+  );
+  expect(text).toMatchObject({ text: "Plan", x: 150, y: 135 });
+
+  const link = { type: "arrow", x: 200, y: 150, width: 100, height: 0, color: dark };
+  const labelOn = (fill: string) =>
+    paste(box(0, fill), box(300, fill), link, word("Go", 50)).find(
+      (e: { label?: unknown }) => e.label,
+    ).label.strokeColor;
+  expect(labelOn(dark)).toBe("#ffffff");
+  expect(labelOn("#fde68a")).toBe(dark);
+  for (const fill of ["#f08c00", "#00ff00"]) {
+    expect(labelOn(fill)).toBe("#000000");
+    const loose = paste(box(0, fill), word("Go", 50)).find(
+      (e: { type: string }) => e.type === "text",
+    );
+    expect(loose.strokeColor).toBe("#000000");
+  }
+  for (const fill of ["#1971c2", "#c92a2a", "#e03131"]) {
+    expect(labelOn(fill)).toBe("#ffffff");
+    const loose = paste(box(0, fill), word("Go", 50)).find(
+      (e: { type: string }) => e.type === "text",
+    );
+    expect(loose.strokeColor).toBe("#ffffff");
+  }
+
+  const colors = paste(
+    box(0, "#ffffff"),
+    word("Red", 50, "#ff0000"),
+    box(400),
+    word("Gold", 450, "#fbbf24"),
+  )
+    .filter((e: { type: string }) => e.type === "text")
+    .map((e: { strokeColor: string }) => e.strokeColor);
+  expect(colors).toEqual(["#ff0000", "#fbbf24"]);
+  const [alone] = paste(word("Free", 1000));
+  expect(alone.strokeColor).toBe(dark);
 });
 
 it("connects arrows that stop short of a shape only as far as a drag would bind", () => {
@@ -1021,4 +1200,222 @@ it("lays out rewritten text the way a native edit does", () => {
   });
   const read = port.postMessage.mock.calls.at(-1)?.[0].data.elements;
   expect(read[1]).toMatchObject({ text: "First line of the agent update\nThird", textLength: 36 });
+});
+
+describe("native code windows", () => {
+  const windowElement = {
+    type: "codeWindow",
+    x: 40,
+    y: 60,
+    width: 420,
+    height: 1,
+    color: "#000000",
+    codeWindow: { language: "rust", title: "main.rs", code: "fn main() {}" },
+  };
+  const setup = () => {
+    const guest = drawingGuest({ getNonDeletedElements: () => [] });
+    guest.canvas.addEventListener("paste", (event) => event.preventDefault());
+    const results = () =>
+      guest.port.postMessage.mock.calls.filter(([m]) => m.type === "editResult").map(([m]) => m.ok);
+    const reasons = () =>
+      guest.port.postMessage.mock.calls
+        .filter(([m]) => m.type === "editResult")
+        .map(([m]) => m.reason);
+    return { ...guest, results, reasons };
+  };
+  const capability = (win: object, create: unknown) =>
+    Object.assign(win, { __agentNativeCodeWindow: { version: 1, create } });
+
+  it("calls the v10 capability with the exact arguments and reports success", async () => {
+    const { win, send, target, port, results } = setup();
+    const create = vi.fn(async () => ({ id: "rect", textId: "text" }));
+    capability(win, create);
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    await vi.waitFor(() => expect(results()).toEqual([true]));
+    expect(create).toHaveBeenCalledExactlyOnceWith({
+      language: "rust",
+      title: "main.rs",
+      code: "fn main() {}",
+      x: 40,
+      y: 60,
+      width: 420,
+    });
+    expect(port.postMessage.mock.calls.findLast(([m]) => m.type === "canvas")?.[0]).toMatchObject({
+      codeWindow: true,
+    });
+  });
+
+  it("reports not applied when the board is hidden while the capability is still working", async () => {
+    const { win, send, target, page, results, reasons } = setup();
+    let finish: (v: object) => void = () => {};
+    capability(
+      win,
+      vi.fn(() => new Promise((resolve) => (finish = resolve))),
+    );
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    page.hidden = true;
+    finish({ id: "rect", textId: "text" });
+    await vi.waitFor(() => expect(results()).toEqual([false]));
+    expect(reasons()).toEqual(["guest-unavailable"]);
+  });
+
+  it("refuses honestly without the capability and creates no plain shapes", () => {
+    const { send, target, setData, results, reasons, port } = setup();
+    expect(port.postMessage.mock.calls.findLast(([m]) => m.type === "canvas")?.[0].codeWindow).toBe(
+      false,
+    );
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    expect(results()).toEqual([false]);
+    expect(reasons()).toEqual(["guest-unavailable"]);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("treats a failed or older capability as not applied and keeps normal shapes working", async () => {
+    const { win, send, target, setData, results, reasons } = setup();
+    capability(win, vi.fn().mockRejectedValue(new Error("nope")));
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    await vi.waitFor(() => expect(results()).toEqual([false]));
+    expect(setData).not.toHaveBeenCalled();
+    Object.assign(win, { __agentNativeCodeWindow: { version: 2, create: vi.fn() } });
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    expect(results()).toEqual([false, false]);
+    expect(reasons()).toEqual(["unknown", "guest-unavailable"]);
+    send(target());
+    expect(setData).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("shrinks a box sized to its label when the agent shortens it, as a native edit does", () => {
+  type Item = Record<string, unknown> & { id: string; version: number; height?: number };
+  const label = (id: string, containerId: string) => ({
+    id,
+    type: "text",
+    containerId,
+    text: "Box",
+    originalText: "Box",
+    fontSize: 20,
+    lineHeight: 1.25,
+    height: 25,
+    version: 1,
+  });
+  let elements: Item[] = [
+    { id: "fitted", type: "rectangle", x: 0, y: 0, width: 160, height: 80, version: 1 },
+    label("fitted-label", "fitted"),
+    // Drawn taller than its label: a native edit keeps this height.
+    { id: "drawn", type: "rectangle", x: 300, y: 0, width: 160, height: 80, version: 1 },
+    label("drawn-label", "drawn"),
+  ];
+  const updateScene = vi.fn((options: { elements?: Item[] }) => {
+    if (options.elements) elements = options.elements;
+  });
+  const { port, target, page } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    () => {},
+    url,
+    { updateScene },
+  );
+  Object.assign(page, {
+    createElement: () => ({
+      getContext: () => ({
+        font: "",
+        measureText: (line: string) => ({ width: line.length * 10 }),
+      }),
+    }),
+  });
+  const ask = (changes: object[]) =>
+    port.onmessage({
+      data: {
+        id: "r",
+        type: "updateElements",
+        target: target(),
+        expires: Number.MAX_SAFE_INTEGER,
+        elements: changes,
+      },
+    });
+  const height = (id: string) => elements.find((item) => item.id === id)?.height;
+
+  ask([{ id: "fitted-label", text: "First line of the agent update\nThird" }]);
+  expect(height("fitted")).toBe(110);
+  ask([{ id: "fitted-label", text: "Third" }]);
+  // One 25px line plus 5px padding above and below.
+  expect(height("fitted")).toBe(35);
+  expect(elements.find((item) => item.id === "fitted-label")).toMatchObject({ y: 5 });
+
+  ask([{ id: "drawn-label", text: "Hi" }]);
+  expect(height("drawn")).toBe(80);
+});
+
+it("refuses an agent edit to a label the person is typing in, and says why", () => {
+  type Item = Record<string, unknown> & { id: string; version: number };
+  let elements: Item[] = [
+    { id: "box", type: "rectangle", x: 0, y: 0, width: 160, height: 80, version: 1 },
+    {
+      id: "label",
+      type: "text",
+      containerId: "box",
+      text: "Start",
+      originalText: "Start",
+      version: 1,
+    },
+    { id: "other", type: "text", text: "Elsewhere", originalText: "Elsewhere", version: 1 },
+  ];
+  const updateScene = vi.fn((options: { elements?: Item[] }) => {
+    if (options.elements) elements = options.elements;
+  });
+  const { port, target, editor } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    () => {},
+    url,
+    { updateScene },
+  );
+  const ask = (changes: object[]) => {
+    port.onmessage({
+      data: {
+        id: "r",
+        type: "updateElements",
+        target: target(),
+        expires: Number.MAX_SAFE_INTEGER,
+        elements: changes,
+      },
+    });
+    return port.postMessage.mock.calls.findLast(([data]) => data.type === "editResult")?.[0];
+  };
+  // Excalidraw's open text editor writes its own text back when it closes, so an edit applied
+  // now would be reported as done and then silently replaced.
+  Object.assign(editor.state, { editingTextElement: { id: "label", containerId: "box" } });
+  for (const id of ["label", "box"])
+    expect(
+      ask([{ id, ...(id === "label" ? { text: "Agent" } : { strokeColor: "#ff0000" }) }]),
+    ).toEqual({
+      type: "editResult",
+      id: "r",
+      ok: false,
+      reason: "guest-label-editing",
+    });
+  expect(updateScene).not.toHaveBeenCalled();
+  expect(ask([{ id: "other", text: "Still editable" }])).toMatchObject({ ok: true });
+
+  Object.assign(editor.state, { editingTextElement: null });
+  expect(ask([{ id: "label", text: "Agent" }])).toMatchObject({ ok: true });
+  expect(elements.find((item) => item.id === "label")).toMatchObject({ originalText: "Agent" });
+});
+
+it("names why an element read or update was refused", () => {
+  const { port, target } = drawingGuest({ getNonDeletedElements: () => [] }, () => {}, url, {
+    updateScene: vi.fn(),
+  });
+  target();
+  port.onmessage({
+    data: {
+      id: "r",
+      type: "updateElements",
+      target: "old",
+      expires: Number.MAX_SAFE_INTEGER,
+      elements: [],
+    },
+  });
+  expect(port.postMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+    ok: false,
+    reason: "guest-stale-target",
+  });
 });

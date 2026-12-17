@@ -9,6 +9,7 @@ import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { splitApprovalSummaryDetail } from "@t3tools/shared/appActionApproval";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable } from "react-native";
@@ -41,6 +42,8 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const canRespond = props.approval.responseCapability === "live";
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const parsedDetail = splitApprovalSummaryDetail(props.approval.detail);
   return (
     <ApprovalCard.Root>
       <ApprovalCard.Label>
@@ -49,7 +52,23 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       <ApprovalCard.Title>
         {props.approval.appName ?? props.approval.requestKind}
       </ApprovalCard.Title>
-      {props.approval.detail ? (
+      {parsedDetail ? (
+        <>
+          <Text className="font-sans text-sm leading-5 text-foreground">
+            {parsedDetail.summary}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: detailsOpen }}
+            onPress={() => setDetailsOpen((open) => !open)}
+          >
+            <Text className="font-t3-bold text-xs text-foreground-secondary underline">
+              {detailsOpen ? gt("Show less") : gt("Show more")}
+            </Text>
+          </Pressable>
+          {detailsOpen ? <ApprovalCard.Detail>{parsedDetail.rawDetail}</ApprovalCard.Detail> : null}
+        </>
+      ) : props.approval.detail ? (
         <ApprovalCard.Detail>{props.approval.detail}</ApprovalCard.Detail>
       ) : null}
       {props.approval.reason ? (

@@ -174,9 +174,14 @@ function getAppModelOptions(
     .filter((model) => !model.isCustom && (!model.isLegacy || model.slug === selectedModel))
     .map((model) => toAppModelOption(model, provider));
   const seen = new Set(options.map((option) => option.slug));
+  const legacyBuiltInBySlug = new Map(
+    rawModels
+      .filter((model) => !model.isCustom && model.isLegacy)
+      .map((model) => [model.slug, model] as const),
+  );
   const builtInModelSlugs = new Set(
-    Arr.filterMap(getProviderModels(providers, provider), (model) =>
-      model.isCustom ? Result.failVoid : Result.succeed(model.slug),
+    Arr.filterMap(rawModels, (model) =>
+      model.isCustom || model.isLegacy ? Result.failVoid : Result.succeed(model.slug),
     ),
   );
 
@@ -188,10 +193,12 @@ function getAppModelOptions(
     }
 
     seen.add(entry.slug);
-    const shortName = resolveModelShortName(entry, provider);
+    const legacyBuiltIn = legacyBuiltInBySlug.get(entry.slug);
+    const name = legacyBuiltIn && entry.name === entry.slug ? legacyBuiltIn.name : entry.name;
+    const shortName = resolveModelShortName({ ...entry, name }, provider);
     options.push({
       slug: entry.slug,
-      name: entry.name,
+      name,
       isCustom: true,
       ...(shortName ? { shortName } : {}),
     });
@@ -216,9 +223,14 @@ export function getAppModelOptionsForInstance(
     .filter((model) => !model.isCustom && (!model.isLegacy || model.slug === selectedModel))
     .map((model) => toAppModelOption(model, entry.driverKind));
   const seen = new Set(options.map((option) => option.slug));
+  const legacyBuiltInBySlug = new Map(
+    entry.models
+      .filter((model) => !model.isCustom && model.isLegacy)
+      .map((model) => [model.slug, model] as const),
+  );
   const builtInModelSlugs = new Set(
     Arr.filterMap(entry.models, (model) =>
-      model.isCustom ? Result.failVoid : Result.succeed(model.slug),
+      model.isCustom || model.isLegacy ? Result.failVoid : Result.succeed(model.slug),
     ),
   );
 
@@ -229,10 +241,12 @@ export function getAppModelOptionsForInstance(
     }
 
     seen.add(custom.slug);
-    const shortName = resolveModelShortName(custom, entry.driverKind);
+    const legacyBuiltIn = legacyBuiltInBySlug.get(custom.slug);
+    const name = legacyBuiltIn && custom.name === custom.slug ? legacyBuiltIn.name : custom.name;
+    const shortName = resolveModelShortName({ ...custom, name }, entry.driverKind);
     options.push({
       slug: custom.slug,
-      name: custom.name,
+      name,
       isCustom: true,
       ...(shortName ? { shortName } : {}),
     });

@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   AppUpdateSuggestion,
   EditorContent,
+  EditorContentRequest,
   WorkspaceAppTurnGrantResult,
 } from "./agentNativeApps.ts";
 
@@ -122,4 +123,65 @@ it("says why a drawing batch was rejected, so the next call can differ", () => {
   expect(() => decode({ target, elements: [example(labelledArrow)] })).not.toThrow();
 
   expect(() => decode({ target, elements: [box, arrow] })).not.toThrow();
+});
+
+it("accepts diamonds and triangles in a drawing but not beside a FigCraft frame", () => {
+  const decode = Schema.decodeUnknownSync(EditorContent);
+  const target = "12345678-abcd-4000-8012-123456789012";
+  const shape = (type: string) => ({ type, x: 0, y: 0, width: 80, height: 60, color: "#a5d8ff" });
+  const shapes = ["rectangle", "ellipse", "diamond", "triangle"].map(shape);
+  expect(decode({ target, elements: shapes }).elements).toHaveLength(4);
+  const frame = { ...shape("frame"), name: "Home", width: 400, height: 300 };
+  expect(() => decode({ target, elements: [frame, shape("diamond")] })).toThrow();
+});
+
+const decodeRequest = Schema.decodeUnknownSync(EditorContentRequest);
+it("accepts native code windows in an unframed drawing only", () => {
+  const decode = Schema.decodeUnknownSync(EditorContent);
+  const target = "12345678-abcd-4000-8012-123456789012";
+  const window = {
+    type: "codeWindow",
+    x: 0,
+    y: 0,
+    width: 420,
+    height: 1,
+    color: "#000000",
+    codeWindow: { language: "typescript", title: "a.ts", code: "const a = 1;" },
+  };
+  expect(decode({ target, elements: [window] }).elements).toHaveLength(1);
+  for (const extra of [
+    { name: "Home" },
+    { text: "hi" },
+    { imageRef: "12345678-abcd-4000-8012-123456789013" },
+    { codeWindow: { language: "cobol", code: "x" } },
+    { codeWindow: { language: "json", code: "" } },
+    { codeWindow: undefined },
+  ])
+    expect(() => decode({ target, elements: [{ ...window, ...extra }] })).toThrow();
+  const frame = {
+    type: "frame",
+    name: "Home",
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 300,
+    color: "#a5d8ff",
+  };
+  expect(() => decode({ target, elements: [frame, window] })).toThrow();
+  expect(() =>
+    decode({ target, elements: [window, { ...window, type: "rectangle", codeWindow: undefined }] }),
+  ).toThrow();
+  expect(() => decode({ target, elements: [window, window] })).toThrow();
+  expect(() =>
+    decode({ target, placement: { anchor: "arrow", side: "below" }, elements: [window] }),
+  ).toThrow();
+  expect(() =>
+    decodeRequest({
+      operation: "createContent",
+      confirm: true,
+      target,
+      placement: { anchor: "arrow", side: "below" },
+      elements: [window],
+    }),
+  ).toThrow();
 });

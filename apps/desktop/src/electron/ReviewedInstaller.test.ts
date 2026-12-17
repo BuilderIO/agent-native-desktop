@@ -300,6 +300,47 @@ it("updates only the clicked installed revision, retries the same version and re
   job.close();
 });
 
+it("updates an installed older editor mod in place under the current card id", async () => {
+  const replacement = { id: "excalidraw:v5", patch: "next" };
+  const older = {
+    id: replacement.id,
+    name: "Code window",
+    appId: "excalidraw",
+    patch: "previous",
+    description: "",
+    canUndo: false,
+    installed: true,
+    replacement,
+  };
+  let row: ReviewedItem = older;
+  const apply = vi.fn(async () => {
+    row = { ...older, patch: replacement.patch };
+    delete row.replacement;
+  });
+  const job = createReviewedInstaller({
+    catalog: async () => [structuredClone(row)],
+    prepare: async () => {},
+    apply,
+    freeBytes: async () => 20e9,
+  });
+  const list = async () => (await job.handle("reviewedList")).reviewedStatus.items[0]!;
+  expect(await list()).toMatchObject({
+    id: replacement.id,
+    installed: true,
+    updateAvailable: true,
+  });
+  await job.handle("reviewedUpdate", [replacement.id]);
+  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  expect(apply).toHaveBeenCalledTimes(1);
+  expect(apply.mock.calls[0]).toMatchObject([
+    "excalidraw",
+    { operation: "update", patches: [{ id: replacement.id, patch: "previous" }] },
+  ]);
+  expect(await list()).toMatchObject({ id: replacement.id, installed: true, phase: "installed" });
+  expect(await list()).not.toHaveProperty("updateAvailable");
+  job.close();
+});
+
 it("refuses cancellation once the apply boundary starts publishing", async () => {
   const job = fixture();
   const publishing = Promise.withResolvers<void>();

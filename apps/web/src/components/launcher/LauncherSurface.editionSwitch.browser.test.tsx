@@ -164,7 +164,7 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
       "thread",
       "local",
       () => true,
-    );
+    ).then((result) => result.applied);
   const decision = Promise.withResolvers<boolean>();
   try {
     window.dispatchEvent(
@@ -863,3 +863,250 @@ it.each([
     closeEditor(t3App.id);
   },
 );
+
+it("keeps the Code OSS pane when a second folder is picked while the first restart is still starting", async () => {
+  vi.clearAllMocks();
+  const codeServer = editors.find((app) => app.id === "code-server")!;
+  // Mirrors the host: closing an app aborts a start that is still in flight.
+  type Start = {
+    promise: Promise<Record<string, unknown>>;
+    release: () => void;
+    abort: () => void;
+  };
+  let session: Start | undefined;
+  let hold = false;
+  let picks = 0;
+  let aborted = 0;
+  const starts: Start[] = [];
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "codeServerStatus") return {};
+    if (request.action === "codeServerPickProject") {
+      picks += 1;
+      return { cancelled: false, path: "/work/project" };
+    }
+    if (request.id !== "code-server") return {};
+    if (request.action === "close") {
+      session?.abort();
+      session = undefined;
+      return {};
+    }
+    if (request.action === "open") {
+      if (session) return session.promise;
+      let settled = false;
+      let release = () => {};
+      let abort = () => {};
+      const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
+        release = () => {
+          settled = true;
+          resolve({ version: "4.150.0" });
+        };
+        abort = () => {
+          if (settled) return;
+          settled = true;
+          aborted += 1;
+          reject(new Error("Could not start Code OSS. Try again."));
+        };
+      });
+      const start = { promise, release, abort };
+      session = start;
+      if (hold) starts.push(start);
+      else release();
+      return promise;
+    }
+    return {};
+  });
+  await acquire(codeServer, "open");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    const folder = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+    await expect.element(folder()).toBeVisible();
+    hold = true;
+    await folder().click();
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    // The second pick lands while the first restart is still starting.
+    await folder().click();
+    await vi.waitFor(() => expect(picks).toBe(2));
+    starts[0]!.release();
+    await vi.waitFor(() => expect(starts).toHaveLength(2));
+    starts[1]!.release();
+    await expect.element(folder()).toBeVisible();
+    expect(aborted).toBe(0);
+  } finally {
+    closeEditor("code-server");
+  }
+});
+
+it("keeps the Code OSS pane when a bounds update fails with App is closed during a restart", async () => {
+  vi.clearAllMocks();
+  const codeServer = editors.find((app) => app.id === "code-server")!;
+  let live = false;
+  let hold = false;
+  const opens: Array<() => void> = [];
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "codeServerStatus") return {};
+    if (request.action === "codeServerPickProject") {
+      return { cancelled: false, path: "/work/project" };
+    }
+    if (request.id !== "code-server") return {};
+    if (request.action === "close") {
+      live = false;
+      return {};
+    }
+    if (request.action === "open") {
+      if (hold) {
+        await new Promise<void>((resolve) => opens.push(resolve));
+      }
+      live = true;
+      return { version: "4.150.0" };
+    }
+    if (request.action === "bounds") {
+      // Mirrors the host: a closed app refuses placement.
+      if (!live && request.rect) throw new Error("App is closed.");
+      return {};
+    }
+    return {};
+  });
+  await acquire(codeServer, "open");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  const folder = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+  try {
+    await expect.element(folder()).toBeVisible();
+    await vi.waitFor(() => expect(live).toBe(true));
+    hold = true;
+    await folder().click();
+    await vi.waitFor(() => expect(opens).toHaveLength(1));
+    // A toast, menu or dialog opens and closes during the restart, so the shell re-places the view.
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    overlay.textContent = "overlay";
+    document.body.append(overlay);
+    await vi.waitFor(() =>
+      expect(
+        mocks.source.mock.calls.some(
+          ([request]) => request.action === "bounds" && request.rect === null,
+        ),
+      ).toBe(true),
+    );
+    overlay.remove();
+    await vi.waitFor(() =>
+      expect(
+        mocks.source.mock.calls.filter(([request]) => request.action === "bounds" && request.rect)
+          .length,
+      ).toBeGreaterThan(0),
+    );
+    hold = false;
+    opens[0]!();
+    await vi.waitFor(() => expect(live).toBe(true));
+    // The failed placement did not stop the app, so the folder controls are still there.
+    await expect.element(folder()).toBeVisible();
+  } finally {
+    closeEditor("code-server");
+  }
+});
+
+it("does not prompt again or hide Retry when two switches start close together", async () => {
+  vi.clearAllMocks();
+  mocks.mountCount = {};
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const excalidraw = editors.find((app) => app.id === "excalidraw")!;
+  const localUrl = "t3code://excalidraw.artcraft.invalid/";
+  let previewing = false;
+  let failNextReloadStatus = false;
+  let previewCalls = 0;
+  const build = Promise.withResolvers<void>();
+  mocks.source.mockImplementation(async (request) => {
+    if (request.id !== "excalidraw") return {};
+    switch (request.action) {
+      case "editorStatus":
+        if (failNextReloadStatus) {
+          failNextReloadStatus = false;
+          throw new Error("Transient IPC disconnect");
+        }
+        return {
+          prepared: true,
+          saved: false,
+          canRollback: false,
+          preview: previewing,
+          previewing,
+          coldBuild: false,
+          version: "0.18.1",
+          ...(previewing ? { editionUrl: localUrl, activeVersion: "0.18.1" } : {}),
+        };
+      case "editorReview":
+        return { patch: previewing ? "" : samplePatch };
+      case "editorPreview":
+        previewCalls += 1;
+        await build.promise;
+        previewing = true;
+        return {
+          prepared: true,
+          saved: false,
+          canRollback: false,
+          preview: true,
+          previewing: true,
+          coldBuild: false,
+          editionId: "edition-1",
+          version: "0.18.1",
+          editionUrl: localUrl,
+          activeVersion: "0.18.1",
+        };
+      default:
+        return {};
+    }
+  });
+  await acquire(excalidraw, "open");
+  toggleDrawer();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <LauncherSurface>
+        <div>home</div>
+      </LauncherSurface>
+    </GTProvider>,
+  );
+  const frameUrl = () =>
+    screen.container.querySelector('[data-testid="frame-excalidraw"]')?.getAttribute("data-url");
+  try {
+    await advanced("excalidraw", "review");
+    await expect.element(button("Build preview")).toBeVisible();
+    failNextReloadStatus = true;
+    await button("Build preview").click();
+    await vi.waitFor(() => expect(previewCalls).toBe(1));
+    build.resolve();
+    await expect.element(button("Retry switch")).toBeVisible();
+    // The first switch waits on the person's answer while a second one is requested.
+    const answer = Promise.withResolvers<boolean>();
+    mocks.confirm.mockReturnValueOnce(answer.promise);
+    await button("Retry switch").click();
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    await button("Retry switch").click();
+    answer.resolve(true);
+    await vi.waitFor(() => expect(frameUrl()).toBe(localUrl));
+    // The queued switch sees the tab already on the local edition: no second prompt.
+    await vi.waitFor(() =>
+      expect(
+        mocks.source.mock.calls.filter(([r]) => r.action === "editorStatus").length,
+      ).toBeGreaterThanOrEqual(3),
+    );
+    expect(mocks.confirm).toHaveBeenCalledOnce();
+    await expect.element(button("Retry switch")).not.toBeInTheDocument();
+    await expect.element(button("Switch to local edition")).not.toBeInTheDocument();
+  } finally {
+    closeEditor("excalidraw");
+  }
+});

@@ -7,13 +7,47 @@ import { readThreadShells } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { launchTab } from "./appThread";
-import { acquire, closeEditor, editors, restoreEditorTab } from "./library";
+import { msg } from "gt-react";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { m } from "~/i18n/messages";
+import { figcraftSaved } from "./FigcraftTabs";
+import { acquire, closeEditor, editors, liveTab, restoreEditorTab, tabGeneration } from "./library";
 
 /**
- * Close and reopen an editor to apply its mods, then return to the chat it was already in.
- * Reopening from the Store alone would land on Home, which starts a new thread.
+ * Reopen an editor to apply its mods and return to its chat; a photo copy never reopens.
+ * Ask first unless the editor reports every document saved.
+ * `required` names the reviewed change needing the reopen ("" for none), read again after asking.
  */
-export async function reopenEditor(id: string, name: string, router: AnyRouter) {
+export async function reopenEditor(
+  id: string,
+  name: string,
+  router: AnyRouter,
+  required: () => string = () => "",
+) {
+  const tab = liveTab(id);
+  if (id.startsWith("photo-copy-") || !tab) return;
+  const opened = tabGeneration(id);
+  const reason = required();
+  const mods = tab.pendingMods;
+  if (!reason && !mods?.size) return;
+  if (
+    !(id === "figcraft" && (await figcraftSaved())) &&
+    !(await requestConfirmDialog(
+      m(msg("Reopen {name}? Save your work first. Unsaved changes may be lost."), { name }),
+      { variant: "destructive" },
+    ))
+  )
+    return;
+  // While the dialog was open the change may have been undone or changed, or the tab closed or
+  // reopened: what was confirmed no longer applies.
+  const current = liveTab(id);
+  if (
+    !current ||
+    tabGeneration(id) !== opened ||
+    current.pendingMods !== mods ||
+    required() !== reason
+  )
+    return;
   const environmentId = readPrimaryEnvironmentId();
   const match = environmentId
     ? resolveAppShortcutThread({

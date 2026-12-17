@@ -133,6 +133,7 @@ type Request = {
     | "nativeSelection"
     | "windowWidth"
     | "cancelOpen"
+    | "cancelApproval"
     | "reviewedAdapt"
     | "reviewedInspect"
     | "reviewedStage"
@@ -327,6 +328,18 @@ type Request = {
   revision?: string;
   editionId?: string;
   enabled?: boolean;
+  /** editorViewOriginal: the editorStatus `frames.key` the user agreed to reload. */
+  frames?: string;
+  /** editorViewOriginal: the user confirmed that unsaved work in those frames may be lost. */
+  consented?: boolean;
+  /** editorViewOriginal: names one switch, so `cancel` can drop it. */
+  switchId?: string;
+  /** editorViewOriginal: from this time on the switch must not happen; its views take input again. */
+  expiresAt?: number;
+  /** editorViewOriginal: drop the switch `switchId` if it has not happened yet. */
+  cancel?: boolean;
+  /** editorViewOriginal: hold the editor's views in other windows still for `switchId`. */
+  hold?: boolean;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
@@ -353,6 +366,8 @@ type Request = {
   listing?: TeamListing;
   theme?: "dark" | "light" | null;
   rect?: { x: number; y: number; width: number; height: number } | null;
+  /** bounds: answer a picture of the placed app view instead of moving it. */
+  still?: true;
 };
 export type AppListing = {
   name: string;
@@ -386,6 +401,8 @@ export type ReviewReceipt = {
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {
+  /** bounds with `still`: the app view as a PNG data URL, when it is on screen. */
+  still?: string;
   paused?: boolean;
   cancelled?: boolean;
   hasProposal?: boolean;
@@ -479,6 +496,14 @@ type Reply = Partial<SourceStatus> & {
   /** The unmodified build and the kept edition are both on this computer. */
   canViewOriginal?: boolean;
   viewingOriginal?: boolean;
+  /** editorStatus: every open frame of this editor, in every window. */
+  frames?: { views: number; elsewhere: number; key: string };
+  /** editorViewOriginal: FigCraft had unsaved work when it would have switched, so nothing did. */
+  unsaved?: boolean;
+  /** editorViewOriginal: the switch was cancelled or ran out of time before it could happen. */
+  expired?: boolean;
+  /** editorViewOriginal with `hold`: every other window answered that it holds its views. */
+  held?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {

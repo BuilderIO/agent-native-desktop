@@ -196,10 +196,8 @@ it.each([
       const top = main.element().scrollTop;
       expect(top).toBeGreaterThan(0);
       await get.click();
-      if (offersMods) {
-        const dialog = page.getByRole("dialog");
-        await dialog.getByRole("button", { name: `Open ${name}`, exact: true }).click();
-      }
+      // Get opens the app on its own; no extensions sheet waits for a dismissal.
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
       await vi.waitFor(() => expect(activeEditor()).toBe(appId));
       await act(() => {
         closeEditor(appId);
