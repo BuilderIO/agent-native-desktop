@@ -13,7 +13,7 @@ import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
@@ -2235,10 +2235,8 @@ it("brings the window forward for setup approval and lets the card cancel a prom
   }
 });
 
-it.each([
-  { name: "a non-focusable window", focusable: false, visible: true, minimized: false },
-  { name: "a window hidden on purpose", focusable: true, visible: false, minimized: false },
-])("declines setup for $name without showing, focusing, or prompting", async (state) => {
+it("declines setup for a non-focusable window without showing, focusing, or prompting", async () => {
+  const state = { focusable: false, visible: true, minimized: false };
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "source-approval-hidden-"),
   );
@@ -2280,6 +2278,104 @@ it.each([
   } finally {
     await app.dispose();
   }
+});
+
+describe("setup for a window the user hid", () => {
+  async function hidden() {
+    const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-approval-held-"));
+    const { editorOpts } = await squooshTestSource({ path: tmp });
+    const app = createSourceLauncher(
+      NodePath.join(tmp, "progress"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      editorOpts,
+    );
+    const owner = windowOwner();
+    const { BrowserWindow } = await import("electron");
+    const events = new NodeEvents.EventEmitter();
+    const state = { visible: false };
+    const parent = Object.assign(events, {
+      isDestroyed: () => false,
+      isFocusable: () => true,
+      isVisible: () => state.visible,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(() => {
+        state.visible = true;
+      }),
+      focus: vi.fn(),
+    });
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+      parent as unknown as Electron.BrowserWindow,
+    );
+    desktop.showMessageBox.mockClear();
+    return {
+      app,
+      owner,
+      parent,
+      state,
+      dispose: async () => {
+        await app.dispose();
+        await NodeFSP.rm(tmp, { recursive: true, force: true });
+      },
+    };
+  }
+  const listeners = (parent: NodeEvents.EventEmitter) =>
+    parent.listenerCount("show") + parent.listenerCount("closed");
+
+  it("holds the prompt until the window is shown, then asks", async () => {
+    const { app, owner, parent, state, dispose } = await hidden();
+    desktop.showMessageBox.mockImplementationOnce(async () => ({ response: 1 }));
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("show")).toBe(1));
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+      expect(parent.show).not.toHaveBeenCalled();
+      expect(parent.focus).not.toHaveBeenCalled();
+      state.visible = true;
+      parent.emit("show");
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      expect(listeners(parent)).toBe(0);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("ends the wait when the request is cancelled, and never asks afterwards", async () => {
+    const { app, owner, parent, dispose } = await hidden();
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("show")).toBe(1));
+      await app.handle({ action: "cancelApproval", id: "squoosh" }, owner);
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(listeners(parent)).toBe(0);
+      parent.emit("show");
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+      expect(parent.show).not.toHaveBeenCalled();
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("ends the wait when the window closes", async () => {
+    const { app, owner, parent, dispose } = await hidden();
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("closed")).toBe(1));
+      parent.emit("closed");
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(listeners(parent)).toBe(0);
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+    } finally {
+      await dispose();
+    }
+  });
 });
 
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
