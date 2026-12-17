@@ -255,6 +255,45 @@ describe("DBeaverApp", () => {
     ).rejects.toThrow();
   });
 
+  it("writes a chat script into the workspace and opens it without running it", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const opened: Array<readonly string[]> = [];
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${DBEAVER_RELEASE.bundleId}\nTeamIdentifier=${DBEAVER_RELEASE.teamId}\n`,
+            };
+          }
+          if (file === "/usr/bin/open") opened.push(args);
+          return { stdout: "", stderr: "" };
+        },
+      }),
+    );
+    const first = await app.action("writeScript", {
+      name: "../../etc/Select 42.sql",
+      sql: "SELECT 42",
+    });
+    const second = await app.action("writeScript", {
+      name: "../../etc/Select 42.sql",
+      sql: "SELECT 43",
+    });
+    const scripts = NodePath.join(app.workspaceDir, "General", "Scripts");
+    // The name cannot leave the scripts folder, and a repeat never overwrites the first script.
+    expect(first.path).toBe(NodePath.join(scripts, "etc-Select 42.sql"));
+    expect(second.path).toBe(NodePath.join(scripts, "etc-Select 42-2.sql"));
+    expect(await NodeFSP.readFile(String(first.path), "utf8")).toBe("SELECT 42\n");
+    expect(opened.at(-1)).toEqual(["-a", systemApp, String(second.path)]);
+    await expect(app.action("writeScript", { sql: "  " })).rejects.toThrow("Give the SQL");
+  });
+
   describe("profile isolation", () => {
     const dataKeys = ["DBEAVER_DATA", "DBEAVER_WORKSPACE"] as const;
     const savedEnv = dataKeys.map((key) => [key, process.env[key]] as const);

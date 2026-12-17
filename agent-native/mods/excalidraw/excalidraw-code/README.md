@@ -6,6 +6,10 @@ Choose Code window, paste your code and pick a language. Double-click the block 
 
 Add a Code Window tool to the board. Let me paste real code, choose a language, show syntax colors, toggle the three traffic lights, resize the window and double-click to edit. Preserve indentation and the original string. Use stock-readable shapes and bound text. Verify undo, saving and reopening in both editions and vector SVG export with readable code.
 
+Choose a dark code window, then switch the board between light and dark with Fixed Dark Mode installed. The panel stays dark and the syntax stays readable while ordinary shapes follow the board. Repeat with a light code window and check both PNG and SVG exports in each theme. Reopen the drawing and verify that switching the board theme left the code, colors and text binding intact.
+
+Rename fetchUser to fetchProfile with the desktop editor command. Check that the code stays below the title and window controls. Resize the window narrow and wide, shorten it until it fits the code, then double-click to edit. The text should remain readable on both board themes. Check Undo, Redo and reopen. The source tests are in `packages/excalidraw/tests/codeWindow.test.tsx`.
+
 ## Source and adaptation
 
 - `packages/excalidraw/actions/actionCodeWindow.tsx`
