@@ -4,6 +4,7 @@ import {
   editorSourceSpecs,
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
+import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import * as NodeCrypto from "node:crypto";
 
 export type SourceModAppId = "t3" | EditorSourceSpec["id"];
@@ -103,33 +104,6 @@ const slugPattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const versionPattern = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/;
 const capabilityPattern = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
 const screenshotPattern = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
-const t3FilePattern =
-  /^apps\/web\/src\/(?:[\w@+-][\w.@+-]*\/)*[\w@+-][\w.@+-]*\.(?:tsx?|css|json|md)$/;
-
-const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
-const rustBlockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
-const nodeViteAllowedExtensions = /\.(?:ts|tsx|js|jsx|mjs|cjs|css|scss|html|json|svg|txt|md)$/;
-const nodeViteBlockedBasenames = new Set([
-  "package.json",
-  "yarn.lock",
-  "bun.lock",
-  "bunfig.toml",
-  "pnpm-lock.yaml",
-  "package-lock.json",
-  "rollup.config.js",
-  "rollup.config.ts",
-  "vite.config.ts",
-  "vite.config.mts",
-  "vite.config.js",
-  "tsconfig.json",
-  "tsconfig.base.json",
-  "tsconfig.build.json",
-  "tsconfig.check.json",
-  ".npmrc",
-  ".yarnrc",
-  ".yarnrc.yml",
-]);
-
 const allowedPackageKeys = new Set([
   "version",
   "app",
@@ -173,52 +147,8 @@ function hasDisallowedControlChars(text: string, allowMultiline: boolean): boole
 }
 
 export function isAllowedSourceModPath(app: SourceModAppId, filePath: string): boolean {
-  if (!filePath || filePath.startsWith("/") || filePath.includes("\0") || filePath.includes("\\")) {
-    return false;
-  }
-  if (app === "t3") {
-    if (!t3FilePattern.test(filePath)) return false;
-    const parts = filePath.split("/");
-    if (
-      parts.some((part) => !part || part === "." || part === ".." || part === "node_modules") ||
-      filePath.endsWith("/package.json") ||
-      filePath.startsWith("apps/web/src/branding.logic.")
-    ) {
-      return false;
-    }
-    return true;
-  }
-  const spec = editorSourceById(app);
-  if (!spec) return false;
-  const parts = filePath.split("/");
-  if (
-    parts.some(
-      (part) =>
-        !part ||
-        part === "." ||
-        part === ".." ||
-        part.startsWith(".") ||
-        part === "node_modules" ||
-        part === "target",
-    )
-  ) {
-    return false;
-  }
-  const base = parts.at(-1)!;
-  if (spec.kind !== "rust-trunk") {
-    if (
-      parts.includes("build") ||
-      parts.includes("dist") ||
-      nodeViteBlockedBasenames.has(base) ||
-      !nodeViteAllowedExtensions.test(base)
-    ) {
-      return false;
-    }
-    return spec.editableRoots.some((rootPrefix) => filePath.startsWith(rootPrefix));
-  }
-  if (rustBlockedBasenames.has(base) || !rustAllowedExtensions.test(base)) return false;
-  if (filePath.startsWith(`${spec.webDir}/`)) return true;
-  return /^crates\/[\w-]+\/src\//.test(filePath);
+  const policy = app === "t3" ? app : editorSourceById(app);
+  return !!policy && sourcePathAllowed(policy, filePath);
 }
 
 export function extractPatchFiles(
