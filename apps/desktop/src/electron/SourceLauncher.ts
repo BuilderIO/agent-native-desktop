@@ -738,6 +738,7 @@ export function createSourceLauncher(
     NodePath.join(root, "native-apps"),
     t3Supported,
     defaultNativeExternalRunner((appId, stage) => {
+      // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the download.
       reportGetStage(appId, stage, Date.now());
     }),
   );

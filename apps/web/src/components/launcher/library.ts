@@ -1077,7 +1077,11 @@ export async function acquireById(id: string, action: "get" | "open") {
   if (session.busy) return { status: "busy" as const };
   const startedAt = selection;
   await acquire(app, action);
-  if (!session.error && session.tabs.some((tab) => tab.app.id === app.id))
+  if (
+    !session.error &&
+    (session.tabs.some((tab) => tab.app.id === app.id) ||
+      (isExternalNativeApp(app) && selection === startedAt && !!session.library.installed[app.id]))
+  )
     return { status: "opened" as const, detail: app.name };
   if (session.error) return { status: "failed" as const, detail: session.error };
   // No error and no tab: the person chose another app, or declined setup. Neither is a failure.

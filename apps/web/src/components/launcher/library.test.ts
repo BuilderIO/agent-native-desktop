@@ -1259,11 +1259,12 @@ it.each([
     expect(library.canLaunch(app)).toBe(true);
 
     // Gated Get is a safe no-op until M5 verification enables the listing.
+    expect(await library.acquireById(id, "get")).toEqual({ status: "unavailable" });
     await library.acquire(app, "get");
     expect(source).not.toHaveBeenCalled();
 
-    // Direct Open launches the external native window without creating a wrapper tab.
-    await library.acquire(app, "open");
+    // Direct Open launches the external native window without creating a wrapper tab and reports opened.
+    expect(await library.acquireById(id, "open")).toEqual({ status: "opened", detail: app.name });
     expect(source.mock.calls).toEqual([[{ action: "nativeExternalLaunch", id }]]);
     expect(saved().installed[id].version).toBe(version);
     expect(saved().recent).toEqual([id]);
@@ -1272,6 +1273,35 @@ it.each([
     await library.removeEditor(app);
     expect(source.mock.calls.at(-1)?.[0]).toEqual({ action: "nativeExternalRemove", id });
     expect(saved().installed[id]).toBeUndefined();
+
+    // Failed external launch reports failed with error detail (not declined).
+    source.mockRejectedValueOnce(new Error("Zed exited immediately (code 2)."));
+    expect(await library.acquireById(id, "open")).toEqual({
+      status: "failed",
+      detail: "Zed exited immediately (code 2).",
+    });
+
+    // Superseded external open reports superseded when another selection interrupts it.
+    let releaseLaunch!: () => void;
+    source.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseLaunch = () =>
+            resolve({
+              nativeExternal: {
+                id,
+                supported: true,
+                installed: true,
+                version,
+                pinnedVersion: version,
+              },
+            });
+        }),
+    );
+    const pendingOpen = library.acquireById(id, "open");
+    library.setEditor(null);
+    releaseLaunch();
+    expect(await pendingOpen).toEqual({ status: "superseded", detail: app.name });
   },
 );
 
