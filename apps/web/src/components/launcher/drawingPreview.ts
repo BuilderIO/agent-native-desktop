@@ -64,33 +64,46 @@ export function reloadSavedDrawing(
   const shown = () => frame.isConnected && frame.src === origin + "/";
   const current = () => shown() && !signal.aborted;
   if (!current()) return;
-  const cancel = () =>
+  // The guest declines a reload that would lose an edit. Only one that announced it is navigating
+  // can still land after this wait is cancelled, and only that one may settle changes late.
+  let started = false;
+  const announced = (event: MessageEvent) => {
+    if (
+      event.source === frame.contentWindow &&
+      event.origin === origin &&
+      event.data?.channel === "excalidraw:reload-started"
+    )
+      started = true;
+  };
+  const stop = new AbortController();
+  window.addEventListener("message", announced, { signal: stop.signal });
+  const onLoad = () => {
+    stop.abort();
+    signal.removeEventListener("abort", cancel);
+    if (!shown() || (signal.aborted && !started)) return;
+    loaded?.();
+    if (signal.aborted) return;
+    const receive = (event: MessageEvent) => {
+      if (
+        !current() ||
+        event.source !== frame.contentWindow ||
+        event.origin !== origin ||
+        event.data?.channel !== "excalidraw:preview-ready"
+      )
+        return;
+      window.removeEventListener("message", receive);
+      ready();
+    };
+    window.addEventListener("message", receive, { signal });
+    frame.contentWindow?.postMessage({ channel: "excalidraw:preview-probe" }, origin);
+  };
+  const cancel = () => {
     frame.contentWindow?.postMessage({ channel: "excalidraw:cancel-reload" }, origin);
+    if (started) return;
+    stop.abort();
+    frame.removeEventListener("load", onLoad);
+  };
   signal.addEventListener("abort", cancel, { once: true });
-  // A load that lands after a newer Get cancelled the wait still replaced the frame's document,
-  // so it settles its changes. Only the readiness handoff below belongs to this wait.
-  frame.addEventListener(
-    "load",
-    () => {
-      signal.removeEventListener("abort", cancel);
-      if (!shown()) return;
-      loaded?.();
-      if (signal.aborted) return;
-      const receive = (event: MessageEvent) => {
-        if (
-          !current() ||
-          event.source !== frame.contentWindow ||
-          event.origin !== origin ||
-          event.data?.channel !== "excalidraw:preview-ready"
-        )
-          return;
-        window.removeEventListener("message", receive);
-        ready();
-      };
-      window.addEventListener("message", receive, { signal });
-      frame.contentWindow?.postMessage({ channel: "excalidraw:preview-probe" }, origin);
-    },
-    { once: true },
-  );
+  frame.addEventListener("load", onLoad, { once: true });
   frame.contentWindow?.postMessage({ channel: "excalidraw:reload-saved" }, origin);
 }
