@@ -38,6 +38,7 @@ import {
   isNativeApp,
   setPickerOpen,
   isChatShown,
+  liveTab,
   setTabEdition,
   useLibrary,
 } from "./library";
@@ -298,7 +299,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
             ? gt("OpenCode stopped. Reopen it to continue.")
             : isLocalWebId(id)
               ? gt("{name} stopped. Reopen it to continue.", {
-                  name: tabs.find((entry) => entry.app.id === id)?.app.name ?? "",
+                  name: liveTab(id)?.app.name ?? "",
                 })
               : gt("HyperFrames stopped. Reopen it to continue editing."),
         );
@@ -307,7 +308,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
       return;
     }
-    const currentTab = tabs.find((entry) => entry.app.id === id);
+    // Read the live tab. A reload queued behind another runs after the first one changed the tab,
+    // and the render-time list would still show the old address.
+    const currentTab = liveTab(id);
     if (currentTab && !currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
       let reply: Awaited<ReturnType<typeof source>>;
       try {
