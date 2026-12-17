@@ -37,7 +37,6 @@ type RemoteState = {
   readonly saving: boolean;
   readonly activity: readonly Activity[];
   readonly sessionChanged?: boolean;
-  readonly errorDuringSave?: boolean;
   readonly error?: "sign-in-required" | "unavailable" | undefined;
 };
 
@@ -49,7 +48,6 @@ const EMPTY_REMOTE_STATE: RemoteState = {
   available: undefined,
   activity: [],
   sessionChanged: false,
-  errorDuringSave: false,
 };
 const remoteStates = new Map<EnvironmentId, RemoteState>();
 const listeners = new Set<() => void>();
@@ -217,7 +215,6 @@ export function useStarterModInstaller({ observe = false } = {}) {
             ...EMPTY_REMOTE_STATE,
             saving: true,
             error,
-            errorDuringSave: true,
           });
         } else if (!error || Object.keys(applied).length) {
           setRemoteState(environmentId, { overrides: { ...current.overrides, ...applied } });
@@ -329,7 +326,11 @@ export function useStarterModInstaller({ observe = false } = {}) {
   function queueInstall(id: string) {
     if (!ready || readPrimaryEnvironmentId() !== environmentId) return;
     const current = getRemoteState(environmentId);
-    if (!current.resolved || current.checking || current.error || current.sessionChanged) return;
+    if (current.error) {
+      fail(current.error);
+      return;
+    }
+    if (!current.resolved || current.checking || current.sessionChanged) return;
     if (!current.saving) {
       void save([{ id, status: "installed" }]);
       return;
@@ -367,7 +368,6 @@ export function useStarterModInstaller({ observe = false } = {}) {
     cancelQueued,
     checking: remote.checking || !!remote.sessionChanged,
     error: remote.error,
-    errorDuringSave: remote.errorDuringSave,
     refresh: () => {
       if (ready) void refreshRemoteState(environmentId);
     },
