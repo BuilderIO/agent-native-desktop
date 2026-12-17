@@ -19,3 +19,28 @@ export const ReviewedFailure = Schema.Struct({
   ]),
 });
 export type ReviewedFailure = typeof ReviewedFailure.Type;
+
+export const reviewedCommands = [
+  "reviewedList",
+  "reviewedInstall",
+  "reviewedUpdate",
+  "reviewedCancel",
+  "reviewedRemove",
+  "reviewedUndo",
+  "reviewedRetry",
+] as const;
+export type ReviewedCommand = (typeof reviewedCommands)[number];
+
+/** Ordered within a launcher lifetime. A restarted host begins a new sequence. */
+export type ReviewedSnapshot = {
+  sessionId: string;
+  sequence: number;
+};
+
+/** One accepted change. An update may move from requestedId to a new catalog ID. */
+export type ReviewedAttempt = {
+  id: string;
+  requestedId: string;
+  operation: "install" | "update" | "remove" | "undo";
+  phase: "pending" | "failed" | "cancelled" | "committed" | "activated";
+};

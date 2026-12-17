@@ -42,6 +42,59 @@ const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
 });
 
 describe("mod jobs", () => {
+  it("reattaches to the same attempt after reload and keeps the chat across a retry", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const row = item({ id: "t3:attempt" });
+    const job = store.begin([row.id], [row])!;
+    const attempt = { id: "first", requestedId: row.id, operation: "install" } as const;
+    store.observe({
+      busy: true,
+      items: [{ ...row, phase: "building", attempt: { ...attempt, phase: "pending" } }],
+    });
+    const restored = createModJobStore(storage);
+    expect(restored.get(job.id)?.items[0]?.attemptId).toBe("first");
+    restored.observe({
+      busy: false,
+      items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
+    });
+    expect(restored.resume([row.id])?.id).toBe(job.id);
+    restored.observe({
+      busy: false,
+      items: [
+        {
+          ...row,
+          installed: true,
+          phase: "installed",
+          reopenRequired: true,
+          attempt: { ...attempt, id: "second", phase: "committed" },
+        },
+      ],
+    });
+    expect(restored.get(job.id)).toMatchObject({
+      status: "succeeded",
+      items: [{ attemptId: "second", savedForReopen: true }],
+    });
+    const stale = createModJobStore(storage);
+    stale.observe({
+      busy: false,
+      items: [
+        {
+          ...row,
+          installed: true,
+          phase: "installed",
+          attempt: { ...attempt, id: "second", phase: "activated" },
+        },
+      ],
+    });
+    expect(stale.get(job.id)?.items[0]?.savedForReopen).toBe(false);
+    stale.observe({
+      busy: false,
+      items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
+    });
+    expect(stale.get(job.id)?.status).toBe("succeeded");
+  });
+
   it("uses the typed host failure even when diagnostic text suggests a different cause", () => {
     const store = createModJobStore(memory());
     const row = item({ id: "t3:typed" });
