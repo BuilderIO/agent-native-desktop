@@ -19,6 +19,7 @@ import * as Yauzl from "yauzl";
 import { framePaintScript } from "@t3tools/shared/framePaint";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
+import { editorFocusScript } from "./EditorFocusGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import {
   listBundledExcalidrawAssistantFonts,
@@ -1068,6 +1069,7 @@ export function createLauncherPackages(
           });
         else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =
+          (app ? editorFocusScript(url, app, origin) : "") +
           editorStylesScript(origin) +
           framePaintScript(origin) +
           theme +
