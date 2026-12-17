@@ -99,7 +99,7 @@ interface ModAdaptationBrief {
   readonly prompt: string;
 }
 
-function buildModAdaptationBrief(
+export function buildModAdaptationBrief(
   app: SourceModAppId,
   resolution: {
     readonly preservedTree: string;
@@ -121,6 +121,7 @@ function buildModAdaptationBrief(
     "3. Preserve every involved mod's goal and preservedBehaviors AND preserve all existing user local edits. Never silently drop code or behavior.",
     "4. If the mod's intent is genuinely incompatible with the current workspace or violates a preserved invariant, do NOT write broken or partial edits; leave files unchanged and reply starting with `INCOMPATIBLE:` followed by the exact reason.",
     "5. Do not run git commit, push, or touch files outside allowed paths.",
+    "6. Do not install dependencies or run builds, tests, or dev servers. Desktop builds and verifies the reviewed adaptation after you finish.",
     "",
     resolution.agentContextMarkdown,
     ...patchSections,
