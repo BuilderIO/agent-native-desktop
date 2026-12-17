@@ -1139,6 +1139,67 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("verifies the thread's imported local app workspace and refuses plan mode", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const verified = yield* call("agent_native_app_verify_import", { waitMs: 2500 });
+          expect(verified.isError).not.toBe(true);
+          expect(verified.structuredContent).toMatchObject({
+            status: "ready",
+            crossOriginIsolated: true,
+            hasSharedArrayBuffer: true,
+            blank: false,
+            screenshotPath: "/tmp/app/.verify-preview.png",
+          });
+          expect(invocations).toHaveLength(1);
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            input: {
+              operation: "verifyImport",
+              projectId: expect.any(String),
+              waitMs: 2500,
+            },
+          });
+        }),
+      [],
+      undefined,
+      {
+        paneResponse: () => ({
+          status: "ready",
+          message: "Preview verified and staged for the user to inspect and Keep.",
+          appId: "app-0123456789abcdef01234567",
+          previewUrl:
+            "t3code-dev://app-0123456789abcdef01234567-v0123456789abcdef01234567.localapp.invalid/",
+          crossOriginIsolated: true,
+          hasSharedArrayBuffer: true,
+          blank: false,
+          consoleErrors: [],
+          pageErrors: [],
+          failedRequests: [],
+          cspViolations: [],
+          screenshotPath: "/tmp/app/.verify-preview.png",
+        }),
+      },
+    ).pipe(
+      Effect.andThen(
+        run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const refused = yield* call("agent_native_app_verify_import", {});
+              expect(refused.isError).toBe(true);
+              expect(invocations).toHaveLength(0);
+            }),
+          [],
+          undefined,
+          { planMode: true },
+        ),
+      ),
+    ),
+  );
+
   it.effect(
     "searches live Store apps and mods via store_find_apps without touching hidden apps",
     () =>

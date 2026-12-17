@@ -12333,6 +12333,7 @@
   "ccb3210828c51d7a": "{term, select, mr {このマージリクエストをマージできませんでした} cr {この変更リクエストをマージできませんでした} other {このプルリクエストをマージできませんでした}}",
   "ccb5a865ecbb3095": "{name} を {version} に戻しますか？Mod の設定は保持されます。「今すぐ確認」でこの更新を再適用できます。",
   "ccbe48efc8e30c52": "サイドチャット「{title}」を削除しますか？",
+  "ccc4ba455fd825ff": "{name} をインポート",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} の使用量が上限に達しました",
   "ccd5fc4db08374d7": "{count, plural, other {{count} 個のテストファイルを非表示}}",

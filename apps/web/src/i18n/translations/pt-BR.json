@@ -12378,6 +12378,7 @@
   "ccb3210828c51d7a": "Não foi possível mesclar {term, select, mr {este merge request} cr {esta solicitação de alteração} other {este pull request}}",
   "ccb5a865ecbb3095": "Restaurar {name} para a versão {version}? Suas configurações de mods serão mantidas. Use “Verificar agora” para instalar esta atualização novamente.",
   "ccbe48efc8e30c52": "Excluir o chat paralelo \"{title}\"?",
+  "ccc4ba455fd825ff": "Importar {name}",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} atingiu o limite de uso",
   "ccd5fc4db08374d7": "{count, plural, one {{count} arquivo de teste oculto} other {{count} arquivos de teste ocultos}}",

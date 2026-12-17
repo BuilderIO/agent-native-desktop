@@ -12381,6 +12381,7 @@
   "ccb3210828c51d7a": "{term, select, mr {Dieser Merge Request konnte nicht gemergt werden} cr {Diese Änderungsanfrage konnte nicht gemergt werden} other {Dieser Pull Request konnte nicht gemergt werden}}",
   "ccb5a865ecbb3095": "{name} auf {version} zurücksetzen? Deine Mod-Einstellungen bleiben erhalten. Mit „Jetzt prüfen“ kannst du dieses Update erneut installieren.",
   "ccbe48efc8e30c52": "Nebenchat „{title}“ löschen?",
+  "ccc4ba455fd825ff": "{name} importieren",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} hat kein Kontingent mehr",
   "ccd5fc4db08374d7": "{count, plural, one {{count} Testdatei ausgeblendet} other {{count} Testdateien ausgeblendet}}",

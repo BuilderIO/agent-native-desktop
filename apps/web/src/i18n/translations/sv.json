@@ -12386,6 +12386,7 @@
   "ccb3210828c51d7a": "Kunde inte merga den här {term, select, mr {merge requesten} cr {ändringsbegäran} other {pull requesten}}",
   "ccb5a865ecbb3095": "Återställ {name} till {version}? Dina modinställningar sparas. Välj Kontrollera nu för att installera uppdateringen igen.",
   "ccbe48efc8e30c52": "Ta bort sidochatten ”{title}”?",
+  "ccc4ba455fd825ff": "Importera {name}",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} har slut på användning",
   "ccd5fc4db08374d7": "{count, plural, one {{count} testfil dold} other {{count} testfiler dolda}}",

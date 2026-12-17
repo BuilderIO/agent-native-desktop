@@ -12334,6 +12334,7 @@
   "ccb3210828c51d7a": "이 {term, select, mr {병합 요청을} cr {변경 요청을} other {풀 리퀘스트를}} 병합할 수 없습니다",
   "ccb5a865ecbb3095": "{name} 앱을 {version} 버전으로 복원할까요? 모드 설정은 유지됩니다. 이 업데이트를 다시 설치하려면 ‘지금 확인’을 선택하세요.",
   "ccbe48efc8e30c52": "사이드 채팅 \"{title}\"을(를) 삭제할까요?",
+  "ccc4ba455fd825ff": "{name} 가져오기",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} 사용량 소진",
   "ccd5fc4db08374d7": "{count, plural, other {테스트 파일 {count}개 숨겨짐}}",

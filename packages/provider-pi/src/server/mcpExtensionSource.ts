@@ -221,6 +221,7 @@ function summarizeAgentNativeApproval(toolName: string, input: unknown): string 
         : "";
     return repo ? "Import " + repo + " from GitHub." : "Import an app from GitHub.";
   }
+  if (short === "agent_native_app_verify_import") return "Verify the imported local app preview.";
   if (short === "agent_native_app_open_recent") {
     const query = typeof record.query === "string" && record.query.trim() ? clip(record.query, 60) : "";
     return query ? 'Open recent item "' + query + '".' : "Open a recent item.";
