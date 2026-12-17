@@ -14,6 +14,7 @@ import {
   resolveMailspringAgentLink,
   type MailspringProbe,
 } from "@t3tools/shared/mailspringLocalAgents";
+import { readModPackage, type ModPackage } from "../../../../agent-native/modPackage.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -41,6 +42,7 @@ export const MAILSPRING_RELEASE: MailspringRelease = {
   syncBinarySha256: "670392314c26428412dd81132154c71ae60ff076604a1434e2ac386be06b3d9a",
   basePatchSha256: "d48540b09d96d070eb1a06a10111696c234326c98c626239ae006968e498f2f9",
   supersededPatchSha256: ["a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00"],
+  modPackageDigest: "9679a64205f8f2e2ec28573550099495da4d1ec5855d024029955860378be9c4",
 } as const;
 
 export interface MailspringRelease {
@@ -55,6 +57,8 @@ export interface MailspringRelease {
   readonly basePatchSha256: string;
   /** Hashes of the trimmed source diff of earlier reviewed patches. A build that still matches one is moved to the current patch. */
   readonly supersededPatchSha256: readonly string[];
+  /** Canonical digest of the reviewed keyboard-triage unified mod package (`agent-native/modPackage.ts`). */
+  readonly modPackageDigest?: string | undefined;
 }
 
 /** Mailspring runs on Node 22. Desktop downloads this exact build only when none is installed. */
@@ -66,8 +70,29 @@ const NODE_RELEASE = {
 } as const;
 
 const MOD_PACKAGE = "keyboard-triage";
-const MOD_VERSION = "1.0.0";
 const BASE_PATCH = "001-standalone.patch";
+
+export function readMailspringKeyboardModPackage(
+  packageDir: string,
+  release: Pick<MailspringRelease, "commit" | "modPackageDigest"> = MAILSPRING_RELEASE,
+): ModPackage {
+  const pkg = readModPackage(packageDir);
+  if (
+    pkg.manifest.app !== "mailspring" ||
+    pkg.manifest.id !== MOD_PACKAGE ||
+    pkg.manifest.kind !== "extension" ||
+    pkg.manifest.defaultOn
+  ) {
+    throw new Error("The keyboard mod package identity is invalid.");
+  }
+  if (pkg.manifest.base !== release.commit) {
+    throw new Error("The keyboard mod does not match the pinned Mailspring commit.");
+  }
+  if (release.modPackageDigest !== undefined && pkg.digest !== release.modPackageDigest) {
+    throw new Error("The keyboard mod does not match its reviewed checksum.");
+  }
+  return pkg;
+}
 
 export interface MailspringStatus {
   readonly supported: boolean;
@@ -119,7 +144,7 @@ export interface MailspringRunner {
   readonly fetchImpl: typeof fetch;
   /** Node 22 directories (containing bin/node and bin/npm) found on this Mac, best first. */
   readonly nodeSearch: () => Promise<readonly string[]>;
-  /** The bundled mod directory: 001-standalone.patch and keyboard-triage/. */
+  /** The bundled mod directory: 001-standalone.patch and keyboard-triage/ unified mod package. */
   readonly modsDir: () => string | undefined;
   readonly freePort: () => Promise<number>;
   readonly settleMs?: number | undefined;
@@ -228,6 +253,24 @@ export function createMailspringApp(
   const modTarget = NodePath.join(profileDir, "packages", MOD_PACKAGE);
   const nodeDir = NodePath.join(base, `tool-node-${NODE_RELEASE.version}`);
   let busy: Promise<unknown> | null = null;
+  let cachedModVersion: { readonly dir: string; readonly version: string } | null = null;
+
+  function readModVersion(): string {
+    const dir = runner.modsDir();
+    if (!dir) return "1";
+    if (cachedModVersion?.dir === dir) return cachedModVersion.version;
+    try {
+      const pkg = readMailspringKeyboardModPackage(NodePath.join(dir, MOD_PACKAGE), release);
+      const version =
+        typeof pkg.manifest.metadata?.packageVersion === "string"
+          ? pkg.manifest.metadata.packageVersion
+          : String(pkg.manifest.version);
+      cachedModVersion = { dir, version };
+      return version;
+    } catch {
+      return "1";
+    }
+  }
 
   async function serialize<T>(work: () => Promise<T>): Promise<T> {
     const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
@@ -435,7 +478,7 @@ export function createMailspringApp(
       running,
       engineVerified: installed ? await engineVerified() : false,
       modEnabled: modPresent,
-      modVersion: MOD_VERSION,
+      modVersion: readModVersion(),
       agentsEnabled: agentsOn,
       agentsPort: agentsOn ? await agentsPort() : null,
       agentsConnected: installed && running && (await resolveMailspringAgentLink(base, probe)).ok,
@@ -603,9 +646,29 @@ export function createMailspringApp(
     const from = dir ? NodePath.join(dir, MOD_PACKAGE) : undefined;
     if (!from || !(await exists(from)))
       throw new Error("The keyboard mod is missing from this build.");
-    await removeTree(modTarget);
-    await NodeFSP.mkdir(NodePath.dirname(modTarget), { recursive: true, mode: 0o700 });
-    await NodeFSP.cp(from, modTarget, { recursive: true });
+    const pkg = readMailspringKeyboardModPackage(from, release);
+    const version =
+      typeof pkg.manifest.metadata?.packageVersion === "string"
+        ? pkg.manifest.metadata.packageVersion
+        : String(pkg.manifest.version);
+    await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+    const stage = NodePath.join(base, `.mod-stage-${NodeCrypto.randomUUID()}`);
+    await NodeFSP.mkdir(stage, { recursive: true, mode: 0o700 });
+    try {
+      const patchPath = NodePath.join(from, "changes.patch");
+      const env = { ...buildEnv("/usr/bin"), GIT_CEILING_DIRECTORIES: base };
+      await run("git", ["apply", "--check", patchPath], { cwd: stage, env });
+      await run("git", ["apply", patchPath], { cwd: stage, env });
+      if (!(await exists(NodePath.join(stage, "package.json")))) {
+        throw new Error("The keyboard mod did not materialize a Mailspring package.");
+      }
+      await removeTree(modTarget);
+      await NodeFSP.mkdir(NodePath.dirname(modTarget), { recursive: true, mode: 0o700 });
+      await NodeFSP.rename(stage, modTarget);
+      cachedModVersion = { dir: dir!, version };
+    } finally {
+      await removeTree(stage).catch(() => {});
+    }
   }
 
   async function setMod(enabled: boolean): Promise<MailspringStatus> {

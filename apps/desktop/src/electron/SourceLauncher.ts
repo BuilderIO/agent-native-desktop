@@ -29,7 +29,10 @@ import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { appFlowyTools } from "./AppFlowyTools.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
-import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
+import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import sourcePins from "../../../../agent-native/mods/source-lock.json" with { type: "json" };
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
+import { createDBeaverApp, defaultDBeaverRunner, DBEAVER_ASSISTANT } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import { createNativeSelectedTextReader } from "./NativeSelectedText.ts";
@@ -653,6 +656,10 @@ export function createSourceLauncher(
       },
       dbeaverSource.edition,
       dbeaverSource.previewEdition,
+      () => {
+        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
+        return dir ? NodePath.join(dir, DBEAVER_ASSISTANT.packageId) : undefined;
+      },
     ),
   );
   const mailspring = createMailspringApp(
@@ -1647,8 +1654,25 @@ export function createSourceLauncher(
               app === "t3"
                 ? reviewed?.find((m) => m.base === base && m.patch === row.patch)
                 : undefined;
+            const editor = spec && packageForPatch(spec.id, NodeCrypto.hash("sha256", row.patch));
+            const dir =
+              spec && editor && resolveBundledEditorDir("editor-mods", editorModsName(spec.id));
+            let guide: string | undefined;
+            if (dir && editor && editor.manifest.base === spec?.revision) {
+              const pkg = readModPackage(NodePath.join(dir, editor.id));
+              const pins: Record<string, string> = sourcePins;
+              if (
+                pkg.digest !== pins[editor.manifest.app + "/" + editor.id] ||
+                pkg.patch !== row.patch
+              )
+                throw new Error(
+                  "The mod package changed. Reinstall the reviewed version before adapting it.",
+                );
+              guide = pkg.readme;
+            }
             return {
               ...packaged,
+              ...(guide ? { context: guide } : {}),
               version: 1,
               app,
               base: spec?.revision ?? base,
