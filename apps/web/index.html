@@ -426,12 +426,7 @@
         background: #ffffff;
         color: #262626;
         font-family:
-          "Inter Variable",
-          "Inter",
-          -apple-system,
-          BlinkMacSystemFont,
-          "Segoe UI",
-          system-ui,
+          "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
           sans-serif;
       }
 
@@ -469,6 +464,15 @@
       #boot-shell-logo {
         width: 64px;
         height: auto;
+      }
+
+      #boot-shell-progress {
+        position: absolute;
+        top: 100%;
+        width: min(360px, 80vw);
+        text-align: center;
+        font: 13px system-ui;
+        opacity: 0.7;
       }
 
       /* App CSS locks body and #root scrolling once main loads, so the error screen scrolls itself. */
@@ -726,9 +730,29 @@
             />
             <path d="M105.927 0H135.004L90.3501 77.8853H61.2734L105.927 0Z" fill="currentColor" />
           </svg>
+          <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>
     </div>
+    <script>
+      const migrationLabel = document.getElementById("boot-shell-progress");
+      const readMigrationProgress = window.desktopBridge?.getDatabaseMigrationProgress;
+      if (readMigrationProgress && migrationLabel) {
+        const updateMigrationProgress = async () => {
+          if (!migrationLabel.isConnected) return;
+          try {
+            const progress = await readMigrationProgress();
+            migrationLabel.textContent = progress
+              ? `Upgrading database (${progress.current} of ${progress.total})`
+              : "";
+          } catch {
+            migrationLabel.textContent = "";
+          }
+          if (migrationLabel.isConnected) setTimeout(updateMigrationProgress, 1000);
+        };
+        void updateMigrationProgress();
+      }
+    </script>
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>
