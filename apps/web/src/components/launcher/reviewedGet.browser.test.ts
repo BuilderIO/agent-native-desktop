@@ -93,7 +93,7 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
   const running = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   wait.mockImplementation(async ({ predicate }: { predicate: (value: unknown) => boolean }) => {
-    const turn = start.mock.calls[0]?.[0] as
+    const turn = start.mock.calls.at(-1)?.[0] as
       | { input: { message: { messageId: string } } }
       | undefined;
     if (!turn) return true;
@@ -107,6 +107,7 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
   });
   return {
     host,
+    config,
     start,
     source,
     running,
@@ -186,4 +187,67 @@ it("keeps a cancelled turn's copy until the original chat stops writing", async 
   await expect(done).rejects.toMatchObject({ name: "AbortError" });
   expect(f.source).toHaveBeenCalledTimes(2);
   expect(f.source).toHaveBeenLastCalledWith({ action: "reviewedDiscard", id: item.id, workspace });
+});
+
+it("does not substitute an eligible account for the connected account without a source model", () => {
+  const { config, host } = fixture();
+  const selected = config.providers[0]!;
+  const other = ProviderInstanceId.make("other");
+  config.providers.push({ ...selected, instanceId: other });
+  Object.assign(config.settings.providerInstances, {
+    other: config.settings.providerInstances.selected,
+  });
+  selected.models = selected.models.filter((model) => model.slug === "current");
+  expect(connected(host, null)).toBe(false);
+  expect(connected(host, null, other)).toBe(true);
+});
+
+it("sends a verification correction to the exact source thread without another bootstrap", async () => {
+  const f = fixture("approval-required");
+  const modelSelection = { instanceId, model: "gpt-6.3-sol" };
+  shell.mockReturnValue({
+    projectId,
+    modelSelection,
+    interactionMode: "default",
+    runtimeMode: "approval-required",
+  });
+  const repair = { applied: false, repair: "Fix the missing import." };
+  f.source
+    .mockResolvedValueOnce({ workspace, prompt: "Restore classic tools" })
+    .mockResolvedValueOnce({ patch: "wrong" })
+    .mockResolvedValueOnce(repair);
+  f.finish.resolve();
+  await f.run(false);
+  expect(f.start).toHaveBeenCalledTimes(2);
+  const first = f.start.mock.calls[0]![0] as {
+    input: { threadId: string; message: { messageId: string } };
+  };
+  expect(f.start.mock.calls[1]![0]).toMatchObject({
+    environmentId,
+    input: {
+      threadId: first.input.threadId,
+      runtimeMode: "approval-required",
+      modelSelection,
+      message: {
+        messageId: expect.not.stringMatching(first.input.message.messageId),
+        context: {
+          records: [
+            expect.objectContaining({
+              payload: {
+                mod: true,
+                instructions: expect.stringContaining("Fix the missing import."),
+              },
+            }),
+          ],
+        },
+      },
+    },
+  });
+  expect(f.start.mock.calls[1]![0]).not.toHaveProperty("input.bootstrap");
+  expect(f.source).toHaveBeenLastCalledWith({
+    action: "reviewedApply",
+    id: item.id,
+    workspace,
+    reviewedPatch: "exact patch",
+  });
 });

@@ -139,6 +139,7 @@ type Request = {
     | "cancelOpen"
     | "cancelApproval"
     | "reviewedAdapt"
+    | "reviewedResume"
     | "reviewedInspect"
     | "reviewedDiscard"
     | ReviewedCommand
@@ -429,6 +430,7 @@ type Reply = Partial<SourceStatus> & {
   submission?: { repo: string; status: "pending" };
   prompt?: string;
   applied?: boolean;
+  repair?: string;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;
   available?: string | null;

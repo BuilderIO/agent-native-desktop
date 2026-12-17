@@ -2,7 +2,6 @@ import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
 import { Elapsed, useGetStage, type GetStage } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
-import { requestConnectAi } from "~/lib/connectAi";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
 import { modFailureMessage, modJobStore } from "./modJobs";
@@ -160,15 +159,7 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
   if (!action.run) return <span>{action.label}</span>;
   if (action.connectAI)
     return (
-      <StoreActionButton
-        installed={false}
-        onClick={() =>
-          requestConnectAi({
-            context: gt("Connect AI to finish installing {name}", { name: item.name }),
-            onConnected: action.run,
-          })
-        }
-      >
+      <StoreActionButton installed={false} onClick={action.run}>
         {gt("Connect AI")}
       </StoreActionButton>
     );
