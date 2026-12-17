@@ -44,6 +44,9 @@
   background: linear-gradient(135deg, #ffdfb5, #ffaf94);
   color: #4c251f;
 }
+.cover[data-art="drawdb"],
+.cover[data-art="lightcraft"],
+.cover[data-art="gridcraft"],
 .cover[data-art="figcraft"] {
   background: linear-gradient(120deg, #c8efeb, #94d9ed);
   color: #0e3c56;
@@ -56,6 +59,9 @@
   background: linear-gradient(135deg, #15356a, #4077bb);
   color: white;
 }
+.cover[data-art="super-productivity"],
+.cover[data-art="mermaid"],
+.cover[data-art="soundcraft"],
 .cover[data-art="memos"] {
   background: linear-gradient(125deg, #baf5df, #6cd7c7);
   color: #073c36;
@@ -68,22 +74,36 @@
   background: linear-gradient(125deg, #ccf5bd, #89deb0);
   color: #123a2d;
 }
+.cover[data-art="opencode"],
+.cover[data-art="svgedit"],
+.cover[data-art="pdfcraft"],
 .cover[data-art="code-server"] {
   background: linear-gradient(125deg, #173672, #3675b3);
   color: #ffffff;
 }
+.cover[data-art="jsoncrack"],
+.cover[data-art="vectorcraft"],
+.cover[data-art="wordcraft"],
 .cover[data-art="openclaw"] {
   background: linear-gradient(125deg, #ffe7cf, #ff9886);
   color: #561b22;
 }
+.cover[data-art="dbeaver"],
+.cover[data-art="filmcraft"],
+.cover[data-art="notecraft"],
 .cover[data-art="ghostty"] {
   background: linear-gradient(125deg, #28224c, #5255a9);
   color: #ffffff;
 }
+.cover[data-art="plannotator"],
+.cover[data-art="markmap"],
 .cover[data-art="syncthing"] {
   background: linear-gradient(125deg, #d4f5ff, #7ac5fb);
   color: #103354;
 }
+.cover[data-art="stackedit"],
+.cover[data-art="jspaint"],
+.cover[data-art="effectcraft"],
 .cover[data-art="open-webui"] {
   background: linear-gradient(125deg, #ffe9be, #ffb15d);
   color: #46250f;
@@ -98,7 +118,7 @@
   width: 100%;
   text-align: start;
   padding-block: clamp(16px, 5cqw, 30px) 72px;
-  padding-inline: 5% 58%;
+  padding-inline: 5% calc(57% + clamp(16px, 4cqw, 26px));
   min-height: clamp(172px, 41cqw, 265px);
   outline-offset: -4px;
 }
@@ -233,32 +253,31 @@
   background: linear-gradient(135deg, #4085fc, #0b152b);
 }
 
-.cover[data-mod],
-.galleryFrame[data-mod] {
+.cover[data-mod] {
   background: linear-gradient(125deg, #dedcff, #aca5fa);
   color: #242052;
 }
 .cover[data-art="photocraft"],
-[data-mod="photocraft-darkroom"]:is(.cover, .galleryFrame) {
+[data-mod="photocraft-darkroom"].cover {
   background: linear-gradient(130deg, #07303e, #196e7d);
   color: white;
 }
-[data-mod="simple-sidebar"]:is(.cover, .galleryFrame),
-[data-mod^="mail-"]:is(.cover, .galleryFrame),
-[data-mod="figcraft-classic"]:is(.cover, .galleryFrame) {
+[data-mod="simple-sidebar"].cover,
+[data-mod^="mail-"].cover,
+[data-mod="figcraft-classic"].cover {
   background: linear-gradient(125deg, #d5efff, #85adff);
   color: #122d5b;
 }
-[data-mod="browser-element-picker"]:is(.cover, .galleryFrame),
-[data-mod="photocraft-history"]:is(.cover, .galleryFrame),
-[data-mod="merge-review-draft-tray"]:is(.cover, .galleryFrame) {
+[data-mod="browser-element-picker"].cover,
+[data-mod="photocraft-history"].cover,
+[data-mod="merge-review-draft-tray"].cover {
   background: linear-gradient(125deg, #bcf6e1, #56c9c3);
   color: #063842;
 }
-[data-mod="photocraft-comments"]:is(.cover, .galleryFrame),
-[data-mod="agent-inbox"]:is(.cover, .galleryFrame),
-[data-mod^="calendar-"]:is(.cover, .galleryFrame),
-[data-mod="excalidraw-code"]:is(.cover, .galleryFrame) {
+[data-mod="photocraft-comments"].cover,
+[data-mod="agent-inbox"].cover,
+[data-mod^="calendar-"].cover,
+[data-mod="excalidraw-code"].cover {
   background: linear-gradient(125deg, #ffe5cb, #ffae9b);
   color: #581b21;
 }
@@ -279,7 +298,7 @@
   min-height: clamp(206px, 44cqw, 265px);
   width: 100%;
   padding-block: 4.5%;
-  padding-inline: 5% 56%;
+  padding-inline: 5% calc(54% + clamp(16px, 4cqw, 26px));
 }
 .modFeature > img {
   width: clamp(32px, 8cqw, 44px);
@@ -336,18 +355,6 @@
     0 9px 24px #0003,
     0 0 0 1px #0001;
 }
-.galleryFrame {
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--muted);
-}
-.galleryFrame[data-mod] {
-  padding: 3% 5%;
-}
-.galleryFrame[data-mod="local-assistant-mentions"] .capture,
 .featureFrame[data-mod="local-assistant-mentions"] .capture {
   background: #1b1b1b;
 }
