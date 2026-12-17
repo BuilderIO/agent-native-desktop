@@ -1,3 +1,4 @@
+import { ReviewedError } from "./ReviewedFailure.ts";
 import * as Schema from "effect/Schema";
 export class ReviewedConflict extends Schema.TaggedError<ReviewedConflict>()("ReviewedConflict", {
   message: Schema.String,
@@ -154,7 +155,8 @@ export async function commitReviewed<
     after = await repo.tree();
     // Reject ambiguous or order-dependent removals even if forward application succeeded.
     for (const { patch } of [...changes].reverse()) await apply(patch, !removing);
-    if ((await repo.tree()) !== before) throw new Error("These mods cannot be safely reversed.");
+    if ((await repo.tree()) !== before)
+      throw new ReviewedError("irreversible", "These mods cannot be safely reversed.");
   }
   if (before === after) throw new Error("No source changes found.");
   const delta = await repo.patch(before, after);
@@ -179,7 +181,9 @@ export async function commitReviewed<
       await repo
         .indexed(["apply", "--cached", "--reverse", "--check", "-"], delta)
         .catch((cause) => {
-          throw new Error("The draft changed during installation.", { cause });
+          throw new ReviewedError("draft-changed", "The draft changed during installation.", {
+            cause,
+          });
         });
     }
     signal.throwIfAborted();

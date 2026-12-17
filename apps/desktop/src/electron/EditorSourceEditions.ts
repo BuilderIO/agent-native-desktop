@@ -56,12 +56,17 @@ import { extractPatchFiles, sourceModKey, type SourceModAppId } from "./SourceMo
 import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 import * as Schema from "effect/Schema";
 
+import { ReviewedError } from "./ReviewedFailure.ts";
 const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
 // @effect-diagnostics-next-line extendsNativeError:off - thrown and caught inside this git workspace code, outside an Effect runtime.
-class UnsavedEditsError extends Error {}
+class UnsavedEditsError extends ReviewedError {
+  constructor(message: string) {
+    super("unsaved-edits", message);
+  }
+}
 
 const commit = /^[a-f0-9]{40}$/;
 const maxPatch = 2 * 1024 * 1024;
@@ -83,7 +88,11 @@ const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
 
 /** A build refused or stopped to keep free disk space. The kept version and edits are untouched. */
 // @effect-diagnostics-next-line extendsNativeError:off - thrown inside build jobs and across the launcher IPC boundary as a plain Error, outside an Effect runtime.
-export class BuildDiskSpaceError extends Error {}
+export class BuildDiskSpaceError extends ReviewedError {
+  constructor(message: string) {
+    super("disk-space", message);
+  }
+}
 const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
 const rustBlockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
 const nodeViteAllowedExtensions = /\.(?:ts|tsx|js|jsx|mjs|cjs|css|scss|html|json|svg|txt|md)$/;
@@ -1624,7 +1633,7 @@ export function createEditorSourceEditions(
           (await snapshot()) !== tree ||
           (await git(["diff", "--no-ext-diff", "--cached", "--name-only", ref.revision])).trim()
         ) {
-          throw new Error("Your draft changed during installation.");
+          throw new ReviewedError("draft-changed", "Your draft changed during installation.");
         }
         signal.throwIfAborted();
       }
@@ -3112,7 +3121,8 @@ export function createEditorSourceEditions(
           } catch (cause) {
             const files = extractPatchFiles(spec.id, carried.patch) ?? [];
             const reason = cause instanceof Error ? cause.message.trim() : String(cause);
-            throw new Error(
+            throw new ReviewedError(
+              "edits-conflict",
               `Your unsaved ${spec.name} edits conflict with this update${files.length ? ` in ${files.join(", ")}` : ""}. Nothing was changed. ${reason}`,
               { cause },
             );
@@ -3120,10 +3130,14 @@ export function createEditorSourceEditions(
           const withEdits = await candidate.tree();
           await candidate.replace(target, withEdits);
           if ((await candidate.snapshot()) !== withEdits) {
-            throw new Error(`Your unsaved ${spec.name} edits changed during the update.`);
+            throw new ReviewedError(
+              "draft-changed",
+              `Your unsaved ${spec.name} edits changed during the update.`,
+            );
           }
           if ((await old.snapshot()) !== carried.tree) {
-            throw new Error(
+            throw new ReviewedError(
+              "draft-changed",
               `Your unsaved ${spec.name} edits changed during the update. Try again.`,
             );
           }

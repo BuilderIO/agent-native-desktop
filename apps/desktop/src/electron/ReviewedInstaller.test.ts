@@ -1,8 +1,13 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise restart recovery in a temporary launcher profile.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { expect, it, vi } from "vite-plus/test";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 
-function fixture() {
+function fixture(jobs?: ReturnType<typeof createReviewedJobStore>) {
   const items: ReviewedItem[] = ["t3:a", "t3:b", "editor:c"].map((id) => ({
     id,
     name: id,
@@ -24,6 +29,7 @@ function fixture() {
   });
   const freeBytes = vi.fn(async () => 20e9);
   const installer = createReviewedInstaller({
+    ...(jobs && { jobs }),
     catalog: async () => structuredClone(items),
     prepare,
     apply,
@@ -63,6 +69,9 @@ it("rejects unknown content, and low disk before setup, then retries one item", 
   await job.handle("reviewedInstall", ["t3:a"]);
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   expect(job.prepare).not.toHaveBeenCalled();
+  expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual({
+    kind: "disk-space",
+  });
   expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.error).toMatch(/free space/);
   await job.handle("reviewedRetry", ["t3:a"]);
   await vi.waitFor(() => expect(job.busy()).toBe(false));
@@ -97,6 +106,7 @@ it("retains the exact Add group for conflicts without offering adaptation for un
   await job.handle("reviewedInstall", ["t3:b", "t3:a"]);
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(items[0]?.failure).toEqual({ kind: "conflict" });
   expect(items.map((row) => row.canAdapt)).toEqual([true, true, false]);
   expect(job.adaptationIds("t3:b")).toEqual(["t3:a", "t3:b"]);
   job.clearFailure(["t3:a", "t3:b"]);
@@ -405,4 +415,87 @@ it("reports an app idle only after its running and queued batches finish", async
   second.resolve();
   await vi.waitFor(() => expect(idle).toBe(true));
   expect(job.active("t3")).toBe(false);
+});
+
+it("recovers an interrupted exact install without running it until Retry", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  const first = fixture(jobs);
+  const hold = Promise.withResolvers<void>();
+  first.prepare.mockImplementation(() => hold.promise);
+  await first.handle("reviewedInstall", ["t3:a"]);
+  expect(await jobs.read()).toEqual([{ id: "t3:a", phase: "preparing" }]);
+  first.close();
+  hold.resolve();
+  await vi.waitFor(() => expect(first.active("t3")).toBe(false));
+  const next = fixture(createReviewedJobStore(temp.path));
+  const status = (await next.handle("reviewedList")).reviewedStatus;
+  expect(status).toMatchObject({ hostRecovery: true, busy: false, canRetry: true });
+  expect(status.items[0]).toMatchObject({
+    phase: "failed",
+    operation: "install",
+    failure: { kind: "unknown" },
+  });
+  expect(next.prepare).not.toHaveBeenCalled();
+  await next.handle("reviewedRetry", ["t3:a"]);
+  await next.idle("t3");
+  expect(next.apply).toHaveBeenCalledTimes(1);
+  expect(await jobs.read()).toEqual([]);
+  next.close();
+});
+
+it("drops saved or superseded IDs and never retargets an update after restart", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  await jobs.save([
+    { id: "t3:a", phase: "building" },
+    { id: "t3:b", phase: "preparing", replacementId: "t3:prior" },
+    { id: "gone", phase: "waiting" },
+  ]);
+  const job = fixture(jobs);
+  job.items[0]!.installed = true;
+  Object.assign(job.items[1]!, {
+    installed: true,
+    replacement: { id: "t3:current", patch: "current" },
+  });
+  expect((await job.handle("reviewedList")).reviewedStatus.canRetry).toBe(false);
+  await job.handle("reviewedRetry");
+  expect(job.apply).not.toHaveBeenCalled();
+  expect(await jobs.read()).toEqual([]);
+  job.close();
+});
+
+it("persists the OS failure category without diagnostics, then clears it on cancellation", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  const job = fixture(jobs);
+  job.prepare.mockRejectedValueOnce(
+    new Error("private diagnostic", {
+      cause: Object.assign(new Error("offline"), { code: "ENOTFOUND" }),
+    }),
+  );
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await job.idle("t3");
+  expect(await jobs.read()).toEqual([
+    { id: "t3:a", phase: "failed", failure: { kind: "network" } },
+  ]);
+  job.close();
+  const next = fixture(jobs);
+  expect((await next.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual({
+    kind: "network",
+  });
+  const hold = Promise.withResolvers<void>();
+  next.prepare.mockImplementation(() => hold.promise);
+  await next.handle("reviewedRetry", ["t3:a"]);
+  await next.handle("reviewedCancel", ["t3:a"]);
+  hold.resolve();
+  await next.idle("t3");
+  expect(await jobs.read()).toEqual([]);
+  next.close();
 });

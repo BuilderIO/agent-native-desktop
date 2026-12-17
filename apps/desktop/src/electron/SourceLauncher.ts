@@ -57,6 +57,7 @@ import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
+import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   editorPatchIntents,
@@ -1295,6 +1296,7 @@ export function createSourceLauncher(
     return info.bavail * info.bsize;
   }
   const installer = createReviewedInstaller({
+    jobs: createReviewedJobStore(root),
     catalog: trustedMods,
     freeBytes,
     prepare: prepareReviewed,

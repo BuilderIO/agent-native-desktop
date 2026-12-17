@@ -5,7 +5,8 @@ import { useId } from "react";
 import { requestConnectAi } from "~/lib/connectAi";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
-import { classifyFailure } from "./modJobs";
+import { m } from "~/i18n/messages";
+import { MOD_JOB_FAILURE_TEXT, classifyFailure } from "./modJobs";
 import { useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
@@ -38,6 +39,7 @@ export function useReviewedError(item: ReviewedMod) {
     if (item.phase === "idle" || item.phase === "cancelled") return item.disabledReason;
     return;
   }
+  if (item.failure) return m(MOD_JOB_FAILURE_TEXT[item.failure.kind]);
   if (/needs adaptation to the current source/i.test(item.error ?? "")) return;
   const kind = classifyFailure(item.error);
   if (kind === "unsaved-edits")

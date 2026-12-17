@@ -50,6 +50,8 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
     canUndo: false,
   }));
   const [first, second, saved, cancelled] = rows;
+  const stale = { ...first!, id: "t3:stale" };
+  modJobStore.begin([stale.id], [stale]);
   const interrupted = modJobStore.begin([first!.id], rows)!;
   const thread = { environmentId: "local", threadId: "original" };
   modJobStore.patch(interrupted.id, (job) => ({ ...job, chat: "ready", thread }));
@@ -98,6 +100,12 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
     first!.installed = false;
     await snapshot().refresh();
     expect(snapshot().items[0]?.phase).toBe("idle");
+    source.mockResolvedValueOnce({
+      reviewedStatus: { hostRecovery: true, items: [stale], busy: false, canRetry: false },
+    });
+    await snapshot().refresh();
+    expect(snapshot().items[0]?.phase).toBe("idle");
+    expect(snapshot().canRetry).toBe(false);
     expect(
       trackDesktopEvent.mock.calls
         .filter(([, data]) => data.modId === first!.id)
