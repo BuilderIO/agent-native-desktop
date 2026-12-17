@@ -58,6 +58,19 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
         "Copy visible turns as a secret-redacted Markdown brief for handing off to another Agent Native workspace (Option+Shift+E).",
       ),
     ],
+    "prompt-starters": [
+      gt("Prompt starters"),
+      gt("Buttons above the message box that start a summary, rewrite or plan."),
+    ],
+    "answer-style": [
+      gt("Answer style"),
+      gt("Buttons under the message box that ask for a shorter or step-by-step answer."),
+    ],
+    "image-starter": [
+      gt("Image starter"),
+      gt("Press Option G to add a ready-to-run image graph that needs no model."),
+    ],
+    "run-time": [gt("Run time"), gt("Show how long your last run took.")],
     custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],
   };
   const mods: NativeMod[] = (state ?? []).map((mod) => ({

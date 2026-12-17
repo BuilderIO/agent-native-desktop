@@ -11,6 +11,7 @@ import {
   localWebEnv,
   privateSocketDirectory,
   seedProfileFiles,
+  seedStarterFiles,
 } from "./LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER } from "./LocalWebGateway.ts";
 import type { LocalWebManifest } from "./LocalWebManifest.ts";
@@ -28,10 +29,11 @@ const http = require("node:http");
 const at = process.argv.indexOf("--unix-sock");
 http.createServer((req, res) => {
   if (req.url === "/healthz") return res.end("ok");
+  if (req.url === "/exit") process.exit(1);
   res.writeHead(200, { "content-type": "text/html" });
   res.end("<html><head></head><body>" + JSON.stringify({ cookie: req.headers.cookie ?? "", home: process.env.HOME, args: process.argv.slice(2), env: Object.keys(process.env).sort() }) + "</body></html>");
 }).listen(process.argv[at + 1]);
-process.on("SIGTERM", () => process.exit(0));
+process.on("SIGTERM", () => { if (!process.argv.includes("--ignore-term")) process.exit(0); });
 `;
 const digest = NodeCrypto.createHash("sha256").update(script).digest("hex");
 const release = {
@@ -91,6 +93,7 @@ const start = (app = createLocalWebApp(base, manifest)) =>
           blobUrls?: boolean;
           allowedReadOrigins?: readonly string[];
         };
+        exited: Promise<void>;
         stop(): Promise<void>;
       }>;
     }
@@ -203,6 +206,36 @@ it("starts on a private socket behind the token gateway and cleans up on stop", 
   delete process.env.MEMOS_PORT;
 });
 
+it("force-stops an app that ignores the stop signal and still removes its private socket", async () => {
+  const stuck: LocalWebManifest = {
+    ...manifest,
+    run: { ...manifest.run, args: (context) => [...manifest.run.args(context), "--ignore-term"] },
+  };
+  const server = await start(createLocalWebApp(base, stuck));
+  const body = JSON.parse((await page(server)).replace(/^.*<body>|<\/body>.*$/g, "")) as {
+    args: string[];
+  };
+  const folder = NodePath.dirname(body.args[1]!);
+  await server.stop();
+  await expect(NodeFSP.stat(folder)).rejects.toThrow();
+  await expect(fetch(server.url, { headers: server.guest.headers })).rejects.toThrow();
+});
+
+it("recovers after the app exits on its own: stopping still cleans up and it starts again", async () => {
+  const first = await start();
+  const body = JSON.parse((await page(first)).replace(/^.*<body>|<\/body>.*$/g, "")) as {
+    args: string[];
+  };
+  const folder = NodePath.dirname(body.args[1]!);
+  await fetch(`${first.origin}/exit`, { headers: first.guest.headers }).catch(() => undefined);
+  await first.exited;
+  await first.stop();
+  await expect(NodeFSP.stat(folder)).rejects.toThrow();
+  const second = await start();
+  expect(second.origin).toBe(first.origin);
+  expect(await page(second)).toContain("<body>");
+});
+
 it("reopens at the same origin so the page keeps its browser storage", async () => {
   const first = await start();
   const origin = first.origin;
@@ -268,6 +301,102 @@ it("refuses a socket path too long for the platform", async () => {
     else process.env.TMPDIR = saved;
     await NodeFSP.rm(long, { recursive: true, force: true });
   }
+});
+
+it("offers a starter file once: a deleted one stays deleted, an edited or pre-existing one is never overwritten", async () => {
+  const profile = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "starter-"));
+  const mine = NodePath.join(profile, "workflows", "start.json");
+  try {
+    await seedStarterFiles(profile, { "workflows/start.json": "starter" });
+    expect(await NodeFSP.readFile(mine, "utf8")).toBe("starter");
+    expect((await NodeFSP.stat(NodePath.join(profile, ".starters.json"))).mode & 0o777).toBe(0o600);
+
+    await NodeFSP.writeFile(mine, "edited");
+    await seedStarterFiles(profile, { "workflows/start.json": "starter" });
+    expect(await NodeFSP.readFile(mine, "utf8")).toBe("edited");
+
+    await NodeFSP.rm(mine);
+    await seedStarterFiles(profile, { "workflows/start.json": "starter" });
+    await seedStarterFiles(profile, { "workflows/start.json": "starter" });
+    await expect(NodeFSP.stat(mine)).rejects.toThrow();
+
+    // A file that is already there when a starter first appears counts as seeded, even if deleted later.
+    await NodeFSP.writeFile(NodePath.join(profile, "workflows", "other.json"), "theirs");
+    await seedStarterFiles(profile, { "workflows/other.json": "starter" });
+    expect(await NodeFSP.readFile(NodePath.join(profile, "workflows", "other.json"), "utf8")).toBe(
+      "theirs",
+    );
+    await NodeFSP.rm(NodePath.join(profile, "workflows", "other.json"));
+    await seedStarterFiles(profile, { "workflows/other.json": "starter" });
+    await expect(NodeFSP.stat(NodePath.join(profile, "workflows", "other.json"))).rejects.toThrow();
+
+    // A new starter in a later release is still offered once.
+    await seedStarterFiles(profile, {
+      "workflows/start.json": "starter",
+      "workflows/new.json": "n",
+    });
+    expect(await NodeFSP.readFile(NodePath.join(profile, "workflows", "new.json"), "utf8")).toBe(
+      "n",
+    );
+    await expect(NodeFSP.stat(mine)).rejects.toThrow();
+
+    // A marker that cannot be trusted seeds nothing and is left exactly as it is.
+    const marker = NodePath.join(profile, ".starters.json");
+    const keep = async (content: string) => {
+      await NodeFSP.rm(marker, { recursive: true, force: true });
+      await NodeFSP.writeFile(marker, content);
+      await seedStarterFiles(profile, {
+        "workflows/start.json": "starter",
+        "workflows/more.json": "m",
+      });
+      await expect(NodeFSP.stat(mine)).rejects.toThrow();
+      await expect(
+        NodeFSP.stat(NodePath.join(profile, "workflows", "more.json")),
+      ).rejects.toThrow();
+      expect(await NodeFSP.readFile(marker, "utf8")).toBe(content);
+    };
+    await keep("not json");
+    await keep('{"handled":["workflows/start.json"]}');
+    await keep('["workflows/start.json", 7]');
+    await NodeFSP.rm(marker);
+    await NodeFSP.mkdir(marker);
+    await seedStarterFiles(profile, { "workflows/start.json": "starter" });
+    expect((await NodeFSP.stat(marker)).isDirectory()).toBe(true);
+    await expect(NodeFSP.stat(mine)).rejects.toThrow();
+    await NodeFSP.rm(marker, { recursive: true });
+
+    // An app with no starters does no work at all.
+    const quiet = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "starter-none-"));
+    try {
+      await seedStarterFiles(quiet, {});
+      expect(await NodeFSP.readdir(quiet)).toEqual([]);
+    } finally {
+      await NodeFSP.rm(quiet, { recursive: true, force: true });
+    }
+  } finally {
+    await NodeFSP.rm(profile, { recursive: true, force: true });
+  }
+});
+
+it("always adds an app's page fix, without listing it as a mod", async () => {
+  const app = createLocalWebApp(base, { ...manifest, pageFix: "window.fixed = 1;" });
+  const server = await start(app);
+  expect(await page(server)).toContain("/__local-web/app-fix.js");
+  expect((await app.mods()).map((mod) => mod.id)).toEqual(["hello"]);
+});
+
+it("does not put a starter file back when the app is launched again after the person deleted it", async () => {
+  const app = createLocalWebApp(base, {
+    ...manifest,
+    run: { ...manifest.run, starters: () => ({ "data/starter.txt": "starter" }) },
+  });
+  const file = NodePath.join(base, "profile", "data", "starter.txt");
+  await start(app);
+  expect(await NodeFSP.readFile(file, "utf8")).toBe("starter");
+  for (const stop of stops.splice(0)) await stop();
+  await NodeFSP.rm(file);
+  await start(app);
+  await expect(NodeFSP.stat(file)).rejects.toThrow();
 });
 
 it("seeds profile files once, keeps the person's edits, and never follows a link", async () => {

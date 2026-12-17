@@ -757,6 +757,41 @@ it.each(["memos", "syncthing", "openclaw"])(
   },
 );
 
+it("lists Open WebUI as a gated local web app that opens and removes through the shared runner", async () => {
+  setup();
+  const source = vi.fn(async () => ({ version: "0.14.0" }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "open-webui")!;
+  expect(app.name).toBe("Open WebUI");
+  expect(library.isAppTab(app.id)).toBe(true);
+  expect(library.canGet(app)).toBe(false);
+  await library.acquire(app, "open");
+  expect(source.mock.calls).toEqual([[{ action: "open", id: "open-webui" }]]);
+  await library.removeEditor(app);
+  expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "open-webui" });
+});
+
+it("lists ComfyUI as a gated local web app that only Apple silicon Macs can open", async () => {
+  setup();
+  const source = vi.fn(async () => ({ version: "0.49.0" }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true, macToolsSupported: true });
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "comfyui")!;
+  expect(app.name).toBe("ComfyUI");
+  expect(library.isAppTab(app.id)).toBe(true);
+  expect(library.canLaunch(app)).toBe(true);
+  expect(library.canGet(app)).toBe(false);
+  await library.acquire(app, "open");
+  expect(source.mock.calls).toEqual([[{ action: "open", id: "comfyui" }]]);
+  await library.removeEditor(app);
+  expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "comfyui" });
+  vi.resetModules();
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  const intel = await import("./library");
+  expect(intel.canLaunch(intel.editors.find((entry) => entry.id === "comfyui")!)).toBe(false);
+});
+
 it("offers Intel Mac tabs independently of the ARM-only guest and native bundles", async () => {
   setup();
   vi.stubGlobal("launcherPackages", {
