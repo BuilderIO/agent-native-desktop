@@ -570,7 +570,6 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       "DO_NOT_TRACK",
       "T3CODE_FEATURE_FLAGS",
       "AGENT_NATIVE_TELEMETRY",
-      "DO_NOT_TRACK",
       "T3CODE_RELEASE_BASE_URL",
     ] as const) {
       if (!config.env[name] && shellEnvironment[name]) {
