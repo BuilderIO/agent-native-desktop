@@ -1,4 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { appflowyLaunch } from "./appflowyClient";
+import { dbeaverLaunch } from "./dbeaverClient";
+import { gitLaunch } from "./gitDesktopClient";
 import { source } from "./sourceClient";
 
 export type NativeWindowMode = "side-by-side" | "off";
@@ -11,13 +14,18 @@ async function nativeWindowMode(mode?: NativeWindowMode): Promise<NativeWindowMo
   return reply.nativeWindowMode ?? "side-by-side";
 }
 
-/** The process names of the native apps the desktop docks or tiles beside the shell. */
-const nativeProcessNames: Readonly<Record<string, string>> = {
-  appflowy: "AppFlowy",
-  dbeaver: "DBeaver",
-  "agent-native-git": "Agent Native Git",
-};
-export const nativeProcessName = (appId: string) => nativeProcessNames[appId];
+export function nativeLauncher(appId: string) {
+  switch (appId) {
+    case "appflowy":
+      return appflowyLaunch;
+    case "dbeaver":
+      return dbeaverLaunch;
+    case "agent-native-git":
+      return gitLaunch;
+    default:
+      return undefined;
+  }
+}
 
 let sharedMode: NativeWindowMode = "side-by-side";
 let modeRequested = false;
