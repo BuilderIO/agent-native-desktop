@@ -5,6 +5,8 @@ export const updateT3Flag = "--launcher-update-t3";
 // Serialized into an isolated world in the embedded and installed guests.
 export function sidebarUpdate(available: boolean) {
   return new Promise<boolean>((resolve) => {
+    const scope = window as Window & { closeT3Update?: () => void };
+    scope.closeT3Update?.();
     const row = document.createElement("li");
     row.className = "ml-auto flex min-w-8 flex-1";
     const button = document.createElement("button");
@@ -43,7 +45,9 @@ export function sidebarUpdate(available: boolean) {
     };
     const observer = new MutationObserver(mount);
     const close = () => finish(false);
+    scope.closeT3Update = close;
     function finish(clicked: boolean) {
+      delete scope.closeT3Update;
       observer.disconnect();
       window.removeEventListener("pagehide", close);
       row.remove();
@@ -63,34 +67,65 @@ export function sidebarUpdate(available: boolean) {
 export function bindSidebarUpdate(
   contents: Electron.WebContents,
   origin: string,
-  script: string,
+  script: () => Promise<string>,
   request: () => Promise<void>,
 ) {
   let generation = 0;
-  contents.on("did-finish-load", () => {
-    const current = ++generation;
-    const active = () =>
-      generation === current &&
-      !contents.isDestroyed() &&
-      contents.getURL().startsWith(origin + "/");
-    async function listen() {
-      while (active()) {
-        const clicked = await contents.executeJavaScriptInIsolatedWorld(1002, [{ code: script }]);
-        if (clicked !== true || !active()) return;
-        await request();
+  let reading = 0;
+  let mounted: string | undefined;
+  const active = (current: number) =>
+    generation === current && !contents.isDestroyed() && contents.getURL().startsWith(origin + "/");
+  async function refresh() {
+    const current = generation;
+    if (!current || !active(current)) return;
+    const read = ++reading;
+    const code = await script();
+    if (!active(current) || read !== reading || code === mounted) return;
+    mounted = code;
+    const clicked = await contents.executeJavaScriptInIsolatedWorld(1002, [{ code }]);
+    if (clicked !== true || !active(current) || code !== mounted) return;
+    try {
+      await request();
+    } finally {
+      if (active(current) && code === mounted) {
+        mounted = undefined;
+        update();
       }
     }
-    // Closing or navigating a guest can destroy its isolated world.
-    void listen().catch(() => {});
+  }
+  // Closing or navigating a guest can destroy its isolated world.
+  function update() {
+    void refresh().catch(() => {});
+  }
+  contents.on("focus", update);
+  contents.on("did-finish-load", () => {
+    generation++;
+    mounted = undefined;
+    update();
   });
+  return update;
 }
 
 export function sidebarUpdateScript(available: boolean) {
   return `(${sidebarUpdate.toString()})(${available})`;
 }
 
-export function standaloneUpdateScript(launcher: string) {
-  return `(contents, origin) => (${bindSidebarUpdate.toString()})(contents, origin, ${JSON.stringify(sidebarUpdateScript(false))}, () => new Promise((resolve) => {
+export function standaloneUpdateScript(
+  launcher: string,
+  editions: string,
+  updates: string,
+  edition: string,
+  version: string,
+) {
+  // Only a boolean crosses into the client. The launcher rechecks the actual
+  // saved edition, pin and permission before acting on a click.
+  return `(contents, origin) => (${bindSidebarUpdate.toString()})(contents, origin, async () => {
+    const read = (file) => require("node:fs/promises").readFile(file, "utf8").then(JSON.parse).catch(() => null);
+    const [source, release] = await Promise.all([read(${JSON.stringify(editions)}), read(${JSON.stringify(updates)})]);
+    const available = (source?.active && source.saved?.id !== ${JSON.stringify(edition)}) ||
+      (release?.pin && (release.pin !== ${JSON.stringify(version)} || release.available));
+    return ${JSON.stringify("(" + sidebarUpdate.toString() + ")(")} + Boolean(available) + ")";
+  }, () => new Promise((resolve) => {
     require("node:child_process").execFile("/usr/bin/open", ["-n", ${JSON.stringify(launcher)}, "--args", ${JSON.stringify(updateT3Flag)}], (error) => {
       if (error) require("electron").dialog.showErrorBox("T3", "Open Agent-Native to check for T3 updates.");
       resolve();

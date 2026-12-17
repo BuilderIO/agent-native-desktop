@@ -1,5 +1,14 @@
 import { configureGuestWrites, installGuestLinks } from "./T3GuestLinks.ts";
-import { macProviders } from "./T3MacAgents.ts";
+import { guestPort } from "./T3GuestPort.ts";
+import { macCliBins, macProviders } from "./T3MacAgents.ts";
+
+// The floating panel buttons can be siblings of the draggable header. Reserve
+// the entire group, including the fourth button during panel transitions.
+export const titlebarControlsCss = `
+  :is(header[data-chat-header], [data-right-panel-tabbar]).drag-region { position: relative; -webkit-app-region: initial; }
+  header[data-chat-header]::before, [data-right-panel-tabbar].drag-region::before { content: ""; position: absolute; inset: 0 calc(var(--workspace-controls-right) + 8rem) 0 0; pointer-events: none; -webkit-app-region: drag; }
+  [data-workspace-titlebar-controls], [data-workspace-titlebar-controls] *, [data-sidebar-control], [data-sidebar-control] * { -webkit-app-region: no-drag !important; }
+`;
 
 export const guestPreload = `if (process.isMainFrame && location.protocol === "http:" && location.hostname === "127.0.0.1") require("electron").contextBridge.executeInMainWorld({ func: ${installGuestLinks.toString()}, args: [] });`;
 /**
@@ -64,43 +73,8 @@ async function customClient() {
   }
 }
 
-function listenOn(port) {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(port, host, () => {
-      const address = server.address();
-      server.close(() => (address && typeof address !== "string" ? resolve(address.port) : reject(new Error("No local port."))));
-    });
-  });
-}
-
-// The window's saved environments, sign-ins and sidebar state live in browser storage keyed
-// by this origin, so the port must survive relaunches. Older bundles picked a fresh random
-// port each launch and left their storage under the last origin in userData.
-async function preferredPort() {
-  try {
-    const saved = Number(JSON.parse(await fs.promises.readFile(path.join(baked.root, "server-port.json"), "utf8")).port);
-    if (Number.isInteger(saved) && saved > 1024 && saved < 65536) return saved;
-  } catch {}
-  try {
-    const dir = path.join(baked.root, "electron", "IndexedDB");
-    const found = [];
-    for (const name of await fs.promises.readdir(dir)) {
-      const match = /^http_127\.0\.0\.1_(\d+)\.indexeddb\.leveldb$/.exec(name);
-      if (match) found.push({ port: Number(match[1]), time: (await fs.promises.stat(path.join(dir, name))).mtimeMs });
-    }
-    found.sort((a, b) => b.time - a.time);
-    if (found[0] && found[0].port > 1024 && found[0].port < 65536) return found[0].port;
-  } catch {}
-  return 0;
-}
-
-async function loopbackPort() {
-  const wanted = await preferredPort();
-  const port = wanted ? await listenOn(wanted).catch(() => listenOn(0)) : await listenOn(0);
-  await fs.promises.writeFile(path.join(baked.root, "server-port.json"), JSON.stringify({ port }), { mode: 0o600 }).catch(() => {});
-  return port;
+function loopbackPort() {
+  return (${guestPort.toString()})(baked.root, fs.promises, net, path);
 }
 
 function safeExternal(value) {
@@ -114,12 +88,7 @@ function safeExternal(value) {
 
 // Finder does not load shell startup files. Only add known executable directories.
 const account = require("node:os").userInfo();
-const bins = [
-  path.join(account.homedir, ".local", "bin"),
-  path.join(account.homedir, ".bun", "bin"),
-  path.join(account.homedir, ".volta", "bin"),
-  "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
-];
+const bins = (${macCliBins.toString()})(account.homedir);
 
 async function configureMacAgents() {
   // Earlier standalone versions could already have userdata but no settings.
@@ -272,10 +241,8 @@ function openWindow() {
       '[data-workspace-area="home"]::before { content: ""; flex: none; height: var(--workspace-topbar-height); -webkit-app-region: drag; }',
       '[data-slot="sidebar-inner"] [class*="workspace-topbar-height"] { -webkit-app-region: drag; }',
       '[data-slot="sidebar-inner"] [class*="workspace-topbar-height"] > * { -webkit-app-region: initial; }',
-      // Electron inherits drag regions. The client can mount its controls outside the header.
-      // Leave room for all four controls, including Maximize, even while they animate.
-      'main header[data-chat-header]::before { content: ""; position: absolute; inset: 0 calc(var(--workspace-controls-right) + 8rem) 0 0; pointer-events: none; -webkit-app-region: drag; }',
-      '[data-sidebar-control], [data-sidebar-control] *, header :is(button, input, a, [role="button"]), [data-slot="sidebar-inner"] :is(button, input, a, [role="button"]) { -webkit-app-region: no-drag; }',
+      ${JSON.stringify(titlebarControlsCss)},
+      'header :is(button, input, a, [role="button"]), [data-slot="sidebar-inner"] :is(button, input, a, [role="button"]) { -webkit-app-region: no-drag; }',
     ].join("\n"));
     syncFullscreen(win.isFullScreen());
   });

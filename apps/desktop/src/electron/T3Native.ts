@@ -7,11 +7,13 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 
+import { titlebarControlsCss } from "./T3StandaloneMain.ts";
+import { macCliBins } from "./T3MacAgents.ts";
 import { standaloneUpdateScript } from "./T3SidebarUpdate.ts";
 
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const sha = (data: Buffer) => NodeCrypto.createHash("sha256").update(data).digest("hex");
-export const nativeBuild = "2";
+export const nativeBuild = "3";
 const release = {
   version: "0.1.16",
   hash: "872a5a8b8349c1dca75fa4fc1e03ec0ea113a4daa5bd78e504fcf135248d991a",
@@ -155,6 +157,7 @@ export async function nativeArchive(
     return entry;
   }
   const desktop = find("apps/desktop/dist-electron").files!;
+  const edition = clientDir && NodePath.dirname(clientDir);
   const boot = read(find("apps/desktop/dist-electron/boot.cjs"));
   const main = read(find("apps/desktop/dist-electron/main.cjs"));
   const marker = 'current: "t3code-v2"';
@@ -171,15 +174,31 @@ export async function nativeArchive(
   desktop["boot.cjs"] = append(
     Buffer.from(
       [
-        ...(isolatedId ? isolatedBoot(root) : []),
+        ...(isolatedId
+          ? isolatedBoot(root)
+          : [
+              `process.env.PATH = (${macCliBins.toString()})(require("node:os").userInfo().homedir, process.env.PATH).join(":");`,
+            ]),
         startupTrace(root),
         "process.env.T3CODE_HOME = " + JSON.stringify(NodePath.join(root, "profile")) + ";",
         'process.env.T3CODE_DISABLE_AUTO_UPDATE = "true";',
         'process.env.T3CODE_TELEMETRY_ENABLED = "0";',
+        `require("electron").app.on("browser-window-created", (_, { webContents }) => {
+          webContents.on("dom-ready", () => {
+            if (webContents.getURL().startsWith("t3code://app/"))
+              void webContents.insertCSS(${JSON.stringify(titlebarControlsCss)}).catch(() => {});
+          });
+        });`,
         // A flag-only host launch would reopen the daily profile.
-        ...(clientDir && launcher && !isolatedId
+        ...(edition && launcher && !isolatedId
           ? [
-              `require("electron").app.on("browser-window-created", (_, win) => (${standaloneUpdateScript(launcher)})(win.webContents, "t3code://app"));`,
+              `require("electron").app.on("browser-window-created", (_, win) => (${standaloneUpdateScript(
+                launcher,
+                NodePath.resolve(edition, "../editions.json"),
+                NodePath.resolve(edition, "../../t3-host/t3-updates.json"),
+                NodePath.basename(edition),
+                t3Guest.version,
+              )})(win.webContents, "t3code://app"));`,
             ]
           : []),
         'require("electron").app.once("browser-window-created", (_, win) => {',

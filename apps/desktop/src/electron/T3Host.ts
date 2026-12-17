@@ -4,6 +4,7 @@
 import * as NodeSqlite from "node:sqlite";
 import { isObject } from "effect/Predicate";
 import { directory as checkDirectory, readJson } from "./SourceModStore.ts";
+import { guestPort } from "./T3GuestPort.ts";
 import { macProviders } from "./T3MacAgents.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
@@ -364,21 +365,6 @@ async function runtimeFor(
   return runtime;
 }
 
-// The CLI rejects port zero. Get an unused loopback port without claiming the user's normal T3 port.
-function loopbackPort() {
-  return new Promise<number>((resolve, reject) => {
-    const socket = NodeNet.createServer();
-    socket.once("error", reject);
-    socket.listen(0, host, () => {
-      const address = socket.address();
-      socket.close(() => {
-        if (address && typeof address !== "string") resolve(address.port);
-        else reject(new Error("No local T3 port available."));
-      });
-    });
-  });
-}
-
 // Only a new T3 profile may be seeded. T3 owns all subsequent provider settings.
 export async function configureFirstLaunch(
   profile: string,
@@ -489,7 +475,7 @@ async function launch(
       }
     }
     const updater = process.versions.electron ? (await import("electron")).autoUpdater : undefined;
-    const port = await loopbackPort();
+    const port = await guestPort(root, NodeFSP, NodeNet, NodePath);
     signal.throwIfAborted();
     const child = NodeChildProcess.spawn(
       NodePath.join(directory, "t3"),

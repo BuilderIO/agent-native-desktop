@@ -449,12 +449,12 @@ it("requires a reviewed patch before preview and an active preview before saving
   await app.handle({ action: "preview", reviewedPatch: "diff" });
   expect(desktop.ensureTools).toHaveBeenCalledOnce();
   expect(desktop.preview).toHaveBeenCalledWith("diff");
-  expect(desktop.load).toHaveBeenLastCalledWith("candidate");
+  expect(desktop.load).toHaveBeenLastCalledWith("candidate", undefined, { preview: true });
   expect(desktop.load).toHaveBeenCalledTimes(2);
   await app.handle({ action: "save" });
   expect(desktop.save).toHaveBeenCalledTimes(1);
   expect(desktop.load).toHaveBeenCalledTimes(2);
-  expect(desktop.load).toHaveBeenLastCalledWith("candidate");
+  expect(desktop.load).toHaveBeenLastCalledWith("candidate", undefined, { preview: true });
   await app.handle({ action: "pop" });
   expect(desktop.popOut).toHaveBeenCalledOnce();
 });
@@ -921,6 +921,20 @@ it("keeps live conversations open when replaying an approved update in the backg
   expect(desktop.stop).not.toHaveBeenCalled();
 });
 
+it("retries a missed standalone replacement when the source update already finished", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "open" }, owner);
+  const due = desktop.onOpen.mock.calls[0]![0];
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
+  desktop.current.mockResolvedValueOnce("combined");
+  desktop.macExists.mockResolvedValueOnce(true);
+  await expect(due()).resolves.toBe(true);
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  expect(desktop.buildMac.mock.calls[0]![0].native.clientDir).toBe("combined");
+  expect(desktop.load).toHaveBeenCalledOnce();
+});
+
 it("emits no T3 replay success when automatic upgrade is skipped after rollback", async () => {
   await using app = await fixture();
   const owner = windowOwner();
@@ -1368,6 +1382,34 @@ it("uses the approved upgrade flow from the sidebar and defers a newly active co
     desktop.current.mockResolvedValue(undefined);
     desktop.workActive.mockReturnValue(false);
   }
+});
+
+it("activates a completed background update from the sidebar without rebuilding it again", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  desktop.current.mockResolvedValueOnce("first");
+  await app.handle({ action: "open" }, owner);
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false, reopenRequired: true });
+  desktop.current.mockResolvedValueOnce("combined");
+  await clickUpdate();
+  await vi.waitFor(() => expect(desktop.load).toHaveBeenLastCalledWith("combined"));
+  expect(desktop.check).not.toHaveBeenCalled();
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+});
+
+it("keeps an offline release check distinct from a failed build", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "shortcutPreference", enabled: true }, owner);
+  desktop.check.mockRejectedValueOnce(new Error("offline"));
+  await clickUpdate();
+  await vi.waitFor(() => expect(desktop.showMessageBox).toHaveBeenCalledOnce());
+  expect(desktop.showMessageBox).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ message: "Could not check for T3 updates" }),
+  );
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  expect(desktop.buildMac).not.toHaveBeenCalled();
 });
 
 it("checks release metadata without installing an unreviewed release or opening a guest", async () => {

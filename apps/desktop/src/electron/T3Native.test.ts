@@ -78,6 +78,53 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
   await expect(nativeArchive(fixture(), dir.path, dir.path)).rejects.toThrow("regular files");
 });
 
+it("keeps Finder CLI discovery and full titlebar hit targets on every native rebuild", async () => {
+  const app = new NodeEvents.EventEmitter();
+  const env = { PATH: "/preferred:/usr/bin:/bin", T3CODE_HOME: "" };
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-boot-"));
+  await NodeFSP.writeFile(NodePath.join(dir.path, "index.html"), "two mods");
+  for (const edition of [undefined, dir.path]) {
+    const { archive } = await nativeArchive(
+      fixture(),
+      "/fixture/custom",
+      edition,
+      "/fixture/Agent-Native.app",
+    );
+    const header = JSON.parse(archive.subarray(16, 16 + archive.readUInt32LE(12)).toString());
+    const entry = header.files.apps.files.desktop.files["dist-electron"].files["boot.cjs"];
+    const start = 8 + archive.readUInt32LE(4) + Number(entry.offset);
+    NodeVM.runInNewContext(archive.subarray(start, start + entry.size).toString(), {
+      process: { env },
+      require: (id: string) => {
+        if (id === "node:os") return { userInfo: () => ({ homedir: "/fixture/account" }) };
+        if (id === "electron") return { app };
+        if (id === "./main.cjs") return;
+        throw new Error("Fixture has no file access");
+      },
+    });
+    expect(env.T3CODE_HOME).toBe("/fixture/custom/profile");
+    expect(env.PATH.split(":")[0]).toBe("/preferred");
+    for (const folder of [".local/bin", ".bun/bin", ".volta/bin"]) {
+      expect(env.PATH.split(":").filter((p) => p === "/fixture/account/" + folder)).toHaveLength(1);
+    }
+    const css: string[] = [];
+    let url = "https://unrelated.example/";
+    const webContents = Object.assign(new NodeEvents.EventEmitter(), {
+      getURL: () => url,
+      insertCSS: async (value: string) => css.push(value),
+    });
+    app.emit("browser-window-created", {}, { webContents });
+    webContents.emit("dom-ready");
+    expect(css).toEqual([]);
+    url = "t3code://app/";
+    webContents.emit("dom-ready");
+    expect(css).toHaveLength(1);
+    expect(css[0]).toContain("[data-workspace-titlebar-controls] *");
+    expect(css[0]).toContain("no-drag !important");
+    app.removeAllListeners();
+  }
+});
+
 it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
   "recognizes native installs without the standalone shell marker",
   async () => {
