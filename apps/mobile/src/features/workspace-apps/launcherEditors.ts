@@ -151,6 +151,19 @@ const desktopTools = [
     source: "https://github.com/coder/code-server",
   },
   {
+    id: "syncthing",
+    name: "Syncthing",
+    category: "Productivity",
+    get summary() {
+      return m(
+        msg(
+          "Keep folders in step with your other devices, privately and only once you choose to connect one.",
+        ),
+      );
+    },
+    source: "https://github.com/syncthing/syncthing",
+  },
+  {
     id: "markmap",
     name: "Markmap",
     category: "Diagrams",
