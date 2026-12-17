@@ -90,6 +90,7 @@ const { logInfo: logStartupInfo, logError: logStartupError } =
 
 const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(function* (
   configuredPort: Option.Option<number>,
+  homeKey?: string,
 ) {
   if (Option.isSome(configuredPort)) {
     return {
@@ -98,7 +99,7 @@ const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(functio
     } as const;
   }
 
-  const free = yield* DesktopBackendPortSelection.findFreeBackendPort();
+  const free = yield* DesktopBackendPortSelection.findFreeBackendPort(homeKey);
   if (Option.isSome(free)) {
     return {
       port: free.value,
@@ -256,7 +257,10 @@ const startLocalBackend = Effect.gen(function* () {
     return false;
   }
 
-  const backendPortSelection = yield* resolveDesktopBackendPort(environment.configuredBackendPort);
+  const backendPortSelection = yield* resolveDesktopBackendPort(
+    environment.configuredBackendPort,
+    environment.isolatedProfile ? environment.stateDir : undefined,
+  );
   const backendPort = backendPortSelection.port;
   yield* logBootstrapInfo(
     backendPortSelection.selectedByScan
