@@ -2950,12 +2950,15 @@ export function createEditorSourceEditions(
       const upToDate =
         existing.active.revision === spec.revision &&
         existing.active.basePatchDigest === base.digest;
-      if (
-        upToDate ||
-        (automatic && existing.skipAutomatic === spec.revision) ||
-        !(await old.prepared())
-      ) {
+      if (upToDate || (automatic && existing.skipAutomatic === spec.revision)) {
         if (install) throw new Error("Update and replay your saved edition in Custom mods first.");
+        return;
+      }
+      if (!(await old.prepared())) {
+        if (existing.saved || install)
+          throw new Error(
+            `Repair your local copy of ${spec.name} before updating to keep your edits.`,
+          );
         return;
       }
       if (existing.preview) throw new Error("Keep or discard your preview first.");
@@ -3227,7 +3230,6 @@ export function createEditorSourceEditions(
       }
       try {
         await checkout(state.prior).assertClean(state.previous);
-        await verify(state.previous);
       } catch (cause) {
         throw new Error(missingBackupMessage(activeVer, context.fromVersion, context.toVersion), {
           cause,
@@ -3238,17 +3240,21 @@ export function createEditorSourceEditions(
         saved: state.previous,
         skipAutomatic: state.active.revision,
       };
+      // Package metadata is written outside the source queue. Edits made during that
+      // gap leave editions.json unchanged, so publish cannot detect them.
+      async function switchEdition(from: State, to: State) {
+        await checkout(to.active).assertClean(to.saved);
+        await checkout(from.active).assertClean(from.saved);
+        await publish(from, to, { deferCleanup: true });
+      }
       return {
         commit: () =>
           serial(id, async () => {
-            await publish(state, nextState, { deferCleanup: true });
+            await switchEdition(state, nextState);
             previewing.delete(id);
             showingOriginal.delete(id);
           }),
-        revert: () =>
-          serial(id, async () => {
-            await publish(nextState, state, { deferCleanup: true });
-          }),
+        revert: () => serial(id, () => switchEdition(nextState, state)),
         finalize: () =>
           serial(id, async () => {
             await cleanupRetired(state, nextState);
