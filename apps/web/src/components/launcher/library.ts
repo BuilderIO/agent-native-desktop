@@ -21,6 +21,12 @@ import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
+import {
+  isExternalNativeApp,
+  isExternalNativeStoreEnabled,
+  nativeExternalCatalog,
+  nativeExternalListing,
+} from "./nativeExternalClient";
 import { openApps } from "./openApps";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
@@ -245,6 +251,7 @@ export function isNativeApp(app: ArtcraftApp) {
     app.id === appflowyApp.id ||
     app.id === dbeaverApp.id ||
     app.id === mailspringApp.id ||
+    isExternalNativeApp(app) ||
     isGitDesktopApp(app)
   );
 }
@@ -253,6 +260,7 @@ export const editors = [
   artcraftCatalog[1]!,
   excalidraw,
   t3App,
+  ...nativeExternalCatalog,
   gitDesktopApp,
   appflowyApp,
   mailspringApp,
@@ -320,7 +328,13 @@ export function localPackage(app: ArtcraftApp) {
 // source checkout. A hosted site that only opens a URL is a bookmark and never gets Get.
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
-  if (app.id === mailspringApp.id || isGitDesktopApp(app) || app.id === skylineApp.id) return false;
+  if (
+    app.id === mailspringApp.id ||
+    isGitDesktopApp(app) ||
+    app.id === skylineApp.id ||
+    (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
+  )
+    return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   if (isLocalWebId(app.id)) return isLocalWebEditable(app.id) && hasMacTools;
@@ -631,6 +645,10 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
     if (pendingRestore?.id !== id || pendingRestore.selection !== selection) setEditor(null);
     const app = editors.find((entry) => entry.id === id);
     if (!app || !session.library.installed[id]) return;
+    if (isExternalNativeApp(app)) {
+      void acquire(app, "open");
+      return;
+    }
     const opening = pendingRestore;
     pendingRestore = { id, selection, chat, hidden };
     // Show the saved layout now so the chat never fills the window while the app starts.
@@ -850,6 +868,7 @@ export function forgetLocalApp(app: LocalApp) {
 function appKindFor(id: string): string {
   if (id === t3App.id) return "t3";
   if (isAppTab(id)) return "app_tab";
+  if (isExternalNativeApp({ id })) return "native";
   const catalogApp = artcraftCatalog.find((entry) => entry.id === id);
   if (!catalogApp) return "local";
   if (isNativeApp(catalogApp)) return "native";
@@ -1135,7 +1154,11 @@ export async function acquireById(id: string, action: "get" | "open") {
   if (session.busy) return { status: "busy" as const };
   const startedAt = selection;
   await acquire(app, action);
-  if (!session.error && session.tabs.some((tab) => tab.app.id === app.id))
+  if (
+    !session.error &&
+    (session.tabs.some((tab) => tab.app.id === app.id) ||
+      (isExternalNativeApp(app) && selection === startedAt && !!session.library.installed[app.id]))
+  )
     return { status: "opened" as const, detail: app.name };
   if (session.error) return { status: "failed" as const, detail: session.error };
   // No error and no tab: the person chose another app, or declined setup. Neither is a failure.
@@ -1239,6 +1262,72 @@ export async function acquire(
       app.id === dbeaverApp.id
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
+    if (isExternalNativeApp(app)) {
+      const listing = nativeExternalListing(app.id);
+      if (action === "check") {
+        const reply = await source({ action: "nativeExternalStatus", id: app.id });
+        const version = reply.nativeExternal?.version ?? old?.version ?? listing?.version ?? "";
+        if (reply.nativeExternal?.installed && version) {
+          rememberInstall(app, { url: "", version, checkedAt: Date.now() });
+        } else {
+          patch({ busy: null });
+        }
+        return;
+      }
+      if (action === "get") {
+        const installed = await source({ action: "nativeExternalInstall", id: app.id });
+        if (!installed.nativeExternal?.installed) {
+          throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
+        }
+        const version =
+          installed.nativeExternal.version ??
+          installed.nativeExternal.pinnedVersion ??
+          listing?.version ??
+          "";
+        readiness?.resolve(true);
+        if (beforeOpen && requestedFrom === selection) await beforeOpen();
+        if (!prerequisite && requestedFrom === selection) {
+          setGetStage(app.id, "opening");
+          const launched = await source({ action: "nativeExternalLaunch", id: app.id });
+          if (!launched.nativeExternal?.installed) {
+            throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
+          }
+          rememberInstall(app, {
+            url: "",
+            version: launched.nativeExternal.version ?? version,
+            checkedAt: Date.now(),
+          });
+          recordLaunch(app.id);
+        } else {
+          rememberInstall(app, { url: "", version, checkedAt: Date.now() });
+        }
+        trackDesktopEvent("desktop.app.installed", {
+          appId: app.id,
+          appKind: kind,
+          ...(version ? { version } : {}),
+          ...(modId ? { modId } : {}),
+          durationMs: Math.max(0, Date.now() - startedAt),
+        });
+        return;
+      }
+      // Separate native window: Open launches the app directly without creating a wrapper tab.
+      setGetStage(app.id, "opening");
+      const launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      if (!launched.nativeExternal?.installed) {
+        throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
+      }
+      rememberInstall(app, {
+        url: "",
+        version:
+          launched.nativeExternal.version ??
+          launched.nativeExternal.pinnedVersion ??
+          listing?.version ??
+          "",
+        checkedAt: Date.now(),
+      });
+      if (!prerequisite && requestedFrom === selection) recordLaunch(app.id);
+      return;
+    }
     const sourceEditable = canOpenSourceEdition(app);
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
@@ -1620,6 +1709,7 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
+    else if (isExternalNativeApp(app)) await source({ action: "nativeExternalRemove", id: app.id });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
     const installed = { ...library.installed };

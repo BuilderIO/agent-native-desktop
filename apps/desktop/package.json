@@ -8,7 +8,8 @@
     "ensure:electron": "node scripts/ensure-electron-runtime.mjs",
     "start": "node scripts/start-electron.mjs",
     "test": "vp test run --passWithNoTests",
-    "i18n:generate": "node scripts/i18n-generate.mjs"
+    "i18n:generate": "node scripts/i18n-generate.mjs",
+    "verify:native-external-e2e": "node scripts/verify-native-external-e2e.ts"
   },
   "dependencies": {
     "@agent-native/chrome": "workspace:*",

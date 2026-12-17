@@ -23,8 +23,12 @@ vi.mock("./library", () => ({
   t3App: { id: "t3" },
   didReloadT3: vi.fn(),
   isLocalBuildId: (id: string) => id === "posthog" || id === "univer",
-  closeEditor: host.close,
-  restoreEditorTab: host.restore,
+}));
+vi.mock("./reopenEditor", () => ({
+  reopenEditor: async (id: string) => {
+    host.close(id);
+    host.restore(id, true);
+  },
 }));
 vi.mock("./sourceClient", () => ({ source: host.source }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
