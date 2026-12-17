@@ -69,6 +69,10 @@ type Editor = {
     | undefined;
 };
 const editors = new Map<string, Editor>();
+// A reload or edition swap replaces the guest mid-turn. The send that is still waiting on the
+// model keeps its one create target: it is handed to the replacement guest's first announced
+// board, once, if it was never spent. Nothing is replayed.
+const reloadedGrants = new Map<string, NonNullable<Editor["grant"]>>();
 
 // A guest never supplies model instructions or a reusable tool target. Bind one
 // send to this mounted frame, thread and document before attachment uploads.
@@ -657,7 +661,14 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   editors.set(id, bridge);
   port.onmessage = ({ data }) => {
     if (data?.type === "canvas") {
-      bridge.grant = undefined;
+      const carried = reloadedGrants.get(id);
+      reloadedGrants.delete(id);
+      const capture = carried && currentAppCaptureTarget(carried.capture.key);
+      const first = !bridge.canvas && bridge.grant === undefined;
+      bridge.grant =
+        carried && first && capture && carried.expires > Date.now()
+          ? { ...carried, capture }
+          : undefined;
       bridge.codeWindow = data.codeWindow === true;
       bridge.canvas =
         typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target)
@@ -823,6 +834,9 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     inFlight?.finish(false, undefined, "frame-hidden");
     if (editors.get(id) !== bridge) return;
     editors.delete(id);
+    reloadedGrants.delete(id);
+    if (drawing && bridge.grant && !bridge.grant.confirming && bridge.grant.expires > Date.now())
+      reloadedGrants.set(id, bridge.grant);
     publishAppSelection(key, id, name, null);
   };
 }

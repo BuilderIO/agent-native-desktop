@@ -1318,6 +1318,87 @@ it("names each create refusal with one bounded reason for the local trace", asyn
   }
 });
 
+// The chat sent its prompt, then a mod install reloaded the board mid-turn. The model's first
+// create must land on the reloaded board exactly once, without replaying anything.
+it("keeps an unspent create target across a mid-turn reload and spends it once", async () => {
+  const origin = "https://excalidraw.com";
+  const key = "editor:excalidraw";
+  const sent: unknown[] = [];
+  const mount = () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const guest = frame.contentWindow!;
+    const mounted = { port: undefined as MessagePort | undefined };
+    guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
+      if (!(ports?.[0] instanceof MessagePort)) return;
+      const port = ports[0];
+      mounted.port = port;
+      port.onmessage = ({ data }) => {
+        if (data.type !== "createContent") return;
+        sent.push(data);
+        port.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+      };
+    };
+    const clear = registerAppCaptureTarget({
+      key,
+      appId: "excalidraw",
+      appName: "excalidraw",
+      token: "mounted",
+      kind: "editor-frame",
+      getElement: () => frame,
+    });
+    const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", origin + "/")!;
+    window.dispatchEvent(
+      new MessageEvent("message", { origin, source: guest, data: { channel: "excalidraw:ready" } }),
+    );
+    return { mounted, frame, stop: () => (detach(), clear(), frame.remove()) };
+  };
+  const first = mount();
+  let second: ReturnType<typeof mount> | undefined;
+  try {
+    setEditor("excalidraw", true);
+    first.mounted.port!.postMessage({ type: "canvas", target }, []);
+    const context = await vi.waitFor(() => {
+      const prepared = appViewContextForSend("Draw an HTTP diagram", null, "test", new Set(), {
+        editor: editorForSend("thread", "local"),
+      });
+      expect(prepared?.record.payload).toHaveProperty("createTarget");
+      return prepared!;
+    });
+    context.markDelivered();
+    const token = (context.record.payload as { createTarget: string }).createTarget;
+    // Fixed Dark Mode finishes and the board reloads while the turn is running.
+    first.stop();
+    second = mount();
+    second.mounted.port!.postMessage(
+      { type: "canvas", target: "22345678-abcd-4000-8012-123456789012" },
+      [],
+    );
+    const create = () =>
+      createVisibleContentResult(
+        {
+          operation: "createContent",
+          target: token,
+          confirm: false,
+          elements: [{ type: "ellipse", x: 0, y: 0, width: 80, height: 80, color: "#ff8800" }],
+        },
+        "thread",
+        "local",
+        visible,
+      );
+    await vi.waitFor(async () => expect(await create()).toEqual({ applied: true }));
+    expect(sent).toHaveLength(1);
+    // Spent: a second write with the same target is refused, never replayed.
+    expect(await create()).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toHaveLength(1);
+  } finally {
+    second?.stop();
+    first.mounted.port?.close();
+    second?.mounted.port?.close();
+    setEditor(null);
+  }
+});
+
 // Controlled fixture: an outstanding Confirm while the guest publishes a new canvas target.
 // The guest rotates its target for any new scene array, so a harmless remeasure (same scene,
 // new array) and a real intervening edit reach the host as the same message.
