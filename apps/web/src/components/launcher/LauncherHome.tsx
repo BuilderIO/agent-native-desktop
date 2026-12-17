@@ -1132,9 +1132,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       ? modPromos.map(modPromo)
       : promoMix(shuffle(appPromos), (tile) => tile.id).map(({ app, id }) => appPromo(app, id));
   const splitMods = tab === "mods" && promos.length >= 6;
-  const promoRail = <FeaturedRail>{splitMods ? promos.slice(0, -3) : promos}</FeaturedRail>;
+  const promoRail = (
+    <FeaturedRail hero={tab === "discover"}>
+      {splitMods ? promos.slice(0, -3) : promos}
+    </FeaturedRail>
+  );
   const featured =
-    inStore && promos.length > 1 ? (
+    inStore && promos.length >= (tab === "discover" ? 1 : 2) ? (
       promoRail
     ) : picks.length ? (
       <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
