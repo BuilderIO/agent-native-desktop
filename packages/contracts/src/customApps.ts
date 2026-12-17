@@ -5,13 +5,14 @@ export const CustomAppId = Schema.String.check(
   Schema.isMaxLength(80),
 );
 /**
- * Custom apps whose source lives in the public agent-native repo under `templates/<id>`. They clone,
- * preview, edit and mod with no GitHub sign-in and never touch the private Labs repo; every other
- * custom app keeps Labs as its source and needs Labs access. This is the one place an app graduates:
- * add its id here once `templates/<id>` exists in the public repo. Empty means every app uses Labs.
+ * Apps forked from the public agent-native repo (`templates/<id>`), with no GitHub sign-in. Add an id
+ * once its template exists there; other ids use Labs. A record with no `source` stays on Labs.
  */
-export const PUBLIC_CUSTOM_APP_IDS: readonly string[] = [];
-export const customAppUsesLabs = (appId: string): boolean => !PUBLIC_CUSTOM_APP_IDS.includes(appId);
+export const PUBLIC_CUSTOM_APP_IDS: readonly string[] = ["design", "clips"];
+export const customAppUsesLabs = (
+  appId: string,
+  record?: { readonly source?: "labs" | "public" },
+): boolean => (record ? record.source !== "public" : !PUBLIC_CUSTOM_APP_IDS.includes(appId));
 export const CustomAppModTrailer = Schema.String.check(
   Schema.isPattern(/^[a-z0-9-]+(?:\/[a-z0-9-]+)?(?:@[A-Za-z0-9._-]+)?$/),
   Schema.isMaxLength(120),
@@ -68,6 +69,8 @@ export const CustomAppRecord = Schema.Struct({
   conflicts: Schema.optionalKey(Schema.Array(Schema.String)),
   localPreview: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
   previewMode: Schema.optionalKey(CustomAppPreviewMode),
+  /** Which repository the app was forked from; a record without it was forked from Labs. */
+  source: Schema.optionalKey(Schema.Literals(["labs", "public"])),
   installedMods: Schema.optionalKey(Schema.Array(InstalledMod)),
 });
 export type CustomAppRecord = typeof CustomAppRecord.Type;
@@ -314,6 +317,8 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
     "already_installed",
     "mod_conflict",
     "privacy_blocked",
+    "app_unavailable",
+    "ignored_changes",
   ]),
   cause: Schema.optionalKey(Schema.Defect()),
   /** Last lines of the failed command's output, so the person and agent see the real reason. */
@@ -353,6 +358,10 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
         return this.detail
           ? `This mod contains private data (${this.detail}), so it cannot be shared. Remove it and try again.`
           : "This mod contains private data, so it cannot be shared. Remove it and try again.";
+      case "ignored_changes":
+        return "This app's folder is excluded from git in this checkout, so its edits can't be saved. Revert the app to start again from the public version.";
+      case "app_unavailable":
+        return "This app is not available from its source repository yet. Try again later.";
       case "wrong_app":
         return "That mod is for a different app. custom_app_list_mods shows the app each recipe changes.";
       case "command":

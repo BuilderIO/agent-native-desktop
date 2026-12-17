@@ -27,11 +27,12 @@ import { localServerRunner } from "./localServerRunner.ts";
 // a stand-in id list.
 vi.mock(import("@t3tools/contracts"), async (original) => {
   const contracts = await original();
-  const publicIds = ["mail-2", "calendar-2"];
+  const publicIds = ["mail-2", "calendar-2", "design", "clips"];
   return {
     ...contracts,
     PUBLIC_CUSTOM_APP_IDS: publicIds,
-    customAppUsesLabs: (appId: string) => !publicIds.includes(appId),
+    customAppUsesLabs: (appId: string, record?: { readonly source?: "labs" | "public" }) =>
+      record ? record.source !== "public" : !publicIds.includes(appId),
   };
 });
 
@@ -191,6 +192,9 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
             else if (args.includes("REVERT_HEAD")) code = 1;
             else if (args.some((arg) => arg.startsWith("refs/heads/mod/"))) code = 1;
             else stdout = sha;
+            break;
+          case "check-ignore":
+            code = 1;
             break;
           case "add":
           case "sparse-checkout":
@@ -2320,6 +2324,150 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         }).pipe(Effect.provide(fixture.layer), (effect) =>
           withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
         );
+      }),
+  );
+
+  // An app that graduates to the public repo must not orphan work already forked from Labs.
+  it.effect("keeps a record forked from Labs on Labs once its app is public", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ appId: "mail-2" });
+      fixture.auth.signedIn = false;
+      yield* fixture.fs.makeDirectory(fixture.root, { recursive: true });
+      yield* fixture.fs.writeFileString(
+        fixture.join(fixture.root, "state.json"),
+        encodeJson({
+          version: 1,
+          apps: {
+            "mail-2": {
+              branch: "custom/octocat/mail-2",
+              url: "",
+              mode: "custom",
+              autoSelect: false,
+              build: { sha, state: "success", updatedAt },
+            },
+          },
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const error = yield* apps.resync("mail-2").pipe(Effect.flip);
+        expect(error.reason).toBe("github_not_signed_in");
+        expect((yield* apps.status()).apps["mail-2"]?.branch).toBe("custom/octocat/mail-2");
+        const commands = fixture.calls.map((call) => `${call.command} ${call.args.join(" ")}`);
+        expect(commands.some((command) => command.includes("BuilderIO/agent-native.git"))).toBe(
+          false,
+        );
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+      );
+    }),
+  );
+
+  // The saved mode is what the snapshot compares the running preview against, so a public app
+  // prepared on Labs must keep saying so, also when the server restarts and selects it cold.
+  it.effect("keeps a public app's Labs preview mode across a cold select", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ appId: "design" });
+      fixture.auth.signedIn = false;
+      fixture.local.branch = "custom/local/design";
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const prepared = yield* apps.prepare("design", "labs");
+        expect(prepared.record).toMatchObject({ previewMode: "labs", localPreview: {} });
+        expect((yield* fixture.stored).previewMode).toBe("labs");
+        fixture.local.dirty = true;
+        yield* apps.publish("design", "Tweak the design");
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+      );
+      fixture.running.clear();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const selected = yield* apps.select("design", "custom");
+        expect(fixture.starts.at(-1)?.mode).toBe("labs");
+        expect(selected).toMatchObject({ mode: "custom", previewMode: "labs" });
+        expect((yield* apps.status()).apps.design?.localPreview?.url).toBe(
+          "http://127.0.0.1:4321/design",
+        );
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+      );
+    }),
+  );
+
+  it.effect(
+    "refuses to fork a public app whose template is missing, then forks once it lands",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ realGit: true, appId: "clips" });
+        fixture.auth.signedIn = false;
+        const { fs, join } = fixture;
+        const remote = yield* makeLabs(fixture.base, fixture.root);
+        yield* remote.write("README.md", "# agent-native\n");
+        yield* remote.commit("Add a readme only");
+        const clone = join(fixture.root, "agent-native");
+        yield* remote.git(
+          fixture.base,
+          "clone",
+          "--filter=blob:none",
+          "--no-checkout",
+          remote.url,
+          clone,
+        );
+        yield* remote.git(clone, "config", "--local", "user.name", "Fixture User");
+        yield* remote.git(clone, "config", "--local", "user.email", "fixture@example.com");
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const error = yield* apps.fork("clips").pipe(Effect.flip);
+          expect(error).toMatchObject({ operation: "fork", reason: "app_unavailable" });
+          expect(yield* apps.status()).toEqual({ apps: {} });
+          expect(yield* fs.exists(fixture.path)).toBe(false);
+          expect(yield* remote.git(clone, "branch", "--list", "custom/local/clips")).toBe("");
+
+          yield* remote.write("templates/clips/app.tsx", "export const app = 1;\n");
+          yield* remote.commit("Add the clips template");
+          const forked = yield* apps.fork("clips");
+          expect(forked.branch).toBe("custom/local/clips");
+          expect(yield* fs.exists(forked.appPath)).toBe(true);
+          expect((yield* apps.status()).apps.clips).toMatchObject({ source: "public" });
+        }).pipe(Effect.provide(fixture.layer), (effect) =>
+          withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+        );
+      }),
+  );
+
+  // A Labs checkout made before an app went public gets templates/<id> from the pin, and
+  // public-sync.py excludes the folder, so git sees nothing to commit there.
+  it.effect(
+    "refuses to publish, and backs up before a refresh, when the app folder is excluded",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup({ realGit: true });
+        const { fs, join } = fixture;
+        const { git, clone } = yield* cloneLabs(fixture.base, fixture.root);
+        const excludes = join(fixture.base, "overlay-excludes");
+        yield* fs.writeFileString(excludes, "/templates/tasks-2/\n");
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          yield* apps.fork("tasks-2");
+          yield* git(clone, "config", "core.excludesFile", excludes);
+          const edited = join(fixture.path, "templates", "tasks-2", "overlay-only.tsx");
+          yield* fs.writeFileString(edited, "export const edited = true;\n");
+          expect(yield* git(fixture.path, "status", "--porcelain")).toBe("");
+          const head = yield* git(fixture.path, "rev-parse", "HEAD");
+          const error = yield* apps.publish("tasks-2", "Edit the overlay").pipe(Effect.flip);
+          expect(error).toMatchObject({ operation: "publish", reason: "ignored_changes" });
+          expect(yield* git(fixture.path, "rev-parse", "HEAD")).toBe(head);
+          expect(yield* fs.readFileString(edited)).toBe("export const edited = true;\n");
+
+          // The stale-pin refresh is a faked python3 here; the edit must be kept aside first.
+          yield* apps.prepare("tasks-2");
+          const backups = join(fixture.root, "overlay-backups");
+          const [backup] = yield* fs.readDirectory(backups);
+          expect(yield* fs.readFileString(join(backups, backup!, "overlay-only.tsx"))).toBe(
+            "export const edited = true;\n",
+          );
+        }).pipe(Effect.provide(fixture.layer));
       }),
   );
 
