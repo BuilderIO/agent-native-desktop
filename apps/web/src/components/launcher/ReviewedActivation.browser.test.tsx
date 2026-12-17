@@ -158,3 +158,27 @@ it("reloads PostHog once on its saved build after an automatic save", async () =
   expect(reload).toHaveBeenCalledTimes(1);
   expect(host.source).not.toHaveBeenCalledWith({ action: "reopenT3" });
 });
+
+it("offers Reopen on a tab the host cannot reload, without reloading it", async () => {
+  host.close.mockClear();
+  host.restore.mockClear();
+  host.busy = false;
+  const pending = new Set(["photocraft:source"]);
+  host.tabs = [{ app: { id: "photocraft", name: "PhotoCraft" }, url: "", pendingMods: pending }];
+  const reload = vi.fn();
+  const tab = (notice: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewedActivation appId="photocraft" pending={pending} onReload={reload} notice={notice} />
+    </GTProvider>
+  );
+  await using screen = await render(tab(true));
+  await expect
+    .element(screen.getByText(/Save your work, then close and reopen PhotoCraft/))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Reopen" }).click();
+  expect(host.close).toHaveBeenCalledWith("photocraft");
+  expect(reload).not.toHaveBeenCalled();
+  // The open Mods drawer shows its own Reopen.
+  await screen.rerender(tab(false));
+  expect(screen.getByRole("button").query()).toBeNull();
+});

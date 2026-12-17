@@ -1178,7 +1178,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
           applied: true,
           loaded: false,
           message:
-            "Saved, but the app has not shown the new build yet. Check with agent_native_screenshot; until the change is visible, tell the user it is saved, not done. Never call this tool again for the same edits.",
+            "Saved, but the app has not shown the new build yet. Check with agent_native_screenshot; until the change is visible, tell the user it is saved, not done, and that Reopen, in this chat and on the app, loads it once their work is saved. Never call this tool again for the same edits.",
         };
   const detail = buildFailureDetail(result?.detail);
   return {
