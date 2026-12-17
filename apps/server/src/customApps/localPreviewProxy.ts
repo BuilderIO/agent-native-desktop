@@ -23,6 +23,6 @@ export function isLocalPreviewAsset(appRelativeUrl: string): boolean {
     path.startsWith("/app/") ||
     path.startsWith("/shared/") ||
     path.startsWith("/packages/") ||
-    /\.(?:css|js|mjs|tsx?|jsx|svg|png|jpg|webp|woff2?)$/.test(path)
+    /\.(?:css|js|mjs|tsx?|jsx|svg|png|jpg|webp|woff2?|wasm|tflite)$/.test(path)
   );
 }
