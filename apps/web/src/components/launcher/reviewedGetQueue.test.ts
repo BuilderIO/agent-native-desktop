@@ -773,8 +773,8 @@ it("waits behind an agent even if the next warm Get already started acquiring th
 });
 
 it("keeps an explicit account that is still loading its models and ignores a stale completion", async () => {
-  const { enqueueGet } = await import("./reviewedGetQueue");
-  const { readConnectAi, closeConnectAi } = await import("~/lib/connectAi");
+  const { enqueueGet, getQueueSnapshot } = await import("./reviewedGetQueue");
+  const { readConnectAi, completeConnectAi } = await import("~/lib/connectAi");
   const { ProviderInstanceId } = await import("@t3tools/contracts");
   const { rows, options } = burst("pinned");
   const item = { ...rows[0]!, canAdapt: true };
@@ -799,9 +799,7 @@ it("keeps an explicit account that is still loading its models and ignores a sta
     } as unknown as typeof host,
   };
   await enqueueGet(input);
-  const callback = readConnectAi()?.onConnected;
-  closeConnectAi();
-  callback?.("chatgpt", null, ProviderInstanceId.make("selected"));
+  completeConnectAi("chatgpt", null, readConnectAi(), ProviderInstanceId.make("selected"));
   expect(mocks.waitForModAccount).toHaveBeenCalledWith(
     input.host,
     "selected",
@@ -810,10 +808,17 @@ it("keeps an explicit account that is still loading its models and ignores a sta
   expect(mocks.applyReviewedGet).not.toHaveBeenCalled();
   vi.stubGlobal("window", new EventTarget());
   try {
-    await enqueueGet(input);
+    const blocked = getQueueSnapshot().get(item.id);
+    blocked?.connectAI?.();
+    expect(readConnectAi()).toBeTruthy();
     ready.resolve(true);
     await ready.promise;
+    expect(mocks.applyReviewedGet).not.toHaveBeenCalled();
+    expect(getQueueSnapshot().get(item.id)?.phase).toBe("failed");
+    completeConnectAi("chatgpt", null, readConnectAi(), ProviderInstanceId.make("chosen"));
+    await enqueueGet(input);
     expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
+    expect(mocks.applyReviewedGet.mock.calls[0]?.at(-1)).toBe("chosen");
   } finally {
     vi.unstubAllGlobals();
   }

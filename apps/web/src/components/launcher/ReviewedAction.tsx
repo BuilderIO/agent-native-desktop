@@ -1,3 +1,4 @@
+import { requestConnectAi } from "~/lib/connectAi";
 import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
 import { Elapsed, useGetStage, type GetStage } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
@@ -159,7 +160,17 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
   if (!action.run) return <span>{action.label}</span>;
   if (action.connectAI)
     return (
-      <StoreActionButton installed={false} onClick={action.run}>
+      <StoreActionButton
+        installed={false}
+        onClick={
+          getQueueSnapshot().get(item.id)?.connectAI ??
+          (() =>
+            requestConnectAi({
+              context: gt("Connect AI to finish installing {name}", { name: item.name }),
+              onConnected: action.run,
+            }))
+        }
+      >
         {gt("Connect AI")}
       </StoreActionButton>
     );

@@ -40,7 +40,7 @@ type Entry = {
   chat?: ScopedThreadRef;
   // True once an agent turn has been sent in `chat`; only then is it worth watching.
   asked?: boolean;
-  connectAI?: boolean;
+  connectAI?: () => void;
   failure?: string;
   hostFailure?: ReviewedMod["failure"];
   native?: PromiseWithResolvers<ReviewedMod>;
@@ -322,41 +322,47 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
   const { item, host } = input;
   const { id } = item;
   const { signal } = entry.controller;
-  entry.connectAI = true;
   entry.failure = "Connect AI to continue.";
-  requestConnectAi({
-    ...(host.localId && { environmentId: host.localId }),
-    context: m(msg("Connect AI to finish installing {name}"), { name: item.name }),
-    onConnected: (plan, selection, instanceIdWithoutModel?: ProviderInstanceId) => {
-      const config = host.currentConfig();
-      if (!config) return;
-      const driver = plan === "chatgpt" ? "codex" : plan === "claude" ? "claudeAgent" : undefined;
-      const candidates = config.providers.filter(
-        (p) => p.driver === driver && p.enabled && p.auth.status === "authenticated",
-      );
-      const provider =
-        selection?.instanceId ??
-        instanceIdWithoutModel ??
-        (candidates.length === 1 ? candidates[0]?.instanceId : undefined);
-      if (!provider || entries.get(id) !== entry || signal.aborted) return;
-      const resume = () => {
-        if (entries.get(id) !== entry || !entry.connectAI || signal.aborted) return;
-        const next = { ...host, config: host.currentConfig() };
-        if (connected(next, null, provider))
-          void enqueueGet({
-            ...input,
-            host: next,
-            provider,
-            diagnosisAttempt,
+  // Reopening the account picker invalidates a previous model-list wait.
+  let generation = 0;
+  entry.connectAI = () => {
+    if (entries.get(id) !== entry || signal.aborted) return;
+    const current = ++generation;
+    requestConnectAi({
+      ...(host.localId && { environmentId: host.localId }),
+      context: m(msg("Connect AI to finish installing {name}"), { name: item.name }),
+      onConnected: (plan, selection, instanceIdWithoutModel?: ProviderInstanceId) => {
+        const config = host.currentConfig();
+        if (!config) return;
+        const driver = plan === "chatgpt" ? "codex" : plan === "claude" ? "claudeAgent" : undefined;
+        const candidates = config.providers.filter(
+          (p) => p.driver === driver && p.enabled && p.auth.status === "authenticated",
+        );
+        const provider =
+          selection?.instanceId ??
+          instanceIdWithoutModel ??
+          (candidates.length === 1 ? candidates[0]?.instanceId : undefined);
+        if (!provider || entries.get(id) !== entry || signal.aborted) return;
+        const resume = () => {
+          if (current !== generation || entries.get(id) !== entry || signal.aborted) return;
+          const next = { ...host, config: host.currentConfig() };
+          if (connected(next, null, provider))
+            void enqueueGet({
+              ...input,
+              host: next,
+              provider,
+              diagnosisAttempt,
+            });
+        };
+        if (connected({ ...host, config }, null, provider)) resume();
+        else
+          void waitForModAccount(host, provider, signal).then((ready) => {
+            if (ready) resume();
           });
-      };
-      if (connected({ ...host, config }, null, provider)) resume();
-      else
-        void waitForModAccount(host, provider, signal).then((ready) => {
-          if (ready) resume();
-        });
-    },
-  });
+      },
+    });
+  };
+  entry.connectAI();
   throw new Error(entry.failure);
 }
 

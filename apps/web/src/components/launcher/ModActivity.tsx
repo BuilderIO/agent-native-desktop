@@ -179,6 +179,8 @@ function RetryRepair({ job }: { job: ModJob }) {
       modJobStore.get(job.id)?.status !== "failed"
     )
       return;
+    const entry = getQueueSnapshot().get(row.id);
+    if (connect && entry?.jobId === job.id && entry.connectAI) return entry.connectAI();
     if (connect || row.canAdapt || (job.repairMessageId && job.repairRequestId))
       void mods.install([row.id]);
     else void mods.retry(row.id);
