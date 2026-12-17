@@ -274,6 +274,7 @@ async function editorHarness(basePath: string) {
         basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
         env: { PATH: binDir },
         buildCommand,
+        freeBytes: async () => 64 * 1024 ** 3,
       });
     },
     profileRoot: (profile = storeRoot) => NodePath.join(profile, "figcraft"),

@@ -64,8 +64,10 @@ import {
   editorSourceSpecs,
 } from "@agent-native/shell/editorSources";
 import {
+  BuildDiskSpaceError,
   createEditorSourceEditions,
   editorModsName,
+  setupFreeGB,
   type EditorSetupPlan,
   type EditorSourceEditionsOptions,
 } from "./EditorSourceEditions.ts";
@@ -252,7 +254,14 @@ async function confirmEditorSetup(plan: EditorSetupPlan, owner?: Electron.WebCon
     detail: [
       tools,
       plan.checkout
-        ? m(msg("The source checkout and build cache need about 5 GB of free space during setup."))
+        ? m(
+            msg(
+              "The source checkout and build cache need about {size} GB of free space during setup.",
+            ),
+            {
+              size: String(setupFreeGB(editorSourceById(plan.appId)!)),
+            },
+          )
         : "",
       m(msg("Your installed editor stays available if setup fails.")),
     ]
@@ -1126,10 +1135,12 @@ export function createSourceLauncher(
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
-            // The pinned Excalidraw install excludes Next.js examples. About
-            // 3.1 GB for tools, checkout, modules, cache and one output, plus
-            // staging headroom. Keep both the reservation and pre-build check.
-            ...(!entry.prepared ? { setupGB: spec.id === "excalidraw" ? 4 : 5 } : {}),
+            // Excalidraw (examples excluded) needs about 3.1 GB plus staging headroom.
+            // Rust editors reserve their 10 GiB cold build start (8 GiB budget over the
+            // 6,063 MiB measured peak, plus the 2 GiB floor) as 11 decimal GB.
+            ...(!entry.prepared
+              ? { setupGB: spec.id === "excalidraw" ? 4 : spec.kind === "rust-trunk" ? 11 : 5 }
+              : {}),
             ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
           });
         }
@@ -2323,8 +2334,14 @@ export function createSourceLauncher(
       if (!id || !editorEditions.supported(id))
         throw new Error("Source editing is not available for this editor.");
       let identityBlocked = false;
+      // A refusal the user can act on, such as too little free space, reaches the UI as is.
+      let setupError: string | undefined;
+      const actionable = (error: unknown) => {
+        if (error instanceof BuildDiskSpaceError) setupError = error.message;
+      };
       const setupReply = (setupIssue: "cancelled" | "failed") => ({
         setupIssue,
+        ...(setupError ? { setupError } : {}),
         blocked: identityBlocked ? ("identity" as const) : undefined,
         workspace: undefined,
       });
@@ -2353,7 +2370,8 @@ export function createSourceLauncher(
             return !cancelled;
           });
           return disposed ? "cancelled" : undefined;
-        } catch {
+        } catch (error) {
+          actionable(error);
           return cancelled ? "cancelled" : "failed";
         }
       }
@@ -2364,8 +2382,9 @@ export function createSourceLauncher(
         try {
           const workspace = await editorEditions.prepare(id!);
           return disposed ? { setupIssue: "cancelled" as const } : { workspace };
-        } catch {
-          return { setupIssue: "failed" as const };
+        } catch (error) {
+          actionable(error);
+          return { setupIssue: "failed" as const, ...(setupError ? { setupError } : {}) };
         }
       }
       const editionScheme = new URL(origin).protocol;
@@ -3136,6 +3155,7 @@ export function createSourceLauncher(
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
       clearTimeout(staleRefresh);
+      editorEditions.stopBuilds();
       installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(
