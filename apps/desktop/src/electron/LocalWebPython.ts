@@ -33,7 +33,7 @@ export type LocalWebPythonPackages = {
   | { readonly source: PinnedSource; readonly wheel?: never }
 );
 
-export const PYTHON_SITE_FOLDER = "site";
+const PYTHON_SITE_FOLDER = "site";
 export const PYTHON_SOURCE_FOLDER = "app";
 
 // Installs the app into `<folder>/site`. Missing or mismatched hashes fail the install, and only

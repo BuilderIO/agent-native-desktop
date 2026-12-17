@@ -9,7 +9,7 @@ export type LocalWebId = (typeof LOCAL_WEB_IDS)[number];
 export const LOCAL_WEB_EDITABLE: readonly LocalWebId[] = [];
 
 // Apps that run only on Apple silicon Macs, because an upstream dependency ships no Intel build.
-export const LOCAL_WEB_APPLE_SILICON_ONLY: readonly LocalWebId[] = ["comfyui"];
+const LOCAL_WEB_APPLE_SILICON_ONLY: readonly LocalWebId[] = ["comfyui"];
 
 export function needsAppleSilicon(id: string) {
   return LOCAL_WEB_APPLE_SILICON_ONLY.includes(id as LocalWebId);

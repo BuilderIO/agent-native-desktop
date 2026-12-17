@@ -12,7 +12,7 @@ const interpreter = "cpython-3.12.16%2B20261215";
 // private socket. `serve` also keeps a signing key in the working directory (the profile) so
 // sign-ins last across launches, and sets FROM_INIT_PY so the app finds the frontend inside its
 // wheel. This keeps those two behaviours and nothing more.
-export const bootstrap = `import os, pathlib, secrets, sys
+const bootstrap = `import os, pathlib, secrets, sys
 key = pathlib.Path(".webui_secret_key")
 if not key.exists():
     fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

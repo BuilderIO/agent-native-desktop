@@ -10,7 +10,7 @@ const commit = "4cd0211e433881c7b939b136c1286b103988e991";
 
 // Option G adds a three-node graph that makes an image without any model, so a new person can
 // press Run at once. It only adds nodes; whatever is on the canvas stays.
-export const imageStarterScript = `(() => {
+const imageStarterScript = `(() => {
   document.addEventListener("keydown", (event) => {
     if (event.code !== "KeyG" || !event.altKey || event.metaKey || event.ctrlKey) return;
     const app = window.comfyAPI?.app?.app;
@@ -32,7 +32,7 @@ export const imageStarterScript = `(() => {
 `;
 
 // A small corner note with how long the last run took, from the app's own run events.
-export const runTimeScript = `(() => {
+const runTimeScript = `(() => {
   const wait = setInterval(() => {
     const api = window.comfyAPI?.api?.api;
     if (!api) return;
