@@ -1,6 +1,25 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+interface EditorCapabilities {
+  readonly extraExtensions?: readonly string[];
+  readonly baseOnlyPaths?: readonly string[];
+  readonly isolate?: boolean;
+  readonly allowDraft?: boolean;
+  readonly requiresLocalEdition?: boolean;
+  readonly repairDependencies?: boolean;
+  readonly finalize?: "localFonts" | "offlineAssets" | "skyline";
+}
+
+export const drawingCapabilities = {
+  baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
+  isolate: true,
+  allowDraft: true,
+  requiresLocalEdition: true,
+  repairDependencies: true,
+  finalize: "localFonts",
+} as const satisfies EditorCapabilities;
+
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
   readonly id: "figcraft" | "photocraft" | "pdfcraft";
@@ -63,13 +82,11 @@ export interface BunViteEditorSourceSpec {
   readonly entryMarker: string;
   readonly editableRoots: readonly string[];
   readonly workspacePrereqFilters: readonly string[];
-  readonly baseOnlyPaths?: readonly string[];
 }
 
 // A pnpm monorepo built on this device. The manifest names the install filters, the build command
 // and its output directory, so another pnpm app needs no new runner branch.
 interface PnpmWorkspaceEditorSourceSpec {
-  readonly baseOnlyPaths?: readonly string[];
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -114,7 +131,7 @@ export const isPnpmEditorSource = (spec: { readonly kind: string }): spec is Pnp
 
 // Skyline is built from a scratch checkout with npm and Vite. Its brand files and the reviewed
 // base patches ship with the app under `modsDir`; `baseOnlyPaths` may change in a base patch only.
-export interface NpmViteEditorSourceSpec {
+export interface NpmViteEditorSourceSpec extends EditorCapabilities {
   readonly kind: "npm-vite";
   readonly id: "skyline";
   readonly name: string;
@@ -152,22 +169,24 @@ export type EditorSourceSpec = (
   | BunViteEditorSourceSpec
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
-) & {
-  // A production build of the pinned source, published by release CI and fetched on Get.
-  // Set only once the archive is published at url; until then Get builds from source.
-  readonly stock?: EditorStockPin;
-  readonly reviewedPatchSha256?: string;
-  // Digests of earlier releases of the primary reviewed patch. An install of one is offered an Update.
-  readonly previousReviewedPatchSha256?: readonly string[];
-  readonly additionalReviewedPatches?: readonly {
-    readonly name: string;
-    readonly description: string;
-    readonly sha256: string;
-  }[];
-};
+) &
+  EditorCapabilities & {
+    // A production build of the pinned source, published by release CI and fetched on Get.
+    // Set only once the archive is published at url; until then Get builds from source.
+    readonly stock?: EditorStockPin;
+    readonly reviewedPatchSha256?: string;
+    // Digests of earlier releases of the primary reviewed patch. An install of one is offered an Update.
+    readonly previousReviewedPatchSha256?: readonly string[];
+    readonly additionalReviewedPatches?: readonly {
+      readonly name: string;
+      readonly description: string;
+      readonly sha256: string;
+    }[];
+  };
 
 export const skylineEditorSpec: NpmViteEditorSourceSpec = {
   kind: "npm-vite",
+  finalize: "skyline",
   id: skylineSource.id,
   name: skylineSource.name,
   source: skylineSource.upstream,
@@ -299,6 +318,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "node-vite",
+    ...drawingCapabilities,
     id: "excalidraw",
     name: "Excalidraw",
     source: "https://github.com/excalidraw/excalidraw",
@@ -326,6 +346,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "node-rollup",
+    finalize: "offlineAssets",
     id: "squoosh",
     name: "Squoosh",
     source: "https://github.com/GoogleChromeLabs/squoosh",
@@ -440,6 +461,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {
     kind: "bun-vite",
     id: "openpencil",
+    requiresLocalEdition: true,
+    extraExtensions: [".vue"],
     name: "OpenPencil",
     source: "https://github.com/open-pencil/open-pencil",
     version: "0.19.0-beta.1",

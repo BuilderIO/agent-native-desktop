@@ -1,6 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git checkouts, base patches, builds, save, restart, rollback and upgrade replay.
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
-import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import {
+  drawingCapabilities,
+  editorSourceById,
+  type EditorSourceSpec,
+} from "@agent-native/shell/editorSources";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -2119,6 +2123,7 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
 
   const spec: EditorSourceSpec = {
     kind: "node-vite",
+    ...drawingCapabilities,
     id: "excalidraw",
     name: "Excalidraw",
     source: upstreamDir,
@@ -2914,6 +2919,7 @@ esac
     id === "squoosh"
       ? {
           kind: "node-rollup",
+          finalize: "offlineAssets",
           id: "squoosh",
           name: "Squoosh",
           source: upstreamDir,
@@ -3102,6 +3108,7 @@ async function excalidrawFixture(
   await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", rev + ".patch"), patch);
   const spec: EditorSourceSpec = {
     kind: "node-vite",
+    ...drawingCapabilities,
     id: "excalidraw",
     name: "Excalidraw",
     reviewedPatchSha256: digest,
