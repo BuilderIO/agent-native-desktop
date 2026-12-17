@@ -1,8 +1,8 @@
 {
   "claudeSystemAppendBytes": 8591,
   "codexAdditionalContextBytes": 10062,
-  "mcpToolListJsonBytes": 89900,
-  "mcpAssistantToolListJsonBytes": 91324,
-  "mcpGitReviewDiscussionToolListJsonBytes": 90441,
-  "mcpPosthogDiscussionToolListJsonBytes": 90243
+  "mcpToolListJsonBytes": 90587,
+  "mcpAssistantToolListJsonBytes": 92011,
+  "mcpGitReviewDiscussionToolListJsonBytes": 91128,
+  "mcpPosthogDiscussionToolListJsonBytes": 90930
 }

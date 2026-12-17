@@ -15110,5 +15110,19 @@
   "0bb5a55fa97ce715": "La première inscription crée le compte propriétaire pour cette copie uniquement. Choisissez n'importe quel nom et mot de passe.",
   "8ce0932784bbb0de": "Activez le raccourci journal dans Mods pour commencer la note du jour avec Option J.",
   "e90b89937ff730e5": "Capturez des notes et des idées rapides dans un carnet privé sur ce Mac.",
-  "226f28ff193dcdee": "Memos est un carnet open source pour les idées rapides. Écrivez une note en une ou deux lignes, ajoutez des #thèmes, joignez des images et des fichiers, puis retrouvez-la grâce à la recherche. Chaque Mac conserve sa propre copie privée dans une base de données locale : aucun serveur à héberger, aucun compte à créer ailleurs. Il s'agit d'une édition non officielle : Agent Native exécute sur votre Mac la version publiée de Memos."
+  "226f28ff193dcdee": "Memos est un carnet open source pour les idées rapides. Écrivez une note en une ou deux lignes, ajoutez des #thèmes, joignez des images et des fichiers, puis retrouvez-la grâce à la recherche. Chaque Mac conserve sa propre copie privée dans une base de données locale : aucun serveur à héberger, aucun compte à créer ailleurs. Il s'agit d'une édition non officielle : Agent Native exécute sur votre Mac la version publiée de Memos.",
+  "9ba40da98bb747b6": "Gardez vos dossiers synchronisés avec vos autres appareils, en privé et seulement quand vous choisissez d'en connecter un.",
+  "b362270fa69f733d": "Syncthing garde vos dossiers synchronisés entre vos propres appareils, sans cloud entre les deux. Il démarre en mode privé : rien n'est partagé, annoncé ni découvert sur le réseau tant que vous n'ajoutez pas vous-même un dossier et un appareil. Chaque Mac conserve sa propre copie des réglages de Syncthing dans un dossier de l'app. Il s'agit d'une édition non officielle : Agent Native exécute sur votre Mac la version publiée de Syncthing.",
+  "8055dd934a3a70af": "Vos appareils, sans cloud",
+  "607fadba6e1e4001": "Les dossiers sont copiés directement entre vos propres appareils, chiffrés en chemin.",
+  "68a197b47e03024f": "Choisissez ce qui est partagé et ce que chaque appareil peut modifier.",
+  "030c146051a18211": "Privé jusqu'à ce que vous décidiez",
+  "b0ac3dd16ac1862b": "Une nouvelle copie ne partage rien, et ni la découverte, ni le relais, ni le rapport d'utilisation ne sont activés.",
+  "0a372293bfb5ea57": "Activez chacun d'eux dans les réglages de Syncthing quand vous le souhaitez.",
+  "bb7d0fc0cceb616a": "Le mod Aide à la synchro copie un court état, sans noms ni chemins, pour un assistant.",
+  "149d92596fb0ae8a": "Le mod Résumé de synchro affiche en haut de la page combien de dossiers sont à jour.",
+  "c69e15a88f7079e4": "Résumé de synchro",
+  "a425697a20004974": "Affiche combien de dossiers sont à jour, en cours ou demandent de l'attention.",
+  "5d95bf102ef30498": "Aide à la synchro",
+  "c9797f925ae8387f": "Ajoute un bouton qui copie un court état de synchronisation pour un assistant, sans noms de dossiers, chemins ni identifiants d'appareils."
 }

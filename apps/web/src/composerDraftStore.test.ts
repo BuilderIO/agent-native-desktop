@@ -727,6 +727,31 @@ describe("composerDraftStore context persistence", () => {
     }
   });
 
+  it("writes an unsent draft immediately when the page is hidden for a relaunch", async () => {
+    const sharedStorage = createMemoryStorage();
+    vi.stubGlobal("localStorage", sharedStorage);
+    vi.stubGlobal("window", new EventTarget());
+    vi.useFakeTimers();
+    vi.resetModules();
+    try {
+      const tab = await import("./composerDraftStore");
+      const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("relaunch-thread"));
+      tab.useComposerDraftStore.getState().setPrompt(ref, "typed just before quit");
+      expect(sharedStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY)).toBeNull();
+
+      window.dispatchEvent(new Event("pagehide"));
+
+      const saved = JSON.parse(sharedStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY) as string);
+      expect(saved.state.draftsByThreadKey[scopedThreadKey(ref)]?.prompt).toBe(
+        "typed just before quit",
+      );
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   // regression: #35010 typing a draft in one tab erased drafts another tab saved after it loaded
   it("keeps a draft another tab saved after this tab loaded", async () => {
     const sharedStorage = createMemoryStorage();
