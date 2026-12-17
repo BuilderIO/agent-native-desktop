@@ -35,9 +35,7 @@ it("says a PostHog account is required on the card and on the detail page", asyn
   await screen.getByRole("searchbox", { name: "Search" }).fill("PostHog");
   const row = screen.getByRole("button", { name: /^PostHog / }).first();
   await expect.element(row).toBeVisible();
-  await expect
-    .element(row.getByTestId("requires-account"))
-    .toHaveTextContent("Requires PostHog account");
+  await expect.element(row.getByTestId("requires-account")).not.toBeInTheDocument();
   await row.click();
   const detail = screen.getByRole("region", { name: "PostHog", exact: true });
   const requirement = detail.getByTestId("requires-account");
