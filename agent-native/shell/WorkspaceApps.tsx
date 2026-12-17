@@ -762,6 +762,9 @@ export async function openWorkspaceApp(
       }
     }
     if (cachedApps.some((app) => shellAppKey(app.entry) === key)) {
+      // A guest whose renderer crashed shows a dead pane; reload it instead of reusing it.
+      const retained = crashedByApp.get(key);
+      if (retained && crashedGuests.has(retained)) guestReloaders.get(retained)?.();
       // A retained guest is already mounted: select it synchronously and paint.
       cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock);
       rememberRecentWorkspaceApp(validated);
@@ -888,8 +891,16 @@ const guestReloaders = new WeakMap<Element, () => void>();
 /** Guests whose current document failed to load or returned HTTP >= 500; in-place pushState cannot recover them. */
 const brokenGuests = new WeakSet<Element>();
 
+/** Guests whose renderer process is gone and has not been reloaded since. Never ask these to run script. */
+const crashedGuests = new WeakSet<Element>();
+const crashedByApp = new Map<string, Element>();
+
+/** A second crash this soon after a recovery is a loop, so the pane shows Retry instead of reloading again. */
+const CRASH_RELOAD_COOLDOWN_MS = 10_000;
+
 async function reloadWorkspaceAppGuest(guest: WorkspaceAppGuest, href: string): Promise<void> {
   brokenGuests.delete(guest);
+  crashedGuests.delete(guest);
   if (typeof guest.loadURL === "function") {
     await guest.loadURL(href);
     return;
@@ -3436,6 +3447,7 @@ export function WorkspaceAppSurface({
   const entryUrl = entry.url;
   const reportAppNavigation = useEffectEvent((path: string) => onAppNavigation?.(path));
   const guestDisplayName = useEffectEvent(() => entry.displayName);
+  const guestAppKey = useEffectEvent(() => appKey);
   const guestSurfaceCacheKey = useEffectEvent(() => surfaceCacheKey);
   const rememberGuestPage = useEffectEvent((url: string) => {
     if (setupPath === undefined) rememberWorkspaceAppPage(entry, url);
@@ -3644,6 +3656,7 @@ export function WorkspaceAppSurface({
         return;
       }
       brokenGuests.delete(guest);
+      crashedGuests.delete(guest);
       // A committed navigation is a new document: the previous probe's paint no
       // longer describes what is on screen, so it must not reveal the overlay.
       // Reset here too, in case a start event was missed or a probe resolved
@@ -3700,6 +3713,34 @@ export function WorkspaceAppSurface({
         message: workspaceAppCloseBlockedMessage,
       });
     };
+    // A crashed renderer never answers script, so recovery only reloads: no probe waits on it.
+    let lastCrashAt = Number.NEGATIVE_INFINITY;
+    const crashedAppKey = guestAppKey();
+    const crashed = () => {
+      brokenGuests.add(guest);
+      crashedGuests.add(guest);
+      crashedByApp.set(crashedAppKey, guest);
+      invalidateAttempt();
+      documentLoaded = false;
+      clearReady();
+      const now = Date.now();
+      const looping = now - lastCrashAt < CRASH_RELOAD_COOLDOWN_MS;
+      lastCrashAt = now;
+      if (!looping) {
+        try {
+          guestReloaders.get(guest)?.();
+          return;
+        } catch {
+          // Fall through to the Retry overlay.
+        }
+      }
+      setViewError({
+        key,
+        message: `${guestDisplayName()} stopped unexpectedly.`,
+        canRetry: true,
+      });
+    };
+    guest.addEventListener("render-process-gone", crashed);
     guest.addEventListener("dom-ready", ready);
     guest.addEventListener("did-finish-load", ready);
     guest.addEventListener("did-fail-load", failed);
@@ -3754,6 +3795,8 @@ export function WorkspaceAppSurface({
       resumePaintProbe.current = null;
       disposed = true;
       invalidateAttempt();
+      guest.removeEventListener("render-process-gone", crashed);
+      if (crashedByApp.get(crashedAppKey) === guest) crashedByApp.delete(crashedAppKey);
       guest.removeEventListener("dom-ready", ready);
       guest.removeEventListener("did-finish-load", ready);
       guest.removeEventListener("did-fail-load", failed);
@@ -3776,6 +3819,7 @@ export function WorkspaceAppSurface({
     setViewError((error) => (error?.key === key ? null : error));
     if (!guest) return;
     brokenGuests.delete(guest);
+    crashedGuests.delete(guest);
     const loadURL = (guest as HTMLElement & { loadURL?: (url: string) => void }).loadURL;
     if (typeof loadURL === "function") {
       try {
@@ -3794,6 +3838,7 @@ export function WorkspaceAppSurface({
     const guest = guestRef.current;
     if (current?.partition && guest) {
       brokenGuests.delete(guest);
+      crashedGuests.delete(guest);
       setReadyKey(null);
       setPaintedKey(null);
       paintedKeyRef.current = null;
