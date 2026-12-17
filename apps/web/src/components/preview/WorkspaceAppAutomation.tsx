@@ -29,13 +29,19 @@ import {
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
+import { ChatGitHubImport } from "../launcher/CommunityApps";
+import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
 import {
   acquireById,
   visibleChatEditor,
   visibleSourceWorkspace,
   waitForModLoaded,
 } from "../launcher/library";
-import { latestSourceTurn, preparedSourceCheckout } from "../launcher/sourceTurn";
+import {
+  latestSourceTurn,
+  preparedSourceCheckout,
+  settledSourceTurns,
+} from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -47,7 +53,10 @@ import {
 } from "../launcher/editorBridge";
 import {
   AppAcquireRequest,
+  AppImportRequest,
   EditorApplySourceRequest,
+  EditorPrepareSourceRequest,
+  ThreadId,
   EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
@@ -62,12 +71,13 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useContext, useEffect, useEffectEvent } from "react";
+import { useContext, useEffect, useEffectEvent, useState } from "react";
 import { previewEnvironment } from "~/state/preview";
 
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
+    AppImportRequest,
     EditorContentRequest,
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
@@ -76,6 +86,7 @@ const decodeInput = Schema.decodeUnknownSync(
     GitContextRequest,
     EditorChartReadRequest,
     EditorApplySourceRequest,
+    EditorPrepareSourceRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
       app: Schema.String,
@@ -96,6 +107,10 @@ export function WorkspaceAppAutomation({
   environmentId: EnvironmentId | null;
   visibleThreadId: string | null;
 }) {
+  const [githubImport, setGithubImport] = useState<{
+    repo: string;
+    settle: (result: { status: "opened" | "failed"; detail?: string }) => void;
+  } | null>(null);
   const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
   const registry = useContext(RegistryContext);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
@@ -141,6 +156,12 @@ export function WorkspaceAppAutomation({
               // Bound to the shared diff's conversation, not to the visible thread: the server only
               // asks for the conversation it bound to the calling discussion.
               response = await readSharedGit(input.conversationId);
+            } else if (input.operation === "prepareSource") {
+              response = await prepareAttachedSource(
+                { environmentId, threadId: ThreadId.make(request.threadId) },
+                input,
+                () => !disposed && isVisible(request.threadId),
+              );
             } else if (input.operation === "applySource") {
               // Builds the visible side chat's checkout (its mod workspace, or the checkout this
               // chat's first turn prepared) only when this chat's latest turn started clean;
@@ -149,6 +170,7 @@ export function WorkspaceAppAutomation({
               const id = visibleThread ? visibleChatEditor() : null;
               const workspace =
                 id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
+              if (id && workspace) await settledSourceTurns();
               const turn =
                 id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
               const built =
@@ -196,6 +218,16 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "acquireApp") {
               response = isVisible(request.threadId)
                 ? await acquireById(input.app, input.action)
+                : { status: "unavailable" };
+            } else if (input.operation === "importGithubApp") {
+              response = isVisible(request.threadId)
+                ? await new Promise((settle) => {
+                    // A second request replaces the dialog; the first reports it as not finished.
+                    setGithubImport((current) => {
+                      current?.settle({ status: "failed" });
+                      return { repo: input.repo, settle };
+                    });
+                  })
                 : { status: "unavailable" };
             } else if (input.operation === "readElements") {
               response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
@@ -329,5 +361,12 @@ export function WorkspaceAppAutomation({
       stopPreferences();
     };
   }, [registry, environmentId]);
-  return null;
+  return githubImport ? (
+    <ChatGitHubImport
+      key={githubImport.repo}
+      repo={githubImport.repo}
+      onSettled={githubImport.settle}
+      close={() => setGithubImport(null)}
+    />
+  ) : null;
 }

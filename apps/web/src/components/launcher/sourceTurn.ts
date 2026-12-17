@@ -19,9 +19,11 @@ const baselines = new Map<
 // or switching the editor ends that chat, and a recorded thread must match the caller's.
 const preparedCheckouts = new Map<string, { workspace: string; thread: string | undefined }>();
 let watching = false;
-// Turns whose own build saved. A save credits only the request that made it, never another
-// turn on the same checkout that settled while it ran.
-const saved = new Set<string>();
+// How each turn's own build ended. A save credits only the request that made it, never another
+// turn on the same checkout that settled while it ran. A rejected save lost to a newer change.
+const outcomes = new Map<string, "saved" | "rejected">();
+// Baseline reads still waiting on the checkout lock after their turn was sent.
+const lateReads = new Map<string, Promise<void>>();
 // Orders baselines without relying on distinct clock readings.
 let clock = 0;
 
@@ -58,39 +60,57 @@ export async function rememberSourceDraft(
       for (const app of preparedCheckouts.keys()) if (app !== active) preparedCheckouts.delete(app);
     });
   }
-  // A long build can hold the checkout lock. Send without waiting: a late read may
-  // already include this turn's edits, so the baseline stays unknown unless the
-  // caller read it before sending.
+  // A long build of this app holds the checkout lock, so the read may wait for it. Send without
+  // waiting: a late read may already include this turn's edits, so it only counts once it finds
+  // the checkout clean, which no edit of this turn can produce. Otherwise the baseline stays unknown.
+  const remember = (digest: SourceDigest | null) => {
+    if (!digest && !prepared) {
+      baselines.delete(messageId);
+      return;
+    }
+    baselines.set(messageId, {
+      id,
+      workspace: checkout,
+      prepared,
+      listingRequested,
+      digest: digest?.digest ?? null,
+      stamp: digest?.stamp,
+      thread,
+      at,
+    });
+  };
+  const at = ++clock;
+  lateReads.delete(messageId);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const before =
-    known ??
-    (await Promise.race([
-      readSourceDigest(id, checkout),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), 1500);
-      }),
-    ]).finally(() => clearTimeout(timer)));
-  if (!before && !prepared) {
-    baselines.delete(messageId);
-    return;
+  const read = known ? Promise.resolve(known) : readSourceDigest(id, checkout);
+  const before = await Promise.race([
+    read,
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), 1500);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  remember(before ?? null);
+  if (before === undefined) {
+    const late = read.then((digest) => {
+      if (lateReads.get(messageId) !== late) return;
+      lateReads.delete(messageId);
+      const entry = baselines.get(messageId);
+      if (digest?.digest === "" && (entry ? entry.digest === null : !prepared)) remember(digest);
+    });
+    lateReads.set(messageId, late);
   }
-  baselines.set(messageId, {
-    id,
-    workspace: checkout,
-    prepared,
-    listingRequested,
-    digest: before?.digest ?? null,
-    stamp: before?.stamp,
-    thread,
-    at: ++clock,
-  });
   if (baselines.size > 32) {
     const oldest = baselines.keys().next().value;
     if (oldest) {
       baselines.delete(oldest);
-      saved.delete(oldest);
+      outcomes.delete(oldest);
     }
   }
+}
+
+// Waits for baseline reads that outlived the send, so a decision sees their result.
+export async function settledSourceTurns() {
+  await Promise.all(lateReads.values());
 }
 
 export function sourceBaseline(messageId: string, id: string, workspace: string) {
@@ -123,10 +143,10 @@ export function latestSourceTurn(id: string, workspace: string, thread?: string)
   return latest ?? null;
 }
 
-export function noteSourceSaved(messageId: string | undefined) {
-  if (messageId && baselines.has(messageId)) saved.add(messageId);
+export function noteSourceOutcome(messageId: string | undefined, outcome: "saved" | "rejected") {
+  if (messageId && baselines.has(messageId)) outcomes.set(messageId, outcome);
 }
 
-export function sourceSaved(messageId: string) {
-  return saved.has(messageId);
+export function sourceOutcome(messageId: string) {
+  return outcomes.get(messageId);
 }

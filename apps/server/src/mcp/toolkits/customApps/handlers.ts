@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure, type CustomAppError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as CustomApps from "../../../customApps/CustomApps.ts";
+import { requireHostTarget } from "../../appTurn.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { CustomAppsToolkit } from "./tools.ts";
 
@@ -13,10 +14,12 @@ const failure = (error: CustomAppError) =>
         : error.message,
   });
 export const layer = McpToolAccess.toLayer(CustomAppsToolkit, {
-  custom_app_prepare: McpToolAccess.writesEnvironment(({ appId, previewMode }) =>
-    Effect.flatMap(CustomApps.CustomApps, (apps) =>
-      apps.prepare(appId, previewMode, "background"),
-    ).pipe(Effect.mapError(failure)),
+  custom_app_prepare: McpToolAccess.writesEnvironment(({ appId, previewMode }, check) =>
+    Effect.gen(function* () {
+      yield* requireHostTarget(yield* check);
+      const apps = yield* CustomApps.CustomApps;
+      return yield* apps.prepare(appId, previewMode, "background").pipe(Effect.mapError(failure));
+    }),
   ),
   custom_app_stop: McpToolAccess.writesEnvironment(({ appId }) =>
     Effect.flatMap(CustomApps.CustomApps, (apps) => apps.stop(appId)).pipe(

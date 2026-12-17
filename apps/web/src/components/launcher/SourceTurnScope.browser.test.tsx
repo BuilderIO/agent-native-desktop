@@ -18,7 +18,10 @@ vi.mock("./sourceClient", async (original) => ({
   hasT3: true,
   source,
 }));
-vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+vi.mock("../ui/toast", async (original) => ({
+  ...(await original<typeof import("../ui/toast")>()),
+  toastManager: { add: vi.fn() },
+}));
 vi.mock("~/state/queries", async (original) => ({
   ...(await original<typeof import("~/state/queries")>()),
   useTurnItemDetail: () => ({ isSuccess: false }),
@@ -48,6 +51,8 @@ const patch = (file: string, line: string) =>
 const earlier = patch("earlier.ts", "earlier edit");
 const added = patch("view.ts", "Share file");
 const sameLine = patch("earlier.ts", "later edit");
+const rejected =
+  "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.";
 
 async function sha(text: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -231,6 +236,75 @@ it("builds a distinct follow-up edit after the running build instead of joining 
   }
 });
 
+// On desktop, sourceDraft waits behind a running build of the same app, so a follow-up sent
+// during that build cannot read its baseline within 1.5 s.
+it.each(["tool", "completion"])(
+  "builds a follow-up sent while the checkout is locked by a running build (%s)",
+  async (flow) => {
+    const host = await preparedChat();
+    const saved = Promise.withResolvers<void>();
+    try {
+      host.recheck = true;
+      host.hold = saved.promise;
+      host.dirty = earlier;
+      await using screen = await render(status("prepare", "chat"));
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith(
+          expect.objectContaining({ action: "editorApplyDraft" }),
+        ),
+      );
+      host.lock = saved.promise;
+      await rememberSourceDraft("/chat", flow);
+      expect(sourceBaseline(flow, app, checkout)?.digest).toBeNull();
+      host.lock = undefined;
+      host.hold = undefined;
+      saved.resolve();
+      await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
+      host.dirty = added;
+      if (flow === "tool") {
+        expect(await applySource("chat", "chat", flow)).toMatchObject({ applied: true });
+      } else {
+        await screen.rerender(status(flow, "chat"));
+        await expect.element(screen.getByText("Installed")).toBeVisible();
+      }
+      expect(host.patches).toEqual([earlier, added]);
+      expect(host.dirty).toBe("");
+    } finally {
+      saved.resolve();
+      setEditor(null);
+    }
+  },
+);
+
+// Edits made while the earlier build runs change its snapshot, so that build is not saved and
+// the follow-up keeps Review for both edits.
+it("keeps Review when the follow-up edits while the earlier build still runs", async () => {
+  const host = await preparedChat();
+  const saved = Promise.withResolvers<void>();
+  try {
+    host.recheck = true;
+    host.hold = saved.promise;
+    host.dirty = earlier;
+    await using screen = await render(status("prepare", "chat"));
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(expect.objectContaining({ action: "editorApplyDraft" })),
+    );
+    host.lock = saved.promise;
+    await rememberSourceDraft("/chat", "during");
+    host.dirty = earlier + added;
+    host.lock = undefined;
+    host.hold = undefined;
+    saved.resolve();
+    await screen.rerender(status("during", "chat"));
+    await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
+    expect(host.patches).toEqual([]);
+    expect(host.dirty).toBe(earlier + added);
+  } finally {
+    saved.resolve();
+    setEditor(null);
+  }
+});
+
 // Every turn of one chat, rendered together as the thread shows them.
 const chat = (...ids: string[]) => (
   <>
@@ -327,7 +401,11 @@ it.each(["no-op", "same-line"])(
       } else {
         await expect.element(screen.getByTestId(second).getByText("Installed")).toBeVisible();
         expect(host.patches).toEqual([sameLine]);
-        expect(screen.getByTestId(first).element().textContent).not.toMatch(/Installed|Saved/);
+        // The first chat's save lost to the newer line: it says so instead of claiming a no-op.
+        await expect.element(screen.getByTestId(first).getByText(rejected)).toBeVisible();
+        expect(screen.getByTestId(first).element().textContent).not.toMatch(
+          /Installed|Saved|No source changes found/,
+        );
       }
       // Remounting either turn, as a thread switch does, keeps each receipt with its own chat.
       await screen.rerender(chats());
@@ -337,6 +415,8 @@ it.each(["no-op", "same-line"])(
         expect(screen.getByTestId(credited).element().textContent).toMatch(/Installed|Saved/),
       );
       expect(screen.getByTestId(other).element().textContent).not.toMatch(/Installed|Saved/);
+      if (mode === "same-line")
+        await expect.element(screen.getByTestId(other).getByText(rejected)).toBeVisible();
       expect(host.patches).toHaveLength(1);
     } finally {
       saved.resolve();

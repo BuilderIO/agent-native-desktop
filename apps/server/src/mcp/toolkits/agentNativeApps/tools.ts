@@ -1,5 +1,6 @@
 import {
   AppAcquireRequest,
+  AppImportRequest,
   AppAcquireResult,
   EditorChartReadResult,
   EditorBackgroundRequest,
@@ -276,18 +277,18 @@ const ToolSearchTool = Tool.make("agent_native_tool_search", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AppScreenshot = Schema.Struct({
+  mimeType: Schema.Literal("image/png"),
+  data: Schema.String,
+  width: Schema.Int,
+  height: Schema.Int,
+});
+
 export const AppScreenshotTool = Tool.make("agent_native_screenshot", {
   description:
     "Look at the app visible beside this Desktop chat when you need to see its current screen. Returns a PNG of that pane only. Cannot switch apps or capture the rest of the desktop.",
   parameters: Tool.EmptyParams,
-  success: Schema.Struct({
-    screenshot: Schema.Struct({
-      mimeType: Schema.Literal("image/png"),
-      data: Schema.String,
-      width: Schema.Int,
-      height: Schema.Int,
-    }),
-  }),
+  success: Schema.Struct({ screenshot: AppScreenshot }),
   failure: OrchestratorMcpFailure,
   dependencies: [
     McpInvocationContext.McpInvocationContext,
@@ -302,7 +303,30 @@ export const AppScreenshotTool = Tool.make("agent_native_screenshot", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const AppScreenshotToolkit = Toolkit.make(AppScreenshotTool);
+export const ApplySourceTool = Tool.make("agent_native_apply_source", {
+  description:
+    "Build and save the visible side chat app's edited source checkout. Call once after your last source edit in the turn. Never write a .patch file instead. A result with an image shows the app now: compare it with the request and fix any gap before replying. Otherwise tell the user the message.",
+  parameters: Tool.EmptyParams,
+  success: Schema.Struct({
+    applied: Schema.Boolean,
+    loaded: Schema.optional(Schema.Boolean),
+    message: Schema.String,
+    screenshot: Schema.optional(AppScreenshot),
+  }),
+  failure: OrchestratorMcpFailure,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    PreviewAutomationBroker.PreviewAutomationBroker,
+    ThreadManagementService.ThreadManagementService,
+  ],
+})
+  .annotate(Tool.Title, "Build and save app source")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+// Both return image content, so McpHttpServer registers them outside the JSON-only toolkit path.
+export const AppImageToolkit = Toolkit.make(AppScreenshotTool, ApplySourceTool);
 
 const CreateContentTool = Tool.make("agent_native_create_content", {
   ...shared,
@@ -328,18 +352,18 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const ApplySourceTool = Tool.make("agent_native_apply_source", {
+const PrepareSourceTool = Tool.make("agent_native_prepare_source", {
   ...shared,
   description:
-    "Build and save the visible side chat app's edited source checkout. Call once after your last source edit in the turn. Never write a .patch file instead. applied=true means saved, not seen: follow the message and confirm the change on screen before claiming it; otherwise tell the user the message.",
+    "Prepare only the attached Desktop app for a requested change to its UI or behavior, including follow-ups. Call before looking for files. No arguments. For document, drawing or data edits use the app's content tools instead. If preparation stops, do not try other tools or request more access.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
-    applied: Schema.Boolean,
-    loaded: Schema.optional(Schema.Boolean),
+    prepared: Schema.Boolean,
+    workspace: Schema.optional(Schema.String),
     message: Schema.String,
   }),
 })
-  .annotate(Tool.Title, "Build and save app source")
+  .annotate(Tool.Title, "Prepare app source")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -418,11 +442,23 @@ const AppGetTool = Tool.make("agent_native_app_get", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
+  ...shared,
+  description:
+    "Import a GitHub repository as a local app, exactly like Import from GitHub in the launcher: same agent setup, progress, retry and error text. Use when asked to import, add or build an app from a GitHub repo (owner/repo). For catalog apps use agent_native_app_get. Reports opened (the import agent started), unavailable or failed with the dialog's own error; on failed the dialog stays open with Retry.",
+  parameters: Schema.Struct({ repo: AppImportRequest.fields.repo }),
+  success: AppAcquireResult,
+})
+  .annotate(Tool.Title, "Import app from GitHub")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const AgentNativeAppsToolkit = Toolkit.make(
   CreateContentTool,
   GitContextTool,
   EditSelectionTool,
-  ApplySourceTool,
+  PrepareSourceTool,
   UpdateElementsTool,
   SetCanvasBackgroundTool,
   ReadElementsTool,
@@ -432,6 +468,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppCallTool,
   AppOpenTool,
   AppGetTool,
+  AppImportGithubTool,
 );
 
 // Its own toolkit, registered outside `layerTools` like `tool_search`: only the chat a PostHog

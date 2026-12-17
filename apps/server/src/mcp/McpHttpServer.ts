@@ -79,8 +79,9 @@ import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import {
   AgentNativeAppsToolkit,
+  AppImageToolkit,
   AppScreenshotTool,
-  AppScreenshotToolkit,
+  ApplySourceTool,
   PosthogChartToolkit,
 } from "./toolkits/agentNativeApps/tools.ts";
 import * as AgentNativeAppsHandlers from "./toolkits/agentNativeApps/handlers.ts";
@@ -840,7 +841,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
 });
 
 interface ImageToolResult {
-  readonly screenshot: {
+  readonly screenshot?: {
     readonly mimeType: "image/png" | "image/jpeg";
     readonly data: string;
     readonly width: number;
@@ -945,6 +946,15 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
             onFailure: imageToolFailure(tool.name, operation, failureText),
             onSuccess: ({ encodedResult }) => {
               const { screenshot, ...rest } = encodedResult as ImageToolResult;
+              // A tool whose result carries no image this time answers with its JSON text alone.
+              if (screenshot === undefined)
+                return Effect.succeed(
+                  new McpSchema.CallToolResult({
+                    isError: false,
+                    structuredContent: rest,
+                    content: [{ type: "text", text: JSON.stringify(rest) }],
+                  }),
+                );
               const metadata = {
                 ...rest,
                 screenshot: {
@@ -974,26 +984,40 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
   });
 });
 
-const registerAppScreenshot = Effect.fn("McpHttpServer.registerAppScreenshot")(function* () {
+const registerAppImageTools = Effect.fn("McpHttpServer.registerAppImageTools")(function* () {
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const threads = yield* ThreadManagementService.ThreadManagementService;
-  const built = yield* decodeAsAdvertised(AppScreenshotToolkit);
+  const built = yield* decodeAsAdvertised(AppImageToolkit);
+  const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
+      Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+    );
   yield* registerImageTool(
     AppScreenshotTool,
     (payload) =>
       built
         .handle("agent_native_screenshot", payload)
         .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
-    (effect) =>
-      effect.pipe(
-        Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
-        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
-      ),
+    provide,
     "screenshot",
     (error) =>
       isOrchestratorMcpFailure(error)
         ? error.message
         : (parameterValidationMessage(error) ?? "App screenshot failed."),
+  );
+  yield* registerImageTool(
+    ApplySourceTool,
+    (payload) =>
+      built
+        .handle("agent_native_apply_source", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    provide,
+    "applySource",
+    (error) =>
+      isOrchestratorMcpFailure(error)
+        ? error.message
+        : (parameterValidationMessage(error) ?? "Building app source failed."),
   );
 });
 
@@ -1513,7 +1537,7 @@ export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, Proj
 
 export const layerAgentNativeAppsToolkit = Layer.mergeAll(
   toolkitRegistration(AgentNativeAppsToolkit, AgentNativeAppsHandlers.layer),
-  imageToolRegistration(registerAppScreenshot(), AgentNativeAppsHandlers.layerScreenshot),
+  imageToolRegistration(registerAppImageTools(), AgentNativeAppsHandlers.layerImages),
 );
 
 // Reports may name any tool this server advertises, read when a report arrives.

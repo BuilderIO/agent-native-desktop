@@ -9,7 +9,7 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { Globe2, MessagesSquare, Smartphone, TerminalSquare, type LucideIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { threadAppKeyForRoute } from "~/appChatStore";
 import { hideThreadTabs } from "~/launcherThreadTabs";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
@@ -39,8 +39,6 @@ import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 
 type App = ArtcraftApp | ShellAppEntry;
 
-const AppPaneMods = lazy(async () => ({ default: (await import("./AppPaneMods")).AppPaneMods }));
-
 const INITIAL_COUNT = 8;
 const FIRST_APPS = ["clips", "design", "mail", "calendar"];
 const tile =
@@ -56,7 +54,7 @@ const SIDE_TOOL_ICONS: Record<SideToolId, LucideIcon> = {
 const keyOf = (app: App) => ("appId" in app ? app.profileId : app.id);
 const nameOf = (app: App) => ("appId" in app ? app.displayName : app.name);
 
-/** What the "+" tab shows in the right pane: apps, mods for the adjacent tab, then standalone tools. */
+/** What the "+" tab shows in the right pane: apps, then standalone tools. */
 export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void }) {
   const gt = useGT();
   const router = useRouter();
@@ -166,7 +164,6 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
       data-testid="app-pane-picker"
       className="flex h-full min-h-0 w-full min-w-0 flex-col items-center overflow-y-auto bg-background px-4 py-10 scrollbar-gutter-both"
       onKeyDown={(event) => {
-        // A nested mod detail or gallery handles Escape first.
         if (
           event.key !== "Escape" ||
           event.defaultPrevented ||
@@ -232,9 +229,6 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
             ) : null}
           </div>
         ) : null}
-        <Suspense fallback={null}>
-          <AppPaneMods />
-        </Suspense>
         {sideTools.length > 0 ? (
           <ul
             role="list"

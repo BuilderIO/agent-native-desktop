@@ -1,5 +1,6 @@
 import {
   type AppAcquireRequest,
+  type AppImportRequest,
   type AppAcquireResult,
   AppActionReceipt,
   EditorChartReadResult,
@@ -16,8 +17,10 @@ import {
   type WorkspaceAppPaneResult,
   type WorkspaceAppTabClaimResult,
 } from "@t3tools/contracts";
+import * as NodeUtil from "node:util";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import { isAbsolutePath } from "@t3tools/shared/path";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -49,6 +52,7 @@ import {
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { gitReviewConversation, releaseGitReviewThread } from "../../GitReviewThreads.ts";
+import { currentUserMessages } from "../../appTurn.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { loadCaller } from "../../threadAccess.ts";
@@ -56,7 +60,7 @@ import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import {
   AgentNativeAppsToolkit,
-  AppScreenshotToolkit,
+  AppImageToolkit,
   LivePaneView,
   PosthogChartToolkit,
 } from "./tools.ts";
@@ -911,50 +915,32 @@ const isAppScreenshot = Schema.is(
   }),
 );
 
-export const layerScreenshot = McpToolAccess.toLayer(AppScreenshotToolkit, {
-  agent_native_screenshot: McpToolAccess.readsAsCaller(() =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
-        Effect.mapError(
-          () =>
-            new OrchestratorMcpFailure({
-              code: "capability_denied",
-              message: "This thread cannot access the Desktop app pane.",
-            }),
-        ),
-      );
-      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-      const result = yield* broker
-        .invoke<unknown>({
-          scope,
-          operation: "workspaceApp",
-          input: { operation: "captureVisibleApp" },
-          timeoutMs: 10000,
-          updateCurrentTab: false,
-        })
-        .pipe(Effect.option);
-      if (Option.isSome(result) && isAppScreenshot(result.value)) {
-        const { data, width, height } = result.value;
-        const png = Buffer.from(data, "base64");
-        const dimensions = readImageDimensions(png);
-        if (
-          png.length <= maxScreenshotBytes &&
-          png.subarray(0, pngHeader.length).equals(pngHeader) &&
-          png.subarray(-pngEnd.length).equals(pngEnd) &&
-          png.toString("base64") === data &&
-          dimensions?.width === width &&
-          dimensions.height === height
-        ) {
-          return { screenshot: { mimeType: "image/png" as const, data, width, height } };
-        }
-      }
-      return yield* new OrchestratorMcpFailure({
-        code: "provider_unavailable",
-        message:
-          "No app screenshot is available. Only the visible app beside this Desktop chat can be captured.",
-      });
-    }),
-  ),
+// The visible app beside this chat, as a PNG that is checked before the model sees it.
+const captureVisibleApp = Effect.fn("AgentNativeApps.captureVisibleApp")(function* (
+  scope: McpInvocationContext.McpThreadInvocationScope,
+) {
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: { operation: "captureVisibleApp" },
+      timeoutMs: 10000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.option);
+  if (Option.isNone(result) || !isAppScreenshot(result.value)) return Option.none();
+  const { data, width, height } = result.value;
+  const png = Buffer.from(data, "base64");
+  const dimensions = readImageDimensions(png);
+  return png.length <= maxScreenshotBytes &&
+    png.subarray(0, pngHeader.length).equals(pngHeader) &&
+    png.subarray(-pngEnd.length).equals(pngEnd) &&
+    png.toString("base64") === data &&
+    dimensions?.width === width &&
+    dimensions.height === height
+    ? Option.some({ mimeType: "image/png" as const, data, width, height })
+    : Option.none();
 });
 
 const decodeGitContext = Schema.decodeUnknownOption(GitContextResult);
@@ -1031,6 +1017,105 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   return asRecord(result);
 });
 
+// A provider session can span several apps. Resolve the active user turn each
+// time, never a previously observed pane or a target supplied by the model.
+const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
+  const failure = openFailure({ name: "Editor", url: "side chat" });
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(failure),
+  );
+  const { caller, threads, limits } = yield* loadCaller();
+  const unavailable = {
+    prepared: false,
+    message:
+      "No eligible editor is attached to this turn. Stop without changing files or permissions.",
+  };
+  if (
+    !caller?.activeRunId ||
+    caller.worktreePath ||
+    caller.linkOrigin ||
+    caller.delegatedFrom ||
+    scope.thread.subagent ||
+    limits.interactionMode !== "default" ||
+    isRuntimeModeAbove("auto", limits.runtimeMode) ||
+    isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
+  )
+    return unavailable;
+  const runId = caller.activeRunId;
+  const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
+  const [message] = messages;
+  if (
+    !message ||
+    messages.length !== 1 ||
+    message.createdBy !== "user" ||
+    message.creationSource !== "web" ||
+    message.context?.guest
+  )
+    return unavailable;
+  const views = message.context?.records.filter((record) => record.kind === "app-view");
+  const view = views?.length === 1 ? views[0] : undefined;
+  const payload = view && "payload" in view ? asRecord(view.payload) : undefined;
+  if (payload?.sourceEditor !== "attached" || typeof payload.appId !== "string") return unavailable;
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = asRecord(
+    yield* broker
+      .invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: {
+          operation: "prepareSource",
+          appId: payload.appId,
+          projectId: caller.projectId,
+          runId,
+          messageId: message.id,
+        },
+        timeoutMs: 600_000,
+        updateCurrentTab: false,
+      })
+      .pipe(Effect.mapError(failure)),
+  );
+  if (typeof result?.workspace !== "string" || !isAbsolutePath(result.workspace)) {
+    if (result?.reason === "cancelled")
+      return { prepared: false, message: "Setup cancelled. Stop here." };
+    if (result?.reason === "dirty")
+      return {
+        prepared: false,
+        message: "There are existing changes. Leave them intact and stop here.",
+      };
+    if (result?.reason === "busy")
+      return {
+        prepared: false,
+        message:
+          "Another conversation is using this app’s source. Leave its work intact and stop here.",
+      };
+    return unavailable;
+  }
+  const current = yield* threads.getThreadShell(caller.id).pipe(Effect.orElseSucceed(() => null));
+  if (
+    current?.activeRunId !== runId ||
+    current.projectId !== caller.projectId ||
+    current.interactionMode !== "default" ||
+    current.deletedAt ||
+    current.runtimeMode !== caller.runtimeMode
+  )
+    return unavailable;
+  return {
+    prepared: true,
+    workspace: result.workspace,
+    message:
+      "Use only absolute paths within this folder. Read .agent-native-mod-guide.md there first. Do not search the host or use computer control. After editing call agent_native_apply_source.",
+  };
+});
+
+// The renderer's build error: drop its IPC wrapper and color codes and keep the end, where compilers report.
+const buildFailureDetail = (detail: unknown) => {
+  if (typeof detail !== "string") return undefined;
+  const text = NodeUtil.stripVTControlCharacters(detail)
+    .replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "")
+    .trim();
+  return text === "" ? undefined : text.slice(-1500);
+};
+
 // Builds and saves the visible side chat's edited checkout within the turn, then reports whether
 // the open app has loaded it. A build runs a compiler, so allow it well past the broker's default wait.
 const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
@@ -1065,7 +1150,18 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
       })
       .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" }))),
   );
-  // Saved is not shown: the agent confirms the requested change on screen before claiming it.
+  if (result?.applied === true && result.loaded === true) {
+    // The agent sees the reloaded app before it replies, so it can fix a miss in this chat.
+    const screenshot = yield* captureVisibleApp(scope);
+    if (Option.isSome(screenshot))
+      return {
+        applied: true,
+        loaded: true,
+        screenshot: screenshot.value,
+        message:
+          "Saved, and the open app reloaded the new build. The attached image is the app now: check the requested change in it and fix anything wrong in this chat before telling the user it is done.",
+      };
+  }
   if (result?.applied === true)
     return result.loaded === true
       ? {
@@ -1080,6 +1176,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
           message:
             "Saved, but the app has not shown the new build yet. Check with agent_native_screenshot; until the change is visible, tell the user it is saved, not done. Never call this tool again for the same edits.",
         };
+  const detail = buildFailureDetail(result?.detail);
   return {
     applied: false,
     message:
@@ -1087,12 +1184,40 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
         ? "No source changes found in this app's checkout."
         : result?.reason === "changed"
           ? "The source changed during the build. Call this tool again once your edits are done."
-          : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
+          : result?.reason === "rejected"
+            ? "Not saved: the source changed while this edit was building (another chat or a later edit), and the app keeps that newer change. Re-read the files you edited, redo your change on top of the current version without undoing the other change, then call this tool again."
+            : detail !== undefined
+              ? `The build failed, so the app still runs its previous version. Fix these errors, then call this tool again:\n${detail}`
+              : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
   };
 });
 
-const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
-  input: Omit<typeof AppAcquireRequest.Type, "operation">,
+export const layerImages = McpToolAccess.toLayer(AppImageToolkit, {
+  agent_native_screenshot: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "This thread cannot access the Desktop app pane.",
+            }),
+        ),
+      );
+      const screenshot = yield* captureVisibleApp(scope);
+      if (Option.isSome(screenshot)) return { screenshot: screenshot.value };
+      return yield* new OrchestratorMcpFailure({
+        code: "provider_unavailable",
+        message:
+          "No app screenshot is available. Only the visible app beside this Desktop chat can be captured.",
+      });
+    }),
+  ),
+  agent_native_apply_source: McpToolAccess.actsAsCaller(() => applySource()),
+});
+
+const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
+  input: typeof AppAcquireRequest.Type | typeof AppImportRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
@@ -1101,14 +1226,14 @@ const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
   if (limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message: "Getting or opening apps is unavailable in plan mode.",
+      message: "Getting, opening or importing apps is unavailable in plan mode.",
     });
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker
     .invoke<unknown>({
       scope,
       operation: "workspaceApp",
-      input: { ...input, operation: "acquireApp" },
+      input,
       // Installs download and build; the launcher reports its own progress.
       timeoutMs: 600000,
       updateCurrentTab: false,
@@ -1117,22 +1242,40 @@ const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
   const record = asRecord(result);
   const status = (record?.status as typeof AppAcquireResult.Type.status) ?? "failed";
   const detail = typeof record?.detail === "string" ? record.detail : "";
+  const importing = input.operation === "importGithubApp";
   const message =
     status === "opened"
-      ? `${detail || "The app"} is open.`
+      ? importing
+        ? "The import agent started in a new chat. Say it is importing; do not claim it finished."
+        : `${detail || "The app"} is open.`
       : status === "busy"
         ? "Another app is installing. Try again shortly."
-        : status === "unavailable"
-          ? `That app cannot be ${input.action === "get" ? "installed" : "opened"} here, or this chat is not visible.`
-          : detail || "The launcher could not finish. Use Try again in the launcher.";
+        : status === "declined"
+          ? `${detail || "The app"} was not installed because setup was declined. Do not retry unless asked.`
+          : status === "superseded"
+            ? `The person switched to another app before ${detail || "this app"} finished. Do not retry unless asked.`
+            : status === "unavailable"
+              ? importing
+                ? "Importing is unavailable here, or this chat is not visible."
+                : `That app cannot be ${input.action === "get" ? "installed" : "opened"} here, or this chat is not visible.`
+              : detail ||
+                (importing
+                  ? "The import did not start. The dialog was closed or replaced."
+                  : "The launcher could not finish. Use Try again in the launcher.");
   return { status, message };
 });
+
+const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>
+  launcherRequest({ ...input, operation: "acquireApp" });
+const importGithubApp = (input: Omit<typeof AppImportRequest.Type, "operation">) =>
+  launcherRequest({ ...input, operation: "importGithubApp" });
 
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
+  agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =
@@ -1157,7 +1300,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
-  agent_native_apply_source: McpToolAccess.actsAsCaller(() => applySource()),
+  agent_native_prepare_source: McpToolAccess.actsAsCaller(() => prepareSource()),
   agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =
