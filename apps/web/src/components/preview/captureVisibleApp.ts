@@ -19,14 +19,28 @@ function visibleTarget() {
   return key ? currentAppCaptureTarget(key) : null;
 }
 
+// An editor reload (a finished source edit, a Vite rebuild) re-registers the
+// pane's capture target while pixels are in flight, so that reply is dropped as
+// stale. Retry against the new target, which re-runs every guard from scratch.
+const attempts = 3;
+
 export async function captureVisibleApp(isVisibleThread: () => boolean) {
-  if (!isVisibleThread()) return {};
-  const target = visibleTarget();
-  if (!target || target.kind === "unsupported") return {};
-  const result = await captureAppTarget(target);
-  if (!result.ok || !isVisibleThread() || visibleTarget() !== target) return {};
-  const { dataUrl, width, height } = result.screen;
-  const prefix = "data:image/png;base64,";
-  if (!dataUrl.startsWith(prefix)) return {};
-  return { data: dataUrl.slice(prefix.length), width, height };
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (!isVisibleThread()) return {};
+    const target = visibleTarget();
+    if (!target || target.kind === "unsupported") return {};
+    const result = await captureAppTarget(target);
+    if (!isVisibleThread()) return {};
+    const current = visibleTarget();
+    if (!result.ok) {
+      if (result.code === "stale" && current && current !== target) continue;
+      return {};
+    }
+    if (current !== target) continue;
+    const { dataUrl, width, height } = result.screen;
+    const prefix = "data:image/png;base64,";
+    if (!dataUrl.startsWith(prefix)) return {};
+    return { data: dataUrl.slice(prefix.length), width, height };
+  }
+  return {};
 }
