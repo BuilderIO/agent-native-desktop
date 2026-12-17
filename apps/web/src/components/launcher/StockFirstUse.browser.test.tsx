@@ -1,5 +1,11 @@
+import "~/index.css";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
+import { TooltipProvider } from "../ui/tooltip";
+import { LauncherHome } from "./LauncherHome";
 import { openApps } from "./openApps";
 import { acquire, closeEditor, editors, posthogApp, removeEditor, useLibrary } from "./library";
 
@@ -110,6 +116,69 @@ it.each(apps.map((app) => [app.id, app] as const))(
       await act(() => acquire(app, "get", undefined, true));
       const retried = JSON.parse(screen.getByTestId("library").element().textContent!);
       expect(retried.tabs).toContainEqual([app.id, `t3code://${app.id}.artcraft.invalid/`]);
+    } finally {
+      closeEditor(app.id);
+      await removeEditor(app);
+    }
+  },
+);
+
+// A real Store Get with optional extensions opens a website-backed editor through Open.
+it.each([true, "fails"] as const)(
+  "Store Get of Squoosh with extensions available never opens the website (stock %s)",
+  async (stock) => {
+    const app = editors.find((editor) => editor.id === "squoosh")!;
+    const actions = desktop(stock);
+    const item = {
+      id: "squoosh:" + editorSourceById("squoosh")!.reviewedPatchSha256,
+      appId: app.id,
+      name: "Batch export",
+      description: "Export many images",
+      installed: false,
+      phase: "idle",
+      canUndo: false,
+    };
+    const status = source.getMockImplementation()!;
+    source.mockImplementation(async (request) =>
+      request.action === "reviewedList"
+        ? { reviewedStatus: { items: [item], busy: false, canRetry: false } }
+        : status(request),
+    );
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <TooltipProvider>
+            <div className="h-screen">
+              <LauncherHome
+                entries={[]}
+                initialPage="store"
+                onOpenApp={vi.fn()}
+                onOpenMods={vi.fn()}
+              />
+              <Probe />
+            </div>
+          </TooltipProvider>
+        </GTProvider>,
+      );
+      await screen.getByRole("button", { name: "Get Squoosh", exact: true }).first().click();
+      await vi.waitFor(() => expect(actions).toContain("editorStock"));
+      const state = () => JSON.parse(screen.getByTestId("library").element().textContent!);
+      if (stock === true) {
+        const dialog = page.getByRole("dialog", {
+          name: "Want to install any extensions as well?",
+        });
+        await dialog.getByRole("button", { name: "Open Squoosh", exact: true }).click();
+        await vi.waitFor(() =>
+          expect(state().tabs).toContainEqual([app.id, "t3code://squoosh.artcraft.invalid/"]),
+        );
+      } else {
+        // The failed download ends Get before the picker's Open, with Retry.
+        await expect.element(screen.getByText(/Could not download Squoosh/).first()).toBeVisible();
+        expect(state().tabs).toEqual([]);
+        expect(state().library.installed[app.id]).toBeUndefined();
+      }
+      expect(JSON.stringify(state().tabs)).not.toContain("squoosh.app");
+      expect(actions.filter((action) => setup.includes(action))).toEqual([]);
     } finally {
       closeEditor(app.id);
       await removeEditor(app);

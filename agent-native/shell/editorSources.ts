@@ -106,6 +106,14 @@ export interface NpmViteEditorSourceSpec {
   readonly baseOnlyPaths: readonly string[];
 }
 
+// Apps whose production build release CI publishes as stock. Get checks for it before
+// anything else, including when optional extensions make Get open the app first.
+export const releaseStockApps: ReadonlySet<string> = new Set([
+  "squoosh",
+  "super-productivity",
+  "posthog",
+]);
+
 export interface EditorStockPin {
   readonly url: string;
   readonly size: number;

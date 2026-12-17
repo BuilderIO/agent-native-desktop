@@ -699,7 +699,11 @@ it.each(["excalidraw", "squoosh"])(
     await opening;
     expect(library.activeEditor()).toBe(id);
     expect(saved().installed[id].version).toBe("1.0");
-    expect(source).toHaveBeenCalledExactlyOnceWith({ action: "editorStatus", id });
+    // Squoosh's Get checks for its release build first. Excalidraw has none.
+    expect(source.mock.calls).toEqual([
+      ...(id === "squoosh" ? [[{ action: "editorStock", id }]] : []),
+      [{ action: "editorStatus", id }],
+    ]);
   },
 );
 
