@@ -583,7 +583,7 @@ export const AppAcquireRequest = Schema.Struct({
   action: Schema.Literals(["get", "open"]),
 });
 export const AppAcquireResult = Schema.Struct({
-  status: Schema.Literals(["opened", "busy", "unavailable", "failed"]),
+  status: Schema.Literals(["opened", "busy", "unavailable", "declined", "superseded", "failed"]),
   message: Schema.String,
 });
 
