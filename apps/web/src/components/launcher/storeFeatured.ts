@@ -2,14 +2,15 @@ import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
-// What the Store features when nothing is installed or in the workspace yet.
-export const emptyDiscoverIds = [
+// Keep direct access to the host in My Apps, without promoting it in the Store.
+export const homeFeaturedIds = [
   "excalidraw",
   "t3",
   "photocraft",
   "hyperframes",
   "figcraft",
 ] as const;
+export const emptyDiscoverIds = homeFeaturedIds.filter((id) => id !== "t3");
 
 const desktopPitches = {
   memos: msg("Capture an idea now. Find it later by tag."),
@@ -33,7 +34,7 @@ const pitches: Readonly<Record<string, string | undefined>> = {
   "slack-2": msg("Fully customizable team chat that connects to Slack."),
   "merge-2": msg("Fully customizable code review for your GitHub pull requests."),
   clips: msg("Record your screen and share a walkthrough."),
-  design: msg("Turn an idea into an interactive prototype."),
+  design: msg("Build apps on an infinite canvas."),
   excalidraw: msg("Sketch a diagram and share it with your team."),
   t3: msg("Run coding agents side by side in one workspace."),
   photocraft: msg("Retouch photos and edit layered PSD files."),

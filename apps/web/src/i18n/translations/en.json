@@ -3270,7 +3270,6 @@
   "36432edd4485ea02": "Could not start T3 Chat linking.",
   "3647d568e852c86d": "Mobile clients",
   "364d160e3fb7d011": "Could not save the local connection catalog: {cause}",
-  "36583a2a04bfddac": "Featured mods",
   "3658553aac6b9fe5": "Samples",
   "365e975eb7d1e4b7": "Copy setup prompt for Claude / ChatGPT",
   "365fb6b3d701d6ff": "Relationships",
@@ -4549,7 +4548,6 @@
   "4b3549c105c8a822": "{count, plural, one {{formatted} row} other {{formatted} rows}}",
   "4b397764b5592274": "Creating...",
   "4b3fc098d5a08a66": "Windows-style paths are only supported on Windows.",
-  "4b3fcc177e27c8d1": "Design turns a written idea, visual reference or existing HTML page into a working web prototype. Explore several directions before committing to one, then refine the result on the canvas or through conversation. The design stays in HTML so you can try it in a browser.",
   "4b45a10b734ce998": "Continue as {email} on OpenAI.",
   "4b45ac8cb8df04a4": "{count, plural, one {Tried to preview {count} HTML page} other {Tried to preview {count} HTML pages}}",
   "4b46043fd3700c17": "Show skills in slash menu",
@@ -5469,7 +5467,6 @@
   "5bd0ec9bb1f399ed": "Finish shortcut setup",
   "5bda64bd514640e3": "Archive entries",
   "5bde91110c65afca": "{label}. Search in the command palette.",
-  "5be9d77c88b022cb": "Featured mods",
   "5bee53e8f73ed9c6": "Could not copy the sign-in link.",
   "5c04103935c5510c": "Open file",
   "5c05b24be2880672": "Recording",
@@ -8286,7 +8283,6 @@
   "8a6c4a16bbe525fd": "Push notifications are enabled, but no alert types are selected.",
   "8a716fa4339878b4": "L{start} (before)",
   "8a7175868df6f15e": "{count, plural, one {Listed projects {count} time} other {Listed projects {count} times}}",
-  "8a75e2b205b09881": "Turn an idea into an interactive prototype.",
   "8a795e9e7df9e275": "Agent access",
   "8a79c29136eccfc5": "Questions to consider",
   "8a7ee5752bb91550": "Could not copy. Type {command} instead.",
@@ -15363,5 +15359,8 @@
   "30fa0542dba7800d": "Sync folders directly between your devices.",
   "bcfa2cc4ee1b069f": "Chat with models you run on your Mac.",
   "3bc0954e94c01686": "Edit several files in a single view.",
-  "49329bb9b1ba40ec": "Could not undo the last change. Try again."
+  "49329bb9b1ba40ec": "Could not undo the last change. Try again.",
+  "878410a57184c685": "Popular mods",
+  "12266a53f6c985f1": "Build apps on an infinite canvas.",
+  "a84db7bed0fa5e2d": "Build apps on an infinite canvas in Agent-Native Studio. Start with a prompt, a visual reference or an HTML page. Compare ideas side by side, then refine your app on the canvas or in chat."
 }

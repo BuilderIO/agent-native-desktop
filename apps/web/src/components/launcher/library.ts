@@ -12,6 +12,7 @@ import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
+  editorSourceById,
   isSourceEditableEditor,
   releaseStockApps,
   univerStoreEnabled,
@@ -1568,7 +1569,18 @@ export async function acquire(
       if (reopenAppFlowy) {
         recordLaunch(app.id);
         setEditor(app.id);
-      } else openTab(app, result, readiness?.jobs);
+      } else {
+        openTab(app, result, readiness?.jobs);
+        // Offer pinned mods beside the opened app, without waiting for the catalog or installing any.
+        if (
+          request === "storeGet" &&
+          !old &&
+          hasSource &&
+          editorSourceById(app.id)?.reviewedPatchSha256
+        ) {
+          showModsDrawer();
+        }
+      }
     }
   } catch (error) {
     trackDesktopEvent(action === "get" ? "desktop.app.install_failed" : "desktop.app.open_failed", {

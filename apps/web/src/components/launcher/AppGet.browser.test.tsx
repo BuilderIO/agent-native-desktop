@@ -6,7 +6,15 @@ import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
-import { activeEditor, closeEditor, editors, removeEditor, t3App, useLibrary } from "./library";
+import {
+  activeEditor,
+  closeEditor,
+  editors,
+  removeEditor,
+  requestStoreDetail,
+  t3App,
+  useLibrary,
+} from "./library";
 
 const source = vi.hoisted(() => {
   localStorage.removeItem("agent-native:launcher-library:v1");
@@ -125,6 +133,7 @@ const noOverlayLock = (root: HTMLElement) => {
 it("completes Get and records the install without an extensions sheet or a locked Store", async () => {
   await page.viewport(1180, 780);
   await using job = fixture();
+  requestStoreDetail("t3");
   await using screen = await render(<Store />);
   const root = document.querySelector<HTMLElement>(".h-screen")!;
   await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
@@ -146,6 +155,7 @@ it("completes Get and records the install without an extensions sheet or a locke
 
 it("retries a failed app download from the Store without any extension step", async () => {
   await using job = fixture();
+  requestStoreDetail("t3");
   await using screen = await render(<Store />);
   await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
   await act(() => job.opening.reject(new Error("T3 download failed (503).")));
@@ -161,6 +171,7 @@ it("retries a failed app download from the Store without any extension step", as
 
 it("opens an installed app from the Store without any extension step", async () => {
   await using job = fixture();
+  requestStoreDetail("t3");
   await using screen = await render(<Store />);
   await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
   await act(async () => {

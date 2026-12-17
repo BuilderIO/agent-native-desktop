@@ -14,7 +14,6 @@ import {
   removeEditor,
   selectLauncherPage,
   setEditor,
-  t3App,
 } from "./library";
 
 const source = vi.hoisted(() => {
@@ -37,7 +36,7 @@ vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
 
 it.each([
   ["hyperframes", "HyperFrames", "0.10.42"],
-  ["t3", "T3 Code", "0.1.16"],
+  ["opencode", "OpenCode", "1.0.0"],
 ] as const)(
   "shows the %s destination immediately and restores the scrolled Apps list after launch",
   async (appId, name, version) => {
@@ -48,11 +47,11 @@ it.each([
     let opens = 0;
     const bounds: (DOMRectReadOnly | null)[] = [];
     source.mockImplementation(async ({ id, action, rect }) => {
-      if ((id ?? "t3") === appId && action === "open") {
+      if (id === appId && action === "open") {
         opens++;
         return gate.promise;
       }
-      if ((id ?? "t3") === appId && action === "bounds") bounds.push(rect);
+      if (id === appId && action === "bounds") bounds.push(rect);
       return {
         apps: [],
         listings: [],
@@ -73,7 +72,7 @@ it.each([
     );
     const apps = screen.getByRole("tab", { name: "Apps", exact: true });
     await apps.click();
-    for (const attempt of appId === "t3" ? [1] : [1, 2]) {
+    for (const attempt of appId === "opencode" ? [1] : [1, 2]) {
       gate = Promise.withResolvers<{ version: string }>();
       const open = screen.getByRole("button", { name: `Open ${name}`, exact: true }).last();
       await expect.element(open).toBeVisible();
@@ -112,29 +111,33 @@ it.each([
       }
       await act(() => gate.resolve({ version }));
       expect(activeEditor()).toBe(appId);
+      await expect
+        .element(screen.getByRole("button", { name: "Close mods" }))
+        .not.toBeInTheDocument();
       await expect.element(loader).not.toBeInTheDocument();
       expect(bounds.at(-1)?.height).toBeGreaterThan(0);
       expect(bounds.at(-1)?.width).toBeGreaterThan(0);
       await act(() => {
-        if (appId !== "t3") closeEditor(appId);
+        if (appId !== "opencode") closeEditor(appId);
         selectLauncherPage("store");
         setEditor(null);
       });
       await expect.element(apps).toHaveAttribute("aria-selected", "true");
       expect(main.element().scrollTop).toBe(top);
     }
-    if (appId === "t3") {
+    if (appId === "opencode") {
       // An installed tab resumes its search. Removing the app invalidates that return.
       const search = screen.getByRole("searchbox", { name: "Search" });
       await search.fill(name);
-      const reopen = screen.getByRole("button", { name: "Open T3 Code", exact: true }).first();
+      const reopen = screen.getByRole("button", { name: `Open ${name}`, exact: true }).first();
       await reopen.click();
       expect(activeEditor()).toBe(appId);
       await act(() => setEditor(null));
       await expect.element(search).toHaveValue(name);
       await reopen.click();
       expect(opens).toBe(1);
-      await act(() => removeEditor(t3App));
+      await act(() => removeEditor(editors.find((app) => app.id === appId)!));
+      await act(() => selectLauncherPage("store"));
       await expect.element(search).toHaveValue("");
     }
   },
@@ -143,6 +146,7 @@ it.each([
 it.each([
   ["hyperframes", "HyperFrames", false],
   ["super-productivity", "Super Productivity", true],
+  ["excalidraw", "Excalidraw", true],
 ] as const)(
   "restores the scrolled Apps list after a first Get of %s opens it",
   async (appId, name, offersMods) => {
@@ -150,6 +154,8 @@ it.each([
     const app = editors.find((entry) => entry.id === appId)!;
     source.mockImplementation(async ({ id, action }) => {
       if (id === appId && action === "open") return { version: "0.10.42" };
+      if (action === "editorStock" && appId === "excalidraw")
+        return { version: "0.18.1", editionUrl: "t3code://excalidraw.artcraft.invalid/" };
       if (action === "editorPrepare") return { workspace: `/workspace/${appId}` };
       if (action === "editorStatus")
         return { prepared: true, version: "1", editionUrl: `t3code://${appId}.artcraft.invalid/` };
@@ -158,7 +164,7 @@ it.each([
             {
               id: `${appId}:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692`,
               appId,
-              name: "All Tasks",
+              name: appId === "excalidraw" ? "Code window" : "All Tasks",
               description: "",
               installed: false,
               canUndo: false,
@@ -199,6 +205,25 @@ it.each([
       // Get opens the app on its own; no extensions sheet waits for a dismissal.
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
       await vi.waitFor(() => expect(activeEditor()).toBe(appId));
+      if (offersMods) {
+        const dismiss = screen.getByRole("button", { name: "Close mods" });
+        await expect.element(dismiss).toBeVisible();
+        await expect
+          .element(
+            screen.getByRole("button", {
+              name: appId === "excalidraw" ? "Get Code window" : "Get All Tasks",
+              exact: true,
+            }),
+          )
+          .toBeVisible();
+        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+        await dismiss.click();
+        await expect.element(dismiss).not.toBeInTheDocument();
+        expect(activeEditor()).toBe(appId);
+        expect(source).not.toHaveBeenCalledWith(
+          expect.objectContaining({ action: "reviewedInstall" }),
+        );
+      }
       await act(() => {
         closeEditor(appId);
         selectLauncherPage("store");

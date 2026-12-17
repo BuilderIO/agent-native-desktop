@@ -145,12 +145,29 @@ it("opens the featured Darkroom install and its two photos from the Mods rail", 
   await (enlarged.element() as HTMLImageElement).decode();
 });
 
-it("shows featured mods beside apps on Discover", async () => {
+it("keeps Featured app-only and shows Popular mods with their app icons below the categories", async () => {
   await page.viewport(1280, 800);
   pending();
   await using screen = await render(store("store"));
-  await expect.element(screen.getByRole("heading", { name: "Featured mods" })).toBeVisible();
-  await expect.element(screen.getByRole("region", { name: "Featured" })).toBeVisible();
+  const featured = screen.getByRole("region", { name: "Featured" });
+  await expect.element(featured).toBeVisible();
+  expect(featured.element().querySelector('[data-mod], [data-art="t3"]')).toBeNull();
+  const popular = screen.getByRole("region", { name: "Popular mods" });
+  await expect.element(popular).toBeVisible();
+  const tile = popular.element().querySelector('[data-mod="photocraft-darkroom"]')!;
+  const [photo, icon] = tile.querySelectorAll("img");
+  await Promise.all([photo!.decode(), icon!.decode()]);
+  const bounds = photo!.getBoundingClientRect();
+  const badge = icon!.getBoundingClientRect();
+  expect(badge.width).toBeCloseTo(badge.height, 0);
+  expect(badge.height / bounds.height).toBeCloseTo(0.15);
+  expect(bounds.left - badge.left).toBeGreaterThan(0);
+  expect(bounds.left - badge.left).toBeCloseTo(badge.bottom - bounds.bottom, 0);
+  await expect.element(popular.getByRole("button", { name: "View Darkroom Layout" })).toBeVisible();
+  await popular.getByRole("button", { name: "View all mods" }).click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Mods" }))
+    .toHaveAttribute("aria-selected", "true");
 });
 
 it("mixes Craft apps with other editors across the category promos", async () => {
