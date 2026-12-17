@@ -74,23 +74,25 @@ function normalizedRequest(id: string, prompt: string) {
     .replace(/^(?:(?:can|could|would) you |i(?:'d like| want| need) you to )?(?:please )?/, "");
 }
 
-function commentsAppearanceRequest(id: string, request: string) {
-  const name = sourceEditor(id)?.name.toLowerCase();
+export function namedLayerCommentsAppearanceRequest(prompt: string) {
+  const request = normalizedRequest("photocraft", prompt);
+  const namesCommentInput =
+    /\blayer comments(?: panel)?(?:'s)? (?:comment |message |text )?(?:box|field|input|composer)\b/.test(
+      request,
+    ) ||
+    /\bthe (?:comment |message |text )?(?:box|field|input|composer) (?:in|of|for|inside|within) (?:the )?(?:photocraft(?:'s)? )?layer comments\b/.test(
+      request,
+    );
   return (
-    !!name &&
-    (request.includes(name + "'s layer comments") || request.includes(name + " layer comments")) &&
-    /^(?:give|make|change|style|add|set|remove) (?:the )?(?:comment (?:box|field|input)|(?:border|outline) (?:on|of) (?:the )?comment (?:box|field|input))\b/.test(
+    !excludesEditorFeatureRequest(request) &&
+    /^(?:(?:in|for) photocraft,? )?(?:give|make|change|style|add|set|remove|put|apply|adjust|restyle)\b/.test(
       request,
     ) &&
+    /\bphotocraft\b/.test(request) &&
+    namesCommentInput &&
     /\b(?:border|outline|padding|font|rounded corners|background)\b/.test(request) &&
-    !/\b(?:selected|canvas|drawing|board|mock-?up|wireframe|diagram|illustration|screenshot)\b/.test(
-      request,
-    )
+    !/\b(?:selected|canvas|drawing|board)\b/.test(request)
   );
-}
-
-export function namedLayerCommentsAppearanceRequest(prompt: string) {
-  return commentsAppearanceRequest("photocraft", normalizedRequest("photocraft", prompt));
 }
 
 // In a confirmed PhotoCraft chat, “message box” refers to its Layer comments composer.
@@ -101,18 +103,20 @@ export function messageBoxAppearanceRequest(prompt: string) {
   );
 }
 
+function excludesEditorFeatureRequest(request: string) {
+  return (
+    /\b(?:that|which) (?:says?|reads?|looks? like|shows? the words)\b/.test(request) ||
+    /\b(?:don't|do not|never|without (?:changing|editing)|(?:note|label|text|card) (?:that says|about|saying|explaining|reading|with)|example of|without (?:writing|editing) code|mock-?up|wireframe|diagram|flowchart|illustration|screenshot|titled)\b/.test(
+      request,
+    )
+  );
+}
+
 // Only explicit product changes leave the canvas. A feature mentioned in a
 // diagram, quotation or question is not permission to start a coding turn.
 function isEditorFeatureRequest(id: string, prompt: string) {
   const request = normalizedRequest(id, prompt);
-  if (/\b(?:that|which) (?:says?|reads?|looks? like|shows? the words)\b/.test(request))
-    return false;
-  if (
-    /\b(?:don't|do not|never|without (?:changing|editing)|(?:note|label|text|card) (?:that says|about|saying|explaining|reading|with)|example of|without (?:writing|editing) code|mock-?up|wireframe|diagram|flowchart|illustration|screenshot|titled)\b/.test(
-      request,
-    )
-  )
-    return false;
+  if (excludesEditorFeatureRequest(request)) return false;
 
   const editors = [...editorSourceSpecs, t3App];
   const owners = editors.filter((editor) => namesControl(request, editor.name));
@@ -120,7 +124,7 @@ function isEditorFeatureRequest(id: string, prompt: string) {
 
   if (
     id === "photocraft" &&
-    (commentsAppearanceRequest(id, request) || messageBoxAppearanceRequest(request))
+    (namedLayerCommentsAppearanceRequest(prompt) || messageBoxAppearanceRequest(request))
   )
     return true;
 
