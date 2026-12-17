@@ -19,23 +19,20 @@ vi.mock("../launcher/useAdaptationHost", () => ({
   useAdaptationHost: () => ({ local: { ready: false } }),
 }));
 
-it("keeps local rows, flags built-in app rows as unverified and retries both reads once", async () => {
-  const retry = vi.fn();
+it("shows no page-level sign-in box, keeps built-in rows as unverified and offers one Retry for a failed read", async () => {
   await using screen = await render(
     <ModsStore
       state={{ enabledStarterMods: ["mail-priority-inbox"], pausedStarterMods: [] }}
-      issue="Sign in to a built-in app to check your installed mods."
       signInRequired
-      retry={retry}
       readOnly
       change={() => undefined}
     />,
   );
   await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
   await expect.element(screen.getByText("Not verified")).toBeVisible();
+  await expect.element(screen.getByText(/Sign in to a built-in app/)).not.toBeInTheDocument();
   const retries = screen.getByRole("button", { name: "Retry", exact: true });
   await expect.element(retries).toBeVisible();
   await retries.click();
-  expect(retry).toHaveBeenCalledOnce();
   expect(reviewed.refresh).toHaveBeenCalledOnce();
 });

@@ -28,7 +28,12 @@ it("shows onboarding selections in Installed", async () => {
   );
 
   await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Editorial SEO Suite" }))
+    .toBeEnabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Pause", exact: true }))
+    .not.toBeInTheDocument();
 });
 
 it("opens management directly and preserves permissions, pause and resume without switches", async () => {
@@ -49,13 +54,16 @@ it("opens management directly and preserves permissions, pause and resume withou
   await expect.element(screen.getByText("Requested permissions")).toBeVisible();
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Pause", exact: true }).click();
+  await screen.getByRole("button", { name: "Manage Editorial SEO Suite" }).click();
+  await page.getByRole("menuitem", { name: "Pause", exact: true }).click();
   expect(change).toHaveBeenCalledWith("docs-editorial-seo", "paused");
   await screen.rerender(view(true));
-  await screen.getByRole("button", { name: "Resume", exact: true }).click();
+  await screen.getByRole("button", { name: "Manage Editorial SEO Suite" }).click();
+  await page.getByRole("menuitem", { name: "Resume", exact: true }).click();
   expect(change).toHaveBeenCalledWith("docs-editorial-seo", "installed");
   await screen.getByRole("button", { name: "Back to mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Manage Editorial SEO Suite" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Uninstall" })).toBeEnabled();
 });
 
 it("filters installed mods by app", async () => {
