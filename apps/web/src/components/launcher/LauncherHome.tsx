@@ -918,11 +918,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         .slice(0, 8),
     }))
     .filter(({ items }) => items.length > 0);
-  function discoverySection(
-    { id, title: category, items }: (typeof discovery)[number],
-    lead = false,
-  ) {
-    const viewAll = (
+  function categorySection({ id, title: category, items }: (typeof groups)[number]) {
+    const browsing = tab === "discover";
+    const viewAll = browsing && (
       <Button
         variant="ghost-muted"
         size="sm"
@@ -936,41 +934,45 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         <ChevronRightIcon />
       </Button>
     );
-    // Five or more apps scroll sideways instead of stacking down the page.
-    if (items.length >= 5)
+    // Keep the top picks distinct and only feature listings with a real screenshot.
+    const highlights = items
+      .filter((app) => !("appId" in app) && !promoIds.includes(app.id) && featureImage(app.id))
+      .slice(0, 4);
+    const rows = list(browsing ? items.slice(0, 6) : items);
+    if (highlights.length >= 2) {
       return (
-        <FeaturedRail key={id} label={category} title={category} action={viewAll} autoplay={false}>
-          {items.map((app) => (
-            <div key={key(app)} className="min-w-0 snap-start">
-              {row(app)}
-            </div>
-          ))}
+        <FeaturedRail
+          key={id}
+          label={category}
+          title={category}
+          action={viewAll}
+          autoplay={false}
+          below={rows}
+        >
+          {highlights.map((app) => appPromo(app, key(app), true))}
         </FeaturedRail>
       );
+    }
     return (
       <section key={id} aria-label={category} className="min-w-0">
         <Title action={viewAll}>{category}</Title>
-        {lead ? (
-          list(items)
-        ) : (
-          <div className="grid gap-x-7 @2xl:grid-cols-2">{items.map((app) => row(app))}</div>
-        )}
+        {rows}
       </section>
     );
   }
-  function appPromo(app: App, id: string) {
+  function appPromo(app: App, id: string, categoryTile = false) {
     return (
       <PromoCard
         key={`app:${id}`}
         id={id}
         name={label(app)}
-        pitch={pitch(featuredPitch(id))}
+        pitch={pitch(featuredPitch(id)) ?? ("appId" in app ? undefined : app.summary)}
         image={featureImage(id)}
         cta={<T>View app</T>}
-        ctaVisible={inStore && tab === "apps"}
+        ctaVisible={categoryTile || (inStore && tab === "apps")}
         onSelect={(trigger) => setDetail(app, trigger)}
         action={
-          !inStore || tab !== "apps" ? (
+          !categoryTile && (!inStore || tab !== "apps") ? (
             "appId" in app ? (
               <StoreActionButton
                 installed
@@ -1017,24 +1019,26 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     setCollection(null);
     scroller.current?.scrollTo({ top: 0 });
   };
+  function modPromo(mod: (typeof modPromos)[number]) {
+    return (
+      <PromoCard
+        key={mod.key}
+        mod
+        id={mod.id}
+        name={mod.name}
+        pitch={mod.pitch}
+        image={mod.image}
+        cta={<T>View mod</T>}
+        ctaVisible
+        onSelect={() => viewMod(mod.search)}
+      />
+    );
+  }
+  const splitMods = tab === "mods" && promos.length >= 6;
   const promoRail = (
     <FeaturedRail>
-      {promos.map((promo) =>
-        promo.kind === "app" ? (
-          appPromo(promo.app, promo.id)
-        ) : (
-          <PromoCard
-            key={promo.key}
-            mod
-            id={promo.mod.id}
-            name={promo.mod.name}
-            pitch={promo.mod.pitch}
-            image={promo.mod.image}
-            cta={<T>View mod</T>}
-            ctaVisible
-            onSelect={() => viewMod(promo.mod.search)}
-          />
-        ),
+      {(splitMods ? promos.slice(0, -3) : promos).map((promo) =>
+        promo.kind === "app" ? appPromo(promo.app, promo.id) : modPromo(promo.mod),
       )}
     </FeaturedRail>
   );
@@ -1238,6 +1242,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ) : inStore && tab === "mods" ? (
               <StoreMods
                 onManage={onOpenMods}
+                morePromos={
+                  splitMods && !query
+                    ? promos
+                        .slice(-3)
+                        .map((promo) => (promo.kind === "mod" ? modPromo(promo.mod) : null))
+                    : null
+                }
                 query={query}
                 header={query ? null : promos.length ? promoRail : null}
               >
@@ -1313,7 +1324,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ) : tab === "discover" ? (
               <>
                 {featured}
-                {discovery[0] && discoverySection(discovery[0], true)}
+                {discovery[0] && categorySection(discovery[0])}
                 {modPromos.length ? (
                   <section aria-label={gt("Featured mods")} className="space-y-1">
                     <Title>
@@ -1353,9 +1364,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       </Button>
                     </div>
                   ) : null}
-                  <div className="space-y-8">
-                    {discovery.slice(1).map((group) => discoverySection(group))}
-                  </div>
+                  <div className="space-y-8">{discovery.slice(1).map(categorySection)}</div>
                 </StoreListings>
                 {hasSource ? (
                   <CommunityApps query={query} sort={appSort} actions={communityActions} />
@@ -1412,13 +1421,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         {sort !== "category" && list(available)}
                       </section>
                     ) : null}
-                    {sort === "category" &&
-                      groups.map(({ id, title, items }) => (
-                        <section key={id} aria-label={title}>
-                          <Title>{title}</Title>
-                          {list(items)}
-                        </section>
-                      ))}
+                    {sort === "category" && groups.map(categorySection)}
                     {hasSource ? (
                       <CommunityApps query={query} sort={appSort} actions={communityActions} />
                     ) : null}

@@ -1,6 +1,6 @@
 import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import styles from "./launcher-art.module.css";
@@ -56,6 +56,7 @@ export function FeaturedRail({
   label,
   title,
   action,
+  below,
   autoplay = true,
   interval = ROTATE_MS,
 }: {
@@ -63,6 +64,7 @@ export function FeaturedRail({
   readonly label?: string;
   readonly title?: ReactNode;
   readonly action?: ReactNode;
+  readonly below?: ReactNode;
   readonly autoplay?: boolean;
   readonly interval?: number;
 }) {
@@ -100,26 +102,28 @@ export function FeaturedRail({
         <h2 className="text-lg font-semibold tracking-tight">{title ?? <T>Featured</T>}</h2>
         <div className="flex items-center gap-1">
           {action}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            disabled={edges.first}
-            aria-label={
-              label ? gt("Previous in {name}", { name: label }) : gt("Previous featured app")
-            }
-            onClick={() => scrollCards(-1)}
-          >
-            <ChevronLeftIcon />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            disabled={edges.last}
-            aria-label={label ? gt("Next in {name}", { name: label }) : gt("Next featured app")}
-            onClick={() => scrollCards(1)}
-          >
-            <ChevronRightIcon />
-          </Button>
+          <div className={cn("flex gap-1", Children.count(children) <= 2 && "@3xl:hidden")}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              disabled={edges.first}
+              aria-label={
+                label ? gt("Previous in {name}", { name: label }) : gt("Previous featured app")
+              }
+              onClick={() => scrollCards(-1)}
+            >
+              <ChevronLeftIcon />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              disabled={edges.last}
+              aria-label={label ? gt("Next in {name}", { name: label }) : gt("Next featured app")}
+              onClick={() => scrollCards(1)}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </div>
         </div>
       </div>
       <div
@@ -134,6 +138,7 @@ export function FeaturedRail({
       >
         {children}
       </div>
+      {below}
     </section>
   );
 }
@@ -160,7 +165,7 @@ export function PromoCard({
   readonly onSelect: (trigger: HTMLElement) => void;
   readonly action?: ReactNode;
 }) {
-  const dom = `feature-${mod ? "mod-" : ""}${id}`;
+  const dom = useId();
   return (
     <article className="@container flex min-w-0 snap-start">
       <div

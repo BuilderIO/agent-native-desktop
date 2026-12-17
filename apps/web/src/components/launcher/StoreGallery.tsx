@@ -53,17 +53,14 @@ export function ScreenshotGallery({
   images,
   heading,
   variant = "mod",
-  modId,
 }: {
   readonly name: string;
   readonly images: readonly string[];
   readonly heading?: string | undefined;
   readonly variant?: "app" | "mod";
-  readonly modId?: string | undefined;
 }) {
   const gt = useGT();
   const [index, setIndex] = useState(0);
-  const [expanded, setExpanded] = useState(false);
   if (!images.length) return null;
   const mod = variant === "mod";
   const multiple = images.length > 1;
@@ -114,7 +111,7 @@ export function ScreenshotGallery({
         {heading ?? gt("Screenshots")}
       </h2>
       <Dialog>
-        <div className="flex flex-col items-start gap-4 px-1 pt-1 pb-2 @md:flex-row @md:snap-x @md:snap-mandatory @md:overflow-x-auto [scrollbar-width:thin]">
+        <div className="flex snap-x gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]">
           {images.map((src, i) => (
             <DialogTrigger
               key={label(i)}
@@ -122,10 +119,7 @@ export function ScreenshotGallery({
               render={
                 <button
                   type="button"
-                  className={cn(
-                    "group relative aspect-[16/10] w-full min-w-0 shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring @md:w-[92%] @md:max-w-[min(76vh,42rem)] @md:only:w-full @2xl:w-[46%]",
-                    i >= 2 && !expanded && "@max-md:hidden",
-                  )}
+                  className="group relative h-[min(55cqw,42vh,23rem)] shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
                 />
               }
               aria-label={gt("Enlarge {name}", { name: label(i) })}
@@ -144,24 +138,17 @@ export function ScreenshotGallery({
                 }
               }}
             >
-              <StoreScreenshot src={src} modId={modId} index={i} alt={label(i)} gallery />
+              <img
+                src={src}
+                alt={label(i)}
+                className="block h-full w-auto max-w-none object-contain"
+              />
               <span className="absolute right-3 bottom-3 rounded-full bg-black/70 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Maximize2Icon className="size-4" />
               </span>
             </DialogTrigger>
           ))}
         </div>
-        {images.length > 2 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full @md:hidden"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? gt("Show less") : gt("Show more")}
-          </Button>
-        )}
         <DialogPopup className="w-fit max-w-[95vw]" onKeyDown={keys}>
           <div className="space-y-3 p-4">
             <div className="pr-8">
@@ -180,153 +167,53 @@ export function ScreenshotGallery({
   );
 }
 
-// Zoom about a point in the original window. The dialog always opens the untouched capture.
+// Only the lead promo crops its screenshot. The strip and dialog show the original.
 type Focus = readonly [zoom: number, x: number, y: number];
-const focus = new Map<string, readonly Focus[]>([
-  [
-    "figcraft-classic",
-    [
-      [1.6, 50, 96],
-      [1.6, 30, 4],
-    ],
-  ],
-  ["photocraft-history", [[1.55, 36, 27]]],
-  [
-    "excalidraw-code",
-    [
-      [1.8, 50, 47],
-      [1.8, 50, 47],
-    ],
-  ],
-  [
-    "excalidraw-dark",
-    [
-      [1.12, 50, 38],
-      [1.12, 50, 38],
-    ],
-  ],
-  [
-    "photocraft-comments",
-    [
-      [2.15, 91, 47],
-      [1.8, 33, 42],
-    ],
-  ],
-  [
-    "figcraft:agent-mentions",
-    [
-      [2, 60, 49],
-      [2.2, 40, 79],
-    ],
-  ],
-  [
-    "photocraft:agent-mentions",
-    [
-      [2.85, 44, 77],
-      [2.85, 44, 77],
-    ],
-  ],
-  ["squoosh-batch", [[1.35, 15, 0]]],
-  ["hyperframes-narration", [[2, 100, 19]]],
-  ["pdfcraft-ocr", [[1.95, 100, 0]]],
-  ["super-productivity-focus3", [[1.32, 65, 5]]],
-  ["super-productivity-alltasks", [[1.38, 66, 0]]],
-  ["super-productivity-freshstart", [[1.34, 65, 12]]],
-  [
-    "mail-priority-inbox",
-    [
-      [1.75, 0, 0],
-      [1.85, 0, 0],
-    ],
-  ],
-  [
-    "mail-split-pane",
-    [
-      [1.14, 0, 0],
-      [1.28, 0, 0],
-    ],
-  ],
-  [
-    "mail-compose-dock",
-    [
-      [2, 100, 100],
-      [1.65, 60, 100],
-    ],
-  ],
-  [
-    "calendar-focus-blocks",
-    [
-      [1.26, 50, 100],
-      [2.2, 100, 0],
-    ],
-  ],
-  ["calendar-meeting-briefs", [[2.8, 100, 93]]],
-  [
-    "mail-unanswered-questions",
-    [
-      [1.85, 54, 96],
-      [1.6, 55, 89],
-    ],
-  ],
-  [
-    "calendar-conflict-preview",
-    [
-      [1.6, 100, 40],
-      [1.9, 100, 38],
-    ],
-  ],
-  ["content-promise-checklist", [[1.6, 50, 15]]],
-  [
-    "merge-review-draft-tray",
-    [
-      [1.8, 100, 0],
-      [1, 50, 16],
-    ],
-  ],
-  [
-    "opencode-review",
-    [
-      [1, 100, 0],
-      [1.35, 100, 0],
-    ],
-  ],
-  [
-    "figcraft:alignment-grid",
-    [
-      [1.5, 15, 45],
-      [1.6, 26, 35],
-    ],
-  ],
-  ["mailspring:keyboard-palette", [[2, 50, 50]]],
-  ["figcraft:original-tabs", [[2, 0, 0]]],
-  [
-    "inbox",
-    [
-      [2.4, 50, 50],
-      [2.8, 0, 0],
-    ],
-  ],
-  ["sidebar", [[3, 0, 0]]],
-  ["rows", [[2.8, 0, 5]]],
+const focus = new Map<string, Focus>([
+  ["figcraft-classic", [1.6, 50, 96]],
+  ["photocraft-history", [1.55, 36, 27]],
+  ["excalidraw-code", [1.8, 50, 47]],
+  ["excalidraw-dark", [1.12, 50, 38]],
+  ["photocraft-comments", [2.15, 91, 47]],
+  ["figcraft:agent-mentions", [2, 60, 49]],
+  ["photocraft:agent-mentions", [2.85, 44, 77]],
+  ["squoosh-batch", [1.35, 15, 0]],
+  ["hyperframes-narration", [2, 100, 19]],
+  ["pdfcraft-ocr", [1.95, 100, 0]],
+  ["super-productivity-focus3", [1.32, 65, 5]],
+  ["super-productivity-alltasks", [1.38, 66, 0]],
+  ["super-productivity-freshstart", [1.34, 65, 12]],
+  ["mail-priority-inbox", [1.75, 0, 0]],
+  ["mail-split-pane", [1.14, 0, 0]],
+  ["mail-compose-dock", [2, 100, 100]],
+  ["calendar-focus-blocks", [1.26, 50, 100]],
+  ["calendar-meeting-briefs", [2.8, 100, 93]],
+  ["mail-unanswered-questions", [1.85, 54, 96]],
+  ["calendar-conflict-preview", [1.6, 100, 40]],
+  ["content-promise-checklist", [1.6, 50, 15]],
+  ["merge-review-draft-tray", [1.8, 100, 0]],
+  ["opencode-review", [1, 100, 0]],
+  ["figcraft:alignment-grid", [1.5, 15, 45]],
+  ["mailspring:keyboard-palette", [2, 50, 50]],
+  ["figcraft:original-tabs", [2, 0, 0]],
+  ["inbox", [2.4, 50, 50]],
+  ["sidebar", [3, 0, 0]],
+  ["rows", [2.8, 0, 5]],
 ]);
 
 export function StoreScreenshot({
   src,
   modId,
-  index = 0,
   alt,
-  gallery = false,
 }: {
   src: string;
   modId?: string | undefined;
-  index?: number;
   alt: string;
-  gallery?: boolean;
 }) {
-  const [zoom, x, y] = focus.get(modId ?? "")?.[index] ?? [1, 50, 0];
+  const [zoom, x, y] = focus.get(modId ?? "") ?? [1, 50, 0];
   const point = x + "% " + y + "%";
   return (
-    <span className={gallery ? styles.galleryFrame : styles.featureFrame} data-mod={modId}>
+    <span className={styles.featureFrame} data-mod={modId}>
       <span className={styles.capture}>
         <img
           src={src}

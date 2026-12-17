@@ -187,7 +187,7 @@ it("reflects a package installed while Discover is behind app details", async ()
 });
 
 it.each([370, 1280])(
-  "puts one compact app collection between Featured and mods at %i px",
+  "puts a category carousel and grid between Featured and mods at %i px",
   async (width) => {
     await page.viewport(width, 910);
     const pending = Promise.withResolvers<{ mods: never[] }>();
@@ -210,6 +210,16 @@ it.each([370, 1280])(
       row.compareDocumentPosition(loading.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+    const promos = row.querySelectorAll("article [data-art]");
+    expect(promos.length).toBeGreaterThanOrEqual(2);
+    const first = promos[0]!;
+    const img = first.querySelector("img")!;
+    await img.decode();
+    const pitch = first.querySelector("button")!.querySelectorAll("span")[1]!;
+    const bounds = pitch.getBoundingClientRect();
+    const image = img.getBoundingClientRect();
+    if (first.clientWidth >= 390) expect(image.left - bounds.right).toBeGreaterThanOrEqual(15);
+    else expect(image.top - bounds.bottom).toBeGreaterThanOrEqual(13);
     const calendar = shelf.getByRole("button", { name: /^Agent-Native Calendar/ });
     await expect.element(calendar).toBeVisible();
     await expect
@@ -248,3 +258,21 @@ it.each([370, 1280])(
     await page.screenshot({ path: "test-results/app-header-" + width + ".png" });
   },
 );
+
+it("keeps the lower Mods carousel distinct and opens its filtered results", async () => {
+  await page.viewport(1280, 850);
+  directory(async () => ({ mods: [] }));
+  await using screen = await render(store());
+  await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+  const lower = screen.getByRole("region", { name: "Discover more mods" });
+  await expect.element(lower).toBeVisible();
+  const ids = Array.from(screen.container.querySelectorAll("article [data-mod]"), (tile) =>
+    tile.getAttribute("data-mod"),
+  );
+  expect(new Set(ids).size).toBe(ids.length);
+  const cards = lower.element().querySelectorAll("article button");
+  expect(cards.length).toBeGreaterThanOrEqual(2);
+  await userEvent.click(cards[0]!);
+  await expect.element(screen.getByRole("searchbox")).not.toHaveValue("");
+  await expect.element(lower).not.toBeInTheDocument();
+});
