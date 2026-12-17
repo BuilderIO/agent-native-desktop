@@ -1,3 +1,4 @@
+import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
@@ -602,12 +603,6 @@ export function subscribeActiveEditor(listener: (id: string | null) => void) {
     listener(previous);
   });
 }
-// Defaults apply only to a record that never existed, so a removed mod stays removed.
-// A PhotoCraft copy opened from FigCraft has no record of its own until PhotoCraft is installed.
-function defaultMods(id: string) {
-  if (id === "figcraft") return ["original-tabs", "agent-mentions"];
-  return id === "photocraft" ? ["agent-mentions"] : [];
-}
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
   function update() {
@@ -1158,7 +1153,7 @@ export function subscribeLauncherControl(
       previous.environmentId !== environmentId
     )
       previous = undefined;
-    const matches = !install.mods.includes("independent-theme");
+    const matches = runtimeModEnabled(runtimeMods.theme, install.mods);
     if (action !== "inspect") {
       if (!previous || command.target !== previous.target) return { status: "stale_target" };
       const next = action === "undo" ? previous.undo : command.enabled;
@@ -1194,7 +1189,7 @@ export function subscribeLauncherControl(
       status: "ok",
       target: previous.target,
       canUndo: previous.undo !== undefined,
-      matchTheme: !previous.install.mods.includes("independent-theme"),
+      matchTheme: runtimeModEnabled(runtimeMods.theme, previous.install.mods),
     };
   });
 }
