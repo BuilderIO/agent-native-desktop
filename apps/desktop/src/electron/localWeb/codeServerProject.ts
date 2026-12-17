@@ -27,10 +27,16 @@ function normalize(target: string) {
   return resolved.length > 1 ? resolved.replace(/\/+$/, "") : resolved;
 }
 
+const BLOCKED_ROOT_ERROR =
+  "Choose a specific project folder instead of your home or system directory.";
+
 export async function validateProjectFolder(candidate: string, homeDir = NodeOS.homedir()) {
   const trimmed = candidate.trim();
   if (!trimmed || !NodePath.isAbsolute(trimmed)) {
     throw new Error("Choose an absolute project folder.");
+  }
+  if (BLOCKED_ROOTS.has(normalize(trimmed))) {
+    throw new Error(BLOCKED_ROOT_ERROR);
   }
   const real = normalize(await NodeFSP.realpath(trimmed));
   const info = await NodeFSP.lstat(real);
@@ -41,7 +47,7 @@ export async function validateProjectFolder(candidate: string, homeDir = NodeOS.
     await NodeFSP.realpath(homeDir).catch(() => NodePath.resolve(homeDir)),
   );
   if (real === realHome || BLOCKED_ROOTS.has(real)) {
-    throw new Error("Choose a specific project folder instead of your home or system directory.");
+    throw new Error(BLOCKED_ROOT_ERROR);
   }
   return real;
 }

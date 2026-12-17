@@ -145,16 +145,29 @@ describe("codeServerProject store", () => {
     expect(pick).not.toHaveBeenCalled();
   });
 
-  it("rejects home directory, system roots, relative paths and files", async () => {
+  it("rejects home directory, system roots, symlinks to excluded directories, relative paths and files", async () => {
     const fakeHome = await makeTempDir("code-oss-home-");
     const file = NodePath.join(fakeHome, "README.md");
+    const linkToHome = NodePath.join(fakeHome, "home-link");
+    const linkToTmp = NodePath.join(fakeHome, "tmp-link");
     await NodeFSP.writeFile(file, "hello");
+    await NodeFSP.symlink(fakeHome, linkToHome);
+    await NodeFSP.symlink("/tmp", linkToTmp);
 
     await expect(validateProjectFolder("/", fakeHome)).rejects.toThrow(/specific project folder/i);
     await expect(validateProjectFolder("/Users", fakeHome)).rejects.toThrow(
       /specific project folder/i,
     );
+    await expect(validateProjectFolder("/Users/", fakeHome)).rejects.toThrow(
+      /specific project folder/i,
+    );
     await expect(validateProjectFolder(fakeHome, fakeHome)).rejects.toThrow(
+      /specific project folder/i,
+    );
+    await expect(validateProjectFolder(linkToHome, fakeHome)).rejects.toThrow(
+      /specific project folder/i,
+    );
+    await expect(validateProjectFolder(linkToTmp, fakeHome)).rejects.toThrow(
       /specific project folder/i,
     );
     await expect(validateProjectFolder("relative/path", fakeHome)).rejects.toThrow(/absolute/i);
