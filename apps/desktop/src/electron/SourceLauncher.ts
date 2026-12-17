@@ -1948,6 +1948,12 @@ export function createSourceLauncher(
         },
       };
     }
+    // A chat turn's prepare waits for the app's in-flight mod install instead of failing, then
+    // passes every check below again; the renderer revalidates its visible target afterwards.
+    if (action === "editorPrepare" && id && installer.active(id)) {
+      await installer.idle(id);
+      if (disposed) throw new Error("Launcher closed.");
+    }
     if (
       installer.active(id ?? "t3") &&
       ((action.startsWith("editor") && action !== "editorStatus") ||
