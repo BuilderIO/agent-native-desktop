@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 000000000..c926585c0
+index 000000000..aa6bff54e
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,389 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -22,6 +22,7 @@ index 000000000..c926585c0
 +} from "../element/codeWindow";
 +import { viewportCoordsToSceneCoords } from "../utils";
 +import { Fonts } from "../fonts";
++import type { AppClassProperties, AppState } from "../types";
 +
 +export const CodeWindowIcon = (
 +  <svg
@@ -43,48 +44,56 @@ index 000000000..c926585c0
 +  </svg>
 +);
 +
++const getCodeWindowPlacementArea = (
++  app: AppClassProperties,
++  appState: AppState,
++) => {
++  const topLeft = viewportCoordsToSceneCoords(
++    { clientX: appState.offsetLeft, clientY: appState.offsetTop },
++    appState,
++  );
++  const zoom = appState.zoom.value;
++  // Selecting the new window opens the properties palette over the left edge of the view.
++  // Keep the window clear of it. On a phone the palette sits below instead.
++  const inset = app.device.editor.isMobile
++    ? 0
++    : CODE_WINDOW_PALETTE_INSET / zoom;
++  // The top toolbar, the right tool strip and the bottom controls stay clear at every width.
++  const top = CODE_WINDOW_TOOLBAR_INSET / zoom;
++  const right = CODE_WINDOW_RIGHT_INSET / zoom;
++  const bottom = CODE_WINDOW_BOTTOM_INSET / zoom;
++  const viewport = {
++    x: topLeft.x + inset,
++    y: topLeft.y + top,
++    width: appState.width / zoom - inset - right,
++    height: appState.height / zoom - top - bottom,
++  };
++  // A narrow window shrinks to stay readable instead of spilling out of the view.
++  const width = Math.round(
++    Math.min(620, Math.max(Math.min(320, viewport.width), viewport.width - 48)),
++  );
++  const center = {
++    x: viewport.x + viewport.width / 2,
++    y: viewport.y + viewport.height / 2,
++  };
++  const preferred = {
++    // Never start left of the clear area, even when the window is wider than it.
++    x: Math.max(Math.round(center.x - width / 2), Math.ceil(viewport.x)),
++    y: Math.round(center.y - 120),
++  };
++  return { viewport, width, preferred };
++};
++
 +export const actionInsertCodeWindow = register({
 +  name: "insertCodeWindow",
 +  label: "toolBar.codeWindow",
 +  icon: CodeWindowIcon,
 +  trackEvent: { category: "element" },
 +  perform: (elements, appState, _value, app) => {
-+    const topLeft = viewportCoordsToSceneCoords(
-+      { clientX: appState.offsetLeft, clientY: appState.offsetTop },
++    const { viewport, width, preferred } = getCodeWindowPlacementArea(
++      app,
 +      appState,
 +    );
-+    const zoom = appState.zoom.value;
-+    // Selecting the new window opens the properties palette over the left edge of the view.
-+    // Keep the window clear of it. On a phone the palette sits below instead.
-+    const inset = app.device.editor.isMobile
-+      ? 0
-+      : CODE_WINDOW_PALETTE_INSET / zoom;
-+    // The top toolbar, the right tool strip and the bottom controls stay clear at every width.
-+    const top = CODE_WINDOW_TOOLBAR_INSET / zoom;
-+    const right = CODE_WINDOW_RIGHT_INSET / zoom;
-+    const bottom = CODE_WINDOW_BOTTOM_INSET / zoom;
-+    const viewport = {
-+      x: topLeft.x + inset,
-+      y: topLeft.y + top,
-+      width: appState.width / zoom - inset - right,
-+      height: appState.height / zoom - top - bottom,
-+    };
-+    // A narrow window shrinks to stay readable instead of spilling out of the view.
-+    const width = Math.round(
-+      Math.min(
-+        620,
-+        Math.max(Math.min(320, viewport.width), viewport.width - 48),
-+      ),
-+    );
-+    const center = {
-+      x: viewport.x + viewport.width / 2,
-+      y: viewport.y + viewport.height / 2,
-+    };
-+    const preferred = {
-+      // Never start left of the clear area, even when the window is wider than it.
-+      x: Math.max(Math.round(center.x - width / 2), Math.ceil(viewport.x)),
-+      y: Math.round(center.y - 120),
-+    };
 +    const probe = createCodeWindowElements({ ...preferred, width });
 +    const probeBox = probe.elements.find((el) => el.id === probe.containerId)!;
 +    const position = findClearCodeWindowPosition({
@@ -131,6 +140,105 @@ index 000000000..c926585c0
 +    };
 +  },
 +});
++
++const MIN_AGENT_WINDOW_WIDTH = 240;
++const MAX_AGENT_WINDOW_WIDTH = 1600;
++
++export interface AgentCodeWindowInput {
++  language: CodeLanguage;
++  title?: string;
++  code: string;
++  x?: number;
++  y?: number;
++  width?: number;
++}
++
++const isFiniteNumber = (value: unknown): value is number =>
++  typeof value === "number" && Number.isFinite(value);
++
++/**
++ * The narrow capability the host reaches for as `window.__agentNativeCodeWindow`. It builds the
++ * window with the same helper as the toolbar and inserts it as one undoable step.
++ */
++export const createAgentCodeWindow = async (
++  app: AppClassProperties,
++  input: AgentCodeWindowInput,
++): Promise<{ id: string; textId: string }> => {
++  if (!input || typeof input.code !== "string") {
++    throw new Error("A Code window needs its code as a string.");
++  }
++  if (!CODE_LANGUAGES.some((lang) => lang.id === input.language)) {
++    throw new Error(`Unknown Code window language: ${String(input.language)}`);
++  }
++  if (input.title !== undefined && typeof input.title !== "string") {
++    throw new Error("A Code window title must be a string.");
++  }
++  for (const key of ["x", "y", "width"] as const) {
++    if (input[key] !== undefined && !isFiniteNumber(input[key])) {
++      throw new Error(`Code window ${key} must be a finite number.`);
++    }
++  }
++  // Measure with the real code font so the first window is never clipped.
++  try {
++    await document.fonts.load("15px Cascadia");
++  } catch {
++    // The window is measured again below once the element fonts load.
++  }
++  const elements = app.scene.getElementsIncludingDeleted();
++  const appState = app.state;
++  const area = getCodeWindowPlacementArea(app, appState);
++  const width = Math.round(
++    Math.min(
++      MAX_AGENT_WINDOW_WIDTH,
++      Math.max(MIN_AGENT_WINDOW_WIDTH, input.width ?? area.width),
++    ),
++  );
++  const base = {
++    width,
++    language: input.language,
++    code: input.code,
++    ...(input.title !== undefined ? { title: input.title } : {}),
++  };
++  let position = { x: input.x, y: input.y };
++  if (!isFiniteNumber(position.x) || !isFiniteNumber(position.y)) {
++    const probe = createCodeWindowElements({ ...area.preferred, ...base });
++    const probeBox = probe.elements.find((el) => el.id === probe.containerId)!;
++    const clear = findClearCodeWindowPosition({
++      elements,
++      viewport: area.viewport,
++      size: { width, height: probeBox.height },
++      preferred: area.preferred,
++    });
++    position = {
++      x: isFiniteNumber(position.x) ? position.x : clear.x,
++      y: isFiniteNumber(position.y) ? position.y : clear.y,
++    };
++  }
++  const {
++    elements: created,
++    containerId,
++    textId,
++  } = createCodeWindowElements({
++    ...base,
++    x: position.x as number,
++    y: position.y as number,
++  });
++  await Fonts.loadElementsFonts(created);
++  app.syncActionResult({
++    elements: syncInvalidIndices([
++      ...app.scene.getElementsIncludingDeleted(),
++      ...created,
++    ]),
++    appState: {
++      ...app.state,
++      selectedElementIds: { [containerId]: true },
++      editingGroupId: null,
++      selectedGroupIds: {},
++    },
++    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
++  });
++  return { id: containerId, textId };
++};
 +
 +export const actionCodeWindowLanguage = register({
 +  name: "codeWindowLanguage",
@@ -373,17 +481,18 @@ index cd9120fbc..536765600 100644
  
        <DropdownMenu open={isExtraToolsMenuOpen}>
 diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
-index a063d1618..473725b10 100644
+index a063d1618..7548862c4 100644
 --- a/packages/excalidraw/components/App.tsx
 +++ b/packages/excalidraw/components/App.tsx
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  import React, { useContext } from "react";
  import { flushSync } from "react-dom";
++import { createAgentCodeWindow } from "../actions/actionCodeWindow";
 +import { CODE_WINDOW_META_KEY, getCodeWindowMeta, getCodeWindowMinHeight, getCodeWindowPadding, reflowCodeEdits } from "../element/codeWindow";
  
  import type { RoughCanvas } from "roughjs/bin/canvas";
  import rough from "roughjs/bin/rough";
-@@ -31,6 +32,7 @@ import {
+@@ -31,6 +33,7 @@ import {
    actionUnbindText,
    actionBindText,
    actionUngroup,
@@ -391,7 +500,33 @@ index a063d1618..473725b10 100644
    actionLink,
    actionToggleElementLock,
    actionToggleLinearEditor,
-@@ -3901,7 +3903,12 @@ class App extends React.Component<AppProps, AppState> {
+@@ -2443,8 +2446,15 @@ class App extends React.Component<AppProps, AppState> {
+     });
+   }
+ 
++  private agentCodeWindow?: NonNullable<Window["__agentNativeCodeWindow"]>;
++
+   public async componentDidMount() {
+     this.unmounted = false;
++    this.agentCodeWindow = Object.freeze({
++      version: 1 as const,
++      create: (input) => createAgentCodeWindow(this, input),
++    });
++    window.__agentNativeCodeWindow = this.agentCodeWindow;
+     this.excalidrawContainerValue.container =
+       this.excalidrawContainerRef.current;
+ 
+@@ -2529,6 +2539,9 @@ class App extends React.Component<AppProps, AppState> {
+   }
+ 
+   public componentWillUnmount() {
++    if (window.__agentNativeCodeWindow === this.agentCodeWindow) {
++      delete window.__agentNativeCodeWindow;
++    }
+     (window as any).launchQueue?.setConsumer(() => {});
+     this.renderer.destroy();
+     this.scene.destroy();
+@@ -3901,7 +3914,12 @@ class App extends React.Component<AppProps, AppState> {
         */
        captureUpdate?: SceneData["captureUpdate"];
      }) => {
@@ -405,7 +540,7 @@ index a063d1618..473725b10 100644
  
        if (
          sceneData.captureUpdate &&
-@@ -4872,25 +4879,64 @@ class App extends React.Component<AppProps, AppState> {
+@@ -4872,25 +4890,64 @@ class App extends React.Component<AppProps, AppState> {
      const elementsMap = this.scene.getElementsMapIncludingDeleted();
  
      const updateElement = (nextOriginalText: string, isDeleted: boolean) => {
@@ -488,7 +623,7 @@ index a063d1618..473725b10 100644
      };
  
      textWysiwyg({
-@@ -10951,6 +10997,7 @@ class App extends React.Component<AppProps, AppState> {
+@@ -10951,6 +11008,7 @@ class App extends React.Component<AppProps, AppState> {
        actionBindText,
        actionWrapTextInContainer,
        actionUngroup,
@@ -2080,10 +2215,10 @@ index a7570862d..e5666c022 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..a368e9a97
+index 000000000..10d502a77
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,536 @@
+@@ -0,0 +1,712 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
@@ -2247,6 +2382,182 @@ index 000000000..a368e9a97
 +    Keyboard.redo();
 +    Keyboard.redo();
 +    expectTextAtMeasuredWidth();
++  });
++
++  describe("native creation capability", () => {
++    const capability = () => window.__agentNativeCodeWindow!;
++    const code = "const answer = 42;\nconsole.log(answer);";
++    const clearBoard = () => {
++      act(() => {
++        h.setState({ width: 1280, height: 800 });
++      });
++      API.setElements([]);
++    };
++
++    it("creates a genuine Code window as one undoable step", async () => {
++      clearBoard();
++      expect(capability().version).toBe(1);
++      let created: { id: string; textId: string } | undefined;
++      await act(async () => {
++        created = await capability().create({
++          language: "python",
++          title: "agent.py",
++          code,
++        });
++      });
++      const panel = h.elements.find((el) => el.id === created!.id)!;
++      const label = h.elements.find((el) => el.id === created!.textId)!;
++      for (const element of [panel, label]) {
++        expect(element.customData?.codeWindow).toMatchObject({
++          language: "python",
++          title: "agent.py",
++          theme: "dark",
++          trafficLights: true,
++        });
++      }
++      expect(label).toMatchObject({
++        containerId: panel.id,
++        originalText: code,
++      });
++      expect(panel.boundElements).toContainEqual({
++        type: "text",
++        id: label.id,
++      });
++      expect(label.y + label.height + 20).toBeLessThanOrEqual(
++        panel.y + panel.height,
++      );
++      expect(h.state.selectedElementIds).toEqual({ [panel.id]: true });
++
++      Keyboard.undo();
++      expect(h.elements.filter((el) => !el.isDeleted)).toHaveLength(0);
++      Keyboard.redo();
++      expect(
++        h.elements.filter((el) => !el.isDeleted).map((el) => el.id),
++      ).toEqual([panel.id, label.id]);
++    });
++
++    it("measures like the toolbar window, wraps long lines and stays editable", async () => {
++      clearBoard();
++      const long = `const message = "${"word ".repeat(40)}";`;
++      let created: { id: string; textId: string } | undefined;
++      await act(async () => {
++        created = await capability().create({
++          language: "typescript",
++          code: long,
++          width: 300,
++        });
++      });
++      const panel = h.elements.find((el) => el.id === created!.id)!;
++      const label = h.elements.find(
++        (el) => el.id === created!.textId,
++      ) as ExcalidrawTextElement;
++      expect(panel.width).toBe(300);
++      expect(label.originalText).toBe(long);
++      expect(label.text.split("\n").length).toBeGreaterThan(1);
++      expect(label.width).toBeLessThanOrEqual(300 - 40);
++      expect(label.y + label.height + 20).toBeLessThanOrEqual(
++        panel.y + panel.height,
++      );
++      // Same title, palette and chrome as a toolbar window.
++      const toolbar = createCodeWindowElements({
++        x: 0,
++        y: 0,
++        language: "typescript",
++        code: long,
++        width: 300,
++      });
++      const toolbarPanel = toolbar.elements.find(
++        (el) => el.id === toolbar.containerId,
++      )!;
++      expect(panel.height).toBe(toolbarPanel.height);
++      expect(panel.backgroundColor).toBe(toolbarPanel.backgroundColor);
++      expect(panel.customData).toEqual(toolbarPanel.customData);
++
++      API.setSelectedElements([label]);
++      Keyboard.keyPress(KEYS.ENTER);
++      const editor = await getTextEditor(".excalidraw-wysiwyg");
++      updateTextEditor(editor, "const renamed = 1;");
++      Keyboard.exitTextEditor(editor);
++      const after = h.elements.find(
++        (el) => el.id === created!.textId,
++      ) as ExcalidrawTextElement;
++      expect(after.originalText).toBe("const renamed = 1;");
++      expect(after.containerId).toBe(panel.id);
++      Keyboard.undo();
++      expect(
++        (
++          h.elements.find(
++            (el) => el.id === created!.textId,
++          ) as ExcalidrawTextElement
++        ).originalText,
++      ).toBe(long);
++    });
++
++    it("uses the position it is given and otherwise lands clear of art", async () => {
++      clearBoard();
++      let placed: { id: string; textId: string } | undefined;
++      await act(async () => {
++        placed = await capability().create({
++          language: "rust",
++          code,
++          x: 120,
++          y: 340,
++          width: 400,
++        });
++      });
++      expect(h.elements.find((el) => el.id === placed!.id)).toMatchObject({
++        x: 120,
++        y: 340,
++        width: 400,
++      });
++      const first = insertCodeWindow();
++      let second: { id: string; textId: string } | undefined;
++      await act(async () => {
++        second = await capability().create({ language: "json", code: "{}" });
++      });
++      const box = h.elements.find((el) => el.id === second!.id)!;
++      expect(overlaps(box, first)).toBe(false);
++    });
++
++    it("keeps other shapes and toolbar creation working", async () => {
++      clearBoard();
++      const rect = API.createElement({
++        type: "rectangle",
++        x: 10,
++        y: 10,
++        width: 50,
++        height: 50,
++      });
++      API.setElements([rect]);
++      await act(async () => {
++        await capability().create({ language: "css", code: "a {}" });
++      });
++      expect(h.elements.find((el) => el.id === rect.id)).toMatchObject({
++        x: 10,
++        y: 10,
++      });
++      const toolbar = insertCodeWindow();
++      expect(toolbar.customData?.codeWindow).toBeTruthy();
++      expect(h.elements.filter((el) => !el.isDeleted)).toHaveLength(5);
++    });
++
++    it("rejects input that is not a Code window", async () => {
++      await expect(
++        capability().create({ language: "cobol" as never, code }),
++      ).rejects.toThrow("Unknown Code window language");
++      await expect(
++        capability().create({ language: "css", code: 4 as never }),
++      ).rejects.toThrow("code");
++      await expect(
++        capability().create({ language: "css", code, x: Number.NaN }),
++      ).rejects.toThrow("finite");
++    });
++
++    it("is gone once the editor unmounts", async () => {
++      expect(window.__agentNativeCodeWindow).toBeDefined();
++      unmountComponent();
++      expect(window.__agentNativeCodeWindow).toBeUndefined();
++    });
 +  });
 +
 +  it("measures the text again once the code font has loaded", async () => {
@@ -2651,3 +2962,32 @@ index 0842e30fd..d02da5e43 100644
        expect(
          (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
        ).toEqual(FONT_FAMILY["Comic Shanns"]);
+diff --git a/packages/excalidraw/global.d.ts b/packages/excalidraw/global.d.ts
+index 207265716..24bcfef52 100644
+--- a/packages/excalidraw/global.d.ts
++++ b/packages/excalidraw/global.d.ts
+@@ -8,6 +8,24 @@ interface Window {
+   gtag: Function;
+   sa_event: Function;
+   fathom: { trackEvent: Function };
++  __agentNativeCodeWindow?: {
++    readonly version: 1;
++    readonly create: (input: {
++      language:
++        | "typescript"
++        | "javascript"
++        | "python"
++        | "rust"
++        | "json"
++        | "bash"
++        | "css";
++      title?: string;
++      code: string;
++      x?: number;
++      y?: number;
++      width?: number;
++    }) => Promise<{ id: string; textId: string }>;
++  };
+ }
+ 
+ interface CanvasRenderingContext2D {
