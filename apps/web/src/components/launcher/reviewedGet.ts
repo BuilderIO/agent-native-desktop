@@ -2,6 +2,7 @@ import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
   DesktopAppActivationPlatform,
   type MessageId,
+  type RunId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -74,8 +75,11 @@ export function connected(host: Host, target: SourceChatTarget | null) {
   );
 }
 
+// A thread holds new runs after a provider failure or a Stop until someone resumes it in the
+// chat. A held run waits there, so it is reported instead of waited on.
 async function completed(ref: ScopedThreadRef, messageId: MessageId) {
   let success = false;
+  let held: RunId | undefined;
   const terminal = await waitForAtomValue({
     registry: appAtomRegistry,
     atom: environmentThreadDetails.quietThreadAtom(ref),
@@ -84,6 +88,10 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId) {
       const runs = thread?.projection.runs;
       const run = runs?.find((entry) => entry.userMessageId === messageId);
       if (!run) return false;
+      if (run.status === "queued" && run.queueHeld === true) {
+        held = run.id;
+        return true;
+      }
       if (run.status === "completed") {
         success = runs?.at(-1)?.id === run.id;
         return true;
@@ -92,6 +100,7 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId) {
     },
   });
   if (!terminal) return undefined;
+  if (held) return { held };
   const shell = readThreadShell(ref);
   return (
     success &&
@@ -173,6 +182,15 @@ export async function applyReviewedGet(
     // prove the writer stopped, so leave that copy for host recovery.
     discard = false;
     const result = await completed(ref, messageId);
+    if (typeof result === "object") {
+      // Withdrawn, the held turn can never write to the copy.
+      const cancel = await host.cancelQueued({
+        environmentId: ref.environmentId,
+        input: { threadId: ref.threadId, runId: result.held },
+      });
+      discard = cancel._tag !== "Failure";
+      throw new Error("The chat is paused. Resume it in the chat, then try again.");
+    }
     discard = result !== undefined;
     if (!result) throw new Error("The requested edit did not finish.");
     signal.throwIfAborted();
