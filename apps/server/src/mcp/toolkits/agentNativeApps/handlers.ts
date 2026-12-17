@@ -1289,10 +1289,10 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
                   ? importing
                     ? "Importing is unavailable here, or this chat is not visible."
                     : `That app cannot be ${input.operation === "acquireApp" && input.action === "get" ? "installed" : "opened"} here, or this chat is not visible.`
-              : detail ||
-                (importing
-                  ? "The import did not start. The dialog was closed or replaced."
-                  : "The launcher could not finish. Use Try again in the launcher.");
+                  : detail ||
+                    (importing
+                      ? "The import did not start. The dialog was closed or replaced."
+                      : "The launcher could not finish. Use Try again in the launcher.");
   return { status, message, ...(choices.length > 0 ? { choices } : {}) };
 });
 

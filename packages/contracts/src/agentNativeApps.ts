@@ -634,7 +634,6 @@ export const AppAcquireResult = Schema.Struct({
   ),
 });
 
-
 /** Lists or changes this chat's own tabs (apps, browsers, side chats) through the tab strip's own actions. */
 export const ChatTabsRequest = Schema.Struct({
   operation: Schema.Literal("tabs"),
