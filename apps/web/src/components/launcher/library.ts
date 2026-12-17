@@ -556,10 +556,16 @@ export function subscribeActiveEditor(listener: (id: string | null) => void) {
     listener(previous);
   });
 }
+// Defaults apply only to a record that never existed, so a removed mod stays removed.
+// A PhotoCraft copy opened from FigCraft has no record of its own until PhotoCraft is installed.
+function defaultMods(id: string) {
+  if (id === "figcraft") return ["original-tabs", "agent-mentions"];
+  return id === "photocraft" ? ["agent-mentions"] : [];
+}
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
   function update() {
-    const enabled = session.library.installed[id]?.mods.includes(mod) ?? false;
+    const enabled = (session.library.installed[id]?.mods ?? defaultMods(id)).includes(mod);
     if (previous === enabled) return;
     previous = enabled;
     listener(enabled);
@@ -991,8 +997,7 @@ function withInstall(id: string, version: string, checkedAt: number) {
     version,
     checkedAt,
     schedule: latest?.schedule ?? "weekly",
-    // Absence of this id means launcher tabs, so only a record that never existed starts upstream.
-    mods: latest?.mods ?? (id === "figcraft" ? ["original-tabs"] : []),
+    mods: latest?.mods ?? defaultMods(id),
   };
   return { ...library, installed: { ...library.installed, [id]: saved } };
 }
