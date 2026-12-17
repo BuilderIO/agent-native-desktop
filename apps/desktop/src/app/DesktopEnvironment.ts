@@ -25,6 +25,7 @@ export interface MakeDesktopEnvironmentInput {
   readonly processArch: string;
   readonly appVersion: string;
   readonly appBuiltAt?: string;
+  readonly packagedProductName?: string;
   readonly appPath: string;
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
@@ -89,6 +90,9 @@ export class DesktopEnvironment extends Context.Service<
 >()("@t3tools/desktop/app/DesktopEnvironment") {}
 
 const APP_BASE_NAME = "Agent-Native";
+// Ad-hoc macOS builds are packaged with this productName by agent-native/brand/transform.ts.
+// The packaged name is the single signal, so the display name cannot drift from the bundle.
+export const AD_HOC_APP_NAME = `${APP_BASE_NAME} Dev`;
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;
@@ -104,12 +108,13 @@ function resolveDesktopAppStageLabel(input: {
 export function resolveDesktopAppBranding(input: {
   readonly isDevelopment: boolean;
   readonly appVersion: string;
+  readonly packagedProductName?: string | undefined;
 }): DesktopAppBranding {
   const stageLabel = resolveDesktopAppStageLabel(input);
   return {
     baseName: APP_BASE_NAME,
     stageLabel,
-    displayName: APP_BASE_NAME,
+    displayName: input.packagedProductName === AD_HOC_APP_NAME ? AD_HOC_APP_NAME : APP_BASE_NAME,
   };
 }
 
@@ -180,6 +185,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const branding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
+    packagedProductName: input.packagedProductName,
   });
   const displayName = branding.displayName;
   const stateDir = resolveDesktopStateDir({

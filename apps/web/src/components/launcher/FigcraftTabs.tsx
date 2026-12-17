@@ -13,7 +13,7 @@ import { trackLocalModRefresh } from "./localModRefresh";
 import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
-import { connectPhotocraftDirty, isPhotocraftEditor } from "./photocraftDirty";
+import { connectEditorDirty, dirtyChannel } from "./editorDirty";
 import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { useEditionFrozen } from "./editionFreeze";
@@ -355,12 +355,13 @@ export function EditorFrame({
     if (!load || !guest || !local || !unified) return;
     return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId));
   }, [load, local, origin, unified, editorId]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the dirty-state probe to the loaded PhotoCraft iframe and detach it without reloading the editor
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the dirty-state probe to an editor iframe that can report its state and detach it without reloading the editor
   useLayoutEffect(() => {
     const guestOrigin = originOf(url);
-    if (!load || !frame.current || !isPhotocraftEditor(editorId) || !guestOrigin) return;
-    return connectPhotocraftDirty(window, frame.current, guestOrigin);
-  }, [load, editorId, url]);
+    const channel = dirtyChannel(editorId, unified);
+    if (!load || !frame.current || !channel || !guestOrigin) return;
+    return connectEditorDirty(window, frame.current, guestOrigin, channel);
+  }, [load, editorId, url, unified]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only the clipped visible container rect so unified FigCraft never leaks top shell chrome.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -401,8 +402,8 @@ export function EditorFrame({
           title={name}
           data-launcher-app-frame=""
           data-editor-id={editorId}
-          // The documents are FigCraft's, and only the unified strip reports them. Absent means this
-          // frame reports nothing (stock FigCraft), which the desktop treats as possibly unsaved.
+          // The unified strip reports FigCraft's documents here. With original tabs the guest answers
+          // each flush instead. Absent means unknown, which the desktop treats as possibly unsaved.
           data-unsaved-changes={
             editorId === "figcraft" && tabs
               ? tabs.documents.some((doc) => doc.dirty)

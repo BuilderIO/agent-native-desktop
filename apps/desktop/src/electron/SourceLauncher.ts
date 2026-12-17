@@ -1656,6 +1656,7 @@ export function createSourceLauncher(
     {
       action,
       authorized,
+      background,
       requestId,
       repo,
       revision,
@@ -2476,8 +2477,10 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(id!, async (plan) => {
             // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
             // pinned, profile-local setup runs without asking, as a reviewed Get does.
+            // A background request is never one the person just made, so it always asks.
             if (
               authorized &&
+              !background &&
               (action === "editorInstall" || action === "editorPrepare") &&
               editorSourceById(plan.appId)
             ) {

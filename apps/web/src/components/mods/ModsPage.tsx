@@ -1,3 +1,4 @@
+import { isDispatchStarterSetupId } from "@agent-native/shell";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { SharingWaitlist } from "../launcher/SharingWaitlist";
 import { StoreHighlights } from "../launcher/StoreHighlights";
@@ -61,6 +62,7 @@ export function ModsPage() {
             : undefined
       }
       retry={ready && !saving && !checking ? refresh : undefined}
+      signInRequired={error === "sign-in-required"}
     />
   );
 }
@@ -73,6 +75,7 @@ export function ModsStore({
   change,
   issue,
   retry,
+  signInRequired = false,
   signedInEmail,
 }: {
   readonly state: ModState;
@@ -82,6 +85,7 @@ export function ModsStore({
   readonly change: (id: string, status: Status) => void;
   readonly issue?: string | undefined;
   readonly retry?: (() => void) | undefined;
+  readonly signInRequired?: boolean;
   readonly signedInEmail?: string;
 }) {
   const gt = useGT();
@@ -98,6 +102,12 @@ export function ModsStore({
   const matching = discoverMods(filter, catalog);
   const localRows = local.filter((item) => filter === "all" || item.appId === filter);
   const installed = matching.filter((mod) => modStatus(state, mod.id) !== "available");
+  // Built-in app mods live in the signed-in workspace. Without it their state is a local guess.
+  const unverified = new Set(
+    signInRequired
+      ? installed.filter((mod) => isDispatchStarterSetupId(mod.id)).map((m) => m.id)
+      : [],
+  );
 
   const uninstall = useModUninstall(change);
 
@@ -139,28 +149,29 @@ export function ModsStore({
             </div>
           </div>
 
-          {issue ? (
+          {issue || (hasSource && reviewed.error) ? (
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-              role="status"
+              role={hasSource && reviewed.error ? "alert" : "status"}
             >
-              <span>{issue}</span>
-              {retry ? (
-                <Button size="sm" variant="outline" onClick={retry}>
+              <div className="flex flex-col gap-1">
+                {issue ? <span>{issue}</span> : null}
+                {hasSource && reviewed.error ? (
+                  <span>{gt("Could not check your installed mods.")}</span>
+                ) : null}
+              </div>
+              {(issue && retry) || (hasSource && reviewed.error) ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (issue) retry?.();
+                    if (hasSource && reviewed.error) void reviewed.refresh();
+                  }}
+                >
                   <T>Retry</T>
                 </Button>
               ) : null}
-            </div>
-          ) : null}
-          {hasSource && reviewed.error ? (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-            >
-              {gt("Could not check your installed mods.")}
-              <Button size="sm" variant="outline" onClick={() => void reviewed.refresh()}>
-                <T>Retry</T>
-              </Button>
             </div>
           ) : null}
           {installed.length > 0 || localRows.length > 0 ? (
@@ -204,7 +215,13 @@ export function ModsStore({
                       action={
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge variant="outline">
-                            {paused ? <T>Paused</T> : <T>Installed</T>}
+                            {unverified.has(mod.id) ? (
+                              <T>Not verified</T>
+                            ) : paused ? (
+                              <T>Paused</T>
+                            ) : (
+                              <T>Installed</T>
+                            )}
                           </Badge>
                           <Button
                             size="sm"

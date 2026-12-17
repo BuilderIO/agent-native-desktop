@@ -302,6 +302,26 @@ it("separates feature requests from live drawing tools in the provider message",
   expect(feature).not.toMatch(/board-1|createTarget|preview before Keep/);
 });
 
+it.each([
+  ["wordcraft", "WordCraft"],
+  ["deckcraft", "DeckCraft"],
+  ["gridcraft", "GridCraft"],
+])("offers %s reads and updates only, never a create target", (id, name) => {
+  const prepareCreateTarget = vi.fn(() => ({ target: "doc-1", activate: vi.fn() }));
+  const { record } = appViewContextForSend("Make the totals bold", null, "test", new Set(), {
+    editor: { id, name, source: false, prepareCreateTarget },
+  })!;
+  const projected = projectUserMessageForProvider({
+    text: "Make the totals bold " + formatComposerContextReference(record),
+    context: { version: 1, records: [record] },
+  });
+  expect(prepareCreateTarget).not.toHaveBeenCalled();
+  expect(record.payload).not.toHaveProperty("createTarget");
+  expect(projected).toContain("agent_native_read_elements");
+  expect(projected).toContain("agent_native_update_elements");
+  expect(projected).not.toMatch(/doc-1|opens a new document|Only claim creation/);
+});
+
 it.each(["calendar-2", "mail-2", "content-2"])(
   "keeps %s data tools and catalog identity without persisting edit instructions",
   (catalogId) => {

@@ -662,3 +662,30 @@ it("shows a single Code window ring through Get, failure, retry and success", as
   await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
   expect(calls).toEqual(["reviewedInstall", "reviewedInstall"]);
 });
+
+it.each([
+  ["openpencil", "Canvas comments"],
+  ["openslide", "Slide comments"],
+] as const)(
+  "lets the user install and undo the %s comment mod from its own card",
+  async (id, title) => {
+    const item = patch(id);
+    expect(item.id).toMatch(/:[a-f0-9]{64}$/);
+    source.mockReset().mockImplementation(async ({ action }) => {
+      if (action === "editorStatus") return { prepared: true, hasReviewedPatch: true };
+      if (action === "reviewedInstall")
+        Object.assign(item, { phase: "installed", installed: true, canUndo: true });
+      if (action === "reviewedUndo") Object.assign(item, patch(id));
+      return { reviewedStatus: { items: [{ ...item }], busy: false, canRetry: false } };
+    });
+    await using screen = await render(<Drawer id={id} />);
+    const get = screen.getByRole("button", { name: "Get " + title, exact: true });
+    await expect.element(get).toBeVisible();
+    await button(title).click();
+    await get.click();
+    expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
+    await button("Undo").click();
+    expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: [id] });
+    await expect.element(get).toBeVisible();
+  },
+);

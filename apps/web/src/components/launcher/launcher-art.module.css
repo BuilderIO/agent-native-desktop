@@ -112,6 +112,14 @@
   background: linear-gradient(125deg, #1c304a, #466c84);
   color: #ffffff;
 }
+.cover[data-art="openpencil"] {
+  background: linear-gradient(125deg, #d7f2ec, #7ec9be);
+  color: #073834;
+}
+.cover[data-art="openslide"] {
+  background: linear-gradient(125deg, #ffe4d9, #ff9d7a);
+  color: #541a0b;
+}
 .feature {
   display: flex;
   flex-direction: column;
@@ -291,7 +299,8 @@
 }
 [data-mod="browser-element-picker"].cover,
 [data-mod="photocraft-history"].cover,
-[data-mod="merge-review-draft-tray"].cover {
+[data-mod="merge-review-draft-tray"].cover,
+[data-mod="openpencil-comments"].cover {
   background: linear-gradient(125deg, #bcf6e1, #56c9c3);
   color: #063842;
 }

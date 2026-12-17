@@ -122,8 +122,41 @@ export const univerApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/dream-num/univer",
 };
+const designApps: readonly ArtcraftApp[] = [
+  {
+    id: "openpencil",
+    name: "OpenPencil",
+    get summary() {
+      return m(
+        msg("Turn Figma files into editable layouts, refine components and export React code."),
+      );
+    },
+    get category() {
+      return m(msg("Design", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/open-pencil/open-pencil",
+  },
+  {
+    id: "openslide",
+    name: "Open Slide",
+    get summary() {
+      return m(
+        msg(
+          "Build interactive decks in React, refine individual slides and present from the same project.",
+        ),
+      );
+    },
+    get category() {
+      return m(msg("Presentations", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/open-slide/open-slide",
+  },
+];
 // These apps have no packaged build. Each is built from its pinned source on this device.
-export const isLocalBuildId = (id: string) => id === posthogApp.id || id === univerApp.id;
+export const isLocalBuildId = (id: string) =>
+  id === posthogApp.id || id === univerApp.id || designApps.some((app) => app.id === id);
 export const isLocalBuild = (app: ArtcraftApp) => isLocalBuildId(app.id);
 const skylineApp: ArtcraftApp = {
   id: "skyline",
@@ -314,6 +347,7 @@ export const editors = [
   studioApp,
   plannotator,
   posthogApp,
+  ...designApps,
   ...(univerStoreEnabled ? [univerApp] : []),
   skylineApp,
   opencodeApp,
@@ -345,7 +379,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog and Univer open their release build, or build from pinned source on this device.
+  // Local editors open their release build, or build from pinned source on this device.
   if (isLocalBuild(app)) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }

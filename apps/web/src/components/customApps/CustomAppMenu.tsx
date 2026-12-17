@@ -247,7 +247,7 @@ function CustomAppVersionSubmenu({
   const [github, setGithub] = useState<CustomAppGithubAuth | null>(null);
   const [accessUnreadable, setAccessUnreadable] = useState(false);
   // Public apps are open to everyone, so only Labs apps wait on a sign-in and an access check.
-  const usesLabs = customAppUsesLabs(appId);
+  const usesLabs = customAppUsesLabs(appId, record);
   const hasAccess = !usesLabs || github?.labsAccess === "allowed";
   const canTransferMods = saveAsModAvailable(appId, record, hasAccess);
   const [deviceCode, setDeviceCode] = useState<CustomAppGithubSignIn | null>(null);

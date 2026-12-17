@@ -186,3 +186,23 @@ it("mixes Craft apps with other editors across the category promos", async () =>
     );
   }
 });
+
+it.each(["openpencil", "openslide"])(
+  "opens %s from its Discover promo with a three-image gallery",
+  async (id) => {
+    await page.viewport(1280, 800);
+    pending();
+    await using screen = await render(store("store"));
+    const rail = screen.getByRole("region", { name: "Featured", exact: true });
+    const tile = rail.element().querySelector<HTMLElement>('[data-art="' + id + '"]')!;
+    expect(tile, id).toBeTruthy();
+    tile.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+    await Promise.all([...tile.querySelectorAll("img")].map((img) => img.decode()));
+    tile.querySelector("button")!.click();
+    const photos = screen.getByRole("group", { name: "Screenshots" });
+    await expect.element(photos).toBeVisible();
+    const imgs = Array.from(photos.element().querySelectorAll("img"));
+    expect(imgs).toHaveLength(3);
+    await Promise.all(imgs.map((img) => img.decode()));
+  },
+);
