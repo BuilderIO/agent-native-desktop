@@ -2,7 +2,6 @@ import "~/index.css";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
@@ -164,13 +163,10 @@ it.each([true, "fails"] as const)(
       await vi.waitFor(() => expect(actions).toContain("editorStock"));
       const state = () => JSON.parse(screen.getByTestId("library").element().textContent!);
       if (stock === true) {
-        const dialog = page.getByRole("dialog", {
-          name: "Want to install any extensions as well?",
-        });
-        await dialog.getByRole("button", { name: "Open Squoosh", exact: true }).click();
         await vi.waitFor(() =>
           expect(state().tabs).toContainEqual([app.id, "t3code://squoosh.artcraft.invalid/"]),
         );
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
       } else {
         // The failed download ends Get before the picker's Open, with Retry.
         await expect.element(screen.getByText(/Could not download Squoosh/).first()).toBeVisible();
