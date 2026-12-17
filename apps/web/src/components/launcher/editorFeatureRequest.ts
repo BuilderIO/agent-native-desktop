@@ -238,7 +238,7 @@ export async function prepareEditorSource(
   current: () => boolean,
   activeWorkspace?: string,
   onPreparing?: () => void,
-  auto?: boolean,
+  authorized?: boolean,
 ) {
   if (!current()) return "stale";
   let workspace = activeWorkspace;
@@ -246,7 +246,7 @@ export async function prepareEditorSource(
     const operation =
       id === t3App.id
         ? { action: "prepare" as const }
-        : { action: "editorPrepare" as const, id, ...(auto ? { auto } : {}) };
+        : { action: "editorPrepare" as const, id, ...(authorized ? { authorized } : {}) };
     const prepared = await (onPreparing ? source(operation, onPreparing) : source(operation));
     if (!current()) return "stale";
     if (prepared.setupIssue === "cancelled") return "cancelled";

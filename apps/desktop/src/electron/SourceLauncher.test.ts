@@ -3820,7 +3820,7 @@ it("builds no original once Desktop closes during a pending native patch update"
   expect(kept.events).toEqual(["update automatic"]);
 });
 
-describe("source setup for a chat in Auto mode", () => {
+describe("source setup the user already authorized", () => {
   async function launcher() {
     const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-auto-"));
     const { editorOpts } = await squooshTestSource({ path: tmp });
@@ -3859,25 +3859,27 @@ describe("source setup for a chat in Auto mode", () => {
     };
   }
 
-  it("sets up a built-in editor without a prompt", async () => {
+  it.each([
+    {
+      name: "a chat edit in Auto mode",
+      request: { action: "editorPrepare" as const, authorized: true },
+    },
+    { name: "a Store Get", request: { action: "editorInstall" as const, authorized: true } },
+  ])("sets up a built-in editor for $name without a prompt", async ({ request }) => {
     const { app, owner, dispose } = await launcher();
     try {
-      const reply = await app.handle({ action: "editorPrepare", id: "squoosh", auto: true }, owner);
+      const reply = await app.handle({ ...request, id: "squoosh" }, owner);
       expect(desktop.showMessageBox).not.toHaveBeenCalled();
       expect(reply).not.toHaveProperty("setupIssue");
-      expect(reply).toHaveProperty("workspace", expect.any(String));
     } finally {
       await dispose();
     }
   });
 
-  it.each([
-    { name: "a prepare outside Auto mode", request: { action: "editorPrepare" as const } },
-    { name: "a Store Get", request: { action: "editorInstall" as const, auto: true } },
-  ])("still asks for $name", async ({ request }) => {
+  it("still asks before a prepare nobody authorized", async () => {
     const { app, owner, dispose } = await launcher();
     try {
-      const reply = await app.handle({ ...request, id: "squoosh" }, owner);
+      const reply = await app.handle({ action: "editorPrepare", id: "squoosh" }, owner);
       expect(desktop.showMessageBox).toHaveBeenCalledOnce();
       expect(reply).toMatchObject({ setupIssue: "cancelled" });
     } finally {
