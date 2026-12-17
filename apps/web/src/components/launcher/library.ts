@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
@@ -55,7 +56,7 @@ const excalidraw: ArtcraftApp = {
 };
 export const t3App: ArtcraftApp = {
   id: "t3",
-  name: "T3",
+  name: T3_APP_NAME,
   get summary() {
     return m(msg("Customize the code editor and agent workspace."));
   },
@@ -1082,7 +1083,22 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
   if (session.library.installed[app.id]) return true;
   const opening = pendingAppSetup(app.id);
   if (opening) return (await opening) && !signal.aborted;
-  if (session.busy) return false;
+  // Another app's open or check holds the launcher. Wait for it, in order, instead of
+  // failing the click, then start from the state it left.
+  if (session.busy) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        off();
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const off = subscribe(() => {
+        if (!session.busy) done();
+      });
+      signal.addEventListener("abort", done, { once: true });
+    });
+    return acquireForMod(app, signal);
+  }
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
   await acquire(app, action, undefined, false, undefined, signal);
   return !signal.aborted && !!session.library.installed[app.id];

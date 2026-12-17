@@ -405,7 +405,9 @@ it("renders the Apps grid popover inside OverlayPortalHost above AppViewHost whe
   const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
   expect(navLayer?.querySelector('button[aria-label="Close apps"]')).toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Open Team Chat"]')).not.toBeNull();
+  expect(
+    overlayLayer?.querySelector('button[aria-label="Open Agent-Native Team Chat"]'),
+  ).not.toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Connect workspace"]')).not.toBeNull();
 });
 
@@ -528,7 +530,7 @@ it("shows the Apps grid bubble beside the blank-chat composer and opens the shee
   });
   const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
   expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Open Mail"]')).not.toBeNull();
+  expect(overlayLayer?.querySelector('button[aria-label="Open Agent-Native Mail"]')).not.toBeNull();
   expect(overlayLayer?.querySelector('button[aria-label="Open Browser"]')).not.toBeNull();
 });
 

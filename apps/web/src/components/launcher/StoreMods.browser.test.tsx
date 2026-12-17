@@ -131,7 +131,7 @@ it("keeps refresh available when a search misses a newly reviewed mod", async ()
     [{ action: "catalog" }],
   ]);
 
-  const refresh = screen.getByRole("button", { name: "Refresh T3 mods" });
+  const refresh = screen.getByRole("button", { name: "Refresh T3 Code mods" });
   await refresh.click();
   await expect.element(screen.getByText(/Could not refresh team mods/)).toBeVisible();
   await expect.element(empty).not.toBeInTheDocument();
@@ -195,7 +195,7 @@ function managementView() {
   );
 }
 
-it("adds two T3 mods and an editor without blocking the next card, and reconnects after leaving", async () => {
+it("adds two T3 Code mods and an editor without blocking the next card, and reconnects after leaving", async () => {
   await page.viewport(1050, 700);
   const base = "0".repeat(40);
   const mods = ["Compact rows", "Duplicate titles"].map((name) => ({
@@ -329,7 +329,7 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
   const filter = page.getByRole("combobox", { name: "Filter by app" });
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
   await filter.click();
-  await expect.element(page.getByRole("option", { name: "T3", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: "T3 Code", exact: true })).toBeVisible();
   await page.getByRole("option", { name: "Squoosh", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Squoosh");
   await expect
@@ -421,7 +421,7 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
   try {
     await using screen = await render(view);
     const remove = screen.getByRole("button", { name: "Manage Inbox" });
-    const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
+    const notice = screen.getByText("Changes saved. Reopen T3 Code to apply them.");
     const finish = async () => {
       installed = operation === "undo";
       operation = undefined;

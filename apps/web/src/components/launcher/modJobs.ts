@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
@@ -208,10 +209,13 @@ export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
   const names = job.items.map((item) => item.name).join(", ");
   const reason = resolve(MOD_JOB_FAILURE_TEXT[job.failure ?? "unknown"]);
   if (job.kind === "t3-update") {
-    if (job.status === "succeeded") return resolve(msg("Updated T3 and replayed your mods"));
-    if (job.status === "cancelled") return resolve(msg("Cancelled the T3 update"));
-    if (job.status === "failed") return resolve(msg("Updating T3 failed. {reason}", { reason }));
-    return resolve(msg("Updating T3 and replaying your mods"));
+    if (job.status === "succeeded")
+      return resolve(msg("Updated {appName} and replayed your mods", { appName: T3_APP_NAME }));
+    if (job.status === "cancelled")
+      return resolve(msg("Cancelled the {appName} update", { appName: T3_APP_NAME }));
+    if (job.status === "failed")
+      return resolve(msg("Updating {appName} failed. {reason}", { appName: T3_APP_NAME, reason }));
+    return resolve(msg("Updating {appName} and replaying your mods", { appName: T3_APP_NAME }));
   }
   const update = job.kind === "update";
   if (job.status === "succeeded") {
@@ -234,7 +238,8 @@ export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
 
 /** Threads can outlive the local activity list. Never persist a transient status as their title. */
 export function modJobTitle(job: ModJob): string {
-  const names = job.kind === "t3-update" ? "T3" : job.items.map((item) => item.name).join(", ");
+  const names =
+    job.kind === "t3-update" ? T3_APP_NAME : job.items.map((item) => item.name).join(", ");
   return (m(msg("Mods")) + " · " + names).slice(0, 80);
 }
 

@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { msg, useMessages } from "gt-react";
 import {
   CalendarPlusIcon,
@@ -27,7 +28,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     ],
     [
       msg("Local and open source"),
-      msg("Agent Native builds the pinned MIT-licensed source locally with no account required."),
+      msg("Agent-Native builds the pinned MIT-licensed source locally with no account required."),
       msg("It is an unofficial build that Super Productivity's authors do not make or endorse."),
     ],
   ],
@@ -615,7 +616,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     ],
     [
       msg("Open source"),
-      msg("Agent Native builds the GPL-3.0 source on your Mac, so you can edit it and revert."),
+      msg("Agent-Native builds the GPL-3.0 source on your Mac, so you can edit it and revert."),
       msg("It is an unofficial build that Mailspring's authors do not make or endorse."),
     ],
   ],
@@ -890,7 +891,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Scrub through a sequence or play it back to judge the pacing."),
     ],
     [
-      msg("Working in Agent Native"),
+      msg("Working in Agent-Native"),
       msg("Open one local Studio project, edit it and preview the result."),
       msg(
         "The embedded editor has no export command. Use the full HyperFrames toolchain to render an MP4.",
@@ -911,7 +912,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Mods change only this window on this device. They never edit your PostHog project."),
     ],
     [
-      msg("Working in Agent Native"),
+      msg("Working in Agent-Native"),
       msg("Mention @Claude on a selected chart to ask about the numbers it shows."),
       msg("Sign in with your PostHog account. Your project data stays in PostHog Cloud."),
     ],
@@ -1023,7 +1024,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Keys and sessions stay in a private profile on this computer."),
     ],
     [
-      msg("Working in Agent Native"),
+      msg("Working in Agent-Native"),
       msg(
         "Runs the OpenCode release and its web interface locally. Sign-in pages that open a browser window are not supported, so use an API key.",
       ),
@@ -1243,11 +1244,11 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
   ],
   corners: [
     msg("Compare the shape of buttons and inputs in the preview."),
-    msg("The change applies wherever T3 uses its shared control radius."),
+    msg("The change applies wherever {appName} uses its shared control radius."),
   ],
   scrollbar: [
     msg("Try dragging the handle in a long conversation."),
-    msg("The width applies across views that use T3’s shared scrollbar style."),
+    msg("The width applies across views that use {appName}’s shared scrollbar style."),
   ],
 };
 
@@ -1327,7 +1328,7 @@ export function StoreHighlights({ id }: { id: string }) {
               aria-hidden="true"
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
             />
-            <span>{m(point)}</span>
+            <span>{m(point, { appName: T3_APP_NAME })}</span>
           </li>
         ))}
       </ul>

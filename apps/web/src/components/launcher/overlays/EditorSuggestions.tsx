@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useGT } from "gt-react";
 import {
   Grid2X2Icon,
@@ -143,7 +144,7 @@ export function EditorSuggestions({
               : editing
                 ? gt("What would you change in {name}?", { name: app.name })
                 : isT3
-                  ? gt("What would you change in T3?")
+                  ? gt("What would you change in {appName}?", { appName: T3_APP_NAME })
                   : gt("What would you like to build?")}
           </p>
         )}

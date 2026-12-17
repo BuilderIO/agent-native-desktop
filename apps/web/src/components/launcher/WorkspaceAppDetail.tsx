@@ -17,7 +17,7 @@ import { GitHubStars, ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
 import { StoreCapability } from "./StoreCapability";
 import { AppDetailTabs } from "./AppDetailTabs";
-import { workspaceAppName } from "./appNames";
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import { featuredPitch } from "./storeFeatured";
 import { BuiltInMods } from "./StoreMods";
 
@@ -64,7 +64,7 @@ export function WorkspaceModsButton({ app }: { readonly app: ShellAppEntry }) {
       </Tooltip>
       <SheetPopup>
         <SheetHeader>
-          <SheetTitle>{gt("{name} mods", { name: app.displayName })}</SheetTitle>
+          <SheetTitle>{gt("{name} mods", { name: workspaceAppName(app) })}</SheetTitle>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
           <BuiltInMods sidebar query="" catalogId={app.catalogId} />

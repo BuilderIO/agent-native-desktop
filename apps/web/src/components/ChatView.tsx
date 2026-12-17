@@ -421,6 +421,7 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
+import { registerChatTabController } from "./chat/chatTabControl";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
@@ -3281,6 +3282,37 @@ export default function ChatView(props: ChatViewProps) {
                 ? gt("Available once the thread's worktree is set up.")
                 : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
+  // Agent tab requests run the same actions as the tab strip. These read the latest availability.
+  const agentOpenBrowserStable = useStableCallback((): boolean => {
+    if (!canOperatePreview || compactComposer) return false;
+    createBrowserSurfaceStable();
+    return true;
+  });
+  const agentOpenSideChatStable = useStableCallback(async (): Promise<boolean> => {
+    if (!sideChatsOffered || !isServerThread) return false;
+    await sideChat.open();
+    return true;
+  });
+  const agentEnvironmentId = activeThreadRef?.environmentId;
+  const agentThreadId = activeThreadRef?.threadId;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes this chat's own tab actions for agent tab requests
+  useEffect(() => {
+    if (!agentEnvironmentId || !agentThreadId) return undefined;
+    return registerChatTabController({
+      threadRef: { environmentId: agentEnvironmentId, threadId: agentThreadId },
+      activate: activateRightPanelSurfaceStable,
+      close: closeRightPanelSurface,
+      openBrowser: agentOpenBrowserStable,
+      openSideChat: agentOpenSideChatStable,
+    });
+  }, [
+    agentEnvironmentId,
+    agentThreadId,
+    activateRightPanelSurfaceStable,
+    closeRightPanelSurface,
+    agentOpenBrowserStable,
+    agentOpenSideChatStable,
+  ]);
   useSideToolBridge({
     enabled: launcherPreview && !embedded,
     offered: {

@@ -2,6 +2,8 @@ import {
   AppAcquireRequest,
   AppImportRequest,
   AppAcquireResult,
+  ChatTabsRequest,
+  ChatTabsResult,
   EditorChartReadResult,
   EditorBackgroundRequest,
   EditorSceneUpdateRequest,
@@ -442,6 +444,21 @@ const AppGetTool = Tool.make("agent_native_app_get", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const TabsTool = Tool.make("agent_native_tabs", {
+  ...shared,
+  description:
+    "List or change this chat's tabs through the tab strip's own actions. list returns each tab id and kind (app:<id>, browser:<id>, thread side chats) and the active one. activate switches to a tab id without touching its draft, selection or conversation. close closes one tab id; a browser or terminal may wait for the person to confirm. openBrowser and openSideChat add a new tab. Open or return to an app with agent_native_app_get action open. Always list first and pass an exact id.",
+  parameters: Schema.Struct({
+    action: ChatTabsRequest.fields.action,
+    surfaceId: ChatTabsRequest.fields.surfaceId,
+  }),
+  success: ChatTabsResult,
+})
+  .annotate(Tool.Title, "Chat tabs")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   ...shared,
   description:
@@ -455,6 +472,7 @@ const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const AgentNativeAppsToolkit = Toolkit.make(
+  TabsTool,
   CreateContentTool,
   GitContextTool,
   EditSelectionTool,

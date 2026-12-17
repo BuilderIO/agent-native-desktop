@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import { Menu } from "@base-ui/react/menu";
 import {
   MenuItemText,
@@ -278,8 +279,8 @@ export function WorkspaceSidebarApps({
           apps: appsLabel,
           pinned: gt("Pinned"),
           pinnedHint: gt("Apps you pinned, from any workspace"),
-          pin: (entry) => gt("Pin {app}", { app: entry.displayName }),
-          unpin: (entry) => gt("Unpin {app}", { app: entry.displayName }),
+          pin: (entry) => gt("Pin {app}", { app: workspaceAppName(entry) }),
+          unpin: (entry) => gt("Unpin {app}", { app: workspaceAppName(entry) }),
           pinTooltip: gt("Pin", { $context: "verb, pins an app" }),
           unpinTooltip: gt("Unpin", { $context: "verb, unpins an app" }),
           manage: (workspace) => gt("Manage {workspace}", { workspace }),
