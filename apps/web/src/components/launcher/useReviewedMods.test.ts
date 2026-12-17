@@ -12,7 +12,13 @@ vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: [] }),
   pendingAppSetup,
   activeEditor: () => null,
-  editors: [{ id: "t3" }, { id: "excalidraw" }, { id: "hyperframes" }],
+  editors: [
+    { id: "t3" },
+    { id: "excalidraw" },
+    { id: "hyperframes" },
+    { id: "squoosh" },
+    { id: "pdfcraft" },
+  ],
   acquireForMod: async () => true,
 }));
 vi.mock("@tanstack/react-router", async (load) => ({
@@ -250,6 +256,83 @@ it("notes an updated mod as a change for the open app, since it stays installed"
     expect(noteModChanges).toHaveBeenLastCalledWith([
       expect.objectContaining({ id: row.id, appId: "excalidraw" }),
     ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps an in-flight reviewedInstall authoritative across a concurrent idle poll and isolates sibling IPC rejections", async () => {
+  const squoosh: ReviewedMod = {
+    id: "squoosh:batch-race",
+    appId: "squoosh",
+    name: "Batch compression",
+    description: "Batch compression",
+    phase: "idle",
+    installed: false,
+    canUndo: false,
+  };
+  const pdf: ReviewedMod = {
+    id: "pdfcraft:ocr-reject",
+    appId: "pdfcraft",
+    name: "Compare OCR",
+    description: "Compare OCR",
+    phase: "idle",
+    installed: false,
+    canUndo: false,
+  };
+  const squooshGate = Promise.withResolvers<void>();
+  let squooshInstalled = false;
+  source
+    .mockReset()
+    .mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+      if (action === "reviewedInstall" && ids?.[0] === pdf.id) {
+        throw new Error("Check your connection and try again.");
+      }
+      if (action === "reviewedInstall" && ids?.[0] === squoosh.id) {
+        await squooshGate.promise;
+        squooshInstalled = true;
+      }
+      return {
+        reviewedStatus: {
+          items: [
+            {
+              ...squoosh,
+              installed: squooshInstalled,
+              phase: squooshInstalled ? "installed" : "idle",
+            },
+            pdf,
+          ],
+          busy: false,
+          canRetry: false,
+        },
+      };
+    });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    const { jobSummary } = await import("./modJobs");
+    await snapshot().refresh();
+    const squooshRun = snapshot().install([squoosh.id]);
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "reviewedInstall", ids: [squoosh.id] }),
+      ),
+    );
+    // A concurrent idle poll AND a sibling IPC rejection must not fail squoosh.
+    await snapshot().refresh();
+    await snapshot().install([pdf.id]);
+    squooshGate.resolve();
+    await squooshRun;
+
+    const squooshRow = snapshot().items.find((r) => r.id === squoosh.id);
+    const pdfRow = snapshot().items.find((r) => r.id === pdf.id);
+    expect(squooshRow?.installed).toBe(true);
+    expect(squooshRow?.phase).toBe("installed");
+    expect(pdfRow?.phase).toBe("failed");
+    const pdfJob = modJobStore.list().find((j) => j.items.some((i) => i.id === pdf.id));
+    expect(pdfJob?.status).toBe("failed");
+    expect(pdfJob?.failure).toBe("network");
+    expect(jobSummary(pdfJob!)).toContain("Check your connection and try again.");
   } finally {
     vi.unstubAllGlobals();
   }

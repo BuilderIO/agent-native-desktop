@@ -268,3 +268,89 @@ it("runs back-to-back updates one at a time and shows the second as queued", asy
   idleWaiters.splice(0).forEach((resolve) => resolve());
   await Promise.all([first, second]);
 });
+
+it("does not reject an unsubmitted Get on a stale idle poll, and isolates submission failures with classified toast reasons", async () => {
+  const { enqueueGet, markGetSubmitted, observeGets, rejectGetSubmission } =
+    await import("./reviewedGetQueue");
+  const { jobSummary } = await import("./modJobs");
+  mocks.activeEditor.mockReturnValue(null);
+  mocks.currentModAppChat.mockReturnValue(null);
+
+  const first: ReviewedMod = {
+    id: "figcraft:first",
+    appId: "figcraft",
+    name: "First mod",
+    description: "First",
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  };
+  const second: ReviewedMod = {
+    id: "t3:second",
+    appId: "t3",
+    name: "Second mod",
+    description: "Second",
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  };
+  let status: ReviewedStatus = { busy: false, canRetry: false, items: [first, second] };
+  const firstStarted = Promise.withResolvers<void>();
+  const firstGate = Promise.withResolvers<void>();
+  const secondStarted = Promise.withResolvers<void>();
+  const secondGate = Promise.withResolvers<void>();
+
+  const doneFirst = enqueueGet({
+    item: first,
+    router,
+    host,
+    catalog: status.items,
+    install: async () => {
+      firstStarted.resolve();
+      await firstGate.promise;
+      markGetSubmitted(first.id);
+      status = {
+        busy: false,
+        canRetry: false,
+        items: [{ ...first, installed: true, phase: "installed" }, second],
+      };
+      modJobStore.observe(observeGets(status));
+    },
+    refresh: async () => {},
+    latest: () => status.items.find((r) => r.id === first.id),
+  });
+  const doneSecond = enqueueGet({
+    item: second,
+    router,
+    host,
+    catalog: status.items,
+    install: async () => {
+      secondStarted.resolve();
+      await secondGate.promise;
+    },
+    refresh: async () => {},
+    latest: () => status.items.find((r) => r.id === second.id),
+  });
+
+  await Promise.all([firstStarted.promise, secondStarted.promise]);
+  // A stale idle poll arriving BEFORE either reviewedInstall registers on the host must not fail either Get.
+  const observed = observeGets({ busy: false, canRetry: false, items: [first, second] });
+  expect(observed.items.every((item) => item.phase !== "failed")).toBe(true);
+
+  // Failing the second submission must reject ONLY the second mod with its classified disk-space reason.
+  rejectGetSubmission(second.id, "Not enough free space. Free space and retry this install.");
+  secondGate.resolve();
+  await doneSecond;
+
+  const failedJob = modJobStore.list().find((j) => j.items.some((i) => i.id === second.id));
+  expect(failedJob?.status).toBe("failed");
+  expect(failedJob?.failure).toBe("disk-space");
+  expect(jobSummary(failedJob!)).toMatch(/freeing space/i);
+  expect(jobSummary(failedJob!)).not.toContain("The install did not finish.");
+
+  // Meanwhile the first mod finishes cleanly once its reviewedInstall returns.
+  firstGate.resolve();
+  await doneFirst;
+  const succeededJob = modJobStore.list().find((j) => j.items.some((i) => i.id === first.id));
+  expect(succeededJob?.status).toBe("succeeded");
+});
