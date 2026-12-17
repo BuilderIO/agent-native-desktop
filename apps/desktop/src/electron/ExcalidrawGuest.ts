@@ -19,7 +19,12 @@ function installDrawing(origin: string, url: string) {
     // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
     target = available() ? crypto.randomUUID() : null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
-    port?.postMessage({ type: "canvas", target, codeWindow: !!codeWindowApi() });
+    // Which elements the board holds, so a reload of the same drawing can be told from another.
+    const ids = target && readScene ? readScene().map((item) => item.id) : undefined;
+    let hash = 0;
+    for (const char of ids?.join(",") ?? "") hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
+    const fingerprint = ids && ids.length + ":" + (hash >>> 0).toString(16);
+    port?.postMessage({ type: "canvas", target, codeWindow: !!codeWindowApi(), fingerprint });
     syncSelection();
   };
 

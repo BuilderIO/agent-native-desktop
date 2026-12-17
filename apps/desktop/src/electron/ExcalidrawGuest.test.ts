@@ -1400,6 +1400,38 @@ it("refuses an agent edit to a label the person is typing in, and says why", () 
   expect(elements.find((item) => item.id === "label")).toMatchObject({ originalText: "Agent" });
 });
 
+it("announces a fingerprint of the board's elements that a reload of the same drawing repeats", () => {
+  let elements: { id: string; type: string; version: number }[] = [
+    { id: "box", type: "rectangle", version: 1 },
+    { id: "note", type: "text", version: 1 },
+  ];
+  const latest = (guest: ReturnType<typeof drawingGuest>) =>
+    guest.port.postMessage.mock.calls.findLast(([data]) => data.type === "canvas")?.[0].fingerprint;
+  const first = drawingGuest({ getNonDeletedElements: () => elements }, () => {}, url, {});
+  const again = drawingGuest({ getNonDeletedElements: () => [...elements] }, () => {}, url, {});
+  const before = latest(first);
+  expect(before).toMatch(/^2:[0-9a-f]+$/);
+  expect(latest(again)).toBe(before);
+  elements = [...elements, { id: "arrow", type: "arrow", version: 1 }];
+  const other = drawingGuest({ getNonDeletedElements: () => elements }, () => {}, url, {});
+  expect(latest(other)).not.toBe(before);
+  const swapped = drawingGuest(
+    {
+      getNonDeletedElements: () => [
+        { id: "other-box", type: "rectangle", version: 1 },
+        { id: "other-note", type: "text", version: 1 },
+      ],
+    },
+    () => {},
+    url,
+    {},
+  );
+  expect(latest(swapped)).toMatch(/^2:/);
+  expect(latest(swapped)).not.toBe(before);
+  const empty = drawingGuest({ getNonDeletedElements: () => [] }, () => {}, url, {});
+  expect(latest(empty)).toMatch(/^0:/);
+});
+
 it("refuses an agent edit mid drag, resize or rotate, changes nothing, and applies once on release", () => {
   type Item = Record<string, unknown> & { id: string; version: number };
   let elements: Item[] = [

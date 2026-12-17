@@ -53,6 +53,8 @@ type Editor = {
   scene: (input: SceneRequest) => Promise<Sent & { data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
+  // What the guest says the board holds, so a reload of the same drawing can be told apart.
+  fingerprint?: string | undefined;
   codeWindow?: boolean;
   lastFrames?:
     | { threadId: string; groups: Creation["elements"][]; awaitingCanvas: boolean }
@@ -77,7 +79,13 @@ const editors = new Map<string, Editor>();
 const RELOAD_WINDOW_MS = 15_000;
 const reloadedGrants = new Map<
   string,
-  { grant: Grant; origin: string; environment: string | null; at: number }
+  {
+    grant: Grant;
+    origin: string;
+    environment: string | null;
+    fingerprint: string;
+    at: number;
+  }
 >();
 
 // A guest never supplies model instructions or a reusable tool target. Bind one
@@ -708,12 +716,21 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   editors.set(id, bridge);
   port.onmessage = ({ data }) => {
     if (data?.type === "canvas") {
-      const stashed = reloadedGrants.get(id);
-      reloadedGrants.delete(id);
+      const fingerprint =
+        typeof data.fingerprint === "string" && /^[0-9]{1,6}:[0-9a-f]{1,8}$/.test(data.fingerprint)
+          ? data.fingerprint
+          : undefined;
+      bridge.fingerprint = fingerprint;
+      // A guest that has not got a board yet announces none: keep waiting for the real one.
+      const announced = typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target);
+      const stashed = announced ? reloadedGrants.get(id) : undefined;
+      if (announced) reloadedGrants.delete(id);
       const carried =
         stashed &&
+        fingerprint &&
         stashed.origin === origin &&
         stashed.environment === environment &&
+        stashed.fingerprint === fingerprint &&
         Date.now() - stashed.at <= RELOAD_WINDOW_MS
           ? stashed.grant
           : undefined;
@@ -896,11 +913,12 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     );
     const newest = Math.max(...live.map((grant) => grant.at));
     const [only, ...rest] = live.filter((grant) => grant.at === newest);
-    if (drawing && only && !rest.length)
+    if (drawing && only && !rest.length && bridge.fingerprint)
       reloadedGrants.set(id, {
         grant: only,
         origin,
         environment,
+        fingerprint: bridge.fingerprint,
         at: Date.now(),
       });
     publishAppSelection(key, id, name, null);
