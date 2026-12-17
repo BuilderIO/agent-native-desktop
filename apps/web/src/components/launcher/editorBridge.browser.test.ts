@@ -18,7 +18,7 @@ import {
   registerAppCaptureTarget,
   registerWorkspaceAppAssistantMentions,
 } from "@agent-native/shell";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import {
   attachEditorBridge,
@@ -1316,6 +1316,193 @@ it("names each create refusal with one bounded reason for the local trace", asyn
     port?.close();
     setEditor(null);
   }
+});
+
+// The chat sent its prompt, then a mod install reloaded the board mid-turn. The model's first
+// create must land on the reloaded board exactly once, without replaying anything. The carried
+// create target moves only to the same slot, origin, environment and thread inside the reload window.
+describe("a create target across a mid-turn reload", () => {
+  const origin = "https://excalidraw.com";
+  const key = "editor:excalidraw";
+  const other = "22345678-abcd-4000-8012-123456789012";
+  const sent: unknown[] = [];
+  const mounts: { stop: () => void; port?: MessagePort | undefined }[] = [];
+  const mount = (guestOrigin = origin) => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const guest = frame.contentWindow!;
+    const mounted: { port?: MessagePort | undefined; stop: () => void } = { stop: () => {} };
+    guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
+      if (!(ports?.[0] instanceof MessagePort)) return;
+      const port = ports[0];
+      mounted.port = port;
+      port.onmessage = ({ data }) => {
+        if (data.type !== "createContent") return;
+        sent.push(data);
+        port.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+      };
+    };
+    const clear = registerAppCaptureTarget({
+      key,
+      appId: "excalidraw",
+      appName: "excalidraw",
+      token: "mounted",
+      kind: "editor-frame",
+      getElement: () => frame,
+    });
+    const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", guestOrigin + "/")!;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: guestOrigin,
+        source: guest,
+        data: { channel: "excalidraw:ready" },
+      }),
+    );
+    mounted.stop = () => (detach(), clear(), frame.remove());
+    mounts.push(mounted);
+    return mounted;
+  };
+  const create = (token: string, thread = "thread") =>
+    createVisibleContentResult(
+      {
+        operation: "createContent",
+        target: token,
+        confirm: false,
+        elements: [{ type: "ellipse", x: 0, y: 0, width: 80, height: 80, color: "#ff8800" }],
+      },
+      thread,
+      "local",
+      visible,
+    );
+  // A guest message is handled in order: once the marker lands, the canvas before it has too.
+  const settle = async (mounted: { port?: MessagePort | undefined }, id: string) => {
+    mounted.port!.postMessage({
+      type: "selection",
+      item: { id, documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
+    });
+    await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe(id));
+  };
+  const sendPrompt = async () => {
+    sent.length = 0;
+    const first = mount();
+    setEditor("excalidraw", true);
+    first.port!.postMessage({ type: "canvas", target }, []);
+    const context = await vi.waitFor(() => {
+      const prepared = appViewContextForSend("Draw an HTTP diagram", null, "test", new Set(), {
+        editor: editorForSend("thread", "local"),
+      });
+      expect(prepared?.record.payload).toHaveProperty("createTarget");
+      return prepared!;
+    });
+    context.markDelivered();
+    return { first, token: (context.record.payload as { createTarget: string }).createTarget };
+  };
+  const cleanup = () => {
+    vi.useRealTimers();
+    for (const mounted of mounts.splice(0)) (mounted.stop(), mounted.port?.close());
+    setEditor(null);
+  };
+  const scenario = (name: string, run: () => Promise<void>) =>
+    it(name, async () => {
+      try {
+        await run();
+      } finally {
+        cleanup();
+      }
+    });
+
+  scenario("applies the first create once on the reloaded board and refuses a reuse", async () => {
+    const { first, token } = await sendPrompt();
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other }, []);
+    await vi.waitFor(async () => expect(await create(token)).toEqual({ applied: true }));
+    expect(sent).toHaveLength(1);
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    // A later reload cannot bring the spent target back.
+    second.stop();
+    const third = mount();
+    third.port!.postMessage({ type: "canvas", target }, []);
+    third.port!.postMessage({
+      type: "selection",
+      item: { id: "third", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
+    });
+    await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("third"));
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toHaveLength(1);
+  });
+
+  scenario("does not move to another thread", async () => {
+    const { first, token } = await sendPrompt();
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other }, []);
+    await settle(second, "m1");
+    expect(await create(token, "other-thread")).toEqual({
+      applied: false,
+      reason: "grant-revoked",
+    });
+    expect(sent).toEqual([]);
+  });
+
+  scenario("does not move to another edition or origin", async () => {
+    const { first, token } = await sendPrompt();
+    first.stop();
+    const second = mount(location.protocol + "//excalidraw.artcraft.invalid");
+    second.port!.postMessage({ type: "canvas", target: other }, []);
+    await settle(second, "m2");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
+
+  scenario("does not move when the next board shows up after the reload window", async () => {
+    vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
+    const { first, token } = await sendPrompt();
+    first.stop();
+    vi.setSystemTime(new Date("2030-01-01T00:00:16Z"));
+    try {
+      const second = mount();
+      second.port!.postMessage({ type: "canvas", target: other }, []);
+      await settle(second, "m3");
+      expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    } finally {
+      vi.setSystemTime(new Date());
+    }
+    expect(sent).toEqual([]);
+  });
+
+  scenario("does not move an expired create target", async () => {
+    vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
+    const { first, token } = await sendPrompt();
+    // The reload lands inside the window, but the target ran out of time in between.
+    vi.setSystemTime(new Date("2030-01-01T00:04:58Z"));
+    first.stop();
+    vi.setSystemTime(new Date("2030-01-01T00:05:01Z"));
+    try {
+      const second = mount();
+      second.port!.postMessage({ type: "canvas", target: other }, []);
+      await settle(second, "m4");
+      expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    } finally {
+      vi.setSystemTime(new Date());
+    }
+    expect(sent).toEqual([]);
+  });
+
+  scenario("revokes the carried target when the reloaded board changes again", async () => {
+    const { first, token } = await sendPrompt();
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other }, []);
+    second.port!.postMessage({ type: "canvas", target }, []);
+    second.port!.postMessage({
+      type: "selection",
+      item: { id: "after", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
+    });
+    await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("after"));
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
 });
 
 // Controlled fixture: an outstanding Confirm while the guest publishes a new canvas target.
