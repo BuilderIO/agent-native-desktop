@@ -2,6 +2,7 @@ import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { splitApprovalSummaryDetail } from "@t3tools/shared/appActionApproval";
 import { msg, T, useMessages } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 import { memo, use, useState } from "react";
@@ -17,6 +18,7 @@ import {
   TimelineApprovalRow,
   TimelineApprovalBody,
   TimelineApprovalSecondary,
+  TimelineApprovalTitle,
 } from "./TimelineApproval";
 
 const APPROVAL_PRESENTATION = {
@@ -58,6 +60,8 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
     docked && approval.requestKind === "file-change"
       ? launcherApprovalPaths(approval.detail, workspaceRoot)
       : undefined;
+  const parsedSummary = relative ? null : splitApprovalSummaryDetail(approval.detail);
+  const hasCollapsibleDetail = Boolean(relative || parsedSummary);
   const [expanded, setExpanded] = useState(false);
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
@@ -77,18 +81,37 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         />
       }
       label={
-        <code
-          aria-label={m(presentation.detailLabel)}
-          className="block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-          data-approval-detail={relative && !expanded ? "relative" : "complete"}
-          tabIndex={0}
-        >
-          {relative && !expanded ? relative : approval.detail || m(presentation.label)}
-        </code>
+        parsedSummary ? (
+          <div className="min-w-0">
+            <TimelineApprovalTitle
+              aria-label={m(presentation.detailLabel)}
+              data-approval-detail={expanded ? "complete" : "summary"}
+            >
+              {parsedSummary.summary}
+            </TimelineApprovalTitle>
+            {expanded ? (
+              <code
+                className="mt-1.5 block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-muted-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+                tabIndex={0}
+              >
+                {parsedSummary.rawDetail}
+              </code>
+            ) : null}
+          </div>
+        ) : (
+          <code
+            aria-label={m(presentation.detailLabel)}
+            className="block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            data-approval-detail={relative && !expanded ? "relative" : "complete"}
+            tabIndex={0}
+          >
+            {relative && !expanded ? relative : approval.detail || m(presentation.label)}
+          </code>
+        )
       }
     >
       <TimelineApprovalBody>
-        {relative ? (
+        {hasCollapsibleDetail ? (
           <InlineButton
             tone="muted"
             className="self-start"

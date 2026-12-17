@@ -744,3 +744,250 @@ export function describeAppTool(
   }
   return { appName, title, outcome };
 }
+
+const agentNativeToolPattern =
+  /(?:^|[._/]|__)(agent_native_(?:create_content|edit_selection|update_elements|set_canvas_background|app_call|app_open|app_get|app_import_github|app_open_recent|apply_source|prepare_source|dbeaver_script|tabs))$/;
+
+const pluralize = (count: number, singular: string, plural = `${singular}s`) =>
+  `${count} ${count === 1 ? singular : plural}`;
+
+function summarizeCanvasShapeCounts(elements: ReadonlyArray<unknown>): string {
+  const counts = new Map<string, number>();
+  let frames = 0;
+  const frameNames: string[] = [];
+  const itemNames: string[] = [];
+  for (const item of elements) {
+    if (typeof item !== "object" || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const type = typeof record.type === "string" ? record.type.toLowerCase() : "";
+    const label =
+      typeof record.name === "string" && record.name.trim()
+        ? shortText(record.name, 40)
+        : typeof record.text === "string" && record.text.trim()
+          ? shortText(record.text, 40)
+          : "";
+    if (type === "frame") {
+      frames++;
+      if (label && frameNames.length < 3 && !frameNames.includes(label)) frameNames.push(label);
+      continue;
+    }
+    if (label && itemNames.length < 3 && !itemNames.includes(label)) itemNames.push(label);
+    const kind =
+      type === "ellipse" && record.width !== undefined && record.width === record.height
+        ? "circle"
+        : type === "rectangle" ||
+            type === "ellipse" ||
+            type === "text" ||
+            type === "arrow" ||
+            type === "diamond" ||
+            type === "triangle"
+          ? type
+          : "object";
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  const shapeParts = Array.from(counts, ([kind, count]) =>
+    kind === "text" ? pluralize(count, "text item") : pluralize(count, kind),
+  );
+  if (frames > 0) {
+    const names = frameNames.length ? ` (${frameNames.join(", ")})` : "";
+    const withShapes = shapeParts.length ? ` with ${shapeParts.join(", ")}` : "";
+    return `Create ${pluralize(frames, "frame")}${names}${withShapes} in the open app.`;
+  }
+  const total = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
+  const breakdown = shapeParts.length ? ` (${shapeParts.join(", ")})` : "";
+  const sample = itemNames.length ? `: ${itemNames.join(", ")}` : "";
+  return `Add ${pluralize(total || elements.length, "editable object")}${breakdown} to the canvas${sample}.`;
+}
+
+export function summarizeAgentNativeToolCall(toolName: string, input: unknown): string | null {
+  const canonical = toolName.toLowerCase().match(agentNativeToolPattern)?.[1];
+  if (!canonical) return null;
+  const record =
+    typeof input === "object" && input !== null && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  switch (canonical) {
+    case "agent_native_create_content": {
+      const elements = Array.isArray(record.elements) ? record.elements : [];
+      return elements.length > 0
+        ? summarizeCanvasShapeCounts(elements)
+        : "Create editable content in the open app.";
+    }
+    case "agent_native_edit_selection": {
+      const changes: string[] = [];
+      if (typeof record.name === "string" && record.name.trim())
+        changes.push(`rename to "${shortText(record.name, 50)}"`);
+      if (typeof record.fill === "string" && record.fill.trim())
+        changes.push(`fill ${shortText(record.fill, 30)}`);
+      if (typeof record.opacity === "number" && Number.isFinite(record.opacity))
+        changes.push(`opacity ${Math.round(record.opacity * 100)}%`);
+      return changes.length > 0
+        ? `Edit the selected object (${changes.join(", ")}).`
+        : "Edit the selected object in the open app.";
+    }
+    case "agent_native_update_elements": {
+      const updates = Array.isArray(record.updates) ? record.updates : [];
+      return updates.length > 0
+        ? `Update ${pluralize(updates.length, "element")} in the open app.`
+        : "Update elements in the open app.";
+    }
+    case "agent_native_set_canvas_background": {
+      const color = typeof record.color === "string" ? shortText(record.color, 30) : "";
+      return color
+        ? `Change the canvas background to ${color}.`
+        : "Change the canvas background in the open app.";
+    }
+    case "agent_native_app_call": {
+      const described = describeAppTool("agent_native_app_call", record, undefined, "running");
+      return described?.title ?? null;
+    }
+    case "agent_native_app_open": {
+      const described = describeAppTool("agent_native_app_open", record, undefined, "running");
+      return described?.title ?? "Open an app.";
+    }
+    case "agent_native_app_get": {
+      const app =
+        typeof record.query === "string" && record.query.trim()
+          ? shortText(record.query, 60)
+          : typeof record.app === "string" && record.app.trim()
+            ? shortText(record.app, 60)
+            : "";
+      const action = record.action === "open" ? "Open" : "Install";
+      return app ? `${action} ${app}.` : `${action} an app.`;
+    }
+    case "agent_native_app_import_github": {
+      const repo =
+        typeof record.repo === "string" && record.repo.trim()
+          ? shortText(record.repo, 80)
+          : typeof record.url === "string" && record.url.trim()
+            ? shortText(record.url, 80)
+            : "";
+      return repo ? `Import ${repo} from GitHub.` : "Import an app from GitHub.";
+    }
+    case "agent_native_app_open_recent": {
+      const query =
+        typeof record.query === "string" && record.query.trim() ? shortText(record.query, 60) : "";
+      return query ? `Open recent item "${query}".` : "Open a recent item.";
+    }
+    case "agent_native_apply_source":
+      return "Build and apply your source edits to the open app.";
+    case "agent_native_prepare_source":
+      return "Prepare the open app's source files for editing.";
+    case "agent_native_dbeaver_script":
+      return "Write a SQL script in DBeaver.";
+    case "agent_native_tabs": {
+      const action = typeof record.action === "string" ? readableApprovalId(record.action) : "";
+      return action ? `Manage app tabs (${action}).` : "Manage open app tabs.";
+    }
+    default:
+      return null;
+  }
+}
+
+export interface ApprovalSummaryDetail {
+  readonly summary: string;
+  readonly rawDetail: string;
+}
+
+function tryParseJsonObject(text: string): Record<string, unknown> | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractTruncatedStringField(text: string, field: string): string | null {
+  const match = new RegExp(`"${field}"\\s*:\\s*"([^"\\\\]{1,120})"`).exec(text);
+  return match?.[1] ?? null;
+}
+
+export function splitApprovalSummaryDetail(
+  detail: string | null | undefined,
+): ApprovalSummaryDetail | null {
+  if (!detail) return null;
+  const trimmed = detail.trim();
+  if (!trimmed) return null;
+
+  // Format emitted by Pi / Claude bridges: "<plain-language summary>\n\n{...}"
+  const separatorIndex = trimmed.indexOf("\n\n");
+  if (separatorIndex > 0) {
+    const head = trimmed.slice(0, separatorIndex).trim();
+    const rest = trimmed.slice(separatorIndex + 2).trim();
+    if (
+      head.length > 0 &&
+      head.length <= 240 &&
+      !head.includes("\n") &&
+      !head.startsWith("{") &&
+      !head.startsWith("[") &&
+      (rest.startsWith("{") || rest.startsWith("["))
+    ) {
+      return { summary: head, rawDetail: detail };
+    }
+  }
+
+  // Format emitted by providers as "<toolName>: {...}"
+  const prefixed = /^([A-Za-z0-9_.:/-]+):\s*(\{[\s\S]*)$/.exec(trimmed);
+  if (prefixed) {
+    const toolName = prefixed[1]!;
+    const jsonPart = prefixed[2]!;
+    const parsed = tryParseJsonObject(jsonPart);
+    const summary = summarizeAgentNativeToolCall(
+      toolName,
+      parsed ?? {
+        ...(extractTruncatedStringField(jsonPart, "app")
+          ? { app: extractTruncatedStringField(jsonPart, "app") }
+          : {}),
+        ...(extractTruncatedStringField(jsonPart, "tool")
+          ? { tool: extractTruncatedStringField(jsonPart, "tool") }
+          : {}),
+      },
+    );
+    if (summary) return { summary, rawDetail: detail };
+  }
+
+  // Raw JSON payload without a summary prefix (e.g. agent_native_app_call writes or truncated canvas JSON)
+  if (trimmed.startsWith("{")) {
+    const parsed = tryParseJsonObject(trimmed);
+    if (parsed) {
+      if (typeof parsed.app === "string" && typeof parsed.tool === "string") {
+        const summary = summarizeAgentNativeToolCall("agent_native_app_call", parsed);
+        if (summary) return { summary, rawDetail: detail };
+      }
+      if (Array.isArray(parsed.elements)) {
+        const summary = summarizeAgentNativeToolCall("agent_native_create_content", parsed);
+        if (summary) return { summary, rawDetail: detail };
+      }
+      if (Array.isArray(parsed.updates)) {
+        const summary = summarizeAgentNativeToolCall("agent_native_update_elements", parsed);
+        if (summary) return { summary, rawDetail: detail };
+      }
+      if (
+        typeof parsed.target === "string" &&
+        (typeof parsed.name === "string" ||
+          typeof parsed.fill === "string" ||
+          typeof parsed.opacity === "number")
+      ) {
+        const summary = summarizeAgentNativeToolCall("agent_native_edit_selection", parsed);
+        if (summary) return { summary, rawDetail: detail };
+      }
+    } else {
+      const app = extractTruncatedStringField(trimmed, "app");
+      const tool = extractTruncatedStringField(trimmed, "tool");
+      if (app && tool) {
+        const summary = summarizeAgentNativeToolCall("agent_native_app_call", { app, tool });
+        if (summary) return { summary, rawDetail: detail };
+      }
+      if (/"target"\s*:/.test(trimmed) && /"elements"\s*:\s*\[/.test(trimmed)) {
+        return { summary: "Add editable objects to the canvas.", rawDetail: detail };
+      }
+    }
+  }
+
+  return null;
+}
