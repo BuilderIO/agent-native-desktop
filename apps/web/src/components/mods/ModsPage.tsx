@@ -152,7 +152,7 @@ export function ModsStore({
           {issue || (hasSource && reviewed.error) ? (
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-              role="status"
+              role={hasSource && reviewed.error ? "alert" : "status"}
             >
               <div className="flex flex-col gap-1">
                 {issue ? <span>{issue}</span> : null}
