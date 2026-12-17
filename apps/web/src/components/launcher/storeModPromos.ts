@@ -2,7 +2,10 @@ import { msg } from "gt-react";
 import { hasMacTools } from "./library";
 import { modHiddenFromStore } from "./storeHidden";
 import { modImages, modSummary } from "./ModArtwork";
-import { discoverMods } from "../mods/modState";
+import { sidebarListing } from "./SidebarModCard";
+import { isPending, type ReviewedMod } from "./useReviewedMods";
+import type { useStarterModInstaller } from "../mods/useStarterModInstaller";
+import { modStatus, discoverMods } from "../mods/modState";
 import type { MessageResolver } from "~/i18n/messages";
 
 // The Store's own mod picks. `search` narrows the Mods tab to the mod.
@@ -40,14 +43,40 @@ const picks = [
   },
 ] as const;
 
+type StarterState = Pick<
+  ReturnType<typeof useStarterModInstaller>,
+  "state" | "activity" | "resolved"
+>;
+
+export function starterInUse(workspace: StarterState, id: string) {
+  return (
+    modStatus(workspace.state, id) !== "available" ||
+    !!workspace.activity?.some(
+      (item) => item.id === id && (item.phase === "queued" || item.phase === "saving"),
+    )
+  );
+}
+
 // Mods that can run on this device and have a real screenshot to show.
-export function featuredMods(resolve: MessageResolver) {
+export function featuredMods(
+  resolve: MessageResolver,
+  items: readonly ReviewedMod[],
+  workspace: StarterState,
+) {
+  const unavailable = new Set(
+    items
+      .filter((item) => item.installed || item.reopenRequired || isPending(item))
+      .map((item) => sidebarListing(item).promoId),
+  );
   const starter = new Set(
     discoverMods("all")
       .filter((mod) => !modHiddenFromStore(mod) && !mod.requiresCatalog)
       .map((mod) => mod.id),
   );
   return picks.flatMap((pick) => {
+    if (unavailable.has(pick.id)) return [];
+    // An unresolved starter can already be enabled by default in the workspace.
+    if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
     const image = modImages(pick.id)[0];
     const runnable = "starter" in pick ? starter.has(pick.id) : hasMacTools;
     return image && runnable

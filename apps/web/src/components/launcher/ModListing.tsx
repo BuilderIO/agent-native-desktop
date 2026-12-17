@@ -1,3 +1,4 @@
+import { StoreTitle } from "./StoreTitle";
 import { useGT } from "gt-react";
 import type { ReactNode, Ref } from "react";
 import { cn } from "~/lib/utils";
@@ -57,6 +58,7 @@ export function ModAction({
   return (
     <ModManageMenu
       name={name}
+      installed={installed}
       disabled={disabled ?? false}
       items={[
         ...(pause
@@ -100,18 +102,15 @@ export function ModListing({
         ref={triggerRef}
         aria-label={name}
         onClick={onSelect}
-        className={cn(
-          "group flex min-w-0 flex-1 items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-          summary === undefined && "basis-36",
-        )}
+        className="group flex min-w-0 flex-1 basis-36 items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
       >
         {icon}
-        <span className="min-w-0">
-          <span className="block text-sm leading-tight font-semibold tracking-tight wrap-anywhere group-hover:text-foreground/80">
+        <span className="min-w-0 flex-1">
+          <StoreTitle className="text-sm leading-tight font-semibold tracking-tight group-hover:text-foreground/80">
             {name}
-          </span>
+          </StoreTitle>
           {summary && (
-            <span className="mt-1 line-clamp-1 text-xs leading-4 wrap-anywhere text-muted-foreground">
+            <span className="mt-1 block truncate text-xs leading-4 text-muted-foreground">
               {summary}
             </span>
           )}

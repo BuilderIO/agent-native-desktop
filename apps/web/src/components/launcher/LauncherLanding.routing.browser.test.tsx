@@ -40,7 +40,7 @@ import {
 } from "../../../test/fakeEnvironment";
 import { provideEditableAppProject } from "~/lib/editableAppProject";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { acquire, closeEditor } from "./library";
+import { acquire, closeEditor, recordLaunch } from "./library";
 import { act, render } from "../../../test/render";
 
 // Exercise the production launcher, routing and composer with a fake socket and controlled scratch creation.
@@ -110,6 +110,10 @@ async function renderLauncher() {
     appAtomRegistry.reset();
   });
   applyDispatchCatalog(catalog);
+  // These routing scenarios reopen apps already added to My Apps.
+  for (const entry of workspaceAppEntries()) {
+    if (["Mail", "Calendar", "Docs", "Clips"].includes(entry.displayName)) recordLaunch(entry);
+  }
   const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
   await router.load();
   await page.viewport(1240, 800);

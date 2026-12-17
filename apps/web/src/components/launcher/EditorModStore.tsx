@@ -3,7 +3,7 @@ import { cn } from "~/lib/utils";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { hasSource, type SourceMod } from "./sourceClient";
-import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
+import { isPending, useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { ReviewedGroupUndo, ReviewedPreviewNotice } from "./ReviewedAction";
 import { InstalledMod, artworkRank, currentT3Revision, reviewedT3Id } from "./T3ModCard";
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
@@ -96,13 +96,7 @@ export function EditorModStore(props: Props) {
   const listings = reviewed.items.filter((item) => item.appId === app.id).map(sidebarListing);
   if (t3)
     listings.sort((a, b) => artworkRank(a.kind ?? "custom") - artworkRank(b.kind ?? "custom"));
-  const working = listings.some(
-    ({ item }) =>
-      item.submitting ||
-      item.phase === "waiting" ||
-      item.phase === "building" ||
-      item.phase === "preparing",
-  );
+  const working = listings.some(({ item }) => isPending(item));
   const notice = useModReopenNotice({
     appId: app.id,
     items: reviewed.items,
@@ -257,7 +251,7 @@ export function EditorModStore(props: Props) {
                 onSelect={() => select(row.item.id)}
               />
             ))}
-            {comments && <CommentPreview />}
+            {comments && <CommentPreview sidebar />}
             {agentMentions && <AgentMentionsMod sidebar appId={app.id} />}
             {results.some(({ item }) => item.canUndo) && (
               <ReviewedGroupUndo controller={reviewed} appId={app.id} />
@@ -272,6 +266,7 @@ export function EditorModStore(props: Props) {
                 {options.map((mod) => (
                   <ModCard
                     key={mod.id}
+                    appId={app.id}
                     promoId={app.id + ":" + mod.id}
                     name={mod.name}
                     summary={mod.summary}
@@ -299,6 +294,8 @@ export function EditorModStore(props: Props) {
         <div className="space-y-4 overflow-y-auto p-4">
           <ModCard
             detailOnly
+            sidebar
+            appId={app.id}
             promoId={app.id + ":" + detail.id}
             name={detail.name}
             summary={detail.summary}

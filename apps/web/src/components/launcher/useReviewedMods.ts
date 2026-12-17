@@ -38,6 +38,15 @@ export type ReviewedMod = {
   // Set on an app's undoable mods when its last change could not be undone.
   undoError?: string;
 };
+export function isPending(item: ReviewedMod) {
+  return (
+    !!item.submitting ||
+    item.phase === "waiting" ||
+    item.phase === "preparing" ||
+    item.phase === "building"
+  );
+}
+
 export type ReviewedMods = {
   items: readonly ReviewedMod[];
   busy: boolean;

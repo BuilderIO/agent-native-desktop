@@ -412,7 +412,13 @@ export function opensWebsite(app: ArtcraftApp) {
   return app.id === jspaintSource.id && !app.web && !!app.url;
 }
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
-type Library = { installed: Record<string, Install>; recent: string[]; pins: string[] };
+type Library = {
+  installed: Record<string, Install>;
+  recent: string[];
+  pins: string[];
+  // Workspace launches don't install a package. Keep membership beyond the 16 recent slots.
+  workspaceProfiles: string[];
+};
 export type LocalApp = ArtcraftApp & {
   localId: string;
   saved: boolean;
@@ -500,7 +506,7 @@ type Session = {
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
-  const empty: Library = { installed: {}, recent: [], pins: [] };
+  const empty: Library = { installed: {}, recent: [], pins: [], workspaceProfiles: [] };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
     if (!data || !Array.isArray(data.pins) || !Array.isArray(data.recent) || !data.installed)
@@ -517,10 +523,15 @@ function loadLibrary(): Library {
       )
         empty.installed[id] = value;
     }
+    const recent: string[] = data.recent.filter((v: unknown) => typeof v === "string");
     return {
       ...empty,
       pins: data.pins.filter((v: unknown) => typeof v === "string"),
-      recent: data.recent.filter((v: unknown) => typeof v === "string"),
+      recent,
+      // Older libraries only recorded workspace profile IDs in recents.
+      workspaceProfiles: Array.isArray(data.workspaceProfiles)
+        ? data.workspaceProfiles.filter((v: unknown) => typeof v === "string")
+        : recent.filter((id) => id.startsWith("anapp-")),
     };
   } catch {
     return empty;
@@ -965,7 +976,11 @@ function appKindFor(id: string): string {
   return "other";
 }
 
-export function recordLaunch(id: string, sourceKind = "launcher") {
+export function recordLaunch(
+  app: string | { readonly profileId: string },
+  sourceKind = "launcher",
+) {
+  const id = typeof app === "string" ? app : app.profileId;
   markStoreStep("app-opened");
   trackDesktopEvent("desktop.app.opened", {
     appId: id,
@@ -974,7 +989,14 @@ export function recordLaunch(id: string, sourceKind = "launcher") {
   });
   const library = session.library;
   patch({
-    library: { ...library, recent: [id, ...library.recent.filter((v) => v !== id)].slice(0, 16) },
+    library: {
+      ...library,
+      recent: [id, ...library.recent.filter((v) => v !== id)].slice(0, 16),
+      workspaceProfiles:
+        typeof app === "string" || library.workspaceProfiles.includes(id)
+          ? library.workspaceProfiles
+          : [...library.workspaceProfiles, id],
+    },
   });
 }
 export function togglePin(id: string) {
@@ -1893,6 +1915,7 @@ export async function removeEditor(app: ArtcraftApp) {
     patch({
       busy: null,
       library: {
+        ...library,
         installed,
         pins: library.pins.filter((v) => v !== app.id),
         recent: library.recent.filter((v) => v !== app.id),

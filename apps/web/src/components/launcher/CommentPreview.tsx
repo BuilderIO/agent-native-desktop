@@ -13,13 +13,15 @@ export function useCommentPreview() {
   return { title, id, summary };
 }
 
-export function CommentPreview() {
+export function CommentPreview({ sidebar = false }: { sidebar?: boolean }) {
   const gt = useGT();
   const { title, summary } = useCommentPreview();
   return (
     <ModCard
       name={title}
       summary={summary}
+      sidebar={sidebar}
+      appId="photocraft"
       promoId={id}
       action={null}
       fallbackGallery={<ModScreenshot id={id} name={title} />}

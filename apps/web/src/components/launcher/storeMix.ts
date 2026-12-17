@@ -1,6 +1,13 @@
 // App ids end in "craft". Their mod ids add a suffix, e.g. photocraft-darkroom.
 export const isCraft = (id: string) => /craft(?:-|$)/.test(id);
 
+// A rail can omit surplus Craft picks. The complete list below keeps every app.
+export function promoMix<T>(items: readonly T[], id: (item: T) => string) {
+  return mixCraft(items, id).filter(
+    (item, i, mixed) => !i || !isCraft(id(item)) || !isCraft(id(mixed[i - 1]!)),
+  );
+}
+
 // Keep the shuffled or curated order within each group. Reserve a gap for
 // later pairs so a run at the end can still borrow earlier non-Craft tiles.
 export function mixCraft<T>(items: readonly T[], id: (item: T) => string): readonly T[] {

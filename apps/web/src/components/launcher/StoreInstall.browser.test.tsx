@@ -20,6 +20,7 @@ import {
   closeEditor,
   editors,
   removeEditor,
+  recordLaunch,
   requestStoreDetail,
   t3App,
 } from "./library";
@@ -560,6 +561,7 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   const launch = Promise.withResolvers<never>();
   const retry = Promise.withResolvers<{ version: string }>();
+  recordLaunch(entries.find((entry) => entry.catalogId === "content-2")!);
   const workspace = Promise.withResolvers<null>();
   const open = vi.fn().mockReturnValueOnce(workspace.promise);
   await acquire(t3App, "get");
@@ -1012,12 +1014,19 @@ it("features real workspace previews and drills into the chosen app category", a
     });
     await expect.element(row.getByText(app.summary, { exact: true })).toBeVisible();
   }
-  await screen.getByRole("combobox", { name: "Sort by" }).click();
-  await page.getByRole("option", { name: "Name", exact: true }).click();
-  await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
-    .toBeVisible();
+  const allApps = screen.getByRole("heading", { name: "All apps", exact: true });
+  for (const sort of ["Name", "GitHub stars"]) {
+    await screen.getByRole("combobox", { name: "Sort by" }).click();
+    await page.getByRole("option", { name: sort, exact: true }).click();
+    await expect.element(allApps).toBeVisible();
+    const section = allApps.element().closest("section")!;
+    for (const name of ["Agent-Native Calendar", "Agent-Native Mail", "AppFlowy"]) {
+      const row = screen.getByRole("button", { name: new RegExp("^" + name + " .*GitHub stars") });
+      expect(section.contains(row.element())).toBe(true);
+    }
+  }
+  await screen.getByRole("tab", { name: "Mods" }).click();
+  await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeEnabled();
 });
 
 it("shows the connected service and Studio pitch in narrow workspace search results", async () => {

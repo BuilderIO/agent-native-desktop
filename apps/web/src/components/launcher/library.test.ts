@@ -31,6 +31,34 @@ function setup() {
   return { ensure, remove, saved: () => JSON.parse(store.get(key) ?? "{}") };
 }
 
+it("keeps workspace profiles across recent eviction, last editor removal and restart", async () => {
+  const { saved } = setup();
+  const { encodeAppProfileId } = await import("@agent-native/shell/appProfile");
+  const old = encodeAppProfileId("beta", "mail");
+  const added = encodeAppProfileId("second", "mail");
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: {}, recent: [old, "figcraft"], pins: [old] }),
+  );
+  const library = await import("./library");
+  library.recordLaunch({ profileId: added });
+  library.recordLaunch({ profileId: added });
+  for (let i = 0; i < 18; i++) library.recordLaunch("local:" + i);
+  expect(saved().recent).toHaveLength(16);
+  expect(saved().recent).not.toContain(added);
+  const editor = library.editors.find((app) => app.id === "figcraft")!;
+  library.rememberNativeInstall(editor.id, "1");
+  expect(saved().installed[editor.id]).toBeDefined();
+  await library.removeEditor(editor);
+  expect(saved().installed).toEqual({});
+  expect(saved().workspaceProfiles).toEqual([old, added]);
+  vi.resetModules();
+  const restarted = await import("./library");
+  restarted.recordLaunch("figcraft");
+  expect(saved().workspaceProfiles).toEqual([old, added]);
+  expect(saved().pins).toEqual([old]);
+});
+
 it("retires Craft Anything from the Store without dropping local preferences on the next save", async () => {
   const { saved, remove, ensure } = setup();
   const id = "craft-anything";

@@ -1,3 +1,4 @@
+import { StoreTitle } from "./StoreTitle";
 import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -35,13 +36,14 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
 }
 
 // One random start per mount. Tests and reduced-motion users keep the curated order.
-export function useShuffled<T>(items: readonly T[]): readonly T[] {
+export function usePromoShuffle() {
   const [seed] = useState(() =>
     import.meta.env.MODE === "test" || reducedMotion()
       ? undefined
       : Math.floor(Math.random() * 2 ** 32),
   );
-  return seed === undefined ? items : shuffled(items, seed);
+  return <T,>(items: readonly T[]): readonly T[] =>
+    seed === undefined ? items : shuffled(items, seed);
 }
 
 function scrollBySlot(track: HTMLElement, direction: number) {
@@ -57,7 +59,6 @@ export function FeaturedRail({
   title,
   action,
   below,
-  autoplay = true,
   interval = ROTATE_MS,
 }: {
   readonly children: ReactNode;
@@ -65,7 +66,6 @@ export function FeaturedRail({
   readonly title?: ReactNode;
   readonly action?: ReactNode;
   readonly below?: ReactNode;
-  readonly autoplay?: boolean;
   readonly interval?: number;
 }) {
   const gt = useGT();
@@ -77,7 +77,7 @@ export function FeaturedRail({
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The timer is an external clock that stops on hover, focus, hidden tabs and reduced motion.
   useEffect(() => {
-    if (!autoplay || paused || reducedMotion()) return;
+    if (paused || reducedMotion()) return;
     const timer = window.setInterval(() => {
       const track = rail.current;
       if (!track || document.hidden) return;
@@ -86,7 +86,7 @@ export function FeaturedRail({
       else scrollBySlot(track, 1);
     }, interval);
     return () => window.clearInterval(timer);
-  }, [autoplay, paused, interval]);
+  }, [paused, interval]);
   return (
     <section
       aria-label={label ?? gt("Featured")}
@@ -149,7 +149,7 @@ export function PromoCard({
   name,
   pitch,
   image,
-  modIcon,
+  modBadge,
   cta,
   ctaVisible = false,
   onSelect,
@@ -159,7 +159,7 @@ export function PromoCard({
   readonly name: string;
   readonly pitch?: string | undefined;
   readonly image?: string | undefined;
-  readonly modIcon?: ReactNode;
+  readonly modBadge?: ReactNode;
   readonly cta: ReactNode;
   readonly ctaVisible?: boolean;
   readonly onSelect: (trigger: HTMLElement) => void;
@@ -170,7 +170,7 @@ export function PromoCard({
     <article className="@container flex min-w-0 snap-start">
       <div
         className={cn(styles.cover, "w-full")}
-        {...(modIcon ? { "data-mod": id } : { "data-art": id })}
+        {...(modBadge ? { "data-mod": id } : { "data-art": id })}
       >
         <button
           type="button"
@@ -179,21 +179,19 @@ export function PromoCard({
           aria-describedby={`${dom}-pitch`}
           onClick={(event) => onSelect(event.currentTarget)}
         >
-          <span id={`${dom}-name`} className={styles.coverName}>
+          <StoreTitle id={`${dom}-name`} className={styles.coverName}>
             {name}
-          </span>
-          <span id={`${dom}-pitch`} className={styles.coverPitch}>
-            {pitch}
-          </span>
+          </StoreTitle>
+          <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
+            {pitch ?? ""}
+          </StoreTitle>
           <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
             {cta}
           </span>
-          {image && modIcon ? (
+          {image && modBadge ? (
             <span className={styles.screen}>
               <img className="block w-full rounded-[inherit]" src={image} alt="" />
-              <span className={styles.appBadge} aria-hidden="true">
-                {modIcon}
-              </span>
+              {modBadge}
             </span>
           ) : image ? (
             <img className={styles.screen} src={image} alt="" />

@@ -39,8 +39,10 @@ export function AgentMentionsMod({
   return (
     <ModCard
       name={name}
+      appId={appId}
       promoId={appId + ":agent-mentions"}
       compact={compact}
+      sidebar={sidebar}
       summary={message(appId === "figcraft" ? pin : layer)}
       installed={installed}
       installedStatus={sidebar && installed && !preparing && <InstalledMod />}
