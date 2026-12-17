@@ -69,6 +69,14 @@ type Editor = {
     | undefined;
 };
 const editors = new Map<string, Editor>();
+// A mid-turn reload replaces the guest. The send's unspent create target moves once to the
+// replacement board: same slot, origin and environment, inside the window. A newer send, a spent
+// create or any other canvas drops it. Nothing is replayed.
+const RELOAD_WINDOW_MS = 15_000;
+const reloadedGrants = new Map<
+  string,
+  { grant: NonNullable<Editor["grant"]>; origin: string; environment: string | null; at: number }
+>();
 
 // A guest never supplies model instructions or a reusable tool target. Bind one
 // send to this mounted frame, thread and document before attachment uploads.
@@ -124,7 +132,9 @@ export function editorForSend(
       return {
         target,
         activate() {
-          if (current()) bridge.grant = { target, threadId, capture, expires, imageSelection };
+          if (!current()) return;
+          reloadedGrants.delete(editor.id);
+          bridge.grant = { target, threadId, capture, expires, imageSelection };
         },
       };
     },
@@ -279,6 +289,7 @@ export async function createVisibleContent(
     }
   }
   bridge.grant = undefined;
+  reloadedGrants.delete(id);
   const sent = await bridge.send({ ...input, elements, target: canvas });
   if (sent.ok && groups.length && bridge.canvas === canvas) {
     bridge.lastFrames = { threadId, groups, awaitingCanvas: true };
@@ -657,7 +668,21 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   editors.set(id, bridge);
   port.onmessage = ({ data }) => {
     if (data?.type === "canvas") {
-      bridge.grant = undefined;
+      const stashed = reloadedGrants.get(id);
+      reloadedGrants.delete(id);
+      const carried =
+        stashed &&
+        stashed.origin === origin &&
+        stashed.environment === environment &&
+        Date.now() - stashed.at <= RELOAD_WINDOW_MS
+          ? stashed.grant
+          : undefined;
+      const capture = carried && currentAppCaptureTarget(carried.capture.key);
+      const first = !bridge.canvas && bridge.grant === undefined;
+      bridge.grant =
+        carried && first && capture && carried.expires > Date.now()
+          ? { ...carried, capture }
+          : undefined;
       bridge.codeWindow = data.codeWindow === true;
       bridge.canvas =
         typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target)
@@ -823,6 +848,14 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     inFlight?.finish(false, undefined, "frame-hidden");
     if (editors.get(id) !== bridge) return;
     editors.delete(id);
+    reloadedGrants.delete(id);
+    if (drawing && bridge.grant && !bridge.grant.confirming && bridge.grant.expires > Date.now())
+      reloadedGrants.set(id, {
+        grant: bridge.grant,
+        origin,
+        environment,
+        at: Date.now(),
+      });
     publishAppSelection(key, id, name, null);
   };
 }
