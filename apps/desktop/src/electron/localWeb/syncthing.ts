@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Builds paths inside the app's private profile folder.
 import * as NodePath from "node:path";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 
