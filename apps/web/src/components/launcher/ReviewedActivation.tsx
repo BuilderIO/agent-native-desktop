@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { didReloadT3, useLibrary } from "./library";
 import { trackLocalModRefresh } from "./localModRefresh";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { source } from "./sourceClient";
 
 const attempts = new WeakSet<ReadonlySet<string>>();
@@ -22,7 +23,7 @@ export function ReviewedActivation({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host owns the loaded guest and its document safety check.
   useEffect(() => {
     if (busy || !pending.size || attempts.has(pending)) return;
-    if (appId === "posthog" && onReload) {
+    if ((appId === "posthog" || isLocalWebId(appId)) && onReload) {
       attempts.add(pending);
       onReload();
       return;

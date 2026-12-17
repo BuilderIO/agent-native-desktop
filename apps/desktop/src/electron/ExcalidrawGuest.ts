@@ -44,7 +44,10 @@ function installDrawing(origin: string, url: string) {
     backgroundColor?: string;
     originalText?: string;
     fontSize?: number;
+    fontFamily?: number;
     lineHeight?: number;
+    textAlign?: string;
+    verticalAlign?: string;
     versionNonce?: number;
     updated?: number;
     customData?: ({ drawingBatch?: string } & Record<string, unknown>) | undefined;
@@ -259,6 +262,80 @@ function installDrawing(origin: string, url: string) {
           return null;
         }
       };
+      // Rewritten text gets the layout a native edit gives it: measured in the editor's font,
+      // wrapped to its shape, which grows to fit (Excalidraw 0.18 bound-text geometry).
+      const pad = 5;
+      const fonts: Record<number, string> = {
+        1: "Virgil",
+        2: "Helvetica",
+        3: "Cascadia",
+        5: "Excalifont",
+        6: "Nunito",
+        7: "Lilita One",
+        8: "Comic Shanns",
+        9: "Liberation Sans",
+      };
+      let pen: { font: string; measureText(text: string): { width: number } } | null | undefined;
+      const measure = (line: string, item: SceneElement) => {
+        const size = item.fontSize ?? 20;
+        pen ??=
+          typeof document.createElement === "function"
+            ? document.createElement("canvas").getContext?.("2d")
+            : null;
+        if (!pen) return line.length * size * 0.6;
+        pen.font = `${size}px "${fonts[item.fontFamily ?? 5] ?? "Excalifont"}", Xiaolai, "Segoe UI Emoji", sans-serif`;
+        return pen.measureText(line).width;
+      };
+      const wrap = (text: string, item: SceneElement, max: number) =>
+        text.split("\n").flatMap((line) => {
+          const lines: string[] = [];
+          let current = "";
+          for (const word of line.split(" ")) {
+            const joined = current ? `${current} ${word}` : word;
+            if (measure(joined, item) <= max) {
+              current = joined;
+              continue;
+            }
+            if (current) lines.push(current);
+            current = "";
+            // A word wider than the shape breaks between characters, as Excalidraw does.
+            for (const char of word) {
+              if (current && measure(current + char, item) > max) {
+                lines.push(current);
+                current = char;
+              } else current += char;
+            }
+          }
+          return [...lines, current];
+        });
+      const inner = (box: SceneElement, side: "width" | "height") =>
+        (box.type === "ellipse"
+          ? Math.round((box[side] / 2) * Math.SQRT2)
+          : box.type === "diamond"
+            ? Math.round(box[side] / 2)
+            : box[side]) -
+        pad * 2;
+      const inset = (box: SceneElement, side: "width" | "height") =>
+        pad +
+        (box.type === "ellipse"
+          ? (box[side] / 2) * (1 - Math.SQRT1_2)
+          : box.type === "diamond"
+            ? box[side] / 4
+            : 0);
+      const outerHeight = (height: number, type?: string) =>
+        type === "ellipse"
+          ? Math.round(((height + pad * 2) / Math.SQRT2) * 2)
+          : type === "diamond"
+            ? 2 * (height + pad * 2)
+            : height + pad * 2;
+      const stamp = (item: SceneElement, base: SceneElement): SceneElement => ({
+        ...item,
+        version: base.version + 1,
+        // @effect-diagnostics-next-line globalRandom:off -- Excalidraw expects a fresh nonce per change in its isolated frame.
+        versionNonce: Math.floor(Math.random() * 2 ** 31),
+        // @effect-diagnostics-next-line globalDate:off -- Element timestamps are wall-clock in the isolated frame.
+        updated: Date.now(),
+      });
       sceneApi = {
         read: () => ({
           available: true,
@@ -275,9 +352,10 @@ function installDrawing(origin: string, url: string) {
               height: item.height,
               ...(item.text !== undefined && {
                 // Same 10,000-character cap as an edit, so any text read whole can be rewritten whole.
-                text: item.text.slice(0, 10000),
-                textLength: item.text.length,
-                ...(item.text.length > 10000 && { textTruncated: true }),
+                // The unwrapped text, so rewriting what was read adds no line breaks.
+                text: (item.originalText ?? item.text).slice(0, 10000),
+                textLength: (item.originalText ?? item.text).length,
+                ...((item.originalText ?? item.text).length > 10000 && { textTruncated: true }),
               }),
               // A Code window is a rectangle plus a text element bound to it.
               ...(item.containerId && { containerId: item.containerId }),
@@ -301,35 +379,67 @@ function installDrawing(origin: string, url: string) {
             if (!item || next.has(change.id)) return false;
             if (change.text !== undefined && item.type !== "text") return false;
             // Reads stop at 10,000 characters, so longer text cannot be rewritten without losing its end.
-            if (change.text !== undefined && (item.text?.length ?? 0) > 10000) return false;
-            const changed: SceneElement = {
-              ...item,
-              ...(change.strokeColor !== undefined && { strokeColor: change.strokeColor }),
-              ...(change.backgroundColor !== undefined && {
-                backgroundColor: change.backgroundColor,
-              }),
-              ...(change.customData !== undefined && {
-                customData: { ...item.customData, ...clean(change.customData) },
-              }),
-              version: item.version + 1,
-              // @effect-diagnostics-next-line globalRandom:off -- Excalidraw expects a fresh nonce per change in its isolated frame.
-              versionNonce: Math.floor(Math.random() * 2 ** 31),
-              // @effect-diagnostics-next-line globalDate:off -- Element timestamps are wall-clock in the isolated frame.
-              updated: Date.now(),
-            };
-            if (change.text !== undefined) {
-              // Excalidraw measures text with the editor's font. Standalone text is resized here
-              // to the new lines; text inside a container keeps its box and wraps.
-              changed.text = change.text;
-              changed.originalText = change.text;
-              if (!item.containerId && item.fontSize) {
-                const lines = change.text.split("\n");
-                changed.width =
-                  Math.max(...lines.map((line) => line.length), 1) * item.fontSize * 0.6;
-                changed.height = lines.length * item.fontSize * (item.lineHeight ?? 1.25);
-              }
-            }
+            if (change.text !== undefined && (item.originalText ?? item.text ?? "").length > 10000)
+              return false;
+            const changed = stamp(
+              {
+                ...item,
+                ...(change.strokeColor !== undefined && { strokeColor: change.strokeColor }),
+                ...(change.backgroundColor !== undefined && {
+                  backgroundColor: change.backgroundColor,
+                }),
+                ...(change.customData !== undefined && {
+                  customData: { ...item.customData, ...clean(change.customData) },
+                }),
+                ...(change.text !== undefined && { text: change.text, originalText: change.text }),
+              },
+              item,
+            );
             next.set(change.id, changed);
+          }
+          // After every change is known, so a shape restyled in the same call keeps its new style.
+          for (const change of changes) {
+            const text = next.get(change.id);
+            if (change.text === undefined || !text?.fontSize) continue;
+            const lineHeight = text.fontSize * (text.lineHeight ?? 1.25);
+            const box = text.containerId
+              ? (next.get(text.containerId) ?? byId.get(text.containerId))
+              : undefined;
+            if (!text.containerId) {
+              const lines = change.text.split("\n");
+              text.width = Math.max(...lines.map((line) => measure(line, text)), 1);
+              text.height = lines.length * lineHeight;
+              continue;
+            }
+            // Arrow labels and shapes without geometry keep the previous behavior.
+            if (!box || box.type === "arrow" || !(box.width > 0) || !(box.height > 0)) continue;
+            const lines = wrap(change.text, text, Math.max(inner(box, "width"), 1));
+            text.text = lines.join("\n");
+            text.width = Math.max(...lines.map((line) => measure(line, text)), 1);
+            text.height = lines.length * lineHeight;
+            let shape = box;
+            if (text.height > inner(box, "height")) {
+              const base = byId.get(box.id) ?? box;
+              shape = {
+                ...(next.get(box.id) ?? stamp(box, base)),
+                height: outerHeight(text.height, box.type),
+              };
+              next.set(box.id, shape);
+            }
+            const spareX = inner(shape, "width") - text.width;
+            const spareY = inner(shape, "height") - text.height;
+            text.x =
+              shape.x +
+              inset(shape, "width") +
+              (text.textAlign === "left" ? 0 : text.textAlign === "right" ? spareX : spareX / 2);
+            text.y =
+              shape.y +
+              inset(shape, "height") +
+              (text.verticalAlign === "top"
+                ? 0
+                : text.verticalAlign === "bottom"
+                  ? spareY
+                  : spareY / 2);
           }
           // Deleted elements stay in the scene array so Undo and collaboration keep working.
           const all = (

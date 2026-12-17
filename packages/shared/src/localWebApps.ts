@@ -1,6 +1,6 @@
 // Apps the launcher runs from a pinned release inside an isolated tab. Each id has a manifest in
 // apps/desktop/src/electron/localWeb/. Adding an app adds one id here and one manifest there.
-export const LOCAL_WEB_IDS = ["memos", "code-server", "openclaw"] as const;
+export const LOCAL_WEB_IDS = ["memos", "code-server", "syncthing", "openclaw"] as const;
 
 export type LocalWebId = (typeof LOCAL_WEB_IDS)[number];
 

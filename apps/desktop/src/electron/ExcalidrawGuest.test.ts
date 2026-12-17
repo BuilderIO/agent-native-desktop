@@ -915,3 +915,66 @@ describe("bound code windows", () => {
     expect(s.get()[1]).toMatchObject({ text: long, strokeColor: "#ff0000" });
   });
 });
+
+it("lays out rewritten text the way a native edit does", () => {
+  type Item = Record<string, unknown> & { id: string; version: number };
+  const text = { fontSize: 20, lineHeight: 1.25, strokeColor: "#000000", version: 1 };
+  let elements: Item[] = [
+    { id: "box", type: "rectangle", x: 100, y: 100, width: 160, height: 80, version: 1 },
+    { ...text, id: "label", type: "text", containerId: "box", text: "Box", originalText: "Box" },
+    { ...text, id: "note", type: "text", x: 0, y: 300, width: 30, height: 25, text: "Hi" },
+  ];
+  const updateScene = vi.fn((options: { elements?: Item[] }) => {
+    if (options.elements) elements = options.elements;
+  });
+  const { port, target, page } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    () => {},
+    url,
+    { updateScene },
+  );
+  // Each character is 10px wide in the editor's font.
+  Object.assign(page, {
+    createElement: () => ({
+      getContext: () => ({
+        font: "",
+        measureText: (line: string) => ({ width: line.length * 10 }),
+      }),
+    }),
+  });
+  const ask = (elements: object[]) =>
+    port.onmessage({
+      data: {
+        id: "r",
+        type: "updateElements",
+        target: target(),
+        expires: Number.MAX_SAFE_INTEGER,
+        elements,
+      },
+    });
+
+  ask([
+    { id: "label", text: "First line of the agent update\nThird" },
+    { id: "note", text: "Loose\nlonger line" },
+  ]);
+  expect(updateScene).toHaveBeenCalledOnce();
+  const [box, label, note] = elements;
+  // The box's inner width is 150px, so the label wraps at 15 characters and the box grows.
+  expect(label).toMatchObject({
+    text: "First line of\nthe agent\nupdate\nThird",
+    originalText: "First line of the agent update\nThird",
+    width: 130,
+    height: 100,
+    x: 100 + 5 + (150 - 130) / 2,
+    y: 105,
+  });
+  expect(box).toMatchObject({ height: 110, width: 160, version: 2 });
+  expect(note).toMatchObject({ width: 110, height: 50 });
+
+  // A read returns the unwrapped text, so writing it back adds no line breaks.
+  port.onmessage({
+    data: { id: "read", type: "readElements", target: target(), expires: Number.MAX_SAFE_INTEGER },
+  });
+  const read = port.postMessage.mock.calls.at(-1)?.[0].data.elements;
+  expect(read[1]).toMatchObject({ text: "First line of the agent update\nThird", textLength: 36 });
+});

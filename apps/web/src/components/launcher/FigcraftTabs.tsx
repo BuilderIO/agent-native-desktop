@@ -6,6 +6,7 @@ import {
   setTabEdition,
   trackFramePaint,
 } from "./library";
+import { onFramePainted } from "@t3tools/shared/framePaint";
 import { flushSync } from "react-dom";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { trackLocalModRefresh } from "./localModRefresh";
@@ -369,13 +370,11 @@ export function EditorFrame({
                 window.location.protocol + "//photocraft.artcraft.invalid",
               );
             setLoad((n) => n + 1);
-            // The second frame callback runs after the loaded document reached the screen.
+            // A reload counts as loaded once the guest shows content, not when its load event fires.
             const loaded = event.currentTarget;
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() => {
-                if (loaded.isConnected && frame.current === loaded) noteFramePainted(editorId, url);
-              }),
-            );
+            onFramePainted(loaded, originOf(url), () => {
+              if (loaded.isConnected && frame.current === loaded) noteFramePainted(editorId, url);
+            });
           }}
         />
       ))}
