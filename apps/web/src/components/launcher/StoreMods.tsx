@@ -32,7 +32,7 @@ import {
   useLibrary,
 } from "./library";
 import { useReviewedMods, type ReviewedMod } from "./useReviewedMods";
-import { ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
+import { FirstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
@@ -415,6 +415,7 @@ function SourceList({
                     app: app.name,
                     tagline: listing?.summary || summary,
                   })}
+                  feedback={item && <FirstSetupNote item={item} controller={reviewed} />}
                   action={
                     item ? (
                       <ReviewedAction item={item} controller={reviewed} />

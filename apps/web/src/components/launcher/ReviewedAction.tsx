@@ -63,6 +63,18 @@ export function useFirstSetupNote(item: ReviewedMod, action: { pending?: boolean
   );
 }
 
+/** For a card that cannot call hooks per row, such as the Store's mapped list. */
+export function FirstSetupNote({
+  item,
+  controller,
+}: {
+  item: ReviewedMod;
+  controller: ReviewedMods;
+}) {
+  const action = useReviewedAction(item, controller);
+  return useFirstSetupNote(item, action ?? {}) ?? null;
+}
+
 interface ModActionState {
   label: string;
   run?: () => void;
