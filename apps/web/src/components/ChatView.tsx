@@ -180,7 +180,6 @@ import {
   useLauncherPreview,
 } from "../lib/appLauncher";
 import { requestConnectAi } from "../lib/connectAi";
-import { resolvePreferredModelSelectionForPlan } from "../onboarding/simpleOnboarding.logic";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -3378,14 +3377,10 @@ export default function ChatView(props: ChatViewProps) {
   });
   const connectAi = useStableCallback(() =>
     requestConnectAi({
-      onConnected: (plan) => {
+      environmentId,
+      onConnected: (_plan, selection) => {
         if (currentRouteThreadKeyRef.current !== routeThreadKey) return;
         setExploringWithoutAI(false);
-        const selection = resolvePreferredModelSelectionForPlan(
-          plan,
-          providerStatuses,
-          settings.providerInstances,
-        );
         if (selection) onProviderModelSelectStable(selection.instanceId, selection.model);
       },
     }),

@@ -27,16 +27,19 @@ initializeI18n(() => {});
 
 // Vitest runs test files in parallel iframes of one origin, so they share localStorage: one file's
 // saved launcher library leaked into another and flipped Get to Open or hid the Featured row. The
-// app's own `agent-native:` keys get a per-file namespace over the real storage, so Storage.prototype
-// spies still apply. Other keys stay shared on purpose: cross-window tests read them from a second frame.
+// composer draft also remembers the last provider picked in ChatView. Scope both to the file over
+// real storage so Storage.prototype spies still apply. Cross-window tests share the remaining keys.
 const namespace = `vitest:${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}:`;
 const shared = window.localStorage;
-const scoped = (name: string) => (name.startsWith("agent-native:") ? namespace + name : name);
+const isScoped = (name: string) =>
+  name.startsWith("agent-native:") || name === "t3code:composer-drafts:v1";
+const scoped = (name: string) => (isScoped(name) ? namespace + name : name);
+let disposed = false;
 const visible = () =>
   Object.keys(shared).flatMap((name) =>
     name.startsWith(namespace)
       ? [name.slice(namespace.length)]
-      : name.startsWith("vitest:") || name.startsWith("agent-native:")
+      : name.startsWith("vitest:") || isScoped(name)
         ? []
         : [name],
   );
@@ -46,7 +49,10 @@ const isolated = {
   },
   key: (index: number) => visible()[index] ?? null,
   getItem: (name: string) => shared.getItem(scoped(name)),
-  setItem: (name: string, value: string) => shared.setItem(scoped(name), value),
+  setItem: (name: string, value: string) => {
+    // The composer flushes deferred writes on pagehide, even after the file's cleanup.
+    if (!disposed || !isScoped(name)) shared.setItem(scoped(name), value);
+  },
   removeItem: (name: string) => shared.removeItem(scoped(name)),
   clear: () => {
     for (const name of visible()) shared.removeItem(scoped(name));
@@ -54,5 +60,6 @@ const isolated = {
 };
 Object.defineProperty(window, "localStorage", { configurable: true, value: isolated });
 afterAll(() => {
+  disposed = true;
   for (const name of Object.keys(shared)) if (name.startsWith(namespace)) shared.removeItem(name);
 });

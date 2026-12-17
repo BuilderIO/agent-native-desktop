@@ -5,7 +5,7 @@ import {
   startNewChatFromContext,
   resolveConfiguredDefaultModelSelection,
   resolveNewThreadModelSelectionOverride,
-  resolveSourceChatModelSelection,
+  availableModelSelection,
   threadOriginForApp,
 } from "./chatThreadActions";
 
@@ -23,16 +23,27 @@ const ENVIRONMENT_DEFAULT_SELECTION: ModelSelection = {
 };
 
 describe("chatThreadActions", () => {
-  it("keeps the model picked last for a new source chat on the same provider", () => {
-    const claude = ProviderInstanceId.make("claudeAgent");
-    const adaptation: ModelSelection = { instanceId: claude, model: "claude-opus-5-5" };
-    const picked: ModelSelection = { instanceId: claude, model: "claude-sonnet-5-5" };
-    expect(resolveSourceChatModelSelection(picked, adaptation)).toEqual(picked);
-    expect(resolveSourceChatModelSelection(null, adaptation)).toEqual(adaptation);
-    const codex: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt" };
-    expect(resolveSourceChatModelSelection(codex, adaptation)).toEqual(adaptation);
-    expect(resolveSourceChatModelSelection(picked, null)).toBeNull();
-  });
+  it.each(["claudeAgent", "codex"])(
+    "only carries a model still offered on the chosen %s account",
+    (driver) => {
+      const instanceId = ProviderInstanceId.make(driver);
+      const picked = { instanceId, model: "picked", options: [{ id: "effort", value: "medium" }] };
+      const model = { slug: "picked", name: "Picked", isCustom: false, capabilities: null };
+      const provider = { instanceId, models: [model] };
+      expect(availableModelSelection(picked, provider)).toBe(picked);
+      expect(availableModelSelection(null, provider)).toBeNull();
+      expect(
+        availableModelSelection(picked, {
+          ...provider,
+          instanceId: ProviderInstanceId.make("other"),
+        }),
+      ).toBeNull();
+      expect(availableModelSelection(picked, { instanceId, models: [] })).toBeNull();
+      expect(
+        availableModelSelection(picked, { instanceId, models: [{ ...model, isLegacy: true }] }),
+      ).toBeNull();
+    },
+  );
 
   it("does not carry a non-explicit model from the destination draft back into itself", () => {
     expect(

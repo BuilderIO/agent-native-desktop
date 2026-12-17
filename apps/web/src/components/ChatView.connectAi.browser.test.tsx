@@ -24,6 +24,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import {
+  CLAUDE_PROVIDER,
   CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -54,6 +55,17 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
   trackRpcRequestSent: () => {},
 }));
+
+function isolateDrafts(): Disposable {
+  const drafts = useComposerDraftStore.getState();
+  return {
+    [Symbol.dispose]() {
+      useComposerDraftStore.setState(drafts, true);
+      // Cancel the deferred write from restoring the store and remove only this file's drafts.
+      useComposerDraftStore.persist.clearStorage();
+    },
+  };
+}
 
 const checkedAt = "2026-12-15T12:00:00.000Z";
 const piSnapshot = (instanceId: string, overrides: object) => ({
@@ -164,6 +176,7 @@ it.each([
 ])(
   "a message sent right after $name connects goes there, not to a signed-out seeded Pi",
   async ({ name, connected, label, sent }) => {
+    using _drafts = isolateDrafts();
     await using chat = await openDraft(name.replaceAll(" ", "-"), [signedOutPi], SEEDED_PI);
     await vi.waitFor(() => expect(pickerLabel()).toBe("Default"));
     await expect.element(page.getByText("Pi has no usable models.")).toBeVisible();
@@ -180,6 +193,7 @@ it.each([
 );
 
 it("an explicit pick stays when another AI connects", async () => {
+  using _drafts = isolateDrafts();
   await using chat = await openDraft("explicit-pi", [signedOutPi], {
     ...SEEDED_PI,
     explicit: true,
@@ -193,6 +207,7 @@ it("an explicit pick stays when another AI connects", async () => {
 });
 
 it("Connect AI opens the shared modal, keeps the unsent message, and sends it once to the AI connected there", async () => {
+  using _drafts = isolateDrafts();
   await using chat = await openDraft("round-trip", []);
   await userEvent.click(chat.editor);
   await userEvent.keyboard("Keep me");
@@ -203,22 +218,23 @@ it("Connect AI opens the shared modal, keeps the unsent message, and sends it on
   await expect.element(dialog.getByText("Claude", { exact: true })).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: /Builder/ })).not.toBeInTheDocument();
   expect(chat.router.state.location.pathname).toBe("/draft/connect-ai-round-trip");
-  setFakeProviders([CODEX_PROVIDER], instances);
-  await dialog.getByRole("button", { name: /ChatGPT.*Connected.*Continue/ }).click();
+  setFakeProviders([CODEX_PROVIDER, CLAUDE_PROVIDER], instances);
+  await dialog.getByRole("button", { name: /Claude.*Connected.*Continue/ }).click();
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(chat.editor).toHaveTextContent("Keep me");
-  await vi.waitFor(() => expect(pickerLabel()).toBe("6.2 Sol"));
+  await vi.waitFor(() => expect(pickerLabel()).toContain("Opus"));
   await userEvent.click(chat.editor);
   await userEvent.keyboard("{End}{Enter}");
 
   await vi.waitFor(() => expect(chat.launched).toHaveLength(1));
   expect(chat.launched[0]).toMatchObject({
     text: "Keep me",
-    modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
+    modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
   });
 });
 
 it("a background action opens the same modal with its context and resumes once AI is connected", async () => {
+  using _drafts = isolateDrafts();
   await using _chat = await openDraft("background", []);
   const resume = vi.fn();
   requestConnectAi({ context: "Connect AI to finish installing Inbox", onConnected: resume });
@@ -231,10 +247,14 @@ it("a background action opens the same modal with its context and resumes once A
   setFakeProviders([CODEX_PROVIDER], instances);
   await dialog.getByRole("button", { name: /ChatGPT.*Connected.*Continue/ }).click();
   await expect.element(dialog).not.toBeInTheDocument();
-  expect(resume).toHaveBeenCalledExactlyOnceWith("chatgpt");
+  expect(resume).toHaveBeenCalledExactlyOnceWith("chatgpt", {
+    instanceId: "codex",
+    model: "gpt-6.2-sol",
+  });
 });
 
 it("renders the first assistant answer exactly once after ChatGPT connects with stubbed auth", async () => {
+  using _drafts = isolateDrafts();
   const providers = [signedOutPi];
   using _environment = installFakeEnvironment([], { providers });
   setFakeProviders(providers, instances);
