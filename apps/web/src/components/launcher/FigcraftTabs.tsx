@@ -1,4 +1,4 @@
-import { registerAppCaptureTarget } from "@agent-native/shell";
+import { focusGuestFrame, registerAppCaptureTarget } from "@agent-native/shell";
 import {
   activeEditor,
   closeEditor,
@@ -214,6 +214,12 @@ export function EditorFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden.
   useLayoutEffect(() => {
     if (!visible) frame.current?.blur();
+  }, [visible]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching to this app hands the keyboard to its guest, which a hidden-then-shown frame does not take by itself.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const id = requestAnimationFrame(() => focusGuestFrame(document, frame.current));
+    return () => cancelAnimationFrame(id);
   }, [visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload counts as loaded only once this frame paints it.
   useLayoutEffect(() => trackFramePaint(editorId), [editorId]);
