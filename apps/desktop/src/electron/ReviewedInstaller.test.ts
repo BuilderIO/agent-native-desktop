@@ -49,7 +49,16 @@ it("starts two targets during setup and composes rapid adds in stable order in o
   );
   expect(job.prepare).toHaveBeenCalledTimes(2);
   expect(job.apply).not.toHaveBeenCalled();
-  expect((await job.handle("reviewedList")).reviewedStatus.busy).toBe(true);
+  const pending = (await job.handle("reviewedList")).reviewedStatus;
+  expect(pending.busy).toBe(true);
+  expect(pending.snapshot.sessionId).toBe(list.snapshot.sessionId);
+  expect(pending.snapshot.sequence).toBeGreaterThan(list.snapshot.sequence);
+  const ids = pending.items.map((row) => row.attempt!.id);
+  expect(new Set(ids).size).toBe(3);
+  const duplicate = await job.handle("reviewedInstall", ["t3:b"]);
+  expect(duplicate.reviewedStatus.items[1]?.attempt?.id).toBe(ids[1]);
+  const staleCancel = await job.handle("reviewedCancel", ["t3:b"], "obsolete");
+  expect(staleCancel.reviewedStatus.items[1]?.attempt?.phase).toBe("pending");
   hold.resolve();
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   expect(job.apply).toHaveBeenCalledTimes(2);
@@ -57,9 +66,11 @@ it("starts two targets during setup and composes rapid adds in stable order in o
     "t3:a",
     "t3:b",
   ]);
-  expect((await job.handle("reviewedList")).reviewedStatus.items.every((i) => i.installed)).toBe(
-    true,
-  );
+  const saved = (await job.handle("reviewedList")).reviewedStatus;
+  expect(saved.items.every((i) => i.installed && i.attempt?.phase === "committed")).toBe(true);
+  expect(saved.items.map((i) => i.attempt?.id)).toEqual(ids);
+  job.items[0]!.installed = false;
+  expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.attempt).toBeUndefined();
 });
 
 it("rejects unknown content, and low disk before setup, then retries one item", async () => {
@@ -154,13 +165,18 @@ it("cancels the whole atomic undo batch when one grouped card is cancelled", asy
     await hold.promise;
     change.signal.throwIfAborted();
   });
-  await job.handle("reviewedUndo", ["t3"]);
+  const undo = (await job.handle("reviewedUndo", ["t3"])).reviewedStatus;
+  const group = undo.items[0]!.attempt!.id;
+  expect(undo.items[1]?.attempt?.id).toBe(group);
   await started.promise;
   await job.handle("reviewedCancel", ["t3:a"]);
   hold.resolve();
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   expect(job.apply).toHaveBeenCalledTimes(2);
   const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(
+    items.slice(0, 2).every((i) => i.attempt?.id === group && i.attempt.phase === "cancelled"),
+  ).toBe(true);
   expect(
     items.filter((row) => row.appId === "t3").map((row) => [row.id, row.installed, row.phase]),
   ).toEqual([
@@ -298,10 +314,17 @@ it("updates only the clicked installed revision, retries the same version and re
   apply.mockRejectedValueOnce(new Error("Build failed"));
   await job.handle("reviewedUpdate", [old.id]);
   await vi.waitFor(() => expect(job.busy()).toBe(false));
-  expect(await list()).toMatchObject({ id: old.id, installed: true, phase: "failed" });
-  await job.handle("reviewedRetry", [old.id]);
+  const failed = await list();
+  expect(failed).toMatchObject({ id: old.id, installed: true, phase: "failed" });
+  const retry = (await job.handle("reviewedRetry", [old.id])).reviewedStatus.items[0]!.attempt!;
+  expect(retry.id).not.toBe(failed.attempt!.id);
   await vi.waitFor(() => expect(job.busy()).toBe(false));
-  expect(await list()).toMatchObject({ id: replacement.id, installed: true, canUndo: true });
+  expect(await list()).toMatchObject({
+    id: replacement.id,
+    installed: true,
+    canUndo: true,
+    attempt: { id: retry.id, requestedId: old.id, operation: "update", phase: "committed" },
+  });
   await expect(job.handle("reviewedUpdate", [old.id])).rejects.toThrow("Refresh");
   await expect(job.handle("reviewedUpdate", [replacement.id])).rejects.toThrow(
     "no longer available",
@@ -370,7 +393,12 @@ it("refuses cancellation once the apply boundary starts publishing", async () =>
   release.resolve();
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   const after = (await job.handle("reviewedList")).reviewedStatus;
-  expect(after.items[0]).toMatchObject({ installed: true, phase: "installed" });
+  expect(after.items[0]).toMatchObject({
+    installed: true,
+    phase: "installed",
+    attempt: { id: during.items[0]!.attempt!.id, phase: "committed" },
+  });
+  expect(job.apply).toHaveBeenCalledTimes(1);
   await job.close();
 });
 
@@ -425,21 +453,25 @@ it("recovers an interrupted exact install without running it until Retry", async
   const first = fixture(jobs);
   const hold = Promise.withResolvers<void>();
   first.prepare.mockImplementation(() => hold.promise);
-  await first.handle("reviewedInstall", ["t3:a"]);
-  expect(await jobs.read()).toEqual([{ id: "t3:a", phase: "preparing" }]);
+  const accepted = (await first.handle("reviewedInstall", ["t3:a"])).reviewedStatus;
+  const attemptId = accepted.items[0]!.attempt!.id;
+  expect(await jobs.read()).toEqual([{ id: "t3:a", attemptId, phase: "preparing" }]);
   await first.close();
   hold.resolve();
   await vi.waitFor(() => expect(first.active("t3")).toBe(false));
   const next = fixture(createReviewedJobStore(temp.path));
   const status = (await next.handle("reviewedList")).reviewedStatus;
   expect(status).toMatchObject({ hostRecovery: true, busy: false, canRetry: true });
+  expect(status.snapshot.sessionId).not.toBe(accepted.snapshot.sessionId);
   expect(status.items[0]).toMatchObject({
+    attempt: { id: attemptId, phase: "failed" },
     phase: "failed",
     operation: "install",
     failure: { kind: "unknown" },
   });
   expect(next.prepare).not.toHaveBeenCalled();
-  await next.handle("reviewedRetry", ["t3:a"]);
+  const retry = (await next.handle("reviewedRetry", ["t3:a"])).reviewedStatus;
+  expect(retry.items[0]!.attempt!.id).not.toBe(attemptId);
   await next.idle("t3");
   expect(next.apply).toHaveBeenCalledTimes(1);
   expect(await jobs.read()).toEqual([]);
@@ -483,7 +515,7 @@ it("persists the OS failure category without diagnostics, then clears it on canc
   await job.handle("reviewedInstall", ["t3:a"]);
   await job.idle("t3");
   expect(await jobs.read()).toEqual([
-    { id: "t3:a", phase: "failed", failure: { kind: "network" } },
+    { id: "t3:a", attemptId: expect.any(String), phase: "failed", failure: { kind: "network" } },
   ]);
   await job.close();
   const next = fixture(jobs);

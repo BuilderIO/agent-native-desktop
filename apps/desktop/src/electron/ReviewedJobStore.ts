@@ -10,6 +10,7 @@ import { withLocalModWork } from "./LocalModActivity.ts";
 const snapshot = Schema.Array(
   Schema.Struct({
     id: Schema.String,
+    attemptId: Schema.optionalKey(Schema.String),
     phase: Schema.Literals(["waiting", "preparing", "building", "failed"]),
     failure: Schema.optionalKey(ReviewedFailure),
     replacementId: Schema.optionalKey(Schema.String),

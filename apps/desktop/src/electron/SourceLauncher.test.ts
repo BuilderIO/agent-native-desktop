@@ -1855,6 +1855,9 @@ it("keeps Picker pending through busy work, a close veto and a failed load until
     const pending = async () =>
       (await list()).items.filter((item) => "reopenRequired" in item).map((item) => item.id);
     expect(await pending()).toEqual([id]);
+    const attempt = async () => (await list()).items.find((row) => row.id === id)?.attempt;
+    const saved = await attempt();
+    expect(saved).toMatchObject({ requestedId: id, operation: "install", phase: "committed" });
     desktop.status.mockResolvedValueOnce({
       saved: true,
       updatePending: false,
@@ -1874,10 +1877,12 @@ it("keeps Picker pending through busy work, a close veto and a failed load until
     expect(desktop.rollback).not.toHaveBeenCalled();
     expect(await pending()).toEqual([id]);
     expect(await list()).not.toMatchObject({ t3Current: true });
+    expect(await attempt()).toEqual(saved);
     await expect(reopen()).resolves.toMatchObject({ reopened: true });
     expect(desktop.load).toHaveBeenLastCalledWith("combined", "combined");
     expect(await pending()).toEqual([]);
     expect(await list()).toMatchObject({ t3Current: true });
+    expect(await attempt()).toEqual({ ...saved, phase: "activated" });
   } finally {
     desktop.current.mockResolvedValue(undefined);
     desktop.installedPatches.mockResolvedValue([]);
