@@ -1,3 +1,6 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { launchTab } from "../components/launcher/appThread";
+import { editableAppProject, startFreshEditableChat } from "../lib/editableAppProject";
 import { newSideChatOptions } from "../chatSidebarTabs";
 import { threadAppKeyForRoute } from "../appChatStore";
 import { IS_AGENT_NATIVE } from "../branding";
@@ -142,11 +145,24 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       const environmentId = scratch.scratchEnvironmentId(null);
       if (environmentId !== null) {
         const target = besideApp ? readRouteTarget() : null;
-        await scratch.startScratchThread(environmentId, {
-          fresh: true,
-          originApp,
-          ...(target ? newSideChatOptions(threadAppKeyForRoute(target), environmentId) : {}),
-        });
+        const fromKey = target ? threadAppKeyForRoute(target) : null;
+        const sideChat = target ? newSideChatOptions(fromKey, environmentId) : {};
+        const tab = fromKey ? launchTab(fromKey) : undefined;
+        if (tab) {
+          // An editable local app keeps its next chat in the app's own project, resolved once.
+          const started = await startFreshEditableChat(environmentId, tab, async () => {
+            const project = await editableAppProject(environmentId, tab);
+            if (!project) return false;
+            await handleNewThread(scopeProjectRef(project.environmentId, project.id), {
+              fresh: true,
+              originApp,
+              ...sideChat,
+            });
+            return true;
+          });
+          if (started !== false) return;
+        }
+        await scratch.startScratchThread(environmentId, { fresh: true, originApp, ...sideChat });
       } else if (IS_AGENT_NATIVE) {
         await router.navigate({ to: "/", search: { newThread: true } });
       }

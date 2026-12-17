@@ -38,6 +38,8 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
+import { provideEditableAppProject } from "~/lib/editableAppProject";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { acquire, closeEditor } from "./library";
 import { act, render } from "../../../test/render";
 
@@ -284,6 +286,21 @@ it("creates only one Mail Recent on three opens before typing", async () => {
   await using launcher = await renderLauncher();
   await launcher.openMailThreeTimes();
   expect(launcher.created()).toMatchObject([{ title: "Agent-Native Mail" }]);
+  launcher.expectNoSends();
+});
+
+it("resolves an editable app's project once per open and keeps its existing chat", async () => {
+  await using launcher = await renderLauncher();
+  const provider = vi.fn(
+    async () => ({ environmentId: ENVIRONMENT_ID, id: PROJECT_ID }) as EnvironmentProject,
+  );
+  using _provider = { [Symbol.dispose]: provideEditableAppProject(provider) };
+  const mail = await launcher.openFromHome("Mail", false);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(launcher.created()).toMatchObject([{ projectId: PROJECT_ID, threadId: mail }]);
+  await launcher.openFromHome("Mail", false);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(launcher.created()).toHaveLength(1);
   launcher.expectNoSends();
 });
 

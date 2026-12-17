@@ -34,6 +34,7 @@ import { isLauncherIndex } from "~/lib/appLauncher";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { useLibrary } from "./library";
+import { editableAppProject } from "~/lib/editableAppProject";
 import { LauncherHome } from "./LauncherHome";
 
 export function LauncherLanding() {
@@ -119,7 +120,9 @@ function AppRecent({
   const [failed, setFailed] = useState(false);
   const start = useEffectEvent(async (signal: AbortSignal) => {
     if (!environment) return;
-    const project = await scratch.openScratchProject(environment);
+    const project =
+      (await editableAppProject(environment, tab)) ??
+      (await scratch.openScratchProject(environment));
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
     if (!project) return null;
     const ref = await appThread(project, tab, name, entry);
