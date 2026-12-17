@@ -1405,10 +1405,12 @@ it("publishes only a real AppFlowy edition, retries and opens it again after res
 });
 
 it.each([
+  ["zen", "1.26b"],
+  ["brave", "1.101.66"],
   ["zed", "1.33.0"],
   ["ghostty", "1.4.0"],
 ] as const)(
-  "keeps %s gated off the Store until verified while supporting direct external open and remove",
+  "honors Store eligibility and supports native open and remove for %s",
   async (id, version) => {
     const { saved } = setup();
     const source = vi.fn(async (req: { action: string; id?: string }) => {
@@ -1430,13 +1432,22 @@ it.each([
     const app = library.editors.find((item) => item.id === id)!;
     expect(app).toBeDefined();
     expect(library.isNativeApp(app)).toBe(true);
-    expect(library.canGet(app)).toBe(false);
     expect(library.canLaunch(app)).toBe(true);
-
-    // Gated Get is a safe no-op until M5 verification enables the listing.
-    expect(await library.acquireById(id, "get")).toEqual({ status: "unavailable" });
-    await library.acquire(app, "get");
-    expect(source).not.toHaveBeenCalled();
+    if (id === "zen" || id === "brave") {
+      expect(library.canGet(app)).toBe(true);
+      expect(await library.acquireById(id, "get")).toEqual({ status: "opened", detail: app.name });
+      expect(source.mock.calls).toEqual([
+        [{ action: "nativeExternalInstall", id }],
+        [{ action: "nativeExternalLaunch", id }],
+      ]);
+      expect(saved().installed[id].version).toBe(version);
+      source.mockClear();
+    } else {
+      expect(library.canGet(app)).toBe(false);
+      expect(await library.acquireById(id, "get")).toEqual({ status: "unavailable" });
+      await library.acquire(app, "get");
+      expect(source).not.toHaveBeenCalled();
+    }
 
     // Direct Open launches the external native window without creating a wrapper tab and reports opened.
     expect(await library.acquireById(id, "open")).toEqual({ status: "opened", detail: app.name });

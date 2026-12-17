@@ -64,6 +64,8 @@ const websites = new Map([
   ["appflowy", "https://appflowy.com/"],
   ["mailspring", "https://getmailspring.com/"],
   ["dbeaver", "https://dbeaver.io/"],
+  ["zen", "https://zen-browser.app/"],
+  ["brave", "https://brave.com/"],
   ["zed", "https://zed.dev/"],
   ["ghostty", "https://ghostty.org/"],
   ["solidcraft", "https://solidcraft.io/"],
