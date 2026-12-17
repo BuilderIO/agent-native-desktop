@@ -21,6 +21,7 @@ import { toastManager } from "../ui/toast";
 
 export type FigcraftDocument = { id: number; name: string; dirty: boolean; active: boolean };
 type Command = { action: "new" } | { action: "switch" | "close" | "duplicate"; id: number };
+let syncCount = 0;
 type FigcraftSession = {
   documents: FigcraftDocument[];
   send: (command: Command) => void;
@@ -60,25 +61,26 @@ export function connectFigcraft(
 ) {
   const channel = "figcraft:tabs";
   let closing = false;
-  function send(command: Command | { action: "sync" | "off" }) {
+  function send(command: Command | { action: "sync"; syncId?: number } | { action: "off" }) {
     if (command.action === "close") closing = true;
     if (command.action === "switch" || command.action === "new") guest.focus();
     guest.postMessage({ channel, ...command }, origin);
   }
-  const waiting = new Set<() => void>();
+  // Only a reply that echoes this request's id answers it; an older read finishing late must not.
+  const waiting = new Map<number, () => void>();
   function sync() {
     return new Promise<boolean>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        waiting.delete(done);
-        resolve(true);
-      };
+      const syncId = ++syncCount;
       const timer = setTimeout(() => {
-        waiting.delete(done);
+        waiting.delete(syncId);
         resolve(false);
       }, SYNC_TIMEOUT_MS);
-      waiting.add(done);
-      send({ action: "sync" });
+      waiting.set(syncId, () => {
+        clearTimeout(timer);
+        waiting.delete(syncId);
+        resolve(true);
+      });
+      send({ action: "sync", syncId });
     });
   }
   function receive(event: MessageEvent) {
@@ -91,7 +93,7 @@ export function connectFigcraft(
     }
     const documents = readDocuments(event.data.documents);
     publish(documents ? { documents, send, sync } : null);
-    if (documents) for (const done of waiting) done();
+    if (documents && Number.isSafeInteger(event.data.syncId)) waiting.get(event.data.syncId)?.();
     if (documents && event.data.declined === true) {
       guest.focus();
       declined();
