@@ -869,6 +869,21 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("reports a declined Get as declined, not failed", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const got = yield* call("agent_native_app_get", { app: "excalidraw", action: "get" });
+          expect(got.structuredContent).toMatchObject({ status: "declined" });
+          expect(text(got)).toContain("declined");
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "declined", detail: "Excalidraw" }) },
+    ),
+  );
+
   it.effect("refuses Get and Open in plan mode without touching the launcher", () =>
     run(
       ["preview"],
