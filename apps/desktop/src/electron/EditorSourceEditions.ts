@@ -2440,9 +2440,11 @@ export function createEditorSourceEditions(
       if (state.active.revision === spec.revision && state.active.basePatchDigest !== base.digest) {
         // Never retarget an agent's reviewed snapshot. Undo and removal belong
         // to the saved checkout, even after the user rolls back an update.
-        if (addition || expectedOriginal || change.operation === "update")
+        if (addition || expectedOriginal)
           throw new Error("The reviewed patch or editor version changed.");
-        if (change.operation === "install") {
+        if (change.operation === "install" || change.operation === "update") {
+          // A custom adapted version refuses an update here as it would on the current base.
+          adaptedChange(storedForCheck, change);
           change.signal.throwIfAborted();
           return upgrade(true, { state, change });
         }
