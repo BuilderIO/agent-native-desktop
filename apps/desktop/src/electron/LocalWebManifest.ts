@@ -39,6 +39,11 @@ export interface LocalWebMod {
   readonly script?: string;
 }
 
+export interface LocalWebAssistantAction {
+  readonly id: string;
+  readonly label: string;
+}
+
 export interface LocalWebManifest {
   readonly id: LocalWebId;
   readonly name: string;
@@ -72,6 +77,9 @@ export interface LocalWebManifest {
     readonly allowedReadOrigins?: readonly string[];
     readonly blobUrls?: boolean;
   };
+  // Actions the host offers in the tab's context menu on a text selection. Choosing one tells the
+  // shell, which shows the person what would be sent and only sends after they confirm.
+  readonly assistant?: { readonly actions: readonly LocalWebAssistantAction[] };
   readonly mods?: readonly LocalWebMod[];
   // What the assistant needs to know to restyle or extend this app, such as its page structure.
   readonly promptHint?: string;

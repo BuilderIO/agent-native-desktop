@@ -9,7 +9,7 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isSourceEditableEditor, releaseStockApps } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
@@ -1192,8 +1192,17 @@ export async function acquire(
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
     const stockStatus =
-      sourceEditable && !modId && (action === "get" || (action === "open" && !app.url))
-        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+      sourceEditable &&
+      !modId &&
+      // Get with optional extensions opens a website-backed editor right away, so its first
+      // Open is a Get too.
+      (action === "get" ||
+        (action === "open" && (!app.url || (!old && releaseStockApps.has(app.id)))))
+        ? // Fetches the pinned release build when there is one. A failed download stops
+          // here with Retry: it never falls back to the website or to source setup.
+          await source({ action: "editorStock", id: app.id }).catch(() => {
+            throw new Error(m(msg("Could not download {name}"), { name: app.name }));
+          })
         : null;
     const stockReady = !!stockStatus?.editionUrl;
     if (!stockReady && action === "get" && app.id === posthogApp.id) {
