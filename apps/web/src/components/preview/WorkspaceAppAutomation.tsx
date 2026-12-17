@@ -30,6 +30,7 @@ import {
 import { captureVisibleApp } from "./captureVisibleApp";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
+import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
 import {
   acquireById,
   visibleChatEditor,
@@ -54,6 +55,8 @@ import {
   AppAcquireRequest,
   AppImportRequest,
   EditorApplySourceRequest,
+  EditorPrepareSourceRequest,
+  ThreadId,
   EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
@@ -83,6 +86,7 @@ const decodeInput = Schema.decodeUnknownSync(
     GitContextRequest,
     EditorChartReadRequest,
     EditorApplySourceRequest,
+    EditorPrepareSourceRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
       app: Schema.String,
@@ -152,6 +156,12 @@ export function WorkspaceAppAutomation({
               // Bound to the shared diff's conversation, not to the visible thread: the server only
               // asks for the conversation it bound to the calling discussion.
               response = await readSharedGit(input.conversationId);
+            } else if (input.operation === "prepareSource") {
+              response = await prepareAttachedSource(
+                { environmentId, threadId: ThreadId.make(request.threadId) },
+                input,
+                () => !disposed && isVisible(request.threadId),
+              );
             } else if (input.operation === "applySource") {
               // Builds the visible side chat's checkout (its mod workspace, or the checkout this
               // chat's first turn prepared) only when this chat's latest turn started clean;

@@ -9,9 +9,11 @@ import {
 } from "../launcher/library";
 import { hasSource } from "../launcher/sourceClient";
 import { usePreparedSourceChat } from "../launcher/useSourceChat";
+import { editorSourceBusy } from "../launcher/prepareAttachedSource";
 import {
   editorChatMatchesProject,
   editorFeatureTarget,
+  sourceEditor,
   startEditorFeature,
 } from "../launcher/editorFeatureRequest";
 import { editorForSend } from "../launcher/editorBridge";
@@ -1081,17 +1083,19 @@ export function useComposerSend(input: ComposerSendInput) {
     // A reusable tool belongs in the editor checkout. Decide before collecting
     // canvas state, creating a board target or uploading any attachments.
     const listingWorkspace = panel === "chat" && proposalMessage ? proposalWorkspace : undefined;
-    const feature =
+    const attached =
       editorId &&
       submissionIntent === "foreground" &&
       !directAnnotation &&
       dispatchMode === "auto" &&
       sendEnvMode === "local" &&
       appAtomRegistry.get(localEnvironmentIdAtom) === environmentId
-        ? editorFeatureTarget(editorId, draftPrompt, !!listingWorkspace)
+        ? sourceEditor(editorId)
         : undefined;
+    const feature = attached && editorFeatureTarget(attached.id, draftPrompt, !!listingWorkspace);
     if (feature) {
       if (
+        editorSourceBusy(feature.id, scopeThreadRef(environmentId, threadIdForSend)) ||
         pendingApprovalsRef.current.length ||
         phase === "running" ||
         phase === "connecting" ||
@@ -1141,6 +1145,7 @@ export function useComposerSend(input: ComposerSendInput) {
           visibleChatEditor() === feature.id &&
           chat.activeProject?.id === activeProject.id &&
           chat.activeProject.environmentId === environmentId &&
+          !editorSourceBusy(feature.id, ref) &&
           editorChatMatchesProject(ref, activeProject.id, activeProject.workspaceRoot) &&
           chat.runtimeMode === runtimeMode &&
           chat.sendEnvMode === "local" &&
@@ -1217,11 +1222,26 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       return false;
     }
+    const viewEditor =
+      attached &&
+      !editor?.source &&
+      !activeWorkspace &&
+      !activeThread.worktreePath &&
+      !multipleModelSelections &&
+      editorTab?.active === "editor:" + attached.id
+        ? {
+            ...editor,
+            id: attached.id,
+            name: attached.name,
+            source: false,
+            canPrepareSource: runtimeMode === "auto" || runtimeMode === "full-access",
+          }
+        : editor;
     // The hosted route runs beside the turn below and is never awaited by it.
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
     const routing =
-      !editor && !appRequest && submissionIntent === "foreground" && !directAnnotation
+      !viewEditor && !appRequest && submissionIntent === "foreground" && !directAnnotation
         ? beginWorkspaceAppRouting(promptForSend, environmentId, {
             call: (request) =>
               runAtomCommand(
@@ -1249,7 +1269,7 @@ export function useComposerSend(input: ComposerSendInput) {
           .filter((record) => !isDroppedAppView(record))
           .map((record) => record.contextId),
       ),
-      { selectedItem: sendingSelection, editor },
+      { selectedItem: sendingSelection, editor: viewEditor },
     );
     const browserSettings = readAiBrowserSettings();
     const browserView = browserViewContextForSend({

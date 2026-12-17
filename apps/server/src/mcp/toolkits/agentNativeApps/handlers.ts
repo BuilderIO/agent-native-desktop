@@ -20,6 +20,7 @@ import {
 import * as NodeUtil from "node:util";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import { isAbsolutePath } from "@t3tools/shared/path";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -51,6 +52,7 @@ import {
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { gitReviewConversation, releaseGitReviewThread } from "../../GitReviewThreads.ts";
+import { currentUserMessages } from "../../appTurn.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { loadCaller } from "../../threadAccess.ts";
@@ -1015,6 +1017,96 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   return asRecord(result);
 });
 
+// A provider session can span several apps. Resolve the active user turn each
+// time, never a previously observed pane or a target supplied by the model.
+const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
+  const failure = openFailure({ name: "Editor", url: "side chat" });
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(failure),
+  );
+  const { caller, threads, limits } = yield* loadCaller();
+  const unavailable = {
+    prepared: false,
+    message:
+      "No eligible editor is attached to this turn. Stop without changing files or permissions.",
+  };
+  if (
+    !caller?.activeRunId ||
+    caller.worktreePath ||
+    caller.linkOrigin ||
+    caller.delegatedFrom ||
+    scope.thread.subagent ||
+    limits.interactionMode !== "default" ||
+    isRuntimeModeAbove("auto", limits.runtimeMode) ||
+    isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
+  )
+    return unavailable;
+  const runId = caller.activeRunId;
+  const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
+  const [message] = messages;
+  if (
+    !message ||
+    messages.length !== 1 ||
+    message.createdBy !== "user" ||
+    message.creationSource !== "web" ||
+    message.context?.guest
+  )
+    return unavailable;
+  const views = message.context?.records.filter((record) => record.kind === "app-view");
+  const view = views?.length === 1 ? views[0] : undefined;
+  const payload = view && "payload" in view ? asRecord(view.payload) : undefined;
+  if (payload?.sourceEditor !== "attached" || typeof payload.appId !== "string") return unavailable;
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = asRecord(
+    yield* broker
+      .invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: {
+          operation: "prepareSource",
+          appId: payload.appId,
+          projectId: caller.projectId,
+          runId,
+          messageId: message.id,
+        },
+        timeoutMs: 600_000,
+        updateCurrentTab: false,
+      })
+      .pipe(Effect.mapError(failure)),
+  );
+  if (typeof result?.workspace !== "string" || !isAbsolutePath(result.workspace)) {
+    if (result?.reason === "cancelled")
+      return { prepared: false, message: "Setup cancelled. Stop here." };
+    if (result?.reason === "dirty")
+      return {
+        prepared: false,
+        message: "There are existing changes. Leave them intact and stop here.",
+      };
+    if (result?.reason === "busy")
+      return {
+        prepared: false,
+        message:
+          "Another conversation is using this app’s source. Leave its work intact and stop here.",
+      };
+    return unavailable;
+  }
+  const current = yield* threads.getThreadShell(caller.id).pipe(Effect.orElseSucceed(() => null));
+  if (
+    current?.activeRunId !== runId ||
+    current.projectId !== caller.projectId ||
+    current.interactionMode !== "default" ||
+    current.deletedAt ||
+    current.runtimeMode !== caller.runtimeMode
+  )
+    return unavailable;
+  return {
+    prepared: true,
+    workspace: result.workspace,
+    message:
+      "Use only absolute paths within this folder. Read .agent-native-mod-guide.md there first. Do not search the host or use computer control. After editing call agent_native_apply_source.",
+  };
+});
+
 // The renderer's build error: drop its IPC wrapper and color codes and keep the end, where compilers report.
 const buildFailureDetail = (detail: unknown) => {
   if (typeof detail !== "string") return undefined;
@@ -1204,6 +1296,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
+  agent_native_prepare_source: McpToolAccess.actsAsCaller(() => prepareSource()),
   agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =
