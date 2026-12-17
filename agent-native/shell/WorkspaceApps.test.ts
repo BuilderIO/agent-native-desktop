@@ -1837,7 +1837,7 @@ it("uses only the requested desktop connection for automatic app setup", async (
   expect(other.executeJavaScript).toHaveBeenCalledTimes(1);
 });
 
-it("drops a late Calendar identity from a replaced pane and reads the replacement on retry", async () => {
+it.each(["pane", "account"])("drops a late Calendar identity after a %s switch", async (change) => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const entry = app.entries.find((item) => item.appId === "calendar")!;
   let begin!: () => void;
@@ -1848,8 +1848,9 @@ it("drops a late Calendar identity from a replaced pane and reads the replacemen
   const reply = new Promise<{ calendarId: string }>((resolve) => {
     finish = resolve;
   });
+  let url = entry.url + "?account=alpha";
   let guest = {
-    getURL: () => entry.url,
+    getURL: () => url,
     executeJavaScript: () => {
       begin();
       return reply;
@@ -1866,9 +1867,15 @@ it("drops a late Calendar identity from a replaced pane and reads the replacemen
     app.readWorkspaceAppPane({ app: "calendar", baseUrl: entry.url, operation: "readContext" });
   const previous = read();
   await started;
-  guest = { getURL: () => entry.url, executeJavaScript: async () => ({ calendarId: "current" }) };
+  const replacement = {
+    getURL: () => url,
+    executeJavaScript: async () => ({ calendarId: "current" }),
+  };
+  if (change === "pane") guest = replacement;
+  else url = entry.url + "?account=beta";
   finish({ calendarId: "old" });
   expect(await previous).toMatchObject({ code: "pane_not_available" });
+  guest = replacement;
   expect(await read()).toMatchObject({ context: { calendarId: "current" } });
 });
 
@@ -1908,19 +1915,23 @@ it.each([false, true])(
 it.each([
   [undefined, undefined],
   ["/day/2026/11/16", undefined],
+  ["/day/2026/11/16?account=beta", undefined],
+  ["/day/2026/11/16?account=beta", undefined, "/week/2026/11/15"],
+  ["/day/2026/11/16?account=beta", undefined, "/day/2026/11/15", "redirect"],
   [undefined, "/day/2026/11/15?account=user%40example.com"],
 ])(
   "refreshes the Calendar in place after a write even in full-page mode (day: %s)",
-  async (refreshPath, path) => {
+  async (refreshPath, path, view = "/day/2026/11/15", redirect = "") => {
     const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
     const entry = app.entries.find((entry) => entry.appId === "calendar")!;
     await app.openWorkspaceApp(entry, "fullPage");
-    const current = `${entry.url}/day/2026/11/15?account=user%40example.com`;
+    const current = `${entry.url}${view}?account=user%40example.com`;
     const guest = {
       getURL: () => current,
       loadURL: vi.fn(async () => {}),
       executeJavaScript: vi.fn(async (_script: string) => ({
         app: "calendar",
+        url: !redirect && refreshPath?.includes("account=") ? entry.url + refreshPath : current,
         screen: "Fresh Calendar",
       })),
     };
@@ -1937,15 +1948,17 @@ it.each([
         ...(path ? { path } : {}),
         refreshPath,
       }),
-    ).toMatchObject({ screen: "Fresh Calendar" });
+    ).toMatchObject(redirect ? { code: "navigation_failed" } : { screen: "Fresh Calendar" });
     expect(guest.loadURL).not.toHaveBeenCalled();
     const script = guest.executeJavaScript.mock.calls.at(-1)?.[0] ?? "";
     expect(script).toContain('"agent-native:tool-done"');
     expect(script.includes("history.pushState")).toBe(refreshPath !== undefined);
-    if (refreshPath)
-      expect(script).toContain(
-        JSON.stringify(`${entry.url}${refreshPath}?account=user%40example.com`),
-      );
+    if (refreshPath) {
+      const destination = refreshPath.includes("?")
+        ? refreshPath
+        : refreshPath + "?account=user%40example.com";
+      expect(script).toContain(JSON.stringify(entry.url + destination));
+    }
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   },
 );
@@ -2056,8 +2069,9 @@ it.each([
     "/home?split=important&selected=first",
   ],
   ["redirects a route it does not have", "/inbox", "/home?split=important"],
+  ["switches accounts", "/thread/42?account=alpha", "/home?thread=42&account=beta", true],
   ["would redirect its bare root", "/", "/home?split=important&selected=old"],
-])("keeps the pane loaded when the app's router %s", async (_name, path, routed) => {
+])("handles router changes: %s", async (_name, path, routed, wrongAccount = false) => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const entry = app.entries.find((entry) => entry.appId === "mail")!;
   await app.openWorkspaceApp(entry, "panel");
@@ -2087,13 +2101,13 @@ it.each([
     ],
     removeEventListener: vi.fn(),
   });
-  expect(
-    await app.readWorkspaceAppPane({
-      app: "mail",
-      baseUrl: entry.url,
-      path,
-    }),
-  ).toMatchObject({ app: "mail", title: "Inbox", url: `${entry.url}${routed}` });
+  const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url, path });
+  if (wrongAccount) {
+    expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+    expect(result).not.toHaveProperty("screen");
+  } else {
+    expect(result).toMatchObject({ app: "mail", title: "Inbox", url: `${entry.url}${routed}` });
+  }
   expect(guest.loadURL).not.toHaveBeenCalled();
   expect(guest.executeJavaScript.mock.calls.some(([script]) => script.includes("pushState"))).toBe(
     true,

@@ -1902,6 +1902,11 @@ function preserveViewModeOnWrite(currentUrl: string, targetUrl: string, baseUrl:
     const current = new URL(currentUrl);
     const target = new URL(targetUrl);
     if (current.origin !== base.origin || target.origin !== base.origin) return targetUrl;
+    if (
+      target.searchParams.has("account") &&
+      target.searchParams.get("account") !== current.searchParams.get("account")
+    )
+      return targetUrl;
     const rel = (pathname: string) =>
       pathname === mount
         ? "/"
@@ -2348,11 +2353,13 @@ async function readWorkspaceAppIdentity(
     Math.max(0, deadline - performance.now()),
   );
   if (!guest?.executeJavaScript || environment !== cacheEnvironment) return;
-  resolveWorkspaceAppPath(entry.url, guest.getURL?.());
+  const url = resolveWorkspaceAppPath(entry.url, guest.getURL?.());
   const context = (await guest.executeJavaScript(
     `(${waitForWorkspaceAppContext.toString()})(() => (${workspaceAppContext.toString()})(${selectedCalendarOnly}), ${Math.max(0, deadline - performance.now())})`,
   )) as ReturnType<typeof workspaceAppContext>;
-  return environment === cacheEnvironment && guestFor(entry) === guest ? context : undefined;
+  return environment === cacheEnvironment && guestFor(entry) === guest && guest.getURL?.() === url
+    ? context
+    : undefined;
 }
 
 /** Reads the workspace guest, never the preview browser's cookie jar. */
@@ -2476,10 +2483,11 @@ export async function readWorkspaceAppPane(
           resolveWorkspaceAppPath(entry.url, input.refreshPath),
           entry.url,
         );
-        const target = new URL(workspaceAppNavigationUrl(entry.url, current.href, preserved));
-        const account = current.searchParams.get("account");
-        if (account) target.searchParams.set("account", account);
-        if (!sameWorkspaceAppView(current.href, target.href)) refreshTarget = target.href;
+        const target = workspaceAppDestination(
+          current.href,
+          workspaceAppNavigationUrl(entry.url, current.href, preserved),
+        );
+        if (!sameWorkspaceAppView(current.href, target)) refreshTarget = target;
       }
       const currentUrl = guest.getURL?.() || entry.url;
       const objectUrl = workspaceAppObjectUrl(
@@ -2525,6 +2533,13 @@ export async function readWorkspaceAppPane(
       };
       const { elapsedMs, ...pane } = result;
       recordSettle(pane.paneSettleOutcome, elapsedMs);
+      const account = new URL(objectUrl).searchParams.get("account");
+      if (
+        account !== null &&
+        "url" in pane &&
+        new URL(pane.url).searchParams.get("account") !== account
+      )
+        return superseded();
       return isCurrentRefresh() ? { ...pane, ...settleTiming() } : superseded();
     } catch {
       if (!isCurrentRefresh()) return superseded();
@@ -2614,19 +2629,17 @@ export async function readWorkspaceAppPane(
       input = { ...input, path: target };
     }
     if (input.path !== undefined)
-      target = workspaceAppNavigationUrl(entry.url, current.url, target);
-    const account = (() => {
-      try {
-        return new URL(current.url).searchParams.get("account");
-      } catch {
-        return null;
-      }
-    })();
-    if (input.path !== undefined && account && !new URL(target).searchParams.has("account")) {
-      const scoped = new URL(target);
-      scoped.searchParams.set("account", account);
-      target = scoped.href;
-    }
+      target = workspaceAppDestination(
+        current.url,
+        workspaceAppNavigationUrl(entry.url, current.url, target),
+      );
+    const account = new URL(input.path === undefined ? current.url : target).searchParams.get(
+      "account",
+    );
+    const wrongAccount = () =>
+      account !== null &&
+      (new URL(current.url).searchParams.get("account") !== account ||
+        new URL(guest.getURL?.() ?? current.url).searchParams.get("account") !== account);
     let recoveredByReload = false;
     if (brokenGuests.has(guest) || current.serverError) {
       const recoveryTarget =
@@ -2683,6 +2696,7 @@ export async function readWorkspaceAppPane(
         target = current.url;
       }
     }
+    if (!isCurrentPane() || wrongAccount()) return superseded();
     if (input.search !== undefined) {
       if (input.app === "social") {
         // Social's filter menu opens on pointerdown; its search shortcut opens the field directly.
@@ -2702,6 +2716,7 @@ export async function readWorkspaceAppPane(
     }
     let interactionNote: string | null = null;
     if (input.click !== undefined || input.type !== undefined) {
+      if (!isCurrentPane() || wrongAccount()) return superseded();
       const interaction = (await guest.executeJavaScript(
         `(${workspaceAppInteract.toString()})(${JSON.stringify(entry.url)}, ${JSON.stringify(input.click)}, ${JSON.stringify(input.type)})`,
       )) as Awaited<ReturnType<typeof workspaceAppInteract>>;
@@ -2777,7 +2792,7 @@ export async function readWorkspaceAppPane(
         "The requested page did not render in the visible pane. Retry opening it.",
       );
     }
-    if (!isCurrentPane()) return superseded();
+    if (!isCurrentPane() || wrongAccount()) return superseded();
     if (input.toolDone) {
       await guest.executeJavaScript(`(${revealWorkspaceAppObject.toString()})()`);
       current = await snapshot();
@@ -2793,7 +2808,7 @@ export async function readWorkspaceAppPane(
     const context = (await guest.executeJavaScript(
       `(${workspaceAppContext.toString()})()`,
     )) as ReturnType<typeof workspaceAppContext>;
-    if (!isCurrentPane()) return superseded();
+    if (!isCurrentPane() || wrongAccount()) return superseded();
     return {
       app: input.app,
       url: current.url,
