@@ -2063,3 +2063,29 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+
+Memos (timeline), Zed (editor) and Univer (workspace)
+https://raw.githubusercontent.com/usememos/.github/main/assets/previews/timeline-light.png
+https://raw.githubusercontent.com/zed-industries/zed/main/assets/readme/screenshot.png
+https://raw.githubusercontent.com/dream-num/univer/main/docs/img/readme/workspace.webp
+
+Open WebUI (frame from the project demo)
+https://cdn.openwebui.com/open-webui-demo.gif
+
+OpenClaw 2026.12.13 (local Control UI capture, model settings)
+https://github.com/openclaw/openclaw
+
+Syncthing (Getting Started guide)
+https://docs.syncthing.net/_images/gs5.png
+
+Ghostty (command palette and background image)
+https://ghostty.org/images/1-2-0/palette-macos.png
+https://ghostty.org/images/1-2-0/background-image.png
+
+Code OSS (code-server documentation)
+https://coder.com/docs/code-server/assets/screenshot-2.png
+https://coder.com/docs/code-server/assets/screenshot-1.png
+
+ComfyUI (workflow tutorials)
+https://mintcdn.com/dripart/Y1vvksJIVhyGxEpl/images/tutorial/gettingstarted/result.png
+https://mintcdn.com/dripart/OltlUSVBSNcJsDMs/images/tutorial/basic/text-image-workflow.jpg

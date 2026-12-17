@@ -6,6 +6,11 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { FeaturedRail, PromoCard, shuffled } from "./FeaturedRail";
 import { LauncherHome } from "./LauncherHome";
+import { hasOpenAppIcon } from "./openAppIcons";
+import { featureImage } from "./StoreArt";
+import { descriptionFor } from "./storeDescriptions";
+import { desktopPromoIds, featuredPitch } from "./storeFeatured";
+import { galleryImages } from "./StoreGallery";
 
 const { source } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
@@ -44,6 +49,22 @@ function pending() {
     return { apps: [], reviewedStatus: { items: [], busy: false, canRetry: false } };
   });
 }
+
+it("uses a real gallery image and complete listing for every desktop promo", async () => {
+  for (const id of desktopPromoIds) {
+    expect(hasOpenAppIcon(id), id).toBe(true);
+    expect(featuredPitch(id), id).toBeTruthy();
+    expect(descriptionFor(id), id).toBeTruthy();
+    const images = galleryImages(id);
+    expect(images?.length, id).toBeGreaterThan(0);
+    expect(featureImage(id), id).toBe(images?.[0]);
+    for (const src of images ?? []) {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+    }
+  }
+});
 
 it("shuffles a start order from a seed without losing or repeating tiles", () => {
   const items = ["a", "b", "c", "d", "e", "f"];
