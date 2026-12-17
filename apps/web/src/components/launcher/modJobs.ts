@@ -26,6 +26,8 @@ export type ModJobFailureKind =
   | "draft-changed"
   | "unsaved-edits"
   | "edits-conflict"
+  | "disk-space"
+  | "network"
   | "unknown";
 export type ModJobChatState = "pending" | "ready" | "unavailable" | "on-demand";
 
@@ -85,11 +87,15 @@ const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
     "Your unsaved changes are in the way. Save or discard them, then try again.",
   ),
   "edits-conflict": msg("Your unsaved changes overlap with this update, so nothing was changed."),
+  "disk-space": msg(
+    "Local storage is unavailable or full. Try again after freeing space or allowing storage.",
+  ),
+  network: msg("Check your connection and try again."),
   unknown: msg("The install did not finish."),
 };
 
 /** One short line of the installer's error, for the agent only. */
-function errorDetail(error: string | undefined): string | undefined {
+export function errorDetail(error: string | undefined): string | undefined {
   const text = (error ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
   return text || undefined;
 }
@@ -109,6 +115,8 @@ export function classifyFailure(error: string | undefined): ModJobFailureKind {
   if (text.includes("unsaved") && text.includes("changed during the update"))
     return "draft-changed";
   if (/discard or keep .* staged changes/.test(text)) return "unsaved-edits";
+  if (/not enough free space|free at least .*space|free space/.test(text)) return "disk-space";
+  if (/download|fetch failed|network|check your connection/.test(text)) return "network";
   return "unknown";
 }
 
