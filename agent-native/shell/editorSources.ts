@@ -12,7 +12,6 @@ interface EditorCapabilities {
 }
 
 export const drawingCapabilities = {
-  baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
   isolate: true,
   allowDraft: true,
   requiresLocalEdition: true,
@@ -319,6 +318,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {
     kind: "node-vite",
     ...drawingCapabilities,
+    baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
     id: "excalidraw",
     name: "Excalidraw",
     source: "https://github.com/excalidraw/excalidraw",
