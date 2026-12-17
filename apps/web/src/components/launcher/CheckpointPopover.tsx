@@ -5,7 +5,7 @@ import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { EllipsisIcon, EyeIcon, HistoryIcon, PlusIcon, Undo2Icon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { customAppRecordId } from "~/components/customApps/customApp.logic";
 import { useCustomAppAgentChat } from "~/components/customApps/CustomAppMenu";
 import {
@@ -27,6 +27,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { confirmEditionSwitch } from "./editionSwitch";
 import { noteModChanges, setEditor } from "./library";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { OriginalMark, type HistorySlot } from "./historySlot";
@@ -51,7 +52,7 @@ export type CheckpointHistory = {
 };
 
 /** Compares the app's original build with the user's version, without rebuilding either. */
-function useOriginalEdition(appId: string, enabled: boolean) {
+function useOriginalEdition(appId: string, appName: string, enabled: boolean) {
   const gt = useGT();
   const [view, setView] = useState({ available: false, viewing: false, busy: false });
   const read = useStableCallback(async () => {
@@ -71,14 +72,31 @@ function useOriginalEdition(appId: string, enabled: boolean) {
     window.addEventListener("launcher-source-updated", refresh);
     return () => window.removeEventListener("launcher-source-updated", refresh);
   }, [read]);
+  // Null once this menu is gone, so a switch confirmed for an app no longer shown is dropped.
+  const shown = useRef<string | null>(appId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells a pending confirm, outside React, which app this mounted menu still shows
+  useEffect(() => {
+    shown.current = appId;
+    return () => {
+      shown.current = null;
+    };
+  }, [appId]);
   async function toggle() {
+    const id = appId;
+    const enabled = !view.viewing;
     setView((current) => ({ ...current, busy: true }));
     try {
-      const reply = await source({
-        action: "editorViewOriginal",
-        id: appId,
-        enabled: !view.viewing,
+      const go = await confirmEditionSwitch(id, appName, async () => {
+        if (shown.current !== id) return false;
+        const status = await source({ action: "editorStatus", id });
+        return status.canViewOriginal === true && (status.viewingOriginal === true) !== enabled;
       });
+      if (!go) {
+        setView((current) => ({ ...current, busy: false }));
+        void read();
+        return;
+      }
+      const reply = await source({ action: "editorViewOriginal", id, enabled });
       setView({
         available: reply.canViewOriginal === true,
         viewing: reply.viewingOriginal === true,
@@ -341,7 +359,7 @@ function SourceHistory({
       setEditor(app.id, true, { source: reply.workspace });
     },
   };
-  const original = useOriginalEdition(app.id, !t3);
+  const original = useOriginalEdition(app.id, app.name, !t3);
   return (
     <CheckpointHistoryHost history={history} appName={app.name}>
       {(slot) =>
