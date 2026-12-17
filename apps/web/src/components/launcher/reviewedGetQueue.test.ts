@@ -36,7 +36,7 @@ vi.mock("./reviewedGet", () => ({
 const router = {} as AnyRouter;
 const host = {} as ReturnType<typeof useAdaptationHost>;
 
-it("runs the deterministic installer first in a connected in-app chat and only escalates on conflict", async () => {
+it("runs the deterministic installer first and escalates a conflict in its own chat, never the user's", async () => {
   const { enqueueGet, observeGets } = await import("./reviewedGetQueue");
   const ref = {
     environmentId: EnvironmentId.make("local"),
@@ -103,11 +103,18 @@ it("runs the deterministic installer first in a connected in-app chat and only e
     modJobStore.observe(observeGets(status));
   });
 
+  const created = {
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("recovery"),
+  };
   mocks.applyReviewedGet.mockImplementationOnce(async (...args: unknown[]) => {
-    const bind = args[4] as (thread: typeof ref) => void;
+    const bind = args[4] as (thread: typeof created) => void;
     expect(observeGets(status).items[0]?.adaptationChat).toBeUndefined();
-    bind(ref);
-    expect(observeGets(status).items[0]?.adaptationChat).toEqual(ref);
+    // The chat the user is in (currentModAppChat) is not the job's chat.
+    const job = modJobStore.list().find((entry) => entry.items[0]?.id === conflicted.id);
+    expect(job?.thread).toBeUndefined();
+    bind(created);
+    expect(observeGets(status).items[0]?.adaptationChat).toEqual(created);
   });
   vi.stubGlobal("window", new EventTarget());
   try {
@@ -127,7 +134,7 @@ it("runs the deterministic installer first in a connected in-app chat and only e
 
   expect(installConflict).toHaveBeenCalledTimes(1);
   expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
-  expect(mocks.openModChat).toHaveBeenCalledTimes(1);
+  expect(mocks.openModChat).not.toHaveBeenCalled();
 });
 
 it("keeps a late-cancelled install as succeeded when the installer finishes committing", async () => {

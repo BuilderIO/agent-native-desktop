@@ -8,7 +8,6 @@ import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherTh
 import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
 
 import { createMemoryStorage } from "~/lib/storage";
 import { act, render, stubGlobal } from "../../../test/render";
@@ -164,9 +163,9 @@ it("offers help for a failed Get while another builds and follows Retry in the o
   expect(projected).toContain("diff --git a/private b/private");
   expect(projected).not.toContain("Tools");
   expect(modJobStore.resume([inbox.id])?.id).toBe(first.id);
-  await expect.element(screen.getByText("Installing Inbox")).toBeVisible();
+  expect(screen.getByText("Installing Inbox").query()).toBeNull();
   modJobStore.observe({ busy: true, items: [{ ...inbox, installed: true }, tools] });
-  await expect.element(screen.getByText("Installed Inbox")).toBeVisible();
+  expect(screen.getByText("Installed Inbox").query()).toBeNull();
   expect(modJobStore.get(first.id)).toMatchObject({ status: "succeeded", thread });
   expect(modJobStore.get(second.id)?.status).toBe("running");
   expect(sendTurn).toHaveBeenCalledOnce();
@@ -357,34 +356,17 @@ it.each(["pending", "immediate"])(
       );
       await using screen = await render(view(true));
       await screen.getByRole("button", { name: "Get History wipe" }).click();
-      await expect.element(screen.getByText("Installing History wipe")).toBeVisible();
       await screen.rerender(view(false));
+      // The chat the Get was asked from never announces the install, running or finished.
+      expect(screen.container.textContent).toBe("");
       finish.resolve();
-      const result = activation === "pending" ? "Saved · History wipe" : "Installed History wipe";
-      await expect.element(screen.getByText(result, { exact: true })).toBeVisible();
+      await vi.waitFor(() => expect(installed).toBe(true));
+      if (activation === "pending") await act(activate);
+      await act(() => noteModChanges([{ appId: app.id, id: "photocraft:other" }]));
+      expect(screen.container.textContent).toBe("");
       expect(source.mock.calls.filter(([request]) => request.action === "reviewedInstall")).toEqual(
         [[{ action: "reviewedInstall", ids: [id] }]],
       );
-      await page.screenshot({ path: "test-results/photo-get-" + activation + ".png" });
-      if (activation === "pending") {
-        expect(screen.container.textContent).toContain(
-          "Save your work, then close and reopen PhotoCraft",
-        );
-        expect(screen.container.textContent).not.toContain("Installed");
-        const { trackLocalModRefresh } = await import("./localModRefresh");
-        const done = await act(() => trackLocalModRefresh(new Set([id]), true));
-        try {
-          await expect.element(screen.getByText("Refreshing… History wipe")).toBeVisible();
-          expect(screen.container.textContent).not.toContain("reopen");
-        } finally {
-          await act(done);
-        }
-        await expect.element(screen.getByText(result, { exact: true })).toBeVisible();
-        await act(activate);
-      }
-      await act(() => noteModChanges([{ appId: app.id, id: "photocraft:other" }]));
-      await expect.element(screen.getByText("Installed History wipe")).toBeVisible();
-      expect(screen.container.textContent).not.toContain("reopen");
       expect(sendTurn).not.toHaveBeenCalled();
       expect(createThread).not.toHaveBeenCalled();
     } finally {
@@ -433,13 +415,12 @@ it("clears the live chat status after T3 rollback but keeps the successful Get i
       </GTProvider>,
     );
     const summary = screen.getByText("Installed New Chat in Last Project");
-    await expect.element(summary).toBeVisible();
+    expect(summary.query()).toBeNull();
     await screen.getByRole("button", { name: "Custom mods" }).click();
     const rollback = () => vi.waitFor(() => expect(runAdvancedAction("t3", "restore")).toBe(true));
     await rollback();
     await vi.waitFor(() => expect(confirmRollback).toHaveBeenCalledTimes(1));
     expect(source).not.toHaveBeenCalledWith({ action: "rollback" });
-    await expect.element(summary).toBeVisible();
     await rollback();
     await vi.waitFor(() => expect(source).toHaveBeenCalledWith({ action: "rollback" }));
     await screen.getByRole("button", { name: "Back to mods" }).click();
@@ -452,4 +433,28 @@ it("clears the live chat status after T3 rollback but keeps the successful Get i
     source.mockReset();
     confirmRollback.mockReset();
   }
+});
+
+it("shows no install line at the top of a chat while its mod installs", async () => {
+  using _storage = stubGlobal("localStorage", createMemoryStorage());
+  const [{ ModChatStatus }, { modJobStore }] = await Promise.all([
+    import("./ModActivity"),
+    import("./modJobs"),
+  ]);
+  const item = {
+    id: "t3:fixed-dark",
+    appId: "t3",
+    name: "Fixed Dark Mode",
+    installed: false,
+    phase: "building" as const,
+  };
+  const job = modJobStore.begin([item.id], [item])!;
+  const thread = { environmentId: "local", threadId: "unrelated" };
+  modJobStore.patch(job.id, (j) => ({ ...j, thread, chat: "ready" }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModChatStatus {...thread} />
+    </GTProvider>,
+  );
+  expect(screen.container.textContent).toBe("");
 });
