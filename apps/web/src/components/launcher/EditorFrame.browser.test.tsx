@@ -39,8 +39,10 @@ it("releases keyboard focus when an editor hides and keeps its document mounted"
   expect(screen.container.querySelector("iframe")).toBe(frame);
 });
 
-it("grants write only to the two Excalidraw frame sources without enabling popups", async () => {
+it("grants write only to the Excalidraw and local FigCraft frames without enabling popups", async () => {
   const local = location.protocol + "//excalidraw.artcraft.invalid/";
+  // FigCraft copies inside its own copy event, so Cmd+C needs the frame to allow writes.
+  const figcraft = location.protocol + "//figcraft.artcraft.invalid/";
   const editor = (editorId: string, url: string) => (
     <EditorFrame
       editorId={editorId}
@@ -58,6 +60,10 @@ it("grants write only to the two Excalidraw frame sources without enabling popup
     ["excalidraw", "about:blank", false],
     ["excalidraw", local + "other", false],
     ["filmcraft", local, false],
+    ["figcraft", figcraft, true],
+    ["figcraft", "about:blank", false],
+    ["figcraft", figcraft + "other", false],
+    ["excalidraw", figcraft, false],
   ] as const) {
     await screen.rerender(editor(id, url));
     expect(frame.allow).toBe(allowed ? "clipboard-write 'src'" : "");

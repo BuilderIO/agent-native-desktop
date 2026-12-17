@@ -405,7 +405,14 @@ export function EditorFrame({
           }
           // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
           sandbox="allow-scripts allow-same-origin allow-downloads"
-          allow={isDrawingFrame(editorId, url) ? "clipboard-write 'src'" : undefined}
+          // Both editors write the clipboard inside the copy event Cmd+C sends them.
+          allow={
+            isDrawingFrame(editorId, url) ||
+            (editorId === "figcraft" &&
+              url === window.location.protocol + "//figcraft.artcraft.invalid/")
+              ? "clipboard-write 'src'"
+              : undefined
+          }
           referrerPolicy="no-referrer"
           src={
             photo ? url + "?photoCopy" : frameSource(url, route, local || appearance !== undefined)
