@@ -95,13 +95,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition: LauncherPackageHooks["resolveEdition"];
-  let beforeEditorUpgrade:
-    | ((context: {
-        readonly id: string;
-        readonly from: { readonly version: string; readonly sha256: string };
-        readonly to: { readonly version: string; readonly sha256: string };
-      }) => Promise<void>)
-    | undefined;
+  let beforeEditorUpgrade: LauncherPackageHooks["onBeforeUpgrade"];
   let beforeEditorRollback:
     | ((context: {
         readonly id: string;
