@@ -39,7 +39,7 @@ function FullCatalog() {
   return (
     <details onToggle={(e) => setExpanded(e.currentTarget.open)} className="border-t pt-4">
       <summary className="cursor-pointer text-sm font-medium">
-        {gt("Browse all T3 patches")}
+        {gt("Browse all T3 Code patches")}
       </summary>
       {expanded && (
         <div className="pt-4">
@@ -251,7 +251,7 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
             {fig &&
               preference(
                 "original-tabs",
-                gt("Use Agent Native tabs"),
+                gt("Use Agent-Native tabs"),
                 gt("Open each file in a tab at the top of the launcher."),
               )}
             {theme &&

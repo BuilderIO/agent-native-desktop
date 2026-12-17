@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import { SidebarThreadLeadingIcon } from "./SidebarThreadLeadingIcon";
 import { useAppLaunch } from "../../appChatStore";
 import { editors } from "../launcher/library";
@@ -773,12 +774,28 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const entries = useInstalledWorkspaceAppEntries();
   const editor =
     launch && "editor" in launch ? editors.find((app) => app.id === launch.editor) : null;
-  const originAppEntry =
+  const launchedApp = launch && "workspace" in launch ? launch.workspace : null;
+  const catalogEntry =
     resolveOriginAppLabel(entries, thread.originApp) ??
-    (launch && "workspace" in launch ? launch.workspace : null);
-  const appName = editor?.name ?? originAppEntry?.displayName;
+    (launchedApp &&
+      entries.find(
+        (entry) =>
+          entry.workspaceId === launchedApp.workspaceId && entry.appId === launchedApp.appId,
+      ));
+  const originAppEntry = catalogEntry ?? launchedApp;
+  const appName =
+    editor?.name ?? (catalogEntry ? workspaceAppName(catalogEntry) : launchedApp?.displayName);
+  // Refresh old default launch titles, preserving renamed threads and conversations.
+  const rowTitle =
+    launch &&
+    appName &&
+    (thread.title === originAppEntry?.displayName ||
+      (originAppEntry && thread.title === appName.replace(/^Agent-Native /, "Agent Native ")) ||
+      (editor?.id === "t3" && thread.title === "T3"))
+      ? appName
+      : thread.title;
   const displayProject =
-    appName && appName !== thread.title
+    appName && appName !== rowTitle
       ? appName
       : launch && props.projectDisplayName === SCRATCH_PROJECT_TITLE
         ? null
@@ -1117,7 +1134,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: rowTitle,
     statusLabel: pendingSync ? gt("Pending") : (topStatus?.label ?? null),
     projectDisplayName: displayProject,
     isActive: props.isActive,
@@ -1158,15 +1175,15 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       : "text-secondary-label/70",
               ),
       )}
-      dir={textDirection(thread.title)}
+      dir={textDirection(rowTitle)}
     >
-      {thread.title}
+      {rowTitle}
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">{rowTitle}</ActivityShimmerOverlay>
       ) : null}
     </span>
   );
-  const accessibleTitle = isRenaming ? null : <span className="sr-only">{thread.title}</span>;
+  const accessibleTitle = isRenaming ? null : <span className="sr-only">{rowTitle}</span>;
   // Per-app chats (Steve 11/4: "if its tied to an app, like Mail, ideally we show the app icon and name
   // there too"): an app thread shows its app's icon and name instead of the project's, a plain or
   // scratch thread shows neither - never the "No project" placeholder.

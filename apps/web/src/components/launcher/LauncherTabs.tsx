@@ -7,7 +7,7 @@ import {
   useLauncherThreads,
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
-import { workspaceAppName } from "./appNames";
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import { AppWindowMenu } from "./AppWindowMenu";
 import {
   closeWorkspaceAppTab,
@@ -176,7 +176,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
     if ("appId" in app) {
       setEditor(null);
       void openWorkspaceApp(app, follow ? "panel" : "fullPage", { persist: false }).catch(() =>
-        reportWorkspaceAppError(gt("Could not open {name}.", { name: app.displayName })),
+        reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(app) })),
       );
     } else {
       hideWorkspaceApp();
@@ -326,7 +326,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
       >
         <AppTile app={app} small />
-        <span className="max-w-36 truncate">{name}</span>
+        <span className="max-w-52 truncate">{name}</span>
         {doc?.dirty && (
           <span
             aria-label={gt("Unsaved changes")}

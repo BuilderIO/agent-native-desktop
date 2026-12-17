@@ -17,6 +17,8 @@
     "./launcherControl": "./launcherControl.ts",
     "./t3Guest": "./t3Guest.ts",
     "./appUrlOverrides": "./appUrlOverrides.ts",
+    "./appNames": "./appNames.ts",
+    "./workspaceArtwork": "./workspaceArtwork.ts",
     "./appIconKeys": "./appIconKeys.ts",
     "./surfaceVisibility": "./workspaceAppSurfaceVisibility.ts",
     "./appShortcuts": "./appShortcuts.ts",

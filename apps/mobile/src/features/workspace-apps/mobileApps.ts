@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -80,7 +81,7 @@ export function splitPinnedWorkspaceApps(
 
 const toPhoneApp = (entry: ShellAppEntry): PhoneApp => ({
   app: workspaceRpcAppId(entry),
-  name: entry.displayName,
+  name: workspaceAppName(entry),
   baseUrl: entry.url,
   ...(entry.icon ? { icon: entry.icon } : {}),
   workspaceId: entry.workspaceId,

@@ -20,7 +20,7 @@ export function assistantNote(
   return status.running
     ? assistants.length > 0
       ? gt("Connected: {names}", { names: assistants.map((a) => `@${a.name}`).join(", ") })
-      : gt("Open Agent Native and connect Claude or another assistant.")
+      : gt("Open Agent-Native and connect Claude or another assistant.")
     : gt("Launch {app} from here to connect. A running {app} picks this up on restart.", { app });
 }
 

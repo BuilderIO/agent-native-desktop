@@ -1,3 +1,4 @@
+import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton } from "./StoreSkeleton";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { workspaceAppArtwork } from "@agent-native/shell";
@@ -309,11 +310,11 @@ function SourceList({
             size="sm"
             variant="ghost-muted"
             disabled={loading || syncing || !!busy}
-            aria-label={gt("Refresh T3 mods")}
+            aria-label={gt("Refresh T3 Code mods")}
             onClick={() => refresh()}
           >
             <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
-            <span className="hidden @lg:inline">{gt("Refresh T3 mods")}</span>
+            <span className="hidden @lg:inline">{gt("Refresh T3 Code mods")}</span>
           </Button>
         </div>
         {!embedded && !offline && !failed && (
@@ -332,7 +333,7 @@ function SourceList({
         ) : null}
         {failed && (
           <p role="status" className="text-sm text-muted-foreground">
-            <T>Could not load T3 mods. Refresh to try again.</T>
+            <T>Could not load T3 Code mods. Refresh to try again.</T>
           </p>
         )}
         {catalog && (
@@ -571,10 +572,11 @@ export function BuiltInMods({
       (!store || !modHiddenFromStore(item)) &&
       (!item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id))),
   );
+  const appName = (item: StarterModOption) => firstPartyAppName(item.appCatalogId, m(item.appName));
   const apps = new Map(
     available
       .filter((item) => !store || !hiddenFromStore(item.appCatalogId))
-      .map((item) => [item.appCatalogId, m(item.appName)]),
+      .map((item) => [item.appCatalogId, appName(item)]),
   );
   const sourceState = useSourceCatalog(store && hasMacTools);
   const sourceApps = new Map<string, (typeof editors)[number]>();
@@ -597,7 +599,7 @@ export function BuiltInMods({
   }
   const active = catalogId ?? (apps.has(filter) ? filter : "all");
   const catalog = discoverMods(active, available).filter((item) =>
-    [m(item.title), m(item.appName), m(item.tagline)].join(" ").toLowerCase().includes(query),
+    [m(item.title), appName(item), m(item.tagline)].join(" ").toLowerCase().includes(query),
   );
   function appIcon(id: string, className: string) {
     if (id === "t3") return <AppTile app={t3App} small />;
@@ -671,7 +673,7 @@ export function BuiltInMods({
               summary={
                 catalogId
                   ? m(mod.tagline)
-                  : gt("{app} · {tagline}", { app: m(mod.appName), tagline: m(mod.tagline) })
+                  : gt("{app} · {tagline}", { app: appName(mod), tagline: m(mod.tagline) })
               }
               installedStatus={
                 sidebar &&

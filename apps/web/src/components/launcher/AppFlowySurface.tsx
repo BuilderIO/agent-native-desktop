@@ -167,7 +167,7 @@ function LegacySection({
           </h2>
           <p className="text-sm text-muted-foreground">
             <T>
-              An earlier version of Agent Native downloaded the official AppFlowy. It cannot be
+              An earlier version of Agent-Native downloaded the official AppFlowy. It cannot be
               opened privately, so it is no longer used. Removing it deletes that copy. Your pages
               and your own AppFlowy stay.
             </T>
@@ -187,8 +187,8 @@ function LegacySection({
         </h2>
         <p className="text-sm text-muted-foreground">
           <T>
-            Agent Native cannot open this copy privately, because it shares its settings with every
-            AppFlowy on this Mac. Open it from Applications if you want it. Agent Native does not
+            Agent-Native cannot open this copy privately, because it shares its settings with every
+            AppFlowy on this Mac. Open it from Applications if you want it. Agent-Native does not
             change it.
           </T>
         </p>

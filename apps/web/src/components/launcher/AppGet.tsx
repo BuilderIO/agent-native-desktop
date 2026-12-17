@@ -1,5 +1,5 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
-import { workspaceAppName } from "./appNames";
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";

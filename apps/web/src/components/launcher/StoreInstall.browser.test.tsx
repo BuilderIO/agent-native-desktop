@@ -1,3 +1,4 @@
+import { fallbackAppIconKey } from "@agent-native/shell/appIconKeys";
 import "~/index.css";
 import {
   DESKTOP_WORKSPACES,
@@ -100,17 +101,17 @@ it("retries the same editor after a failed first download without installing ext
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await expect
-      .element(screen.getByText("Agent Native adds document tabs to FigCraft."))
+      .element(screen.getByText("Agent-Native adds document tabs to FigCraft."))
       .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const tabs = screen.getByRole("button", { name: "Remove Use Agent Native tabs" });
+    const tabs = screen.getByRole("button", { name: "Remove Use Agent-Native tabs" });
     await expect.element(tabs).toBeEnabled();
     await tabs.click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect
-      .element(screen.getByRole("button", { name: "Get Use Agent Native tabs" }))
+      .element(screen.getByRole("button", { name: "Get Use Agent-Native tabs" }))
       .toBeEnabled();
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
@@ -154,7 +155,7 @@ it("links the unofficial T3 listing to the guest README and repository", async (
       </TooltipProvider>
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: /T3 View app/ }).click();
+  await screen.getByRole("button", { name: /T3 Code View app/ }).click();
   await expect.element(screen.getByText(/unofficial edition/)).toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "Project README" }))
@@ -220,7 +221,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
         /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
       );
     }
-    await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Get T3 Code" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
@@ -555,8 +556,9 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
   try {
     await page.viewport(1100, 700);
     await using screen = await renderStore("home", entries, open);
-    const t3 = screen.getByRole("button", { name: "T3", exact: true });
-    const docs = screen.getByRole("button", { name: "Agent Native Docs", exact: true });
+    const t3 = screen.getByRole("button", { name: "T3 Code", exact: true });
+    const docs = screen.getByRole("button", { name: "Agent-Native Docs", exact: true });
+    expect(docs.element().textContent).toContain("AN Docs");
     source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
     await t3.click();
     await expect.element(t3).toHaveAttribute("aria-busy", "true");
@@ -601,7 +603,7 @@ it("keeps My Apps outside the Store tabs", async () => {
 it("keeps each Store listing free of badges and its limits on its page, on both tabs", async () => {
   await using screen = await renderStore("store");
   for (const [tab, name, scope, note] of [
-    ["Discover", /^T3 View app/, /^Run coding agents/, /native T3 Connect sign-in/],
+    ["Discover", /^T3 Code View app/, /^Run coding agents/, /native T3 Connect sign-in/],
     ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
     [
       "Discover",
@@ -650,7 +652,7 @@ it("keeps app rows stable when the local mod section is slow to load", async () 
       </GTProvider>,
     );
     const rows = screen.getByText("Creative tools", { exact: true });
-    await expect.element(screen.getByRole("button", { name: /T3 View app/ })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /T3 Code View app/ })).toBeVisible();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
     await expect.element(rows).toBeVisible();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
@@ -705,7 +707,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: /T3 View app/ }).click();
+    await screen.getByRole("button", { name: /T3 Code View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
     await expect.element(screen.getByText("No mods yet.")).not.toBeInTheDocument();
@@ -787,7 +789,7 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await button(/T3 View app/).click();
+    await button(/T3 Code View app/).click();
     await screen.getByRole("tab", { name: "Overview" }).click();
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
@@ -828,7 +830,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await button(/T3 View app/).click();
+    await button(/T3 Code View app/).click();
     await tab.click();
     expect(commands).toEqual([]);
     await button("Get Simple Sidebar").click();
@@ -847,7 +849,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     );
     await button("Cancel History wipe").click();
     await button("Back").click();
-    await button(/T3 View app/).click();
+    await button(/T3 Code View app/).click();
     await tab.click();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
@@ -861,11 +863,11 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect
       .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
       .toBeVisible();
-    await expect.element(button("Open T3")).toBeVisible();
-    await expect.element(button("Get T3")).not.toBeInTheDocument();
+    await expect.element(button("Open T3 Code")).toBeVisible();
+    await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
-    await expect.element(button("Open T3")).toBeVisible();
-    await button(/T3 View app/).click();
+    await expect.element(button("Open T3 Code")).toBeVisible();
+    await button(/T3 Code View app/).click();
     await tab.click();
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
@@ -911,22 +913,24 @@ it("features real workspace previews and drills into the chosen app category", a
   expect(screen.container.querySelector('article [data-art="mail-2"]')).toBeNull();
   await screen.getByRole("button", { name: "See all Communication apps" }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Mail .*Framework .*GitHub stars/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail .*Framework .*GitHub stars/ }))
     .toBeVisible();
-  await screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }).click();
+  await screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }).click();
   await expect
-    .element(screen.getByRole("heading", { name: "About Agent Native Mail" }))
+    .element(screen.getByRole("heading", { name: "About Agent-Native Mail" }))
     .toBeVisible();
   await expect
     .element(screen.getByText("Communication · Fully customizable email that syncs with Gmail."))
     .toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }))
     .toBeVisible();
-  await expect.element(screen.getByRole("button", { name: /^Team Chat / })).not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Team Chat / }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "All apps", exact: true }).click();
   expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
@@ -959,7 +963,7 @@ it("features real workspace previews and drills into the chosen app category", a
   await page.getByRole("option", { name: "Name", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .toBeVisible();
 });
 
@@ -974,7 +978,7 @@ it("shows the connected service in narrow workspace search results", async () =>
   ] as const) {
     await screen.getByRole("searchbox").fill(query);
     const row = screen.getByRole("button", {
-      name: new RegExp("^Agent Native " + app + " .*" + query),
+      name: new RegExp("^Agent-Native " + app + " .*" + query),
     });
     await expect.element(row).toBeVisible();
     const subtitle = row.getByText(new RegExp(query)).element();
@@ -1104,4 +1108,37 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     await removeEditor(app);
     source.mockResolvedValue({ apps: [] });
   }
+});
+
+it("renders distinct local icons for connected apps, including cached fallback keys", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  const connected = [
+    ["delivery-fleet", "Delivery fleet", undefined],
+    ["trail-atlas", "Trail atlas", undefined],
+    ["custom", "Field notes", "map"],
+    ["design", "Design", "radar"],
+  ] as const;
+  const apps = connected.map(([appId, displayName, icon]) => ({
+    ...entries[0]!,
+    workspaceId: "example",
+    workspaceName: "Example",
+    appId,
+    displayName,
+    icon: icon ?? fallbackAppIconKey(appId),
+    catalogId: appId,
+    profileId: "example-" + appId,
+    url: "https://example.org/" + appId,
+  }));
+  await using screen = await renderStore("store", apps);
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  const images = [];
+  for (const app of apps) {
+    const button = screen.getByRole("button", { name: new RegExp("^" + app.displayName + " ") });
+    const image = button.element().querySelector("img")!;
+    await image.decode();
+    expect(image.src).toMatch(/^data:image\/svg\+xml,/);
+    images.push(image.src);
+  }
+  expect(new Set(images.slice(0, 3)).size).toBe(3);
+  expect(images[3]).toBe(images[0]);
 });

@@ -93,7 +93,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "editor":
         if ("id" in app && app.id === t3App.id)
           return gt(
-            "The embedded T3 uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            "The embedded T3 Code uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
           );
         if ("id" in app && app.id === "opencode")
           return gt("OpenCode runs a local server and web client with a separate profile.");

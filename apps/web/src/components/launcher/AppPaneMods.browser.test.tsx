@@ -168,7 +168,7 @@ it("uses the last rendered tab even when Mail is active and installs only the re
     [...screen.container.querySelectorAll("[data-launcher-tab-target]")].map(
       (tab) => tab.textContent,
     ),
-  ).toEqual(["Agent Native Mail", "Excalidraw"]);
+  ).toEqual(["Agent-Native Mail", "Excalidraw"]);
   expect(
     screen.getByRole("region", { name: "Mods for Excalidraw" }).getByRole("button").elements(),
   ).toHaveLength(2);
@@ -206,7 +206,7 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   order(tabKey(editor), tabKey(mail));
   await using screen = await render(<Pane />);
   await button("New tab").click();
-  const mods = screen.getByRole("region", { name: "Mods for Mail" });
+  const mods = screen.getByRole("region", { name: "Mods for Agent-Native Mail" });
   await expect.element(mods.getByRole("button")).toHaveLength(2);
   await button("Split Reading Pane").click();
   const detail = page.getByRole("article", { name: "Split Reading Pane" });
@@ -223,7 +223,7 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   // A connected guest can have the same app name and catalog id as the built-in app.
   await act(() => order(tabKey(editor), tabKey(mail), tabKey(connected)));
   const tabs = screen.getByRole("navigation", { name: "Open apps" });
-  for (const name of ["Agent Native Mail", "Mail"]) {
+  for (const name of ["Agent-Native Mail", "Mail"]) {
     const tab = tabs.getByRole("button", { name, exact: true });
     await expect.element(tab).toHaveTextContent(name);
     expect(tab.element().querySelectorAll("[data-app-icon]")).toHaveLength(1);

@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -76,7 +77,7 @@ function WorkspaceMods({ app, catalogId }: { app: ShellAppEntry; catalogId: stri
   );
   return (
     <ModChoices
-      name={app.displayName}
+      name={workspaceAppName(app)}
       choices={available.map((mod) => {
         const status = modStatus(mods.state, mod.id);
         return {

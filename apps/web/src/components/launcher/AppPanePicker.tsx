@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import {
   hideWorkspaceApp,
   openWorkspaceApp,
@@ -53,7 +54,7 @@ const SIDE_TOOL_ICONS: Record<SideToolId, LucideIcon> = {
 };
 
 const keyOf = (app: App) => ("appId" in app ? app.profileId : app.id);
-const nameOf = (app: App) => ("appId" in app ? app.displayName : app.name);
+const nameOf = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name);
 
 /** What the "+" tab shows in the right pane: apps, mods for the adjacent tab, then standalone tools. */
 export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void }) {
@@ -118,7 +119,7 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
       const result = await openWorkspaceApp(app, follow && !collapsed ? "panel" : "fullPage", {
         persist: false,
       }).catch(() => {
-        reportWorkspaceAppError(gt("Could not open {name}.", { name: app.displayName }));
+        reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(app) }));
         return null;
       });
       setOpening(null);
@@ -212,7 +213,9 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
                       app={app}
                       pending={busy === keyOf(app) || (opening === app && "appId" in app)}
                     />
-                    <span className="w-full truncate">{nameOf(app)}</span>
+                    <span className="w-full line-clamp-2 text-balance [overflow-wrap:anywhere]">
+                      {nameOf(app)}
+                    </span>
                   </button>
                 </li>
               ))}

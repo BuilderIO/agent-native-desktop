@@ -36,7 +36,7 @@ export function SourceUpdate() {
   async function update() {
     if (
       !(await requestConfirmDialog(
-        gt("Update T3 and replay your mods? This restarts the open app."),
+        gt("Update T3 Code and replay your mods? This restarts the open app."),
       ))
     )
       return;

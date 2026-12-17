@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import {
   LABS_WORKSPACE_ID,
   WorkspaceAppRail,
@@ -151,7 +152,7 @@ it("keeps pinned apps above the footer and lists them first in the picker", asyn
     expect(options.map((option) => option.element().textContent)).toEqual(
       [pantry, recipes, ...remaining].map(
         (entry) =>
-          entry.displayName +
+          workspaceAppName(entry) +
           (entry.workspaceId === LABS_WORKSPACE_ID ? "Apps" : entry.workspaceName),
       ),
     );
@@ -196,7 +197,7 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
     });
     const darkSurface = getComputedStyle(probe).backgroundColor;
 
-    const selectApp = async (name: "Design" | "Team Chat") => {
+    const selectApp = async (name: "Agent-Native Studio" | "Agent-Native Team Chat") => {
       await rail.getByRole("combobox", { name: "Apps", exact: true }).click();
       await page.getByRole("option", { name, exact: false }).click();
       const activeApp = rail.getByRole("button", { name, exact: true });
@@ -204,16 +205,16 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
       expect(rail.element().querySelectorAll("button[data-app-id]")).toHaveLength(1);
     };
 
-    await selectApp("Design");
+    await selectApp("Agent-Native Studio");
     await vi.waitFor(() => expect(railBackground()).toBe(darkSurface));
     const designBackground = railBackground();
 
-    await selectApp("Team Chat");
+    await selectApp("Agent-Native Team Chat");
     await vi.waitFor(() => expect(railBackground()).toBe(darkSurface));
     const teamChatBackground = railBackground();
     expect(designBackground).toBe(teamChatBackground);
 
-    await selectApp("Design");
+    await selectApp("Agent-Native Studio");
     await vi.waitFor(() => expect(railBackground()).toBe(teamChatBackground));
   } finally {
     hideWorkspaceApp();

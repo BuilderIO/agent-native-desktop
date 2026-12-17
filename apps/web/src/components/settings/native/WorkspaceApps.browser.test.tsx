@@ -403,12 +403,12 @@ it("opens sidebar apps full-page and highlights clicks and host selection change
   installBridge();
   await openWorkspaceApp(entries[0]!, "panel");
   await using screen = await render(<SelectedCatalog />, { router: false });
-  const mail = screen.getByRole("button", { name: "Mail", exact: true });
+  const mail = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
   await mail.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");
   await expect.element(mail).toHaveAttribute("aria-current", "page");
   await expect.element(mail).toHaveClass("bg-sidebar-row-active");
-  const calendar = screen.getByRole("button", { name: "Calendar", exact: true });
+  const calendar = screen.getByRole("button", { name: "Agent-Native Calendar", exact: true });
   await calendar.click();
   expect(currentWorkspaceAppMode()).toBe("fullPage");
   await expect.element(calendar).toHaveAttribute("aria-current", "page");
@@ -680,7 +680,7 @@ it.each(["Clips", "Docs"])(
     expect(document.activeElement).not.toBe(guest);
     for (let attempt = 0; attempt < 2; attempt++) {
       await screen.rerender(pane(true));
-      for (const name of ["Clips", "Design", "Docs"]) {
+      for (const name of ["Agent-Native Clips", "Agent-Native Studio", "Agent-Native Docs"]) {
         const tile = screen.getByRole("button", { name }).element();
         const { x, y, width, height } = tile.getBoundingClientRect();
         expect(tile.contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true);

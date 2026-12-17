@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { DESKTOP_ORIGIN_ALLOWLIST } from "@agent-native/shell/appProfile";
@@ -35,7 +36,7 @@ export function editorUrl(
 // A public URL or hosted desktop package does not establish touch support.
 export const t3Web = {
   id: "t3",
-  name: "T3 Code",
+  name: T3_APP_NAME,
   url: "https://app.t3.codes/",
   icon: "code",
   category: "Developer tools",
@@ -77,7 +78,7 @@ const touchIds = new Set(editors.map(({ id }) => id));
 const desktopTools = [
   {
     id: "t3",
-    name: "T3",
+    name: T3_APP_NAME,
     category: "Developer tools",
     get summary() {
       return m(msg("Customize the code editor and agent workspace."));

@@ -30,7 +30,7 @@ import { launcherEnabled } from "./launcherEnabled";
 import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
-import { AppGlyph } from "./AppGlyph";
+import { AppArtwork } from "./AppArtwork";
 import { useAppSnapshot } from "./AppPoster";
 import { AppTile } from "./AppsHomeSection";
 import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
@@ -72,7 +72,7 @@ function RunningAppCard(props: {
             style={{ position: "absolute", inset: 0 }}
           />
         ) : (
-          <AppGlyph icon={props.app.icon} size={24} variant="badge" badgeSize={42} />
+          <AppArtwork id={props.app.app} icon={props.app.icon} size={42} />
         )}
         <Pressable
           accessibilityRole="button"
@@ -89,7 +89,7 @@ function RunningAppCard(props: {
         </Pressable>
       </View>
       <View className="flex-row items-center gap-2 px-2.5 py-2">
-        <AppGlyph icon={props.app.icon} size={13} variant="badge" badgeSize={22} />
+        <AppArtwork id={props.app.app} icon={props.app.icon} size={22} />
         <Text className="min-w-0 flex-1 text-xs font-t3-medium text-foreground" numberOfLines={1}>
           {props.app.name}
         </Text>

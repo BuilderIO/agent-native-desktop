@@ -59,10 +59,10 @@ function ReopenT3() {
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
       <p role="status" className="min-w-32 flex-1">
         {state === "busy"
-          ? gt("Finish active work in T3 before reopening.")
+          ? gt("Finish active work in T3 Code before reopening.")
           : state === "failed"
             ? gt("Could not reopen this app. Try again from My Apps.")
-            : gt("Changes saved. Reopen T3 to apply them.")}
+            : gt("Changes saved. Reopen T3 Code to apply them.")}
       </p>
       <Button size="sm" disabled={state === "opening"} onClick={() => void reopen()}>
         {state === "opening" ? gt("Reopening...") : gt("Reopen")}

@@ -233,10 +233,10 @@ it("returns each editor document to its own draft or promoted conversation", asy
       await at("/draft/chat-11");
     };
     await jump("thread.jump.1", fig.name);
-    await jump("thread.previous", "T3");
+    await jump("thread.previous", "T3 Code");
     await jump("thread.next", fig.name);
     await jump("thread.jump.2", photo.name);
-    await jump("thread.jump.9", "T3");
+    await jump("thread.jump.9", "T3 Code");
     await jump("thread.jump.2", photo.name);
 
     // Focused guest webviews forward the new-tab shortcut as a menu action.

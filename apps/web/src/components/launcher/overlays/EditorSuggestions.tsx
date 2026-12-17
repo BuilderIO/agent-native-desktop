@@ -143,7 +143,7 @@ export function EditorSuggestions({
               : editing
                 ? gt("What would you change in {name}?", { name: app.name })
                 : isT3
-                  ? gt("What would you change in T3?")
+                  ? gt("What would you change in T3 Code?")
                   : gt("What would you like to build?")}
           </p>
         )}

@@ -18,7 +18,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useAllEnvironmentShellsBootstrapped } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { workspaceAppName } from "./appNames";
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import { appThread } from "./appThread";
 import { bindOpeningModJobs } from "./modJobChat";
 import { modJobStore } from "./modJobs";
@@ -75,7 +75,7 @@ export function LauncherLanding() {
       if (isElectron) await openWorkspaceApp(entry, "fullPage", { persist: false });
       else await ensureLocalApi().shell.openExternal(entry.url);
     } catch {
-      reportWorkspaceAppError(gt("Could not open {name}.", { name: entry.displayName }));
+      reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(entry) }));
     }
   };
 
