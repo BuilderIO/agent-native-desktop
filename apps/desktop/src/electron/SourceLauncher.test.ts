@@ -2889,8 +2889,9 @@ it("reserves the filtered Excalidraw setup cost for either stock mod without cha
     items.filter((row) => row.appId === appId).map((row) => row.setupGB);
   expect(costs("excalidraw")).toEqual([4, 4]);
   expect(costs("squoosh")).toEqual([5]);
-  // Measured cold PhotoCraft growth (5.6 GB) plus the 2 GB build floor.
-  expect(costs("photocraft")).toEqual([8, 8]);
+  // The 10 GiB cold Rust build start, in the decimal GB the reservation uses.
+  expect(costs("photocraft")).toEqual([11, 11]);
+  expect(11 * 1_000_000_000).toBeGreaterThanOrEqual(10 * 1024 ** 3);
 });
 
 it("automatic adaptation prepares a cold trusted Get and binds Apply to the requesting window and inspected result", async () => {

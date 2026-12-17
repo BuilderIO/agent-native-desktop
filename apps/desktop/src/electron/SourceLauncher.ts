@@ -1117,10 +1117,10 @@ export function createSourceLauncher(
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
             // Excalidraw (examples excluded) needs about 3.1 GB plus staging headroom.
-            // A cold PhotoCraft setup measured 5.6 GB, so Rust editors reserve that
-            // plus the 2 GB build floor. Keep both the reservation and pre-build check.
+            // Rust editors reserve their 10 GiB cold build start (8 GiB budget over the
+            // 6,063 MiB measured peak, plus the 2 GiB floor) as 11 decimal GB.
             ...(!entry.prepared
-              ? { setupGB: spec.id === "excalidraw" ? 4 : spec.kind === "rust-trunk" ? 8 : 5 }
+              ? { setupGB: spec.id === "excalidraw" ? 4 : spec.kind === "rust-trunk" ? 11 : 5 }
               : {}),
             ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
           });

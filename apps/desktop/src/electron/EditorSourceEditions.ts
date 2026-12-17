@@ -60,16 +60,19 @@ class UnsavedEditsError extends Error {}
 
 const commit = /^[a-f0-9]{40}$/;
 const maxPatch = 2 * 1024 * 1024;
+const GiB = 1024 ** 3;
 // A build stops below this much free space so Desktop and its databases can still write.
-export const BUILD_DISK_FLOOR = 2_000_000_000;
+export const BUILD_DISK_FLOOR = 2 * GiB;
 // A build starts only with room above the floor for what it may write. A cold PhotoCraft
-// build grew 5.6 GB (Cargo target, Cargo home, toolchain); a warm one grew about 200 MB.
+// build peaked at 6,063 MiB (Cargo target, Cargo home, toolchain), so a cold Rust build
+// budgets 8 GiB. A warm one grew about 190 MiB.
 export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
-  return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" && cold ? 6_000_000_000 : 1_000_000_000);
+  return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" && cold ? 8 : 1) * GiB;
 }
 const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
 
 /** A build refused or stopped to keep free disk space. The kept version and edits are untouched. */
+// @effect-diagnostics-next-line extendsNativeError:off - thrown inside build jobs and across the launcher IPC boundary as a plain Error, outside an Effect runtime.
 export class BuildDiskSpaceError extends Error {}
 const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
 const rustBlockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
@@ -1859,9 +1862,12 @@ export function createEditorSourceEditions(
           )
         )?.isFile();
       }
-      return !(
-        await exists(NodePath.join(paths.targetDir, "wasm32-unknown-unknown"))
-      )?.isDirectory();
+      // Only a finished compile is warm. An interrupted one can leave the target with no output.
+      const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
+      for (const name of new Set([spec.cargoBin, spec.cargoBin.replaceAll("-", "_")])) {
+        if ((await exists(NodePath.join(out, name + ".wasm")))?.isFile()) return false;
+      }
+      return true;
     }
 
     async function trackJob<T>(
