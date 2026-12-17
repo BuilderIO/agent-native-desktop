@@ -19,6 +19,7 @@ import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
+import { createCodeServerProjectStore } from "./localWeb/codeServerProject.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import {
@@ -427,6 +428,9 @@ export const sourceRequest = Schema.Struct({
     "localWebRemove",
     "localWebEditWorkspace",
     "localWebEditStatus",
+    "codeServerStatus",
+    "codeServerPickProject",
+    "codeServerClearProject",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -765,7 +769,13 @@ export function createSourceLauncher(
     onFallback: () => reportFallback("OpenCode"),
     activeFrontendDist: () => editorEditions.activeDist("opencode"),
   });
-  const localWeb = createLocalWebApps((id) => NodePath.join(root, id));
+  const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
+    NodePath.join(root, "code-server"),
+    (target) => chooseFolder("Choose a project folder for Code OSS", "Open Folder", target),
+  );
+  const localWeb = createLocalWebApps((id) => NodePath.join(root, id), {
+    "code-server": { project: () => codeServerProjects.current() },
+  });
   const tabs = new Map([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -1482,6 +1492,7 @@ export function createSourceLauncher(
       case "bounds":
       case "catalog":
       case "localWebMods":
+      case "codeServerStatus":
       case "sourceDraft":
       case "editorStatus":
       case "styleStatus":
@@ -2518,13 +2529,29 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
+    if (action === "codeServerStatus") {
+      return { path: await codeServerProjects.current() };
+    }
+    if (action === "codeServerPickProject") {
+      const picked = await codeServerProjects.pick(owner);
+      return { cancelled: picked.cancelled, path: picked.project };
+    }
+    if (action === "codeServerClearProject") {
+      await codeServerProjects.clear();
+      return {};
+    }
     if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
       return localWeb.handle(action, id, modId, enabled);
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") await tab.close();
-      else if (action === "open" && owner) return tab.open(owner);
-      else if (action === "bounds" && owner) tab.bounds(owner, rect ?? null);
+      else if (action === "open" && owner) {
+        if (id === "code-server") {
+          const chosen = await codeServerProjects.ensure(owner);
+          if (!chosen) return { cancelled: true };
+        }
+        return tab.open(owner);
+      } else if (action === "bounds" && owner) tab.bounds(owner, rect ?? null);
       else throw new Error("Invalid app tab request.");
       return {};
     }

@@ -39,6 +39,7 @@ const collections = [
     id: "development",
     title: msg("Developer tools"),
     apps: [
+      "code-server",
       "merge-2",
       "zed",
       "ghostty",
