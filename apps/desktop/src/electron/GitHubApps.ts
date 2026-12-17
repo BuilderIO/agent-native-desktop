@@ -339,7 +339,7 @@ export function createGitHubApps(
     });
   }
 
-  function requireAccessError(error: unknown) {
+  function requireAccessError(error: unknown, publicRepo?: string) {
     if (!(error instanceof Error) || !("commandFailed" in error)) throw error;
     const { message } = error;
     if (/not our ref|couldn't find remote ref|unadvertised object/i.test(message))
@@ -354,6 +354,10 @@ export function createGitHubApps(
       throw new Error(
         "Could not download the repository. Check your connection and available disk space, then try again.",
       );
+    if (publicRepo)
+      throw new Error(
+        `Could not read ${publicRepo} publicly. Check the repository name and access settings.`,
+      );
   }
 
   // Only an access failure warrants retrying with the signed-in GitHub CLI.
@@ -366,8 +370,7 @@ export function createGitHubApps(
       try {
         return { value: await work(remote(repo, false), await gitEnv()), isPrivate: false };
       } catch (error) {
-        requireAccessError(error);
-        if (knownPrivate === false) throw error;
+        requireAccessError(error, knownPrivate === false ? repo : undefined);
       }
     }
     const gh = await ghPath();

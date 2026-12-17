@@ -262,6 +262,25 @@ it("fails cleanly for unreadable repos and gives an actionable GitHub CLI path",
   ).toEqual([]);
 });
 
+it("keeps a public app intact when its repository becomes unavailable", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, { "lib.txt": "original" });
+  const { hub } = setup(root.path);
+  const { id, workspace } = await hub.importRepo("acme/tool");
+  await repo.commit({ "lib.txt": "new" });
+  await hub.checkUpdates();
+  await NodeFSP.rename(repo.bare, repo.bare + ".unavailable");
+  await expect(hub.prepareUpdate(id)).rejects.toThrow(
+    /^Could not read acme\/tool publicly\. Check the repository name and access settings\.$/,
+  );
+  expect(await hub.metadata(id)).toMatchObject({
+    revision: repo.first,
+    isPrivate: false,
+    retryUpdate: true,
+  });
+  expect(await NodeFSP.readFile(join(workspace, "source/lib.txt"), "utf8")).toBe("original");
+});
+
 it("imports a private repo through the signed-in CLI and keeps using it for updates", async () => {
   await using root = await temp();
   const repo = await fixture(root.path, { "a.txt": "one" });
