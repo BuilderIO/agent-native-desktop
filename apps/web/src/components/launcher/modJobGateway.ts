@@ -9,7 +9,7 @@ import type {
   RuntimeRequestId,
 } from "@t3tools/contracts";
 
-import { addAgentChatTab } from "~/chatSidebarTabs";
+import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { readThreadShell } from "~/state/entities";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -40,6 +40,7 @@ export const modJobGateway: ModJobGateway = {
   async createThread(title) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return null;
+    const origin = captureAgentChatOrigin();
     // Keep job chats in the app's scratch workspace, never in the user's active repo.
     const opened = await runAtomCommand(
       appAtomRegistry,
@@ -70,7 +71,7 @@ export const modJobGateway: ModJobGateway = {
         options,
       ),
     );
-    addAgentChatTab({ environmentId, threadId });
+    addAgentChatTab({ environmentId, threadId }, origin);
     return { environmentId, threadId };
   },
   async sendTurn(thread, text, context?: OrchestrationMessageContext) {

@@ -955,7 +955,7 @@ export function reloadWorkspaceApp(): boolean {
 
 /**
  * Chrome-style Back/Forward for the open app page: the focused app webview, else the selected one.
- * Returns false when no app webview is open, so the caller can fall back to the shell's own history.
+ * Only fall back to shell history when no app is selected. A new guest may still be mounting.
  */
 export function navigateWorkspaceAppHistory(direction: "back" | "forward"): boolean {
   if (typeof document === "undefined") return false;
@@ -967,7 +967,7 @@ export function navigateWorkspaceAppHistory(direction: "back" | "forward"): bool
       ? (active as WorkspaceAppGuest)
       : null;
   const guest = focusedGuest ?? selectedGuest();
-  if (!guest) return false;
+  if (!guest) return selected !== null;
   try {
     if (direction === "back") {
       if (guest.canGoBack?.()) guest.goBack?.();
