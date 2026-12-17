@@ -27,6 +27,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { canGet, editors, setEditor, startLocalApp } from "./library";
 import { source, type AppListing, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
+import { recordStarPromptFriction } from "../GitHubStarPrompt";
 import { choices, startSourceAgent } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { requestConnectAi } from "~/lib/connectAi";
@@ -154,6 +155,7 @@ function AgentSetup({
           ? gt("Get {name}", { name: catalog.name })
           : gt("Import from GitHub");
   function fail(message: string) {
+    recordStarPromptFriction();
     setError(message);
     setBusy(false);
     onSettled?.({ status: "failed", detail: message });
@@ -174,19 +176,23 @@ function AgentSetup({
           : task,
       );
       if (signal?.aborted) return;
-      const { workspace, prompt } = result;
+      const { workspace, prompt, name: importedName } = result;
       const id = task.action === "githubImport" ? result.id : task.id;
       if (!workspace || !prompt || !id) {
         fail(gt("Could not prepare the app workspace."));
         return;
       }
+      const threadTitle =
+        task.action === "githubImport" && !catalog && importedName
+          ? gt("Import {name}", { name: importedName })
+          : title;
       const ref = await startSourceAgent(
         host,
         host.platform,
         selected,
         workspace,
         prompt,
-        title,
+        threadTitle,
         () => {},
         undefined,
         signal,
@@ -195,7 +201,7 @@ function AgentSetup({
       onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (signal?.aborted) return;
-      if (task.action === "githubImport") startLocalApp(id);
+      if (task.action === "githubImport") startLocalApp(id, undefined, importedName);
       else setEditor("local:" + id, true);
       close();
     } catch (e) {
