@@ -47,6 +47,7 @@ for (const argument of process.argv) {
     argument === "--agent-native-proof-no-shortcut" ||
     argument === "--agent-native-proof-update" ||
     argument === "--agent-native-proof-qa" ||
+    argument === "--agent-native-proof-qa-reopen" ||
     argument.startsWith("--agent-native-proof-root=") ||
     argument.startsWith("--agent-native-proof-profile=") ||
     argument.startsWith("--agent-native-proof-project=")
@@ -139,14 +140,21 @@ if (desktopSmoke) {
 // activation path, so a proof profile can reach thread-level rows without a native folder picker.
 require("../../../agent-native/proof/proofProject.ts").proofProjectRoot(process.argv, fs);
 
-// Ordinary QA: the real launcher on a fresh disposable profile. Every precondition is checked before
+// Ordinary QA: the real launcher on a fresh disposable profile (or cold-reopening that same
+// disposable profile via --agent-native-proof-qa-reopen). Every precondition is checked before
 // anything is created, and a missing one stops the start instead of falling back to a visible boot.
 const qaLauncherFlagCount = process.argv.filter(
   (argument) => argument === "--agent-native-proof-qa",
 ).length;
-const qaLauncher = qaLauncherFlagCount > 0;
+const qaReopenFlagCount = process.argv.filter(
+  (argument) => argument === "--agent-native-proof-qa-reopen",
+).length;
+const qaLauncher = qaLauncherFlagCount > 0 || qaReopenFlagCount > 0;
 if (qaLauncher) {
-  if (qaLauncherFlagCount > 1) invalidBootInput("Duplicate QA launcher opt-in");
+  if (qaLauncherFlagCount > 1 || qaReopenFlagCount > 1)
+    invalidBootInput("Duplicate QA launcher opt-in");
+  if (qaLauncherFlagCount > 0 && qaReopenFlagCount > 0)
+    invalidBootInput("QA launcher cannot combine fresh and reopen opt-ins");
   if (
     desktopSmoke ||
     process.argv.includes("--agent-native-proof-update") ||
@@ -173,8 +181,24 @@ if (qaLauncher) {
     !/^t3-qa-launcher-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(path.basename(proofRoot))
   )
     invalidBootInput("QA launcher root must be a fresh t3-qa-launcher-<uuid> temporary directory");
-  if (fs.existsSync(path.join(proofRoot, ".agent-native-desktop-proof")))
+  const qaNamespace = path.join(proofRoot, ".agent-native-desktop-proof");
+  const qaProfilePath = path.join(qaNamespace, qaProfile);
+  if (qaReopenFlagCount > 0) {
+    if (!fs.existsSync(qaProfilePath))
+      invalidBootInput("QA launcher reopen requires an existing QA profile");
+    for (const candidate of [qaNamespace, qaProfilePath]) {
+      let canonical: string;
+      try {
+        canonical = fs.realpathSync(candidate);
+      } catch {
+        invalidBootInput("QA launcher reopen cannot verify its proof paths");
+      }
+      if (canonical !== candidate)
+        invalidBootInput("QA launcher reopen proof paths must not be symlinks");
+    }
+  } else if (fs.existsSync(qaNamespace)) {
     invalidBootInput("QA launcher root was already used");
+  }
 }
 const proofUpdate = process.argv.includes("--agent-native-proof-update");
 const isolated =

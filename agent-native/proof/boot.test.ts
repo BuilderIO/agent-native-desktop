@@ -1217,3 +1217,58 @@ NodeTest.test("the QA launcher marker never survives a normal or smoke boot", as
   NodeAssert.equal(normal.shortcut.register(), true);
   NodeAssert.equal(normal.focusable, true);
 });
+
+const qaReopenArgv = [
+  "--agent-native-proof-qa-reopen",
+  `--agent-native-proof-root=${qaLauncherRoot}`,
+  "--agent-native-proof-profile=qa-launcher",
+  "--agent-native-background-proof",
+  "--agent-native-proof-no-shortcut",
+  "--use-mock-keychain",
+];
+
+NodeTest.test(
+  "QA reopen boots an existing isolated hidden QA profile with no shortcuts",
+  async () => {
+    const profile = `${qaLauncherRoot}/.agent-native-desktop-proof/qa-launcher`;
+    const { env, harness, activationPolicy, focusable, shortcut } = await boot(
+      [...qaReopenArgv],
+      "/private/test-user",
+      {
+        existsSync: (path) => path === profile,
+      },
+    );
+    NodeAssert.equal(env.AGENT_NATIVE_QA_LAUNCHER, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
+    NodeAssert.equal(env.AGENT_NATIVE_BACKGROUND_PROOF, "1");
+    NodeAssert.equal(activationPolicy, "accessory");
+    NodeAssert.equal(focusable, false);
+    NodeAssert.equal(shortcut.register(), false);
+    NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test("QA reopen fails closed when the profile does not exist yet", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaReopenArgv], "/private/test-user", {
+      existsSync: () => false,
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /requires an existing QA profile/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+NodeTest.test("QA reopen refuses combining with fresh --agent-native-proof-qa", async () => {
+  const profile = `${qaLauncherRoot}/.agent-native-desktop-proof/qa-launcher`;
+  await NodeAssert.rejects(
+    boot([...qaReopenArgv, "--agent-native-proof-qa"], "/private/test-user", {
+      existsSync: (path) => path === profile,
+    }),
+    /cannot combine fresh and reopen/,
+  );
+});
