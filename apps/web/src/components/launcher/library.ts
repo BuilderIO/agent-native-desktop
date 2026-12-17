@@ -166,6 +166,20 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const codeServerApp: ArtcraftApp = {
+  id: "code-server",
+  name: "Code OSS",
+  get summary() {
+    return m(
+      msg("Edit a local project in Code OSS with Open VSX extensions and a private profile."),
+    );
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/coder/code-server",
+};
 const openclawApp: ArtcraftApp = {
   id: "openclaw",
   name: "OpenClaw",
@@ -297,6 +311,7 @@ export const editors = [
   opencodeApp,
   openclawApp,
   memosApp,
+  codeServerApp,
   syncthingApp,
   openWebuiApp,
   comfyuiApp,
@@ -1260,7 +1275,7 @@ export async function acquire(
                 ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
               })
             : null;
-    if (prerequisite && guest && (guest.setupIssue || !guest.version)) {
+    if (guest?.cancelled || (prerequisite && guest && (guest.setupIssue || !guest.version))) {
       patch({ busy: null });
       return;
     }

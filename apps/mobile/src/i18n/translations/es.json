@@ -6320,9 +6320,7 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Llamadas a herramientas en el chat",
   "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
   "37982ff3663c21ea": "Chatea con los modelos de IA que conectes, en un espacio privado en este Mac.",
   "61af94b89f99e351": "Crea flujos de trabajo de imágenes con nodos, ejecutándose en este Mac.",
-  "9ba40da98bb747b6": "Mantén las carpetas sincronizadas con tus otros dispositivos, en privado y solo cuando decidas conectar uno.",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "da76cda382942f30": "Edita un proyecto local en Code OSS con extensiones de Open VSX y un perfil privado."
 }

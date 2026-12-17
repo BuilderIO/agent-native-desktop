@@ -138,6 +138,7 @@ it("limits a guest with storage to its own origin", () => {
   expect(cancelled("blob:https://evil.example/550e8400-e29b-41d4-a716-446655440000")).toBe(true);
   expect(cancelled("http://127.0.0.1:34568/")).toBe(true);
   expect(cancelled("https://example.com/")).toBe(true);
+  expect(cancelled("https://open-vsx.org/api/foo")).toBe(true);
   expect(cancelled("http://127.0.0.1:34568/", "mainFrame")).toBe(true);
 });
 
@@ -164,7 +165,11 @@ it("allows opt-in same-origin blob URLs and read-only origins without leaking la
   createLocalTab(origin, undefined, {
     ...guest,
     blobUrls: true,
-    allowedReadOrigins: ["https://cdn.example.com"],
+    allowedReadOrigins: [
+      "https://cdn.example.com",
+      "https://open-vsx.org",
+      "http://insecure.example",
+    ],
   });
   const session = electron.sessions.get(guest.storage) as FakeSession;
   const guard = session.webRequest.onBeforeRequest.mock.calls.at(-1)![0] as (
@@ -184,5 +189,10 @@ it("allows opt-in same-origin blob URLs and read-only origins without leaking la
   expect(cancelled("https://cdn.example.com/asset.png", "POST")).toBe(true);
   expect(cancelled("https://cdn.example.com/asset.png", "GET", "mainFrame")).toBe(true);
   expect(cancelled("https://user:pass@cdn.example.com/asset.png", "GET")).toBe(true);
+  expect(cancelled("https://open-vsx.org/vscode/asset/foo/icon.png", "GET", "image")).toBe(false);
+  expect(cancelled("https://open-vsx.org/vscode/gallery", "POST", "xhr")).toBe(true);
+  expect(cancelled("http://insecure.example/icon.png", "GET", "image")).toBe(true);
+  expect(cancelled("https://marketplace.visualstudio.com/items", "GET", "xhr")).toBe(true);
   expect(await headersFor("https://cdn.example.com/asset.png")).toEqual({});
+  expect(await headersFor("https://open-vsx.org/icon.png")).toEqual({});
 });

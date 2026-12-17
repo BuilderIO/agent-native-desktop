@@ -57,6 +57,7 @@ import { useLocalTab } from "./useLocalTab";
 import { LocalWebAskDialog } from "./LocalWebAskDialog";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
+import { CodeServerActions } from "./CodeServerActions";
 import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
@@ -486,6 +487,13 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                         actionsHost={localAppActions}
                         visible={show && !listing && !pickerOpen && active === app.id}
                         reload={() => reloadEdition(app.id)}
+                      />
+                    ) : null}
+                    {app.id === "code-server" ? (
+                      <CodeServerActions
+                        actionsHost={localAppActions}
+                        visible={show && !listing && !pickerOpen && active === app.id}
+                        onReload={() => void reloadEdition(app.id)}
                       />
                     ) : null}
                     <AppTab

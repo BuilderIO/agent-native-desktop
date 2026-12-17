@@ -757,6 +757,21 @@ it.each(["memos", "syncthing", "openclaw"])(
   },
 );
 
+it("keeps Code OSS Get gated and cancels open cleanly when the project picker is dismissed", async () => {
+  setup();
+  const source = vi.fn(async () => ({ cancelled: true }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  const library = await import("./library");
+  const code = library.editors.find((app) => app.id === "code-server")!;
+  expect(code).toBeDefined();
+  expect(library.isAppTab(code.id)).toBe(true);
+  expect(library.canLaunch(code)).toBe(true);
+  expect(library.canGet(code)).toBe(false);
+  await library.acquire(code, "open");
+  expect(source.mock.calls).toEqual([[{ action: "open", id: "code-server" }]]);
+  expect(library.activeEditor()).toBeNull();
+});
+
 it("lists Open WebUI as a gated local web app that opens and removes through the shared runner", async () => {
   setup();
   const source = vi.fn(async () => ({ version: "0.14.0" }));

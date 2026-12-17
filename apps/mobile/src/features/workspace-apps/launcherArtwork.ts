@@ -32,6 +32,7 @@ import artcalendar from "../../../assets/launcher/calendar.png";
 import artbrain from "../../../assets/launcher/brain.png";
 import artappflowy from "../../../assets/launcher/appflowy.png";
 import artblender from "../../../assets/launcher/blender.png";
+import artcodeserver from "../../../assets/launcher/code-server.png";
 import artdbeaver from "../../../assets/launcher/dbeaver.png";
 import artghostty from "../../../assets/launcher/ghostty.png";
 import artzed from "../../../assets/launcher/zed.png";
@@ -92,6 +93,7 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   forms: artforms,
   blender: artblender,
   appflowy: artappflowy,
+  "code-server": artcodeserver,
   dbeaver: artdbeaver,
   zed: artzed,
   ghostty: artghostty,

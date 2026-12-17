@@ -46,6 +46,18 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       ),
     ],
     "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
+    "ask-selection": [
+      gt("Ask @Agent about selection"),
+      gt(
+        "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent-Native assistant.",
+      ),
+    ],
+    "focus-workbench": [
+      gt("Compact Focus Mode"),
+      gt(
+        "Press Option+Shift+Z to dim sidebar and status chrome inside the embedded IDE tab. Turning it off restores stock Code OSS.",
+      ),
+    ],
     "prompt-preflight": [
       gt("Prompt Preflight & Action Guard"),
       gt(

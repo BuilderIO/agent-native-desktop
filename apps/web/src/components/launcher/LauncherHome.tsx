@@ -491,40 +491,44 @@ function Detail({
                   ? canLaunch(app)
                     ? gt("118 MB download")
                     : gt("Requires Agent-Native on an Apple silicon Mac")
-                  : app.id === "hyperframes"
+                  : app.id === "code-server"
                     ? canLaunch(app)
-                      ? gt("One local project · No thumbnails")
+                      ? gt("213 MB download")
                       : gt("Requires Agent-Native on an Apple silicon Mac")
-                    : app.id === "appflowy"
+                    : app.id === "hyperframes"
                       ? canLaunch(app)
-                        ? gt("Built on this device · {version}", { version: "0.15.3" })
+                        ? gt("One local project · No thumbnails")
                         : gt("Requires Agent-Native on an Apple silicon Mac")
-                      : nativeApp
+                      : app.id === "appflowy"
                         ? canLaunch(app)
-                          ? gt("Native desktop app · {version}", {
-                              version:
-                                installed?.version ??
-                                nativeExternalListing(app.id)?.version ??
-                                (isGitDesktopApp(app)
-                                  ? "4.0.0"
-                                  : app.id === "mailspring"
-                                    ? "1.26.2"
-                                    : app.id === "dbeaver"
-                                      ? "26.3.0"
-                                      : "5.3.1"),
-                            })
+                          ? gt("Built on this device · {version}", { version: "0.15.3" })
                           : gt("Requires Agent-Native on an Apple silicon Mac")
-                        : localPackage(app)
-                          ? gt("Desktop download · {version}", {
-                              version: installed?.version ?? app.web!.version,
-                            })
-                          : isLocalBuild(app) || (!app.url && canOpenSourceEdition(app))
-                            ? gt("Built on this device")
-                            : app.url
-                              ? editionLabel
-                              : app.web
-                                ? gt("Requires Agent-Native desktop")
-                                : gt("Source only")}
+                        : nativeApp
+                          ? canLaunch(app)
+                            ? gt("Native desktop app · {version}", {
+                                version:
+                                  installed?.version ??
+                                  nativeExternalListing(app.id)?.version ??
+                                  (isGitDesktopApp(app)
+                                    ? "4.0.0"
+                                    : app.id === "mailspring"
+                                      ? "1.26.2"
+                                      : app.id === "dbeaver"
+                                        ? "26.3.0"
+                                        : "5.3.1"),
+                              })
+                            : gt("Requires Agent-Native on an Apple silicon Mac")
+                          : localPackage(app)
+                            ? gt("Desktop download · {version}", {
+                                version: installed?.version ?? app.web!.version,
+                              })
+                            : isLocalBuild(app) || (!app.url && canOpenSourceEdition(app))
+                              ? gt("Built on this device")
+                              : app.url
+                                ? editionLabel
+                                : app.web
+                                  ? gt("Requires Agent-Native desktop")
+                                  : gt("Source only")}
           </span>
         </div>
         {localPackage(app) && app.id === "figcraft" ? (

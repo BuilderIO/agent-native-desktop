@@ -1,6 +1,7 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import agentNativeGit from "./icons/hosted/agent-native-git.png";
 import appflowy from "./icons/hosted/appflowy.png";
+import codeServer from "./icons/hosted/code-server.png";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
@@ -48,6 +49,7 @@ const artwork = new Map([
   ["sculta", sculta],
   ["agent-native-git", agentNativeGit],
   ["appflowy", appflowy],
+  ["code-server", codeServer],
   ["dbeaver", dbeaver],
   ["zed", zed],
   ["ghostty", ghostty],

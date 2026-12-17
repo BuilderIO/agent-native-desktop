@@ -23,12 +23,23 @@ export interface LocalGuest {
 export function createLocalTab(origin: string, preload?: string, guest?: LocalGuest) {
   if (localAppOrigin(origin) !== origin) throw new Error("Expected a loopback origin.");
   const socketOrigin = origin.replace("http:", "ws:");
-  const readOrigins = new Set(guest?.allowedReadOrigins ?? []);
+  const readOrigins = new Set(
+    (guest?.allowedReadOrigins ?? []).flatMap((entry) => {
+      const parsed = URL.parse(entry);
+      return parsed && parsed.protocol === "https:" && !parsed.username && !parsed.password
+        ? [parsed.origin]
+        : [];
+    }),
+  );
   return isolatedView(
     (url) => localAppOrigin(url) === origin,
     (url, method) => {
+      if (url.protocol === "data:") return true;
       if (url.protocol === "blob:") return guest?.blobUrls !== false && url.origin === origin;
-      if (url.origin === origin || url.origin === socketOrigin || url.protocol === "data:")
+      if (
+        (url.protocol === "http:" && url.origin === origin) ||
+        (url.protocol === "ws:" && url.origin === socketOrigin)
+      )
         return true;
       return (
         readOrigins.size > 0 &&
