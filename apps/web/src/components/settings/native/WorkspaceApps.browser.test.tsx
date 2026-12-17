@@ -954,6 +954,126 @@ it("offers Retry for a crash loop and reloads the dead pane when the app is open
   expect(appSurface(screen.container, mail).querySelector('[role="alert"]')).toBeNull();
 });
 
+it("moves keyboard focus onto Retry when the active pane's guest keeps crashing", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  Object.assign(guest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  const sidebar = document.createElement("button");
+  document.body.append(sidebar);
+  sidebar.focus();
+  try {
+    await act(async () => {
+      crashGuest(guest);
+      crashGuest(guest);
+    });
+    const retry = appSurface(screen.container, mail).querySelector<HTMLButtonElement>(
+      '[role="alert"] button',
+    )!;
+    expect(retry.textContent).toBe("Retry");
+    expect(document.activeElement).toBe(retry);
+  } finally {
+    sidebar.remove();
+  }
+});
+
+it.each([
+  [
+    "the chat composer",
+    () => {
+      const editor = document.createElement("div");
+      editor.setAttribute("data-testid", "composer-editor");
+      editor.setAttribute("contenteditable", "true");
+      editor.tabIndex = 0;
+      return editor;
+    },
+  ],
+  [
+    "an open dialog",
+    () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      const field = document.createElement("button");
+      dialog.append(field);
+      return dialog;
+    },
+  ],
+])("leaves keyboard focus in %s when the guest keeps crashing", async (_name, build) => {
+  installBridge();
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  Object.assign(guest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  const owner = build();
+  document.body.append(owner);
+  const target = owner.getAttribute("role") === "dialog" ? owner.querySelector("button")! : owner;
+  target.focus();
+  expect(document.activeElement).toBe(target);
+  try {
+    await act(async () => {
+      crashGuest(guest);
+      crashGuest(guest);
+    });
+    expect(
+      appSurface(screen.container, mail).querySelector('[role="alert"] button')?.textContent,
+    ).toBe("Retry");
+    expect(document.activeElement).toBe(target);
+  } finally {
+    owner.remove();
+  }
+});
+
+it("does not take focus for a crashed pane that is behind another app", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const calendar = entries[1]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const mailGuest = loadedGuest(screen.container, mail);
+  Object.assign(mailGuest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  await readyGuest(screen.container, calendar);
+  const sidebar = document.createElement("button");
+  document.body.append(sidebar);
+  sidebar.focus();
+  try {
+    await act(async () => {
+      crashGuest(mailGuest);
+      crashGuest(mailGuest);
+    });
+    const retry = appSurface(screen.container, mail).querySelector<HTMLButtonElement>(
+      '[role="alert"] button',
+    )!;
+    expect(retry.textContent).toBe("Retry");
+    expect(document.activeElement).toBe(sidebar);
+  } finally {
+    sidebar.remove();
+  }
+});
+
 it("keeps a painted page visible behind a progress bar across cross-document navigations and ignores stale paints", async () => {
   installBridge();
   const entry = entries[0]!;

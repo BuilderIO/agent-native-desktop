@@ -25,6 +25,7 @@ import {
   editVisibleSelection,
   editorForSend,
   createVisibleContent as createVisibleContentResult,
+  updateVisibleScene,
   grantSelectedChartRead,
   readSelectedChart,
 } from "./editorBridge";
@@ -1073,6 +1074,7 @@ it("names each create refusal with one bounded reason for the local trace", asyn
   const guest = frame.contentWindow!;
   const sent: string[] = [];
   const held: string[] = [];
+  const updates: unknown[] = [];
   let hold = false;
   let reply: Record<string, unknown> = { ok: true };
   let port!: MessagePort;
@@ -1080,6 +1082,11 @@ it("names each create refusal with one bounded reason for the local trace", asyn
     if (!(ports?.[0] instanceof MessagePort)) return;
     port = ports[0];
     port.onmessage = ({ data }) => {
+      if (data.type === "updateElements") {
+        updates.push(data.target);
+        port.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+        return;
+      }
       if (data.type !== "createContent") return;
       sent.push(data.id);
       if (hold) held.push(data.id);
@@ -1204,6 +1211,29 @@ it("names each create refusal with one bounded reason for the local trace", asyn
         "unknown",
       ].map((reason) => ({ applied: false, reason })),
     );
+    // Auto edits the open board without a dialog; the confirm flag the server sets below Auto
+    // still asks, and a decline changes nothing.
+    const update = (confirm: boolean, shown = visible) =>
+      updateVisibleScene(
+        { operation: "updateElements", confirm, elements: [{ id: "a", text: "Hi" }] } as Parameters<
+          typeof updateVisibleScene
+        >[0],
+        shown,
+      );
+    mocked.mockReset();
+    updates.length = 0;
+    expect(await update(false)).toBe(true);
+    expect(mocked).not.toHaveBeenCalled();
+    expect(updates).toEqual([target]);
+    expect(await update(false, () => false)).toBe(false);
+    expect(updates).toHaveLength(1);
+    mocked.mockResolvedValueOnce(false);
+    expect(await update(true)).toBe(false);
+    expect(mocked).toHaveBeenCalledTimes(1);
+    expect(updates).toHaveLength(1);
+    mocked.mockResolvedValueOnce(true);
+    expect(await update(true)).toBe(true);
+    expect(updates).toHaveLength(2);
   } finally {
     vi.mocked(requestConfirmDialog).mockReset();
     detach();

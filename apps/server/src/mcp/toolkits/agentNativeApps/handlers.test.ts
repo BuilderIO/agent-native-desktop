@@ -108,6 +108,7 @@ const run = <A, E>(
     /** Refuses opens that name a profile, like a browser pane that lists only its own profiles. */
     readonly rejectsProfiles?: boolean;
     readonly planMode?: boolean;
+    readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
     readonly editorTurn?: { appId: string; prompt: string; runId: RunId; provider?: string };
     readonly call?: (
       tool: string,
@@ -325,6 +326,7 @@ const run = <A, E>(
               Effect.sync(() => ({
                 ...McpToolAccessTestkit.liveThreadShell(id, {
                   ...(appsOverrides.planMode ? { interactionMode: "plan" } : {}),
+                  ...(appsOverrides.runtimeMode ? { runtimeMode: appsOverrides.runtimeMode } : {}),
                   ...(appsOverrides.editorTurn
                     ? {
                         runtimeMode: "auto",
@@ -774,6 +776,28 @@ describe("agent_native_create_content", () => {
         expect(invocations).toHaveLength(0);
       }),
     ),
+  );
+  it.effect("skips confirmation in Auto and still asks below it", () =>
+    Effect.gen(function* () {
+      for (const [runtimeMode, confirm] of [
+        ["auto", false],
+        ["full-access", false],
+        ["auto-accept-edits", true],
+        ["approval-required", true],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              yield* call("agent_native_create_content", input);
+              expect(invocations[0]?.input).toMatchObject({ confirm });
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+          { runtimeMode },
+        );
+      }
+    }),
   );
   it.effect(
     "requires confirmation under a restricted ceiling and never trusts a missing receipt",
