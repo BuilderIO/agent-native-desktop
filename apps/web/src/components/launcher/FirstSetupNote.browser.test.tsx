@@ -8,7 +8,7 @@ import { TooltipProvider } from "../ui/tooltip";
 import { ReviewedCard } from "./AppDetailMods";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
-const note = "Downloading source and tools (first time only)";
+const note = "Downloading source and tools. This can take a few minutes.";
 
 function card(item: Partial<ReviewedMod>) {
   const base: ReviewedMod = {
@@ -46,7 +46,7 @@ it("explains the first-time source download only while it runs", async () => {
   await using screen = await render(card({ phase: "preparing", setupGB: 6 }));
   await expect.element(screen.getByText(note)).toBeVisible();
   await screen.rerender(card({ phase: "building", setupGB: 6, operation: "install" }));
-  await expect.element(screen.getByText("Building (first time only)")).toBeVisible();
+  await expect.element(screen.getByText("Integrating… This can take a few minutes.")).toBeVisible();
   await screen.rerender(card({ phase: "installed", installed: true, setupGB: 6 }));
   await expect.element(screen.getByText(note)).not.toBeInTheDocument();
 });
@@ -59,7 +59,7 @@ it("keeps the card the same size and the title on one line at 390px", async () =
   const article = () => screen.container.firstElementChild!.getBoundingClientRect().height;
   const before = { title: title().height, card: article() };
   await screen.rerender(card({ phase: "building", setupGB: 6, operation: "install" }));
-  await expect.element(screen.getByText("Building (first time only)")).toBeVisible();
+  await expect.element(screen.getByText("Integrating… This can take a few minutes.")).toBeVisible();
   expect(title().height).toBe(before.title);
   expect(Math.abs(article() - before.card)).toBeLessThanOrEqual(2);
   await page.viewport(1120, 800);
@@ -85,7 +85,7 @@ it("shows the host's stage, a compact ring with elapsed time, and keeps Cancel",
   await act(() => {
     vi.advanceTimersByTime(125_000);
   });
-  await expect.element(screen.getByText("Building (first time only)")).toBeVisible();
+  await expect.element(screen.getByText("Integrating… This can take a few minutes.")).toBeVisible();
   expect(screen.getByText(note).query()).toBeNull();
   await expect.element(screen.getByText("2m 05s")).toBeInTheDocument();
   await expect.element(screen.getByRole("progressbar")).toBeVisible();

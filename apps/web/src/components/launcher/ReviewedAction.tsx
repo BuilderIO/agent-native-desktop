@@ -1,4 +1,3 @@
-import { editorSourceById } from "@agent-native/shell/editorSources";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { Elapsed, useGetStage, type GetStage } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
@@ -63,15 +62,9 @@ export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>, 
   if (!running || !item.setupGB || item.installed || !installing) return undefined;
   // The host names what it is doing. Without a report, the installer's own phase decides.
   const building = stage === "building" || (!stage && item.phase === "building");
-  const rust = editorSourceById(item.appId)?.kind === "rust-trunk";
-  if (stage === "installing") return gt("Installing tools (first time only)");
-  if (building)
-    return rust
-      ? gt("Building (first time only). This can take a few minutes.")
-      : gt("Building (first time only)");
-  return rust
-    ? gt("Downloading source and tools. First build can take a few minutes.")
-    : gt("Downloading source and tools (first time only)");
+  if (stage === "installing") return gt("Installing tools…");
+  if (building) return gt("Integrating… This can take a few minutes.");
+  return gt("Downloading source and tools. This can take a few minutes.");
 }
 export function useFirstSetupNote(item: ReviewedMod) {
   return firstSetupNote(item, useGT(), useGetStage(item.appId)?.stage);
