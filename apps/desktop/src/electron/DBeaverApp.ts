@@ -67,7 +67,7 @@ export function readDBeaverAssistantPackage(
 const MAX_SCRIPT_CHARS = 200_000;
 
 /** A safe script file name: letters, digits, dot, dash, underscore and spaces, never hidden. */
-export function scriptFileStem(name: unknown): string {
+function scriptFileStem(name: unknown): string {
   const cleaned =
     (typeof name === "string" ? name : "")
       .replace(/\.sql$/i, "")
