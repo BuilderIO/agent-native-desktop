@@ -14,10 +14,8 @@ interface Edition {
 }
 
 export interface LocalWebEditStatus {
-  // The workspace holds edits that are not in the copy the person last tried or kept.
+  // The workspace holds edits that are not in the saved version yet.
   readonly changed: boolean;
-  // Their changes are live in the app but not kept yet.
-  readonly previewing: boolean;
   readonly canUndo: boolean;
   readonly hasSaved: boolean;
 }
@@ -26,9 +24,11 @@ export interface LocalWebEditOptions {
   readonly name: string;
   // Where the runner reads the live mod.css and mod.js. Only this module writes there.
   readonly slot: string;
-  // workspace/, preview/, saved/, previous/ and state.json. Keep it apart from the app's own data.
+  // workspace/, saved/ and previous/. Keep it apart from the app's own data.
   readonly store: string;
   readonly hint?: string | undefined;
+  // Style-only apps refuse any script, before it is published and again when the app starts.
+  readonly stylesOnly?: boolean | undefined;
   // Turns the slot's mod on or off. The runner knows the mod only while a slot file exists.
   readonly setCustom: (enabled: boolean) => Promise<void>;
 }
@@ -129,15 +129,22 @@ function checkScript(edition: Edition) {
   }
 }
 
-export function localWebEditGuide(name: string, hint?: string) {
-  return `# Changes to ${name}
+export function localWebEditGuide(name: string, hint?: string, stylesOnly = false) {
+  const files = stylesOnly
+    ? `You change ${name} for the person who opened this folder by editing one file here:
 
-You change ${name} for the person who opened this folder by editing two files here:
+- mod.css: styles added to every page of the app.
+
+Write only mod.css. Scripts are not allowed for this app and are refused.`
+    : `You change ${name} for the person who opened this folder by editing two files here:
 
 - mod.css: styles added to every page of the app.
 - mod.js: a plain browser script that runs on every page after it loads.
 
-Write only these two files. They are the whole job: ${name} itself is a finished
+Write only these two files.`;
+  return `# Changes to ${name}
+
+${files} They are the whole job: ${name} itself is a finished
 program that you cannot edit, and its pages are not in this folder. Write each file
 whole and keep it under 256 KB. Create only the file the request needs.
 
@@ -146,60 +153,61 @@ Rules:
   open the app's notes, data or settings folders.
 - Run no commands, installs, builds or servers. Do not commit, publish or deploy.
 - Make the change additive and reversible: add styles and behavior, and do not delete
-  or rewrite what the person stored in the app.
+  or rewrite what the person stored in the app.${
+    stylesOnly
+      ? ""
+      : `
 - Wrap the script in an immediately invoked function and use no globals, no modules
   and no imports. Use no network calls, no fetch, no XMLHttpRequest, no WebSocket and
   no dynamic code (eval, new Function or import()). The page can reach only its own
   app, and the person would not expect more.
-- Do not read cookies or keys the app stored. Write only to the page.
+- Do not read cookies or keys the app stored. Write only to the page.`
+  }
 - Use light and dark colors that follow the app (prefers-color-scheme or its own
   variables) and keep text readable.
 - Use stable, general selectors (tags, roles, labels and attributes) because the app
   can change its class names between versions. Say in your reply when a selector is a guess.
 ${hint ? `\nAbout this app:\n${hint}\n` : ""}
-When you finish, say in one or two plain sentences what the person will see. Leave
-trying the change and keeping it to the app.
+When you finish, call the agent_native_apply_source tool once if it is in your toolset.
+The app applies your change and reloads, and the person can undo it. Report its message
+when it does not apply. Then say in one or two plain sentences what the person will see.
 `;
 }
 
 function localWebEditPrompt(name: string) {
-  return `Change ${name} the way I describe next. Read AGENTS.md in this folder first, then edit mod.css and mod.js here and stop for me to try it. Do not read or change anything outside this folder.\n\nI want ${name} to: `;
+  return `Change ${name} the way I describe next. Read AGENTS.md in this folder first, then edit the files here. Do not read or change anything outside this folder.\n\nI want ${name} to: `;
+}
+
+// The text the app's review and apply steps pass around. Its hash is the draft's digest.
+function encode(edition: Edition) {
+  return JSON.stringify({ css: edition.css, js: edition.js });
+}
+
+function decode(patch: string): Edition {
+  const value: unknown = JSON.parse(patch);
+  const text = (key: string) => {
+    const field = typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+    if (field === null || typeof field === "string") return field;
+    throw new Error("Review the changes before building.");
+  };
+  return { css: text("css"), js: text("js") };
 }
 
 export function createLocalWebEdit(options: LocalWebEditOptions) {
   const { slot, store } = options;
   const path = {
     workspace: join(store, "workspace"),
-    preview: join(store, "preview"),
     saved: join(store, "saved"),
     previous: join(store, "previous"),
-    state: join(store, "state.json"),
   };
 
-  async function previewing() {
-    try {
-      const state: unknown = JSON.parse(await NodeFSP.readFile(path.state, "utf8"));
-      return (
-        typeof state === "object" &&
-        state !== null &&
-        "previewing" in state &&
-        state.previewing === true &&
-        (await exists(path.preview))
-      );
-    } catch {
-      return false;
-    }
-  }
-
-  async function setPreviewing(value: boolean) {
-    const temp = `${path.state}.${token()}.tmp`;
-    await NodeFSP.mkdir(store, { recursive: true, mode: 0o700 });
-    await NodeFSP.writeFile(temp, JSON.stringify({ previewing: value }), { mode: 0o600 });
-    await NodeFSP.rename(temp, path.state);
-  }
-
   const saved = async () => ((await exists(path.saved)) ? readEdition(path.saved) : empty);
-  const live = async () => ((await previewing()) ? readEdition(path.preview) : saved());
+
+  function check(edition: Edition) {
+    if (options.stylesOnly && edition.js !== null)
+      throw new Error(`${options.name} accepts style changes only. Remove mod.js.`);
+    checkScript(edition);
+  }
 
   // Files first, so the runner knows the mod before it is turned on. Off first, for the same reason.
   async function publish(edition: Edition) {
@@ -212,27 +220,31 @@ export function createLocalWebEdit(options: LocalWebEditOptions) {
     await options.setCustom(true);
   }
 
-  const resetWorkspace = (edition: Edition) => writeFiles(path.workspace, edition);
+  async function workspaceEdition() {
+    await realDirectory(path.workspace);
+    return readEdition(path.workspace);
+  }
 
   async function status(): Promise<LocalWebEditStatus> {
-    await NodeFSP.mkdir(slot, { recursive: true, mode: 0o700 });
-    const edition = await live();
+    await realDirectory(slot);
+    const edition = await saved();
     const current = await readEdition(slot).catch(() => undefined);
-    // A stopped launcher can leave the slot behind the saved state. The state is the truth.
-    if (!current || digest(current) !== digest(edition)) {
-      if (isEmpty(edition)) await publish(edition);
-      else await writeFiles(slot, edition);
+    // A stopped launcher can leave the slot behind the saved state, and a script can arrive from
+    // outside. The saved state is the truth, and a style-only app never keeps a script.
+    const repaired = options.stylesOnly && current?.js ? { ...edition, js: null } : edition;
+    if (!current || digest(current) !== digest(repaired)) {
+      if (isEmpty(repaired)) await publish(repaired);
+      else await writeFiles(slot, repaired);
     }
     const workspace = await readEdition(path.workspace).catch(() => undefined);
     return {
       changed: workspace !== undefined && digest(workspace) !== digest(edition),
-      previewing: await previewing(),
       canUndo: await exists(path.previous),
-      hasSaved: !isEmpty(await saved()),
+      hasSaved: !isEmpty(edition),
     };
   }
 
-  // One change at a time, so a second click never interleaves with a half-finished one.
+  // One change at a time, so a second step never interleaves with a half-finished one.
   let queue = Promise.resolve();
   function serial<T>(work: () => Promise<T>) {
     const task = queue.then(work);
@@ -244,68 +256,74 @@ export function createLocalWebEdit(options: LocalWebEditOptions) {
   }
 
   return {
+    workspacePath: path.workspace,
     workspace: () =>
       serial(async () => {
         const fresh = !(await exists(path.workspace));
         await realDirectory(path.workspace);
-        if (fresh) await writeFiles(path.workspace, await live());
+        if (fresh) await writeFiles(path.workspace, await saved());
         await writeText(
           join(path.workspace, "AGENTS.md"),
-          localWebEditGuide(options.name, options.hint),
+          localWebEditGuide(options.name, options.hint, options.stylesOnly),
         );
         await writeText(join(path.workspace, "CLAUDE.md"), "@AGENTS.md\n");
         return { workspace: path.workspace, prompt: localWebEditPrompt(options.name) };
       }),
     status: () => serial(status),
-    preview: () =>
+    // The pending edits as text, or "" when the workspace already matches the saved version.
+    diff: () =>
       serial(async () => {
-        await realDirectory(path.workspace);
-        const edition = await readEdition(path.workspace);
-        if (isEmpty(edition)) throw new Error("Ask the agent to write mod.css or mod.js first.");
-        checkScript(edition);
-        await replaceEdition(path.preview, edition);
-        await setPreviewing(true);
-        await publish(edition);
-        return status();
+        const edition = await workspaceEdition();
+        return digest(edition) === digest(await saved()) ? "" : encode(edition);
       }),
-    keep: () =>
+    // Publishes the reviewed edits and keeps them as the saved version. Any failure puts the
+    // earlier live and saved versions back, and the workspace is never touched.
+    apply: (patch: string) =>
       serial(async () => {
-        if (!(await previewing())) throw new Error("Preview your changes before saving them.");
-        const edition = await readEdition(path.preview);
-        const workspace = await readEdition(path.workspace);
+        const edition = decode(patch);
+        const workspace = await workspaceEdition();
         if (digest(workspace) !== digest(edition))
-          throw new Error(
-            "Your changes were edited after you previewed them. Preview them again to save them.",
-          );
-        await NodeFSP.rm(path.previous, { recursive: true, force: true });
-        if (await exists(path.saved)) await NodeFSP.rename(path.saved, path.previous);
-        else await NodeFSP.mkdir(path.previous, { mode: 0o700 });
-        await NodeFSP.rename(path.preview, path.saved);
-        await setPreviewing(false);
+          throw new Error("The draft changed during the build.");
+        check(edition);
+        const before = await saved();
+        const hadSaved = await exists(path.saved);
+        const hadPrevious = await exists(path.previous);
+        const previous = hadPrevious ? await readEdition(path.previous) : empty;
+        try {
+          await publish(edition);
+          await replaceEdition(path.previous, before);
+          await replaceEdition(path.saved, edition);
+        } catch (error) {
+          await (hadPrevious
+            ? replaceEdition(path.previous, previous)
+            : NodeFSP.rm(path.previous, { recursive: true, force: true }));
+          await (hadSaved
+            ? replaceEdition(path.saved, before)
+            : NodeFSP.rm(path.saved, { recursive: true, force: true }));
+          await publish(before).catch(() => undefined);
+          throw error;
+        }
         return status();
       }),
     discard: () =>
       serial(async () => {
-        const edition = await saved();
-        await setPreviewing(false);
-        await NodeFSP.rm(path.preview, { recursive: true, force: true });
-        await publish(edition);
-        await resetWorkspace(edition);
+        await realDirectory(path.workspace);
+        await writeFiles(path.workspace, await saved());
         return status();
       }),
     rollback: () =>
       serial(async () => {
         if (!(await exists(path.previous)))
           throw new Error("There is no previous version to restore.");
-        const edition = await live();
-        const workspace = await readEdition(path.workspace).catch(() => edition);
-        if ((await previewing()) || digest(workspace) !== digest(edition))
+        const current = await saved();
+        const workspace = await readEdition(path.workspace).catch(() => current);
+        if (digest(workspace) !== digest(current))
           throw new Error("Save or discard your changes before restoring the previous version.");
         const target = await readEdition(path.previous);
         await NodeFSP.rm(path.saved, { recursive: true, force: true });
         await NodeFSP.rename(path.previous, path.saved);
         await publish(target);
-        await resetWorkspace(target);
+        await writeFiles(path.workspace, target);
         return status();
       }),
   };

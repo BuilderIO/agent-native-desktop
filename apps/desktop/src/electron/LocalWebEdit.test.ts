@@ -8,21 +8,36 @@ import { createLocalWebEdit, localWebEditGuide } from "./LocalWebEdit.ts";
 const join = NodePath.join;
 const temp = () => NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "local web edit "));
 
-async function setup(root: string) {
+async function setup(root: string, stylesOnly = false) {
   const slot = join(root, "app", "custom");
   const calls: string[] = [];
+  const fail = { on: false };
   // The runner knows the mod only while a slot file exists, so a turn-on without files throws.
   async function setCustom(enabled: boolean) {
     const files = await NodeFSP.readdir(slot).catch(() => []);
     if (!files.some((name) => name === "mod.css" || name === "mod.js"))
       throw new Error("Unknown mod.");
+    if (enabled && fail.on) throw new Error("Could not turn the mod on.");
     calls.push(enabled ? "on" : "off");
   }
-  const edit = createLocalWebEdit({ name: "Memos", slot, store: join(root, "edit"), setCustom });
+  const edit = createLocalWebEdit({
+    name: "Memos",
+    slot,
+    store: join(root, "edit"),
+    stylesOnly,
+    setCustom,
+  });
   const { workspace } = await edit.workspace();
   const read = (dir: string, name: string) =>
     NodeFSP.readFile(join(dir, name), "utf8").catch(() => null);
-  return { edit, slot, workspace, calls, read };
+  const write = (name: string, text: string) => NodeFSP.writeFile(join(workspace, name), text);
+  // The same two steps the app takes after a turn: review the edits, then apply what was reviewed.
+  async function apply() {
+    const patch = await edit.diff();
+    expect(patch).not.toBe("");
+    return edit.apply(patch);
+  }
+  return { edit, slot, workspace, calls, fail, read, write, apply };
 }
 
 it("gives the agent a folder with a guide, a seed prompt and no way out of it", async () => {
@@ -34,9 +49,153 @@ it("gives the agent a folder with a guide, a seed prompt and no way out of it", 
   expect(await NodeFSP.readFile(join(workspace, "CLAUDE.md"), "utf8")).toContain("@AGENTS.md");
   const guide = await NodeFSP.readFile(join(workspace, "AGENTS.md"), "utf8");
   expect(guide).toBe(localWebEditGuide("Memos"));
-  expect(guide).toContain("no fetch");
+  expect(guide).toContain("agent_native_apply_source");
   expect(guide).toContain("app's notes, data or settings folders");
   expect(NodePath.relative(root.path, workspace)).toBe(join("edit", "workspace"));
+});
+
+it("applies reviewed edits live, saves them, and brings the earlier version back", async () => {
+  await using root = await temp();
+  const { edit, slot, workspace, calls, read, write, apply } = await setup(root.path);
+  expect(await edit.diff()).toBe("");
+  await write("mod.css", "body{zoom:1.1}");
+  expect(await edit.status()).toMatchObject({ changed: true, canUndo: false, hasSaved: false });
+
+  expect(await apply()).toMatchObject({ changed: false, canUndo: true, hasSaved: true });
+  expect(await read(slot, "mod.css")).toBe("body{zoom:1.1}");
+  expect(calls).toEqual(["on"]);
+  expect(await edit.diff()).toBe("");
+
+  await write("mod.css", "body{zoom:1.3}");
+  await write("mod.js", "(() => {})();");
+  await apply();
+  expect(await read(slot, "mod.js")).toBe("(() => {})();");
+
+  expect(await edit.rollback()).toMatchObject({ changed: false, canUndo: false });
+  expect(await read(slot, "mod.css")).toBe("body{zoom:1.1}");
+  expect(await read(slot, "mod.js")).toBeNull();
+  expect(await read(workspace, "mod.css")).toBe("body{zoom:1.1}");
+  expect(await read(workspace, "mod.js")).toBeNull();
+});
+
+it("puts the original app back when the first change is undone", async () => {
+  await using root = await temp();
+  const { edit, slot, calls, read, write, apply } = await setup(root.path);
+  await write("mod.js", "(() => {})();");
+  await apply();
+  expect(await edit.rollback()).toMatchObject({ hasSaved: false, canUndo: false });
+  expect(calls).toEqual(["on", "off"]);
+  expect(await read(slot, "mod.js")).toBeNull();
+});
+
+it("drops edits that were never applied", async () => {
+  await using root = await temp();
+  const { edit, slot, workspace, read, write, apply } = await setup(root.path);
+  await write("mod.css", "a{}");
+  await apply();
+  await write("mod.css", "b{}");
+  await write("mod.js", "(() => {})();");
+  expect(await edit.discard()).toMatchObject({ changed: false, hasSaved: true });
+  expect(await read(slot, "mod.css")).toBe("a{}");
+  expect(await read(workspace, "mod.css")).toBe("a{}");
+  expect(await read(workspace, "mod.js")).toBeNull();
+});
+
+it("keeps the earlier live and saved versions when an apply fails", async () => {
+  await using root = await temp();
+  const { edit, slot, calls, fail, read, write, apply } = await setup(root.path);
+  await write("mod.css", "a{}");
+  await apply();
+  await write("mod.css", "b{}");
+  await write("mod.js", "(() => {})();");
+  fail.on = true;
+  await expect(apply()).rejects.toThrow("Could not turn the mod on.");
+  fail.on = false;
+  expect(await read(slot, "mod.css")).toBe("a{}");
+  expect(await read(slot, "mod.js")).toBeNull();
+  expect(calls).toEqual(["on"]);
+  expect(await edit.status()).toMatchObject({ changed: true, hasSaved: true, canUndo: true });
+  // The workspace still holds the edits, so the next turn can apply them.
+  expect(await read(join(root.path, "edit", "workspace"), "mod.css")).toBe("b{}");
+  await apply();
+  expect(await read(slot, "mod.css")).toBe("b{}");
+  expect(await edit.rollback()).toMatchObject({ changed: false });
+  expect(await read(slot, "mod.css")).toBe("a{}");
+});
+
+it("refuses to apply edits that changed after they were reviewed, and to undo over unsaved edits", async () => {
+  await using root = await temp();
+  const { edit, write, apply } = await setup(root.path);
+  await expect(edit.rollback()).rejects.toThrow("no previous version");
+  await write("mod.css", "a{}");
+  const reviewed = await edit.diff();
+  await write("mod.css", "b{}");
+  await expect(edit.apply(reviewed)).rejects.toThrow("The draft changed during the build.");
+  await expect(edit.apply("not json")).rejects.toThrow();
+  await expect(edit.apply('{"css":1,"js":null}')).rejects.toThrow("Review the changes");
+  await apply();
+  await write("mod.css", "c{}");
+  await expect(edit.rollback()).rejects.toThrow("Save or discard");
+  expect(await edit.status()).toMatchObject({ changed: true });
+});
+
+it("rejects files the page should never receive", async () => {
+  await using root = await temp();
+  const { edit, workspace, slot, read, write } = await setup(root.path);
+  await write("mod.js", "(() => {");
+  await expect(edit.apply(await edit.diff())).rejects.toThrow("syntax error");
+  await write("mod.js", "x".repeat(256 * 1024 + 1));
+  await expect(edit.diff()).rejects.toThrow("over 256 KB");
+  await write("mod.js", "a\0b");
+  await expect(edit.diff()).rejects.toThrow("not text");
+
+  await NodeFSP.rm(join(workspace, "mod.js"));
+  await NodeFSP.writeFile(join(root.path, "secret.txt"), "private");
+  await NodeFSP.symlink(join(root.path, "secret.txt"), join(workspace, "mod.css"));
+  await expect(edit.diff()).rejects.toThrow("without links");
+  expect(await read(slot, "mod.css")).toBeNull();
+  expect(await edit.status()).toMatchObject({ hasSaved: false });
+});
+
+it("lets a style-only app keep styles and refuses any script", async () => {
+  await using root = await temp();
+  const { edit, slot, workspace, read, write, apply } = await setup(root.path, true);
+  expect(await NodeFSP.readFile(join(workspace, "AGENTS.md"), "utf8")).toBe(
+    localWebEditGuide("Memos", undefined, true),
+  );
+  await write("mod.js", "(() => {})();");
+  await expect(apply()).rejects.toThrow("style changes only");
+  expect(await read(slot, "mod.js")).toBeNull();
+  await NodeFSP.rm(join(workspace, "mod.js"));
+  await write("mod.css", "a{}");
+  await apply();
+
+  await NodeFSP.writeFile(join(slot, "mod.js"), "alert(1)");
+  await edit.status();
+  expect(await read(slot, "mod.js")).toBeNull();
+  expect(await read(slot, "mod.css")).toBe("a{}");
+});
+
+it("repairs a live copy that fell behind the saved one", async () => {
+  await using root = await temp();
+  const { edit, slot, read, write, apply } = await setup(root.path);
+  await write("mod.css", "a{}");
+  await apply();
+  await NodeFSP.writeFile(join(slot, "mod.css"), "tampered{}");
+  await NodeFSP.writeFile(join(slot, "mod.js"), "alert(1)");
+  await edit.status();
+  expect(await read(slot, "mod.css")).toBe("a{}");
+  expect(await read(slot, "mod.js")).toBeNull();
+});
+
+it("starts a fresh workspace from the saved version", async () => {
+  await using root = await temp();
+  const { edit, workspace, write, apply } = await setup(root.path);
+  await write("mod.css", "a{}");
+  await apply();
+  await NodeFSP.rm(workspace, { recursive: true });
+  const again = await edit.workspace();
+  expect(await NodeFSP.readFile(join(again.workspace, "mod.css"), "utf8")).toBe("a{}");
 });
 
 it("never writes through a link the agent planted in its folder", async () => {
@@ -57,130 +216,5 @@ it("never writes through a link the agent planted in its folder", async () => {
   await NodeFSP.rename(workspace, real);
   await NodeFSP.symlink(real, workspace);
   await expect(edit.workspace()).rejects.toThrow("without links");
-  await expect(edit.preview()).rejects.toThrow("without links");
-});
-
-it("tries changes live, keeps them, and brings back the earlier version", async () => {
-  await using root = await temp();
-  const { edit, slot, workspace, calls, read } = await setup(root.path);
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "body{zoom:1.1}");
-  expect(await edit.status()).toMatchObject({ changed: true, previewing: false, hasSaved: false });
-
-  expect(await edit.preview()).toMatchObject({ changed: false, previewing: true, hasSaved: false });
-  expect(await read(slot, "mod.css")).toBe("body{zoom:1.1}");
-  expect(calls).toEqual(["on"]);
-
-  expect(await edit.keep()).toMatchObject({ previewing: false, hasSaved: true, canUndo: true });
-
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "body{zoom:1.3}");
-  await NodeFSP.writeFile(join(workspace, "mod.js"), "(() => {})();");
-  await edit.preview();
-  expect(await read(slot, "mod.js")).toBe("(() => {})();");
-  await edit.keep();
-
-  expect(await edit.rollback()).toMatchObject({ changed: false, previewing: false });
-  expect(await read(slot, "mod.css")).toBe("body{zoom:1.1}");
-  expect(await read(slot, "mod.js")).toBeNull();
-  expect(await read(workspace, "mod.css")).toBe("body{zoom:1.1}");
-  expect(await read(workspace, "mod.js")).toBeNull();
-  expect((await edit.status()).canUndo).toBe(false);
-});
-
-it("puts the app back when the first change is discarded or undone", async () => {
-  await using root = await temp();
-  const { edit, slot, workspace, calls, read } = await setup(root.path);
-  await NodeFSP.writeFile(join(workspace, "mod.js"), "(() => {})();");
-  await edit.preview();
-  expect(await edit.discard()).toMatchObject({
-    changed: false,
-    previewing: false,
-    hasSaved: false,
-  });
-  expect(calls).toEqual(["on", "off"]);
-  expect(await read(slot, "mod.js")).toBeNull();
-  expect(await read(workspace, "mod.js")).toBeNull();
-
-  await NodeFSP.writeFile(join(workspace, "mod.js"), "(() => {})();");
-  await edit.preview();
-  await edit.keep();
-  await edit.rollback();
-  expect(calls).toEqual(["on", "off", "on", "off"]);
-  expect(await read(slot, "mod.js")).toBeNull();
-  expect((await edit.status()).hasSaved).toBe(false);
-});
-
-it("discards edits made after the last kept version", async () => {
-  await using root = await temp();
-  const { edit, slot, workspace, read } = await setup(root.path);
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "a{}");
-  await edit.preview();
-  await edit.keep();
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "b{}");
-  await NodeFSP.writeFile(join(workspace, "mod.js"), "(() => {})();");
-  await edit.preview();
-  await edit.discard();
-  expect(await read(slot, "mod.css")).toBe("a{}");
-  expect(await read(slot, "mod.js")).toBeNull();
-  expect(await read(workspace, "mod.css")).toBe("a{}");
-  expect(await read(workspace, "mod.js")).toBeNull();
-});
-
-it("refuses to keep or undo while there is something unsaved", async () => {
-  await using root = await temp();
-  const { edit, workspace } = await setup(root.path);
-  await expect(edit.keep()).rejects.toThrow("Preview your changes");
-  await expect(edit.rollback()).rejects.toThrow("no previous version");
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "a{}");
-  await edit.preview();
-  await edit.keep();
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "b{}");
-  await edit.preview();
-  await expect(edit.rollback()).rejects.toThrow("Save or discard");
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "c{}");
-  await expect(edit.keep()).rejects.toThrow("Preview them again");
-  expect(await edit.status()).toMatchObject({ changed: true, previewing: true });
-});
-
-it("rejects files the page should never receive", async () => {
-  await using root = await temp();
-  const { edit, workspace, slot, read } = await setup(root.path);
-  await expect(edit.preview()).rejects.toThrow("write mod.css or mod.js");
-
-  await NodeFSP.writeFile(join(workspace, "mod.js"), "(() => {");
-  await expect(edit.preview()).rejects.toThrow("syntax error");
-  await NodeFSP.writeFile(join(workspace, "mod.js"), "x".repeat(256 * 1024 + 1));
-  await expect(edit.preview()).rejects.toThrow("over 256 KB");
-  await NodeFSP.writeFile(join(workspace, "mod.js"), "a\0b");
-  await expect(edit.preview()).rejects.toThrow("not text");
-
-  await NodeFSP.rm(join(workspace, "mod.js"));
-  await NodeFSP.writeFile(join(root.path, "secret.txt"), "private");
-  await NodeFSP.symlink(join(root.path, "secret.txt"), join(workspace, "mod.css"));
-  await expect(edit.preview()).rejects.toThrow("without links");
-  expect(await read(slot, "mod.css")).toBeNull();
-  expect((await edit.status()).previewing).toBe(false);
-});
-
-it("repairs a live copy that fell behind the saved one", async () => {
-  await using root = await temp();
-  const { edit, slot, workspace, read } = await setup(root.path);
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "a{}");
-  await edit.preview();
-  await edit.keep();
-  await NodeFSP.writeFile(join(slot, "mod.css"), "tampered{}");
-  await NodeFSP.writeFile(join(slot, "mod.js"), "alert(1)");
-  await edit.status();
-  expect(await read(slot, "mod.css")).toBe("a{}");
-  expect(await read(slot, "mod.js")).toBeNull();
-});
-
-it("starts a fresh workspace from the kept version", async () => {
-  await using root = await temp();
-  const { edit, workspace } = await setup(root.path);
-  await NodeFSP.writeFile(join(workspace, "mod.css"), "a{}");
-  await edit.preview();
-  await edit.keep();
-  await NodeFSP.rm(workspace, { recursive: true });
-  const again = await edit.workspace();
-  expect(await NodeFSP.readFile(join(again.workspace, "mod.css"), "utf8")).toBe("a{}");
+  await expect(edit.diff()).rejects.toThrow("without links");
 });
