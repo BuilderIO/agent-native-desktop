@@ -1,4 +1,4 @@
-import { addAgentChatTab } from "~/chatSidebarTabs";
+import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
@@ -209,6 +209,7 @@ export function enqueueGet(input: {
   const existing = entries.get(id);
   if (existing && pending(existing)) return existing.done;
   const inApp = input.appId === appId && activeEditor() === appId;
+  const origin = captureAgentChatOrigin(appId);
   // A Get never joins the conversation the user is in. Its recovery work gets a chat of its own.
   // The opening tab may still be resolving its thread when the user retries
   // from the Store. Keep its exact job, even after setup has been dismissed.
@@ -233,7 +234,7 @@ export function enqueueGet(input: {
     if (entries.get(id) !== entry || !pending(entry)) return;
     entry.chat = thread;
     if (asked) entry.asked = true;
-    addAgentChatTab(thread);
+    addAgentChatTab(thread, origin);
     modJobStore.patch(job.id, (j) => ({ ...j, thread, asked, chat: "ready" }));
     notify();
   };

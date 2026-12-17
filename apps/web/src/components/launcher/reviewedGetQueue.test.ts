@@ -1,6 +1,8 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
+import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { modJobStore } from "./modJobs";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
@@ -95,6 +97,7 @@ it("runs the deterministic installer first and escalates a conflict in its own c
   };
   status = { busy: false, canRetry: false, items: [conflicted] };
   const installConflict = vi.fn(async () => {
+    showThreadTab("local:chat-1", "workspace:calendar", true);
     status = {
       busy: false,
       canRetry: true,
@@ -117,6 +120,8 @@ it("runs the deterministic installer first and escalates a conflict in its own c
     expect(observeGets(status).items[0]?.adaptationChat).toEqual(created);
   });
   vi.stubGlobal("window", new EventTarget());
+  threadSelection.current = "local:chat-1";
+  showThreadTab("local:chat-1", "editor:figcraft", true);
   try {
     await enqueueGet({
       item: conflicted,
@@ -129,9 +134,16 @@ it("runs the deterministic installer first and escalates a conflict in its own c
       latest: () => status.items[0],
     });
   } finally {
+    threadSelection.current = null;
     vi.unstubAllGlobals();
   }
 
+  expect(chatTabsFor(useChatSidebarTabs.getState().groups, "local:recovery")).toEqual([
+    "local:chat-1",
+    "local:recovery",
+  ]);
+  expect(useLauncherThreads.getState().get("local:recovery")?.active).toBe("editor:figcraft");
+  expect(useLauncherThreads.getState().get("local:chat-1")?.active).toBe("workspace:calendar");
   expect(installConflict).toHaveBeenCalledTimes(1);
   expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
   expect(mocks.openModChat).not.toHaveBeenCalled();

@@ -1,4 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
+import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { modJobGateway } from "./modJobGateway";
 
 const { command, shell } = vi.hoisted(() => ({
@@ -84,4 +86,23 @@ it("opens an empty scratch chat in Explore without AI when no model is configure
     },
     expect.anything(),
   );
+});
+
+it("keeps a pending mod chat beside its original app after switching to Calendar", async () => {
+  showThreadTab("local:photo", "editor:photocraft", true);
+  showThreadTab("local:calendar", "workspace:calendar", true);
+  threadSelection.current = "local:photo";
+  try {
+    const pending = modJobGateway.createThread("Photo adjustment");
+    threadSelection.current = "local:calendar";
+    await pending;
+    expect(threadSelection.current).toBe("local:calendar");
+    expect(chatTabsFor(useChatSidebarTabs.getState().groups, "local:job")).toEqual([
+      "local:photo",
+      "local:job",
+    ]);
+    expect(useLauncherThreads.getState().get("local:job")?.active).toBe("editor:photocraft");
+  } finally {
+    threadSelection.current = null;
+  }
 });

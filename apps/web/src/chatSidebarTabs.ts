@@ -1,5 +1,5 @@
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -14,7 +14,7 @@ import {
 type ChatSidebarTabsState = {
   /** Chats open as tabs in one sidebar, in order, keyed by the first chat's thread key. */
   readonly groups: Readonly<Record<string, readonly string[]>>;
-  /** Chats started from a sidebar's New chat. They live in its tabs, not in Recent. */
+  /** Chats hidden from Recent. The first tab represents its strip in the list. */
   readonly sideChats: Readonly<Record<string, true>>;
 };
 
@@ -47,11 +47,14 @@ export function chatTabsFor(
 /** Add a chat started beside `fromKey` to that chat's tab strip. */
 export function addChatSidebarTab(fromKey: string, key: string) {
   useChatSidebarTabs.setState((state) => {
+    // A repeated mention navigates to its existing chat, which already owns a strip.
+    if (fromKey === key || groupIdOf(state.groups, key) !== null) return state;
     const id = groupIdOf(state.groups, fromKey) ?? fromKey;
     const keys = state.groups[id] ?? [fromKey];
+    const { [id]: _owner, ...sideChats } = state.sideChats;
     return {
-      groups: { ...state.groups, [id]: keys.includes(key) ? keys : [...keys, key] },
-      sideChats: { ...state.sideChats, [key]: true },
+      groups: { ...state.groups, [id]: [...keys, key] },
+      sideChats: { ...sideChats, [key]: true },
     };
   });
 }
@@ -67,7 +70,8 @@ export function closeChatSidebarTab(key: string): string | null {
   const rest = keys.filter((item) => item !== key);
   const { [id]: _removed, ...groups } = state.groups;
   const nextId = rest[0] ?? id;
-  useChatSidebarTabs.setState({ groups: { ...groups, [nextId]: rest } });
+  const { [nextId]: _owner, ...sideChats } = state.sideChats;
+  useChatSidebarTabs.setState({ groups: { ...groups, [nextId]: rest }, sideChats });
   return rest[Math.min(index, rest.length - 1)] ?? null;
 }
 
@@ -105,18 +109,25 @@ export function newSideChatOptions(fromKey: string | null, environmentId: Enviro
   };
 }
 
-/**
- * An agent run started for the person (a mod install, an adaptation) opens as a tab beside the
- * chat they are in, with the same open apps, so it is always visible and repliable.
- */
-export function addAgentChatTab(ref: ScopedThreadRef) {
+/** Capture both the chat and its selected app before a job waits for a thread. */
+export function captureAgentChatOrigin(editorId?: string) {
   const from = threadSelection.current;
+  if (!from) return null;
+  const active = useLauncherThreads.getState().get(from)?.active;
+  if (editorId && active !== `editor:${editorId}`) return null;
+  return { from, active };
+}
+
+export function addAgentChatTab(ref: ScopedThreadRef, origin = captureAgentChatOrigin()) {
+  if (!origin || parseScopedThreadKey(origin.from)?.environmentId !== ref.environmentId) return;
+  const { from, active } = origin;
   const key = scopedThreadKey(ref);
-  if (!from || from === key) return;
+  if (from === key) return;
   const threads = useLauncherThreads.getState();
-  const source = threads.get(from);
-  if (source?.active && !threads.get(key)) {
-    visitThreadTabs(key, { ...source, tabs: [...source.tabs], chat: true });
+  if (active && !threads.has(key)) {
+    const source = threads.get(from);
+    if (!source?.tabs.includes(active)) return;
+    visitThreadTabs(key, { ...source, active, hiddenTab: undefined, chat: true });
   }
   addChatSidebarTab(from, key);
 }
