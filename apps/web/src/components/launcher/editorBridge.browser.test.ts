@@ -25,6 +25,7 @@ import {
   editVisibleSelection,
   editorForSend,
   createVisibleContent as createVisibleContentResult,
+  readVisibleScene,
   updateVisibleScene,
   grantSelectedChartRead,
   readSelectedChart,
@@ -1326,20 +1327,49 @@ describe("a create target across a mid-turn reload", () => {
   const key = "editor:excalidraw";
   const other = "22345678-abcd-4000-8012-123456789012";
   const sent: unknown[] = [];
+  // The saved drawing outlives a reload, like the real board.
+  let board: object[] = [];
   const mounts: { stop: () => void; port?: MessagePort | undefined }[] = [];
   const mount = (guestOrigin = origin) => {
     const frame = document.createElement("iframe");
     document.body.append(frame);
     const guest = frame.contentWindow!;
-    const mounted: { port?: MessagePort | undefined; stop: () => void } = { stop: () => {} };
+    const mounted: {
+      port?: MessagePort | undefined;
+      stop: () => void;
+      frame: HTMLIFrameElement;
+      refuse?: string;
+    } = { stop: () => {}, frame };
     guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
       if (!(ports?.[0] instanceof MessagePort)) return;
       const port = ports[0];
       mounted.port = port;
       port.onmessage = ({ data }) => {
+        if (data.type === "readElements" && mounted.refuse) {
+          port.postMessage(
+            { type: "editResult", id: data.id, ok: false, reason: mounted.refuse },
+            [],
+          );
+          return;
+        }
+        if (data.type === "readElements") {
+          port.postMessage(
+            {
+              type: "editResult",
+              id: data.id,
+              ok: true,
+              data: { available: true, elements: board },
+            },
+            [],
+          );
+          return;
+        }
         if (data.type !== "createContent") return;
         sent.push(data);
+        board = [...board, ...data.elements];
         port.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+        // A changed scene announces a new board, as the real guest does.
+        port.postMessage({ type: "canvas", target: crypto.randomUUID() }, []);
       };
     };
     const clear = registerAppCaptureTarget({
@@ -1382,20 +1412,26 @@ describe("a create target across a mid-turn reload", () => {
     });
     await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe(id));
   };
-  const sendPrompt = async () => {
-    sent.length = 0;
-    const first = mount();
-    setEditor("excalidraw", true);
-    first.port!.postMessage({ type: "canvas", target }, []);
+  const prepare = async (thread: string) => {
     const context = await vi.waitFor(() => {
       const prepared = appViewContextForSend("Draw an HTTP diagram", null, "test", new Set(), {
-        editor: editorForSend("thread", "local"),
+        editor: editorForSend(thread, "local"),
       });
       expect(prepared?.record.payload).toHaveProperty("createTarget");
       return prepared!;
     });
     context.markDelivered();
-    return { first, token: (context.record.payload as { createTarget: string }).createTarget };
+    return (context.record.payload as { createTarget: string }).createTarget;
+  };
+  const arrow = { type: "arrow", x: 10, y: 10, width: 120, height: 0, color: "#000000" };
+  const codeWindow = { type: "codeWindow", language: "ts", title: "app.ts", code: "fetchUser()" };
+  const sendPrompt = async () => {
+    sent.length = 0;
+    board = [arrow, codeWindow];
+    const first = mount();
+    setEditor("excalidraw", true);
+    first.port!.postMessage({ type: "canvas", target }, []);
+    return { first, token: await prepare("thread") };
   };
   const cleanup = () => {
     vi.useRealTimers();
@@ -1487,6 +1523,126 @@ describe("a create target across a mid-turn reload", () => {
       vi.setSystemTime(new Date());
     }
     expect(sent).toEqual([]);
+  });
+
+  scenario("keeps each chat's own target when another chat sends", async () => {
+    const { token: first } = await sendPrompt();
+    const second = await prepare("thread-2");
+    // The second chat's send must not take the first chat's unspent target.
+    expect(await create(first)).toEqual({ applied: true });
+    expect(sent).toHaveLength(1);
+    // That create changed the board, so the other chat's target no longer describes it.
+    expect(await create(second, "thread-2")).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toHaveLength(1);
+    expect(board).toEqual([arrow, codeWindow, expect.objectContaining({ type: "ellipse" })]);
+  });
+
+  scenario("lets a chat's newer send supersede its own earlier target", async () => {
+    const { token: older } = await sendPrompt();
+    const newer = await prepare("thread");
+    expect(await create(older)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(await create(newer)).toEqual({ applied: true });
+    expect(sent).toHaveLength(1);
+  });
+
+  // The toolbar chat never drew anything, so its target is still unspent when the HTTP chat sends.
+  const twoChatsThenReload = async (older: string, newer: string, remount: string) => {
+    vi.setSystemTime(new Date(older));
+    const toolbar = await (async () => {
+      sent.length = 0;
+      board = [arrow, codeWindow];
+      const first = mount();
+      setEditor("excalidraw", true);
+      first.port!.postMessage({ type: "canvas", target }, []);
+      return { first, token: await prepare("toolbar") };
+    })();
+    vi.setSystemTime(new Date(newer));
+    const http = await prepare("thread");
+    vi.setSystemTime(new Date(remount));
+    toolbar.first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other }, []);
+    await settle(second, "remounted");
+    return { toolbar: toolbar.token, http };
+  };
+
+  scenario("carries only the newest chat's target across a reload", async () => {
+    const { toolbar, http } = await twoChatsThenReload(
+      "2030-01-01T00:00:00Z",
+      "2030-01-01T00:01:00Z",
+      "2030-01-01T00:01:05Z",
+    );
+    expect(await create(toolbar, "toolbar")).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(await create(http)).toEqual({ applied: true });
+    expect(board).toEqual([arrow, codeWindow, expect.objectContaining({ type: "ellipse" })]);
+    expect(sent).toHaveLength(1);
+  });
+
+  scenario("drops an expired older target and still carries the newest", async () => {
+    const { toolbar, http } = await twoChatsThenReload(
+      "2030-01-01T00:00:00Z",
+      "2030-01-01T00:04:00Z",
+      "2030-01-01T00:05:05Z",
+    );
+    expect(await create(toolbar, "toolbar")).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(await create(http)).toEqual({ applied: true });
+    expect(sent).toHaveLength(1);
+  });
+
+  scenario("carries neither target when two chats minted theirs at the same moment", async () => {
+    const { toolbar, http } = await twoChatsThenReload(
+      "2030-01-01T00:00:00Z",
+      "2030-01-01T00:00:00Z",
+      "2030-01-01T00:00:05Z",
+    );
+    expect(await create(toolbar, "toolbar")).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(await create(http)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
+
+  scenario("keeps the populated board intact through a sequential reload", async () => {
+    const { first, token } = await sendPrompt();
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other }, []);
+    await settle(second, "sequential");
+    expect(await create(token)).toEqual({ applied: true });
+    expect(board).toEqual([arrow, codeWindow, expect.objectContaining({ type: "ellipse" })]);
+    expect(await readVisibleScene(visible)).toEqual({
+      available: true,
+      elements: board,
+    });
+  });
+
+  scenario("tells unavailable, empty and a refused board apart on a read", async () => {
+    // No editor chat is open.
+    expect(await readVisibleScene(visible)).toEqual({
+      available: false,
+      reason: "no-editor-chat",
+    });
+    board = [];
+    const first = mount();
+    setEditor("excalidraw", true);
+    // The guest has not announced a board yet.
+    expect(await readVisibleScene(visible)).toEqual({ available: false, reason: "no-canvas" });
+    expect(await readVisibleScene(() => false)).toEqual({
+      available: false,
+      reason: "not-visible",
+    });
+    first.port!.postMessage({ type: "canvas", target }, []);
+    await settle(first, "announced");
+    // A board with nothing on it answers, and says so.
+    expect(await readVisibleScene(visible)).toEqual({ available: true, elements: [] });
+    // A hidden frame never answers.
+    first.frame.style.display = "none";
+    expect(await readVisibleScene(visible)).toEqual({ available: false, reason: "hidden" });
+    first.frame.style.display = "";
+    // A guest that refuses names its own reason.
+    first.refuse = "guest-stale-target";
+    expect(await readVisibleScene(visible)).toEqual({
+      available: false,
+      reason: "guest-stale-target",
+    });
   });
 
   scenario("revokes the carried target when the reloaded board changes again", async () => {

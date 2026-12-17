@@ -57,25 +57,27 @@ type Editor = {
   lastFrames?:
     | { threadId: string; groups: Creation["elements"][]; awaitingCanvas: boolean }
     | undefined;
-  grant?:
-    | {
-        target: string;
-        threadId: string;
-        capture: NonNullable<ReturnType<typeof currentAppCaptureTarget>>;
-        expires: number;
-        confirming?: boolean;
-        imageSelection?: SelectedItem | undefined;
-      }
-    | undefined;
+  // One unspent create target per chat, so another chat's send never revokes this one's.
+  grants: Map<string, Grant>;
+};
+type Grant = {
+  target: string;
+  threadId: string;
+  capture: NonNullable<ReturnType<typeof currentAppCaptureTarget>>;
+  expires: number;
+  // When the send minted it: the newest one belongs to the chat that is working now.
+  at: number;
+  confirming?: boolean;
+  imageSelection?: SelectedItem | undefined;
 };
 const editors = new Map<string, Editor>();
-// A mid-turn reload replaces the guest. The send's unspent create target moves once to the
+// A mid-turn reload replaces the guest. The one unspent create target moves once to the
 // replacement board: same slot, origin and environment, inside the window. A newer send, a spent
 // create or any other canvas drops it. Nothing is replayed.
 const RELOAD_WINDOW_MS = 15_000;
 const reloadedGrants = new Map<
   string,
-  { grant: NonNullable<Editor["grant"]>; origin: string; environment: string | null; at: number }
+  { grant: Grant; origin: string; environment: string | null; at: number }
 >();
 
 // A guest never supplies model instructions or a reusable tool target. Bind one
@@ -89,11 +91,12 @@ export function editorForSend(
   const bridge = editors.get(editor.id);
   const capture = currentAppCaptureTarget("editor:" + editor.id);
   if (!bridge?.canvas || bridge.environment !== environment || !capture) return editor;
-  const { canvas, grant } = bridge;
+  const { canvas } = bridge;
+  const grant = bridge.grants.get(threadId);
   const expires = Date.now() + 300_000;
   const current = () =>
     bridge.canvas === canvas &&
-    bridge.grant === grant &&
+    bridge.grants.get(threadId) === grant &&
     editors.get(editor.id) === bridge &&
     currentAppCaptureTarget(capture.key) === capture &&
     Date.now() < expires;
@@ -102,7 +105,7 @@ export function editorForSend(
     // A refused first send can delete the thread. The restored composer keeps its
     // original app-view record, so it won't prepare another target on retry.
     restoreCreateTarget(replacementThreadId, records) {
-      const live = bridge.grant;
+      const live = bridge.grants.get(threadId);
       if (
         !live ||
         live.threadId !== threadId ||
@@ -118,7 +121,9 @@ export function editorForSend(
           payload.createTarget === live.target,
       );
       if (!restored) return;
-      bridge.grant = live.confirming ? undefined : { ...live, threadId: replacementThreadId };
+      bridge.grants.delete(threadId);
+      if (!live.confirming)
+        bridge.grants.set(replacementThreadId, { ...live, threadId: replacementThreadId });
     },
     prepareCreateTarget(selection) {
       if (!current()) return;
@@ -134,7 +139,14 @@ export function editorForSend(
         activate() {
           if (!current()) return;
           reloadedGrants.delete(editor.id);
-          bridge.grant = { target, threadId, capture, expires, imageSelection };
+          bridge.grants.set(threadId, {
+            target,
+            threadId,
+            capture,
+            expires,
+            at: Date.now(),
+            imageSelection,
+          });
         },
       };
     },
@@ -203,7 +215,8 @@ export async function createVisibleContent(
   const id = activeEditorChat();
   const bridge = id && editors.get(id);
   if (!bridge) return refused("frame-hidden");
-  if (!bridge.canvas || !bridge.grant) return refused("grant-revoked");
+  const grant = bridge.grants.get(threadId);
+  if (!bridge.canvas || !grant) return refused("grant-revoked");
   if (
     id !== "excalidraw" &&
     (input.placement ||
@@ -222,7 +235,7 @@ export async function createVisibleContent(
   const groups = groupFrames(input.elements);
   if (groups.length && (id !== "figcraft" || input.elements[0]?.type !== "frame"))
     return refused("input-refused");
-  const { grant, canvas } = bridge;
+  const { canvas } = bridge;
   const images = input.elements.flatMap((e) => (e.imageRef === undefined ? [] : [e.imageRef]));
   if (images.length) {
     const refs = grant.imageSelection?.metadata.imageRefs;
@@ -242,7 +255,7 @@ export async function createVisibleContent(
       return "frame-hidden";
     if (
       bridge.canvas !== canvas ||
-      grant !== bridge.grant ||
+      grant !== bridge.grants.get(threadId) ||
       grant.threadId !== threadId ||
       grant.target !== input.target
     )
@@ -284,13 +297,15 @@ export async function createVisibleContent(
         ? "grant-expired"
         : liveFailure();
     if (failure) {
-      if (bridge.grant === grant) bridge.grant = undefined;
+      if (bridge.grants.get(threadId) === grant) bridge.grants.delete(threadId);
       return refused(failure);
     }
   }
-  bridge.grant = undefined;
+  bridge.grants.delete(threadId);
   reloadedGrants.delete(id);
   const sent = await bridge.send({ ...input, elements, target: canvas });
+  // The board changed: no other chat's target describes it any more.
+  if (sent.ok) bridge.grants.clear();
   if (sent.ok && groups.length && bridge.canvas === canvas) {
     bridge.lastFrames = { threadId, groups, awaitingCanvas: true };
   }
@@ -422,27 +437,42 @@ const craftNames: Record<string, string> = {
   gridcraft: "GridCraft",
 };
 
+/** Why a scene request never reached a board, apart from a guest's own refusal. */
+export type SceneUnavailable =
+  | "no-editor-chat"
+  | "not-visible"
+  | "unsupported"
+  | "no-bridge"
+  | "hidden"
+  | "no-canvas"
+  | "declined";
+type SceneResult = {
+  ok: boolean;
+  data?: unknown;
+  reason?: CanvasCreateReason | SceneUnavailable | undefined;
+};
+
 async function sceneRequest(
   input: SceneRequest,
   visible: () => boolean,
   confirm: boolean,
   summary: string,
-) {
+): Promise<SceneResult> {
   const id = activeEditorChat();
-  if (!id) return { ok: false };
+  if (!id) return { ok: false, reason: "no-editor-chat" };
   // Documents, decks and sheets take reads and text edits; only the drawing board also takes colors.
-  if (
-    !(id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground")) ||
-    !visible()
-  )
-    return { ok: false };
+  if (!(id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground")))
+    return { ok: false, reason: "unsupported" };
+  if (!visible()) return { ok: false, reason: "not-visible" };
   const bridge = editors.get(id);
+  if (!bridge) return { ok: false, reason: "no-bridge" };
   const frame = visibleEditorFrame("editor:" + id);
-  if (!bridge || !frame || !bridge.canvas) return { ok: false };
+  if (!frame) return { ok: false, reason: "hidden" };
+  if (!bridge.canvas) return { ok: false, reason: "no-canvas" };
   if (confirm) {
     const expires = Date.now() + 50000;
     const approved = await requestConfirmDialog((craftNames[id] ?? "Excalidraw") + "\n" + summary);
-    if (!approved || Date.now() > expires) return { ok: false };
+    if (!approved || Date.now() > expires) return { ok: false, reason: "declined" };
   }
   if (
     !visible() ||
@@ -450,7 +480,7 @@ async function sceneRequest(
     bridge !== editors.get(id) ||
     frame !== visibleEditorFrame("editor:" + id)
   )
-    return { ok: false };
+    return { ok: false, reason: "hidden" };
   return bridge.scene(input);
 }
 
@@ -460,15 +490,16 @@ export async function updateVisibleScene(
 ) {
   const { confirm, ...request } = input;
   const count = request.elements.length;
-  const sent: Sent = await sceneRequest(
+  const sent = await sceneRequest(
     request,
     visible,
     confirm,
     count === 1 ? "Update 1 element" : "Update " + count + " elements",
   );
+  // Only a guest's own refusal reaches the model here, as before.
   return sent.ok
     ? { applied: true }
-    : sent.reason
+    : isCreateReason(sent.reason)
       ? { applied: false, reason: sent.reason }
       : { applied: false };
 }
@@ -483,9 +514,18 @@ export async function setVisibleBackground(
 }
 
 /** Reading changes nothing, so it needs no approval; only the visible, current board answers. */
-export async function readVisibleScene(visible: () => boolean) {
-  const { ok, data } = await sceneRequest({ operation: "readElements" }, visible, false, "");
-  return ok && data && typeof data === "object" ? data : { available: false };
+export async function readVisibleScene(
+  visible: () => boolean,
+): Promise<object | { available: false; reason: CanvasCreateReason | SceneUnavailable }> {
+  const { ok, data, reason } = await sceneRequest(
+    { operation: "readElements" },
+    visible,
+    false,
+    "",
+  );
+  if (ok && data && typeof data === "object") return data;
+  // A board with nothing on it answers available: true. This one never answered.
+  return { available: false, reason: reason ?? "unknown" };
 }
 
 export function isDrawingFrame(id: string, url: string) {
@@ -664,7 +704,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           ? { color: input.color }
           : {}),
     });
-  const bridge: Editor = { send: edit, scene, environment };
+  const bridge: Editor = { send: edit, scene, environment, grants: new Map() };
   editors.set(id, bridge);
   port.onmessage = ({ data }) => {
     if (data?.type === "canvas") {
@@ -678,11 +718,11 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           ? stashed.grant
           : undefined;
       const capture = carried && currentAppCaptureTarget(carried.capture.key);
-      const first = !bridge.canvas && bridge.grant === undefined;
-      bridge.grant =
-        carried && first && capture && carried.expires > Date.now()
-          ? { ...carried, capture }
-          : undefined;
+      const first = !bridge.canvas && bridge.grants.size === 0;
+      // Any board change revokes every chat's target. Only the one reload carry survives.
+      bridge.grants.clear();
+      if (carried && first && capture && carried.expires > Date.now())
+        bridge.grants.set(carried.threadId, { ...carried, capture });
       bridge.codeWindow = data.codeWindow === true;
       bridge.canvas =
         typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target)
@@ -849,9 +889,16 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     if (editors.get(id) !== bridge) return;
     editors.delete(id);
     reloadedGrants.delete(id);
-    if (drawing && bridge.grant && !bridge.grant.confirming && bridge.grant.expires > Date.now())
+    // Only the chat that sent last is the one working now. An older chat's unused target never
+    // travels, and a tie leaves no way to tell which is in front, so neither does.
+    const live = [...bridge.grants.values()].filter(
+      (grant) => !grant.confirming && grant.expires > Date.now(),
+    );
+    const newest = Math.max(...live.map((grant) => grant.at));
+    const [only, ...rest] = live.filter((grant) => grant.at === newest);
+    if (drawing && only && !rest.length)
       reloadedGrants.set(id, {
-        grant: bridge.grant,
+        grant: only,
         origin,
         environment,
         at: Date.now(),
