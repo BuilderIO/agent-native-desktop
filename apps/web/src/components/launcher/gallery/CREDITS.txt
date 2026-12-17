@@ -3,6 +3,21 @@ App Store screenshot credits
 These WebP files show product interfaces. Names and third-party marks belong to
 their respective owners and identify the pictured software. No endorsement is implied.
 
+AppFlowy: the project's welcome document, from its desktop listing on Flathub.
+https://flathub.org/apps/io.appflowy.AppFlowy
+https://github.com/AppFlowy-IO/AppFlowy/blob/main/doc/imgs/welcome.png
+
+PostHog: the HogFlix demo dashboard from PostHog's dashboard documentation.
+https://posthog.com/docs/product-analytics/dashboards
+https://res.cloudinary.com/dmukukwp6/image/upload/dashboard_light_61b3bab3b6.png
+
+SolidCraft: sample plate and assembly timeline from the project's example models.
+https://github.com/tangency-labs/solidcraft/blob/main/docs/screenshots/sample-plate.png
+https://github.com/tangency-labs/solidcraft/blob/main/docs/screenshots/timeline-2d-assembly.png
+
+Squoosh: local capture of the single-image editor with its built-in Large photo sample.
+https://github.com/GoogleChromeLabs/squoosh/blob/dev/src/shared/prerendered-app/Intro/imgs/demos/demo-large-photo.jpg
+
 PhotoCraft Darkroom Layout screenshots, captured in PhotoCraft 0.24.6.
 Photographs used under the Unsplash License (https://unsplash.com/license).
 Moraine Lake by Andrew Svk, https://unsplash.com/photos/00VPCxkLBbo
