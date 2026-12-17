@@ -601,6 +601,9 @@ export function activeCraftChat() {
 export function activeEditor() {
   return session.active;
 }
+export function liveTab(id: string) {
+  return session.tabs.find((tab) => tab.app.id === id);
+}
 export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }

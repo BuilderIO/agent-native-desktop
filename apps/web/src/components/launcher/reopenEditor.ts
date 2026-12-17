@@ -7,13 +7,31 @@ import { readThreadShells } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { launchTab } from "./appThread";
-import { acquire, closeEditor, editors, restoreEditorTab } from "./library";
+import { msg } from "gt-react";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { m } from "~/i18n/messages";
+import { figcraftSaved } from "./FigcraftTabs";
+import { acquire, closeEditor, editors, liveTab, restoreEditorTab } from "./library";
 
 /**
  * Close and reopen an editor to apply its mods, then return to the chat it was already in.
  * Reopening from the Store alone would land on Home, which starts a new thread.
+ * Unless the editor reports every document saved, ask first, as closing its tab does.
+ * A photo copy holds its only image in memory, so it never reopens.
  */
-export async function reopenEditor(id: string, name: string, router: AnyRouter) {
+export async function reopenEditor(id: string, name: string, router: AnyRouter, required = false) {
+  if (id.startsWith("photo-copy-") || !liveTab(id)) return;
+  if (
+    !(id === "figcraft" && figcraftSaved()) &&
+    !(await requestConfirmDialog(
+      m(msg("Reopen {name}? Save your work first. Unsaved changes may be lost."), { name }),
+      { variant: "destructive" },
+    ))
+  )
+    return;
+  // The change may have been undone, or the tab closed, while the dialog was open.
+  const tab = liveTab(id);
+  if (!tab || !(required || tab.pendingMods?.size)) return;
   const environmentId = readPrimaryEnvironmentId();
   const match = environmentId
     ? resolveAppShortcutThread({

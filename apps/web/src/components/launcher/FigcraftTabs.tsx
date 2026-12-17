@@ -381,3 +381,8 @@ export function EditorFrame({
     </div>
   );
 }
+
+// True only when FigCraft itself reports open documents and none has unsaved changes.
+export function figcraftSaved() {
+  return !!session?.documents.length && session.documents.every((doc) => !doc.dirty);
+}

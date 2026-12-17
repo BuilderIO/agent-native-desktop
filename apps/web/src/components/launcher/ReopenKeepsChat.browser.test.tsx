@@ -5,6 +5,12 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import {
+  completeConfirmDialogClose,
+  readConfirmDialogState,
+  respondToConfirmDialog,
+} from "~/confirmDialog";
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useLauncherThreads } from "~/launcherThreadTabs";
@@ -18,11 +24,20 @@ import {
   installFakeEnvironment,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { appThread } from "./appThread";
 import { readThreadLayout, rememberThreadLayout } from "~/appChatStore";
 import { showThreadTab } from "~/launcherThreadTabs";
-import { acquire, activeEditor, closeEditor, editors, setEditor } from "./library";
+import {
+  acquire,
+  activeEditor,
+  closeEditor,
+  editors,
+  liveTab,
+  noteModChanges,
+  openPhotoCopy,
+  setEditor,
+} from "./library";
 import { reopenEditor } from "./reopenEditor";
 
 vi.mock(
@@ -67,10 +82,21 @@ vi.hoisted(() => {
     }),
   });
 });
+const figcraft = vi.hoisted(() => ({ saved: false }));
 vi.mock("./FigcraftTabs", async (original) => ({
   ...(await original<typeof import("./FigcraftTabs")>()),
+  figcraftSaved: () => figcraft.saved,
   EditorFrame: ({ editorId }: { editorId: string }) => <div data-guest={editorId} />,
 }));
+
+// Answers the Reopen confirmation the way the user would.
+async function answer(confirm: boolean) {
+  await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("confirming"));
+  await act(async () => {
+    respondToConfirmDialog(confirm);
+    completeConfirmDialogClose();
+  });
+}
 
 // Reopening an editor to apply a mod, started from the Store, must return to the chat the drawing
 // was already in. Home would start a new thread.
@@ -94,7 +120,9 @@ it("returns to the editor's own chat after Reopen from the Store", async () => {
     await router.navigate({ to: "/$environmentId/$threadId", params: ref });
     // The user opens the Store, then reopens the drawing from its notice.
     await router.navigate({ to: "/", search: {} });
-    await reopenEditor(board.id, board.name, router);
+    const reopened = reopenEditor(board.id, board.name, router, true);
+    await answer(true);
+    await reopened;
     await vi.waitFor(() => expect(router.state.location.pathname).toContain(ref.threadId));
     await vi.waitFor(() => expect(activeEditor()).toBe(board.id));
     expect(creates()).toHaveLength(1);
@@ -120,7 +148,9 @@ it("starts the editor's first chat after Reopen when it has none yet", async () 
     await using _app = await render(<AppRoot router={router} />, { router: false });
     await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
     await acquire({ ...board, url: "about:blank" }, "open");
-    await reopenEditor(board.id, board.name, router);
+    const reopened = reopenEditor(board.id, board.name, router, true);
+    await answer(true);
+    await reopened;
     await vi.waitFor(() =>
       expect(router.state.location.pathname).toContain("/environment-render/"),
     );
@@ -156,7 +186,9 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
     });
     useLauncherThreads.setState(new Map(), true);
     await acquire({ ...board, url: "about:blank" }, "open");
-    await reopenEditor(board.id, board.name, router);
+    const reopened = reopenEditor(board.id, board.name, router, true);
+    await answer(true);
+    await reopened;
     await vi.waitFor(() => expect(router.state.location.pathname).toContain(ref.threadId));
     expect(useLauncherThreads.getState().get(key)?.tabs).toEqual([
       "editor:photocraft",
@@ -168,5 +200,108 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
     setEditor(null);
     localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
+  }
+});
+
+async function mount() {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  enableLauncherPreview();
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+  await router.load();
+  const app = await render(<AppRoot router={router} />, { router: false });
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  return { router, app };
+}
+
+function cleanup(...ids: string[]) {
+  for (const id of ids) closeEditor(id);
+  setEditor(null);
+  figcraft.saved = false;
+  localStorage.removeItem("agent-native:launcher-preview");
+  useLauncherThreads.setState(new Map(), true);
+}
+
+const photo = editors.find((app) => app.id === "photocraft")!;
+
+// Reopen closes the live guest, so work it cannot vouch for as saved needs an explicit yes.
+it("asks before reopening an editor with unknown unsaved work, and Cancel keeps it", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  try {
+    const { router, app } = await mount();
+    await using _app = app;
+    await acquire({ ...photo, url: "about:blank" }, "open");
+    noteModChanges([{ appId: "photocraft", id: "alignment-grid" }]);
+    const live = liveTab("photocraft");
+    expect(live?.pendingMods?.size).toBe(1);
+    const cancelled = reopenEditor("photocraft", "PhotoCraft", router);
+    await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("confirming"));
+    expect(readConfirmDialogState()).toMatchObject({
+      message: expect.stringContaining("PhotoCraft"),
+    });
+    await userEvent.keyboard("{Escape}");
+    await cancelled;
+    await act(async () => completeConfirmDialogClose());
+    expect(liveTab("photocraft")).toBe(live);
+    expect(activeEditor()).toBe("photocraft");
+    const confirmed = reopenEditor("photocraft", "PhotoCraft", router);
+    await answer(true);
+    await confirmed;
+    await vi.waitFor(() => expect(liveTab("photocraft")).toBeDefined());
+    expect(liveTab("photocraft")).not.toBe(live);
+    expect(liveTab("photocraft")?.pendingMods?.size ?? 0).toBe(0);
+  } finally {
+    cleanup("photocraft");
+  }
+});
+
+// A photo copy holds its only image in memory: reopening PhotoCraft must leave it alone.
+it("reopens PhotoCraft without closing an open photo copy", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  let copy = "";
+  try {
+    const { router, app } = await mount();
+    await using _app = app;
+    setEditor("figcraft");
+    const file = new File(["selection"], "Selection.png", { type: "image/png" });
+    await openPhotoCopy(file);
+    copy = activeEditor()!;
+    expect(copy).toMatch(/^photo-copy-/);
+    await acquire({ ...photo, url: "about:blank" }, "open");
+    noteModChanges([{ appId: "photocraft", id: "alignment-grid" }]);
+    expect(liveTab(copy)?.pendingMods?.size).toBe(1);
+    await reopenEditor(copy, "PhotoCraft", router, true);
+    expect(readConfirmDialogState().status).toBe("idle");
+    expect(liveTab(copy)?.photo).toBe(file);
+    const reopened = reopenEditor("photocraft", "PhotoCraft", router);
+    await answer(true);
+    await reopened;
+    await vi.waitFor(() => expect(liveTab("photocraft")?.pendingMods?.size ?? 0).toBe(0));
+    expect(liveTab(copy)?.photo).toBe(file);
+    expect(liveTab(copy)?.pendingMods?.size).toBe(1);
+  } finally {
+    cleanup(...(copy ? [copy] : []), "photocraft");
+  }
+});
+
+it("reopens without asking when the editor reports every document saved", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  const fig = editors.find((app) => app.id === "figcraft")!;
+  try {
+    const { router, app } = await mount();
+    await using _app = app;
+    await acquire({ ...fig, url: "about:blank" }, "open");
+    noteModChanges([{ appId: "figcraft", id: "alignment-grid" }]);
+    const live = liveTab("figcraft");
+    figcraft.saved = true;
+    await reopenEditor("figcraft", fig.name, router);
+    expect(readConfirmDialogState().status).toBe("idle");
+    await vi.waitFor(() => expect(liveTab("figcraft")).toBeDefined());
+    expect(liveTab("figcraft")).not.toBe(live);
+    await vi.waitFor(() => expect(activeEditor()).toBe("figcraft"));
+  } finally {
+    cleanup("figcraft");
   }
 });
