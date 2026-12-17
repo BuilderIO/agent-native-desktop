@@ -1,7 +1,7 @@
 import * as Shell from "@agent-native/shell";
 import { decodeAlwaysOnDiscussionMention, type EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { m } from "~/i18n/messages";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { uniqueBlenderAssistants, type BlenderMentionTarget } from "./blenderBridge";
@@ -250,4 +250,57 @@ export function useDBeaverBridge(
   }, [active]);
 
   return { assistants };
+}
+
+let mountedSurfaces = 0;
+const surfaceListeners = new Set<() => void>();
+const setMountedSurfaces = (delta: number) => {
+  mountedSurfaces += delta;
+  for (const listener of surfaceListeners) listener();
+};
+
+/** The DBeaver surface owns the bridge while it is mounted; the app-level host covers every other moment. */
+export function useDBeaverSurfaceClaim() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Registers this surface with the module-level bridge ownership count.
+  useEffect(() => {
+    setMountedSurfaces(1);
+    return () => setMountedSurfaces(-1);
+  }, []);
+}
+
+const IDLE_STATUS_MS = 3_000;
+
+function IdleDBeaverBridge() {
+  const [status, setStatus] = useState<DBeaverStatus | null>(null);
+  useDBeaverBridge(status, setStatus);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Watches the native DBeaver process while no surface is mounted.
+  useEffect(() => {
+    let cancelled = false;
+    const tick = () =>
+      void dbeaverStatus()
+        .then((next) => {
+          if (!cancelled) setStatus(next);
+        })
+        .catch(() => {});
+    tick();
+    const timer = window.setInterval(tick, IDLE_STATUS_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+  return null;
+}
+
+/** Keeps DBeaver's assistant list and questions flowing when its tab is closed or another app is shown. */
+export function DBeaverBridgeHost() {
+  const surfaces = useSyncExternalStore(
+    (listener) => {
+      surfaceListeners.add(listener);
+      return () => surfaceListeners.delete(listener);
+    },
+    () => mountedSurfaces,
+    () => 0,
+  );
+  return surfaces === 0 ? <IdleDBeaverBridge /> : null;
 }

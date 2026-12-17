@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
-import { useDBeaverBridge } from "./dbeaverBridge";
+import { DBeaverBridgeHost, useDBeaverBridge, useDBeaverSurfaceClaim } from "./dbeaverBridge";
 import type { DBeaverStatus } from "./dbeaverClient";
 
 const dbeaverAction = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({})));
@@ -53,4 +53,36 @@ it("sends DBeaver the connected assistants again after DBeaver restarts empty", 
   await vi.waitFor(() =>
     expect(dbeaverAction.mock.calls.filter((c) => c[0] === "sync_assistants").length).toBe(2),
   );
+});
+
+it("keeps DBeaver's list current with no DBeaver surface mounted", async () => {
+  dbeaverAction.mockClear();
+  // DBeaver (re)started with an empty list while the user is in a chat or another app.
+  dbeaverStatus.mockResolvedValue(live([]));
+  await using _host = await render(<DBeaverBridgeHost />, { router: false });
+  await vi.waitFor(
+    () =>
+      expect(dbeaverAction).toHaveBeenCalledWith("sync_assistants", {
+        assistants: [{ handle: "claude", name: "Claude" }],
+      }),
+    { timeout: 2_000 },
+  );
+});
+
+it("leaves the bridge to the DBeaver surface while one is mounted", async () => {
+  dbeaverAction.mockClear();
+  dbeaverStatus.mockClear();
+  dbeaverStatus.mockResolvedValue(live([{ handle: "claude", name: "Claude" }]));
+  function Surface() {
+    useDBeaverSurfaceClaim();
+    return null;
+  }
+  await using screen = await render(<Surface />, { router: false });
+  await screen.rerender(
+    <>
+      <Surface />
+      <DBeaverBridgeHost />
+    </>,
+  );
+  expect(dbeaverStatus).not.toHaveBeenCalled();
 });
