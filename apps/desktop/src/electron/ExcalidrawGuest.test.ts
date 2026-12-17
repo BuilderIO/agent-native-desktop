@@ -1284,3 +1284,63 @@ describe("native code windows", () => {
     expect(setData).toHaveBeenCalledTimes(1);
   });
 });
+
+it("shrinks a box sized to its label when the agent shortens it, as a native edit does", () => {
+  type Item = Record<string, unknown> & { id: string; version: number; height?: number };
+  const label = (id: string, containerId: string) => ({
+    id,
+    type: "text",
+    containerId,
+    text: "Box",
+    originalText: "Box",
+    fontSize: 20,
+    lineHeight: 1.25,
+    height: 25,
+    version: 1,
+  });
+  let elements: Item[] = [
+    { id: "fitted", type: "rectangle", x: 0, y: 0, width: 160, height: 80, version: 1 },
+    label("fitted-label", "fitted"),
+    // Drawn taller than its label: a native edit keeps this height.
+    { id: "drawn", type: "rectangle", x: 300, y: 0, width: 160, height: 80, version: 1 },
+    label("drawn-label", "drawn"),
+  ];
+  const updateScene = vi.fn((options: { elements?: Item[] }) => {
+    if (options.elements) elements = options.elements;
+  });
+  const { port, target, page } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    () => {},
+    url,
+    { updateScene },
+  );
+  Object.assign(page, {
+    createElement: () => ({
+      getContext: () => ({
+        font: "",
+        measureText: (line: string) => ({ width: line.length * 10 }),
+      }),
+    }),
+  });
+  const ask = (changes: object[]) =>
+    port.onmessage({
+      data: {
+        id: "r",
+        type: "updateElements",
+        target: target(),
+        expires: Number.MAX_SAFE_INTEGER,
+        elements: changes,
+      },
+    });
+  const height = (id: string) => elements.find((item) => item.id === id)?.height;
+
+  ask([{ id: "fitted-label", text: "First line of the agent update\nThird" }]);
+  expect(height("fitted")).toBe(110);
+  ask([{ id: "fitted-label", text: "Third" }]);
+  // One 25px line plus 5px padding above and below.
+  expect(height("fitted")).toBe(35);
+  expect(elements.find((item) => item.id === "fitted-label")).toMatchObject({ y: 5 });
+
+  ask([{ id: "drawn-label", text: "Hi" }]);
+  expect(height("drawn")).toBe(80);
+});
