@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "agent-inbox",
+  "app": "t3",
+  "title": "Inbox",
+  "description": "See questions and approvals waiting for you across projects. Open a request to respond in its original chat.",
+  "summary": "Find chats that need a response.",
+  "base": "38bf07b48706076ac2138b0cb508312acc2feb15",
+  "version": 3,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/promo.png",
+  "screenshots": ["assets/preview-1.webp", "assets/preview-2.webp"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Shows pending questions, approvals and plans in one-line sidebar rows, including approvals for commands, tools and permissions. Each chat appears once while it waits, even if pinned, and goes back to Pinned when you answer. Open a row to answer or review in the chat. Hover over its title for the full request. Clear hides only that request. Show brings cleared requests back. Nothing is approved for you. The Inbox disappears when there are no pending requests.",
+    "checks": [
+      {
+        "file": "apps/web/src/components/Sidebar.tsx",
+        "includes": "const inboxKeys = useInboxThreadKeys();"
+      },
+      {
+        "file": "apps/web/src/components/sidebar/SidebarInbox.tsx",
+        "includes": "export function useInboxThreadKeys(): ReadonlySet<string> {"
+      },
+      {
+        "file": "apps/web/src/components/sidebar/inbox.logic.test.ts",
+        "includes": "describe(\"deriveInboxRequests\", () => {"
+      },
+      {
+        "file": "apps/web/src/components/sidebar/inbox.logic.ts",
+        "includes": "export function partitionInbox("
+      }
+    ]
+  }
+}

@@ -30,7 +30,10 @@ import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { appFlowyTools } from "./AppFlowyTools.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
-import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
+import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import sourcePins from "../../../../agent-native/mods/source-lock.json" with { type: "json" };
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
+import { createDBeaverApp, defaultDBeaverRunner, DBEAVER_ASSISTANT } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import { createNativeSelectedTextReader } from "./NativeSelectedText.ts";
@@ -276,6 +279,50 @@ function resolveBundledEditorDir(
       return false;
     }
   });
+}
+
+// Release CI writes stock.json beside a source-only app's production build: its pinned
+// version and the sha256 of every file. Get opens that build without a checkout, and each
+// served file must match its hash. A manifest for another version serves nothing.
+type BundledStock = {
+  readonly dir: string;
+  readonly id: "default";
+  readonly verifyAsset: (name: string, data: Uint8Array) => boolean;
+};
+const stockManifests = new Map<string, { readonly stamp: string; readonly files: unknown }>();
+async function bundledStock(id: string): Promise<BundledStock | null | undefined> {
+  const dir = resolveBundledEditorDir("editor-defaults", id);
+  const spec = editorSourceById(id);
+  if (!dir || !spec) return undefined;
+  const file = NodePath.join(dir, "stock.json");
+  const info = await NodeFS.promises.stat(file).catch(() => undefined);
+  if (!info) return undefined;
+  const stamp = `${info.mtimeMs}:${info.size}`;
+  let cached = stockManifests.get(file);
+  if (cached?.stamp !== stamp) {
+    const manifest = await NodeFS.promises
+      .readFile(file, "utf8")
+      .then((text): unknown => JSON.parse(text))
+      .catch(() => undefined);
+    const valid =
+      !!manifest &&
+      typeof manifest === "object" &&
+      "version" in manifest &&
+      "files" in manifest &&
+      manifest.version === spec.version &&
+      !!manifest.files &&
+      typeof manifest.files === "object";
+    cached = { stamp, files: valid ? manifest.files : undefined };
+    stockManifests.set(file, cached);
+  }
+  const files = cached.files as Readonly<Record<string, unknown>> | undefined;
+  if (!files || typeof files["index.html"] !== "string") return null;
+  return {
+    dir,
+    id: "default",
+    verifyAsset: (name, data) =>
+      Object.hasOwn(files, name) && files[name] === NodeCrypto.hash("sha256", data),
+  };
 }
 
 const text = Schema.String.check(Schema.isMaxLength(4194304));
@@ -664,6 +711,10 @@ export function createSourceLauncher(
       },
       dbeaverSource.edition,
       dbeaverSource.previewEdition,
+      () => {
+        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
+        return dir ? NodePath.join(dir, DBEAVER_ASSISTANT.packageId) : undefined;
+      },
     ),
   );
   const mailspring = createMailspringApp(
@@ -1663,8 +1714,25 @@ export function createSourceLauncher(
               app === "t3"
                 ? reviewed?.find((m) => m.base === base && m.patch === row.patch)
                 : undefined;
+            const editor = spec && packageForPatch(spec.id, NodeCrypto.hash("sha256", row.patch));
+            const dir =
+              spec && editor && resolveBundledEditorDir("editor-mods", editorModsName(spec.id));
+            let guide: string | undefined;
+            if (dir && editor && editor.manifest.base === spec?.revision) {
+              const pkg = readModPackage(NodePath.join(dir, editor.id));
+              const pins: Record<string, string> = sourcePins;
+              if (
+                pkg.digest !== pins[editor.manifest.app + "/" + editor.id] ||
+                pkg.patch !== row.patch
+              )
+                throw new Error(
+                  "The mod package changed. Reinstall the reviewed version before adapting it.",
+                );
+              guide = pkg.readme;
+            }
             return {
               ...packaged,
+              ...(guide ? { context: guide } : {}),
               version: 1,
               app,
               base: spec?.revision ?? base,
@@ -2259,7 +2327,8 @@ export function createSourceLauncher(
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (id === "hyperframes" || id === "opencode") return reply;
-        const active = await editorEditions.activeDist(id!);
+        const active =
+          (await editorEditions.activeDist(id!)) ?? (await bundledStock(id!).catch(() => null));
         return {
           ...reply,
           ...(active ? { editionUrl: `${editionScheme}//${id}.artcraft.invalid/` } : {}),
@@ -2986,6 +3055,8 @@ export function createSourceLauncher(
       if (packageVersion && spec && packageVersion !== spec.version) {
         return undefined;
       }
+      const stock = await bundledStock(id).catch(() => null);
+      if (stock !== undefined) return stock ?? undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
         return { dir: fallback, id: "default" };

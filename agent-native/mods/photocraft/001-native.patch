@@ -476,7 +476,7 @@ index fe25657..96a0bf4 100644
 +        let id = st.active_layer()?;
 +        let layer = st.doc.layer(id)?;
 +        let count = st.selected_layers().len();
-+        let bounds = photocraft_compose::layer_bounds(layer, st.doc.bounds());
++        let bounds = layer.frame.as_ref().map_or_else(|| photocraft_doc::comps::position_bounds(layer), |f| f.bounds());
 +        let size = (count == 1 && !bounds.is_empty()).then(|| (bounds.width(), bounds.height()));
 +        let title = if count > 1 { format!("{count} layers") } else if layer.name.trim().is_empty() { "Layer".to_owned() } else { layer.name.chars().take(96).collect() };
 +        let mut item = serde_json::json!({"documentId":document_id,"id":id.0.to_string(),"kind":"layer","title":title,

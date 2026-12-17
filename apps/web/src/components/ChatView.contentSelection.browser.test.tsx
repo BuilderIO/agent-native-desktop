@@ -77,7 +77,7 @@ it("keeps Content's attached text across a delayed switch, draft restore and an 
     // 3. Back in Docs only fresh text counts, and the conversation's draft is intact.
     await page
       .getByRole("navigation", { name: "Open apps" })
-      .getByRole("button", { name: "Agent Native Docs", exact: true })
+      .getByRole("button", { name: "Agent-Native Docs", exact: true })
       .click();
     expect(currentAppSelection(key)).toBeNull();
     await expect.element(editor).toHaveTextContent("Docs private draft");
@@ -94,7 +94,7 @@ it("keeps Content's attached text across a delayed switch, draft restore and an 
     expect(currentAppSelection(key)).toBeNull();
     await page
       .getByRole("navigation", { name: "Open apps" })
-      .getByRole("button", { name: "Agent Native Docs", exact: true })
+      .getByRole("button", { name: "Agent-Native Docs", exact: true })
       .click();
     await publish(view(second));
     await vi.waitFor(() => expect(chip()?.textContent?.trim()).toBe("Selected text"));
