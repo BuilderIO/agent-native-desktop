@@ -7,7 +7,7 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
@@ -24,10 +24,12 @@ type Action = "install" | "update" | "remove";
 /** App actions share one overflow menu, separate from window layout. */
 export function ManagedAppMenu({
   appId,
+  storeActions,
   showMacActions = false,
   history = null,
 }: {
   readonly appId: string;
+  readonly storeActions?: ReactNode;
   readonly showMacActions?: boolean;
   readonly history?: HistorySlot | null;
 }) {
@@ -45,13 +47,22 @@ export function ManagedAppMenu({
   // Nothing saved means nothing to rebuild: no items, so no separators around them either.
   const buildItems =
     builds && build?.rebuildable !== false ? <BuildActions appId={appId} status={build} /> : null;
+  const actions = storeActions ? (
+    <>
+      {storeActions}
+      {buildItems && <MenuSeparator />}
+      {buildItems}
+    </>
+  ) : (
+    buildItems
+  );
   if (appId === "excalidraw")
     return (
       <ExcalidrawEditionMenu history={history} onOpen={loadBuild}>
-        {buildItems}
+        {actions}
       </ExcalidrawEditionMenu>
     );
-  if (!showMacActions && !builds && !history) return null;
+  if (!showMacActions && !builds && !history && !storeActions) return null;
   const label = showMacActions ? gt("Mac app options") : gt("App options");
   return (
     <Menu
@@ -88,11 +99,11 @@ export function ManagedAppMenu({
         <TooltipPopup>{label}</TooltipPopup>
       </Tooltip>
       <MenuPopup align="end">
-        {open && buildItems}
-        {open && showMacActions && <MacActions setBusy={setBusy} separate={!!buildItems} />}
+        {open && actions}
+        {open && showMacActions && <MacActions setBusy={setBusy} separate={!!actions} />}
         {history && (
           <>
-            {(showMacActions || buildItems) && <MenuSeparator />}
+            {(showMacActions || actions) && <MenuSeparator />}
             {history.compare}
             {history.item}
           </>

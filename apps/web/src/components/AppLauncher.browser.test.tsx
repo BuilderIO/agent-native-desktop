@@ -257,10 +257,16 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
       setEditor(themed.id, true);
     });
     const modsButton = screen.getByRole("button", { name: "Mods", exact: true });
+    const options = bar.getByRole("button", { name: "App options", exact: true });
     const buttons = bar.element().querySelectorAll("button");
-    expect(buttons[buttons.length - 2]).toBe(modsButton.element());
+    expect(buttons[buttons.length - 3]).toBe(modsButton.element());
+    expect(buttons[buttons.length - 2]).toBe(options.element());
     expect(buttons[buttons.length - 1]).toBe(closePane.element());
     expect(modsButton.element().textContent).toBe("");
+    await options.click();
+    await expect.element(page.getByRole("menuitem", { name: "Mods", exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(options).toHaveFocus();
     await modsButton.click();
     const mods = screen.getByRole("complementary", { name: "Theme fixture mods" });
     await expect.element(mods).toBeVisible();

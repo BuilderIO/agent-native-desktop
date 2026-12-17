@@ -95,6 +95,8 @@ function setup() {
     }
     if (id !== "reading") throw new Error("Wrong workspace");
     switch (action) {
+      case "localRename":
+        break;
       case "localWorkspace":
         return { workspace: "/projects/reading" };
       case "localPreview":
@@ -184,13 +186,11 @@ it("keeps an isolated preview after recovering from a stale save", async () => {
   refresh.reject(new Error("Invalid metadata"));
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(frame()?.contentDocument?.querySelector("input")?.value).toBe("unsaved");
-  await options().click();
-  await expect.element(item("Keep in My Apps")).toBeDisabled();
-  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Keep")).toBeDisabled();
   await option("Refresh preview");
   await expect.element(options()).toBeEnabled();
   fixture.state.changed = true;
-  await option("Keep in My Apps");
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(mocks.source).toHaveBeenCalledWith({
     action: "localSave",
@@ -199,21 +199,40 @@ it("keeps an isolated preview after recovering from a stale save", async () => {
   });
   expect(fixture.state.saved).toBe(0);
   expect(toast).not.toHaveBeenCalled();
-  await options().click();
-  await expect.element(item("Keep in My Apps")).toBeDisabled();
-  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Keep")).toBeDisabled();
   await act(() => closeEditor("local:reading"));
   await button("Reading list").click();
   expect(mocks.source).not.toHaveBeenCalledWith({ action: "localOpen", id: "reading" });
   fixture.state.changed = false;
   await option("Preview");
-  await option("Keep in My Apps");
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
   expect(fixture.state.saved).toBe(1);
   expect(toast).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ type: "success", title: "Saved to My Apps" }),
   );
   expect(mocks.chat.mock.calls).toEqual([["/projects/reading", ""]]);
+});
+
+it("renames a saved app without reloading the running frame", async () => {
+  using fixture = setup();
+  fixture.state.saved = 1;
+  await using screen = await renderLauncher();
+  await screen.getByRole("button", { name: "Reading list", exact: true }).click();
+  const frame = screen.container.querySelector("iframe");
+  await option("Rename…");
+  const input = page.getByRole("textbox", { name: "App name" });
+  await input.fill("   ");
+  await expect.element(page.getByRole("button", { name: "Rename", exact: true })).toBeDisabled();
+  await input.fill("  Books  ");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(frame?.title).toBe("Books"));
+  expect(screen.container.querySelector("iframe")).toBe(frame);
+  expect(mocks.source).toHaveBeenCalledWith({
+    action: "localRename",
+    id: "reading",
+    displayName: "Books",
+  });
 });
 
 it("reopens a saved app, edits it and removes it only after confirmation", async () => {
@@ -244,7 +263,7 @@ it("reopens a saved app, edits it and removes it only after confirmation", async
   await options().click();
   await expect.element(item("Save changes")).toBeVisible();
   await userEvent.keyboard("{Escape}");
-  await option("Discard changes");
+  await option("Discard unsaved edits…");
   expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
     variant: "destructive",
     confirmLabel: "Discard",
@@ -330,7 +349,7 @@ it("reports a failed reopen without claiming Keep succeeded", async () => {
   using toast = vi.spyOn(toastManager, "add");
   await act(() => startLocalApp("reading"));
   await option("Preview");
-  await option("Keep in My Apps");
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
   await expect.element(screen.getByText(/Could not reopen this app/)).toBeVisible();
   expect(fixture.state.saved).toBe(1);
   expect(toast).not.toHaveBeenCalled();
@@ -350,13 +369,13 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
   note.value = "Finish chapter three";
   frame.contentDocument!.body.append(note);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await option("Publish to Store");
+    await option("Submit for review");
     await button("Close listing").click();
     if (attempt === 0) {
       await act(() => startLocalApp("other"));
       await options().click();
       await expect.element(item("Discard draft")).toBeVisible();
-      expect(item("Publish to Store").query()).toBeNull();
+      expect(item("Submit for review").query()).toBeNull();
       mocks.confirm.mockResolvedValueOnce(false);
       await item("Discard draft").click();
       expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {

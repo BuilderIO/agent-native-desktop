@@ -149,6 +149,7 @@ type Request = {
     | "localPreview"
     | "localOpen"
     | "localSave"
+    | "localRename"
     | "localDiscard"
     | "localRollback"
     | "localRemove"
@@ -336,6 +337,7 @@ type Request = {
   cancel?: boolean;
   /** editorViewOriginal: hold the editor's views in other windows still for `switchId`. */
   hold?: boolean;
+  displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;

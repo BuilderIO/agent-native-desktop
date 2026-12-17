@@ -63,6 +63,7 @@ export interface GitHubImport {
 }
 
 interface State {
+  displayName?: string | undefined;
   github?: GitHubImport | undefined;
   saved?: Edition | undefined;
   previous?: Edition | undefined;
@@ -176,6 +177,7 @@ async function readState(dir: string, file = "editions.json"): Promise<State> {
     if (source !== undefined && (typeof source !== "string" || !/^s[a-f0-9]{24}$/.test(source)))
       throw new Error("Invalid local app source snapshot.");
   }
+  if (state.displayName !== undefined) appName(state.displayName);
   for (const edition of [state.saved, state.previous, state.preview]) {
     if (!edition) continue;
     if (
@@ -489,7 +491,12 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         const item = await project(id).catch(() => undefined);
         if (item?.state.saved) {
           const { saved, updatedAt, previous } = item.state;
-          apps.push({ id, name: saved.name, updatedAt, canRollback: !!previous });
+          apps.push({
+            id,
+            name: item.state.displayName ?? saved.name,
+            updatedAt,
+            canRollback: !!previous,
+          });
         } else if (item) {
           const name = await draftName(item.dir, item.state).catch(() => undefined);
           if (name)
@@ -504,6 +511,11 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       }
       return apps.sort((a, b) => b.updatedAt - a.updatedAt);
     },
+
+    rename: change(async (dir, state, _id, name: string) => {
+      if (!state.saved) throw new Error("Save this app before renaming it.");
+      await publish(dir, state, { ...state, displayName: appName(name) });
+    }),
 
     async workspace(id: string) {
       const { dir } = await project(id);
@@ -593,6 +605,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         dir,
         state,
         {
+          displayName: state.displayName,
           github: update?.pending
             ? {
                 ...update,
@@ -649,7 +662,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
           publish(
             dir,
             state,
-            { saved: previous, github, updatedAt: now() },
+            { saved: previous, displayName: state.displayName, github, updatedAt: now() },
             { restore: previous, source },
           );
         if (!state.rollbackRevision) return apply();
@@ -662,7 +675,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     export: change(async (dir, state, _id, parent: string) => {
       const { saved } = state;
       if (!saved) throw new Error("Save this app before sharing it.");
-      const stem = saved.name
+      const stem = (state.displayName ?? saved.name)
         .toLowerCase()
         .replace(/[^\p{L}\p{N}]+/gu, "-")
         .replace(/^-+|-+$/g, "");

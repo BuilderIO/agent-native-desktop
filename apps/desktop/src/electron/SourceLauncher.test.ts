@@ -869,6 +869,10 @@ it("opens a created app through an isolated origin and persists exactly the prev
     throw new Error("Expected app preview.");
   await expect(app.handle({ action: "localSave", id })).rejects.toThrow("Preview");
   await app.handle({ action: "localSave", id, reviewedUrl: candidate.url });
+  await app.handle({ action: "localRename", id, displayName: "My planner" });
+  expect(await app.handle({ action: "localList" })).toMatchObject({
+    apps: [{ id, name: "My planner" }],
+  });
   const reopened = await app.handle({ action: "localOpen", id });
   expect(reopened).toHaveProperty("url", expect.stringContaining(".localapp.invalid/"));
   expect(await app.handle({ action: "localList" })).toMatchObject({ apps: [{ id }] });
