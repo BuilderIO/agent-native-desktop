@@ -114,7 +114,7 @@ describe("Univer source edition", () => {
       expect(base).toContain("StoredSheetError('damaged'");
       expect(base).toContain("StoredSheetError('unreadable'");
       expect(base).toContain("isWorkbookData(value)");
-      expect(base).toMatch(/const saved = await loadWorkbook\(\);/);
+      expect(base).toMatch(/const stored = await loadWorkbook\(\);/);
       expect(base).not.toContain("let readable");
       expect(base).toContain("setAttribute('role', 'alert')");
     });
