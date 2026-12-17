@@ -4253,9 +4253,14 @@ export default function ChatView(props: ChatViewProps) {
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
                   {buildHero ? (
-                    <h1 className="mb-6 text-center font-semibold text-2xl tracking-tight text-foreground sm:text-3xl">
-                      {gt("What would you like to build?")}
-                    </h1>
+                    <div className="mb-6 text-center">
+                      <h1 className="font-semibold text-2xl tracking-tight text-foreground sm:text-3xl">
+                        {gt("What would you like to build?")}
+                      </h1>
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {gt("Private on this Mac. Saves to My Apps when you keep it.")}
+                      </p>
+                    </div>
                   ) : null}
                   {isDraftHeroState ? (
                     <div

@@ -17,7 +17,7 @@ import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
-import { launcherApprovalPaths } from "../launcher/approvalPaths";
+import { launcherApprovalPaths, modCommandSummary } from "../launcher/approvalPaths";
 import {
   TimelineApprovalRow,
   TimelineApprovalBody,
@@ -64,10 +64,16 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
     docked && approval.requestKind === "file-change"
       ? launcherApprovalPaths(approval.detail, workspaceRoot)
       : undefined;
-  const parsedSummary = relative ? null : splitApprovalSummaryDetail(approval.detail);
+  const m = useMessages();
+  const inspection =
+    approval.requestKind === "command" && modCommandSummary(approval.detail, workspaceRoot, m);
+  const parsedSummary = inspection
+    ? { summary: inspection, rawDetail: approval.detail }
+    : relative
+      ? null
+      : splitApprovalSummaryDetail(approval.detail);
   const hasCollapsibleDetail = Boolean(relative || parsedSummary);
   const [expanded, setExpanded] = useState(false);
-  const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = approval;

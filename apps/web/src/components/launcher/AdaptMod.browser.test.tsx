@@ -2,6 +2,7 @@ import "~/index.css";
 import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { completeConnectAi } from "~/lib/connectAi";
 import { render } from "../../../test/render";
 import { ReviewedAction } from "./ReviewedAction";
 import { useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
@@ -75,12 +76,17 @@ it.each(["Classic UI", "History wipe", "Code window"])(
         error: "diff --git a/example b/example\n+private@example.test",
       }),
     );
-    await expect.element(screen.getByText("The install did not finish.")).toBeVisible();
+    await expect
+      .element(screen.getByText("Couldn’t verify the installation. Try again."))
+      .toBeVisible();
     expect(screen.container.textContent).not.toMatch(/diff --git|private@example/);
     await screen.rerender(view(failed));
     await expect.element(screen.getByRole("button", { name: "Connect AI" })).toBeVisible();
     await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "Retry " + name }).click();
+    expect(screen.getByRole("button", { name: "Retry " + name }).query()).toBeNull();
+    await screen.getByRole("button", { name: "Connect AI" }).click();
+    expect(controller.retry).not.toHaveBeenCalled();
+    completeConnectAi("claude");
     expect(controller.retry).toHaveBeenCalledExactlyOnceWith(item.id);
   },
 );

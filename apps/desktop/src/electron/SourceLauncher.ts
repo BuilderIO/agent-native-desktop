@@ -322,16 +322,21 @@ async function confirmEditorSetup(
   return showSetupDialog(options, owner, signal);
 }
 
-function resolveBundledEditorDir(
+export function resolveBundledEditorDir(
   kind: "editor-mods" | "editor-defaults",
   id: string,
+  moduleDir = import.meta.dirname,
 ): string | undefined {
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  const desktopDir = NodePath.resolve(
+    moduleDir,
+    NodePath.basename(moduleDir) === "dist-electron" ? ".." : "../..",
+  );
   const candidates = [
     ...(resources ? [NodePath.join(resources, kind, id)] : []),
-    ...(kind === "editor-mods"
-      ? [NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods", id)]
-      : [NodePath.resolve(import.meta.dirname, "../../prod-resources/editor-defaults", id)]),
+    kind === "editor-mods"
+      ? NodePath.resolve(desktopDir, "../../agent-native/mods", id)
+      : NodePath.join(desktopDir, "prod-resources", kind, id),
   ];
   return candidates.find((dir) => {
     try {
@@ -389,6 +394,7 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "localRename",
     "modProposal",
     "modSubmit",
     "modPublish",
@@ -579,6 +585,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   listingEdit: Schema.optional(
@@ -1687,6 +1694,7 @@ export function createSourceLauncher(
       retryStartup,
       reviewedPatch,
       reviewedUrl,
+      displayName,
       frequency,
       id,
       modId,
@@ -2380,6 +2388,9 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localRename":
+          await apps.rename(id, displayName ?? "");
+          break;
         case "localExport": {
           const parent = await chooseFolder("Export app", "Export here", owner, true);
           return parent ? { path: await apps.export(id, parent) } : {};

@@ -3,6 +3,9 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
+import { page } from "vite-plus/test/browser";
+import { SidebarModCard, sidebarListing } from "./SidebarModCard";
+import { modJobStore } from "./modJobs";
 import { ReviewedAction } from "./ReviewedAction";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
@@ -40,16 +43,87 @@ it("shows only the spinner for a patch install with no agent running", async () 
   expect(screen.getByRole("button", { name: /progress|chat/i }).query()).toBeNull();
 });
 
-it("keeps the spinner first and puts See progress to its right for an agent turn", async () => {
+it("keeps the same repair chat available after the agent stops", async () => {
   await using screen = await render(view({ ...base, adaptationChat: chat }));
+  openModChat.mockClear();
   const progress = screen.getByRole("progressbar").element();
-  const link = screen.getByRole("button", { name: "See progress" });
+  const link = screen.getByRole("button", { name: "View chat" });
   await expect.element(link).toBeVisible();
   expect(
     progress.compareDocumentPosition(link.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(openModChat).not.toHaveBeenCalled();
+  await screen.rerender(
+    view({ ...base, phase: "failed", adaptationChat: chat, failure: { kind: "conflict" } }),
+  );
+  expect(screen.getByRole("button", { name: "Retry Dark" }).query()).toBeNull();
   await link.click();
   expect(openModChat).toHaveBeenCalledWith(expect.anything(), chat);
+});
+
+it.each([320, 360])("keeps repair controls reachable in a %ipx mods sidebar", async (width) => {
+  const item = {
+    ...base,
+    phase: "preparing" as const,
+    name: "Fixed Dark Mode",
+    adaptationChat: chat,
+  };
+  const sidebar = (row: ReviewedMod) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="bg-background px-4 text-foreground" style={{ width }}>
+        <SidebarModCard listing={sidebarListing(row)} mods={controller} onSelect={vi.fn()} />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(sidebar(item));
+  const card = screen.getByRole("article").element();
+  await page.screenshot({ element: card, path: `test-results/a03-after-${width}.png` });
+  expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  await expect.element(screen.getByRole("button", { name: "View chat" })).toBeVisible();
+  await screen.getByRole("button", { name: "Cancel Fixed Dark Mode" }).click();
+  expect(controller.cancel).toHaveBeenCalledWith(item.id);
+  await screen.rerender(sidebar({ ...item, phase: "failed", failure: { kind: "conflict" } }));
+  const panel = screen.container.firstElementChild!;
+  expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+  expect(screen.getByRole("button", { name: /Retry/ }).query()).toBeNull();
+  await page.screenshot({ element: panel, path: `test-results/a03-blocked-${width}.png` });
+  await screen.getByRole("button", { name: "View chat" }).click();
+  expect(openModChat).toHaveBeenCalledWith(expect.anything(), chat);
+});
+
+it("reattaches only to the newest matching repair attempt after a reload", async () => {
+  const item = {
+    ...base,
+    id: "excalidraw:reload",
+    phase: "failed" as const,
+    attempt: {
+      id: "one",
+      operation: "install" as const,
+      requestedId: "excalidraw:reload",
+      phase: "failed" as const,
+    },
+  };
+  const job = modJobStore.begin([item.id], [item])!;
+  modJobStore.patch(job.id, (j) => ({
+    ...j,
+    items: j.items.map((row) => ({ ...row, attemptId: "one" })),
+    chat: "ready",
+    thread: chat,
+    asked: true,
+    repairMessageId: "message-one",
+    repairRequestId: "copy-one",
+    status: "failed",
+  }));
+  openModChat.mockClear();
+  await using screen = await render(view(item));
+  const link = screen.getByRole("button", { name: "View chat" });
+  await expect.element(link).toBeVisible();
+  await link.click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(expect.anything(), chat);
+  await screen.rerender(view({ ...item, attempt: { ...item.attempt, id: "two" } } as ReviewedMod));
+  expect(link.query()).toBeNull();
+  await screen.rerender(view({ ...base, id: item.id, phase: "failed" }));
+  expect(link.query()).toBeNull();
 });
 
 const idle: ReviewedMod = { ...base, name: "Code window", phase: "idle", setupGB: 4 };
@@ -72,9 +146,12 @@ it("offers Update, not Get, for an installed older version, and Get only when no
   await expect.element(fresh.getByRole("button", { name: "Get Code window" })).toBeVisible();
 });
 
-it("puts Queued to the right of the spinner", async () => {
+it("identifies the installer wait beside the spinner", async () => {
   await using screen = await render(view({ ...base, phase: "waiting" }));
   const spinner = screen.getByRole("progressbar").element().getBoundingClientRect();
-  const label = screen.getByText("Queued", { exact: true }).element().getBoundingClientRect();
+  const label = screen
+    .getByText("Waiting for installer", { exact: true })
+    .element()
+    .getBoundingClientRect();
   expect(label.left).toBeGreaterThanOrEqual(spinner.right);
 });

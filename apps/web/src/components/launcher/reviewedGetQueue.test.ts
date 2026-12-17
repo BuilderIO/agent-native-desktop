@@ -19,8 +19,20 @@ const mocks = vi.hoisted(() => ({
   applyReviewedGet: vi.fn(async () => {}),
   captureChat: vi.fn((ref: unknown) => (ref ? { ref } : null)),
   connected: vi.fn(() => true),
+  primary: vi.fn(() => "local"),
+  createThread: vi.fn(
+    async (): Promise<{ environmentId: string; threadId: string } | null> => null,
+  ),
+  sendTurn: vi.fn(),
 }));
 
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: mocks.primary,
+}));
+vi.mock("./modJobGateway", () => ({
+  modJobGateway: { createThread: mocks.createThread, sendTurn: mocks.sendTurn },
+}));
 vi.mock("./library", () => ({
   acquireForMod: mocks.acquireForMod,
   activeEditor: mocks.activeEditor,
@@ -152,6 +164,122 @@ it("runs the deterministic installer first and escalates a conflict in its own c
   expect(installConflict).toHaveBeenCalledTimes(1);
   expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
   expect(mocks.openModChat).not.toHaveBeenCalled();
+});
+
+it.each(["app", "fresh", "store", "left", "environment"])(
+  "opens the repair once only on the initiating surface (%s)",
+  async (surface) => {
+    const store = surface === "store" || surface === "left";
+    const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
+    const item: ReviewedMod = {
+      id: "figcraft:repair-" + surface,
+      appId: "figcraft",
+      name: "Code window",
+      description: "",
+      installed: false,
+      canUndo: false,
+      phase: "failed",
+      canAdapt: true,
+    };
+    const ref = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("repair-" + surface),
+    };
+    mocks.activeEditor.mockReturnValue(store ? null : item.appId);
+    mocks.openModChat.mockClear();
+    mocks.applyReviewedGet.mockImplementationOnce(async (...args: unknown[]) => {
+      const bind = args[4] as (thread: typeof ref) => void;
+      if (surface === "left") threadSelection.current = "local:unrelated";
+      if (surface === "environment") mocks.primary.mockReturnValue("elsewhere");
+      bind(ref);
+      (args[5] as () => void)();
+      bind(ref);
+      throw new Error("The requested edit did not finish.");
+    });
+    if (surface === "app") {
+      threadSelection.current = "local:unchanged";
+      showThreadTab("local:unchanged", "editor:figcraft", false);
+    }
+    try {
+      await enqueueGet({
+        item,
+        appId: store ? undefined : item.appId,
+        router,
+        host,
+        catalog: [item],
+        install: vi.fn(),
+        refresh: vi.fn(),
+        latest: () => item,
+      });
+      if (surface === "left" || surface === "environment")
+        expect(mocks.openModChat).not.toHaveBeenCalled();
+      else expect(mocks.openModChat).toHaveBeenCalledExactlyOnceWith(router, ref);
+      if (surface === "fresh")
+        expect(useLauncherThreads.getState().get("local:repair-fresh")).toMatchObject({
+          active: "editor:figcraft",
+          chat: true,
+        });
+      expect(getRow(item, getQueueSnapshot())).toMatchObject({
+        phase: "failed",
+        adaptationChat: ref,
+      });
+      expect(modJobStore.forThread(ref.environmentId, ref.threadId)).toMatchObject({
+        status: "failed",
+        asked: true,
+        thread: ref,
+      });
+    } finally {
+      threadSelection.current = null;
+      mocks.primary.mockReturnValue("local");
+      mocks.activeEditor.mockReturnValue(null);
+    }
+  },
+);
+
+it("shows a missing provider beside the initiating app without dispatching a turn", async () => {
+  const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
+  const item: ReviewedMod = {
+    id: "figcraft:offline",
+    appId: "figcraft",
+    name: "Fixed Dark Mode",
+    canAdapt: true,
+    description: "",
+    installed: false,
+    canUndo: false,
+    phase: "failed",
+  };
+  const thread = { environmentId: "local", threadId: "blocked-chat" };
+  mocks.activeEditor.mockReturnValue(item.appId);
+  mocks.connected.mockReturnValueOnce(false);
+  mocks.createThread.mockResolvedValueOnce(thread);
+  mocks.openModChat.mockClear();
+  threadSelection.current = "local:blocked-owner";
+  showThreadTab("local:blocked-owner", "editor:figcraft", false);
+  try {
+    await enqueueGet({
+      item,
+      appId: item.appId,
+      router,
+      host,
+      catalog: [item],
+      install: vi.fn(),
+      refresh: vi.fn(),
+      latest: () => item,
+    });
+    await vi.waitFor(() =>
+      expect(mocks.openModChat).toHaveBeenCalledExactlyOnceWith(router, thread),
+    );
+    expect(getRow(item, getQueueSnapshot())).toMatchObject({
+      phase: "failed",
+      connectAI: true,
+      adaptationChat: thread,
+    });
+    expect(mocks.createThread).toHaveBeenCalledExactlyOnceWith("Mods · Fixed Dark Mode", null);
+    expect(mocks.sendTurn).not.toHaveBeenCalled();
+  } finally {
+    threadSelection.current = null;
+    mocks.activeEditor.mockReturnValue(null);
+  }
 });
 
 it("keeps a late-cancelled install as succeeded when the installer finishes committing", async () => {

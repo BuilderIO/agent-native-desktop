@@ -188,6 +188,13 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
+          {!workspace && draft !== undefined && !app?.repo && !receipt?.repo && (
+            <p className="text-sm text-muted-foreground">
+              {gt(
+                "Publishing after review creates a public GitHub repository. It stays public if you withdraw the app.",
+              )}
+            </p>
+          )}
           {draft ? (
             <>
               {editing && editable ? (
@@ -419,7 +426,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                     ? gt("Create public GitHub repo")
                     : checkLocal
                       ? gt("Check review status")
-                      : gt("Publish draft")}
+                      : gt("Submit for review")}
             </Button>
           )}
       </footer>

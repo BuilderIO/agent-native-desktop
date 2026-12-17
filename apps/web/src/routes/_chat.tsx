@@ -766,6 +766,7 @@ export const Route = createFileRoute("/_chat")({
   onStay: ({ context, params }) => handleThreadRouteSelection(context.appModalPage, params),
   onLeave: () => {
     threadSelection.current = null;
+    threadSelection.fromHome = null;
     retainThreadFindForRoute({ modalPage: false, threadRef: null });
   },
 });
@@ -785,6 +786,7 @@ function handleThreadRouteSelection(
   }
   const key = target ? (threadAppKeyForRoute(target) ?? threadRouteTargetKey(target)) : null;
   if (threadSelection.current === key) return;
+  if (key) threadSelection.fromHome = null;
   threadSelection.current = key;
   threadSelection.restore = null;
   cancelWorkspaceAppRouting();

