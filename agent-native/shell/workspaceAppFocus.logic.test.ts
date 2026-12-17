@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   appFocusBlock,
   createChromeClickArm,
+  focusGuestFrame,
   isShellChromeTarget,
   keepAppKeyboardFocus,
   type FocusDocument,
@@ -58,6 +59,31 @@ describe("appFocusBlock", () => {
   it("looks through open shadow roots", () => {
     const host: FocusElement = { closest: () => null, shadowRoot: { activeElement: renameInput } };
     expect(appFocusBlock(fakeDocument(host))).toBe("typing");
+  });
+});
+
+describe("focusGuestFrame", () => {
+  const frame = () => ({ focus: vi.fn() });
+  it("focuses the guest iframe after an app switch", () => {
+    const guest = frame();
+    expect(focusGuestFrame(fakeDocument(sidebarRow), guest)).toBe(true);
+    expect(guest.focus).toHaveBeenCalledOnce();
+  });
+  it("leaves focus with the composer, text fields, overlays, hidden windows and inert frames", () => {
+    for (const doc of [
+      fakeDocument(composer),
+      fakeDocument(renameInput),
+      fakeDocument(sidebarRow, true),
+      { ...fakeDocument(null), visibilityState: "hidden" },
+    ]) {
+      const guest = frame();
+      expect(focusGuestFrame(doc, guest)).toBe(false);
+      expect(guest.focus).not.toHaveBeenCalled();
+    }
+    const inert = { ...frame(), inert: true };
+    expect(focusGuestFrame(fakeDocument(null), inert)).toBe(false);
+    expect(inert.focus).not.toHaveBeenCalled();
+    expect(focusGuestFrame(fakeDocument(null), null)).toBe(false);
   });
 });
 

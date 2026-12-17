@@ -131,3 +131,27 @@ it("gives up when the editor keeps reloading", async () => {
   expect(await captureVisibleApp(() => true)).toEqual({});
   expect(state.capture).toHaveBeenCalledTimes(3);
 });
+it("returns nothing when another app takes the pane during a delayed remount", async () => {
+  using _fixture = setup();
+  state.editor = "excalidraw";
+  registerAppCaptureTarget({
+    key: "editor:excalidraw",
+    token: "0",
+    appId: "excalidraw",
+    appName: "Excalidraw",
+    kind: "app-tab",
+  });
+  state.capture.mockImplementationOnce(async () => {
+    state.editor = "drawdb";
+    registerAppCaptureTarget({
+      key: "editor:drawdb",
+      token: "0",
+      appId: "drawdb",
+      appName: "drawDB",
+      kind: "app-tab",
+    });
+    return reply;
+  });
+  expect(await captureVisibleApp(() => true)).toEqual({});
+  expect(state.capture).toHaveBeenCalledOnce();
+});

@@ -5,7 +5,7 @@ import { StoreListingPane } from "./StoreListingPane";
 import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
@@ -29,6 +29,10 @@ import { source, type AppListing, type CommunityListing } from "./sourceClient";
 import { choices, startSourceAgent } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { requestConnectAi } from "~/lib/connectAi";
+import {
+  deriveOnboardingPlanSummary,
+  type OnboardingPlanId,
+} from "~/onboarding/simpleOnboarding.logic";
 
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
 function Listing({ app }: { app: AppListing }) {
@@ -65,6 +69,22 @@ type Task =
   | { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo }
   | { action: "communityGenerate" | "githubUpdate"; id: string };
 type ChatImportResult = { status: "opened" | "failed"; detail?: string };
+function githubRepo(url: string) {
+  const repo = url
+    .trim()
+    .replace(/^https:\/\/github\.com\//i, "")
+    .replace(/\/$/, "")
+    .replace(/\.git$/, "");
+  return validRepo(repo) ? repo : "";
+}
+function validRepo(repo: string) {
+  return (
+    /^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i.test(repo) &&
+    !repo.endsWith("/.") &&
+    !repo.endsWith("/..")
+  );
+}
+
 function AgentSetup({
   task,
   close,
@@ -76,16 +96,26 @@ function AgentSetup({
   task: Task;
   close: () => void;
   showInstaller?: ShowInstaller | undefined;
-  /** Chat entry: prefill the repository and run once, with the same dialog, progress and error text. */
   initialUrl?: string;
+  /** Only a chat request starts the import automatically. */
   autoRun?: boolean;
   onSettled?: (result: ChatImportResult) => void;
 }) {
   const gt = useGT();
   const host = useAdaptationHost(null);
   const nav = useNavigate();
-  const options = choices(host.config);
-  const [account, setAccount] = useState("");
+  const options = choices(host.config, "app");
+  const [plan, setPlan] = useState<OnboardingPlanId>();
+  const [picked, setAccount] = useState("");
+  const account =
+    picked ||
+    (plan && host.config
+      ? deriveOnboardingPlanSummary(
+          plan,
+          host.config.providers,
+          host.config.settings.providerInstances,
+        ).instanceId
+      : "");
   const selected =
     options.find((o) => o.selection.instanceId === account) ?? (!account ? options[0] : undefined);
   const [url, setUrl] = useState(initialUrl ?? "");
@@ -93,19 +123,8 @@ function AgentSetup({
   const [error, setError] = useState("");
   const app = task.action === "githubImport" ? task.app : undefined;
   const catalog = task.action === "githubImport" ? task.catalog : undefined;
-  const repo =
-    app?.repo ??
-    catalog?.repo ??
-    url
-      .trim()
-      .replace(/^https:\/\/github\.com\//i, "")
-      .replace(/\/$/, "")
-      .replace(/\.git$/, "");
-  const valid =
-    task.action !== "githubImport" ||
-    (/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i.test(repo) &&
-      !repo.endsWith("/.") &&
-      !repo.endsWith("/.."));
+  const repo = app?.repo ?? catalog?.repo ?? githubRepo(url);
+  const valid = task.action !== "githubImport" || validRepo(repo);
   // Only a plain repository import can use a managed installer. Never change a pinned community revision.
   const managed =
     showInstaller && task.action === "githubImport" && !app && !catalog && valid
@@ -258,7 +277,11 @@ function AgentSetup({
               </Select>
             </div>
           ) : (
-            <p className="text-sm">{gt("Connect ChatGPT or Claude to continue.")}</p>
+            <p className="text-sm" role="status">
+              {plan
+                ? gt("No models are available for this provider.")
+                : gt("Connect ChatGPT or Claude to continue.")}
+            </p>
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive wrap-anywhere">
@@ -285,8 +308,18 @@ function AgentSetup({
                     : gt("Continue")}
             </Button>
           ) : (
-            <Button onClick={() => requestConnectAi({ context: gt("Connect AI to continue") })}>
-              {gt("Connect AI")}
+            <Button
+              onClick={() =>
+                requestConnectAi({
+                  context: gt("Connect AI to continue"),
+                  onConnected: (connected) => {
+                    setAccount("");
+                    setPlan(connected);
+                  },
+                })
+              }
+            >
+              {plan ? <T>Connect another account</T> : gt("Connect AI")}
             </Button>
           )}
         </DialogFooter>
@@ -336,12 +369,14 @@ export function GitHubImport({
   app,
   catalog,
   label,
+  search,
 }: {
   app?: CommunityListing | undefined;
   showInstaller?: ShowInstaller;
   disabled?: boolean;
   catalog?: CatalogRepo;
   label?: string;
+  search?: string;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -352,7 +387,11 @@ export function GitHubImport({
           {gt("Get")}
         </StoreActionButton>
       ) : (
-        <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
+        <Button
+          variant={search ? "default" : "outline"}
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+        >
           {label ? (
             <IconBrandGithubFilled aria-hidden="true" />
           ) : (
@@ -364,6 +403,7 @@ export function GitHubImport({
       {open && (
         <AgentSetup
           showInstaller={showInstaller}
+          initialUrl={search && githubRepo(search) ? search.trim() : ""}
           task={{
             action: "githubImport",
             ...(app ? { app } : {}),
