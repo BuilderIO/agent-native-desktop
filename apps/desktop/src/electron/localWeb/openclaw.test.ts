@@ -27,7 +27,7 @@ describe("openclaw manifest", () => {
     expect(openclaw.repo).toBe("https://github.com/openclaw/openclaw");
     expect(openclaw.license).toBe("MIT");
     for (const arch of ["arm64", "x64"] as const) {
-      const release = openclaw.release[arch];
+      const release = openclaw.release[arch]!;
       const suffix = arch === "x64" ? "x86_64" : "arm64";
       expect(release.url).toBe(
         `https://github.com/openclaw/openclaw/releases/download/v${OPENCLAW_VERSION}/OpenClaw-${OPENCLAW_VERSION}-${suffix}.zip`,

@@ -63,6 +63,7 @@ function pingSocket(socketPath: string, pathname: string, signal: AbortSignal) {
 
 async function installRelease(runtimeDir: string, signal: AbortSignal) {
   const release = codeServer.release[intelMac ? "x64" : "arm64"];
+  if (!release) throw new Error("Code OSS release unavailable for this architecture.");
   const folder = NodePath.join(
     runtimeDir,
     intelMac ? `${codeServer.version}-x64` : codeServer.version,

@@ -13,7 +13,7 @@ const context = {
 
 it("pins one official release per architecture by archive and by binary", () => {
   for (const arch of ["arm64", "x64"] as const) {
-    const release = memos.release[arch];
+    const release = memos.release[arch]!;
     expect(release.url).toBe(
       `https://github.com/usememos/memos/releases/download/26.11.3/memos_26.11.3_darwin_${arch === "x64" ? "amd64" : "arm64"}.tar.gz`,
     );

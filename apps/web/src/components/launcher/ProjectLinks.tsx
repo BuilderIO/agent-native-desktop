@@ -57,6 +57,8 @@ const websites = new Map([
   ["memos", "https://usememos.com/"],
   ["code-server", "https://coder.com/docs/code-server"],
   ["syncthing", "https://syncthing.net/"],
+  ["open-webui", "https://openwebui.com/"],
+  ["comfyui", "https://www.comfy.org/"],
   ["orca", "https://orca.dev/"],
   ["sculta", "https://sculta.org/"],
   ["appflowy", "https://appflowy.com/"],

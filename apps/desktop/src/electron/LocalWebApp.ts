@@ -11,6 +11,7 @@ import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
 import type { LocalWebLaunchContext, LocalWebManifest, LocalWebMod } from "./LocalWebManifest.ts";
 import { spawnLocalWebProcess } from "./LocalWebProcess.ts";
+import { installPythonPackages } from "./LocalWebPython.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
 
@@ -25,8 +26,18 @@ async function directory(path: string) {
   return NodeFSP.realpath(path);
 }
 
+// Electron reports the macOS release in the main process; a runtime without it is not checked.
+function checkMacOS(manifest: LocalWebManifest) {
+  const version = (process as { getSystemVersion?: () => string }).getSystemVersion?.();
+  if (manifest.minMacOS && version && Number.parseInt(version, 10) < manifest.minMacOS)
+    throw new Error(`${manifest.name} needs macOS ${manifest.minMacOS} or later.`);
+}
+
 function localWebRelease(manifest: LocalWebManifest) {
-  return manifest.release[intelMac ? "x64" : "arm64"];
+  checkMacOS(manifest);
+  const release = manifest.release[intelMac ? "x64" : "arm64"];
+  if (!release) throw new Error(`${manifest.name} needs a Mac with Apple silicon.`);
+  return release;
 }
 
 function inside(root: string, child: string) {
@@ -34,6 +45,11 @@ function inside(root: string, child: string) {
   if (resolved !== root && !resolved.startsWith(root + NodePath.sep))
     throw new Error("The release names a path outside its folder.");
   return resolved;
+}
+
+// A Python app also downloads its packages, which takes far longer than unpacking one binary.
+function installTimeout(manifest: LocalWebManifest) {
+  return manifest.python ? 900_000 : 300_000;
 }
 
 export async function installLocalWebRuntime(
@@ -47,7 +63,7 @@ export async function installLocalWebRuntime(
   await install(
     manifest,
     root,
-    AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+    AbortSignal.any([signal, AbortSignal.timeout(installTimeout(manifest))]),
     beforePublish,
   );
   return manifest.version;
@@ -88,6 +104,7 @@ async function install(
     }
     await NodeFSP.chmod(extracted, 0o700);
     await NodeFSP.rm(NodePath.join(stage, "archive"), { force: true });
+    if (manifest.python) await installPythonPackages(manifest.python, extracted, stage, signal);
     signal.throwIfAborted();
     beforePublish?.();
     await NodeFSP.rm(folder, { recursive: true, force: true });
@@ -141,6 +158,33 @@ export async function seedProfileFiles(profile: string, files: Readonly<Record<s
       if (error.code !== "EEXIST") throw error;
     });
   }
+}
+
+const STARTERS_MARKER = ".starters.json";
+
+// Starter files are offered once. The profile keeps a marker of every path it has handled, so a
+// file the person deleted is not put back, and one that was already there is never overwritten.
+// Only a missing marker means a first run. A marker that cannot be read or is not a list of paths
+// could hide a deletion, so nothing is seeded and the marker is left exactly as it is.
+export async function seedStarterFiles(profile: string, files: Readonly<Record<string, string>>) {
+  if (Object.keys(files).length === 0) return;
+  const marker = NodePath.join(profile, STARTERS_MARKER);
+  const handled = new Set<string>();
+  try {
+    const parsed: unknown = JSON.parse(await NodeFSP.readFile(marker, "utf8"));
+    if (!Array.isArray(parsed) || !parsed.every((entry) => typeof entry === "string")) return;
+    for (const entry of parsed) handled.add(entry);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+  }
+  const pending = Object.fromEntries(Object.entries(files).filter(([path]) => !handled.has(path)));
+  if (Object.keys(pending).length === 0) return;
+  await seedProfileFiles(profile, pending);
+  const temp = `${marker}.${NodeCrypto.randomUUID()}.tmp`;
+  await NodeFSP.writeFile(temp, JSON.stringify([...handled, ...Object.keys(pending)]), {
+    mode: 0o600,
+  });
+  await NodeFSP.rename(temp, marker);
 }
 
 export async function privateSocketDirectory() {
@@ -285,7 +329,7 @@ export function createLocalWebApp(
       const { tool, folder: runtime } = await install(
         manifest,
         root,
-        AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+        AbortSignal.any([signal, AbortSignal.timeout(installTimeout(manifest))]),
       );
       const profile = await directory(NodePath.join(root, "profile"));
       const env = localWebEnv(profile);
@@ -315,6 +359,7 @@ export function createLocalWebApp(
           : manifest.run.readyHeaders?.(context);
         try {
           await seedProfileFiles(profile, manifest.run.files?.(context) ?? {});
+          await seedStarterFiles(profile, manifest.run.starters?.(context) ?? {});
         } catch (error) {
           if (sockets) await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
           throw error;
@@ -360,7 +405,12 @@ export function createLocalWebApp(
               upstreamHeaders: manifest.run.upstreamHeaders?.(context) ?? {},
               websockets: manifest.run.websockets === true,
               hiddenCookies: manifest.run.hiddenCookies ?? [],
-              mods: () => catalog.filter((mod) => enabled.has(mod.id)),
+              mods: () => [
+                ...(manifest.pageFix
+                  ? [{ id: "app-fix", name: "", description: "", script: manifest.pageFix }]
+                  : []),
+                ...catalog.filter((mod) => enabled.has(mod.id)),
+              ],
             }),
           );
           gatewayClose = gateway.close;

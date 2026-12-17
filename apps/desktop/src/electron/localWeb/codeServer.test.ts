@@ -36,14 +36,14 @@ describe("codeServer manifest", () => {
     expect(codeServer.release.arm64.url).toContain(
       `code-server-${CODE_SERVER_VERSION}-macos-arm64.tar.gz`,
     );
-    expect(codeServer.release.x64.url).toContain(
+    expect(codeServer.release.x64?.url).toContain(
       `code-server-${CODE_SERVER_VERSION}-macos-amd64.tar.gz`,
     );
     expect(codeServer.release.arm64.sha256).toMatch(/^[a-f0-9]{64}$/);
-    expect(codeServer.release.x64.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(codeServer.release.x64?.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(codeServer.release.arm64.entrySha256).toMatch(/^[a-f0-9]{64}$/);
     expect(codeServer.release.arm64.teamId).toBeUndefined();
-    expect(codeServer.release.x64.teamId).toBeUndefined();
+    expect(codeServer.release.x64?.teamId).toBeUndefined();
   });
 
   it("isolates socket, profile, auth cookie, Open VSX and explicit project folder", () => {

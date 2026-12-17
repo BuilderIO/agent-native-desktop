@@ -61,6 +61,7 @@ export function RequiresAccount({ app }: { app: Listing }) {
 export function StoreCapability({ app, importing }: { app: Listing; importing?: boolean }) {
   const gt = useGT();
   const kind = importing ? "github" : scope(app);
+  const id = "id" in app ? app.id : undefined;
   function explanation() {
     switch (kind) {
       case "github":
@@ -96,6 +97,14 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         if ("id" in app && app.id === "openclaw")
           return gt(
             "OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.",
+          );
+        if (id === "comfyui")
+          return gt(
+            "Runs on Apple silicon Macs with macOS 14 or later, on the CPU. Your workflows and images stay in a private folder on this Mac, and no models are downloaded for you.",
+          );
+        if (id === "open-webui")
+          return gt(
+            "Your chats stay in a private folder on this Mac. Open WebUI asks you to create a local account the first time you open it, and connects to nothing until you add a model.",
           );
         if ("id" in app && app.id === "memos")
           return gt(
