@@ -19,7 +19,7 @@ function installDrawing(origin: string, url: string) {
     // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
     target = available() ? crypto.randomUUID() : null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
-    port?.postMessage({ type: "canvas", target });
+    port?.postMessage({ type: "canvas", target, codeWindow: !!codeWindowApi() });
     syncSelection();
   };
 
@@ -130,6 +130,7 @@ function installDrawing(origin: string, url: string) {
     verify?: () => boolean;
   };
   let pending: RelativeInsert | undefined;
+  let creatingCodeWindow = false;
 
   // Only the frame knows scene coordinates. Pin the unique references to the
   // target so an in-place edit while the approval is open can't retarget it.
@@ -1035,6 +1036,24 @@ function installDrawing(origin: string, url: string) {
       });
   }
 
+  type CodeWindowApi = {
+    version: 1;
+    create: (input: {
+      language: string;
+      title?: string;
+      code: string;
+      x: number;
+      y: number;
+      width: number;
+    }) => Promise<{ id: string; textId: string }>;
+  };
+  // Only the Code window mod (v10+) can build a native one. Stock Excalidraw has no such API.
+  const codeWindowApi = () => {
+    const api = (window as unknown as { __agentNativeCodeWindow?: CodeWindowApi })
+      .__agentNativeCodeWindow;
+    return api?.version === 1 && typeof api.create === "function" ? api : undefined;
+  };
+
   function create(elements: Batch) {
     const canvas = aimAtBoard();
     if (!canvas) return;
@@ -1129,7 +1148,7 @@ function installDrawing(origin: string, url: string) {
           return reply(false);
         try {
           if (data.type === "readElements") return reply(true, sceneApi.read());
-          if (pending) return reply(false);
+          if (pending || creatingCodeWindow) return reply(false);
           return reply(
             data.type === "updateElements"
               ? sceneApi.update(data.elements)
@@ -1145,12 +1164,34 @@ function installDrawing(origin: string, url: string) {
       // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
       if (!target || data.target !== target || !(Date.now() < data.expires) || !available())
         return result(false);
-      if (pending) return result(false);
+      if (pending || creatingCodeWindow) return result(false);
       const pinned = data.placement && anchors?.get(data.placement.anchor);
       if (data.placement && (!batchTag || !pinned)) return result(false);
       const request: RelativeInsert | undefined = data.placement
         ? { tag: batchTag + "/" + target, pinned, placement: data.placement }
         : undefined;
+      if (data.elements.some((e: { type?: string }) => e.type === "codeWindow")) {
+        const api = codeWindowApi();
+        if (!api || data.placement) return result(false);
+        const [e] = data.elements;
+        if (data.elements.length !== 1 || !e.codeWindow) return result(false);
+        creatingCodeWindow = true;
+        target = null;
+        const started = board();
+        void (async () => {
+          let applied = true;
+          try {
+            await api.create({ ...e.codeWindow, x: e.x, y: e.y, width: e.width });
+          } catch {
+            applied = false;
+          }
+          creatingCodeWindow = false;
+          // The font load is asynchronous: the board may have changed or hidden meanwhile.
+          result(applied && available() && board() === started);
+          refresh();
+        })();
+        return;
+      }
       pending = request;
       target = null;
       const paste = create(data.elements);
