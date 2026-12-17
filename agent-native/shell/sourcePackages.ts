@@ -9,6 +9,7 @@ import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
+import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
@@ -78,6 +79,10 @@ export const sourcePackages = {
   "excalidraw-dark": {
     manifest: excalidrawDark,
     patchId: "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
+  },
+  "excalidraw-slides": {
+    manifest: excalidrawSlides,
+    patchId: "23398716ebb5a9002b71c948b29fe456660ed24831220a7b9959b4f674e608ad",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

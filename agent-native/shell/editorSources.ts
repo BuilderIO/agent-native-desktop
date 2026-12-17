@@ -310,6 +310,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-dark"].manifest.description,
         sha256: sourcePackages["excalidraw-dark"].patchId,
       },
+      {
+        name: "Slides sidebar",
+        description: sourcePackages["excalidraw-slides"].manifest.description,
+        sha256: sourcePackages["excalidraw-slides"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
