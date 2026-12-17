@@ -481,10 +481,10 @@ index 70c4d3d63..92aff2764 100644
        CONTEXT_MENU_SEPARATOR,
 diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts
 new file mode 100644
-index 000000000..676abe69e
+index 000000000..46c13ed9a
 --- /dev/null
 +++ b/packages/excalidraw/element/codeWindow.ts
-@@ -0,0 +1,1224 @@
+@@ -0,0 +1,1246 @@
 +import { FONT_FAMILY, SVG_NS } from "../constants";
 +import { arrayToMap, getFontFamilyString, getFontString } from "../utils";
 +import { newElement, newTextElement } from "./newElement";
@@ -1477,7 +1477,7 @@ index 000000000..676abe69e
 +    containerId: baseRect.id,
 +    x: x + pad.left,
 +    y: y + pad.top,
-+    width: Math.max(metrics.width, width - pad.left - pad.right),
++    width: metrics.width,
 +    height: metrics.height,
 +  });
 +
@@ -1640,6 +1640,9 @@ index 000000000..676abe69e
 +export const CODE_WINDOW_BOTTOM_INSET = 72;
 +const PLACEMENT_GAP = 24;
 +const PLACEMENT_STEP = 40;
++const PLACEMENT_TIGHT_GAP = 8;
++// Taller than the title bar, so a window stepped below another leaves its title bar showing.
++const CASCADE_STEP = 56;
 +
 +type Rect = { x: number; y: number; width: number; height: number };
 +
@@ -1660,28 +1663,33 @@ index 000000000..676abe69e
 +  const occupied = elements
 +    .filter((element) => !element.isDeleted)
 +    .map((element) => getCommonBounds([element]));
-+  const clear = (x: number, y: number) =>
++  const clear = (x: number, y: number, gap: number) =>
 +    occupied.every(
 +      ([minX, minY, maxX, maxY]) =>
-+        x + size.width + PLACEMENT_GAP <= minX ||
-+        x >= maxX + PLACEMENT_GAP ||
-+        y + size.height + PLACEMENT_GAP <= minY ||
-+        y >= maxY + PLACEMENT_GAP,
++        x + size.width + gap <= minX ||
++        x >= maxX + gap ||
++        y + size.height + gap <= minY ||
++        y >= maxY + gap,
 +    );
-+  if (clear(preferred.x, preferred.y)) {
++  if (clear(preferred.x, preferred.y, PLACEMENT_GAP)) {
 +    return preferred;
 +  }
-+  const candidates: { x: number; y: number; distance: number }[] = [];
-+  for (
-+    let y = viewport.y;
-+    y + size.height <= viewport.y + viewport.height;
-+    y += PLACEMENT_STEP
-+  ) {
++  const rangeX = Math.max(0, viewport.width - size.width);
++  const rangeY = Math.max(0, viewport.height - size.height);
++  const axis = (start: number, range: number) => {
++    const points = new Set<number>([start, start + range]);
 +    for (
-+      let x = viewport.x;
-+      x + size.width <= viewport.x + viewport.width;
-+      x += PLACEMENT_STEP
++      let offset = PLACEMENT_STEP;
++      offset < range;
++      offset += PLACEMENT_STEP
 +    ) {
++      points.add(start + offset);
++    }
++    return [...points];
++  };
++  const candidates: { x: number; y: number; distance: number }[] = [];
++  for (const y of axis(viewport.y, rangeY)) {
++    for (const x of axis(viewport.x, rangeX)) {
 +      candidates.push({
 +        x,
 +        y,
@@ -1690,23 +1698,37 @@ index 000000000..676abe69e
 +    }
 +  }
 +  candidates.sort((a, b) => a.distance - b.distance);
-+  const spot = candidates.find((candidate) => clear(candidate.x, candidate.y));
-+  if (spot) {
-+    return { x: spot.x, y: spot.y };
++  // A comfortable gap first. A tight one still beats covering anything when space is short.
++  for (const gap of [PLACEMENT_GAP, PLACEMENT_TIGHT_GAP]) {
++    const spot = candidates.find((candidate) =>
++      clear(candidate.x, candidate.y, gap),
++    );
++    if (spot) {
++      return { x: spot.x, y: spot.y };
++    }
 +  }
-+  // No clear spot fits in view. Cascade inside the visible area, one step per window already
-+  // there, so the new window is never pushed off screen.
-+  const placed = elements.filter(
-+    (element) =>
-+      !element.isDeleted &&
-+      element.type !== "text" &&
-+      getCodeWindowMeta(element),
-+  ).length;
-+  const rangeX = Math.max(0, viewport.width - size.width);
-+  const rangeY = Math.max(0, viewport.height - size.height);
++  // No clear spot fits in view. Step down and right from the newest window, inside the visible
++  // area, so earlier title bars stay readable. Wrap to the top when the bottom is reached.
++  const newest = elements
++    .filter(
++      (element) =>
++        !element.isDeleted &&
++        element.type !== "text" &&
++        getCodeWindowMeta(element),
++    )
++    .at(-1);
++  if (!newest) {
++    return { x: Math.round(viewport.x), y: Math.round(viewport.y) };
++  }
++  const nextY = newest.y + CASCADE_STEP;
++  const nextX = newest.x + CASCADE_STEP / 2;
 +  return {
-+    x: Math.round(viewport.x + ((placed * PLACEMENT_STEP) % (rangeX + 1))),
-+    y: Math.round(viewport.y + ((placed * PLACEMENT_STEP) % (rangeY + 1))),
++    x: Math.round(
++      nextX > viewport.x + rangeX ? viewport.x : Math.max(viewport.x, nextX),
++    ),
++    y: Math.round(
++      nextY > viewport.y + rangeY ? viewport.y : Math.max(viewport.y, nextY),
++    ),
 +  };
 +};
 diff --git a/packages/excalidraw/element/textElement.ts b/packages/excalidraw/element/textElement.ts
@@ -2041,10 +2063,10 @@ index a7570862d..e5666c022 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..c169676fb
+index 000000000..c3741e2b8
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,380 @@
+@@ -0,0 +1,482 @@
 +import React from "react";
 +import { Excalidraw } from "../index";
 +import { KEYS } from "../keys";
@@ -2058,9 +2080,12 @@ index 000000000..c169676fb
 +} from "../element/codeWindow";
 +import { mutateElement, newElementWith } from "../element/mutateElement";
 +import { handleBindTextResize } from "../element/textElement";
++import { measureText } from "../element/textMeasurements";
++import type { ExcalidrawTextElement } from "../element/types";
++import { getFontString } from "../utils";
 +import { API } from "./helpers/api";
 +import { Keyboard } from "./helpers/ui";
-+import { getTextEditor } from "./queries/dom";
++import { getTextEditor, updateTextEditor } from "./queries/dom";
 +import type { NormalizedZoomValue } from "../types";
 +import { act, render, unmountComponent } from "./test-utils";
 +
@@ -2141,6 +2166,68 @@ index 000000000..c169676fb
 +      });
 +      check();
 +    }
++  });
++
++  const expectTextAtMeasuredWidth = () => {
++    const label = h.elements[1];
++    if (label.type !== "text") throw new Error("Missing code");
++    const metrics = measureText(
++      label.text,
++      getFontString(label),
++      label.lineHeight,
++    );
++    expect(label.width).toBe(metrics.width);
++    expect(label.height).toBe(metrics.height);
++    // No early wrap: every stored line is a line of the original code.
++    expect(label.text).toBe(label.originalText);
++  };
++
++  // Insert through the real action so the window is the undo baseline, as it is for a person.
++  const seed = () => {
++    act(() => {
++      h.setState({ width: 1280, height: 800 });
++    });
++    API.setElements([]);
++    insertCodeWindow();
++    expectTextAtMeasuredWidth();
++  };
++
++  const edit = async (change: (code: string) => string) => {
++    API.setSelectedElements([h.elements[1]]);
++    Keyboard.keyPress(KEYS.ENTER);
++    const editor = await getTextEditor(".excalidraw-wysiwyg");
++    updateTextEditor(editor, change(editor.value));
++    Keyboard.exitTextEditor(editor);
++  };
++
++  it("keeps the full measured width and single lines through rename, undo and redo", async () => {
++    seed();
++    const original = (h.elements[1] as ExcalidrawTextElement).originalText;
++    await edit((code) => code.replace("fetchUser", "fetchProfile"));
++    const renamed = (h.elements[1] as ExcalidrawTextElement).originalText;
++    expect(renamed).toContain("fetchProfile");
++    expectTextAtMeasuredWidth();
++    Keyboard.undo();
++    expect((h.elements[1] as ExcalidrawTextElement).originalText).toBe(
++      original,
++    );
++    expectTextAtMeasuredWidth();
++    Keyboard.redo();
++    expect((h.elements[1] as ExcalidrawTextElement).originalText).toBe(renamed);
++    expectTextAtMeasuredWidth();
++  });
++
++  it("keeps the measured width after Escape, two undos and two redos", async () => {
++    seed();
++    await edit((code) => code.replace("fetchUser", "fetchProfile"));
++    await edit((code) => code.replace("fetchProfile", "fetchUser"));
++    expectTextAtMeasuredWidth();
++    Keyboard.undo();
++    Keyboard.undo();
++    expectTextAtMeasuredWidth();
++    Keyboard.redo();
++    Keyboard.redo();
++    expectTextAtMeasuredWidth();
 +  });
 +
 +  it("keeps light editor text on the dark code panel without a second inversion", async () => {
@@ -2321,11 +2408,48 @@ index 000000000..c169676fb
 +          left + 484 - CODE_WINDOW_RIGHT_INSET,
 +        );
 +      }
++      // A later window never covers an earlier window's title bar.
++      for (let a = 0; a < boxes.length; a++) {
++        for (let b = a + 1; b < boxes.length; b++) {
++          if (overlaps(boxes[a], boxes[b])) {
++            expect(boxes[b].y).toBeGreaterThanOrEqual(boxes[a].y + 52);
++          }
++        }
++      }
 +      // Earlier windows never move.
 +      expect(h.elements.find((el) => el.id === boxes[0].id)).toMatchObject({
 +        x: boxes[0].x,
 +        y: boxes[0].y,
 +      });
++    });
++
++    it("tiles three consecutive windows at 1204x854 with no overlap, all inside the safe view", () => {
++      act(() => {
++        h.setState({ width: 1204, height: 854 });
++      });
++      const left = -h.state.scrollX;
++      const top = -h.state.scrollY;
++      const boxes = [
++        insertCodeWindow(),
++        insertCodeWindow(),
++        insertCodeWindow(),
++      ];
++      expect(new Set(boxes.map((box) => box.id)).size).toBe(3);
++      for (const box of boxes) {
++        expect(box.y).toBeGreaterThanOrEqual(top + CODE_WINDOW_TOOLBAR_INSET);
++        expect(box.y + box.height).toBeLessThanOrEqual(
++          top + 854 - CODE_WINDOW_BOTTOM_INSET,
++        );
++        expect(box.x).toBeGreaterThanOrEqual(left + 232);
++        expect(box.x + box.width).toBeLessThanOrEqual(
++          left + 1204 - CODE_WINDOW_RIGHT_INSET,
++        );
++      }
++      for (let a = 0; a < boxes.length; a++) {
++        for (let b = a + 1; b < boxes.length; b++) {
++          expect(overlaps(boxes[a], boxes[b])).toBe(false);
++        }
++      }
 +    });
 +
 +    it("keeps the insets on an empty narrow board and scales them with zoom", () => {
