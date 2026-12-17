@@ -33,6 +33,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
+import { searchGitHubApps, searchStoreApps } from "../../../agentNativeApps/storeSearch.ts";
 import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
@@ -1588,6 +1589,18 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       }),
     ),
+  ),
+  store_find_apps: McpToolAccess.reads(({ query, category }) =>
+    Effect.gen(function* () {
+      const matches = searchStoreApps(query, category);
+      const apps = matches.slice(0, 8);
+      if (apps.length > 0 || !query?.trim()) return { apps };
+      const nowMs = yield* Clock.currentTimeMillis;
+      const github = yield* Effect.promise(() =>
+        searchGitHubApps(query, fetch, nowMs).catch(() => []),
+      );
+      return { apps, github };
+    }),
   ),
   agent_native_tool_search: McpToolAccess.actsAsCaller(({ query }) =>
     Effect.gen(function* () {
