@@ -13,8 +13,8 @@ export interface Rect {
 const SHELL_WIDTH_RATIO = 0.38;
 
 /** Splits a display's work area into the shell (left) and the native app (right), with no gap or overlap. */
-export function tileRects(workArea: Rect, ratio = SHELL_WIDTH_RATIO): { left: Rect; right: Rect } {
-  const leftWidth = Math.round(workArea.width * ratio);
+export function tileRects(workArea: Rect, minimumWidth = 0): { left: Rect; right: Rect } {
+  const leftWidth = Math.max(minimumWidth, Math.round(workArea.width * SHELL_WIDTH_RATIO));
   return {
     left: { ...workArea, width: leftWidth },
     right: {
@@ -57,7 +57,10 @@ const nativeWindowModes: readonly NativeWindowMode[] = ["side-by-side", "off"];
 
 export interface TileWindow {
   readonly getBounds: () => Rect;
+  readonly getMinimumSize: () => number[];
   readonly setBounds: (bounds: Rect) => void;
+  readonly isVisible: () => boolean;
+  readonly isMinimized: () => boolean;
   readonly isFullScreen: () => boolean;
   readonly isDestroyed: () => boolean;
 }
@@ -105,12 +108,33 @@ export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
     String(Math.round(rect.height)),
   ];
 
+  function unavailable(shell: TileWindow): TileResult | undefined {
+    if (mode() === "off") return { tiled: false, reason: "disabled" };
+    if (shell.isDestroyed() || !shell.isVisible() || shell.isMinimized() || shell.isFullScreen())
+      return { tiled: false, reason: "shell-unavailable" };
+    return undefined;
+  }
+
   async function sideBySide(shell: TileWindow, processName: string): Promise<TileResult> {
-    const { left, right } = tileRects(options.workAreaFor(shell.getBounds()));
+    const initial = shell.getBounds();
+    const [minimumWidth, minimumHeight] = shell.getMinimumSize();
+    const { left, right } = tileRects(options.workAreaFor(initial), minimumWidth);
+    if (right.width <= 0 || left.height < (minimumHeight ?? 0))
+      return { tiled: false, reason: "insufficient-space" };
     // Place the native window first: without Accessibility it fails at once and the shell stays put.
     const placed = await runScript(PLACE_SCRIPT, rectArgs(processName, right));
     if (placed !== "ok") return { tiled: false, reason: "window-not-found" };
-    if (shell.isDestroyed()) return { tiled: false, reason: "shell-unavailable" };
+    // The native app can take seconds to open. Keep any layout the user chose in the meantime.
+    const stopped = unavailable(shell);
+    if (stopped) return stopped;
+    const current = shell.getBounds();
+    if (
+      current.x !== initial.x ||
+      current.y !== initial.y ||
+      current.width !== initial.width ||
+      current.height !== initial.height
+    )
+      return { tiled: false, reason: "shell-changed" };
     shell.setBounds(left);
     return { tiled: true };
   }
@@ -118,10 +142,8 @@ export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
   async function tile(shell: TileWindow, processName: string): Promise<TileResult> {
     if (platform !== "darwin") return { tiled: false, reason: "unsupported-platform" };
     try {
-      const current = mode();
-      if (current === "off") return { tiled: false, reason: "disabled" };
-      if (shell.isDestroyed() || shell.isFullScreen())
-        return { tiled: false, reason: "shell-unavailable" };
+      const stopped = unavailable(shell);
+      if (stopped) return stopped;
       return await sideBySide(shell, processName);
     } catch {
       return { tiled: false, reason: "accessibility-unavailable" };

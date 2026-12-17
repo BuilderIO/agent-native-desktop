@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { AppWindowIcon, Columns2Icon, ExternalLinkIcon, type LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -12,11 +12,7 @@ import {
 } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import {
-  nativeProcessName,
-  useNativeWindowMode,
-  type NativeWindowMode,
-} from "./nativeWindowClient";
+import { nativeLauncher, useNativeWindowMode, type NativeWindowMode } from "./nativeWindowClient";
 import { formatLauncherError } from "./launcherError";
 import { hasT3, source, subscribeToT3Window } from "./sourceClient";
 
@@ -27,8 +23,7 @@ type Choice = "side-by-side" | "off" | "embedded" | "separate";
  * separately; embeddable apps stay in the pane or pop out. Sits beside Mods in the pane header.
  */
 export function WindowModeMenu({ appId }: { readonly appId: string }) {
-  const processName = nativeProcessName(appId);
-  if (processName) return <NativeModeMenu />;
+  if (nativeLauncher(appId)) return <NativeModeMenu />;
   if (appId === "t3" && hasT3) return <EmbeddedModeMenu />;
   return null;
 }
@@ -54,19 +49,24 @@ function EmbeddedModeMenu() {
   const gt = useGT();
   const [separate, setSeparate] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps the separate-window flag in step with the Electron window listener while mounted.
-  useEffect(() => subscribeToT3Window(setSeparate), []);
+  useLayoutEffect(() => subscribeToT3Window(setSeparate), []);
+  const mode = separate ? "separate" : "embedded";
   return (
     <ModeMenu
       label={gt("Window layout")}
-      value={separate ? "separate" : "embedded"}
+      value={mode}
       onChange={(next) => {
-        if (next !== "separate" || separate) return;
+        if (next === mode) return;
+        const action = next === "separate" ? "pop" : "dock";
         void Promise.resolve()
-          .then(() => source({ action: "pop" }))
+          .then(() => source({ action }))
           .catch((cause) =>
             toastManager.add({
               type: "error",
-              title: gt("Could not open a separate window"),
+              title:
+                action === "pop"
+                  ? gt("Could not open a separate window")
+                  : gt("Could not change the window."),
               description: formatLauncherError(cause, ""),
             }),
           );
