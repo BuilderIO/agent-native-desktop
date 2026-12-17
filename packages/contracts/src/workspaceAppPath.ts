@@ -55,12 +55,10 @@ export function workspaceAppLocationMatches(expected: string, actual: string): b
   const current = canonical(actual);
   if (target.origin !== current.origin) return false;
   const thread = target.pathname.match(/^(.*)\/thread\/([^/]+)$/);
-  if (
-    thread &&
-    current.pathname === `${thread[1]}/home` &&
-    current.searchParams.get("thread") === decodeURIComponent(thread[2]!)
-  )
-    return true;
+  if (thread && current.pathname === `${thread[1]}/home`) {
+    target.pathname = current.pathname;
+    target.searchParams.set("thread", decodeURIComponent(thread[2]!));
+  }
   return (
     target.pathname.replace(/\/$/, "") === current.pathname.replace(/\/$/, "") &&
     [...target.searchParams].every(([key, value]) => current.searchParams.get(key) === value) &&

@@ -6,14 +6,12 @@ export function workspaceAppContext(selectedCalendarOnly = false) {
       .querySelector('[data-time-zone-role="primary"][data-time-zone-track]')
       ?.getAttribute("data-time-zone-track") ?? undefined;
   const calendars = [...document.querySelectorAll('[id^="calendar-agenda-toggle-"]')];
-  const candidates = selectedCalendarOnly
-    ? calendars.filter((element) =>
-        element
-          .closest(".calendar-list-row")
-          ?.querySelector('.calendar-color-dot[data-active="true"]'),
-      )
-    : calendars;
-  if (selectedCalendarOnly && candidates.length !== 1) return {};
+  const active = calendars.filter((element) =>
+    element.closest(".calendar-list-row")?.querySelector('.calendar-color-dot[data-active="true"]'),
+  );
+  if (selectedCalendarOnly && active.length !== 1) return {};
+  const candidates = active.length ? active : calendars;
+  let primary: { calendarId: string; accountEmail: string } | undefined;
   for (const element of candidates) {
     try {
       const calendarId = decodeURIComponent(element.id.slice("calendar-agenda-toggle-".length));
@@ -46,12 +44,14 @@ export function workspaceAppContext(selectedCalendarOnly = false) {
           connectionId: identity.connectionId,
         };
       }
-      return { calendarId, accountEmail: identity.accountId, ...(timeZone ? { timeZone } : {}) };
+      if (primary) return timeZone ? { timeZone } : {};
+      primary = { calendarId, accountEmail: identity.accountId };
     } catch {
       continue;
     }
   }
   if (selectedCalendarOnly) return {};
+  if (primary) return { ...primary, ...(timeZone ? { timeZone } : {}) };
   const teams = [...document.querySelectorAll<HTMLElement>("[data-team-id]")].filter((element) =>
     element.querySelector('button[aria-controls^="team-sidebar-"][aria-expanded="true"]'),
   );
