@@ -107,6 +107,60 @@ function installDrawing(origin: string, url: string) {
     return { left: cx - rx, right: cx + rx, top: cy - ry, bottom: cy + ry };
   }
 
+  const fonts: Record<number, string> = {
+    1: "Virgil",
+    2: "Helvetica",
+    3: "Cascadia",
+    5: "Excalifont",
+    6: "Nunito",
+    7: "Lilita One",
+    8: "Comic Shanns",
+    9: "Liberation Sans",
+  };
+  let pen: { font: string; measureText(text: string): { width: number } } | null | undefined;
+  const measure = (line: string, item: SceneElement) => {
+    const size = item.fontSize ?? 20;
+    pen ??=
+      typeof document.createElement === "function"
+        ? document.createElement("canvas").getContext?.("2d")
+        : null;
+    if (!pen) return line.length * size * 0.6;
+    pen.font = `${size}px "${fonts[item.fontFamily ?? 5] ?? "Excalifont"}", Xiaolai, "Segoe UI Emoji", sans-serif`;
+    return pen.measureText(line).width;
+  };
+
+  // A card is one filled rectangle holding one multi-line text inset inside it. If a line runs
+  // past the right edge, widen the card to the longest line, whole words and all, so the text is
+  // never hidden. Anything ambiguous, bound or crowded is left exactly as sent.
+  function fitCardText(batch: SceneElement[], scene: SceneElement[]) {
+    const widened = new Map<SceneElement, SceneElement>();
+    const filled = batch.filter(
+      (e) => e.type === "rectangle" && e.backgroundColor && e.backgroundColor !== "transparent",
+    );
+    const inside = (e: SceneElement, card: SceneElement) =>
+      e.x >= card.x && e.x < card.x + card.width && e.y >= card.y && e.y < card.y + card.height;
+    for (const text of batch) {
+      const source = text.originalText ?? text.text ?? "";
+      if (text.type !== "text" || text.containerId || !source.includes("\n")) continue;
+      const cards = filled.filter(
+        (card) => inside(text, card) && text.y + text.height <= card.y + card.height,
+      );
+      const card = cards[0];
+      if (!card || cards.length > 1 || card.boundElements?.length) continue;
+      if (batch.some((e) => e !== text && e.type === "text" && inside(e, card))) continue;
+      const longest = Math.max(...source.split("\n").map((line) => measure(line, text)));
+      const right = text.x + Math.max(longest, text.width) + Math.max(text.x - card.x, 8);
+      if (right <= card.x + card.width) continue;
+      const grown = bounds({ ...card, width: right - card.x });
+      const was = bounds(card);
+      const blocked = [...batch, ...scene].some(
+        (e) => e !== card && e !== text && overlaps(grown, bounds(e)) && !overlaps(was, bounds(e)),
+      );
+      if (!blocked) widened.set(card, { ...card, width: right - card.x });
+    }
+    return batch.map((e) => widened.get(e) ?? e);
+  }
+
   type Placement = NonNullable<typeof EditorContent.Type.placement>;
   type Box = ReturnType<typeof bounds>;
   let readScene: (() => SceneElement[]) | undefined;
@@ -283,27 +337,6 @@ function installDrawing(origin: string, url: string) {
       // Rewritten text gets the layout a native edit gives it: measured in the editor's font,
       // wrapped to its shape, which grows to fit (Excalidraw 0.18 bound-text geometry).
       const pad = 5;
-      const fonts: Record<number, string> = {
-        1: "Virgil",
-        2: "Helvetica",
-        3: "Cascadia",
-        5: "Excalifont",
-        6: "Nunito",
-        7: "Lilita One",
-        8: "Comic Shanns",
-        9: "Liberation Sans",
-      };
-      let pen: { font: string; measureText(text: string): { width: number } } | null | undefined;
-      const measure = (line: string, item: SceneElement) => {
-        const size = item.fontSize ?? 20;
-        pen ??=
-          typeof document.createElement === "function"
-            ? document.createElement("canvas").getContext?.("2d")
-            : null;
-        if (!pen) return line.length * size * 0.6;
-        pen.font = `${size}px "${fonts[item.fontFamily ?? 5] ?? "Excalifont"}", Xiaolai, "Segoe UI Emoji", sans-serif`;
-        return pen.measureText(line).width;
-      };
       const wrap = (text: string, item: SceneElement, max: number) =>
         text.split("\n").flatMap((line) => {
           const lines: string[] = [];
@@ -684,10 +717,13 @@ function installDrawing(origin: string, url: string) {
           return insert.call(editor, options);
         const request = marker === tag ? undefined : pending;
         if (marker !== tag && (marker !== request?.tag || request.verify || !available())) return;
-        const elements = [{ ...first, customData: undefined }, ...options.elements.slice(1)].map(
-          restoreBoundPoints,
-        );
         const existing = editor.scene.getNonDeletedElements();
+        const elements = fitCardText(
+          [{ ...first, customData: undefined }, ...options.elements.slice(1)].map(
+            restoreBoundPoints,
+          ),
+          existing,
+        );
         const batch = batchBounds(elements);
         const { left, right, top, bottom } = batch;
         let x = (left + right) / 2;
@@ -750,13 +786,16 @@ function installDrawing(origin: string, url: string) {
             box.top >= top &&
             box.right <= left + width / view.zoom.value &&
             box.bottom <= top + height / view.zoom.value;
-          if (!inside)
+          // A board saved zoomed far out is unreadable: let the fit zoom back in, up to 100%.
+          const tiny = view.zoom.value < 0.5;
+          if (!inside || tiny)
             editor.scrollToContent(added, {
               fitToViewport:
+                tiny ||
                 (box.right - box.left) * view.zoom.value > width * 0.9 ||
                 (box.bottom - box.top) * view.zoom.value > height * 0.9,
-              viewportZoomFactor: 0.9,
-              maxZoom: view.zoom.value,
+              viewportZoomFactor: 0.85,
+              maxZoom: tiny ? 1 : view.zoom.value,
             });
         }
         return placed;

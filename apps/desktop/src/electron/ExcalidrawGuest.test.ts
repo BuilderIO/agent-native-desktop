@@ -1492,6 +1492,163 @@ it("brings a created batch into view without zooming in, and zooms out only to f
   expect(scene[0]).toEqual({ id: "old", x: 0, y: 0, width: 100, height: 80 });
 });
 
+type Box = { x: number; y: number; width: number; height: number };
+type Piece = Box & { type: string; [key: string]: unknown };
+function batchFixture(sceneItems: Piece[], zoom = 1) {
+  const scene = sceneItems.map((item, index) => ({ ...item, id: "old" + index }));
+  const insert = vi.fn((options: { elements: Piece[] }) => {
+    scene.push(...options.elements.map((item) => ({ ...item, id: "new" + scene.length })));
+  });
+  const updateScene = vi.fn();
+  const scrollToContent = vi.fn();
+  const root = { querySelector: () => ({}) };
+  const editor = {
+    excalidrawContainerRef: { current: root },
+    state: {
+      scrollX: 0,
+      scrollY: 0,
+      zoom: { value: zoom },
+      offsetLeft: 0,
+      offsetTop: 0,
+      width: 1200,
+      height: 800,
+    },
+    scene: { getNonDeletedElements: () => scene },
+    store: {},
+    addElementsFromPasteOrLibrary: insert,
+    updateScene,
+    scrollToContent,
+  };
+  Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+  NodeVM.runInNewContext(excalidrawGuestScript(origin, url)!, {
+    window: Object.assign(new EventTarget(), { parent: { postMessage: vi.fn() } }),
+    document: { querySelector: () => root, hidden: false },
+    location: { href: url },
+    crypto: { randomUUID: () => "fixture" },
+    IntersectionObserver: class {
+      observe() {}
+    },
+  });
+  const paste = (elements: Piece[], tagged = true) => {
+    const [first, ...rest] = elements;
+    (editor.addElementsFromPasteOrLibrary as (options: object) => void)({
+      elements: tagged
+        ? [{ ...first, customData: { drawingBatch: "fixture" } }, ...rest]
+        : elements,
+      position: "cursor",
+    });
+    const placed = insert.mock.calls.at(-1)![0].elements;
+    return placed.map((item) => ({ ...item, customData: undefined })) as unknown as Record<
+      number,
+      Piece
+    >;
+  };
+  return { paste, insert, updateScene, scrollToContent, scene };
+}
+
+describe("a created card whose text runs past its edge", () => {
+  const card = (x: number, fill: string): Piece => ({
+    type: "rectangle",
+    x,
+    y: 300,
+    width: 205,
+    height: 105,
+    backgroundColor: fill,
+  });
+  const lines = (x: number, text: string): Piece => ({
+    type: "text",
+    x: x + 12,
+    y: 312,
+    width: 180,
+    height: 80,
+    fontSize: 16,
+    text,
+    originalText: text,
+    containerId: null,
+  });
+  const request = lines(
+    0,
+    "Request\n- Method: GET, POST, PUT, DELETE\n- Headers: Host, Accept, Cookie",
+  );
+  const response = lines(
+    1000,
+    "Response\n- Status: 200, 301, 404, 500\n- Headers: Content-Type, Set-Cookie",
+  );
+
+  it.each([
+    ["light", "#a5d8ff", "#b2f2bb"],
+    ["dark", "#1971c2", "#2f9e44"],
+  ])(
+    "widens each card to its longest whole line in %s mode, in one insert",
+    (_mode, blue, green) => {
+      const board = batchFixture([]);
+      const out = board.paste([card(0, blue), request, card(1000, green), response]);
+      expect(out[1]).toEqual({ ...request, customData: undefined });
+      expect(out[3]).toEqual({ ...response, customData: undefined });
+      expect(out[0]).toMatchObject({ x: 0, y: 300, height: 105 });
+      expect(out[0]!.width).toBeGreaterThanOrEqual(
+        12 + "- Method: GET, POST, PUT, DELETE".length * 16 * 0.6,
+      );
+      expect(out[2]!.width).toBeGreaterThan(205);
+      expect(board.insert).toHaveBeenCalledTimes(1);
+      expect(board.updateScene).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a long token whole and never edits the text itself", () => {
+    const token = "Authorization: Bearer-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9-signature";
+    const long = lines(0, "Token\n" + token);
+    const out = batchFixture([]).paste([card(0, "#a5d8ff"), long]);
+    expect(out[1]).toEqual({ ...long, customData: undefined });
+    expect(out[0]!.width).toBeGreaterThanOrEqual(12 + token.length * 16 * 0.6);
+  });
+
+  it("leaves a card alone when widening would run into a neighbour", () => {
+    const next = card(215, "#b2f2bb");
+    const out = batchFixture([]).paste([card(0, "#a5d8ff"), request, next]);
+    expect(out[0]!.width).toBe(205);
+    expect(out[2]).toEqual({ ...next, customData: undefined });
+  });
+
+  it("does not touch existing work, and never moves it", () => {
+    const old = { type: "rectangle", x: 300, y: 300, width: 100, height: 100 } as Piece;
+    const board = batchFixture([old]);
+    const out = board.paste([card(0, "#a5d8ff"), request]);
+    expect(out[0]!.width).toBe(205);
+    expect(board.scene[0]).toMatchObject(old);
+  });
+
+  it.each([
+    ["an unfilled shape", card(0, "transparent"), request],
+    ["single-line text", card(0, "#a5d8ff"), lines(0, "A single very long line of text here")],
+    ["label text bound to its shape", card(0, "#a5d8ff"), { ...request, containerId: "card" }],
+  ])("leaves %s exactly as sent", (_name, shape, text) => {
+    const out = batchFixture([]).paste([shape, text]);
+    expect(out[0]).toEqual({ ...shape, customData: undefined });
+    expect(out[1]).toEqual({ ...text, customData: undefined });
+  });
+
+  it("leaves a card with two texts, and a manual paste, as sent", () => {
+    const second = { ...lines(0, "Note\nSecond text"), y: 350 };
+    const out = batchFixture([]).paste([card(0, "#a5d8ff"), request, second]);
+    expect(out[0]!.width).toBe(205);
+    const manual = batchFixture([]).paste([card(0, "#a5d8ff"), request], false);
+    expect(manual[0]!.width).toBe(205);
+  });
+});
+
+describe("a batch placed on a board saved zoomed far out", () => {
+  it("zooms back in, up to 100%, to a readable fit instead of staying at 10%", () => {
+    const board = batchFixture([{ type: "rectangle", x: 0, y: 0, width: 100, height: 80 }], 0.1);
+    board.paste([{ type: "rectangle", x: 300, y: 300, width: 400, height: 200 }]);
+    expect(board.scrollToContent).toHaveBeenCalledTimes(1);
+    expect(board.scrollToContent.mock.calls[0]![1]).toMatchObject({
+      fitToViewport: true,
+      maxZoom: 1,
+    });
+  });
+});
+
 it("refuses an agent edit mid drag, resize or rotate, changes nothing, and applies once on release", () => {
   type Item = Record<string, unknown> & { id: string; version: number };
   let elements: Item[] = [
