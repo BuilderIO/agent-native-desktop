@@ -177,3 +177,52 @@ it("loads the emitted packaged boot entry and backend cache preload", async () =
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 });
+
+it("exits with the reason when the packaged boot entry refuses a launch", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-desktop-refused-"));
+  try {
+    for (const packConfig of desktopConfig.pack) {
+      if (!Array.isArray(packConfig.entry) || !packConfig.entry.includes("src/boot.ts")) continue;
+      await build({
+        ...packConfig,
+        entry: packConfig.entry.map((entry) =>
+          NodeURL.fileURLToPath(new URL(`../${entry}`, import.meta.url)),
+        ),
+        outDir: NodePath.join(directory, "dist-electron"),
+        config: false,
+        cwd: directory,
+        tsconfig: false,
+        sourcemap: false,
+        onSuccess: undefined,
+        logLevel: "silent",
+      });
+    }
+    // Like Electron's own handler: an uncaught main-process error shows a modal and the process stays.
+    const electronLike = NodePath.join(directory, "electron-like.cjs");
+    await NodeFSP.writeFile(
+      electronLike,
+      `process.on("uncaughtException", () => setInterval(() => {}, 1000));`,
+    );
+    const child = NodeChildProcess.spawnSync(
+      process.execPath,
+      [
+        "--require",
+        electronLike,
+        NodePath.join(directory, "dist-electron", "boot.cjs"),
+        "--agent-native-proof-typo",
+      ],
+      {
+        encoding: "utf8",
+        timeout: 20_000,
+        env: {
+          ...process.env,
+          NODE_PATH: NodeURL.fileURLToPath(new URL("../node_modules", import.meta.url)),
+        },
+      },
+    );
+    assert.equal(child.status, 1, child.stderr);
+    assert.include(child.stderr, "Agent Native could not start: Malformed proof option");
+  } finally {
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});
