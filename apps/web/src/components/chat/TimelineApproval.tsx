@@ -13,6 +13,17 @@ export function TimelineApprovalSecondary({ children }: { children: ReactNode })
   return <span className="text-muted-foreground select-text wrap-anywhere">{children}</span>;
 }
 
-export function TimelineApprovalTitle({ children }: { children: ReactNode }) {
-  return <span className="text-sm leading-relaxed text-foreground">{children}</span>;
+export function TimelineApprovalTitle({ children, className, ...props }: ComponentProps<"span">) {
+  return (
+    <span
+      {...props}
+      className={
+        className
+          ? `text-sm leading-relaxed text-foreground ${className}`
+          : "text-sm leading-relaxed text-foreground"
+      }
+    >
+      {children}
+    </span>
+  );
 }
