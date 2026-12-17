@@ -39,6 +39,8 @@ const collections = [
     apps: [
       "code-server",
       "merge-2",
+      "zed",
+      "ghostty",
       "opencode",
       "openclaw",
       "t3",

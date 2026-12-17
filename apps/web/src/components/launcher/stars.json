@@ -24,6 +24,7 @@
     "drawdb-io/drawdb": 40517,
     "dreampuf/GraphvizOnline": 1030,
     "excalidraw/excalidraw": 137525,
+    "ghostty-org/ghostty": 65220,
     "heygen-com/hyperframes": 107876,
     "koala73/worldmonitor": 95136,
     "marimo-team/marimo": 23994,
@@ -55,6 +56,7 @@
     "tangency-labs/solidcraft": 21832,
     "syncthing/syncthing": 91761,
     "usememos/memos": 65131,
-    "wrong-nebula/sculta": 29697
+    "wrong-nebula/sculta": 29697,
+    "zed-industries/zed": 97036
   }
 }

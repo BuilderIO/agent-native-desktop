@@ -95,6 +95,7 @@ import {
 
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
+import { nativeExternalListing } from "./nativeExternalClient";
 const publisher = "ArtCraft";
 
 type Props = {
@@ -515,11 +516,14 @@ function Detail({
                             ? gt("Native desktop app · {version}", {
                                 version:
                                   installed?.version ??
+                                  nativeExternalListing(app.id)?.version ??
                                   (isGitDesktopApp(app)
                                     ? "4.0.0"
                                     : app.id === "mailspring"
                                       ? "1.26.2"
-                                      : "5.3.1"),
+                                      : app.id === "dbeaver"
+                                        ? "26.3.0"
+                                        : "5.3.1"),
                               })
                             : gt("Requires Agent-Native on an Apple silicon Mac")
                           : localPackage(app)

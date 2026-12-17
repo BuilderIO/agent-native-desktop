@@ -5,6 +5,7 @@ import codeServer from "./icons/hosted/code-server.png";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
+import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
@@ -31,6 +32,7 @@ import stackedit from "./icons/hosted/stackedit.svg";
 import superproductivity from "./icons/hosted/super-productivity.png";
 import svgedit from "./icons/hosted/svgedit.svg";
 import worldmonitor from "./icons/hosted/worldmonitor.svg";
+import zed from "./icons/hosted/zed.png";
 
 // For each new listing, check redistribution terms for the build we deliver, artwork
 // permissions and trademark rules separately. Record the sources and notices in gallery/CREDITS.txt.
@@ -46,6 +48,8 @@ const artwork = new Map([
   ["appflowy", appflowy],
   ["code-server", codeServer],
   ["dbeaver", dbeaver],
+  ["zed", zed],
+  ["ghostty", ghostty],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],
