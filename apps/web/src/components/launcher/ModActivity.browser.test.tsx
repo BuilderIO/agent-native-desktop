@@ -51,9 +51,10 @@ vi.mock("./sourceClient", async (original) => ({
 it("opens a completed job after the first silent attempt had no model", async () => {
   createThread.mockClear();
   sendTurn.mockClear();
+  toast.mockClear();
   // The activity store reads its persisted history at module initialization.
   using _storage = stubGlobal("localStorage", createMemoryStorage());
-  const [{ ModActivity }, { modJobStore }, { attachModJobChat }] = await Promise.all([
+  const [{ ModNotifications }, { modJobStore }, { attachModJobChat }] = await Promise.all([
     import("./ModActivity"),
     import("./modJobs"),
     import("./modJobChat"),
@@ -68,26 +69,27 @@ it("opens a completed job after the first silent attempt had no model", async ()
   const job = modJobStore.begin([item.id], [item])!;
   createThread.mockResolvedValueOnce(null);
   await attachModJobChat(modJobStore, job.id, modJobGateway);
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModNotifications />
+    </GTProvider>,
+  );
   modJobStore.observe({ busy: false, items: [{ ...item, phase: "failed" }] });
   expect(modJobStore.get(job.id)?.chat).toBe("unavailable");
   const other = modJobStore.beginT3Update();
   modJobStore.finishT3Update("succeeded");
   const dest = { environmentId: "synthetic", threadId: "new" };
   createThread.mockResolvedValueOnce(dest);
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <ModActivity />
-    </GTProvider>,
-  );
-  // Only the failed job offers a chat. A finished, unasked install has none.
-  const open = screen.getByRole("button", { name: "Open chat" });
-  expect(screen.getByRole("button").elements()).toHaveLength(1);
-  await open.click();
+  // Only the failed job raises a toast with a chat. A finished, unasked install has none.
+  expect(toast).toHaveBeenCalledOnce();
+  const open = toast.mock.calls[0]![0].actionProps.onClick as () => void;
+  expect(toast.mock.calls[0]![0].actionProps.children).toBe("Open chat");
+  open();
   expect(createThread).toHaveBeenCalledTimes(2);
   await vi.waitFor(() =>
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: dest })),
   );
-  await open.click();
+  open();
   expect(createThread).toHaveBeenCalledTimes(2);
   expect(modJobStore.get(other.id)?.chat).toBe("pending");
   expect(sendTurn).not.toHaveBeenCalled();
@@ -172,9 +174,9 @@ it("offers help for a failed Get while another builds and follows Retry in the o
   expect(modJobStore.get(second.id)?.status).toBe("succeeded");
 });
 
-it("opens a failure toast in the collapsed app draft and selects the right queued job", async () => {
+it("opens a failure toast in the collapsed app draft", async () => {
   vi.clearAllMocks();
-  const { ModActivity, ModNotifications, ModChatStatus } = await import("./ModActivity");
+  const { ModNotifications, ModChatStatus } = await import("./ModActivity");
   const { activeEditorChat, setEditor, toggleEditorChat } = await import("./library");
   const { currentModAppChat } = await import("./modAppChat");
   const { modJobStore } = await import("./modJobs");
@@ -199,7 +201,6 @@ it("opens a failure toast in the collapsed app draft and selects the right queue
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <ModNotifications />
-        <ModActivity />
         <ModChatStatus {...ref} />
       </GTProvider>,
     );
@@ -233,10 +234,9 @@ it("opens a failure toast in the collapsed app draft and selects the right queue
       .toHaveTextContent("Installing Excalidraw failed. The install did not finish.");
     expect(screen.getByRole("button", { name: "Ask agent for help" }).query()).toBeNull();
     toggleEditorChat();
-    const row = screen.getByText("Installing Diagram tools").element().parentElement!;
-    await page.elementLocator(row).getByRole("button", { name: "See progress" }).click();
-    await expect.element(screen.getByRole("status")).toHaveTextContent("Installing Diagram tools");
-    expect(activeEditorChat()).toBe("excalidraw");
+    modJobStore.observe({ busy: false, items: [{ ...next, phase: "failed" }] });
+    toast.mock.calls.at(-1)![0].actionProps.onClick();
+    await vi.waitFor(() => expect(activeEditorChat()).toBe("excalidraw"));
     expect(drafts.getComposerDraft(draft)?.prompt).toBe("keep this prompt");
     expect(navigate).not.toHaveBeenCalled();
     expect(createThread).not.toHaveBeenCalled();
@@ -251,7 +251,9 @@ it("opens a failure toast in the collapsed app draft and selects the right queue
     threadSelection.current = null;
     setEditor(null);
     useLauncherThreads.setState(new Map(), true);
-    await page.elementLocator(row).getByRole("button", { name: "See progress" }).click();
+    const last = bind("Code tools");
+    modJobStore.observe({ busy: false, items: [{ ...last, phase: "failed" }] });
+    toast.mock.calls.at(-1)![0].actionProps.onClick();
     await vi.waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({
         to: "/draft/$draftId",
@@ -262,7 +264,6 @@ it("opens a failure toast in the collapsed app draft and selects the right queue
     expect(drafts.getComposerDraft(draft)?.prompt).toBe("keep this prompt");
     expect(createThread).not.toHaveBeenCalled();
     expect(sendTurn).not.toHaveBeenCalled();
-    modJobStore.observe({ busy: false, items: [{ ...next, installed: true }] });
   } finally {
     threadSelection.current = null;
     setEditor(null);
@@ -397,10 +398,10 @@ it.each(["pending", "immediate"])(
   },
 );
 
-it("clears the live chat status after T3 rollback but keeps the successful Get in history", async () => {
+it("clears the live chat status after T3 rollback but keeps the successful Get in the job store", async () => {
   vi.clearAllMocks();
   using _storage = stubGlobal("localStorage", createMemoryStorage());
-  const { ModActivity, ModChatStatus } = await import("./ModActivity");
+  const { ModChatStatus } = await import("./ModActivity");
   const { T3Editor } = await import("./T3Editor");
   const { modJobStore } = await import("./modJobs");
   const thread = { environmentId: "local", threadId: "rollback" };
@@ -444,12 +445,6 @@ it("clears the live chat status after T3 rollback but keeps the successful Get i
     await screen.getByRole("button", { name: "Back to mods" }).click();
     await expect.element(screen.getByRole("button", { name: "Get " + item.name })).toBeVisible();
     await expect.element(summary).not.toBeInTheDocument();
-    await screen.rerender(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <ModActivity />
-      </GTProvider>,
-    );
-    await expect.element(summary).toBeVisible();
     expect(modJobStore.get(job.id)).toMatchObject({ status: "succeeded", thread });
     expect(sendTurn).not.toHaveBeenCalled();
     expect(createThread).not.toHaveBeenCalled();
@@ -457,36 +452,4 @@ it("clears the live chat status after T3 rollback but keeps the successful Get i
     source.mockReset();
     confirmRollback.mockReset();
   }
-});
-
-it("offers no chat for a running install that has not asked an agent", async () => {
-  using _storage = stubGlobal("localStorage", createMemoryStorage());
-  const [{ ModActivity }, { modJobStore }] = await Promise.all([
-    import("./ModActivity"),
-    import("./modJobs"),
-  ]);
-  const item = {
-    id: "excalidraw:plain",
-    appId: "excalidraw",
-    name: "Plain patch",
-    installed: false,
-    phase: "building" as const,
-  };
-  const job = modJobStore.begin([item.id], [item])!;
-  modJobStore.patch(job.id, (j) => ({
-    ...j,
-    thread: { environmentId: "local", threadId: "t" },
-    chat: "ready",
-  }));
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <ModActivity />
-    </GTProvider>,
-  );
-  await expect.element(screen.getByText("Installing Plain patch")).toBeVisible();
-  const row = screen.getByText("Installing Plain patch").element().parentElement!;
-  expect(row.querySelector("button")).toBeNull();
-  modJobStore.patch(job.id, (j) => ({ ...j, asked: true }));
-  await vi.waitFor(() => expect(row.querySelector("button")?.textContent).toBe("See progress"));
-  modJobStore.observe({ busy: false, items: [{ ...item, installed: true, phase: "installed" }] });
 });
