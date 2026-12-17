@@ -1,7 +1,6 @@
 import { afterAll, beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
-import { randomUUID } from "../src/lib/utils";
 import { initializeI18n } from "../src/i18n/initializeI18n";
 
 declare module "vite-plus/test/browser" {
@@ -30,7 +29,7 @@ initializeI18n(() => {});
 // saved launcher library leaked into another and flipped Get to Open or hid the Featured row. The
 // app's own `agent-native:` keys get a per-file namespace over the real storage, so Storage.prototype
 // spies still apply. Other keys stay shared on purpose: cross-window tests read them from a second frame.
-const namespace = `vitest:${randomUUID()}:`;
+const namespace = `vitest:${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}:`;
 const shared = window.localStorage;
 const scoped = (name: string) => (name.startsWith("agent-native:") ? namespace + name : name);
 const visible = () =>
