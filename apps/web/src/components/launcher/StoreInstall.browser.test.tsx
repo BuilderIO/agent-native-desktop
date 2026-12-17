@@ -1113,8 +1113,11 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     if (action === "reviewedList") {
       return { reviewedStatus: { items: reviewedItems, busy: false, canRetry: false } };
     }
-    if (action === "editorPrepare") {
-      return { workspace: "/workspace/super-productivity" };
+    if (action === "editorInstall") {
+      return {
+        activeVersion: "20.3.2",
+        editionUrl: "t3code://super-productivity.artcraft.invalid/",
+      };
     }
     if (action === "editorStatus") {
       return {
@@ -1167,6 +1170,11 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     await vi.waitFor(() => expect(activeEditor()).toBe("super-productivity"));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "reviewedInstall" }));
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id: "super-productivity",
+      authorized: true,
+    });
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
