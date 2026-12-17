@@ -21,6 +21,23 @@ import { createLauncherPackages } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
 
+// Records every temporary directory made, so a test can tell that a stopped build wrote nothing.
+const madeTemps = vi.hoisted(() => [] as string[]);
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    mkdtemp: ((prefix: string, ...rest: never[]) => {
+      madeTemps.push(prefix);
+      return real.mkdtemp(prefix, ...rest);
+    }) as typeof real.mkdtemp,
+    mkdtempDisposable: ((prefix: string, ...rest: never[]) => {
+      madeTemps.push(prefix);
+      return real.mkdtempDisposable(prefix, ...rest);
+    }) as typeof real.mkdtempDisposable,
+  };
+});
+
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 async function git(cwd: string, args: string[]) {
@@ -4094,3 +4111,45 @@ it.each(["disk", "quit"] as const)(
     expect(await retry.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
   },
 );
+
+it("starts no original build stopped while it was checking for free space", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stop-start-"));
+  let checking: (() => void) | undefined;
+  let release = () => {};
+  const builds = vi.fn();
+  const fixture = await savedFigcraft(
+    tmp.path,
+    {
+      freeBytes: async () => {
+        if (!checking) return 64 * 1024 ** 3;
+        checking();
+        checking = undefined;
+        await new Promise<void>((resolve) => (release = resolve));
+        return 64 * 1024 ** 3;
+      },
+      diskPollMs: 600_000,
+    },
+    async (input) => {
+      builds();
+      await NodeFSP.mkdir(input.distDir, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(input.distDir, "index.html"),
+        await NodeFSP.readFile(NodePath.join(input.workspace, "apps/figcraft-web/index.html")),
+      );
+    },
+  );
+  builds.mockClear();
+  const files = await NodeFSP.readdir(fixture.appDir);
+  // Holds the next free space check open.
+  const reached = new Promise<void>((resolve) => (checking = resolve));
+  const building = fixture.mgr.ensureOriginal(fixture.id);
+  await reached;
+  fixture.mgr.stopBuilds();
+  madeTemps.length = 0;
+  release();
+  await building;
+  expect(builds).not.toHaveBeenCalled();
+  expect(madeTemps.filter((prefix) => prefix.startsWith(fixture.appDir))).toEqual([]);
+  expect(await NodeFSP.readdir(fixture.appDir)).toEqual(files);
+  expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
+});

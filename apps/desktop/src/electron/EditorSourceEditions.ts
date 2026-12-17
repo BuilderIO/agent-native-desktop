@@ -1953,6 +1953,7 @@ export function createEditorSourceEditions(
       const untrack = shown ? trackLocalModWork(() => true) : () => {};
       const guard = new AbortController();
       buildGuards.add(guard);
+      if (buildsStopped) guard.abort(new Error("Desktop closed during the build."));
       const outer = buildSignals.get(id);
       const relay = () => guard.abort(cancel?.reason ?? outer?.reason);
       cancel?.addEventListener("abort", relay, { once: true });
@@ -1978,6 +1979,7 @@ export function createEditorSourceEditions(
           throw new BuildDiskSpaceError(
             `Not enough free space to build ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,
           );
+        guard.signal.throwIfAborted();
         buildSignals.set(id, guard.signal);
         const result = await work().catch(async (error: unknown) => {
           if (!(guard.signal.reason instanceof BuildDiskSpaceError)) throw error;
