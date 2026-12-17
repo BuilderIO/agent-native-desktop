@@ -31,6 +31,8 @@ import artbrain from "../../../assets/launcher/brain.png";
 import artappflowy from "../../../assets/launcher/appflowy.png";
 import artblender from "../../../assets/launcher/blender.png";
 import artdbeaver from "../../../assets/launcher/dbeaver.png";
+import artghostty from "../../../assets/launcher/ghostty.png";
+import artzed from "../../../assets/launcher/zed.png";
 import artanalytics from "../../../assets/launcher/analytics.png";
 import anicraft from "../../../assets/launcher/anicraft.png";
 import cadcraft from "../../../assets/launcher/cadcraft.png";
@@ -89,6 +91,8 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   blender: artblender,
   appflowy: artappflowy,
   dbeaver: artdbeaver,
+  zed: artzed,
+  ghostty: artghostty,
   decks: artdecks,
   dictation: artdictation,
   docs: artdocs,
