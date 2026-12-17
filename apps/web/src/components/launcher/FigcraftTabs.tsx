@@ -358,10 +358,10 @@ export function EditorFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the dirty-state probe to an editor iframe that can report its state and detach it without reloading the editor
   useLayoutEffect(() => {
     const guestOrigin = originOf(url);
-    const channel = dirtyChannel(editorId);
+    const channel = dirtyChannel(editorId, unified);
     if (!load || !frame.current || !channel || !guestOrigin) return;
     return connectEditorDirty(window, frame.current, guestOrigin, channel);
-  }, [load, editorId, url]);
+  }, [load, editorId, url, unified]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only the clipped visible container rect so unified FigCraft never leaks top shell chrome.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -402,8 +402,8 @@ export function EditorFrame({
           title={name}
           data-launcher-app-frame=""
           data-editor-id={editorId}
-          // The documents are FigCraft's, and only the unified strip reports them. Absent means this
-          // frame reports nothing (stock FigCraft), which the desktop treats as possibly unsaved.
+          // The unified strip reports FigCraft's documents here. With original tabs the guest answers
+          // each flush instead. Absent means unknown, which the desktop treats as possibly unsaved.
           data-unsaved-changes={
             editorId === "figcraft" && tabs
               ? tabs.documents.some((doc) => doc.dirty)

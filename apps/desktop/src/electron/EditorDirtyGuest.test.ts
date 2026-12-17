@@ -14,12 +14,18 @@ const scriptFor = (app: string) =>
     origin,
   );
 
-function mount(app: string, engine: object) {
+function mount(app: string, engine: object, stopped = false) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => void sent.push(message) };
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
   Object.assign(win, { parent, [app]: engine });
-  NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), { window: win });
+  const document = {
+    getElementById: (id: string) => (stopped && id === "figcraft_stopped" ? {} : null),
+  };
+  NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), {
+    window: win,
+    document,
+  });
   const ask = async (
     syncId: unknown,
     from: object = { source: parent, origin },
@@ -82,5 +88,33 @@ it("answers only its own host on its own channel", async () => {
 
 it("adds nothing to editors that cannot report their state", () => {
   expect(scriptFor("pdfcraft")).toBe("");
-  expect(scriptFor("figcraft")).toBe("");
+});
+
+const editing = { home: false, presenting: false, viewOnly: null, presentTabs: [] };
+const figcraft = (tabs: object[], ui: object = editing) => ({
+  execute: async (command: string) => command === "doc.list" && tabs,
+  uiInspect: async () => ui,
+});
+const tab = (id: number, dirty: boolean, active = id === 1) => ({ id, name: "F", dirty, active });
+
+it.each([
+  ["an edited background file", [tab(1, false), tab(2, true)], true],
+  ["only saved files", [tab(1, false), tab(2, false)], false],
+])("reports FigCraft's own tabs with %s", async (_, tabs, dirty) => {
+  expect(await mount("figcraft", figcraft(tabs)).ask(5)).toEqual([{ channel, syncId: 5, dirty }]);
+});
+
+it.each([
+  ["its home screen", figcraft([tab(1, false)], { ...editing, home: true })],
+  ["a presentation", figcraft([tab(1, false)], { ...editing, presenting: true })],
+  ["a view-only file", figcraft([tab(1, false)], { ...editing, viewOnly: {} })],
+  ["presented tabs", figcraft([tab(1, false)], { ...editing, presentTabs: [{}] })],
+  ["no active file", figcraft([tab(2, false)])],
+  ["an unreadable inspector", figcraft([tab(1, false)], {})],
+])("leaves FigCraft unknown on %s", async (_, engine) => {
+  expect(await mount("figcraft", engine).ask(5)).toEqual([]);
+});
+
+it("leaves a stopped FigCraft unknown", async () => {
+  expect(await mount("figcraft", figcraft([tab(1, false)]), true).ask(5)).toEqual([]);
 });
