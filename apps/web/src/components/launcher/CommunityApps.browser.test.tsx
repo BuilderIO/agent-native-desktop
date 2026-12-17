@@ -9,7 +9,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
-import { AppPublishing, GitHubGet, AppListingPane } from "./CommunityApps";
+import { AppPublishing, GitHubGet, AppListingPane, ChatGitHubImport } from "./CommunityApps";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarProvider } from "../ui/sidebar";
 import { LauncherNavigation } from "./LauncherNavigation";
@@ -55,7 +55,11 @@ const listing = {
   id: "studio",
   stars: 123,
 };
-function setup(model: string | null = "claude-sonnet-5-5", withChatGpt = false) {
+function setup(
+  model: string | null = "claude-sonnet-5-5",
+  withChatGpt = false,
+  provider = { instanceId: "claude", driver: "claudeAgent", displayName: "Claude" },
+) {
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "communityList") return { listings: [listing] };
     if (action === "communityPreview") return { listing, proposalDigest: "b".repeat(64) };
@@ -66,14 +70,12 @@ function setup(model: string | null = "claude-sonnet-5-5", withChatGpt = false) 
     return { apps: [] };
   });
   const account = {
-    instanceId: "claude",
-    driver: "claudeAgent",
-    displayName: "Claude",
+    ...provider,
     enabled: true,
     installed: true,
     status: "ready",
     auth: { status: "authenticated", profileId: "test" },
-    models: [{ slug: model, name: "Claude", isCustom: false, capabilities: null }],
+    models: [{ slug: model, name: provider.displayName, isCustom: false, capabilities: null }],
     slashCommands: [],
     skills: [],
   };
@@ -93,7 +95,9 @@ function setup(model: string | null = "claude-sonnet-5-5", withChatGpt = false) 
       ...(model ? [account] : []),
     ],
     settings: {
-      providerInstances: { claude: { driver: account.driver, enabled: true, config: {} } },
+      providerInstances: {
+        [account.instanceId]: { driver: account.driver, enabled: true, config: {} },
+      },
       projectSettingsOverrides: {},
     },
   };
@@ -262,7 +266,14 @@ it.each(["My Apps", "Store"])(
       await url.fill("https://github.com.example.org/owner/app");
       const submit = dialog.getByRole("button", { name: "Import", exact: true });
       await expect.element(submit).toBeDisabled();
+      const alert = dialog.getByRole("alert");
+      await expect.element(alert).toHaveClass("text-destructive");
+      await expect
+        .element(alert)
+        .toHaveTextContent("Enter a GitHub repository URL like https://github.com/owner/repo.");
+      await expect.element(url).toHaveAttribute("aria-invalid", "true");
       await url.fill("https://github.com/example/studio");
+      await expect.element(alert).not.toBeInTheDocument();
       await expect.element(submit).toBeEnabled();
       if (destination === "Store") await submit.click();
       else await userEvent.keyboard("{Enter}");
@@ -347,7 +358,7 @@ it("installs the reviewed revision from Community", async () => {
   await using screen = await render(<Store />);
   try {
     const section = screen.getByRole("region", { name: "Community apps" });
-    await section.getByRole("button", { name: "Get", exact: true }).click();
+    await section.getByRole("button", { name: "Get Studio", exact: true }).click();
     await page.getByRole("button", { name: "Import", exact: true }).click();
     await vi.waitFor(() =>
       expect(source).toHaveBeenCalledWith({
@@ -360,6 +371,48 @@ it("installs the reviewed revision from Community", async () => {
     closeEditor("local:studio");
   }
 });
+it("offers generation for a missing listing and distinguishes a malformed listing on refresh", async () => {
+  setup();
+  const prefix = "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: ";
+  source
+    .mockRejectedValueOnce(new Error(prefix + "Add listing.json (at most 16 KiB)."))
+    .mockRejectedValueOnce(new Error(prefix + "listing.json must be valid JSON."))
+    .mockResolvedValueOnce({});
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppListingPane id="studio" close={vi.fn()} />
+    </GTProvider>,
+  );
+  const generate = screen.getByRole("button", { name: "Generate Store listing" });
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Ask your agent to prepare a Store listing.");
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  await generate.click();
+  await expect.element(page.getByRole("dialog", { name: "Generate Store listing" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  const refresh = screen.getByRole("button", { name: "Refresh" });
+  await refresh.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("listing.json must be valid JSON.");
+  await refresh.click();
+  await expect.element(generate).toBeEnabled();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it("reports a provider-neutral connection prompt for a chat import without an account", async () => {
+  setup(null);
+  const onSettled = vi.fn();
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ChatGitHubImport repo="example/studio" onSettled={onSettled} close={vi.fn()} />
+    </GTProvider>,
+  );
+  await expect.element(page.getByRole("status")).toHaveTextContent("Connect AI to continue");
+  expect(onSettled).toHaveBeenCalledWith({ status: "failed", detail: "Connect AI to continue" });
+});
+
 it("submits only on explicit confirmation and shows pending review", async () => {
   setup();
   await using screen = await render(
@@ -372,8 +425,16 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   const submit = page.getByRole("button", { name: "Publish draft" });
   await expect.element(submit).toBeEnabled();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
+  source.mockRejectedValueOnce(
+    new Error(
+      "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: Try again later.",
+    ),
+  );
+  await submit.click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Try again later.");
   await submit.click();
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
 });
 
 it("keeps a submitted draft visible without Submit while its status cannot be read", async () => {
@@ -559,7 +620,13 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   const withdraw = screen.getByRole("button", { name: "Withdraw" });
   await expect.element(screen.getByText("Published")).toBeVisible();
   await withdraw.click();
-  await expect.element(page.getByText(/GitHub repository will stay public/)).toBeVisible();
+  await expect
+    .element(
+      page
+        .getByRole("alertdialog", { name: "Withdraw this mod from the Store?" })
+        .getByText(/GitHub repository will stay public/),
+    )
+    .toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   expect(source).toHaveBeenCalledTimes(1);
   await withdraw.click();
@@ -573,6 +640,15 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Publish draft" }).click();
   await expect.element(screen.getByText("Submitted for review")).toBeVisible();
+  await withdraw.click();
+  await expect
+    .element(page.getByRole("alertdialog", { name: "Withdraw this mod from review?" }))
+    .toBeVisible();
+  source.mockRejectedValueOnce(
+    new Error("Error invoking remote method 'desktop:launcher-source': Error: Review unavailable."),
+  );
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Review unavailable.");
   await expect.element(withdraw).toBeEnabled();
 });
 
@@ -603,20 +679,31 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ action: "communityPublish" }));
 });
 
-it("gets a catalog repository with the connected agent without asking for a URL", async () => {
-  const start = setup();
+it("gets a catalog repository with a connected Builder.io account without asking for a URL", async () => {
+  const start = setup("builder/test-model", false, {
+    instanceId: "builder",
+    driver: "pi",
+    displayName: "Builder.io",
+  });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <GitHubGet repo="example/studio" name="Studio" />
     </GTProvider>,
   );
   try {
-    await screen.getByRole("button", { name: "Get", exact: true }).click();
+    await screen.getByRole("button", { name: "Get Studio", exact: true }).click();
     await expect.element(page.getByText("example/studio", { exact: true })).toBeVisible();
     expect(page.getByRole("textbox").query()).toBeNull();
-    await expect.element(page.getByText("Claude", { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText("Builder.io", { exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "Import", exact: true }).click();
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          modelSelection: { instanceId: "builder", model: "builder/test-model" },
+        }),
+      }),
+    );
     expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" });
   } finally {
     closeEditor("local:studio");
@@ -642,7 +729,7 @@ it.each([
       .first()
       .click();
     await expect.element(screen.getByText("Hosted app")).not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "Get", exact: true }).click();
+    await screen.getByRole("button", { name: `Get ${name}`, exact: true }).click();
     await expect.element(page.getByText(repo, { exact: true })).toBeVisible();
     expect(page.getByRole("textbox", { name: "GitHub repository URL" }).query()).toBeNull();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
@@ -731,7 +818,9 @@ it("keeps failed Community search retryable and shows the empty state only for n
   offline = false;
   await screen.getByRole("button", { name: "Retry", exact: true }).click();
   const region = screen.getByRole("region", { name: "Community apps" });
-  await expect.element(region.getByRole("button", { name: "Get", exact: true })).toBeVisible();
+  await expect
+    .element(region.getByRole("button", { name: "Get Studio", exact: true }))
+    .toBeVisible();
   await expect.element(empty).not.toBeInTheDocument();
   await expect.element(search).toHaveValue("example/studio");
   await search.fill("nonexistent-app-999");

@@ -137,7 +137,7 @@ it("starts a new app with just chat, opens the first working preview and respect
   await options.click();
   await expect.element(item("Keep in My Apps")).toBeEnabled();
   expect(item("Preview").query()).toBeNull();
-  expect(item("Publish to App Store").query()).toBeNull();
+  expect(item("Publish to Store").query()).toBeNull();
   await userEvent.keyboard("{Escape}");
   await close.click();
   await vi.waitFor(() => expect(close.query()).toBeNull());
@@ -184,14 +184,14 @@ it("starts a new app with just chat, opens the first working preview and respect
     await page.viewport(width, 800);
     await checkStrip();
     await options.click();
-    await expect.element(item("Publish to App Store")).toBeEnabled();
+    await expect.element(item("Publish to Store")).toBeEnabled();
     await expect.element(item("Hide chat")).toBeEnabled();
     expect(item("Preview").query()).toBeNull();
     expect(item("Save changes").query()).toBeNull();
     await userEvent.keyboard("{Escape}");
   }
   await options.click();
-  await item("Publish to App Store").click();
+  await item("Publish to Store").click();
   await button("Close listing").click();
   await checkStrip();
 

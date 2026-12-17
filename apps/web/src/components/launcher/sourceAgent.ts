@@ -26,7 +26,6 @@ function accountName(entry: ProviderInstanceEntry) {
 // GitHub imports start a regular app chat. The Sol/Sonnet restriction applies only to mods.
 function appModel(entry: ProviderInstanceEntry): ModelSelection | null {
   if (
-    (entry.driverKind !== "codex" && entry.driverKind !== "claudeAgent") ||
     !entry.enabled ||
     !entry.isAvailable ||
     !entry.installed ||
