@@ -260,6 +260,8 @@ describe("DBeaverApp", () => {
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
     const opened: Array<readonly string[]> = [];
+    let spawns = 0;
+    const workspace = NodePath.join(root, "data", "profile", "workspace");
     const app = createDBeaverApp(
       NodePath.join(root, "data"),
       true,
@@ -272,9 +274,13 @@ describe("DBeaverApp", () => {
               stderr: `Identifier=${DBEAVER_RELEASE.bundleId}\nTeamIdentifier=${DBEAVER_RELEASE.teamId}\n`,
             };
           }
+          if (file === "/bin/ps") {
+            return { stdout: spawns ? `dbeaver -data ${workspace} -nosplash\n` : "", stderr: "" };
+          }
           if (file === "/usr/bin/open") opened.push(args);
           return { stdout: "", stderr: "" };
         },
+        spawn: () => (spawns++, { pid: process.pid }),
       }),
     );
     const first = await app.action("writeScript", {
@@ -292,6 +298,52 @@ describe("DBeaverApp", () => {
     expect(await NodeFSP.readFile(String(first.path), "utf8")).toBe("SELECT 42\n");
     expect(opened.at(-1)).toEqual(["-a", systemApp, String(second.path)]);
     await expect(app.action("writeScript", { sql: "  " })).rejects.toThrow("Give the SQL");
+  });
+
+  it("opens a script from a cold start in the one managed launch, never with a second open", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const opened: Array<readonly string[]> = [];
+    const spawned: Array<readonly string[]> = [];
+    const workspaceDir = NodePath.join(root, "data", "profile", "workspace");
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${DBEAVER_RELEASE.bundleId}\nTeamIdentifier=${DBEAVER_RELEASE.teamId}\n`,
+            };
+          }
+          if (file === "/bin/ps") {
+            return {
+              stdout: spawned.length ? `dbeaver -data ${workspaceDir} -nosplash\n` : "",
+              stderr: "",
+            };
+          }
+          if (file === "/usr/bin/open") opened.push(args);
+          return { stdout: "", stderr: "" };
+        },
+        spawn: (_file, args) => {
+          spawned.push(args);
+          return { pid: process.pid };
+        },
+      }),
+    );
+    const cold = await app.action("writeScript", { sql: "SELECT 1" });
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]?.slice(-2)).toEqual(["-f", String(cold.path)]);
+    expect(spawned[0]).toContain(app.workspaceDir);
+    expect(opened).toEqual([]);
+
+    // Already running: the script opens straight away through the running app.
+    const warm = await app.action("writeScript", { sql: "SELECT 2" });
+    expect(spawned).toHaveLength(1);
+    expect(opened.at(-1)).toEqual(["-a", systemApp, String(warm.path)]);
   });
 
   describe("profile isolation", () => {
