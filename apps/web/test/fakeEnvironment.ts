@@ -242,6 +242,7 @@ export interface FakeThread {
   readonly title: string;
   /** Defaults to GPT-6.2 Sol on Codex. */
   readonly modelSelection?: ModelSelection;
+  readonly runtimeMode?: OrchestrationV2ThreadShell["runtimeMode"];
   /** The first is the thread's active provider thread. */
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly issues?: OrchestrationV2ThreadShell["issues"];
@@ -331,7 +332,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     originApp: thread.originApp ?? null,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
-    runtimeMode: "full-access",
+    runtimeMode: thread.runtimeMode ?? "full-access",
     interactionMode: "default",
     branch: "main",
     worktreePath: null,
@@ -651,6 +652,7 @@ export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
   options?: {
     readonly acceptCommands?: boolean;
+    readonly useScratchProject?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
@@ -665,6 +667,7 @@ export function installFakeEnvironment(
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.useScratchProject ? { scratchWorkspaceRoot: project.workspaceRoot } : {}),
   };
   pushServerConfigSnapshot();
   dispatched = [];
