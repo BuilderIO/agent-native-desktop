@@ -14,6 +14,7 @@ import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarProvider } from "../ui/sidebar";
 import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
+import { completeConnectAi, readConnectAi, closeConnectAi } from "~/lib/connectAi";
 import { useAdaptationHost } from "./useAdaptationHost";
 import {
   activeEditor,
@@ -54,7 +55,7 @@ const listing = {
   id: "studio",
   stars: 123,
 };
-function setup() {
+function setup(model: string | null = "claude-sonnet-5-5", withChatGpt = false) {
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "communityList") return { listings: [listing] };
     if (action === "communityPreview") return { listing, proposalDigest: "b".repeat(64) };
@@ -72,12 +73,25 @@ function setup() {
     installed: true,
     status: "ready",
     auth: { status: "authenticated", profileId: "test" },
-    models: [{ slug: "claude-sonnet-5-5", name: "Sonnet", isCustom: false, capabilities: null }],
+    models: [{ slug: model, name: "Claude", isCustom: false, capabilities: null }],
     slashCommands: [],
     skills: [],
   };
   const config = {
-    providers: [account],
+    providers: [
+      ...(withChatGpt
+        ? [
+            {
+              ...account,
+              instanceId: "codex",
+              driver: "codex",
+              displayName: "ChatGPT",
+              models: [{ slug: "gpt-6.3-astra", name: "GPT", isCustom: false, capabilities: null }],
+            },
+          ]
+        : []),
+      ...(model ? [account] : []),
+    ],
     settings: {
       providerInstances: { claude: { driver: account.driver, enabled: true, config: {} } },
       projectSettingsOverrides: {},
@@ -111,6 +125,88 @@ function Store() {
     </GTProvider>
   );
 }
+it("offers a GitHub import for an unmatched app and keeps a pasted repository URL", async () => {
+  setup("claude-opus-5-5");
+  await page.viewport(1120, 740);
+  await using screen = await render(<Store />);
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  await search.fill("ardour");
+  await expect.element(screen.getByText("No apps found.")).toBeVisible();
+  const action = screen.getByRole("button", { name: "Import from GitHub" });
+  await expect.element(action).toBeVisible();
+  await action.click();
+  const url = page.getByRole("textbox", { name: "GitHub repository URL" });
+  await expect.element(url).toHaveValue("");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  const repo = "https://github.com/Ardour/ardour.git";
+  await search.fill(repo);
+  await page.viewport(470, 700);
+  await expect.element(action).toBeVisible();
+  await action.click();
+  await expect.element(url).toHaveValue(repo);
+  await expect
+    .element(page.getByRole("dialog").getByRole("button", { name: "Import", exact: true }))
+    .toBeEnabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await search.fill("Excalidraw");
+  await expect.element(action).not.toBeInTheDocument();
+});
+
+it("keeps the URL and shows a missing model instead of looping after Continue", async () => {
+  setup(null);
+  await using screen = await render(<Store />);
+  try {
+    await screen.getByRole("button", { name: "Import", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+    const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+    await url.fill("Ardour/ardour");
+    await dialog.getByRole("button", { name: "Connect AI" }).click();
+    await act(async () => completeConnectAi("claude"));
+    await expect.element(url).toHaveValue("Ardour/ardour");
+    await expect
+      .element(dialog.getByRole("status"))
+      .toHaveTextContent("No models are available for this provider.");
+    await expect
+      .element(dialog.getByRole("button", { name: "Connect AI" }))
+      .not.toBeInTheDocument();
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+  } finally {
+    closeConnectAi();
+  }
+});
+
+it("continues GitHub import with a newly connected Claude without requiring Sonnet", async () => {
+  setup(null);
+  await using screen = await render(<Store />);
+  try {
+    await screen.getByRole("button", { name: "Import", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+    const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+    const repo = "https://github.com/Ardour/ardour.git";
+    await url.fill(repo);
+    await dialog.getByRole("button", { name: "Connect AI" }).click();
+    expect(readConnectAi()).not.toBeNull();
+    const start = setup("claude-opus-5-5", true);
+    await act(async () => completeConnectAi("claude"));
+    await expect.element(url).toHaveValue(repo);
+    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "Ardour/ardour" });
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          modelSelection: { instanceId: "claude", model: "claude-opus-5-5" },
+        }),
+      }),
+    );
+  } finally {
+    closeConnectAi();
+    closeEditor("local:studio");
+    selectLauncherPage("home");
+  }
+});
+
 it.each(["My Apps", "Store"])(
   "imports from %s through the shared GitHub dialog",
   async (destination) => {

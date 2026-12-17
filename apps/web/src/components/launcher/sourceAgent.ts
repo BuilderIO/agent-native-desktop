@@ -4,6 +4,7 @@ import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   type DesktopAppActivationPlatform,
   type ScopedThreadRef,
+  type ProjectId,
   type ModelSelection,
   type RuntimeMode,
   type OrchestrationMessageContext,
@@ -22,13 +23,36 @@ function accountName(entry: ProviderInstanceEntry) {
   const { endpoint, email, label } = entry.snapshot.auth;
   return [entry.displayName, email || label, endpoint].filter(Boolean).join(" · ");
 }
-export function choices(config: ReturnType<typeof useAdaptationHost>["config"]) {
+// GitHub imports start a regular app chat. The Sol/Sonnet restriction applies only to mods.
+function appModel(entry: ProviderInstanceEntry): ModelSelection | null {
+  if (
+    (entry.driverKind !== "codex" && entry.driverKind !== "claudeAgent") ||
+    !entry.enabled ||
+    !entry.isAvailable ||
+    !entry.installed ||
+    entry.status !== "ready" ||
+    entry.snapshot.auth.status !== "authenticated"
+  )
+    return null;
+  const models = entry.models.filter((model) => !model.isLegacy && !model.isCustom);
+  const model = models.find((candidate) => candidate.isDefault) ?? models[0];
+  return model ? { instanceId: entry.instanceId, model: model.slug } : null;
+}
+
+export function choices(
+  config: ReturnType<typeof useAdaptationHost>["config"],
+  purpose: "app" | "mod" = "mod",
+  projectId: ProjectId | null = null,
+) {
   if (!config) return [];
-  const entries = providerInstanceEntriesFor(config.providers, config.settings, null);
+  const entries = providerInstanceEntriesFor(config.providers, config.settings, projectId);
   return entries.flatMap((entry) => {
     try {
-      const selection = sourceModModel(entries, entry.instanceId);
-      return selection ? [{ selection, name: accountName(entry), auth: entry.snapshot.auth }] : [];
+      const selection =
+        purpose === "app" ? appModel(entry) : sourceModModel(entries, entry.instanceId);
+      return selection
+        ? [{ selection, name: entry.displayName, auth: entry.snapshot.auth, purpose }]
+        : [];
     } catch {
       return [];
     }
@@ -38,7 +62,7 @@ export function choices(config: ReturnType<typeof useAdaptationHost>["config"]) 
 export async function startSourceAgent(
   host: ReturnType<typeof useAdaptationHost>,
   platform: DesktopAppActivationPlatform,
-  { selection, name, auth }: ReturnType<typeof choices>[number],
+  { selection, name, auth, purpose }: ReturnType<typeof choices>[number],
   workspace: string,
   prompt: string,
   title: string,
@@ -57,17 +81,19 @@ export async function startSourceAgent(
     },
     async ({ environmentId, projectId }) => {
       const now = currentConfig();
-      const entries = now ? providerInstanceEntriesFor(now.providers, now.settings, projectId) : [];
-      const actual = sourceModModel(entries, selection.instanceId);
-      const account = entries.find((entry) => entry.instanceId === selection.instanceId);
+      const actual = choices(now, purpose, projectId).find(
+        (choice) => choice.selection.instanceId === selection.instanceId,
+      );
       if (
         environmentId !== localId ||
-        !account ||
-        accountName(account) !== name ||
-        account.snapshot.auth.profileId !== auth.profileId ||
-        account.snapshot.auth.workspaceId !== auth.workspaceId ||
         !actual ||
-        actual.model !== selection.model
+        actual.name !== name ||
+        actual.auth.endpoint !== auth.endpoint ||
+        actual.auth.email !== auth.email ||
+        actual.auth.label !== auth.label ||
+        actual.auth.profileId !== auth.profileId ||
+        actual.auth.workspaceId !== auth.workspaceId ||
+        actual.selection.model !== selection.model
       )
         throw new Error("The connected model changed. Choose the account again.");
       const threadId = newThreadId();
