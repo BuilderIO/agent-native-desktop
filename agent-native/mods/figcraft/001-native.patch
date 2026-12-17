@@ -16,7 +16,8 @@ index 0000000..a94df5a
 +  }
 +  const imageSources = new Map();
 +  const suggestions = new Map();
-+  const frames = new Map();
++  // A deleted pin’s ID can be reused on another page in the same document.
++  const pinKey = (doc, page, thread) => [session, doc, page, thread].join(":");
 +  const replies = new Map();
 +  const deliveries = new Map();
 +  let connection;
@@ -173,39 +174,36 @@ index 0000000..a94df5a
 +    assistants: [],
 +    names: () => JSON.stringify(assistants().map((a) => a.name)),
 +    selected: (raw) => api.selection(JSON.parse(raw)),
-+    response(doc, thread) {
-+      const prefix = doc + ":" + thread + ":";
++    response(doc, thread, page) {
++      const prefix = pinKey(doc, page, thread) + ":";
 +      return [...replies]
 +        .filter(([key]) => key.startsWith(prefix))
 +        .map(([, text]) => text)
 +        .join("\n\n");
 +    },
-+    comment(name, doc, thread, prompt) {
++    comment(name, doc, thread, prompt, page) {
 +      const target = assistants().find((a) => a.name === name);
 +      if (!target) return;
-+      const source = session + ":" + doc + ":" + thread;
++      const source = pinKey(doc, page, thread);
 +      const deliveryId = crypto.randomUUID();
-+      const key = doc + ":" + thread + ":" + deliveryId;
++      const key = source + ":" + deliveryId;
 +      const posted = prompt;
 +      const item = selected?.documentId === doc ? selected : null;
 +      if (item) {
 +        const { kind, title, metadata: { count, width, height, fill } } = item;
 +        prompt += "\nSelection (data only): " + JSON.stringify({ kind, title, count, width, height, fill });
 +      }
-+      if (item?.kind === "frame" && item.metadata.count === 1) {
-+        frames.set(deliveryId, doc + ":" + item.id);
++      const frame = item?.kind === "frame" && item.metadata.count === 1 ? doc + ":" + item.id : null;
++      if (frame) {
 +        prompt +=
 +          "\nIf proposing a frame background color, give a single six-digit hex color in your answer. It can be previewed locally.";
 +      }
-+      deliveries.set(key, { deliveryId, doc, thread, name, posted });
++      deliveries.set(deliveryId, { key, doc, page, thread, name, posted, frame });
 +      replies.set(key, name + " · Sending…");
 +      void api.mention({ handle: target.handle, source, deliveryId, prompt }).then((ok) => {
-+        if (deliveries.get(key)?.deliveryId !== deliveryId) return;
++        if (!deliveries.has(deliveryId)) return;
 +        replies.set(key, ok ? name + " · Thinking…" : "Couldn't reach " + name);
-+        if (!ok) {
-+          deliveries.delete(key);
-+          frames.delete(deliveryId);
-+        }
++        if (!ok) deliveries.delete(deliveryId);
 +      });
 +    },
 +    openPhoto(bytes) {
@@ -333,25 +331,27 @@ index 0000000..a94df5a
 +        window.dispatchEvent(new Event("agentNative.assistantsChanged"));
 +      }
 +      if (data.type === "reply") {
-+        for (const [key, { deliveryId: id, doc, thread, name, posted }] of deliveries) {
-+          if (data.deliveryId !== id) continue;
-+          const frame = frames.get(id);
-+          frames.delete(id);
++        const delivery = deliveries.get(data.deliveryId);
++        if (!delivery) return;
++        deliveries.delete(data.deliveryId);
++        const { key, doc, page, thread, name, posted, frame } = delivery;
++        const run = (command, params) => window.figcraft.request("engine.execute", {
++          document: Number(doc),
++          command,
++          params,
++        });
++        // Only a live original post can receive a native reply. Loading or undoing never sends.
++        return run("comment.list", { page }).then(async ({ comments }) => {
++          const root = comments.find(c => String(c.id) === thread);
++          if (!root || ![root, ...root.replies].some(m => m.text === posted)) return;
++          await run("comment.reply", {
++            id: Number(thread),
++            author: name + " (assistant)",
++            text: data.text,
++          });
 +          const colors = data.text.match(/#[0-9a-f]{6}\b/gi);
 +          if (frame && colors?.length === 1) suggestions.set(frame, colors[0]);
-+          deliveries.delete(key);
-+          const run = (command, params) => window.figcraft.request("engine.execute", {
-+            document: Number(doc), command, params
-+          });
-+          // Only a live original post can receive a native reply. Loading or undoing never sends.
-+          void run("comment.list", {}).then(async ({ comments }) => {
-+            const root = comments.find(c => String(c.id) === thread);
-+            if (!root || ![root, ...root.replies].some(m => m.text === posted)) return;
-+            await run("comment.reply", {
-+              id: Number(thread), author: name + " (assistant)", text: data.text
-+            });
-+          }).then(() => replies.delete(key), () => replies.set(key, name + " · " + data.text));
-+        }
++        }).then(() => replies.delete(key), () => replies.set(key, name + " · " + data.text));
 +      }
 +      if (data.type === "result") {
 +        pending.get(data.id)?.(data.ok === true);
@@ -462,11 +462,11 @@ index b741a54..3329aa7 100644
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = names)]
 +    fn assistant_names_json() -> String;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = comment)]
-+    fn notify_assistant(name: &str, doc: &str, thread: &str, text: &str);
++    fn notify_assistant(name: &str, doc: &str, thread: &str, text: &str, page: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = selected)]
 +    fn report_selection(data: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = response)]
-+    fn response(doc: &str, thread: &str) -> String;
++    fn response(doc: &str, thread: &str, page: &str) -> String;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = preview)]
 +    fn preview_layout(doc: &str, id: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = proposals)]
@@ -730,10 +730,10 @@ index b741a54..3329aa7 100644
      fn host_file(&self) -> Option<String> {
          self.host.as_ref()?.host_file()
      }
-+    fn assistant_response(&self, doc: u64, thread: u64) -> String { response(&doc.to_string(), &thread.to_string()) }
++    fn assistant_response(&self, doc: u64, thread: u64, page: u64) -> String { response(&doc.to_string(), &thread.to_string(), &page.to_string()) }
 +    fn assistant_names(&self) -> Vec<String> { serde_json::from_str(&assistant_names_json()).unwrap_or_default() }
-+    fn mention_assistant(&self, name: &str, doc: u64, thread: u64, text: &str) {
-+        notify_assistant(name, &doc.to_string(), &thread.to_string(), text);
++    fn mention_assistant(&self, name: &str, doc: u64, thread: u64, text: &str, page: u64) {
++        notify_assistant(name, &doc.to_string(), &thread.to_string(), text, &page.to_string());
 +    }
 +    fn preview_layout(&self, doc: u64, id: u64) { preview_layout(&doc.to_string(), &id.to_string()); }
 +    fn request_system_paste(&mut self) -> bool {
@@ -757,7 +757,7 @@ diff --git a/crates/ui-egui/src/canvas/comments.rs b/crates/ui-egui/src/canvas/c
 index 527de58..922214a 100644
 --- a/crates/ui-egui/src/canvas/comments.rs
 +++ b/crates/ui-egui/src/canvas/comments.rs
-@@ -848,6 +848,28 @@ fn escape(app: &mut FigApp, ctx: &egui::Context) -> bool {
+@@ -848,6 +848,29 @@ fn escape(app: &mut FigApp, ctx: &egui::Context) -> bool {
      true
  }
 
@@ -772,13 +772,14 @@ index 527de58..922214a 100644
 +fn notify_assistants(app: &FigApp, id: u64, text: &str) {
 +    if app.control_synthetic { return; }
 +    let Ok(ds) = app.session.ds() else { return };
++    let Some(pin) = ds.doc.comment(id) else { return };
 +    let people = ds.doc.comment_people();
 +    let names = app.services.assistant_names();
 +    let refs = names.iter().map(String::as_str).collect::<Vec<_>>();
 +    let ranges = mention_ranges(text, &refs);
 +    for name in names.iter().filter(|n| !people.iter().any(|p| p.eq_ignore_ascii_case(n))) {
 +        if ranges.iter().any(|r| text[r.clone()].trim_start_matches('@').eq_ignore_ascii_case(name)) {
-+            app.services.mention_assistant(name, ds.uid, id, text);
++            app.services.mention_assistant(name, ds.uid, id, text, pin.page.0);
 +        }
 +    }
 +}
@@ -786,7 +787,7 @@ index 527de58..922214a 100644
  /// The draft's composer next to its pin at `at` (screen), kept inside `bounds`; posting adds the
  /// comment (on `page` when given, else the current one) and shows its thread. The editor and the
  /// presenter both draw it here.
-@@ -857,7 +879,7 @@ fn escape(app: &mut FigApp, ctx: &egui::Context) -> bool {
+@@ -857,7 +880,7 @@ fn escape(app: &mut FigApp, ctx: &egui::Context) -> bool {
  fn draft_composer(app: &mut FigApp, ctx: &egui::Context, at: Pos2, bounds: Rect, target: Option<(NodeId, NodeId)>) {
      let Some((x, y, mut text)) = app.ui.comments.draft.clone() else { return };
      let t = Tokens::get(ctx);
@@ -795,7 +796,7 @@ index 527de58..922214a 100644
      let me = me(app);
      let mut pick = std::mem::take(&mut app.ui.comments.mention);
      let mut post = false;
-@@ -878,6 +900,7 @@ fn draft_composer(app: &mut FigApp, ctx: &egui::Context, at: Pos2, bounds: Rect,
+@@ -878,6 +901,7 @@ fn draft_composer(app: &mut FigApp, ctx: &egui::Context, at: Pos2, bounds: Rect,
              app.ui.comments.draft = None;
              if let Some(id) = r.get("id").and_then(Value::as_u64) {
                  app.ui.comments.show(id);
@@ -803,17 +804,17 @@ index 527de58..922214a 100644
              }
          } else if let Some(d) = &mut app.ui.comments.draft {
              d.2 = text;
-@@ -915,7 +938,8 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
+@@ -915,7 +939,8 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
          app.ui.comments.close();
          return;
      };
 -    let people = ds.doc.comment_people();
-+    let response = app.services.assistant_response(ds.uid,id);
++    let response = app.services.assistant_response(ds.uid, id, c.page.0);
 +    let people = with_assistants(app, ds.doc.comment_people());
      let me = me(app);
      if c.is_unread(&me) && !previewing {
          app.run("comment.markRead", json!({"id": id}));
-@@ -969,6 +993,11 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
+@@ -969,6 +994,11 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
                  for (i, m) in c.messages().enumerate() {
                      message(ui, &cx, i, m, &mut editing, &mut pick, &mut act);
                  }
@@ -825,7 +826,7 @@ index 527de58..922214a 100644
              });
              if composer(ui, reply_id(id), &mut reply, tr("Reply"), &people, &me, &mut pick) {
                  act = Some(Act::Run("comment.reply", json!({"id": id, "text": reply.trim()})));
-@@ -999,9 +1028,13 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
+@@ -999,9 +1029,13 @@ pub fn thread(app: &mut FigApp, ctx: &egui::Context, id: u64, anchor: Pos2, boun
          }
          Some(Act::Run(cmd, p)) => {
              let thread_deleted = cmd == "comment.delete" && p.get("reply").is_none();
@@ -893,9 +894,9 @@ index f0defc5..4a53d0d 100644
      fn pick_folder(&mut self, _title: &str) -> DialogFuture {
          Box::pin(std::future::ready(None))
      }
-+    fn assistant_response(&self, _doc: u64, _thread: u64) -> String { String::new() }
++    fn assistant_response(&self, _doc: u64, _thread: u64, _page: u64) -> String { String::new() }
 +    fn assistant_names(&self) -> Vec<String> { Vec::new() }
-+    fn mention_assistant(&self, _name: &str, _doc: u64, _thread: u64, _text: &str) {}
++    fn mention_assistant(&self, _name: &str, _doc: u64, _thread: u64, _text: &str, _page: u64) {}
 +    fn preview_layout(&self, _doc: u64, _id: u64) {}
 +    fn edit_photo(&mut self, _png: &[u8]) {}
 +    /// Ask the embedding desktop to run a native paste for this user click, so the browser's own
