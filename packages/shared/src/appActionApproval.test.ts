@@ -7,6 +7,8 @@ import {
   needsReviewNotice,
   hidesCallText,
   readMailNotice,
+  splitApprovalSummaryDetail,
+  summarizeAgentNativeToolCall,
   unlistedEvents,
   visibleText,
 } from "./appActionApproval.ts";
@@ -366,5 +368,100 @@ describe("mail review notices", () => {
     ["a setting", { accessToken: "[redacted]", text: "Hi" }, false],
   ])("finds words hidden from a person: %s", (_case, stored, expected) => {
     expect(hidesCallText({ tool: "post-message", arguments: {} }, [], stored)).toBe(expected);
+  });
+});
+
+describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
+  it("summarizes FigCraft, Excalidraw, PhotoCraft, and Docs/Mail tool approvals in plain language", () => {
+    expect(
+      summarizeAgentNativeToolCall("mcp__t3-code__agent_native_create_content", {
+        target: "97710479-d4a3",
+        elements: [
+          { type: "frame", name: "Winter Cottage" },
+          { type: "rectangle", name: "Door Step", width: 70, height: 8 },
+          { type: "ellipse", name: "Pond", width: 100, height: 60 },
+          { type: "ellipse", name: "Ornament", width: 20, height: 20 },
+          { type: "text", text: "Hello" },
+        ],
+      }),
+    ).toBe(
+      "Create 1 frame (Winter Cottage) with 1 rectangle, 1 ellipse, 1 circle, 1 text item in the open app.",
+    );
+
+    expect(
+      summarizeAgentNativeToolCall("agent_native_create_content", {
+        target: "board-1",
+        elements: [
+          { type: "rectangle", width: 80, height: 40 },
+          { type: "ellipse", width: 60, height: 60 },
+          { type: "diamond", width: 80, height: 80 },
+          { type: "triangle", width: 80, height: 80 },
+        ],
+      }),
+    ).toBe("Add 4 editable objects (1 rectangle, 1 circle, 1 diamond, 1 triangle) to the canvas.");
+
+    expect(
+      summarizeAgentNativeToolCall("mcp__t3-code__agent_native_edit_selection", {
+        target: "sel-1",
+        name: "Header",
+        fill: "#22c55e",
+        opacity: 0.5,
+      }),
+    ).toBe('Edit the selected object (rename to "Header", fill #22c55e, opacity 50%).');
+
+    expect(
+      summarizeAgentNativeToolCall("mcp__t3-code__agent_native_update_elements", {
+        updates: [
+          { id: "1", text: "A" },
+          { id: "2", text: "B" },
+        ],
+      }),
+    ).toBe("Update 2 elements in the open app.");
+
+    expect(
+      summarizeAgentNativeToolCall("mcp__t3-code__agent_native_set_canvas_background", {
+        color: "#0f172a",
+      }),
+    ).toBe("Change the canvas background to #0f172a.");
+
+    expect(summarizeAgentNativeToolCall("bash", { command: "rm -rf /tmp/x" })).toBeNull();
+  });
+
+  it("splits summary+JSON, prefixed tool JSON, and raw app JSON while ignoring shell commands", () => {
+    const structured =
+      'Create 1 frame (House) with 2 rectangles in the open app.\n\n{\n  "target": "t-1",\n  "elements": []\n}';
+    expect(splitApprovalSummaryDetail(structured)).toEqual({
+      summary: "Create 1 frame (House) with 2 rectangles in the open app.",
+      rawDetail: structured,
+    });
+
+    const docsRead =
+      'Read only. This step won\'t edit Docs.\n\n{\n  "app": "content",\n  "tool": "get-content-page"\n}';
+    expect(splitApprovalSummaryDetail(docsRead)?.summary).toBe(
+      "Read only. This step won't edit Docs.",
+    );
+
+    const claudePrefixed = 'mcp__t3-code__agent_native_set_canvas_background: {"color":"#111827"}';
+    expect(splitApprovalSummaryDetail(claudePrefixed)?.summary).toBe(
+      "Change the canvas background to #111827.",
+    );
+
+    const rawMail = JSON.stringify(
+      { app: "mail", tool: "send-email", arguments: { to: "a@example.com" } },
+      null,
+      2,
+    );
+    expect(splitApprovalSummaryDetail(rawMail)?.summary).toBe(
+      "Mail · Send an email to a@example.com",
+    );
+
+    const truncatedCanvas = '{\n  "target": "97710479-d4a3",\n  "elements": [\n    { "type": "rect';
+    expect(splitApprovalSummaryDetail(truncatedCanvas)?.summary).toBe(
+      "Add editable objects to the canvas.",
+    );
+
+    expect(splitApprovalSummaryDetail("git status --short")).toBeNull();
+    expect(splitApprovalSummaryDetail("npm run build && npm test")).toBeNull();
+    expect(splitApprovalSummaryDetail("")).toBeNull();
   });
 });

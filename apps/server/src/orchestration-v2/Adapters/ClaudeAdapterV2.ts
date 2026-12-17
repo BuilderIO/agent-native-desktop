@@ -19,6 +19,7 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivity";
+import { summarizeAgentNativeToolCall } from "@t3tools/shared/appActionApproval";
 import { field, text } from "../unknownField.ts";
 import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from "../workflowAgentAnswers.ts";
 import {
@@ -4535,6 +4536,16 @@ function withoutTrailingHighSurrogate(text: string): string {
 }
 
 function summarizeClaudeToolRequest(toolName: string, input: ClaudeNativeToolInput): string {
+  const rawInput = claudeNativeToolInputValue(input);
+  const agentNativeSummary = summarizeAgentNativeToolCall(toolName, rawInput);
+  if (agentNativeSummary !== null) {
+    const serialized = jsonStringifyForTool(rawInput);
+    const body =
+      serialized.length <= 400
+        ? serialized
+        : `${withoutTrailingHighSurrogate(serialized.slice(0, 397))}...`;
+    return `${agentNativeSummary}\n\n${body}`;
+  }
   const command = firstStringInputField(input, ["command", "cmd", "script"]);
   if (command !== undefined) {
     return `${toolName}: ${withoutTrailingHighSurrogate(command.slice(0, 400))}`;
@@ -4543,7 +4554,7 @@ function summarizeClaudeToolRequest(toolName: string, input: ClaudeNativeToolInp
   if (path !== undefined) {
     return `${toolName}: ${withoutTrailingHighSurrogate(path.slice(0, 400))}`;
   }
-  const serialized = jsonStringifyForTool(claudeNativeToolInputValue(input));
+  const serialized = jsonStringifyForTool(rawInput);
   return serialized.length <= 400
     ? `${toolName}: ${serialized}`
     : `${toolName}: ${withoutTrailingHighSurrogate(serialized.slice(0, 397))}...`;
