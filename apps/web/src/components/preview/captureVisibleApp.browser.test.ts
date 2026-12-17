@@ -82,17 +82,52 @@ it("uses the editor beside chat even if a workspace app remains mounted", async 
   expect(await captureVisibleApp(() => true)).toEqual({ data, width: 1, height: 1 });
   expect(state.capture).toHaveBeenCalledExactlyOnceWith({ kind: "app-tab", id: "drawdb" });
 });
-it.each(["thread", "pane", "remount"])("drops a reply after a %s change", async (change) => {
+it.each(["thread", "pane"])("drops a reply after a %s change", async (change) => {
   using _fixture = setup();
   let visible = true;
   state.capture.mockImplementationOnce(async () => {
     if (change === "thread") visible = false;
     if (change === "pane") state.panel = false;
-    if (change === "remount") {
-      mount();
-    }
     return reply;
   });
   expect(await captureVisibleApp(() => visible)).toEqual({});
   expect(state.capture).toHaveBeenCalledOnce();
+});
+it("recaptures the editor after it reloads mid-capture", async () => {
+  using _fixture = setup();
+  state.editor = "excalidraw";
+  const editor = (token: string) =>
+    registerAppCaptureTarget({
+      key: "editor:excalidraw",
+      token,
+      appId: "excalidraw",
+      appName: "Excalidraw",
+      kind: "app-tab",
+    });
+  editor("0");
+  state.capture.mockImplementationOnce(async () => {
+    editor("1");
+    return reply;
+  });
+  expect(await captureVisibleApp(() => true)).toEqual({ data, width: 1, height: 1 });
+  expect(state.capture).toHaveBeenCalledTimes(2);
+});
+it("gives up when the editor keeps reloading", async () => {
+  using _fixture = setup();
+  state.editor = "excalidraw";
+  let token = 0;
+  const reload = async () => {
+    registerAppCaptureTarget({
+      key: "editor:excalidraw",
+      token: String(++token),
+      appId: "excalidraw",
+      appName: "Excalidraw",
+      kind: "app-tab",
+    });
+    return reply;
+  };
+  await reload();
+  state.capture.mockImplementation(reload);
+  expect(await captureVisibleApp(() => true)).toEqual({});
+  expect(state.capture).toHaveBeenCalledTimes(3);
 });
