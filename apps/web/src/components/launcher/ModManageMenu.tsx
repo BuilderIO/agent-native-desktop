@@ -33,7 +33,7 @@ export function ModManageMenu({
           render={
             <Button
               size="store-pill"
-              variant="store-open"
+              variant="outline"
               data-store-action="open"
               aria-label={gt("Manage {name}", { name })}
             />

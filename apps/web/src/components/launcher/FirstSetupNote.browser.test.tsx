@@ -36,7 +36,7 @@ function card(item: Partial<ReviewedMod>) {
   return (
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
-        <ReviewedCard item={base} mods={mods} singleUndo={false} />
+        <ReviewedCard item={base} mods={mods} />
       </TooltipProvider>
     </GTProvider>
   );

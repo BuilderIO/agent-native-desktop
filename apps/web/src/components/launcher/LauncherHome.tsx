@@ -1,3 +1,4 @@
+import { InstalledModsList } from "../mods/ModsPage";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText } from "./getProgress";
@@ -670,6 +671,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       ? storeReturn
       : undefined,
   );
+  const [manageMods, setManageMods] = useState(false);
   const [tab, setTab] = useState<StoreTab>(
     destination.tab ??
       back?.tab ??
@@ -1190,7 +1192,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {hasSource && (!inStore || tab !== "installed") ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
-                {tab !== "installed" || !inStore ? (
+                {!inStore || (tab !== "installed" && !(tab === "mods" && manageMods)) ? (
                   <div className="w-52 max-w-full">
                     <Input
                       type="search"
@@ -1220,6 +1222,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   variant={tab === id ? "secondary" : "ghost-muted"}
                   onClick={() => {
                     setMod(undefined);
+                    setManageMods(false);
                     setTab(id);
                     setCollection(null);
                   }}
@@ -1352,9 +1355,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           <div hidden={showingDetail} className="flex flex-1 flex-col gap-6">
             {inStore && tab === "installed" ? (
               <Updates />
+            ) : inStore && tab === "mods" && manageMods ? (
+              <InstalledModsList onBack={() => setManageMods(false)} />
             ) : inStore && tab === "mods" ? (
               <StoreMods
-                onManage={onOpenMods}
+                onManage={() => {
+                  setMod(undefined);
+                  setManageMods(true);
+                  scroller.current?.scrollTo({ top: 0 });
+                }}
                 morePromos={splitMods && !query ? promos.slice(-3) : null}
                 query={query}
                 header={query ? null : promos.length ? promoRail : null}

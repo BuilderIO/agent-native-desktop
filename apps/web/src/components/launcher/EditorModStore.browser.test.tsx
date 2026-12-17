@@ -115,9 +115,9 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
   const row = screen.getByRole("article", { name: "Classic UI" });
   await expect.element(row.getByText("Installed", { exact: true })).toBeVisible();
   expect(row.element().querySelector("img:not([width])")).toBeNull();
-  expect(button("Undo").query()).toBeNull();
+  expect(button("Roll back").query()).toBeNull();
   await button("Classic UI").click();
-  await button("Undo").click();
+  await button("Roll back").click();
   await button("Back to mods").click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: ["figcraft"] });
   await expect.element(button("Get Classic UI")).toBeVisible();
@@ -216,7 +216,7 @@ it("queues another T3 Get while the first is building and retries only the faile
   await expect.element(button("Undo last change")).not.toBeInTheDocument();
   await button("Short titles").click();
   await expect.element(button("Remove Short titles")).toBeEnabled();
-  expect(button("Undo").query()).toBeNull();
+  expect(button("Roll back").query()).toBeNull();
   expect(button("Undo last change").query()).toBeNull();
   expect(
     source.mock.calls.some(([request]) =>
@@ -268,7 +268,7 @@ it.each(["sidebar", "details", "featured", "listing"])(
           {surface === "sidebar" ? (
             <SidebarModCard listing={sidebarListing(item)} mods={mods} onSelect={select} />
           ) : surface === "details" ? (
-            <ReviewedCard item={item} mods={mods} singleUndo />
+            <ReviewedCard item={item} mods={mods} />
           ) : (
             <T3ModCard
               mod={mod}
@@ -287,7 +287,7 @@ it.each(["sidebar", "details", "featured", "listing"])(
     await updateButton.click();
     expect(update).toHaveBeenCalledExactlyOnceWith(id);
     expect(select).not.toHaveBeenCalled();
-    expect(button("Undo").query()).toBeNull();
+    expect(button("Roll back").query()).toBeNull();
     await screen.rerender(view({ phase: "building", operation: "update", reopenRequired: true }));
     await expect
       .element(screen.getByRole("progressbar", { name: "Updating… Browser Element Picker" }))
@@ -523,7 +523,7 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   }
   await expect.element(update).not.toBeInTheDocument();
   await button("Code window").click();
-  await expect.element(button("Undo")).toBeEnabled();
+  await expect.element(button("Roll back")).toBeEnabled();
   await button("Back to mods").click();
   await button("Custom mods").click();
   await lent("excalidraw", "restore");
@@ -576,10 +576,10 @@ it("shows both installed mods and one preview notice without exposing either upd
   }
   expect(screen.getByText(disabledReason).query()).toBeNull();
   expect(screen.getByRole("alert").query()).toBeNull();
-  expect(button("Undo").query()).toBeNull();
+  expect(button("Roll back").query()).toBeNull();
   await page.screenshot({ path: "test-results/choice-preview-lock.png" });
   await button("Code window").click();
-  await expect.element(button("Undo")).toBeDisabled();
+  await expect.element(button("Roll back")).toBeDisabled();
   await expect.element(button("Remove Code window")).toBeDisabled();
   expect(screen.getByText(disabledReason).query()).toBeNull();
   await button("Back to mods").click();
@@ -684,7 +684,7 @@ it.each([
     await button(title).click();
     await get.click();
     expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
-    await button("Undo").click();
+    await button("Roll back").click();
     expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: [id] });
     await expect.element(get).toBeVisible();
   },

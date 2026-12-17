@@ -133,46 +133,54 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
 });
 
 const catalog = { status: "ready", overrides: {}, available: DISPATCH_STARTER_SETUP_IDS };
-it("opens the installed mod's actual Mail profile from the Store detail only", async () => {
-  onGuest.mockReturnValue(() => {});
-  read.mockResolvedValue({ ...catalog, overrides: { "mail-split-pane": true } });
-  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
-  const mail = entries.find((app) => app.catalogId === "mail-2")!;
-  const other = { ...mail, workspaceId: "other", profileId: "other-mail" };
-  const open = vi.fn();
-  await page.viewport(1000, 680);
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <div style={{ height: "100vh" }}>
-          <LauncherHome
-            initialPage="mods"
-            entries={[other, mail]}
-            onOpenApp={open}
-            onOpenMods={vi.fn()}
-          />
-        </div>
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  const manage = button("Manage Split Reading Pane");
-  const launch = button("Open in Mail");
-  await expect.element(manage).toBeEnabled();
-  expect(screen.container.querySelector('article [data-mod="mail-priority-inbox"]')).toBeNull();
-  expect(launch.query()).toBeNull();
-  await button("Split Reading Pane").click();
-  await expect.element(launch).toBeEnabled();
-  expect(launch.element().getBoundingClientRect().left).toBeGreaterThan(
-    manage.element().getBoundingClientRect().right,
-  );
-  await page.screenshot({
-    element: launch.element().closest("article")!,
-    path: "test-results/open-in-mail.png",
-  });
-  await launch.click();
-  expect(open).toHaveBeenCalledExactlyOnceWith(mail);
-});
+it.each(["browse", "installed"])(
+  "opens the installed mod's actual Mail profile from the %s detail only",
+  async (view) => {
+    onGuest.mockReturnValue(() => {});
+    read.mockResolvedValue({ ...catalog, overrides: { "mail-split-pane": true } });
+    const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+    const mail = entries.find((app) => app.catalogId === "mail-2")!;
+    const other = { ...mail, workspaceId: "other", profileId: "other-mail" };
+    const open = vi.fn();
+    await page.viewport(1000, 680);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <div style={{ height: "100vh" }}>
+            <LauncherHome
+              initialPage="mods"
+              entries={[other, mail]}
+              onOpenApp={open}
+              onOpenMods={vi.fn()}
+            />
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    if (view === "installed") await button("Manage installed mods").click();
+    const manage = button("Manage Split Reading Pane");
+    const launch = button("Open in Mail");
+    await expect.element(manage).toBeEnabled();
+    expect(screen.container.querySelector('article [data-mod="mail-priority-inbox"]')).toBeNull();
+    expect(launch.query()).toBeNull();
+    await button("Split Reading Pane").click();
+    await expect.element(launch).toBeEnabled();
+    expect(launch.element().getBoundingClientRect().left).toBeGreaterThan(
+      manage.element().getBoundingClientRect().right,
+    );
+    await page.screenshot({
+      element: launch.element().closest("article")!,
+      path:
+        view === "browse"
+          ? "test-results/open-in-mail.png"
+          : "test-results/installed-open-in-mail.png",
+    });
+    expect(button("Back to mods").elements()).toHaveLength(1);
+    await launch.click();
+    expect(open).toHaveBeenCalledExactlyOnceWith(mail);
+  },
+);
 
 const listing = (
   <GTProvider translations={{ en: {} }} locale="en">

@@ -4,6 +4,7 @@ import { page } from "vite-plus/test/browser";
 
 import { createMemoryStorage } from "~/lib/storage";
 import { act, render, stubGlobal } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { ModsStore } from "./ModsPage";
 
 // The waitlist tests supply their own offline transport, independent of local provider discovery.
@@ -36,10 +37,11 @@ it("shows onboarding selections in Installed", async () => {
     .not.toBeInTheDocument();
 });
 
-it("opens management directly and preserves permissions, pause and resume without switches", async () => {
+it("replaces the installed list with details, preserves pause and resume and restores focus", async () => {
   const change = vi.fn();
   const view = (paused: boolean) => (
     <ModsStore
+      onBack={vi.fn()}
       state={{
         enabledStarterMods: paused ? [] : ["docs-editorial-seo"],
         pausedStarterMods: paused ? ["docs-editorial-seo"] : [],
@@ -51,7 +53,12 @@ it("opens management directly and preserves permissions, pause and resume withou
   await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Discover")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Editorial SEO Suite" }).click();
-  await expect.element(screen.getByText("Requested permissions")).toBeVisible();
+  await expect.element(screen.getByText("Compatible app versions")).toBeVisible();
+  await expect.element(screen.getByText("Requested permissions")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: "Installed" })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Filter by app" }))
+    .not.toBeInTheDocument();
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Manage Editorial SEO Suite" }).click();
@@ -62,25 +69,66 @@ it("opens management directly and preserves permissions, pause and resume withou
   await page.getByRole("menuitem", { name: "Resume", exact: true }).click();
   expect(change).toHaveBeenCalledWith("docs-editorial-seo", "installed");
   await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Installed" })).toBeVisible();
+  await expect.element(screen.getByRole("combobox", { name: "Filter by app" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toHaveFocus();
   await screen.getByRole("button", { name: "Manage Editorial SEO Suite" }).click();
   await expect.element(page.getByRole("menuitem", { name: "Uninstall" })).toBeEnabled();
 });
 
-it("filters installed mods by app", async () => {
-  await using screen = await render(
+it("offers only installed and paused apps and resets an emptied filter", async () => {
+  const view = (pausedStarterMods: string[]) => (
     <ModsStore
-      state={{ enabledStarterMods: ["docs-editorial-seo"], pausedStarterMods: [] }}
+      state={{ enabledStarterMods: ["docs-editorial-seo"], pausedStarterMods }}
       change={() => undefined}
-    />,
+    />
   );
+  await using screen = await render(view(["mail-triage-lanes"]));
   const filter = screen.getByRole("combobox", { name: "Filter by app" });
   await expect.element(filter).toHaveTextContent("All apps");
   await filter.click();
-  await page.getByRole("option", { name: "Agent-Native Mail", exact: true }).click();
-  await expect.element(screen.getByText("No installed mods for this app.")).toBeVisible();
+  const mail = page.getByRole("option", { name: "Agent-Native Mail", exact: true });
+  await mail.click();
+  await expect.element(screen.getByRole("button", { name: "3-Lane Triage Board" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Editorial SEO Suite" }))
+    .not.toBeInTheDocument();
+  await screen.rerender(view([]));
+  await expect.element(filter).toHaveTextContent("All apps");
   await filter.click();
+  await expect.element(mail).not.toBeInTheDocument();
   await page.getByRole("option", { name: "Agent-Native Docs", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toBeVisible();
+});
+
+it("explains uninstall and requires an explicit Uninstall click", async () => {
+  const change = vi.fn();
+  await using screen = await render(
+    <>
+      <ConfirmDialogHost />
+      <ModsStore
+        state={{ enabledStarterMods: ["docs-editorial-seo"], pausedStarterMods: [] }}
+        change={change}
+      />
+    </>,
+  );
+  const ask = async () => {
+    await screen.getByRole("button", { name: "Manage Editorial SEO Suite" }).click();
+    await page.getByRole("menuitem", { name: "Uninstall", exact: true }).click();
+  };
+  const dialog = page.getByRole("alertdialog", { name: "Uninstall Editorial SEO Suite?" });
+  await ask();
+  await expect
+    .element(
+      dialog.getByText("This removes the mod from your workspace and stops it from running."),
+    )
+    .toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(change).not.toHaveBeenCalled();
+  await ask();
+  await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
+  expect(change).toHaveBeenCalledExactlyOnceWith("docs-editorial-seo", "available");
 });
 
 it("submits an email to the Mod sharing waitlist", async () => {
