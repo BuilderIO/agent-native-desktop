@@ -4,8 +4,9 @@ import * as NodePath from "node:path";
 
 // Squoosh ships Google Analytics twice: inline in the prerendered index.html and inside
 // the initial-app chunk. Both are the same statement, so one pattern covers both.
+// Older Squoosh builds wrap the load listener in parentheses; the hosted build passes a bare arrow.
 const GA_STATEMENT =
-  /window\.ga=window\.ga\|\|\(\(\.\.\.\w+\)=>\(ga\.q=ga\.q\|\|\[\]\)\.push\(\w+\)\),ga\("create",[^)]*\),(?:ga\("[^)]*\),)*?addEventListener\("load",\(\(\)=>\{const (\w+)=document\.createElement\("script"\);\1\.src="https:\/\/www\.google-analytics\.com\/analytics\.js",document\.head\.appendChild\(\1\)\}\)\)/g;
+  /window\.ga=window\.ga\|\|\(\(\.\.\.\w+\)=>\(ga\.q=ga\.q\|\|\[\]\)\.push\(\w+\)\),ga\("create",[^)]*\),(?:ga\("[^)]*\),)*?addEventListener\("load",\(?\(\)=>\{const (\w+)=document\.createElement\("script"\);\1\.src="https:\/\/www\.google-analytics\.com\/analytics\.js",document\.head\.appendChild\(\1\)\}\)?\)/g;
 
 // Emscripten embind builds JS with `new Function`, which the edition CSP (no 'unsafe-eval')
 // refuses. MozJPEG, WebP, AVIF, JXL and WP2 glue all hit it (AVIF names the register hook valueToHandle).

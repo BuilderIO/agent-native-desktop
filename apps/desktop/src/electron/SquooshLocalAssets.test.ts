@@ -15,49 +15,71 @@ import {
 const GA_CHUNK =
   'x();{const e=navigator.standalone?"standalone":"browser";window.ga=window.ga||((...e)=>(ga.q=ga.q||[]).push(e)),ga("create","UA-128752250-1","auto"),ga("set","transport","beacon"),ga("set","dimension1",e),ga("send","pageview","/index.html",{title:"Squoosh"}),addEventListener("load",(()=>{const e=document.createElement("script");e.src="https://www.google-analytics.com/analytics.js",document.head.appendChild(e)}))}t.appendCss=P';
 
+// Verbatim from the hosted squoosh.app index.html and initial-app chunk: the newer minifier passes
+// the load listener as a bare arrow instead of wrapping it in parentheses.
+const LIVE_GA_CHUNK =
+  '{const e=window.matchMedia("(display-mode: standalone)").matches?"standalone":"browser";window.ga=window.ga||((...e)=>(ga.q=ga.q||[]).push(e)),ga("create","UA-128752250-1","auto"),ga("set","transport","beacon"),ga("set","dimension1",e),ga("send","pageview","/index.html",{title:"Squoosh"}),addEventListener("load",()=>{const e=document.createElement("script");e.src="https://www.google-analytics.com/analytics.js",document.head.appendChild(e)})}t.appendCss=P';
+
 const EMBIND_NAMED =
   'function en(n,r){return n=rn(n),new Function("body","return function "+n+\'() {\\n    "use strict";    return body.apply(this, arguments);\\n};\\n\')(r)}';
 
 const EMBIND_ALLOCATOR =
   'a||(a=function(n){for(var e="",t=0;t<n;++t)e+=(0!==t?", ":"")+"arg"+t;var o="return function emval_allocator_"+n+"(constructor, argTypes, args) {\\n";for(t=0;t<n;++t)o+="var argType"+t+" = requireRegisteredType(Module[\'HEAP32\'][(argTypes >>> 2) + "+t+\'], "parameter \'+t+\'");\\nvar arg\'+t+" = argType"+t+".readValueFromPointer(args);\\nargs += argType"+t+"[\'argPackAdvance\'];\\n";return o+="var obj = new constructor("+e+");\\nreturn __emval_register(obj);\\n}\\n",new Function("requireRegisteredType","Module","__emval_register",o)(Rn,r,vn)}(e),kn[e]=a)';
 
-it("strips the Google Analytics loader and keeps the surrounding code", () => {
-  const out = stripSquooshAnalytics(GA_CHUNK);
+const GA_BUILDS = [
+  {
+    name: "e8d35e0 build",
+    chunk: GA_CHUNK,
+    stripped:
+      'x();{const e=navigator.standalone?"standalone":"browser";window.ga=window.ga||function(){}}t.appendCss=P',
+  },
+  {
+    name: "hosted squoosh.app build",
+    chunk: LIVE_GA_CHUNK,
+    stripped:
+      '{const e=window.matchMedia("(display-mode: standalone)").matches?"standalone":"browser";window.ga=window.ga||function(){}}t.appendCss=P',
+  },
+];
+
+it.each(GA_BUILDS)("strips the Google Analytics loader from the $name", ({ chunk, stripped }) => {
+  const out = stripSquooshAnalytics(chunk);
   expect(out).not.toContain("google-analytics");
   expect(out).not.toContain("UA-128752250");
   expect(out).not.toContain("createElement");
-  expect(out).toBe(
-    'x();{const e=navigator.standalone?"standalone":"browser";window.ga=window.ga||function(){}}t.appendCss=P',
-  );
+  expect(out).toBe(stripped);
   expect(stripSquooshAnalytics(out)).toBe(out);
 });
 
-it("keeps Squoosh's own ga calls from throwing while loading and sending nothing", () => {
-  const created: string[] = [];
-  const listeners: string[] = [];
-  const page: Record<string, unknown> = {
-    navigator: {},
-    document: { createElement: (tag: string) => (created.push(tag), {}), head: {} },
-    addEventListener: (type: string) => listeners.push(type),
-    x: () => {},
-    t: {},
-    P: undefined,
-  };
-  page.window = page;
-  const context = NodeVM.createContext(page);
-  NodeVM.runInContext(stripSquooshAnalytics(GA_CHUNK), context);
-  // Results/index.tsx and the install prompt handler call these after load.
-  expect(() =>
-    NodeVM.runInContext(
-      'ga("send","event","compression","download");ga("send","event","pwa","beforeinstallprompt")',
-      context,
-    ),
-  ).not.toThrow();
-  expect(created).toEqual([]);
-  expect(listeners).toEqual([]);
-  expect(page.ga).toBeTypeOf("function");
-  expect((page.ga as { q?: unknown }).q).toBeUndefined();
-});
+it.each(GA_BUILDS)(
+  "keeps the $name ga calls from throwing while loading and sending nothing",
+  ({ chunk }) => {
+    const created: string[] = [];
+    const listeners: string[] = [];
+    const page: Record<string, unknown> = {
+      navigator: {},
+      matchMedia: () => ({ matches: false }),
+      document: { createElement: (tag: string) => (created.push(tag), {}), head: {} },
+      addEventListener: (type: string) => listeners.push(type),
+      x: () => {},
+      t: {},
+      P: undefined,
+    };
+    page.window = page;
+    const context = NodeVM.createContext(page);
+    NodeVM.runInContext(stripSquooshAnalytics(chunk), context);
+    // Results/index.tsx and the install prompt handler call these after load.
+    expect(() =>
+      NodeVM.runInContext(
+        'ga("send","event","compression","download");ga("send","event","pwa","beforeinstallprompt")',
+        context,
+      ),
+    ).not.toThrow();
+    expect(created).toEqual([]);
+    expect(listeners).toEqual([]);
+    expect(page.ga).toBeTypeOf("function");
+    expect((page.ga as { q?: unknown }).q).toBeUndefined();
+  },
+);
 
 it("replaces embind's named-function eval with a closure that keeps the name and forwards calls", () => {
   const out = rewriteSquooshEmbindEval(EMBIND_NAMED);
