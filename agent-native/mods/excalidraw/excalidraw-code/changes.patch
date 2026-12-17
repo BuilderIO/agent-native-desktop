@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 000000000..c3e283521
+index 000000000..99973f424
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,470 @@
+@@ -0,0 +1,491 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -27,6 +27,7 @@ index 000000000..c3e283521
 +  viewportCoordsToSceneCoords,
 +} from "../utils";
 +import { measureText } from "../element/textMeasurements";
++import { newElementWith } from "../element/mutateElement";
 +import { Fonts } from "../fonts";
 +import type { AppClassProperties, AppState } from "../types";
 +import type { ExcalidrawElement } from "../element/types";
@@ -258,7 +259,7 @@ index 000000000..c3e283521
 +
 +const findClippedCodeWindows = (elements: readonly ExcalidrawElement[]) => {
 +  const map = arrayToMap(elements);
-+  const ids = new Set<string>();
++  const ids = new Map<string, string>();
 +  for (const element of elements) {
 +    if (element.isDeleted || element.type !== "text" || !element.containerId) {
 +      continue;
@@ -272,9 +273,9 @@ index 000000000..c3e283521
 +      getFontString(element),
 +      element.lineHeight,
 +    );
-+    if (fitted.width > element.width + 0.5) ids.add(container.id);
++    if (fitted.width > element.width + 0.5) ids.set(container.id, element.id);
 +  }
-+  return [...ids];
++  return ids;
 +};
 +
 +/**
@@ -292,15 +293,35 @@ index 000000000..c3e283521
 +    return;
 +  }
 +  const current = app.scene.getElementsIncludingDeleted();
-+  const ids = findClippedCodeWindows(current);
-+  if (!ids.length) {
++  const clipped = findClippedCodeWindows(current);
++  if (!clipped.size) {
 +    return;
 +  }
++  // Measuring again must not reset colours the person chose by hand, so keep each box's and
++  // text's own colours and only take the new size and wrapping.
++  const colors = new Map(
++    current
++      .filter(
++        (element) =>
++          clipped.has(element.id) || [...clipped.values()].includes(element.id),
++      )
++      .map((element) => [
++        element.id,
++        {
++          backgroundColor: element.backgroundColor,
++          strokeColor: element.strokeColor,
++        },
++      ]),
++  );
++  const measured = [...clipped.keys()].reduce<readonly ExcalidrawElement[]>(
++    (all, id) => updateCodeWindowElements(all, id, {}),
++    current,
++  );
 +  app.syncActionResult({
-+    elements: ids.reduce<readonly ExcalidrawElement[]>(
-+      (all, id) => updateCodeWindowElements(all, id, {}),
-+      current,
-+    ) as ExcalidrawElement[],
++    elements: measured.map((element) => {
++      const keep = colors.get(element.id);
++      return keep ? newElementWith(element, keep) : element;
++    }),
 +    captureUpdate: CaptureUpdateAction.NEVER,
 +  });
 +};
@@ -2357,10 +2378,10 @@ index a7570862d..e5666c022 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..97114202a
+index 000000000..aa37c5ae0
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,892 @@
+@@ -0,0 +1,917 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
@@ -2650,6 +2671,31 @@ index 000000000..97114202a
 +      });
 +      // The repair is not something to undo.
 +      expect(h.history.isUndoStackEmpty).toBe(true);
++    });
++
++    it("keeps colours chosen by hand when a clipped window is measured again", async () => {
++      unmountComponent();
++      const { label, full, saved } = clippedScene();
++      const painted = saved.map((el) => {
++        if (el.type === "rectangle") {
++          return { ...el, backgroundColor: "#123456", strokeColor: "#abcdef" };
++        }
++        return el.id === label.id ? { ...el, strokeColor: "#fedcba" } : el;
++      });
++      await render(<Excalidraw initialData={{ elements: painted }} />);
++      await waitFor(
++        () =>
++          expect(h.elements.find((el) => el.id === label.id)!.width).toBe(
++            full.width,
++          ),
++        { timeout: 3000 },
++      );
++      const panel = h.elements.find((el) => el.type === "rectangle")!;
++      expect(panel.backgroundColor).toBe("#123456");
++      expect(panel.strokeColor).toBe("#abcdef");
++      expect(h.elements.find((el) => el.id === label.id)!.strokeColor).toBe(
++        "#fedcba",
++      );
 +    });
 +
 +    it("leaves a window that already fits and a window the person resized alone", async () => {
