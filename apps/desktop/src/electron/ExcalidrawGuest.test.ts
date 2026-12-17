@@ -1344,3 +1344,78 @@ it("shrinks a box sized to its label when the agent shortens it, as a native edi
   ask([{ id: "drawn-label", text: "Hi" }]);
   expect(height("drawn")).toBe(80);
 });
+
+it("refuses an agent edit to a label the person is typing in, and says why", () => {
+  type Item = Record<string, unknown> & { id: string; version: number };
+  let elements: Item[] = [
+    { id: "box", type: "rectangle", x: 0, y: 0, width: 160, height: 80, version: 1 },
+    {
+      id: "label",
+      type: "text",
+      containerId: "box",
+      text: "Start",
+      originalText: "Start",
+      version: 1,
+    },
+    { id: "other", type: "text", text: "Elsewhere", originalText: "Elsewhere", version: 1 },
+  ];
+  const updateScene = vi.fn((options: { elements?: Item[] }) => {
+    if (options.elements) elements = options.elements;
+  });
+  const { port, target, editor } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    () => {},
+    url,
+    { updateScene },
+  );
+  const ask = (changes: object[]) => {
+    port.onmessage({
+      data: {
+        id: "r",
+        type: "updateElements",
+        target: target(),
+        expires: Number.MAX_SAFE_INTEGER,
+        elements: changes,
+      },
+    });
+    return port.postMessage.mock.calls.findLast(([data]) => data.type === "editResult")?.[0];
+  };
+  // Excalidraw's open text editor writes its own text back when it closes, so an edit applied
+  // now would be reported as done and then silently replaced.
+  Object.assign(editor.state, { editingTextElement: { id: "label", containerId: "box" } });
+  for (const id of ["label", "box"])
+    expect(
+      ask([{ id, ...(id === "label" ? { text: "Agent" } : { strokeColor: "#ff0000" }) }]),
+    ).toEqual({
+      type: "editResult",
+      id: "r",
+      ok: false,
+      reason: "guest-label-editing",
+    });
+  expect(updateScene).not.toHaveBeenCalled();
+  expect(ask([{ id: "other", text: "Still editable" }])).toMatchObject({ ok: true });
+
+  Object.assign(editor.state, { editingTextElement: null });
+  expect(ask([{ id: "label", text: "Agent" }])).toMatchObject({ ok: true });
+  expect(elements.find((item) => item.id === "label")).toMatchObject({ originalText: "Agent" });
+});
+
+it("names why an element read or update was refused", () => {
+  const { port, target } = drawingGuest({ getNonDeletedElements: () => [] }, () => {}, url, {
+    updateScene: vi.fn(),
+  });
+  target();
+  port.onmessage({
+    data: {
+      id: "r",
+      type: "updateElements",
+      target: "old",
+      expires: Number.MAX_SAFE_INTEGER,
+      elements: [],
+    },
+  });
+  expect(port.postMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+    ok: false,
+    reason: "guest-stale-target",
+  });
+});
