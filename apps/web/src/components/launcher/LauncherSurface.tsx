@@ -57,6 +57,7 @@ import { useLocalTab } from "./useLocalTab";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
+import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { EditorFrame } from "./FigcraftTabs";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
@@ -475,6 +476,15 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   )
                 ) : isAppTab(app.id) ? (
                   <>
+                    {isLocalWebId(app.id) ? (
+                      <LocalWebEditMenu
+                        appId={app.id}
+                        name={app.name}
+                        actionsHost={localAppActions}
+                        visible={show && !listing && !pickerOpen && active === app.id}
+                        reload={() => reloadEdition(app.id)}
+                      />
+                    ) : null}
                     {app.id === "code-server" ? (
                       <CodeServerActions
                         actionsHost={localAppActions}

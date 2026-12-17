@@ -1,0 +1,126 @@
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  AuthOrchestrationOperateScope,
+  type EditorPrepareSourceRequest,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { isAbsolutePath } from "@t3tools/shared/path";
+import { useLauncherThreads } from "~/launcherThreadTabs";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { readProject, readThreadShell } from "~/state/entities";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { readEnvironmentScope } from "~/state/session";
+import { prepareEditorSource, sourceEditor } from "./editorFeatureRequest";
+import { activeEditorChat } from "./library";
+import { hasSource } from "./sourceClient";
+import { preparedSourceCheckout, preparedSourceWorkspace, rememberSourceDraft } from "./sourceTurn";
+
+// An app has one managed checkout. Changing the foreground tab doesn't stop
+// the previous provider from editing it.
+const preparing = new Set<string>();
+export function editorSourceBusy(id: string, ref: ScopedThreadRef) {
+  return preparing.has(id) || otherChatActive(id, ref);
+}
+function otherChatActive(id: string, ref: ScopedThreadRef) {
+  const prior = decisions.get(id);
+  const owner = prior && "workspace" in prior.result ? parseScopedThreadKey(prior.thread) : null;
+  if (
+    owner &&
+    owner.environmentId === ref.environmentId &&
+    owner.threadId !== ref.threadId &&
+    readThreadShell(owner)?.runtime?.activeRunId === prior?.run
+  )
+    return true;
+  for (const [key, tabs] of useLauncherThreads.getState()) {
+    if (!tabs.tabs.includes(`editor:${id}`)) continue;
+    const other = parseScopedThreadKey(key);
+    if (
+      other?.environmentId === ref.environmentId &&
+      other.threadId !== ref.threadId &&
+      readThreadShell(other)?.runtime?.activeRunId
+    )
+      return true;
+  }
+  return false;
+}
+
+// Remember the decision for this message, including Cancel. A duplicate
+// tool invocation must neither prompt again nor replace a clean baseline.
+const decisions = new Map<
+  string,
+  {
+    message: string;
+    run: string;
+    thread: string;
+    result: { workspace: string } | { reason: string };
+  }
+>();
+
+export async function prepareAttachedSource(
+  ref: ScopedThreadRef,
+  input: EditorPrepareSourceRequest,
+  visible: () => boolean,
+) {
+  const { appId, projectId, runId, messageId } = input;
+  const key = scopedThreadKey(ref);
+  const tab = useLauncherThreads.getState().get(key);
+  const project = { environmentId: ref.environmentId, projectId };
+  const root = readProject(project)?.workspaceRoot;
+  const current = () => {
+    const chat = readThreadShell(ref);
+    return (
+      visible() &&
+      hasSource &&
+      !!sourceEditor(appId) &&
+      activeEditorChat() === appId &&
+      tab?.active === "editor:" + appId &&
+      useLauncherThreads.getState().get(key) === tab &&
+      appAtomRegistry.get(localEnvironmentIdAtom) === ref.environmentId &&
+      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) &&
+      !!root &&
+      readProject(project)?.workspaceRoot === root &&
+      chat?.projectId === projectId &&
+      chat.runtime?.activeRunId === runId &&
+      !chat.linkOrigin &&
+      !chat.delegatedFrom &&
+      !chat.worktreePath &&
+      chat.interactionMode === "default" &&
+      (chat.runtimeMode === "auto" || chat.runtimeMode === "full-access")
+    );
+  };
+  if (!current()) return { reason: "stale" };
+  if (editorSourceBusy(appId, ref)) return { reason: "busy" };
+  const previous = decisions.get(appId);
+  const checkout = preparedSourceCheckout(appId, ref.threadId);
+  if (previous?.message === messageId && previous.run === runId && previous.thread === key) {
+    if ("reason" in previous.result) return previous.result;
+    return checkout === previous.result.workspace &&
+      preparedSourceWorkspace(messageId, appId) === checkout
+      ? previous.result
+      : { reason: "stale" };
+  }
+  preparing.add(appId);
+  try {
+    const prepared = await prepareEditorSource(appId, current, checkout ?? undefined);
+    if (typeof prepared === "string") {
+      const result = { reason: prepared };
+      decisions.set(appId, { message: messageId, run: runId, thread: key, result });
+      return result;
+    }
+    if (!current() || otherChatActive(appId, ref) || !isAbsolutePath(prepared.workspace))
+      return { reason: "stale" };
+    await rememberSourceDraft(
+      prepared.workspace,
+      messageId,
+      appId,
+      prepared.baseline,
+      ref.threadId,
+    );
+    if (!current()) return { reason: "stale" };
+    const result = { workspace: prepared.workspace };
+    decisions.set(appId, { message: messageId, run: runId, thread: key, result });
+    return result;
+  } finally {
+    preparing.delete(appId);
+  }
+}
