@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./framePaint": {
+      "types": "./src/framePaint.ts",
+      "import": "./src/framePaint.ts"
+    },
     "./buildVersion": {
       "types": "./src/buildVersion.ts",
       "import": "./src/buildVersion.ts"
