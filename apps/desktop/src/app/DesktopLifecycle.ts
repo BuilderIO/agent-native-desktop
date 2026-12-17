@@ -409,12 +409,26 @@ export const make = DesktopLifecycle.of({
         Effect.ignore,
         Effect.forkScoped,
       );
-      yield* addScopedListener(process, "SIGINT", () => {
-        quitFromSystem("SIGINT", runEffect, quit);
-      });
-      yield* addScopedListener(process, "SIGTERM", () => {
-        quitFromSystem("SIGTERM", runEffect, quit);
-      });
+      const signals = [
+        ["SIGINT", () => quitFromSystem("SIGINT", runEffect, quit)],
+        ["SIGTERM", () => quitFromSystem("SIGTERM", runEffect, quit)],
+      ] as const;
+      for (const [signal, listener] of signals) yield* addScopedListener(process, signal, listener);
+      // Once ready, Electron's handler replaces Node's: it quits through before-quit, asking about
+      // unsaved work on windows nobody may see. Re-adding only these listeners reinstalls Node's;
+      // it also drops NodeRuntime.runMain's, which would interrupt the app mid-quit.
+      yield* electronApp.whenReady.pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            for (const [signal, listener] of signals) {
+              process.removeAllListeners(signal);
+              process.on(signal, listener);
+            }
+          }),
+        ),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
     }
 
     // Unscoped: the app scope closes before Electron exits, and every exit path must run this.
