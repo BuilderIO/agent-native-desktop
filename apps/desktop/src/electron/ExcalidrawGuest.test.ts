@@ -1432,6 +1432,70 @@ it("announces a fingerprint of the board's elements that a reload of the same dr
   expect(latest(empty)).toMatch(/^0:/);
 });
 
+it("brings a created batch into view without zooming in, and zooms out only to fit a big one", () => {
+  const scene: { id: string; x: number; y: number; width: number; height: number }[] = [
+    { id: "old", x: 0, y: 0, width: 100, height: 80 },
+  ];
+  let count = 0;
+  const insert = vi.fn(
+    (options: {
+      elements: { x: number; y: number; width: number; height: number }[];
+      position: { clientX: number; clientY: number };
+    }) => {
+      for (const element of options.elements)
+        scene.push({ ...element, id: "new" + ++count, x: element.x, y: element.y });
+    },
+  );
+  const scrollToContent = vi.fn();
+  const root = { querySelector: () => ({}) };
+  const editor = {
+    excalidrawContainerRef: { current: root },
+    state: {
+      scrollX: 0,
+      scrollY: 0,
+      zoom: { value: 1 },
+      offsetLeft: 0,
+      offsetTop: 0,
+      width: 800,
+      height: 600,
+    },
+    scene: { getNonDeletedElements: () => scene },
+    store: {},
+    addElementsFromPasteOrLibrary: insert,
+    scrollToContent,
+  };
+  Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+  NodeVM.runInNewContext(excalidrawGuestScript(origin, url)!, {
+    window: Object.assign(new EventTarget(), { parent: { postMessage: vi.fn() } }),
+    document: { querySelector: () => root, hidden: false },
+    location: { href: url },
+    crypto: { randomUUID: () => "fixture" },
+    IntersectionObserver: class {
+      observe() {}
+    },
+  });
+  const marker = { drawingBatch: "fixture" };
+  const paste = (box: { x: number; y: number; width: number; height: number }) =>
+    editor.addElementsFromPasteOrLibrary({
+      elements: [{ type: "rectangle", ...box, customData: marker }],
+      position: "cursor",
+    });
+  // Lands inside the window: nothing moves.
+  paste({ x: 200, y: 200, width: 100, height: 60 });
+  expect(scrollToContent).not.toHaveBeenCalled();
+  // Lands below the bottom edge: scrolled into view at the person's zoom.
+  paste({ x: 200, y: 2000, width: 100, height: 60 });
+  expect(scrollToContent).toHaveBeenCalledTimes(1);
+  expect(scrollToContent.mock.calls[0]![0]).toEqual([expect.objectContaining({ id: "new2" })]);
+  expect(scrollToContent.mock.calls[0]![1]).toMatchObject({ fitToViewport: false, maxZoom: 1 });
+  // Bigger than the window: zoom out only as far as needed to fit, never in.
+  paste({ x: 200, y: 3000, width: 2400, height: 1200 });
+  expect(scrollToContent).toHaveBeenCalledTimes(2);
+  expect(scrollToContent.mock.calls[1]![1]).toMatchObject({ fitToViewport: true, maxZoom: 1 });
+  // Existing work is never moved.
+  expect(scene[0]).toEqual({ id: "old", x: 0, y: 0, width: 100, height: 80 });
+});
+
 it("refuses an agent edit mid drag, resize or rotate, changes nothing, and applies once on release", () => {
   type Item = Record<string, unknown> & { id: string; version: number };
   let elements: Item[] = [

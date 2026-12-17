@@ -233,7 +233,13 @@ function installDrawing(origin: string, url: string) {
         offsetLeft: number;
         offsetTop: number;
         viewBackgroundColor?: string;
+        width?: number;
+        height?: number;
       };
+      scrollToContent?(
+        target: SceneElement[],
+        options: { fitToViewport?: boolean; viewportZoomFactor?: number; maxZoom?: number },
+      ): void;
       scene: {
         getSelectedElements(state: unknown): Position[];
         getNonDeletedElements(): SceneElement[];
@@ -721,7 +727,8 @@ function installDrawing(origin: string, url: string) {
           if (collides) y += ceiling - bottom - 32;
         }
         const { zoom, scrollX, scrollY, offsetLeft, offsetTop } = editor.state;
-        return insert.call(editor, {
+        const known = new Set(existing.map((e) => e.id));
+        const placed = insert.call(editor, {
           ...options,
           elements,
           position: {
@@ -729,6 +736,30 @@ function installDrawing(origin: string, url: string) {
             clientY: (y + scrollY) * zoom.value + offsetTop,
           },
         });
+        // The batch lands at scene coordinates, which can be off screen. Bring it into view,
+        // zooming out only when it cannot fit at the person's own zoom.
+        const added = editor.scene.getNonDeletedElements().filter((e) => !known.has(e.id));
+        const { width, height } = editor.state;
+        if (added.length && width && height && typeof editor.scrollToContent === "function") {
+          const box = batchBounds(added);
+          const view = editor.state;
+          const left = -view.scrollX;
+          const top = -view.scrollY;
+          const inside =
+            box.left >= left &&
+            box.top >= top &&
+            box.right <= left + width / view.zoom.value &&
+            box.bottom <= top + height / view.zoom.value;
+          if (!inside)
+            editor.scrollToContent(added, {
+              fitToViewport:
+                (box.right - box.left) * view.zoom.value > width * 0.9 ||
+                (box.bottom - box.top) * view.zoom.value > height * 0.9,
+              viewportZoomFactor: 0.9,
+              maxZoom: view.zoom.value,
+            });
+        }
+        return placed;
       };
     }
     // On Mac both bracket actions match Cmd+Option and the editor cancels
