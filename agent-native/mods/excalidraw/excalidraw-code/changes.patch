@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 000000000..3b43e7b72
+index 000000000..94d498f33
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,264 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -12,6 +12,7 @@ index 000000000..3b43e7b72
 +  CODE_LANGUAGES,
 +  createCodeWindowElements,
 +  CODE_WINDOW_PALETTE_INSET,
++  CODE_WINDOW_BOTTOM_INSET,
 +  CODE_WINDOW_RIGHT_INSET,
 +  CODE_WINDOW_TOOLBAR_INSET,
 +  findClearCodeWindowPosition,
@@ -57,14 +58,15 @@ index 000000000..3b43e7b72
 +    const inset = app.device.editor.isMobile
 +      ? 0
 +      : CODE_WINDOW_PALETTE_INSET / zoom;
-+    // The top toolbar and the right tool strip stay clear at every width.
++    // The top toolbar, the right tool strip and the bottom controls stay clear at every width.
 +    const top = CODE_WINDOW_TOOLBAR_INSET / zoom;
 +    const right = CODE_WINDOW_RIGHT_INSET / zoom;
++    const bottom = CODE_WINDOW_BOTTOM_INSET / zoom;
 +    const viewport = {
 +      x: topLeft.x + inset,
 +      y: topLeft.y + top,
 +      width: appState.width / zoom - inset - right,
-+      height: appState.height / zoom - top,
++      height: appState.height / zoom - top - bottom,
 +    };
 +    // A narrow window shrinks to stay readable instead of spilling out of the view.
 +    const width = Math.round(
@@ -479,10 +481,10 @@ index 70c4d3d63..92aff2764 100644
        CONTEXT_MENU_SEPARATOR,
 diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts
 new file mode 100644
-index 000000000..8eac9a07b
+index 000000000..676abe69e
 --- /dev/null
 +++ b/packages/excalidraw/element/codeWindow.ts
-@@ -0,0 +1,1213 @@
+@@ -0,0 +1,1224 @@
 +import { FONT_FAMILY, SVG_NS } from "../constants";
 +import { arrayToMap, getFontFamilyString, getFontString } from "../utils";
 +import { newElement, newTextElement } from "./newElement";
@@ -1635,6 +1637,7 @@ index 000000000..8eac9a07b
 +// The top toolbar (1rem from the top, about 3.5rem tall, plus a gap) and the right tool strip.
 +export const CODE_WINDOW_TOOLBAR_INSET = 88;
 +export const CODE_WINDOW_RIGHT_INSET = 72;
++export const CODE_WINDOW_BOTTOM_INSET = 72;
 +const PLACEMENT_GAP = 24;
 +const PLACEMENT_STEP = 40;
 +
@@ -1642,7 +1645,7 @@ index 000000000..8eac9a07b
 +
 +// Finds where a new window of this size fits without covering existing art. The preferred spot
 +// wins when it is clear. Otherwise the nearest clear spot inside the viewport, and finally the
-+// space below everything. Existing elements are never moved.
++// visible area cascaded so it stays on screen. Existing elements are never moved.
 +export const findClearCodeWindowPosition = ({
 +  elements,
 +  viewport,
@@ -1691,10 +1694,20 @@ index 000000000..8eac9a07b
 +  if (spot) {
 +    return { x: spot.x, y: spot.y };
 +  }
-+  const [, , , maxY] = getCommonBounds(
-+    elements.filter((element) => !element.isDeleted),
-+  );
-+  return { x: preferred.x, y: Math.round(maxY + PLACEMENT_GAP * 2) };
++  // No clear spot fits in view. Cascade inside the visible area, one step per window already
++  // there, so the new window is never pushed off screen.
++  const placed = elements.filter(
++    (element) =>
++      !element.isDeleted &&
++      element.type !== "text" &&
++      getCodeWindowMeta(element),
++  ).length;
++  const rangeX = Math.max(0, viewport.width - size.width);
++  const rangeY = Math.max(0, viewport.height - size.height);
++  return {
++    x: Math.round(viewport.x + ((placed * PLACEMENT_STEP) % (rangeX + 1))),
++    y: Math.round(viewport.y + ((placed * PLACEMENT_STEP) % (rangeY + 1))),
++  };
 +};
 diff --git a/packages/excalidraw/element/textElement.ts b/packages/excalidraw/element/textElement.ts
 index de948d9ce..7183cda9e 100644
@@ -2028,16 +2041,17 @@ index a7570862d..e5666c022 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..a346e35c3
+index 000000000..c169676fb
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,339 @@
+@@ -0,0 +1,380 @@
 +import React from "react";
 +import { Excalidraw } from "../index";
 +import { KEYS } from "../keys";
 +import { CaptureUpdateAction } from "../store";
 +import { actionInsertCodeWindow } from "../actions/actionCodeWindow";
 +import {
++  CODE_WINDOW_BOTTOM_INSET,
 +  CODE_WINDOW_RIGHT_INSET,
 +  CODE_WINDOW_TOOLBAR_INSET,
 +  createCodeWindowElements,
@@ -2220,7 +2234,7 @@ index 000000000..a346e35c3
 +
 +  it("shrinks to fit a narrow view and still avoids art", () => {
 +    act(() => {
-+      h.setState({ width: 390, height: 700 });
++      h.setState({ width: 390, height: 1000 });
 +    });
 +    h.app.device = {
 +      ...h.app.device,
@@ -2264,7 +2278,7 @@ index 000000000..a346e35c3
 +      const art = API.createElement({
 +        type: "rectangle",
 +        x: left,
-+        y: top + 300,
++        y: top + 420,
 +        width: 484,
 +        height: 2000,
 +      });
@@ -2279,6 +2293,39 @@ index 000000000..a346e35c3
 +      expect(overlaps(box, art)).toBe(false);
 +      const kept = h.elements.find((element) => element.id === art.id)!;
 +      expect([kept.x, kept.y]).toEqual([before.x, before.y]);
++    });
++
++    it("keeps three consecutive windows fully inside the safe view at 484x854", () => {
++      act(() => {
++        h.setState({ width: 484, height: 854 });
++      });
++      h.app.device = {
++        ...h.app.device,
++        editor: { ...h.app.device.editor, isMobile: true },
++      };
++      const left = -h.state.scrollX;
++      const top = -h.state.scrollY;
++      const boxes = [
++        insertCodeWindow(),
++        insertCodeWindow(),
++        insertCodeWindow(),
++      ];
++      expect(new Set(boxes.map((box) => box.id)).size).toBe(3);
++      for (const box of boxes) {
++        expect(box.y).toBeGreaterThanOrEqual(top + CODE_WINDOW_TOOLBAR_INSET);
++        expect(box.y + box.height).toBeLessThanOrEqual(
++          top + 854 - CODE_WINDOW_BOTTOM_INSET,
++        );
++        expect(box.x).toBeGreaterThanOrEqual(left);
++        expect(box.x + box.width).toBeLessThanOrEqual(
++          left + 484 - CODE_WINDOW_RIGHT_INSET,
++        );
++      }
++      // Earlier windows never move.
++      expect(h.elements.find((el) => el.id === boxes[0].id)).toMatchObject({
++        x: boxes[0].x,
++        y: boxes[0].y,
++      });
 +    });
 +
 +    it("keeps the insets on an empty narrow board and scales them with zoom", () => {
@@ -2296,7 +2343,7 @@ index 000000000..a346e35c3
 +    });
 +  });
 +
-+  it("goes below the drawing when art fills the whole view", () => {
++  it("cascades inside the view when art fills the whole view", () => {
 +    const { x, y } = sceneCenter();
 +    const wall = API.createElement({
 +      type: "rectangle",
@@ -2307,15 +2354,22 @@ index 000000000..a346e35c3
 +    });
 +    API.setElements([wall]);
 +    const box = insertCodeWindow();
-+    expect(overlaps(box, wall)).toBe(false);
-+    expect(box.y).toBeGreaterThanOrEqual(wall.y + wall.height);
++    const left = -h.state.scrollX;
++    const top = -h.state.scrollY;
++    expect(box.y).toBeGreaterThanOrEqual(top + CODE_WINDOW_TOOLBAR_INSET);
++    expect(box.y + box.height).toBeLessThanOrEqual(
++      top + h.state.height - CODE_WINDOW_BOTTOM_INSET,
++    );
++    expect(box.x + box.width).toBeLessThanOrEqual(
++      left + h.state.width - CODE_WINDOW_RIGHT_INSET,
++    );
 +  });
 +
 +  describe("beside the properties palette", () => {
 +    const PALETTE = 232;
 +    const split = () => {
 +      act(() => {
-+        h.setState({ width: 844, height: 800 });
++        h.setState({ width: 844, height: 900 });
 +      });
 +    };
 +
