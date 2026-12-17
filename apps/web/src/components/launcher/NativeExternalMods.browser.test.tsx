@@ -136,3 +136,57 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
   expect(confirm).toHaveBeenCalledOnce();
   expect(source).toHaveBeenLastCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
 });
+
+it("clears busy state on prompt edit failure, rollback cancellation, and rollback failure", async () => {
+  source.mockReset();
+  confirm.mockReset();
+  rememberNativeInstall.mockReset();
+  openPromptChat.mockReset();
+
+  source.mockImplementation(async (req: { action: string }) => {
+    if (req.action === "nativeExternalStatus") {
+      return {
+        nativeExternal: makeStatus("zed", { installed: true, canRollbackEdit: true }),
+      };
+    }
+    if (req.action === "nativeExternalPrepareEdit") {
+      throw new Error("Invalid settings.json");
+    }
+    if (req.action === "nativeExternalRollbackEdit") {
+      throw new Error("Backup missing");
+    }
+    return {
+      nativeExternal: makeStatus("zed", { installed: true, canRollbackEdit: true }),
+    };
+  });
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zed" appName="Zed" />
+    </GTProvider>,
+  );
+
+  const customize = screen.getByRole("button", { name: "Customize with a prompt" });
+  const undo = screen.getByRole("button", { name: "Undo prompt edits" });
+  await expect.element(customize).toBeEnabled();
+  await expect.element(undo).toBeEnabled();
+
+  // Rejection during prompt customization shows error and re-enables buttons.
+  await customize.click();
+  await expect.element(screen.getByText("Invalid settings.json")).toBeVisible();
+  await expect.element(customize).toBeEnabled();
+  await expect.element(undo).toBeEnabled();
+
+  // Cancelling rollback confirmation returns early without calling IPC and re-enables buttons.
+  confirm.mockResolvedValueOnce(false);
+  await undo.click();
+  await expect.element(undo).toBeEnabled();
+  expect(source).not.toHaveBeenCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
+
+  // Rejection during rollback shows error and re-enables buttons.
+  confirm.mockResolvedValueOnce(true);
+  await undo.click();
+  await expect.element(screen.getByText("Backup missing")).toBeVisible();
+  await expect.element(undo).toBeEnabled();
+  await expect.element(customize).toBeEnabled();
+});

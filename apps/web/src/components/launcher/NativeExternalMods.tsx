@@ -73,51 +73,62 @@ export function NativeExternalDetailMods({
     setState(await nativeExternalSetMod(appId, modId, enabled));
   }
 
-  async function customizeWithPrompt() {
+  function customizeWithPrompt() {
     if (busyEdit) return;
     setBusyEdit("edit");
     setError("");
     setNotice("");
-    try {
-      await ensureInstalled();
-      const session = await nativeExternalPrepareEdit(appId);
-      setState(session.status);
-      await openPromptChat(session.workspace, session.prompt);
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : gt("Could not start prompt editing for {name}.", { name: appName }),
-      );
-    } finally {
-      setBusyEdit(null);
-    }
+    void ensureInstalled()
+      .then(() => nativeExternalPrepareEdit(appId))
+      .then((session) => {
+        setState(session.status);
+        return openPromptChat(session.workspace, session.prompt);
+      })
+      .then(
+        () => undefined,
+        (cause: unknown) => {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : gt("Could not start prompt editing for {name}.", { name: appName }),
+          );
+        },
+      )
+      .finally(() => {
+        setBusyEdit(null);
+      });
   }
 
-  async function rollbackPromptEdits() {
+  function rollbackPromptEdits() {
     if (busyEdit) return;
-    const confirmed = await requestConfirmDialog(
-      gt("Restore your previous isolated {name} profile files? Starter mods stay as toggled.", {
-        name: appName,
-      }),
-    );
-    if (!confirmed) return;
     setBusyEdit("rollback");
     setError("");
     setNotice("");
-    try {
-      const next = await nativeExternalRollbackEdit(appId);
-      setState(next);
-      setNotice(gt("Restored previous {name} profile files.", { name: appName }));
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : gt("Could not restore {name} profile files.", { name: appName }),
-      );
-    } finally {
-      setBusyEdit(null);
-    }
+    void requestConfirmDialog(
+      gt("Restore your previous isolated {name} profile files? Starter mods stay as toggled.", {
+        name: appName,
+      }),
+    )
+      .then((confirmed) => {
+        if (!confirmed) return;
+        return nativeExternalRollbackEdit(appId).then((next) => {
+          setState(next);
+          setNotice(gt("Restored previous {name} profile files.", { name: appName }));
+        });
+      })
+      .then(
+        () => undefined,
+        (cause: unknown) => {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : gt("Could not restore {name} profile files.", { name: appName }),
+          );
+        },
+      )
+      .finally(() => {
+        setBusyEdit(null);
+      });
   }
 
   const copyById = new Map(listing?.mods.map((mod) => [mod.id, mod]) ?? []);
@@ -159,18 +170,13 @@ export function NativeExternalDetailMods({
             size="sm"
             variant="outline"
             disabled={!state?.supported || !!busyEdit}
-            onClick={() => void customizeWithPrompt()}
+            onClick={customizeWithPrompt}
           >
             <MessageSquareIcon className="size-3.5" />
             {busyEdit === "edit" ? gt("Opening chat…") : gt("Customize with a prompt")}
           </Button>
           {state?.canRollbackEdit ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!!busyEdit}
-              onClick={() => void rollbackPromptEdits()}
-            >
+            <Button size="sm" variant="ghost" disabled={!!busyEdit} onClick={rollbackPromptEdits}>
               <RotateCcwIcon className="size-3.5" />
               {busyEdit === "rollback" ? gt("Restoring…") : gt("Undo prompt edits")}
             </Button>
