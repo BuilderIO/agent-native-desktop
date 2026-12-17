@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Electron from "electron";
+import { confirmDiscardUnsavedEditors, watchUnsavedEditors } from "./UnsavedEditors.ts";
 import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
 import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
 import { trackEditTarget } from "./EditTarget.ts";
@@ -1221,7 +1222,8 @@ export const make = Effect.gen(function* () {
     window.on("close", () => {
       runFork(flushBoundsPersist);
     });
-    protectWorkspaceWindowClose(window);
+    watchUnsavedEditors(window);
+    protectWorkspaceWindowClose(window, (host) => confirmDiscardUnsavedEditors([host], "close"));
 
     if (environment.platform === "darwin") {
       // Mouse drivers can deliver Back/Forward as macOS swipe gestures instead of buttons.

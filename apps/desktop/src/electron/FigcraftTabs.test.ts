@@ -52,8 +52,12 @@ function editor() {
   let setVisible!: (visible: boolean) => void;
   const scheduled = new Set<() => void>();
   let reply = Promise.withResolvers<unknown>();
+  const posted: { syncId?: number }[] = [];
   const parent = {
-    postMessage: (message: unknown, target: string) => reply.resolve({ message, target }),
+    postMessage: (message: unknown, target: string) => {
+      posted.push(message as { syncId?: number });
+      reply.resolve({ message, target });
+    },
   };
   const uiInspect = vi.fn(async () => ui);
   const script = figcraftTabsScript(url, pin, origin)!;
@@ -123,6 +127,7 @@ function editor() {
     downloadDone,
     scheduled,
     nextReply,
+    posted,
   };
 }
 
@@ -317,3 +322,36 @@ it.each(["copy", "paste", "keydown", "pointerdown", "agentNative.download"])(
     expect(await probe()).toBe(false);
   },
 );
+
+const syncRequest = (syncId: number) => ({
+  data: { channel: "figcraft:tabs", action: "sync", syncId },
+});
+
+it("echoes the request id on a sync reply, even when nothing changed", async () => {
+  const { check, send, docs, nextReply } = editor();
+  await check("sync");
+  const reply = nextReply();
+  send("sync", undefined, syncRequest(7));
+  expect(await reply).toMatchObject({ message: { documents: docs, syncId: 7 } });
+  const again = nextReply();
+  send("sync", undefined, syncRequest(8));
+  expect(await again).toMatchObject({ message: { documents: docs, syncId: 8 } });
+});
+
+it("answers a sync only after a read already in flight, so the reply reflects the edit", async () => {
+  const { check, send, docs, pointerUp, scheduled, uiInspect, posted, ui } = editor();
+  await check("sync");
+  posted.length = 0;
+  const gate = Promise.withResolvers<typeof ui>();
+  uiInspect.mockImplementationOnce(() => gate.promise);
+  pointerUp();
+  const [refresh] = scheduled;
+  scheduled.clear();
+  refresh!();
+  docs[1]!.dirty = true;
+  send("sync", undefined, syncRequest(9));
+  expect(posted).toHaveLength(0);
+  gate.resolve(ui);
+  await vi.waitFor(() => expect(posted.some((message) => message.syncId === 9)).toBe(true));
+  expect(posted.map((message) => message.syncId)).toEqual([undefined, 9]);
+});

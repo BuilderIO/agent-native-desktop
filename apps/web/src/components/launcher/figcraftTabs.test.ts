@@ -57,3 +57,53 @@ it("accepts only the mounted editor and drops the unified strip on invalid state
   reply([doc]);
   expect(publish).toHaveBeenLastCalledWith(null);
 });
+
+it("resolves a sync only on the reply that echoes its own id", async () => {
+  vi.useFakeTimers();
+  try {
+    const origin = "t3code://figcraft.artcraft.invalid";
+    const host = new EventTarget() as Window;
+    const postMessage = vi.fn();
+    const guest = { postMessage, focus: vi.fn() } as unknown as Window;
+    const publish = vi.fn<Parameters<typeof connectFigcraft>[3]>();
+    const disconnect = connectFigcraft(host, guest, origin, publish, vi.fn(), vi.fn());
+    const channel = "figcraft:tabs";
+    const reply = (dirty: boolean, syncId?: number) =>
+      host.dispatchEvent(
+        Object.assign(new Event("message"), {
+          source: guest,
+          origin,
+          data: {
+            channel,
+            documents: [{ id: 1, active: true, dirty, name: "Drawing" }],
+            ...(syncId === undefined ? {} : { syncId }),
+          },
+        }),
+      );
+    reply(false);
+    const session = publish.mock.lastCall![0]!;
+    postMessage.mockClear();
+
+    let settled: boolean | undefined;
+    const answered = session.sync().then((ok) => (settled = ok));
+    const request = postMessage.mock.calls[0]![0] as { action: string; syncId: number };
+    expect(request).toMatchObject({ channel, action: "sync", syncId: expect.any(Number) });
+
+    // An older read finishing late is clean and carries no id, or an older one.
+    reply(false);
+    reply(false, request.syncId - 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBeUndefined();
+
+    reply(true, request.syncId);
+    expect(await answered).toBe(true);
+    expect(publish.mock.lastCall![0]!.documents[0]!.dirty).toBe(true);
+
+    const silent = session.sync();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await silent).toBe(false);
+    disconnect();
+  } finally {
+    vi.useRealTimers();
+  }
+});
