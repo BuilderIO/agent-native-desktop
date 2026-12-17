@@ -235,6 +235,26 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
   return result.response === 0 && !owner?.isDestroyed();
 }
 
+// A window the user hid (Cmd+H) keeps the request waiting rather than declining it; the sheet
+// opens when the window is next shown. Closing the window or cancelling the request ends the wait.
+function waitUntilShown(parent: Electron.BrowserWindow, signal?: AbortSignal) {
+  return new Promise<boolean>((resolve) => {
+    const finish = (shown: boolean) => {
+      parent.off("show", onShow);
+      parent.off("closed", onClosed);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(shown);
+    };
+    const onShow = () => finish(!parent.isDestroyed() && parent.isFocusable());
+    const onClosed = () => finish(false);
+    const onAbort = () => finish(false);
+    parent.on("show", onShow);
+    parent.on("closed", onClosed);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
 async function confirmEditorSetup(
   plan: EditorSetupPlan,
   owner?: Electron.WebContents,
@@ -276,10 +296,12 @@ async function confirmEditorSetup(
     cancelId: 1,
   };
   if (parent && !parent.isDestroyed()) {
-    // A window that cannot take focus, or one that is hidden rather than minimized, was kept out
-    // of sight on purpose. Showing a sheet for it would bring the whole app to the front, so
-    // decline: nothing is installed without the user seeing and approving this prompt.
-    if (!parent.isFocusable() || (!parent.isVisible() && !parent.isMinimized())) return false;
+    // A window that cannot take focus is kept out of reach on purpose, so decline: nothing is
+    // installed without the user seeing and approving this prompt.
+    if (!parent.isFocusable()) return false;
+    // A hidden window is not brought to the front for the sheet; wait until the user shows it.
+    if (!parent.isVisible() && !parent.isMinimized() && !(await waitUntilShown(parent, signal)))
+      return false;
     // A sheet on a minimized or background window is never seen, so bring its window forward first.
     if (parent.isMinimized()) parent.restore();
     parent.show();
