@@ -100,8 +100,8 @@ export const univerApp: ArtcraftApp = {
   source: "https://github.com/dream-num/univer",
 };
 // These apps have no packaged build. Each is built from its pinned source on this device.
-export const isLocalBuild = (app: ArtcraftApp) =>
-  app.id === posthogApp.id || app.id === univerApp.id;
+export const isLocalBuildId = (id: string) => id === posthogApp.id || id === univerApp.id;
+export const isLocalBuild = (app: ArtcraftApp) => isLocalBuildId(app.id);
 const skylineApp: ArtcraftApp = {
   id: "skyline",
   name: "Skyline",

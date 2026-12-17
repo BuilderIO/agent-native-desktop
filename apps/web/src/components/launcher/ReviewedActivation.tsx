@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
-import { didReloadT3, useLibrary } from "./library";
+import { didReloadT3, isLocalBuildId, useLibrary } from "./library";
 import { trackLocalModRefresh } from "./localModRefresh";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { source } from "./sourceClient";
@@ -22,7 +22,7 @@ export function ReviewedActivation({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host owns the loaded guest and its document safety check.
   useEffect(() => {
     if (busy || !pending.size || attempts.has(pending)) return;
-    if (appId === "posthog" && onReload) {
+    if (isLocalBuildId(appId) && onReload) {
       attempts.add(pending);
       onReload();
       return;
