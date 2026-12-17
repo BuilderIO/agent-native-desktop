@@ -952,7 +952,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       candidates.filter((app) => !isCraft(key(app)) || craftPicks.includes(app)),
       key,
     ).slice(0, 4);
-    const rows = list(mixCraft(items, key).slice(0, browsing ? 6 : undefined));
+    // Reorder only the visible picks so Discover keeps the same six listings.
+    const rows = list(mixCraft(browsing ? items.slice(0, 6) : items, key));
     if (highlights.length >= 2) {
       return (
         <FeaturedRail
@@ -1347,29 +1348,27 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       <T>Featured mods</T>
                     </Title>
                     <div className="grid gap-x-9 @2xl:grid-cols-2">
-                      {mixCraft(modPromos, (mod) => mod.id)
-                        .slice(0, 6)
-                        .map((mod) => (
-                          <div key={mod.key} className="border-b border-border/65">
-                            <ModListing
-                              name={mod.name}
-                              summary={mod.pitch}
-                              icon={<ModArtwork id={mod.id} small />}
-                              onSelect={() => viewMod(mod.search)}
-                              action={
-                                <Button
-                                  size="sm-pill"
-                                  variant="secondary"
-                                  className="min-w-14 shrink-0"
-                                  aria-label={gt("View {name}", { name: mod.name })}
-                                  onClick={() => viewMod(mod.search)}
-                                >
-                                  {gt("View")}
-                                </Button>
-                              }
-                            />
-                          </div>
-                        ))}
+                      {mixCraft(modPromos.slice(0, 6), (mod) => mod.id).map((mod) => (
+                        <div key={mod.key} className="border-b border-border/65">
+                          <ModListing
+                            name={mod.name}
+                            summary={mod.pitch}
+                            icon={<ModArtwork id={mod.id} small />}
+                            onSelect={() => viewMod(mod.search)}
+                            action={
+                              <Button
+                                size="sm-pill"
+                                variant="secondary"
+                                className="min-w-14 shrink-0"
+                                aria-label={gt("View {name}", { name: mod.name })}
+                                onClick={() => viewMod(mod.search)}
+                              >
+                                {gt("View")}
+                              </Button>
+                            }
+                          />
+                        </div>
+                      ))}
                     </div>
                   </section>
                 ) : null}
