@@ -49,8 +49,9 @@ function editor(id: string) {
   const api = (
     win as EventTarget & {
       agentNative: {
-        comment: (name: string, doc: string, thread: string, text: string) => void;
-        response: (doc: string, thread: string) => string;
+        comment: (name: string, doc: string, thread: string, text: string, page?: string) => void;
+        response: (doc: string, thread: string, page?: string) => string;
+        suggestedColor: (doc: string, id: string) => string | undefined;
         saveDocument: (name: string, data: Uint8Array) => boolean;
         saveResult: () => string;
         selected: (raw: string) => void;
@@ -66,7 +67,11 @@ function editor(id: string) {
   return {
     connect() {
       const postMessage = vi.fn();
-      const port = { postMessage, close: vi.fn(), onmessage: (_event: { data: unknown }) => {} };
+      const port = {
+        postMessage,
+        close: vi.fn(),
+        onmessage: (_event: { data: unknown }): unknown => undefined,
+      };
       win.dispatchEvent(
         Object.assign(new Event("message"), {
           source: parent,
@@ -350,6 +355,42 @@ it("shares the selected FigCraft layer's current solid fill with a pin in the sa
   expect(request).not.toHaveBeenCalled();
 });
 
+it.each(["unchanged", "edited", "deleted", "reused on another page"])(
+  "routes a late FigCraft answer after a page switch when the pin is %s",
+  async (state) => {
+    const { receive, api, postMessage, request } = editor("figcraft").connect();
+    receive({ type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] });
+    api.selection({ documentId: "7", id: "2", kind: "frame", metadata: { count: 1 } });
+    const text = "@Local Suggest a color";
+    api.comment("Local", "7", "1", text, "10");
+    const message = postMessage.mock.calls.at(-1)![0];
+    receive({ type: "result", id: message.id, ok: true });
+
+    api.selection({ documentId: "7", id: "3", kind: "frame", metadata: { count: 1 } });
+    const original = { id: 1, text: state === "edited" ? "Never mind" : text, replies: [] };
+    const current = { id: state === "reused on another page" ? 1 : 2, text, replies: [] };
+    const replies: unknown[] = [];
+    request.mockImplementation(async (_, input) => {
+      const { command, params } = input as { command: string; params: { page?: string } };
+      if (command === "comment.list") {
+        const pins = state === "unchanged" || state === "edited" ? [original] : [];
+        if (params.page === "10") return { comments: pins };
+        return { comments: params.page === "all" ? [current, ...pins] : [current] };
+      }
+      if (command === "comment.reply") replies.push(params);
+    });
+    expect(api.response("7", "1", "10")).toContain("Local");
+    expect(api.response("7", "1", "11")).toBe("");
+    const answer = "Try #123456";
+    await receive({ type: "reply", deliveryId: message.mention.deliveryId, text: answer });
+    expect(api.response("7", "1", "10")).toBe("");
+    const live = state === "unchanged";
+    expect(replies).toEqual(live ? [{ id: 1, author: "Local (assistant)", text: answer }] : []);
+    expect(api.suggestedColor("7", "2")).toBe(live ? "#123456" : undefined);
+    expect(api.suggestedColor("7", "3")).toBeUndefined();
+  },
+);
+
 it.each(editors)(
   "%s forwards only the addressed comment and writes the answer to its original thread",
   async (id) => {
@@ -374,10 +415,9 @@ it.each(editors)(
       .mockResolvedValueOnce({ comments: [{ id: 1, text, replies: [] }] })
       .mockResolvedValueOnce({});
     const reply = { type: "reply", deliveryId: message.mention.deliveryId, text: "Try violet." };
-    receive(reply);
-    receive(reply);
+    await Promise.all([receive(reply), receive(reply)]);
     if (id === "figcraft") {
-      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      expect(request).toHaveBeenCalledTimes(2);
       expect(request).toHaveBeenLastCalledWith("engine.execute", {
         document: 7,
         command: "comment.reply",
