@@ -432,7 +432,7 @@ export function serializeTableElementToMarkdown(table: Element): string {
 // the attribute from authored HTML.
 const MATH_SELECTOR = "[data-markdown-math]";
 
-export function mathWrapperOf(element: Element | null): Element | null {
+function mathWrapperOf(element: Element | null): Element | null {
   return element?.closest(MATH_SELECTOR) ?? null;
 }
 

@@ -1483,25 +1483,21 @@ const CITATION_REQUEST = {
 } satisfies NonNullable<TimelineProps["citationRequest"]>;
 
 describe("MessagesTimeline citations", () => {
-  it("offers Cite for text an agent sent with send_to_user", async () => {
+  it("offers no Cite when text in the chat is selected", async () => {
     const text = "The draft the next question refers to";
-    await using screen = await renderTimeline(
-      [
-        {
-          id: "sent",
-          kind: "sent-message",
-          createdAt: CREATED_AT,
-          runId: RunId.make("run-sent"),
-          text,
-        },
-      ],
-      { onCiteAssistantText: () => true },
-    );
+    await using screen = await renderTimeline([
+      {
+        id: "sent",
+        kind: "sent-message",
+        createdAt: CREATED_AT,
+        runId: RunId.make("run-sent"),
+        text,
+      },
+    ]);
     await expect.element(screen.getByText(text)).toHaveStyle({ pointerEvents: "auto" });
     await userEvent.tripleClick(screen.getByText(text));
-    await expect
-      .element(page.getByRole("button", { name: "Cite selection in composer" }))
-      .toBeVisible();
+    expect(window.getSelection()?.toString()).toContain(text);
+    expect(document.querySelector('[aria-label="Cite selection in composer"]')).toBeNull();
   });
 
   it("lands a citation present at mount under StrictMode", async () => {

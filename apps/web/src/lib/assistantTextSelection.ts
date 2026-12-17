@@ -1,7 +1,5 @@
 import { type AssistantCitation } from "@t3tools/contracts";
 
-import { mathWrapperOf } from "../markdown-clipboard";
-
 export {
   createAssistantTextSelector,
   findAssistantCitationText,
@@ -104,71 +102,6 @@ function isUsableRange(root: HTMLElement, range: Range): boolean {
     return false;
   }
   return true;
-}
-
-function isUnselectable(text: Text): boolean {
-  const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
-  const view = element?.ownerDocument?.defaultView;
-  return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
-}
-
-function selectedTextBoundary(range: Range, node: Node, last: boolean): Text | null {
-  if (!range.intersectsNode(node)) return null;
-  if (node.nodeType === 3) {
-    const text = node as Text;
-    const start = node === range.startContainer ? range.startOffset : 0;
-    const end = node === range.endContainer ? range.endOffset : text.length;
-    // Triple-click ranges include unselected text from unselectable rows and the next response.
-    return start < end && !isUnselectable(text) ? text : null;
-  }
-  for (
-    let child = last ? node.lastChild : node.firstChild;
-    child !== null;
-    child = last ? child.previousSibling : child.nextSibling
-  ) {
-    const boundary = selectedTextBoundary(range, child, last);
-    if (boundary !== null) return boundary;
-  }
-  return null;
-}
-
-export function captureAssistantTextSelection(
-  viewport: HTMLElement,
-  selection: Selection | null,
-): { source: HTMLElement; selector: AssistantTextSelector; range: Range } | null {
-  if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const range = selection.getRangeAt(0).cloneRange();
-  const first = selectedTextBoundary(range, range.commonAncestorContainer, false);
-  const last = selectedTextBoundary(range, range.commonAncestorContainer, true);
-  if (first === null || last === null) return null;
-  const source = first.parentElement?.closest<HTMLElement>("[data-assistant-citation-source]");
-  if (!source || !viewport.contains(source)) return null;
-
-  // Paragraph selection can end at the next block's offset 0 or a parent
-  // boundary. Validate the text actually selected, not that empty endpoint.
-  // An endpoint inside a formula's glyphs takes in the whole formula.
-  const startFormula = mathWrapperOf(first.parentElement);
-  const endFormula = mathWrapperOf(last.parentElement);
-  if (startFormula) range.setStartBefore(startFormula);
-  else range.setStart(first, first === range.startContainer ? range.startOffset : 0);
-  if (endFormula) range.setEndAfter(endFormula);
-  else range.setEnd(last, last === range.endContainer ? range.endOffset : last.length);
-  if (!isUsableRange(source, range)) return null;
-
-  const stream = readAssistantText(source);
-  let rawStart: number | null = null;
-  let rawEnd = 0;
-  for (const chunk of stream.chunks) {
-    if (!range.intersectsNode(chunk.node)) continue;
-    const start = range.startContainer === chunk.node ? range.startOffset : 0;
-    const end = range.endContainer === chunk.node ? range.endOffset : chunk.end - chunk.start;
-    if (start === end) continue;
-    rawStart ??= chunk.start + start;
-    rawEnd = chunk.start + end;
-  }
-  if (rawStart === null) return null;
-  const selector = createAssistantTextSelector(stream.text, rawStart, rawEnd);
-  return selector === null ? null : { source, selector, range };
 }
 
 /** How much of a response a reply carries: enough to recognise it, not to resend it. */

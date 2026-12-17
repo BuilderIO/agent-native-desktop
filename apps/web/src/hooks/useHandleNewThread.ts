@@ -45,6 +45,7 @@ import {
   resolveConfiguredDefaultModelSelection,
   resolveNewDraftStartFromOrigin,
   resolveNewThreadModelSelectionOverride,
+  resolveSourceChatModelSelection,
   threadHasStarted,
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -259,23 +260,34 @@ function createRawNewThreadHandler(router: AnyRouter) {
       projectSettings.settings.defaultModelSelection ?? null,
       targetServerSettings.defaultModelSelection ?? null,
     );
+    const pickedModelSelection =
+      carryModelSelection ??
+      (() => {
+        const sticky = useComposerDraftStore.getState();
+        return sticky.stickyActiveProvider
+          ? (sticky.stickyModelSelectionByProvider[sticky.stickyActiveProvider] ?? null)
+          : null;
+      })();
     const modSelection =
       options?.sourceMod && options.localSource && options.fresh
-        ? sourceModModel(
-            providerInstanceEntriesFor(
-              environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
-              targetServerSettings,
-              projectRef.projectId,
-            ),
-            carryModelSelection?.instanceId ??
-              useComposerDraftStore.getState().stickyActiveProvider ??
-              configuredDefaultModelSelection?.instanceId ??
-              resolveProjectDefaultProviderModelSelection(
+        ? resolveSourceChatModelSelection(
+            pickedModelSelection,
+            sourceModModel(
+              providerInstanceEntriesFor(
                 environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
                 targetServerSettings,
                 projectRef.projectId,
-              )?.instanceId ??
-              null,
+              ),
+              carryModelSelection?.instanceId ??
+                useComposerDraftStore.getState().stickyActiveProvider ??
+                configuredDefaultModelSelection?.instanceId ??
+                resolveProjectDefaultProviderModelSelection(
+                  environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+                  targetServerSettings,
+                  projectRef.projectId,
+                )?.instanceId ??
+                null,
+            ),
           )
         : null;
     const fallbackResolution = resolveNewThreadModelSelection({
