@@ -1072,17 +1072,17 @@ export async function acquireById(id: string, action: "get" | "open") {
 
 export async function acquire(
   app: ArtcraftApp,
-  request: "get" | "open" | "storeOpen" | "check",
+  request: "get" | "open" | "storeGet" | "storeOpen" | "check",
   modId?: string,
   retryStartup = false,
   beforeOpen?: () => Promise<void>,
   prerequisite?: AbortSignal,
 ) {
-  const action = request === "storeOpen" ? "open" : request;
+  const action = request === "storeOpen" ? "open" : request === "storeGet" ? "get" : request;
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (current && prerequisite) return;
-  const rememberStore = request === "storeOpen" ? captureStore?.(app.id) : undefined;
+  const rememberStore = request.startsWith("store") ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.
@@ -1110,7 +1110,9 @@ export async function acquire(
     : null;
   if (readiness) openingForMods.set(app.id, readiness);
   const opening =
-    request === "storeOpen" && !isNativeApp(app) ? { id: app.id, name: app.name } : null;
+    request === "storeOpen" && !beforeOpen && !isNativeApp(app)
+      ? { id: app.id, name: app.name }
+      : null;
   patch({ busy: app.id, error: "", ...(opening && { opening }) });
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
