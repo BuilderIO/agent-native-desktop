@@ -17,6 +17,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
+import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
@@ -193,7 +194,7 @@ function AppTab({
   name,
   visible,
 }: {
-  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode";
+  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode" | LocalWebId;
   name: string;
   visible: boolean;
 }) {
@@ -206,7 +207,9 @@ function AppTab({
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
         : id === "opencode"
           ? gt("OpenCode stopped. Reopen it to continue.")
-          : gt("Could not open this app. Try again."),
+          : isLocalWebId(id)
+            ? gt("{name} stopped. Reopen it to continue.", { name })
+            : gt("Could not open this app. Try again."),
     ),
   );
   const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
@@ -230,7 +233,9 @@ function AppTab({
       appName: name,
       kind: "app-tab",
       routeKind:
-        id === "hyperframes" || id === "plannotator" || id === "opencode" ? "local" : "hosted",
+        id === "hyperframes" || id === "plannotator" || id === "opencode" || isLocalWebId(id)
+          ? "local"
+          : "hosted",
       token: `${id}:open`,
     });
   }, [visible, id, name, feedback, closedReason]);
@@ -275,7 +280,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
   const reloadEdition = async (id: string) => {
-    if (id === "hyperframes" || id === "opencode") {
+    if (id === "hyperframes" || id === "opencode" || isLocalWebId(id)) {
       try {
         await source({ action: "close", id });
         const reply = await source({ action: "open", id });
@@ -285,7 +290,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           id,
           id === "opencode"
             ? gt("OpenCode stopped. Reopen it to continue.")
-            : gt("HyperFrames stopped. Reopen it to continue editing."),
+            : isLocalWebId(id)
+              ? gt("{name} stopped. Reopen it to continue.", {
+                  name: tabs.find((entry) => entry.app.id === id)?.app.name ?? "",
+                })
+              : gt("HyperFrames stopped. Reopen it to continue editing."),
         );
         return;
       }

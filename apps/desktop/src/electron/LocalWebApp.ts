@@ -1,0 +1,350 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The launcher owns a private, pinned release of each local web app and its profile. The profile is user data.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
+import { bindAppGateway } from "./AppGateway.ts";
+import { createAppTab } from "./AppTab.ts";
+import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
+import type { LocalWebLaunchContext, LocalWebManifest, LocalWebMod } from "./LocalWebManifest.ts";
+import { intelMac } from "./MacToolReleases.ts";
+import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
+
+const exec = NodeUtil.promisify(NodeChildProcess.execFile);
+// A Unix socket path must fit in sockaddr_un, 104 bytes on macOS, with room to spare.
+const SOCKET_PATH_LIMIT = 90;
+const MODS_FILE = "mods.json";
+
+async function directory(path: string) {
+  await NodeFSP.mkdir(path, { recursive: true, mode: 0o700 });
+  if (!(await NodeFSP.lstat(path)).isDirectory()) throw new Error("Invalid app directory.");
+  return NodeFSP.realpath(path);
+}
+
+function localWebRelease(manifest: LocalWebManifest) {
+  return manifest.release[intelMac ? "x64" : "arm64"];
+}
+
+function inside(root: string, child: string) {
+  const resolved = NodePath.resolve(root, child);
+  if (resolved !== root && !resolved.startsWith(root + NodePath.sep))
+    throw new Error("The release names a path outside its folder.");
+  return resolved;
+}
+
+export async function installLocalWebRuntime(
+  manifest: LocalWebManifest,
+  base: string,
+  signal: AbortSignal,
+  beforePublish?: () => void,
+) {
+  const root = await directory(base);
+  signal.throwIfAborted();
+  await install(
+    manifest,
+    root,
+    AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+    beforePublish,
+  );
+  return manifest.version;
+}
+
+async function install(
+  manifest: LocalWebManifest,
+  root: string,
+  signal: AbortSignal,
+  beforePublish?: () => void,
+) {
+  const release = localWebRelease(manifest);
+  const runtime = await directory(NodePath.join(root, "runtime"));
+  const folder = NodePath.join(runtime, intelMac ? manifest.version + "-x64" : manifest.version);
+  const tool = inside(folder, release.entry);
+  try {
+    await verifyTool(tool, release.entrySha256, signal);
+    return tool;
+  } catch {
+    // Missing or damaged: fetch the pinned release again.
+  }
+  signal.throwIfAborted();
+  const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".setup-"));
+  try {
+    await unpackPinnedTool(
+      stage,
+      { title: manifest.name, url: release.url, bytes: release.bytes, hash: release.sha256 },
+      [...release.extract],
+      signal,
+    );
+    const extracted = inside(stage, release.entry);
+    await verifyTool(extracted, release.entrySha256, signal);
+    if (release.teamId) {
+      await exec("/usr/bin/codesign", ["--verify", "--strict", extracted], { signal });
+      const { stderr } = await exec("/usr/bin/codesign", ["-dv", extracted], { signal });
+      if (!stderr.split("\n").includes(`TeamIdentifier=${release.teamId}`))
+        throw new Error(`The ${manifest.name} signature did not match.`);
+    }
+    await NodeFSP.chmod(extracted, 0o700);
+    await NodeFSP.rm(NodePath.join(stage, "archive"), { force: true });
+    signal.throwIfAborted();
+    beforePublish?.();
+    await NodeFSP.rm(folder, { recursive: true, force: true });
+    await NodeFSP.rename(stage, folder);
+  } catch (error) {
+    await NodeFSP.rm(stage, { recursive: true, force: true });
+    throw error;
+  }
+  return tool;
+}
+
+// The profile replaces the user's home for this app. Nothing is read from or written to
+// configuration the person already has.
+export function localWebEnv(profile: string): Record<string, string> {
+  const xdg = NodePath.join(profile, "xdg");
+  return {
+    HOME: NodePath.join(profile, "home"),
+    XDG_DATA_HOME: NodePath.join(xdg, "data"),
+    XDG_CONFIG_HOME: NodePath.join(xdg, "config"),
+    XDG_STATE_HOME: NodePath.join(xdg, "state"),
+    XDG_CACHE_HOME: NodePath.join(xdg, "cache"),
+    TMPDIR: NodePath.join(profile, "tmp"),
+    PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+    SHELL: "/bin/zsh",
+    LANG: "en_US.UTF-8",
+  };
+}
+
+const SEED_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+// Writes each file only where nothing exists yet. Every folder on the way must be a real folder,
+// and the file itself is created exclusively, so a link planted in the profile is never followed.
+export async function seedProfileFiles(profile: string, files: Readonly<Record<string, string>>) {
+  for (const [relative, content] of Object.entries(files)) {
+    const parts = relative.split("/");
+    if (!parts.every((part) => SEED_NAME.test(part) && part !== "." && part !== ".."))
+      throw new Error("The app seeds a file outside its profile.");
+    let folder = profile;
+    for (const part of parts.slice(0, -1)) {
+      folder = NodePath.join(folder, part);
+      await NodeFSP.mkdir(folder, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+      if (!(await NodeFSP.lstat(folder)).isDirectory())
+        throw new Error("The app seeds a file outside its profile.");
+    }
+    await NodeFSP.writeFile(NodePath.join(folder, parts.at(-1)!), content, {
+      flag: "wx",
+      mode: 0o600,
+    }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+  }
+}
+
+export async function privateSocketDirectory() {
+  const folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "anw-"));
+  await NodeFSP.chmod(folder, 0o700);
+  const socket = NodePath.join(folder, "s");
+  if (Buffer.byteLength(socket) > SOCKET_PATH_LIMIT) {
+    await NodeFSP.rm(folder, { recursive: true, force: true });
+    throw new Error("The temporary folder path is too long for a private socket.");
+  }
+  return { folder, socket };
+}
+
+function ping(socket: string, path: string, signal: AbortSignal) {
+  return new Promise<boolean>((resolve) => {
+    const request = NodeHttp.request(
+      { socketPath: socket, path, method: "GET", signal },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode === 200);
+      },
+    );
+    request.setTimeout(2000, () => request.destroy());
+    request.on("error", () => resolve(false));
+    request.end();
+  });
+}
+
+const CUSTOM_LIMIT = 256 * 1024;
+
+// Changes the person asked an assistant to make live in <app folder>/custom as mod.css and mod.js.
+// They load like any other mod: off until turned on, removable without touching the app's own data.
+async function customMod(root: string): Promise<LocalWebMod | undefined> {
+  async function read(name: string) {
+    const file = NodePath.join(root, "custom", name);
+    const info = await NodeFSP.lstat(file).catch(() => undefined);
+    if (!info?.isFile() || info.size > CUSTOM_LIMIT) return undefined;
+    return NodeFSP.readFile(file, "utf8");
+  }
+  const [style, script] = await Promise.all([read("mod.css"), read("mod.js")]);
+  if (style === undefined && script === undefined) return undefined;
+  return {
+    id: "custom",
+    name: "Your changes",
+    description: "The changes you asked an assistant to make.",
+    ...(style !== undefined ? { style } : {}),
+    ...(script !== undefined ? { script } : {}),
+  };
+}
+
+async function modsFor(root: string, manifest: LocalWebManifest) {
+  const custom = await customMod(root);
+  return [...(manifest.mods ?? []), ...(custom ? [custom] : [])];
+}
+
+async function readEnabled(root: string, mods: readonly LocalWebMod[]) {
+  try {
+    const parsed: unknown = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(root, MODS_FILE), "utf8"),
+    );
+    const enabled = Array.isArray(parsed) ? parsed : [];
+    return new Set(mods.filter((mod) => enabled.includes(mod.id)).map((mod) => mod.id));
+  } catch {
+    return new Set<string>();
+  }
+}
+
+export interface LocalWebAppOptions {
+  readonly project?: () => Promise<string | undefined>;
+}
+
+export function createLocalWebApp(
+  base: string,
+  manifest: LocalWebManifest,
+  options?: LocalWebAppOptions,
+) {
+  const tab = createAppTab({
+    id: manifest.id,
+    name: manifest.name,
+    start: async (signal) => {
+      const root = await directory(base);
+      const tool = await install(
+        manifest,
+        root,
+        AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+      );
+      const profile = await directory(NodePath.join(root, "profile"));
+      const env = localWebEnv(profile);
+      await Promise.all(
+        [
+          ...Object.values(env).filter((value) => value.startsWith(profile)),
+          ...(manifest.run.folders ?? []).map((folder) => inside(profile, folder)),
+        ].map(directory),
+      );
+      const sockets = await privateSocketDirectory();
+      const project = await options?.project?.();
+      const context: LocalWebLaunchContext = {
+        socket: sockets.socket,
+        profile,
+        secret: NodeCrypto.randomBytes(32).toString("base64url"),
+        ...(project ? { project } : {}),
+      };
+      try {
+        await seedProfileFiles(profile, manifest.run.files?.(context) ?? {});
+      } catch (error) {
+        await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
+        throw error;
+      }
+      // The app never prints through us: its output could carry the launch secret.
+      const child = NodeChildProcess.spawn(tool, [...manifest.run.args(context)], {
+        cwd: profile,
+        stdio: "ignore",
+        env: { ...env, ...manifest.run.env?.(context) },
+      });
+      let failed = false;
+      const exited = new Promise<void>((resolve) => {
+        child.once("error", () => {
+          failed = true;
+          resolve();
+        });
+        child.once("exit", () => resolve());
+      });
+      let gatewayClose: (() => Promise<void>) | undefined;
+      async function stop() {
+        await gatewayClose?.();
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGTERM");
+          // @effect-diagnostics-next-line globalTimers:off -- Force only the owned process after its graceful shutdown window.
+          const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+          await exited;
+          clearTimeout(timer);
+        }
+        await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
+      }
+      try {
+        const ready = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+        for (;;) {
+          ready.throwIfAborted();
+          if (failed || child.exitCode !== null || child.signalCode !== null)
+            throw new Error("exited");
+          if (await ping(sockets.socket, manifest.run.ready, ready)) break;
+          // @effect-diagnostics-next-line globalTimers:off -- Poll the starting child until it answers.
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        // A mod change closes and reopens the tab, so the choice is read once per launch.
+        const catalog = await modsFor(root, manifest);
+        const enabled = await readEnabled(root, catalog);
+        const token = NodeCrypto.randomBytes(32).toString("base64url");
+        const storage = await directory(NodePath.join(root, "web"));
+        const gateway = await bindAppGateway(root, (port) =>
+          startLocalWebGateway({
+            socket: sockets.socket,
+            token,
+            port,
+            upstreamHeaders: manifest.run.upstreamHeaders?.(context) ?? {},
+            websockets: manifest.run.websockets === true,
+            hiddenCookies: manifest.run.hiddenCookies ?? [],
+            mods: () => catalog.filter((mod) => enabled.has(mod.id)),
+          }),
+        );
+        gatewayClose = gateway.close;
+        if (signal.aborted) {
+          await stop();
+          signal.throwIfAborted();
+        }
+        return {
+          origin: gateway.origin,
+          url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
+          version: manifest.version,
+          exited,
+          guest: { storage, headers: { [LOCAL_WEB_TOKEN_HEADER]: token } },
+          stop,
+        };
+      } catch (error) {
+        await stop();
+        throw error;
+      }
+    },
+    remove: () => NodeFSP.rm(NodePath.join(base, "runtime"), { recursive: true, force: true }),
+  });
+
+  return {
+    tab,
+    async mods() {
+      const root = await directory(base);
+      const catalog = await modsFor(root, manifest);
+      const enabled = await readEnabled(root, catalog);
+      return catalog.map((mod) => ({
+        id: mod.id,
+        name: mod.name,
+        description: mod.description,
+        enabled: enabled.has(mod.id),
+      }));
+    },
+    async setMod(id: string, enabled: boolean) {
+      const root = await directory(base);
+      const catalog = await modsFor(root, manifest);
+      if (!catalog.some((mod) => mod.id === id)) throw new Error("Unknown mod.");
+      const next = await readEnabled(root, catalog);
+      if (enabled) next.add(id);
+      else next.delete(id);
+      const file = NodePath.join(root, MODS_FILE);
+      const temp = `${file}.${NodeCrypto.randomUUID()}.tmp`;
+      await NodeFSP.writeFile(temp, JSON.stringify([...next]), { mode: 0o600 });
+      await NodeFSP.rename(temp, file);
+    },
+  };
+}

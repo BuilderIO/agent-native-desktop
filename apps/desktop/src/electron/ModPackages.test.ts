@@ -1,0 +1,101 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Verify checked-in packages and disposable imports.
+import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { expect, it } from "vite-plus/test";
+import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import { createEditorModFile } from "./EditorModFile.ts";
+import { createSourceModStore } from "./SourceModStore.ts";
+import { reviewedRevision, reviewedRevisions, reviewedT3Mods } from "./ReviewedT3Mods.ts";
+import { sourceModKey, formatModPackageMarkdown } from "./SourceModPackage.ts";
+
+const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods");
+const pins: Record<string, string> = JSON.parse(
+  NodeFS.readFileSync(NodePath.join(root, "source-lock.json"), "utf8"),
+);
+
+it("binds every offered source mod to the reviewed package, base and installed identity", () => {
+  const paths = Object.values(sourcePackages).map(({ manifest: m }) => m.app + "/" + m.id);
+  for (const mod of githubDesktopSource.optionalPatches) {
+    const path = "github-desktop/" + mod.id;
+    paths.push(path);
+    const pkg = readModPackage(NodePath.join(root, path));
+    expect(pkg.digest).toBe(pins[path]);
+    expect(pkg.manifest.base).toBe(githubDesktopSource.revision);
+    expect(pkg.manifest.defaultOn).toBe(false);
+    expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(mod.sha256);
+  }
+  expect(Object.keys(pins).sort()).toEqual(paths.sort());
+  const discovered = NodeFS.globSync("*/*/mod.json", { cwd: root })
+    .map((file) => readModPackage(NodePath.join(root, NodePath.dirname(file))).manifest)
+    .filter((m) => m.kind === "source")
+    .map((m) => m.app + "/" + m.id);
+  expect(discovered.sort()).toEqual(paths);
+  for (const { manifest, patchId } of Object.values(sourcePackages)) {
+    const path = manifest.app + "/" + manifest.id;
+    const pkg = readModPackage(NodePath.join(root, path));
+    expect(pkg.digest, path).toBe(pins[path]);
+    expect(pkg.manifest).toEqual(manifest);
+    expect(packageForPatch(manifest.app, patchId)?.id).toBe(manifest.id);
+    expect(packageForPatch("wrong", patchId)).toBeUndefined();
+    const t3 = manifest.app === "t3";
+    expect(NodeCrypto.hash("sha256", (t3 ? manifest.base : "") + pkg.patch)).toBe(patchId);
+    if (!t3) expect(editorSourceById(manifest.app)?.revision).toBe(manifest.base);
+    else {
+      const payload =
+        manifest.id === "last-project"
+          ? createSourceModStore().list()[0]
+          : reviewedT3Mods.get(patchId)?.payload;
+      expect(payload).toMatchObject({
+        base: manifest.base,
+        patch: pkg.patch,
+        name: manifest.title,
+        context: pkg.readme,
+      });
+    }
+  }
+});
+
+it("recognizes all nine previous revisions without offering them as current", () => {
+  const old = reviewedRevisions.flatMap((row) => row.previous);
+  expect(old).toHaveLength(9);
+  for (const { id, payload } of old) {
+    expect(NodeCrypto.hash("sha256", payload.base + payload.patch)).toBe(id);
+    const revision = reviewedRevision(payload.patch);
+    if (!revision) throw new Error("Missing revision for " + id);
+    expect(revision.previous).toContainEqual({ id, payload });
+    expect(reviewedT3Mods.has(id)).toBe(false);
+    expect(t3Artwork.get(id)).toBe(t3Artwork.get(revision.id));
+  }
+});
+
+it("imports a folder through the app validator and keeps adaptation notes in the untrusted block", async () => {
+  const open = async () => NodePath.join(root, "t3/simple-sidebar/mod.json");
+  const mod = await createSourceModStore({ open }).importFile();
+  expect(mod).toBeDefined();
+  if (!mod) throw new Error("Missing mod");
+  expect(sourceModKey(mod)).toBe(sourcePackages["simple-sidebar"].patchId);
+  expect(formatModPackageMarkdown(mod)).toContain("Source and adaptation");
+  await expect(createEditorModFile({ open }).importFile("figcraft")).rejects.toThrow();
+  const editor = await createEditorModFile({
+    open: async () => NodePath.join(root, "excalidraw/excalidraw-dark/mod.json"),
+  }).importFile("excalidraw");
+  expect(editor?.app).toBe("excalidraw");
+});
+
+it("does not turn a submitted folder into a reviewed mod or bypass allowed file checks", async () => {
+  using tmp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "submitted-"));
+  const dir = NodePath.join(tmp.path, "t3/simple-sidebar");
+  NodeFS.cpSync(NodePath.join(root, "t3/simple-sidebar"), dir, { recursive: true });
+  const store = createSourceModStore({ open: async () => NodePath.join(dir, "mod.json") });
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "changes.patch"),
+    "diff --git a/index.ts b/index.ts\n--- a/index.ts\n+++ b/index.ts\n@@ -1 +1 @@\n-before\n+after\n",
+  );
+  await expect(store.importFile()).rejects.toThrow();
+  expect(store.list().map((row) => row.name)).toEqual(["New Chat in Last Project"]);
+});
