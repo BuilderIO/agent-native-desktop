@@ -59,7 +59,7 @@ it("does not mark other apps as needing a PostHog account", async () => {
   await expect.element(screen.getByTestId("requires-account")).not.toBeInTheDocument();
 });
 
-it("shows pending setup approval in both the Store banner and the extension sheet", async () => {
+it("shows pending setup approval in the Store banner without an extension sheet", async () => {
   let push: ((app: string, stage: string | null, startedAt: number) => void) | undefined;
   using _bridge = stubGlobal("launcherPackages", {
     onGetStage: (listener: typeof push) => {
@@ -90,30 +90,22 @@ it("shows pending setup approval in both the Store banner and the extension shee
   const get = screen.getByRole("button", { name: "Get PostHog", exact: true }).first();
   await get.click();
   try {
-    const sheet = page.getByRole("dialog", { name: "Want to install any extensions as well?" });
-    await expect.element(sheet.getByRole("button", { name: "Get Dense dashboards" })).toBeVisible();
-    // The modal makes the Store behind it inert, but its banner is still on screen.
+    // No extensions sheet and no inert Store: the banner carries the progress.
     const banner = screen
       .getByRole("status", { includeHidden: true })
       .filter({ hasText: "PostHog" })
       .first();
-    const description = sheet.getByRole("status").filter({ hasText: "PostHog" });
-    expect(sheet.element().contains(banner.element())).toBe(false);
-    const statuses = () => [banner.element().textContent, description.element().textContent];
+    await expect.element(banner).toBeVisible();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     {
       const now = Date.UTC(2026, 2, 18, 9);
       using _clock = fakeTimers({ now });
       await act(async () => push?.("posthog", "approval", now - 30_000));
       await page.screenshot({ path: "test-results/posthog-approval.png" });
-      expect
-        .soft(statuses())
-        .toEqual(["PostHog · Waiting for approval", "PostHog · Waiting for approval"]);
+      expect.soft(banner.element().textContent).toBe("PostHog · Waiting for approval");
       await act(async () => push?.("posthog", "downloading", now));
-      expect(statuses()).toEqual(["Downloading PostHog…", "Downloading PostHog…"]);
+      expect(banner.element().textContent).toBe("Downloading PostHog…");
     }
-    await sheet.getByRole("button", { name: "Skip for now" }).click();
-    await expect.element(sheet).not.toBeInTheDocument();
-    await expect.element(banner).toBeVisible();
     await expect.element(banner).toHaveTextContent("Downloading PostHog…");
   } finally {
     await act(async () => pending.resolve({ setupIssue: "cancelled" }));
