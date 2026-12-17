@@ -952,13 +952,9 @@ function installDrawing(origin: string, url: string) {
       const ink = rgb(text.color);
       const back = fill === undefined ? undefined : rgb(fill);
       if (!ink || !back || worstContrast(ink, back) >= 3) return text.color;
-      const [light, dark] = [
-        [1, 1, 1],
-        [30 / 255, 30 / 255, 30 / 255],
-      ] as const;
-      return worstContrast([...light], back) >= worstContrast([...dark], back)
-        ? "#ffffff"
-        : "#1e1e1e";
+      const score = (ink: string) => worstContrast(rgb(ink) ?? [], back);
+      const best = score("#ffffff") >= score("#1e1e1e") ? "#ffffff" : "#1e1e1e";
+      return score(best) < 3 && score("#000000") > score(best) ? "#000000" : best;
     };
     const shapeBehind = (text: Item) => {
       const cx = text.x + text.width / 2;
