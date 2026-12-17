@@ -5,6 +5,8 @@ import codeServer from "./icons/hosted/code-server.png";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
+import brave from "./icons/hosted/brave.png";
+import zen from "./icons/hosted/zen.png";
 import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
@@ -53,6 +55,8 @@ const artwork = new Map([
   ["appflowy", appflowy],
   ["code-server", codeServer],
   ["dbeaver", dbeaver],
+  ["zen", zen],
+  ["brave", brave],
   ["zed", zed],
   ["ghostty", ghostty],
   ["excalidraw", excalidraw],

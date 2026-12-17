@@ -19,6 +19,7 @@
     "backnotprop/plannotator": 17515,
     "benweet/stackedit": 23124,
     "blender/blender": 23847,
+    "brave/brave-browser": 24514,
     "coder/code-server": 80097,
     "dbeaver/dbeaver": 52728,
     "desktop/desktop": 22246,
@@ -62,6 +63,7 @@
     "tangency-labs/solidcraft": 22011,
     "usememos/memos": 65154,
     "wrong-nebula/sculta": 31067,
-    "zed-industries/zed": 97103
+    "zed-industries/zed": 97103,
+    "zen-browser/desktop": 46409
   }
 }
