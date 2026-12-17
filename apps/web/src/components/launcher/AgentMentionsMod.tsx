@@ -5,6 +5,7 @@ import { m } from "~/i18n/messages";
 import { acquire, editors, toggleMod, useLibrary } from "./library";
 import { InstalledMod } from "./T3ModCard";
 import { ModCard } from "./ModCard";
+import { InstallsAppNote } from "./InstallsAppNote";
 
 const title = msg("Agent mentions for {app}");
 const layer = msg("Type @ in Layer comments, choose a local agent and check Send before posting.");
@@ -46,6 +47,7 @@ export function AgentMentionsMod({
       sidebar={sidebar}
       summary={message(appId === "figcraft" ? pin : layer)}
       installed={installed}
+      note={!sidebar && !install && <InstallsAppNote appId={appId} name={app.name} />}
       installedStatus={sidebar && installed && !preparing && <InstalledMod />}
       pending={preparing === appId}
       disabled={!install && !!busy}

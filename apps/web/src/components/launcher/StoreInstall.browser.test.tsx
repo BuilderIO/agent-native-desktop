@@ -1276,6 +1276,7 @@ it("offers JS Paint as a website Open that needs no AI connection or GitHub impo
         </TooltipProvider>
       </GTProvider>,
     );
+    await screen.getByRole("tab", { name: "Apps" }).click();
     const open = screen.getByRole("button", { name: "Open JS Paint", exact: true }).first();
     await expect.element(open).toBeVisible();
     await expect

@@ -36,6 +36,8 @@ it("keeps the Store viewport still while Get runs and when it fails", async () =
       </TooltipProvider>
     </GTProvider>,
   );
+  // Discover can feature DBeaver in a card. The Apps tab always lists its row and Get.
+  await screen.getByRole("tab", { name: "Apps" }).click();
   const get = screen.getByRole("button", { name: "Get DBeaver", exact: true });
   await expect.element(get).toBeVisible();
   const button = get.element();
