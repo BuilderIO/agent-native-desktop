@@ -599,10 +599,9 @@ export const EditorContentRequest = Schema.Struct({
 }).check(noCodeWindowPlacement);
 
 /**
- * Internal diagnostic for an unapplied createContent. It never reaches the model. Bridge reasons
- * come from the desktop renderer, `guest-*` reasons from the editor frame, which also reports
- * `input-refused` for a request shape it rejects and `unknown` for a failed native create. `legacy`
- * marks a reply without a reason, and `unknown` also marks a reason outside this list.
+ * Why a create or element update was not applied: renderer or `guest-*` frame reasons, `unknown`
+ * for anything unlisted, `legacy` for none. Only `post-busy` and `guest-label-editing` change what
+ * the model is told; the rest stay in the local trace.
  */
 export const CanvasCreateReason = Schema.Literals([
   "dialog-declined",
@@ -617,6 +616,7 @@ export const CanvasCreateReason = Schema.Literals([
   "guest-stale-target",
   "guest-unavailable",
   "guest-pending",
+  "guest-label-editing",
   "guest-no-anchor",
   "guest-no-aim-modal",
   "guest-no-aim-not-canvas",

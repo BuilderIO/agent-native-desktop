@@ -110,6 +110,9 @@ function installDrawing(origin: string, url: string) {
     | {
         read(): { available: true; background?: string | undefined; elements: object[] };
         update(changes: SceneChange[]): boolean;
+        // True while the person is typing in one of these elements or in a label inside one:
+        // Excalidraw's open text editor writes its own text back when it closes.
+        editing(ids: string[]): boolean;
         background(color: string): boolean;
       }
     | undefined;
@@ -211,7 +214,7 @@ function installDrawing(origin: string, url: string) {
         isLoading?: boolean;
         newElement?: unknown;
         multiElement?: unknown;
-        editingTextElement?: unknown;
+        editingTextElement?: { id?: string; containerId?: string | null } | null;
         editingLinearElement?: unknown;
         selectedElementsAreBeingDragged?: boolean;
         selectedElementIds?: Record<string, boolean>;
@@ -339,6 +342,10 @@ function installDrawing(origin: string, url: string) {
         updated: Date.now(),
       });
       sceneApi = {
+        editing: (ids) => {
+          const open = editor.state.editingTextElement;
+          return !!open && ids.some((id) => id === open.id || id === open.containerId);
+        },
         read: () => ({
           available: true,
           background: editor.state.viewBackgroundColor,
@@ -1144,20 +1151,24 @@ function installDrawing(origin: string, url: string) {
       ) {
         // Existing-element access leaves the one-shot createTarget alone. The host sends the
         // target this frame last announced, so a replaced or hidden board refuses it.
-        const reply = (ok: boolean, result?: object) =>
-          connection.postMessage({ type: "editResult", id: data.id, ok, data: result }, []);
-        if (
-          !sceneApi ||
-          !target ||
-          data.target !== target ||
-          // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
-          !(Date.now() < data.expires) ||
-          !available()
-        )
-          return reply(false);
+        // A refusal names one bounded category, like createContent's, never content.
+        const reply = (ok: boolean, result?: object, reason?: string) =>
+          connection.postMessage(
+            { type: "editResult", id: data.id, ok, data: result, ...(!ok && reason && { reason }) },
+            [],
+          );
+        if (!sceneApi || !available()) return reply(false, undefined, "guest-unavailable");
+        // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
+        if (!target || data.target !== target || !(Date.now() < data.expires))
+          return reply(false, undefined, "guest-stale-target");
         try {
           if (data.type === "readElements") return reply(true, sceneApi.read());
-          if (pending || creatingCodeWindow) return reply(false);
+          if (pending || creatingCodeWindow) return reply(false, undefined, "guest-pending");
+          if (
+            data.type === "updateElements" &&
+            sceneApi.editing(data.elements.map((change: { id: string }) => change.id))
+          )
+            return reply(false, undefined, "guest-label-editing");
           return reply(
             data.type === "updateElements"
               ? sceneApi.update(data.elements)

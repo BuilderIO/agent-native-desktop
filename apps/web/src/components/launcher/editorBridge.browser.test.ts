@@ -1140,6 +1140,7 @@ it("names each create refusal with one bounded reason for the local trace", asyn
   const sent: string[] = [];
   const held: string[] = [];
   const updates: unknown[] = [];
+  let updateReply: Record<string, unknown> = { ok: true };
   let hold = false;
   let reply: Record<string, unknown> = { ok: true };
   let port!: MessagePort;
@@ -1149,7 +1150,7 @@ it("names each create refusal with one bounded reason for the local trace", asyn
     port.onmessage = ({ data }) => {
       if (data.type === "updateElements") {
         updates.push(data.target);
-        port.postMessage({ type: "editResult", id: data.id, ok: true }, []);
+        port.postMessage({ type: "editResult", id: data.id, ...updateReply }, []);
         return;
       }
       if (data.type !== "createContent") return;
@@ -1278,13 +1279,15 @@ it("names each create refusal with one bounded reason for the local trace", asyn
     );
     // Auto edits the open board without a dialog; the confirm flag the server sets below Auto
     // still asks, and a decline changes nothing.
-    const update = (confirm: boolean, shown = visible) =>
+    const updateResult = (confirm: boolean, shown = visible) =>
       updateVisibleScene(
         { operation: "updateElements", confirm, elements: [{ id: "a", text: "Hi" }] } as Parameters<
           typeof updateVisibleScene
         >[0],
         shown,
       );
+    const update = async (confirm: boolean, shown = visible) =>
+      (await updateResult(confirm, shown)).applied;
     mocked.mockReset();
     updates.length = 0;
     expect(await update(false)).toBe(true);
@@ -1299,6 +1302,12 @@ it("names each create refusal with one bounded reason for the local trace", asyn
     mocked.mockResolvedValueOnce(true);
     expect(await update(true)).toBe(true);
     expect(updates).toHaveLength(2);
+    // The guest's refusal reason reaches the server, which tells the model to wait for the person.
+    updateReply = { ok: false, reason: "guest-label-editing" };
+    expect(await updateResult(false)).toEqual({ applied: false, reason: "guest-label-editing" });
+    updateReply = { ok: false, reason: "<script>" };
+    expect(await updateResult(false)).toEqual({ applied: false, reason: "unknown" });
+    updateReply = { ok: true };
   } finally {
     vi.mocked(requestConfirmDialog).mockReset();
     detach();

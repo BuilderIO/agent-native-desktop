@@ -224,12 +224,10 @@ export function WorkspaceAppAutomation({
                 ),
               };
             } else if (input.operation === "updateElements") {
-              response = {
-                applied: await updateVisibleScene(
-                  input,
-                  () => !disposed && isVisible(request.threadId),
-                ),
-              };
+              response = await updateVisibleScene(
+                input,
+                () => !disposed && isVisible(request.threadId),
+              );
             } else if (input.operation === "setBackground") {
               response = {
                 applied: await setVisibleBackground(
