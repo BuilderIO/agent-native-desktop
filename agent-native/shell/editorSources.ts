@@ -239,6 +239,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.20.0",
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
     reviewedPatchSha256: sourcePackages["figcraft-classic"].patchId,
+    previousReviewedPatchSha256: sourcePackages["figcraft-classic"].previousPatchIds,
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
