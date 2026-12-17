@@ -64,6 +64,19 @@ export function readDBeaverAssistantPackage(
 }
 
 /** The only actions the desktop forwards to the plugin. */
+const MAX_SCRIPT_CHARS = 200_000;
+
+/** A safe script file name: letters, digits, dot, dash, underscore and spaces, never hidden. */
+function scriptFileStem(name: unknown): string {
+  const cleaned =
+    (typeof name === "string" ? name : "")
+      .replace(/\.sql$/i, "")
+      .replace(/[^A-Za-z0-9._ -]+/g, "-")
+      .replace(/^[.\s-]+|[\s]+$/g, "")
+      .slice(0, 60) || "";
+  return cleaned || "Script";
+}
+
 const BRIDGE_ACTIONS = new Set(["sync_assistants", "claim_pending_mentions", "post_thread_reply"]);
 
 const maxDownloadBytes = 200 * 1024 * 1024;
@@ -709,11 +722,51 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     });
   }
 
+  /**
+   * Saves SQL as a script in the managed workspace and opens it in DBeaver through the macOS
+   * open-document event, so chat can write a script without screen control. Never runs SQL.
+   */
+  async function writeScript(params?: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const sql = params?.sql;
+    if (typeof sql !== "string" || !sql.trim() || sql.length > MAX_SCRIPT_CHARS) {
+      throw new Error("Give the SQL to write (up to 200,000 characters).");
+    }
+    const stem = scriptFileStem(params?.name);
+    const started = await launch();
+    if (!started.appPath) throw new Error("Install DBeaver before writing a script.");
+    const dir = NodePath.join(workspaceDir, "General", "Scripts");
+    await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+    let file = "";
+    for (let n = 1; n < 100 && !file; n++) {
+      const candidate = NodePath.join(dir, n === 1 ? `${stem}.sql` : `${stem}-${n}.sql`);
+      try {
+        // "wx" never overwrites a script the user already has; O_NOFOLLOW refuses a planted link.
+        const handle = await NodeFSP.open(
+          candidate,
+          NodeFS.constants.O_WRONLY |
+            NodeFS.constants.O_CREAT |
+            NodeFS.constants.O_EXCL |
+            NodeFS.constants.O_NOFOLLOW,
+          0o600,
+        );
+        await handle.writeFile(sql.endsWith("\n") ? sql : `${sql}\n`);
+        await handle.close();
+        file = candidate;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+    }
+    if (!file) throw new Error("Too many scripts share that name. Choose another name.");
+    await runner.execFile("/usr/bin/open", ["-a", started.appPath, file]);
+    return { ok: true, file: NodePath.basename(file), path: file };
+  }
+
   async function action(
     name: string,
     params?: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    if (name === "writeScript") return writeScript(params);
     if (!BRIDGE_ACTIONS.has(name)) throw new Error("That DBeaver action is not available.");
     if (!(await readState()).assistantEnabled)
       throw new Error("The DBeaver assistant is turned off.");
