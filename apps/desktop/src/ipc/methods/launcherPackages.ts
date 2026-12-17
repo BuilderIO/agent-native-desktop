@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Locates the state directory beside the launcher cache.
+import { jspaintRelease, jspaintSource } from "@agent-native/shell/jspaintSource";
 import * as NodePath from "node:path";
 import { readPosthogClientIds } from "../../electron/PosthogShell.ts";
 import { createPosthogAuth } from "../../electron/PosthogAuth.ts";
@@ -131,6 +132,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   const catalog = [
     ...artcraftCatalog,
     ...(skylineRelease ? [{ id: skylineSource.id, web: skylineRelease }] : []),
+    ...(jspaintRelease ? [{ id: jspaintSource.id, web: jspaintRelease }] : []),
   ];
   // PostHog sign-in runs here, in the main process. The page it draws never receives a token.
   const hostContext = yield* Effect.context<never>();
