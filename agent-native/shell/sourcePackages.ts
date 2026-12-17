@@ -82,7 +82,7 @@ export const sourcePackages = {
   },
   "excalidraw-slides": {
     manifest: excalidrawSlides,
-    patchId: "23398716ebb5a9002b71c948b29fe456660ed24831220a7b9959b4f674e608ad",
+    patchId: "6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

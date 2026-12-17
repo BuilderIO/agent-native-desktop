@@ -134,12 +134,11 @@ index 000000000..9f69ff681
 +}
 diff --git a/packages/excalidraw/components/SlidesMenu.tsx b/packages/excalidraw/components/SlidesMenu.tsx
 new file mode 100644
-index 000000000..14fde2935
+index 000000000..9498002e3
 --- /dev/null
 +++ b/packages/excalidraw/components/SlidesMenu.tsx
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,129 @@
 +import clsx from "clsx";
-+import { useEffect } from "react";
 +import { useApp, useExcalidrawElements, useExcalidrawSetAppState } from "./App";
 +import { FilledButton } from "./FilledButton";
 +import { createIcon } from "./icons";
@@ -186,26 +185,17 @@ index 000000000..14fde2935
 +  const slides = getSlides(elements);
 +  const sorted = isSortedLeftToRight(elements);
 +
-+  // Ranks come first and outside Undo, in an earlier commit than the sort, so the sort swaps one
-+  // number for another and one Undo puts the old numbers back.
-+  const rankUnranked = () => {
++  // Only a sort writes anything. Frames without a rank get one first, outside Undo and in an
++  // earlier commit than the sort, so the sort swaps one number for another and one Undo puts the
++  // old numbers back. Opening the list leaves the board untouched.
++  const sort = async () => {
 +    const ranked = rankUnrankedSlides(app.scene.getElementsIncludingDeleted());
 +    if (ranked) {
 +      app.syncActionResult({
 +        elements: ranked,
 +        captureUpdate: CaptureUpdateAction.NEVER,
 +      });
-+    }
-+    return !!ranked;
-+  };
-+  useEffect(() => {
-+    rankUnranked();
-+    // eslint-disable-next-line react-hooks/exhaustive-deps
-+  }, [elements]);
-+
-+  const sort = async () => {
-+    if (rankUnranked()) {
-+      await Promise.resolve();
++      await new Promise((resolve) => setTimeout(resolve, 0));
 +    }
 +    const sortedScene = sortSlidesLeftToRight(
 +      app.scene.getElementsIncludingDeleted(),
@@ -409,10 +399,10 @@ index 000000000..314211523
 +};
 diff --git a/packages/excalidraw/tests/slides.test.tsx b/packages/excalidraw/tests/slides.test.tsx
 new file mode 100644
-index 000000000..cf3bd159c
+index 000000000..fba81aca5
 --- /dev/null
 +++ b/packages/excalidraw/tests/slides.test.tsx
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,233 @@
 +import React from "react";
 +import { Excalidraw } from "../index";
 +import { CaptureUpdateAction } from "../store";
@@ -494,10 +484,16 @@ index 000000000..cf3bd159c
 +      h.setState({ openSidebar: { name: "default", tab: "slides" } });
 +    });
 +  };
-+  const sortClick = () =>
-+    fireEvent.click(screen.getByRole("button", { name: "Sort left to right" }));
++  const sortClick = async () => {
++    await act(async () => {
++      fireEvent.click(
++        screen.getByRole("button", { name: "Sort left to right" }),
++      );
++      await new Promise((resolve) => setTimeout(resolve, 10));
++    });
++  };
 +
-+  it("sorts by canvas X without touching the stack or any position", () => {
++  it("sorts by canvas X without touching the stack or any position", async () => {
 +    outOfOrder();
 +    openSlides();
 +    const stack = ids();
@@ -505,7 +501,7 @@ index 000000000..cf3bd159c
 +      (id) => [id, ...position(id)],
 +    );
 +    expect(listed()).toEqual(["A", "B", "C", "D"]);
-+    sortClick();
++    await sortClick();
 +    expect(listed()).toEqual(["C", "A", "D", "B"]);
 +    expect(["C", "A", "D", "B"].map(rank)).toEqual([1, 2, 3, 4]);
 +    // The scene array keeps its order, so nothing covers anything it did not before.
@@ -524,10 +520,10 @@ index 000000000..cf3bd159c
 +    ).toEqual(["x -600", "x 0", "x 500", "x 1000"]);
 +  });
 +
-+  it("restores the previous order with one Undo and sorts again on Redo", () => {
++  it("restores the previous order with one Undo and sorts again on Redo", async () => {
 +    outOfOrder();
 +    openSlides();
-+    sortClick();
++    await sortClick();
 +    Keyboard.undo();
 +    expect(listed()).toEqual(["A", "B", "C", "D"]);
 +    // The ranks given when the list opened stay, so the order is exactly what it was.
@@ -560,10 +556,10 @@ index 000000000..cf3bd159c
 +    expect(position("under")).toEqual([300, 0]);
 +  });
 +
-+  it("sorts a duplicate that inherited its source frame's rank", () => {
++  it("sorts a duplicate that inherited its source frame's rank", async () => {
 +    outOfOrder();
 +    openSlides();
-+    sortClick();
++    await sortClick();
 +    // Alt-drag copies customData, so the copy shares the rank of C and sits far to the right.
 +    const source = h.elements.find((e) => e.id === "C")!;
 +    API.setElements([
@@ -578,7 +574,7 @@ index 000000000..cf3bd159c
 +    ]);
 +    expect(rank("C2")).toBe(rank("C"));
 +    expect(listed().slice(0, 2)).toEqual(["C", "C2"]);
-+    sortClick();
++    await sortClick();
 +    expect(listed()).toEqual(["C", "A", "D", "B", "C2"]);
 +    expect(["C", "A", "D", "B", "C2"].map(rank)).toEqual([1, 2, 3, 4, 5]);
 +    expect(position("C2")).toEqual([2000, 0]);
@@ -609,10 +605,10 @@ index 000000000..cf3bd159c
 +    expect(rank("gone")).toBeUndefined();
 +  });
 +
-+  it("saves the order with the frames", () => {
++  it("saves the order with the frames", async () => {
 +    outOfOrder();
 +    openSlides();
-+    sortClick();
++    await sortClick();
 +    const saved = JSON.parse(JSON.stringify(h.elements));
 +    expect(
 +      saved
@@ -624,5 +620,19 @@ index 000000000..cf3bd159c
 +      ["C", 1],
 +      ["D", 3],
 +    ]);
++  });
++
++  it("leaves the board untouched when the sidebar only opens", async () => {
++    outOfOrder();
++    const before = JSON.stringify(h.elements);
++    const versions = h.elements.map((e) => e.version);
++    openSlides();
++    await act(async () => {
++      await new Promise((resolve) => setTimeout(resolve, 50));
++    });
++    expect(listed()).toEqual(["A", "B", "C", "D"]);
++    expect(h.elements.map((e) => e.version)).toEqual(versions);
++    expect(JSON.stringify(h.elements)).toBe(before);
++    expect(h.elements.some((e) => e.customData?.[SLIDE_ORDER_KEY])).toBe(false);
 +  });
 +});
