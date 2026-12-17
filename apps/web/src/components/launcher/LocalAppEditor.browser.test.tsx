@@ -316,13 +316,13 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
   note.value = "Finish chapter three";
   frame.contentDocument!.body.append(note);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await option("Publish to App Store");
+    await option("Publish to Store");
     await button("Close listing").click();
     if (attempt === 0) {
       await act(() => startLocalApp("other"));
       await options().click();
       await expect.element(item("Discard draft")).toBeVisible();
-      expect(item("Publish to App Store").query()).toBeNull();
+      expect(item("Publish to Store").query()).toBeNull();
       await userEvent.keyboard("{Escape}");
       await act(() => setEditor("local:reading", true));
     }
