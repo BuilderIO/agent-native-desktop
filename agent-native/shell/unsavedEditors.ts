@@ -1,0 +1,35 @@
+/**
+ * Launcher editor frames sit inside the host page, so the host asks them about unsaved work itself.
+ * It dispatches this event with `detail.pending`; each listener pushes a promise that resolves true
+ * once its frames' `data-unsaved-changes` is current, false when it could not confirm them.
+ */
+export const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
+
+export type EditorProtection = { readonly title: string; readonly known: boolean };
+
+/** Editors that may hold work without telling the host: stock FigCraft, PhotoCraft and its copies. */
+export function reportsNothing(id: string) {
+  return id === "figcraft" || id === "photocraft" || id.startsWith("photo-copy-");
+}
+
+/**
+ * The frames to protect, from `{ synced, frames: [{ id, title, unsaved }] }` read after a flush.
+ * A frame reporting "false" that the flush did not confirm, or a reportsNothing editor with no
+ * report at all, counts as possibly unsaved. Null when the answer cannot be read; clean is empty.
+ */
+export function protectedEditors(reply: unknown): EditorProtection[] | null {
+  if (!reply || typeof reply !== "object") return null;
+  const { synced, frames } = reply as Record<string, unknown>;
+  if (typeof synced !== "boolean" || !Array.isArray(frames)) return null;
+  const found: EditorProtection[] = [];
+  for (const frame of frames) {
+    if (!frame || typeof frame !== "object") return null;
+    const { id, title, unsaved } = frame as Record<string, unknown>;
+    const name = typeof title === "string" ? title : "";
+    if (unsaved === "true") found.push({ title: name, known: true });
+    else if (unsaved === "false" && !synced) found.push({ title: name, known: false });
+    else if (unsaved === null && typeof id === "string" && reportsNothing(id))
+      found.push({ title: name, known: false });
+  }
+  return found;
+}
