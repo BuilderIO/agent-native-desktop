@@ -5430,7 +5430,7 @@
   "5b56b7c5d024d2f2": "Ausgabe wird geladen…",
   "5b5c8fcf447e3aa7": "{amount} auf {environment}",
   "5b660a378c56cc91": "{others, plural, =0 {Er wird mit anderen arbeitenden Threads geteilt. Stoppe diese, um ihn freizugeben.} one {Er wird mit {others} arbeitenden Thread geteilt. Stoppe diesen, um ihn freizugeben.} other {Er wird mit {others} arbeitenden Threads geteilt. Stoppe diese, um ihn freizugeben.}}",
-  "5b6a217023d4c958": "Der sichere Desktop-Speicher ist in diesem Systemkontext nicht verfügbar.",
+  "6d64507f87c7108a": "Der sichere Speicher ist gesperrt oder nicht verfügbar, daher wurde die Verbindung nicht gespeichert. Schlüsselbund bzw. System-Schlüsselbund entsperren, die App erneut öffnen und noch einmal versuchen.",
   "5b70ee26739beb98": "Logisch gelesen",
   "5b7dfaf95a5da994": "{title} {before} → {after} Tokens",
   "5b7ff1208620c2c2": "{organization} beschränkt Threads auf „Vollzugriff“.",

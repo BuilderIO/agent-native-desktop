@@ -5433,7 +5433,7 @@
   "5b56b7c5d024d2f2": "Loading output…",
   "5b5c8fcf447e3aa7": "{amount} on {environment}",
   "5b660a378c56cc91": "{others, plural, =0 {It is shared with other working threads. Stop those to free it.} one {It is shared with {others} working thread. Stop those to free it.} other {It is shared with {others} working threads. Stop those to free it.}}",
-  "5b6a217023d4c958": "Desktop secure storage is unavailable in this system context.",
+  "6d64507f87c7108a": "Secure storage is locked or unavailable, so the connection was not saved. Unlock your keychain or system keyring, then reopen the app and try again.",
   "5b70ee26739beb98": "Logical Read",
   "5b7dfaf95a5da994": "{title} {before} → {after} tokens",
   "5b7ff1208620c2c2": "{organization} limits threads to Full access.",

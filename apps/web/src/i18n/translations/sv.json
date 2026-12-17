@@ -5433,7 +5433,7 @@
   "5b56b7c5d024d2f2": "Läser in utdata…",
   "5b5c8fcf447e3aa7": "{amount} på {environment}",
   "5b660a378c56cc91": "{others, plural, =0 {Den delas med andra arbetande trådar. Stoppa dem för att frigöra den.} one {Den delas med {others} arbetande tråd. Stoppa den för att frigöra den.} other {Den delas med {others} arbetande trådar. Stoppa dem för att frigöra den.}}",
-  "5b6a217023d4c958": "Skrivbordsappens säkra lagring är inte tillgänglig i den här systemkontexten.",
+  "6d64507f87c7108a": "Den säkra lagringen är låst eller otillgänglig, så anslutningen sparades inte. Lås upp nyckelringen eller systemets nyckelring, öppna appen igen och försök på nytt.",
   "5b70ee26739beb98": "Logisk läsning",
   "5b7dfaf95a5da994": "{title} {before} → {after} token",
   "5b7ff1208620c2c2": "{organization} begränsar trådar till Full åtkomst.",

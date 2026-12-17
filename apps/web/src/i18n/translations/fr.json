@@ -5431,7 +5431,7 @@
   "5b56b7c5d024d2f2": "Chargement de la sortie…",
   "5b5c8fcf447e3aa7": "{amount} sur {environment}",
   "5b660a378c56cc91": "{others, plural, =0 {Il est partagé avec d’autres fils en cours. Arrêtez-les pour le libérer.} one {Il est partagé avec {others} fil en cours. Arrêtez-le pour le libérer.} other {Il est partagé avec {others} fils en cours. Arrêtez-les pour le libérer.}}",
-  "5b6a217023d4c958": "Le stockage sécurisé de l’app desktop n’est pas disponible dans ce contexte système.",
+  "6d64507f87c7108a": "Le stockage sécurisé est verrouillé ou indisponible, la connexion n’a donc pas été enregistrée. Déverrouillez le trousseau ou le gestionnaire de clés du système, rouvrez l’app, puis réessayez.",
   "5b70ee26739beb98": "Lecture logique",
   "5b7dfaf95a5da994": "{title} {before} → {after} jetons",
   "5b7ff1208620c2c2": "{organization} limite les fils au mode Accès complet.",
