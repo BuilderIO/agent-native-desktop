@@ -14,7 +14,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
 import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
@@ -1062,6 +1062,63 @@ it("warns once and serves the verified earlier build across status, document and
   } finally {
     packages.close();
     await app.dispose();
+  }
+});
+
+it("opens a verified release build before any source setup and refuses a mismatched one", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stock-"));
+  const id = "squoosh";
+  const dir = NodePath.join(root.path, "resources", "editor-defaults", id);
+  const files = { "index.html": "<p>stock</p>", "app.js": "stock()" };
+  await NodeFSP.mkdir(dir, { recursive: true });
+  for (const [name, text] of Object.entries(files))
+    await NodeFSP.writeFile(NodePath.join(dir, name), text);
+  const manifest = (version: string) =>
+    NodeFSP.writeFile(
+      NodePath.join(dir, "stock.json"),
+      JSON.stringify({
+        version,
+        files: Object.fromEntries(
+          Object.entries(files).map(([name, text]) => [name, NodeCrypto.hash("sha256", text)]),
+        ),
+      }),
+    );
+  await manifest(editorSourceById(id)!.version);
+  const resources = Object.getOwnPropertyDescriptor(process, "resourcesPath");
+  Object.defineProperty(process, "resourcesPath", {
+    value: NodePath.join(root.path, "resources"),
+    configurable: true,
+  });
+  const app = createSourceLauncher(NodePath.join(root.path, "profile"));
+  const packages = createLauncherPackages(root.path, "t3code://app", [], Date.now, {
+    resolveEdition: app.editorEdition,
+  });
+  const read = (file = "") =>
+    packages.serve(new Request("t3code://" + id + ".artcraft.invalid/" + file));
+  try {
+    await expect(app.handle({ action: "editorStatus", id })).resolves.toMatchObject({
+      prepared: false,
+      saved: false,
+      editionUrl: "t3code://squoosh.artcraft.invalid/",
+    });
+    expect(await (await read()).text()).toContain("stock");
+    expect(await (await read("app.js")).text()).toBe("stock()");
+    await NodeFSP.writeFile(NodePath.join(dir, "app.js"), "tampered()");
+    expect((await read("app.js")).status).toBe(404);
+    expect((await read("stock.json")).status).toBe(404);
+    await NodeFSP.rm(NodePath.join(dir, "stock.json"));
+    await manifest("0.0.0-other");
+    const status = await app.handle({ action: "editorStatus", id });
+    expect(status).not.toHaveProperty("editionUrl");
+    expect(await app.editorEdition(id)).toBeUndefined();
+    await expect(
+      NodeFSP.access(NodePath.join(root.path, "profile", "editor-source", id)),
+    ).rejects.toThrow();
+  } finally {
+    packages.close();
+    await app.dispose();
+    if (resources) Object.defineProperty(process, "resourcesPath", resources);
+    else Reflect.deleteProperty(process, "resourcesPath");
   }
 });
 

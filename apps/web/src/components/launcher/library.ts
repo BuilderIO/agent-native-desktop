@@ -240,7 +240,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog has no packaged build. It is built from its pinned source on this device.
+  // PostHog opens its release build, or builds from its pinned source on this device.
   if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
@@ -1135,7 +1135,14 @@ export async function acquire(
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (action === "get" && app.id === posthogApp.id) {
+    // A verified production build ships with the release. Opening it needs no checkout;
+    // source setup waits until the user edits or adds a mod.
+    const stockStatus =
+      sourceEditable && !modId && (action === "get" || (action === "open" && !app.url))
+        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        : null;
+    const stockReady = !!stockStatus?.editionUrl;
+    if (!stockReady && action === "get" && app.id === posthogApp.id) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
         throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
@@ -1154,7 +1161,11 @@ export async function acquire(
             { name: app.name },
           ),
         );
-    } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
+    } else if (
+      !stockReady &&
+      sourceEditable &&
+      (action === "get" || (action === "open" && !app.url))
+    ) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
@@ -1172,9 +1183,12 @@ export async function acquire(
     // is open, before there is a tab to notify, so choose the edition at Open.
     const hostedEditor = sourceEditable && !!app.url;
     if (beforeOpen && hostedEditor) await waitForChoice();
+    // A mod can finish while a hosted editor's picker is open, so read the status again.
     const managedSourceEdition =
       action !== "check" && sourceEditable
-        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        ? stockReady && !(beforeOpen && hostedEditor)
+          ? stockStatus
+          : await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
     if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
       throw new Error(m(msg("Could not open this app. Try again.")));
