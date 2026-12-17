@@ -149,6 +149,38 @@ it("imports a public repo as untrusted source beside the app guide and never run
   expect(await local.list()).toMatchObject([{ id: result.id, draft: true }]);
 });
 
+it("rejects desktop builds with only embedded controls before creating or replacing a workspace", async () => {
+  await using root = await temp();
+  const repo = await fixture(
+    root.path,
+    {
+      wscript: "",
+      "gtk2_ardour/ardour.desktop.in": "[Desktop Entry]",
+      "share/web_surfaces/builtin/mixer/index.html": "remote mixer",
+    },
+    "Ardour/ardour",
+  );
+  const { hub, local, projects } = setup(root.path);
+  const url = "https://github.com/Ardour/ardour.git";
+  await expect(hub.importRepo(url)).rejects.toThrow(/desktop.*static web app/i);
+  expect(await local.list()).toEqual([]);
+  expect(await NodeFSP.readdir(projects)).toEqual([]);
+
+  const web = await repo.commit({ "web/package.json": "{}" });
+  const { id, workspace } = await hub.importRepo(url);
+  const edited = join(workspace, "source/web/package.json");
+  await NodeFSP.writeFile(edited, "local edits");
+  await repo.commit({ "web/package.json": null });
+  await expect(hub.prepareUpdate(id)).rejects.toThrow(/desktop.*static web app/i);
+  expect(await hub.metadata(id)).toEqual({
+    repo: "Ardour/ardour",
+    revision: web,
+    isPrivate: false,
+  });
+  expect(await NodeFSP.readFile(edited, "utf8")).toBe("local edits");
+  expect(await NodeFSP.readdir(projects)).toEqual([id]);
+});
+
 it("checks symlinks out as plain files", async () => {
   await using root = await temp();
   const repo = await fixture(root.path, { "a.txt": "x" });
@@ -186,7 +218,7 @@ it("verifies a pinned revision exactly and leaves nothing behind on a mismatch",
   await expect(hub.importRepo("acme/tool", repo.first.slice(0, 12))).rejects.toThrow(
     "40-character",
   );
-  await expect(hub.importRepo("acme/tool", "a".repeat(40))).rejects.toThrow();
+  await expect(hub.importRepo("acme/tool", "a".repeat(40))).rejects.toThrow(/revision/i);
   expect(second).not.toBe(repo.first);
   expect(await local.list()).toHaveLength(1);
   expect(
@@ -230,6 +262,25 @@ it("fails cleanly for unreadable repos and gives an actionable GitHub CLI path",
   ).toEqual([]);
 });
 
+it("keeps a public app intact when its repository becomes unavailable", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, { "lib.txt": "original" });
+  const { hub } = setup(root.path);
+  const { id, workspace } = await hub.importRepo("acme/tool");
+  await repo.commit({ "lib.txt": "new" });
+  await hub.checkUpdates();
+  await NodeFSP.rename(repo.bare, repo.bare + ".unavailable");
+  await expect(hub.prepareUpdate(id)).rejects.toThrow(
+    /^Could not read acme\/tool publicly\. Check the repository name and access settings\.$/,
+  );
+  expect(await hub.metadata(id)).toMatchObject({
+    revision: repo.first,
+    isPrivate: false,
+    retryUpdate: true,
+  });
+  expect(await NodeFSP.readFile(join(workspace, "source/lib.txt"), "utf8")).toBe("original");
+});
+
 it("imports a private repo through the signed-in CLI and keeps using it for updates", async () => {
   await using root = await temp();
   const repo = await fixture(root.path, { "a.txt": "one" });
@@ -244,6 +295,7 @@ it("imports a private repo through the signed-in CLI and keeps using it for upda
   });
   const { id } = await hub.importRepo("acme/tool");
   expect(await hub.metadata(id)).toMatchObject({ isPrivate: true });
+  await expect(hub.importRepo("acme/tool", "a".repeat(40))).rejects.toThrow(/revision/i);
   const next = await repo.commit({ "a.txt": "two" });
   expect(await hub.checkUpdates()).toEqual([
     { id, repo: "acme/tool", revision: repo.first, update: next },
