@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts";
+import { DateTime } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -525,6 +526,152 @@ it("reports a save as not yet loaded while the open app still shows the old buil
     expect(saves).toBe(1);
   } finally {
     closeEditor(posthogApp.id);
+    setEditor(null);
+  }
+});
+
+function steeredTurn(originalId: string, steerId: string, threadId: string) {
+  const runId = `run:${originalId}`;
+  const run = { id: runId, status: "completed", userMessageId: originalId, threadId };
+  const t0 = DateTime.makeUnsafe("2026-12-17T10:00:00Z");
+  return {
+    environmentId,
+    run,
+    projection: {
+      thread: { id: threadId, runtimeMode: "auto", interactionMode: "default" },
+      attempts: [{ runId, startedModes: { runtimeMode: "auto" } }],
+      runs: [run],
+      messages: [
+        { id: originalId, runId, role: "user", createdAt: t0 },
+        { id: steerId, runId, role: "user", createdAt: DateTime.add(t0, { seconds: 5 }) },
+      ],
+      nodes: [],
+      runtimeRequests: [],
+      turnItems: [],
+    },
+  } as unknown as SourceTurn;
+}
+
+const steeredStatus = (originalId: string, steerId: string, threadId: string, withTurn = true) => (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <SourceTurnStatus
+      workspace="/chat"
+      messageId={originalId}
+      messageIds={[originalId, steerId]}
+      completed
+      settled
+      pending={false}
+      failed={false}
+      turn={withTurn ? steeredTurn(originalId, steerId, threadId) : undefined}
+    />
+  </GTProvider>
+);
+
+it("renders Saved once with no second build when a steered refinement prepares and applies source", async () => {
+  const host = await preparedChat();
+  try {
+    // Original turn did not prepare source; the steered message prepared and saved via applySource.
+    await rememberSourceDraft(
+      checkout,
+      "steer-save",
+      app,
+      { digest: "", stamp: undefined },
+      "steered-chat",
+    );
+    host.dirty = added;
+    expect(await applySource("steered-chat", "steered-chat", "steer-save")).toMatchObject({
+      applied: true,
+    });
+    expect(host.patches).toEqual([added]);
+    expect(host.dirty).toBe("");
+
+    await using screen = await render(steeredStatus("orig-save", "steer-save", "steered-chat"));
+    await expect.element(screen.getByText("Saved")).toBeVisible();
+    expect(host.patches).toEqual([added]);
+  } finally {
+    setEditor(null);
+  }
+});
+
+it("gives no stale Saved credit when a steer prepares a fresh baseline and makes no edits", async () => {
+  const host = await preparedChat();
+  try {
+    await rememberSourceDraft(
+      checkout,
+      "orig-saved",
+      app,
+      { digest: "", stamp: undefined },
+      "stale-credit",
+    );
+    host.dirty = earlier;
+    expect(await applySource("stale-credit", "stale-credit", "orig-saved")).toMatchObject({
+      applied: true,
+    });
+    expect(host.patches).toEqual([earlier]);
+
+    // A later steer prepares a fresh baseline on the clean checkout and makes no changes.
+    await rememberSourceDraft(
+      checkout,
+      "steer-noop",
+      app,
+      { digest: "", stamp: undefined },
+      "stale-credit",
+    );
+    await using screen = await render(steeredStatus("orig-saved", "steer-noop", "stale-credit"));
+    await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/Saved|Installed/);
+    expect(host.patches).toEqual([earlier]);
+  } finally {
+    setEditor(null);
+  }
+});
+
+it("auto-builds once under the steer message when a steered refinement edits without calling applySource", async () => {
+  const host = await preparedChat();
+  try {
+    await rememberSourceDraft(
+      checkout,
+      "steer-auto",
+      app,
+      { digest: "", stamp: undefined },
+      "steer-auto-chat",
+    );
+    host.dirty = added;
+    await using screen = await render(
+      steeredStatus("orig-unprepared", "steer-auto", "steer-auto-chat"),
+    );
+    await expect.element(screen.getByText("Installed")).toBeVisible();
+    expect(host.patches).toEqual([added]);
+    // Remounting after settlement keeps the single Saved receipt without triggering a second build.
+    await screen.rerender(<div />);
+    await screen.rerender(steeredStatus("orig-unprepared", "steer-auto", "steer-auto-chat"));
+    await expect.element(screen.getByText("Saved")).toBeVisible();
+    expect(host.patches).toEqual([added]);
+  } finally {
+    setEditor(null);
+  }
+});
+
+it("keeps Saved from the original prepared message when a steer does not prepare a new baseline", async () => {
+  const host = await preparedChat();
+  try {
+    await rememberSourceDraft(
+      checkout,
+      "orig-only",
+      app,
+      { digest: "", stamp: undefined },
+      "orig-only-chat",
+    );
+    host.dirty = added;
+    expect(await applySource("orig-only-chat", "orig-only-chat", "orig-only")).toMatchObject({
+      applied: true,
+    });
+    await using screen = await render(
+      steeredStatus("orig-only", "steer-no-prepare", "orig-only-chat", false),
+    );
+    await expect.element(screen.getByText("Saved")).toBeVisible();
+    expect(host.patches).toEqual([added]);
+  } finally {
     setEditor(null);
   }
 });

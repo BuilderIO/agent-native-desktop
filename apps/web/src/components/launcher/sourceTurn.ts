@@ -1,3 +1,4 @@
+import { DateTime } from "effect";
 import { activeSourceChat, subscribeActiveEditor, visibleChatEditor } from "./library";
 import { source } from "./sourceClient";
 
@@ -159,4 +160,41 @@ export function noteSourceOutcome(messageId: string | undefined, outcome: "saved
 
 export function sourceOutcome(messageId: string) {
   return outcomes.get(messageId);
+}
+
+/** Chronological user message IDs belonging to `run`, always including `run.userMessageId`. */
+export function runUserMessageIds(
+  run: { readonly id: string; readonly userMessageId: string },
+  messages?: ReadonlyArray<{
+    readonly id: string;
+    readonly runId: string | null;
+    readonly role: string;
+    readonly createdAt: DateTime.DateTime;
+  }>,
+): readonly string[] {
+  const ordered = (messages ?? [])
+    .filter((message) => message.runId === run.id && message.role === "user")
+    .toSorted((a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt))
+    .map((message) => message.id);
+  return ordered.includes(run.userMessageId) ? ordered : [run.userMessageId, ...ordered];
+}
+
+/**
+ * Resolves the run's active source message when a steer prepared a newer baseline than the run's
+ * original message. Falls back to `fallback` when none of the run's messages recorded a baseline.
+ */
+export function resolveSourceTurnMessageId(
+  messageIds: readonly string[],
+  fallback: string,
+  id: string,
+  sourceWorkspace: string | null,
+): string {
+  let latest: { messageId: string; at: number } | undefined;
+  for (const messageId of messageIds) {
+    const entry = baselines.get(messageId);
+    if (!entry || entry.id !== id) continue;
+    if (sourceWorkspace ? entry.workspace !== sourceWorkspace : !entry.prepared) continue;
+    if (!latest || entry.at > latest.at) latest = { messageId, at: entry.at };
+  }
+  return latest?.messageId ?? fallback;
 }

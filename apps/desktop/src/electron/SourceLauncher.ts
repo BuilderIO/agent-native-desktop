@@ -171,13 +171,62 @@ async function chooseFolder(
   return result.canceled ? undefined : result.filePaths[0];
 }
 
-async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents) {
-  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
-    import("electron"),
-    import("../i18n/messages.ts"),
-  ]);
+// A window the user hid (Cmd+H) keeps the request waiting rather than declining it; the sheet
+// opens when the window is next shown. Closing the window or cancelling the request ends the wait.
+function waitUntilShown(parent: Electron.BrowserWindow, signal?: AbortSignal) {
+  return new Promise<boolean>((resolve) => {
+    const finish = (shown: boolean) => {
+      parent.off("show", onShow);
+      parent.off("closed", onClosed);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(shown);
+    };
+    const onShow = () => finish(!parent.isDestroyed() && parent.isFocusable());
+    const onClosed = () => finish(false);
+    const onAbort = () => finish(false);
+    parent.on("show", onShow);
+    parent.on("closed", onClosed);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
+async function showSetupDialog(
+  options: Electron.MessageBoxOptions,
+  owner?: Electron.WebContents,
+  signal?: AbortSignal,
+) {
+  const { BrowserWindow, dialog } = await import("electron");
   if (owner?.isDestroyed()) return false;
   const parent = owner && BrowserWindow.fromWebContents(owner);
+  if (parent && !parent.isDestroyed()) {
+    // A window that cannot take focus is kept out of reach on purpose, so decline: nothing is
+    // installed without the user seeing and approving this prompt.
+    if (!parent.isFocusable()) return false;
+    // A hidden window is not brought to the front for the sheet; wait until the user shows it.
+    if (!parent.isVisible() && !parent.isMinimized() && !(await waitUntilShown(parent, signal)))
+      return false;
+    // A sheet on a minimized or background window is never seen, so bring its window forward first.
+    if (parent.isMinimized()) parent.restore();
+    parent.show();
+    parent.focus();
+  }
+  if (signal?.aborted) return false;
+  const aborted = new Promise<false>((resolve) =>
+    signal?.addEventListener("abort", () => resolve(false), { once: true }),
+  );
+  const shown = (
+    parent
+      ? dialog.showMessageBox(parent, { ...options, ...(signal ? { signal } : {}) })
+      : dialog.showMessageBox(options)
+  ).then((result) => result.response === 0 && !owner?.isDestroyed());
+  // The native box can outlive the request where it does not honour the signal.
+  return Promise.race([shown, aborted]);
+}
+
+async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents, signal?: AbortSignal) {
+  const { m } = await import("../i18n/messages.ts");
+  if (owner?.isDestroyed()) return false;
   const tools = plan.tools.length
     ? m(msg("Download {tools} ({size} MB) for this app only."), {
         tools: plan.tools.join(", "),
@@ -200,19 +249,12 @@ async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents) {
     defaultId: 0,
     cancelId: 1,
   };
-  const result = await (parent
-    ? dialog.showMessageBox(parent, options)
-    : dialog.showMessageBox(options));
-  return result.response === 0 && !owner?.isDestroyed();
+  return showSetupDialog(options, owner, signal);
 }
 
-async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
-  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
-    import("electron"),
-    import("../i18n/messages.ts"),
-  ]);
+async function confirmGitDesktopSetup(owner?: Electron.WebContents, signal?: AbortSignal) {
+  const { m } = await import("../i18n/messages.ts");
   if (owner?.isDestroyed()) return false;
-  const parent = owner && BrowserWindow.fromWebContents(owner);
   const options: Electron.MessageBoxOptions = {
     type: "question",
     message: m(msg("Set up Agent Native Git?")),
@@ -233,30 +275,7 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
     defaultId: 0,
     cancelId: 1,
   };
-  const result = await (parent
-    ? dialog.showMessageBox(parent, options)
-    : dialog.showMessageBox(options));
-  return result.response === 0 && !owner?.isDestroyed();
-}
-
-// A window the user hid (Cmd+H) keeps the request waiting rather than declining it; the sheet
-// opens when the window is next shown. Closing the window or cancelling the request ends the wait.
-function waitUntilShown(parent: Electron.BrowserWindow, signal?: AbortSignal) {
-  return new Promise<boolean>((resolve) => {
-    const finish = (shown: boolean) => {
-      parent.off("show", onShow);
-      parent.off("closed", onClosed);
-      signal?.removeEventListener("abort", onAbort);
-      resolve(shown);
-    };
-    const onShow = () => finish(!parent.isDestroyed() && parent.isFocusable());
-    const onClosed = () => finish(false);
-    const onAbort = () => finish(false);
-    parent.on("show", onShow);
-    parent.on("closed", onClosed);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    if (signal?.aborted) onAbort();
-  });
+  return showSetupDialog(options, owner, signal);
 }
 
 async function confirmEditorSetup(
@@ -264,12 +283,8 @@ async function confirmEditorSetup(
   owner?: Electron.WebContents,
   signal?: AbortSignal,
 ) {
-  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
-    import("electron"),
-    import("../i18n/messages.ts"),
-  ]);
+  const { m } = await import("../i18n/messages.ts");
   if (owner?.isDestroyed()) return false;
-  const parent = owner && BrowserWindow.fromWebContents(owner);
   const tools = plan.tools.length
     ? m(msg("Download {tools} ({size} MB) for this app only."), {
         tools: plan.tools.join(", "),
@@ -299,29 +314,7 @@ async function confirmEditorSetup(
     defaultId: 0,
     cancelId: 1,
   };
-  if (parent && !parent.isDestroyed()) {
-    // A window that cannot take focus is kept out of reach on purpose, so decline: nothing is
-    // installed without the user seeing and approving this prompt.
-    if (!parent.isFocusable()) return false;
-    // A hidden window is not brought to the front for the sheet; wait until the user shows it.
-    if (!parent.isVisible() && !parent.isMinimized() && !(await waitUntilShown(parent, signal)))
-      return false;
-    // A sheet on a minimized or background window is never seen, so bring its window forward first.
-    if (parent.isMinimized()) parent.restore();
-    parent.show();
-    parent.focus();
-  }
-  if (signal?.aborted) return false;
-  const aborted = new Promise<false>((resolve) =>
-    signal?.addEventListener("abort", () => resolve(false), { once: true }),
-  );
-  const shown = (
-    parent
-      ? dialog.showMessageBox(parent, { ...options, ...(signal ? { signal } : {}) })
-      : dialog.showMessageBox(options)
-  ).then((result) => result.response === 0 && !owner?.isDestroyed());
-  // The native box can outlive the request where it does not honour the signal.
-  return Promise.race([shown, aborted]);
+  return showSetupDialog(options, owner, signal);
 }
 
 function resolveBundledEditorDir(
@@ -2026,7 +2019,7 @@ export function createSourceLauncher(
       const status = await gitDesktop.status();
       if (!status.installed && status.supported) {
         // The build downloads pinned source and runs its install scripts on this Mac.
-        if (!(await confirmGitDesktopSetup(owner))) return { git: status };
+        if (!(await confirmGitDesktopSetup(owner, warnings.signal))) return { git: status };
       }
       return { git: await gitDesktop.install() };
     }
@@ -2045,7 +2038,7 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         const ready = await gitSource.prepare(async () => {
-          const approved = !disposed && (await confirmGitDesktopSetup(owner));
+          const approved = !disposed && (await confirmGitDesktopSetup(owner, warnings.signal));
           cancelled = !approved || disposed;
           return !cancelled;
         });
@@ -2071,7 +2064,7 @@ export function createSourceLauncher(
       return { gitSource: await gitSource.status() };
     }
     if (action === "gitSourceDiscard") {
-      await gitSource.discard();
+      await gitSource.discard(reviewedPatch);
       return { gitSource: await gitSource.status() };
     }
     if (action === "gitSourceRollback") {
@@ -2104,7 +2097,7 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         const ready = await appflowySource.prepare(async (plan) => {
-          const approved = !disposed && (await confirmEditorSetup(plan, owner));
+          const approved = !disposed && (await confirmEditorSetup(plan, owner, warnings.signal));
           cancelled = !approved || disposed;
           return !cancelled;
         });
@@ -2126,7 +2119,7 @@ export function createSourceLauncher(
       return { appflowySource: await appflowySource.status() };
     }
     if (action === "appflowySourceDiscard") {
-      await appflowySource.discard();
+      await appflowySource.discard(reviewedPatch);
       return { appflowySource: await appflowySource.status() };
     }
     if (action === "appflowySourceRollback") {
@@ -2175,7 +2168,7 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         const ready = await dbeaverSource.prepare(async (plan) => {
-          const approved = !disposed && (await confirmEditorSetup(plan, owner));
+          const approved = !disposed && (await confirmEditorSetup(plan, owner, warnings.signal));
           cancelled = !approved || disposed;
           return !cancelled;
         });
@@ -2196,7 +2189,7 @@ export function createSourceLauncher(
       return { dbeaverSource: await dbeaverSource.status() };
     }
     if (action === "dbeaverSourceDiscard") {
-      await dbeaverSource.discard();
+      await dbeaverSource.discard(reviewedPatch);
       return { dbeaverSource: await dbeaverSource.status() };
     }
     if (action === "dbeaverSourceRollback") {
@@ -2778,7 +2771,8 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         await editions.ensureTools(async (plan) => {
-          const approved = !closeRequested && !disposed && (await confirmSetup(plan, owner));
+          const approved =
+            !closeRequested && !disposed && (await confirmSetup(plan, owner, warnings.signal));
           cancelled = !approved || closeRequested || disposed;
           if (!cancelled) reportPreparing();
           return !cancelled;
@@ -3310,6 +3304,7 @@ export function createSourceLauncher(
     async dispose() {
       disposed = true;
       warnings.abort();
+      for (const pending of approvals.values()) pending.abort();
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
