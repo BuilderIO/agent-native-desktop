@@ -58,6 +58,7 @@ import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
+import { isReviewedConflict } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
@@ -376,6 +377,7 @@ export const sourceRequest = Schema.Struct({
     "cancelOpen",
     "cancelApproval",
     "reviewedAdapt",
+    "reviewedResume",
     "reviewedApply",
     "reviewedInspect",
     "reviewedDiscard",
@@ -1090,7 +1092,7 @@ export function createSourceLauncher(
     };
   }
   let verifiedPatches = new Set<string>();
-  async function catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
+  async function t3Catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
     if (!reviewed) {
       const cached = await team.cached();
       reviewed ??= cached;
@@ -1130,8 +1132,14 @@ export function createSourceLauncher(
         installedPatches.includes(current.patch) ? current : (prior?.payload ?? current),
       );
     }
-    const editorPatches = await editorEditions.reviewedIds();
-    return { mods, installedPatches, editorPatches, base, ...team.navigation() };
+    return { mods, installedPatches, base, ...team.navigation() };
+  }
+  async function catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
+    const [t3, editorPatches] = await Promise.all([
+      t3Catalog(selected, active),
+      editorEditions.reviewedIds(),
+    ]);
+    return { ...t3, editorPatches };
   }
   // Public cache names and instructions are editable. Only these reviewed payloads and the
   // bundled starters can cross the one-click boundary. Imports continue through manual review.
@@ -1141,14 +1149,16 @@ export function createSourceLauncher(
       copy: NonNullable<AdaptationRequest["candidate"]>;
       ids: string[];
       inspected?: string;
+      requestId?: string | undefined;
+      prompt?: string | undefined;
       owner: Electron.WebContents;
     }
   >();
   const adapting = new Set<string>();
-  async function trustedMods() {
+  async function trustedMods(appId?: string) {
     const result: ReviewedItem[] = [];
-    if (t3Supported) {
-      const { mods, installedPatches } = await catalog();
+    if (t3Supported && (appId === undefined || appId === "t3")) {
+      const { mods, installedPatches } = await t3Catalog();
       const stock = store.list();
       const undo = await editions.reviewedUndo();
       const status = await editions.status();
@@ -1196,14 +1206,18 @@ export function createSourceLauncher(
     }
     await Promise.all(
       editorSourceSpecs.map(async (spec) => {
+        if (appId !== undefined && appId !== spec.id) return;
         if (!macToolsSupported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
           : [];
-        for (const patch of [...pinned, ...(spec.additionalReviewedPatches ?? [])]) {
-          const entry = await editorEditions
-            .batchPatch(spec.id, patch.sha256)
-            .catch(() => undefined);
+        const entries = await Promise.all(
+          [...pinned, ...(spec.additionalReviewedPatches ?? [])].map(async (patch) => ({
+            patch,
+            entry: await editorEditions.batchPatch(spec.id, patch.sha256).catch(() => undefined),
+          })),
+        );
+        for (const { patch, entry } of entries) {
           if (!entry) continue;
           const id = spec.id + ":" + patch.sha256;
           result.push({
@@ -1780,6 +1794,7 @@ export function createSourceLauncher(
     }
     if (
       action === "reviewedAdapt" ||
+      action === "reviewedResume" ||
       action === "reviewedApply" ||
       action === "reviewedInspect" ||
       action === "reviewedDiscard"
@@ -1788,11 +1803,15 @@ export function createSourceLauncher(
         throw new Error("Open the Store and try again.");
       adapting.add(id);
       try {
-        let previous = candidates.get(id);
-        if (previous?.owner.isDestroyed()) {
-          candidates.delete(id);
-          await NodeFS.promises.rm(previous.copy.workspace, { recursive: true, force: true });
-          previous = undefined;
+        const previous = candidates.get(id);
+        // A renderer reload doesn't stop a writer. Recover the exact copy without
+        // accepting a path from storage or carrying a previous inspection across reload.
+        if (action === "reviewedResume") {
+          if (!previous) return {};
+          if (!requestId || previous.requestId !== requestId || previous.owner !== owner)
+            throw new Error("This suggestion is no longer available.");
+          delete previous.inspected;
+          return { workspace: previous.copy.workspace, prompt: previous.prompt };
         }
         if (
           action !== "reviewedAdapt" &&
@@ -1807,12 +1826,22 @@ export function createSourceLauncher(
         }
         if (action === "reviewedAdapt" && previous)
           throw new Error("Review or discard the existing suggestion.");
+        // Only inspect this app's catalog. The complete trusted id below authorizes the request.
+        const appId = id.split(":")[0]!;
+        if (action === "reviewedAdapt") {
+          // Wait for successful siblings before taking a copy of the saved edition.
+          await installer.idle(appId);
+          if (disposed || owner.isDestroyed()) throw new Error("Open the Store and try again.");
+        }
+        if (action === "reviewedInspect" && previous) delete previous.inspected;
         // Direct in-app Get requests a single trusted mod. An existing grouped Store
         // conflict still offers all its references to the manual review flow.
         const selected = previous?.ids ?? installer.adaptationIds(id) ?? [id];
-        const rows = await trustedMods();
+        const rows = await trustedMods(appId);
         const target = rows.find((row) => row.id === id);
         if (
+          disposed ||
+          owner.isDestroyed() ||
           !target ||
           target.installed ||
           installer.active(target.appId) ||
@@ -1889,7 +1918,13 @@ export function createSourceLauncher(
         const result =
           app === "t3" ? await editions.adapt(request) : await editorEditions.adapt(app, request);
         if (result.candidate) {
-          candidates.set(id, { copy: result.candidate, ids: selected, owner });
+          candidates.set(id, {
+            copy: result.candidate,
+            ids: selected,
+            owner,
+            requestId,
+            prompt: result.prompt,
+          });
           return { workspace: result.candidate.workspace, prompt: result.prompt };
         }
         if (action === "reviewedInspect" && result.patch && previous)
@@ -1909,6 +1944,13 @@ export function createSourceLauncher(
         }
         if (result.applied) return { applied: true };
         return { patch: result.patch };
+      } catch (error) {
+        if (action === "reviewedApply" && isReviewedConflict(error) && error.sourceBuild) {
+          const candidate = candidates.get(id);
+          if (candidate) delete candidate.inspected;
+          return { applied: false, repair: error.message };
+        }
+        throw error;
       } finally {
         adapting.delete(id);
       }
@@ -1937,10 +1979,8 @@ export function createSourceLauncher(
       ) {
         // Each app's progress goes to the window that asked for it. A job already running for the
         // app keeps its own window.
-        const rows = await trustedMods();
-        for (const key of ids ?? []) {
-          const appId = rows.find((row) => row.id === key)?.appId;
-          if (appId && !gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
+        for (const appId of await installer.appIds(ids ?? [])) {
+          if (!gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
         }
       }
       const { reviewedStatus } = await installer.handle(action, ids, attemptId);
