@@ -166,8 +166,8 @@ function PendingAction({
   const chat = action.chat;
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs font-medium">
-      {action.queued && action.label}
       <ReviewedProgress label={action.label} name={name} onCancel={action.cancel} />
+      {action.queued && <span>{action.label}</span>}
       {!action.queued && <Elapsed startedAt={startedAt} />}
       {chat && (
         <InlineButton onClick={() => void openModChat(router, chat)}>
