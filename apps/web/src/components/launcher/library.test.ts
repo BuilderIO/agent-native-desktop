@@ -435,31 +435,25 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
 });
 
 it.each(["excalidraw", "squoosh", "super-productivity"])(
-  "gets %s by preparing its editable source and opens it only once prepared",
+  "gets %s by building its editable local edition and opens only that edition",
   async (id) => {
     const { saved } = setup();
+    const editionUrl = `t3code://${id}.artcraft.invalid/`;
     const replies: Array<Record<string, unknown>> = [
       { setupIssue: "cancelled" },
       { setupIssue: "failed" },
       {},
-      { workspace: "/workspace/" + id },
+      { editionUrl, activeVersion: "1.0.0" },
     ];
-    // No release build ships here, so the local edition exists only after setup.
+    // No release build ships here, so the local edition exists only after its build.
     let ready = false;
     const source = vi.fn(async ({ action }: { action: string }) => {
-      if (action === "editorPrepare") {
+      if (action === "editorInstall") {
         const reply = replies.shift()!;
-        ready ||= "workspace" in reply;
+        ready ||= "editionUrl" in reply;
         return reply;
       }
-      return {
-        prepared: true,
-        version: "1.0.0",
-        saved: false,
-        ...(id === "super-productivity" && ready
-          ? { editionUrl: `t3code://${id}.artcraft.invalid/` }
-          : {}),
-      };
+      return { prepared: ready, version: "1.0.0", saved: ready, ...(ready && { editionUrl }) };
     });
     vi.stubGlobal("launcherPackages", { source });
     const library = await import("./library");
@@ -471,11 +465,57 @@ it.each(["excalidraw", "squoosh", "super-productivity"])(
     }
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
     await library.acquire(app, "get");
-    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id, authorized: true });
+    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorPrepare" }));
     expect(library.activeEditor()).toBe(id);
-    expect(saved().installed[id].mods).toEqual([]);
+    expect(library.liveTab(id)?.url).toBe(editionUrl);
+    expect(saved().installed[id]).toMatchObject({ version: "1.0.0", mods: [] });
   },
 );
+
+it.each(["excalidraw", "squoosh"])(
+  "never reports a Get of %s opened on its public website",
+  async (id) => {
+    for (const status of [
+      // The edition never built: the status answers with no edition.
+      async () => ({ prepared: true, version: "1.0.0", saved: false }),
+      // The status itself fails.
+      async () => {
+        throw new Error("status unavailable");
+      },
+    ]) {
+      vi.resetModules();
+      const { saved } = setup();
+      const source = vi.fn(async ({ action }: { action: string }) =>
+        action === "editorStatus"
+          ? status()
+          : action === "editorInstall" || action === "editorPrepare"
+            ? { workspace: "/workspace/" + id }
+            : {},
+      );
+      vi.stubGlobal("launcherPackages", { source });
+      const library = await import("./library");
+      const result = await library.acquireById(id, "get");
+      expect(result.status).not.toBe("opened");
+      expect(library.activeEditor()).toBeNull();
+      expect(JSON.stringify(saved().installed ?? {})).not.toMatch(/excalidraw\.com|squoosh\.app/);
+    }
+  },
+);
+
+it("does not open a hosted editor's website when its edition status cannot be read", async () => {
+  const { saved } = setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "editorStatus") throw new Error("status unavailable");
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "excalidraw")!;
+  await library.acquire(app, "open");
+  expect(library.activeEditor()).toBeNull();
+  expect(saved().installed?.excalidraw).toBeUndefined();
+});
 
 it("keeps open documents on one release until close, including manual checks and mod installs", async () => {
   const { ensure, remove, saved } = setup();

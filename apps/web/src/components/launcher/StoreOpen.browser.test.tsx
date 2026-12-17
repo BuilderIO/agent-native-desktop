@@ -158,6 +158,8 @@ it.each([
       if (action === "editorStock" && appId === "excalidraw")
         return { version: "0.18.1", editionUrl: "t3code://excalidraw.artcraft.invalid/" };
       if (action === "editorPrepare") return { workspace: `/workspace/${appId}` };
+      if (action === "editorInstall")
+        return { version: "1", editionUrl: `t3code://${appId}.artcraft.invalid/` };
       if (action === "editorStatus")
         return { prepared: true, version: "1", editionUrl: `t3code://${appId}.artcraft.invalid/` };
       const items = offersMods

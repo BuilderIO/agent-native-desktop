@@ -195,14 +195,14 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
-it("gets Excalidraw by preparing its source, then labels it by its live edition", async () => {
+it("gets Excalidraw by building its local edition, then labels it by its live edition", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
   remove.mockClear();
   source.mockClear();
   source.mockImplementation(async ({ action }) =>
-    action === "editorPrepare"
-      ? { workspace: "/workspace/excalidraw" }
+    action === "editorInstall"
+      ? { editionUrl: "t3code://excalidraw.artcraft.invalid/", activeVersion: "0.18.1" }
       : action === "editorStatus"
         ? { prepared: true, version: "0.18.1", saved: false }
         : { apps: [] },
@@ -274,11 +274,13 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     await expect.element(dialog).not.toBeInTheDocument();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id: app.id, authorized: true });
+    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id: app.id, authorized: true });
     const open = screen.getByRole("button", { name: "Open Excalidraw", exact: true });
     await expect.element(open).toHaveTextContent("Open");
     await expect.element(screen.getByRole("button", { name: /website/i })).not.toBeInTheDocument();
-    await expect.element(hosted).toBeVisible();
+    // Get opens the local edition it built, never the website.
+    await expect.element(screen.getByText("Local app", { exact: true })).toBeVisible();
+    await expect.element(hosted).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
 
     // A saved edition can differ from the last version recorded in My Apps.
@@ -314,7 +316,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
           request.action === "communityList" ||
           request.action === "catalog" ||
           request.action === "reviewedList" ||
-          (["editorStatus", "editorStock", "editorPrepare"].includes(request.action) &&
+          (["editorStatus", "editorStock", "editorInstall"].includes(request.action) &&
             request.id === "excalidraw"),
       ),
     ).toBe(true);
@@ -464,12 +466,12 @@ it.each([
   {
     id: "squoosh",
     reply: { setupIssue: "failed" },
-    error: "Could not set up this app. Try again.",
+    error: "Could not set up Squoosh source. Check your connection and free space, then try again.",
   },
 ])("leaves $id uninstalled when its setup returns $reply", async ({ id, reply, error }) => {
   const app = editors.find((entry) => entry.id === id)!;
   source.mockImplementation(async ({ action }) =>
-    action === "editorPrepare" ? reply : { apps: [] },
+    action === "editorInstall" ? reply : { apps: [] },
   );
   try {
     await using screen = await render(
@@ -486,7 +488,7 @@ it.each([
       .click();
     if (error) await expect.element(screen.getByText(error)).toBeVisible();
     await vi.waitFor(() =>
-      expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id, authorized: true }),
+      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true }),
     );
     await expect
       .element(screen.getByRole("button", { name: "Get " + app.name, exact: true }).first())
@@ -1111,8 +1113,11 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     if (action === "reviewedList") {
       return { reviewedStatus: { items: reviewedItems, busy: false, canRetry: false } };
     }
-    if (action === "editorPrepare") {
-      return { workspace: "/workspace/super-productivity" };
+    if (action === "editorInstall") {
+      return {
+        activeVersion: "20.3.2",
+        editionUrl: "t3code://super-productivity.artcraft.invalid/",
+      };
     }
     if (action === "editorStatus") {
       return {
@@ -1165,6 +1170,11 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     await vi.waitFor(() => expect(activeEditor()).toBe("super-productivity"));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "reviewedInstall" }));
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id: "super-productivity",
+      authorized: true,
+    });
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
