@@ -449,3 +449,44 @@ it("does not cancel a Get that nobody cancelled", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("marks a failed Undo on that app's mods only, keeps them installed, and clears it on the next attempt", async () => {
+  const mine = [row("squoosh", "undo-a"), row("squoosh", "undo-b")].map((item) => ({
+    ...item,
+    installed: true,
+    canUndo: true,
+  }));
+  const other = { ...row("pdfcraft", "undo-other"), installed: true, canUndo: true };
+  let fail = true;
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "reviewedUndo" && fail) throw new Error("ipc closed");
+    return {
+      reviewedStatus: {
+        items: [...mine, other].map((item) => ({
+          ...item,
+          canUndo: action === "reviewedUndo" ? item.appId !== "squoosh" : true,
+        })),
+        busy: false,
+        canRetry: false,
+      },
+    };
+  });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().undo("squoosh");
+    const rows = snapshot().items;
+    expect(snapshot().error).toBeUndefined();
+    expect(rows.filter((item) => item.undoError).map((item) => item.id)).toEqual(
+      mine.map((item) => item.id),
+    );
+    expect(rows.every((item) => item.installed && item.phase === "idle")).toBe(true);
+    expect(rows.find((item) => item.id === other.id)?.undoError).toBeUndefined();
+    fail = false;
+    await snapshot().undo("squoosh");
+    expect(snapshot().items.some((item) => item.undoError)).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
