@@ -87,6 +87,7 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 
 export * from "./agentNativeApps.ts";
+export * from "./reviewedMods.ts";
 
 export * from "./workspaceAppPath.ts";
 

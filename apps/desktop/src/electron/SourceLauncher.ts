@@ -58,6 +58,7 @@ import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
+import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   editorPatchIntents,
@@ -1291,6 +1292,7 @@ export function createSourceLauncher(
     return info.bavail * info.bsize;
   }
   const installer = createReviewedInstaller({
+    jobs: createReviewedJobStore(root),
     catalog: trustedMods,
     freeBytes,
     prepare: prepareReviewed,
@@ -3307,7 +3309,7 @@ export function createSourceLauncher(
       clearTimeout(standaloneRetry);
       clearTimeout(staleRefresh);
       editorEditions.stopBuilds();
-      installer.close();
+      await installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(
         [...candidates.values()].map(({ copy }) =>

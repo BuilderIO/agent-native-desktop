@@ -1,4 +1,4 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { commitReviewed, ReviewedConflict, type ReviewedState } from "./ReviewedTransaction.ts";
 
 interface FakeState extends ReviewedState {
@@ -173,4 +173,39 @@ it("commits a reviewed install when an agent edit lands mid-build and keeps that
     expect(workspace).toBe(agentDraft);
     expect(state.pendingTree).toBeUndefined();
   }
+});
+
+it.each([
+  ["blocked-preview", "install"],
+  ["operation-unavailable", "undo"],
+  ["stale-revision", "update"],
+  ["deletion-prevented", "update"],
+  ["no-change", "install"],
+] as const)("reports %s without publishing or starting a build", async (kind, operation) => {
+  const publish = vi.fn(async () => {});
+  const build = vi.fn(async () => "built");
+  const patch = {
+    id: "test:original",
+    name: "Test",
+    patch: "original",
+    ...(kind === "deletion-prevented" && { replacement: { id: "test:new", patch: "next" } }),
+  };
+  await expect(
+    commitReviewed<string, FakeState>(
+      kind === "blocked-preview" ? { preview: "open" } : {},
+      {
+        indexed: async () => "",
+        tree: async () => "saved",
+        savedTree: async () => "saved",
+        snapshot: async () => "saved",
+        assertClean: async () => "saved",
+        replace: async () => {},
+        patch: async () => "deleted file mode 100644",
+      },
+      { operation, patches: [patch], signal: new AbortController().signal },
+      { build, publish, verify: async () => {}, retire: async () => {} },
+    ),
+  ).rejects.toMatchObject({ failure: { kind } });
+  expect(build).not.toHaveBeenCalled();
+  expect(publish).not.toHaveBeenCalled();
 });

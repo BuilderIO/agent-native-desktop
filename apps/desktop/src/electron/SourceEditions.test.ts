@@ -927,7 +927,9 @@ it("updates just the reviewed version, preserves the last build on failure and s
   expect(await NodeFSP.readFile(css, "utf8")).toContain("coral");
   const updated = await reopened.current();
   expect(updated).not.toBe(kept);
-  await expect(reopened.applyReviewed(change)).rejects.toThrow("changed since");
+  await expect(reopened.applyReviewed(change)).rejects.toMatchObject({
+    failure: { kind: "stale-revision" },
+  });
   expect(await reopened.current()).toBe(updated);
   await reopened.applyReviewed({ operation: "undo", patches: [], signal });
   expect(await reopened.current()).toBe(kept);

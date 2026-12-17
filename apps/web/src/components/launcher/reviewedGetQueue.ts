@@ -28,6 +28,7 @@ type Entry = {
   asked?: boolean;
   connectAI?: boolean;
   failure?: string;
+  hostFailure?: ReviewedMod["failure"];
   native?: PromiseWithResolvers<ReviewedMod>;
   submittedToHost?: boolean;
   submitted?: PromiseWithResolvers<void>;
@@ -103,7 +104,7 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
     const { error: _error, disabledReason: _disabled, ...available } = item;
     return available;
   }
-  const { error: _error, disabledReason: _disabled, ...base } = item;
+  const { error: _error, failure: _failure, disabledReason: _disabled, ...base } = item;
   return {
     ...base,
     phase:
@@ -117,6 +118,7 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
     ...(entry.connectAI
       ? { connectAI: true, error: m(msg("Connect AI")) }
       : entry.phase === "failed" && {
+          ...(entry.hostFailure && { failure: entry.hostFailure }),
           error: entry.failure ?? m(msg("The install did not finish.")),
         }),
   };
@@ -167,7 +169,8 @@ function fail(entry: Entry) {
   const phase = entry.controller.signal.aborted ? "cancelled" : "failed";
   entry.phase = phase;
   delete entry.native;
-  const failure = phase === "failed" ? classifyFailure(entry.failure) : undefined;
+  const failure =
+    phase === "failed" ? (entry.hostFailure?.kind ?? classifyFailure(entry.failure)) : undefined;
   const detail = phase === "failed" ? errorDetail(entry.failure) : undefined;
   modJobStore.patch(entry.jobId, (j) => ({
     ...j,
@@ -299,7 +302,10 @@ export function enqueueGet(input: {
       if (!row.canAdapt) {
         // Only the installer supplies a display-safe error. Never copy a raw
         // provider response or the internal adaptation reason onto a card.
-        if (row.error && row.phase === "failed") entry.failure = row.error;
+        if (row.phase === "failed") {
+          entry.hostFailure = row.failure;
+          if (row.error) entry.failure = row.error;
+        }
         throw new Error("The install did not finish.");
       }
     }
