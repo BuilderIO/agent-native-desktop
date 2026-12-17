@@ -35,6 +35,8 @@ export type ReviewedMod = {
   canUndo: boolean;
   phase: "idle" | "waiting" | "preparing" | "building" | "installed" | "failed" | "cancelled";
   error?: string;
+  // Set on an app's undoable mods when its last change could not be undone.
+  undoError?: string;
 };
 export type ReviewedMods = {
   items: readonly ReviewedMod[];
@@ -237,7 +239,13 @@ async function request(
         ? previousItems.map((item) =>
             ids.includes(item.id) ? { ...item, submitting: true } : item,
           )
-        : previousItems;
+        : action === "reviewedUndo"
+          ? previousItems.map((item) => {
+              if (item.appId !== ids[0]) return item;
+              const { undoError: _previous, ...retried } = item;
+              return retried;
+            })
+          : previousItems;
     update({ ...state, items, busy: true });
   }
   try {
@@ -335,13 +343,20 @@ async function request(
     update({
       ...state,
       items:
-        action === "reviewedList" || !failedOperation
-          ? previousItems
-          : previousItems.map((item) =>
-              ids.includes(item.id)
-                ? { ...item, phase: "failed", operation: failedOperation, error: failure }
+        action === "reviewedUndo"
+          ? // Undo names an app, not a mod. The mods stay installed and Undo stays available.
+            previousItems.map((item) =>
+              item.appId === ids[0] && item.canUndo
+                ? { ...item, undoError: message(msg("Could not undo the last change. Try again.")) }
                 : item,
-            ),
+            )
+          : action === "reviewedList" || !failedOperation
+            ? previousItems
+            : previousItems.map((item) =>
+                ids.includes(item.id)
+                  ? { ...item, phase: "failed", operation: failedOperation, error: failure }
+                  : item,
+              ),
       loading: false,
       busy: keepPolling,
       ...(action === "reviewedList" ? { error: failure } : {}),
