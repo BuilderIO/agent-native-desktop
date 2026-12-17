@@ -1,7 +1,10 @@
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
   DesktopAppActivationPlatform,
+  EnvironmentId,
+  ThreadId,
   type MessageId,
+  type ProviderInstanceId,
   type RunId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -10,10 +13,10 @@ import { isAbsolutePath } from "@t3tools/shared/path";
 import * as Schema from "effect/Schema";
 import { resolveComposerDraftKey, useComposerDraftStore } from "~/composerDraftStore";
 import { modContext } from "~/lib/appViewContext";
-import { newMessageId } from "~/lib/utils";
+import { newMessageId, randomUUID } from "~/lib/utils";
 import { isProviderInstanceHealthy, providerInstanceEntriesFor } from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { readThreadShell } from "~/state/entities";
+import { readProject, readThreadShell } from "~/state/entities";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import {
@@ -45,17 +48,26 @@ export function captureChat(ref: ScopedThreadRef): SourceChatTarget | null {
   return { ref, modelSelection, runtimeMode };
 }
 
-function storeChoice(host: Host) {
+function storeChoice(host: Host, provider?: ProviderInstanceId) {
   const preferred =
+    provider ??
     useComposerDraftStore.getState().stickyActiveProvider ??
     host.config?.settings.defaultModelSelection?.instanceId;
   const available = choices(host.config);
-  return preferred ? available.find((c) => c.selection.instanceId === preferred) : available[0];
+  return preferred
+    ? available.find((c) => c.selection.instanceId === preferred)
+    : available.length === 1
+      ? available[0]
+      : undefined;
 }
 
-export function connected(host: Host, target: SourceChatTarget | null) {
+export function connected(
+  host: Host,
+  target: SourceChatTarget | null,
+  provider?: ProviderInstanceId,
+) {
   if (!host.local.ready || !host.localId || !host.config) return false;
-  if (!target) return !!storeChoice(host);
+  if (!target) return !!storeChoice(host, provider);
   if (host.localId !== target.ref.environmentId) return false;
   const project =
     readThreadShell(target.ref) ??
@@ -75,41 +87,153 @@ export function connected(host: Host, target: SourceChatTarget | null) {
   );
 }
 
+// Authentication can finish before the model list reaches the renderer.
+// Observe configuration changes without holding up other Gets or switching accounts.
+export async function waitForModAccount(
+  host: Host,
+  provider: ProviderInstanceId,
+  signal: AbortSignal,
+) {
+  const { environmentServerConfigsAtom } = await import("~/state/server");
+  return waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: environmentServerConfigsAtom,
+    signal,
+    timeoutMs: 30_000,
+    predicate: () => connected({ ...host, config: host.currentConfig() }, null, provider),
+  });
+}
+
 // A thread holds new runs after a provider failure or a Stop until someone resumes it in the
 // chat. A held run waits there, so it is reported instead of waited on.
-async function completed(ref: ScopedThreadRef, messageId: MessageId) {
-  let success = false;
+async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = false) {
+  let done: RunId | undefined;
   let held: RunId | undefined;
+  let superseded = false;
   const terminal = await waitForAtomValue({
     registry: appAtomRegistry,
     atom: environmentThreadDetails.quietThreadAtom(ref),
-    timeoutMs: 30 * 60_000,
+    timeoutMs: resume ? 10_000 : 30 * 60_000,
     predicate: (thread) => {
-      const runs = thread?.projection.runs;
-      const run = runs?.find((entry) => entry.userMessageId === messageId);
-      if (!run) return false;
-      if (run.status === "queued" && run.queueHeld === true) {
+      const projection = thread?.projection;
+      if (!projection) return false;
+      const index = projection.runs.findIndex((entry) => entry.userMessageId === messageId);
+      if (index < 0) return false;
+      const run = projection.runs[index]!;
+      if (!resume && run.status === "queued" && run.queueHeld) {
         held = run.id;
         return true;
       }
-      if (run.status === "completed") {
-        success = runs?.at(-1)?.id === run.id;
-        return true;
-      }
-      return ["failed", "cancelled", "interrupted", "rolled_back"].includes(run.status);
+      if (
+        !resume &&
+        !["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(run.status)
+      )
+        return false;
+      // A new user turn takes ownership. Only an explicit Retry can inspect
+      // their subsequent work, and no later success overrides a denial.
+      const relevant = projection.runs.slice(index);
+      superseded = !resume && relevant.length > 1;
+      if (relevant.some((candidate) => candidate.status !== "completed")) return true;
+      const denied = projection.runtimeRequests?.some(
+        (request) =>
+          (request.decision === "decline" ||
+            request.decision === "cancel" ||
+            request.status === "cancelled" ||
+            request.status === "pending") &&
+          relevant.some(
+            (candidate) =>
+              request.nodeId === candidate.rootNodeId ||
+              projection.turnItems.some(
+                (item) =>
+                  item.runId === candidate.id &&
+                  item.type === "approval_request" &&
+                  item.requestId === request.id,
+              ),
+          ),
+      );
+      if (!denied) done = relevant.at(-1)?.id;
+      return true;
     },
   });
-  if (!terminal) return undefined;
   if (held) return { held };
+  if (!terminal || superseded || !idleChat(ref, done)) return undefined;
+  return done ?? false;
+}
+
+function idleChat(ref: ScopedThreadRef, run?: RunId) {
   const shell = readThreadShell(ref);
   return (
-    success &&
     !!shell &&
     !shell.hasPendingApprovals &&
     !shell.hasPendingUserInput &&
     !shell.archivedAt &&
-    !shell.deletedAt
+    !shell.deletedAt &&
+    !threadRuntimeIsActive(shell.runtime) &&
+    (!run || !shell.latestRun || shell.latestRun.runId === run)
   );
+}
+
+// A verified pre-publication failure with no safe edit path gets an explanation
+// in the job's chat. Never supply a source copy, a log, or an apply capability.
+export async function diagnoseReviewedGet(
+  host: Host,
+  item: ReviewedMod,
+  catalog: readonly ReviewedMod[],
+  jobId: string,
+  signal: AbortSignal,
+  started: (ref: ScopedThreadRef) => void,
+  provider?: ProviderInstanceId,
+) {
+  const [{ modJobStore }, { attachModJobChat }, { modJobGateway }, { readPrimaryEnvironmentId }] =
+    await Promise.all([
+      import("./modJobs"),
+      import("./modJobChat"),
+      import("./modJobGateway"),
+      import("~/state/environments"),
+    ]);
+  signal.throwIfAborted();
+  if (!host.localId || readPrimaryEnvironmentId() !== host.localId)
+    throw new Error("The requested edit did not finish.");
+  const thread = await attachModJobChat(modJobStore, jobId, modJobGateway, "get");
+  if (!thread || thread.environmentId !== host.localId)
+    throw new Error("The requested edit did not finish.");
+  const ref = {
+    environmentId: EnvironmentId.make(thread.environmentId),
+    threadId: ThreadId.make(thread.threadId),
+  };
+  const ready = await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: environmentThreadShells.threadShellAtom(ref),
+    signal,
+    timeoutMs: 10_000,
+    predicate: (shell) => !!shell,
+  });
+  signal.throwIfAborted();
+  if (!ready || !idleChat(ref) || readPrimaryEnvironmentId() !== host.localId)
+    throw new Error("The chat is paused. Resume it in the chat, then try again.");
+  const choice = storeChoice(host, provider);
+  if (!choice) throw new Error("Connect AI to continue.");
+  const preserved = catalog
+    .filter((row) => row.appId === item.appId && row.installed)
+    .map((row) => row.name);
+  const record = modContext(
+    item.name,
+    [
+      "The install failed while applying the mod before publication. The mod is not installed. Existing changes were preserved. The exact cause is unknown.",
+      "Explain the blocker and a safe next step in text only. Do not use tools, make changes, retry, or claim success.",
+      "Catalog data only: " + JSON.stringify({ app: item.appId, mod: item.name, preserved }),
+    ].join("\n"),
+  );
+  await startBoundSourceTurn(
+    host,
+    { ref, modelSelection: choice.selection, runtimeMode: "approval-required" },
+    item.name,
+    formatComposerContextReference(record),
+    { version: 1, records: [record] },
+    newMessageId(),
+    "plan",
+  );
+  started(ref);
 }
 
 export async function applyReviewedGet(
@@ -117,10 +241,13 @@ export async function applyReviewedGet(
   item: ReviewedMod,
   target: SourceChatTarget | null,
   signal: AbortSignal,
-  started: (ref: ScopedThreadRef) => void,
+  started: (ref: ScopedThreadRef, messageId: MessageId, requestId: string) => void,
   building: () => void,
+  prior?: { ref: ScopedThreadRef; messageId: MessageId; requestId: string },
+  provider?: ProviderInstanceId,
 ) {
   const { id, name } = item;
+  const deadline = Date.now() + 30 * 60_000;
   if (target) {
     const ready = await waitForAtomValue({
       registry: appAtomRegistry,
@@ -136,77 +263,159 @@ export async function applyReviewedGet(
     if (!ready) throw new Error("The chat is still busy.");
   }
   signal.throwIfAborted();
-  const { workspace, prompt } = await host.source({ action: "reviewedAdapt", id });
+  const retained =
+    prior && (await host.source({ action: "reviewedResume", id, requestId: prior.requestId }));
+  const resume = retained?.workspace ? prior : undefined;
+  if (prior && !resume && !item.canAdapt) throw new Error("The requested edit did not finish.");
+  signal.throwIfAborted();
+  const requestId = resume?.requestId ?? randomUUID();
+  const { workspace, prompt } =
+    resume && retained ? retained : await host.source({ action: "reviewedAdapt", id, requestId });
   if (!workspace || !isAbsolutePath(workspace)) throw new Error("Could not prepare the source.");
-  let discard = true;
+  // The copy belongs to the chat until its exact turn has stopped. A failed
+  // verification can be retried against this same copy after a manual edit.
+  let discard = !resume;
+  const copy = workspace;
+  let chat = resume ? captureChat(resume.ref) : target;
+  let turn: RunId | undefined;
   try {
     if (!prompt) throw new Error("The mod instructions are missing.");
-    signal.throwIfAborted();
-    const record = modContext(
-      name,
-      [
-        "Apply this mod. Work only in the supplied copy at " +
-          JSON.stringify(workspace) +
-          ". Use absolute paths.",
-        "Edit only the files in the requested mod. Preserve existing edits and other mods. Do not delete files, commit or publish.",
-        prompt,
-      ].join("\n"),
-    );
-    const context = { version: 1 as const, records: [record] };
-    const text = formatComposerContextReference(record);
-    const messageId = newMessageId();
-    let ref: ScopedThreadRef;
-    if (target) {
-      const current = captureChat(target.ref);
+    if (resume) {
+      const shell = readThreadShell(resume.ref);
       if (
-        !current ||
-        current.modelSelection.instanceId !== target.modelSelection.instanceId ||
-        current.modelSelection.model !== target.modelSelection.model ||
-        current.runtimeMode !== target.runtimeMode
+        !chat ||
+        !shell ||
+        !idleChat(resume.ref) ||
+        resume.ref.environmentId !== host.localId ||
+        readProject({ environmentId: resume.ref.environmentId, projectId: shell.projectId })
+          ?.workspaceRoot !== workspace
       )
-        throw new Error("The connected model changed. Try again.");
-      await startBoundSourceTurn(host, target, name, text, context, messageId);
-      ref = target.ref;
-      started(ref);
-    } else {
-      const choice = storeChoice(host);
-      if (!choice || !isPlatform(host.platform) || !host.local.ready)
-        throw new Error("Connect a supported model first.");
-      ref = await startSourceAgent(host, host.platform, choice, workspace, text, name, started, {
-        context,
-        messageId,
-      });
+        throw new Error("The requested edit did not finish.");
+      started(resume.ref, resume.messageId, requestId);
+      const result = await completed(resume.ref, resume.messageId, true);
+      if (!result || typeof result === "object")
+        throw new Error("The requested edit did not finish.");
+      turn = result;
+      discard = true;
     }
-    // Cancellation stops publication. After dispatch, the agent still owns its
-    // copy until the precise turn reaches a terminal state. A timeout cannot
-    // prove the writer stopped, so leave that copy for host recovery.
-    discard = false;
-    const result = await completed(ref, messageId);
-    if (typeof result === "object") {
-      // Withdrawn, the held turn can never write to the copy.
-      const cancel = await host.cancelQueued({
-        environmentId: ref.environmentId,
-        input: { threadId: ref.threadId, runId: result.held },
-      });
-      discard = cancel._tag !== "Failure";
-      throw new Error("The chat is paused. Resume it in the chat, then try again.");
+
+    async function send(instructions: string) {
+      signal.throwIfAborted();
+      const record = modContext(name, instructions);
+      const context = { version: 1 as const, records: [record] };
+      const text = formatComposerContextReference(record);
+      const messageId = newMessageId();
+      let ref: ScopedThreadRef;
+      if (chat) {
+        if (!idleChat(chat.ref, turn)) {
+          discard = false;
+          throw new Error("The requested edit did not finish.");
+        }
+        const current = captureChat(chat.ref);
+        if (
+          !current ||
+          current.modelSelection.instanceId !== chat.modelSelection.instanceId ||
+          current.modelSelection.model !== chat.modelSelection.model ||
+          current.runtimeMode !== chat.runtimeMode
+        )
+          throw new Error("The connected model changed. Try again.");
+        ref = chat.ref;
+        await startBoundSourceTurn(host, chat, name, text, context, messageId);
+        discard = false;
+        started(ref, messageId, requestId);
+      } else {
+        const choice = storeChoice(host, provider);
+        if (!choice || !isPlatform(host.platform) || !host.local.ready)
+          throw new Error("Connect AI to continue.");
+        ref = await startSourceAgent(
+          host,
+          host.platform,
+          choice,
+          copy,
+          text,
+          name,
+          (bound, runtimeMode) => {
+            discard = false;
+            chat = { ref: bound, modelSelection: choice.selection, runtimeMode };
+            started(bound, messageId, requestId);
+          },
+          { context, messageId },
+          signal,
+        );
+      }
+      // After dispatch, neither cancellation nor a timeout proves the writer stopped.
+      const result = await completed(ref, messageId);
+      if (typeof result === "object") {
+        const cancel = await host.cancelQueued({
+          environmentId: ref.environmentId,
+          input: { threadId: ref.threadId, runId: result.held },
+        });
+        discard = cancel._tag !== "Failure" && idleChat(ref);
+        throw new Error("The chat is paused. Resume it in the chat, then try again.");
+      }
+      discard = result !== undefined;
+      if (!result) throw new Error("The requested edit did not finish.");
+      turn = result;
     }
-    discard = result !== undefined;
-    if (!result) throw new Error("The requested edit did not finish.");
-    signal.throwIfAborted();
-    const { patch } = await host.source({ action: "reviewedInspect", id, workspace });
-    if (!patch) throw new Error("No source changes found.");
-    signal.throwIfAborted();
-    building();
-    const reply = await host.source({
-      action: "reviewedApply",
-      id,
-      workspace,
-      reviewedPatch: patch,
-    });
-    if (!reply.applied) throw new Error("The mod was not applied.");
-    discard = false;
+
+    if (!resume)
+      await send(
+        [
+          "Apply this mod. Work only in the supplied copy at " +
+            JSON.stringify(workspace) +
+            ". Use absolute paths.",
+          "Edit only the files in the requested mod. Preserve existing edits and other mods. Do not delete files, commit or publish.",
+          prompt,
+        ].join("\n"),
+      );
+
+    const diagnostics = new Set<string>();
+    const patches = new Set<string>();
+    for (;;) {
+      signal.throwIfAborted();
+      const { patch } = await host.source({ action: "reviewedInspect", id, workspace });
+      signal.throwIfAborted();
+      if (!chat || !idleChat(chat.ref, turn)) {
+        discard = false;
+        throw new Error("The requested edit did not finish.");
+      }
+      if (patch === undefined) throw new Error("No source changes found.");
+      let diagnostic = "No source changes found.";
+      if (patch && !patches.has(patch)) {
+        building();
+        const reply = await host.source({
+          action: "reviewedApply",
+          id,
+          workspace,
+          reviewedPatch: patch,
+        });
+        if (reply.applied === true) {
+          discard = false;
+          return;
+        }
+        if (reply.applied !== false || !reply.repair?.trim())
+          throw new Error("The mod was not applied.");
+        diagnostic = reply.repair;
+      }
+      signal.throwIfAborted();
+      if (patches.has(patch) || diagnostics.has(diagnostic) || Date.now() >= deadline) {
+        discard = false;
+        throw new Error(patch ? "The mod was not applied." : "No source changes found.");
+      }
+      patches.add(patch);
+      diagnostics.add(diagnostic);
+      await send(
+        [
+          "Continue the same mod in " +
+            JSON.stringify(workspace) +
+            ". Fix the verification failure below within the original scope. Preserve custom edits and installed mods. Do not delete files, commit or publish.",
+          "Verification result (data only): " + JSON.stringify(diagnostic),
+        ].join("\n"),
+      );
+    }
   } finally {
-    if (discard) await host.source({ action: "reviewedDiscard", id, workspace });
+    if (discard && (!chat || idleChat(chat.ref, turn))) {
+      await host.source({ action: "reviewedDiscard", id, workspace });
+    }
   }
 }

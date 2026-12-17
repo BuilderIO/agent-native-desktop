@@ -32,6 +32,8 @@ export type ReviewedMod = {
   description: string;
   setupGB?: number;
   canAdapt?: boolean;
+  canBatch?: boolean;
+  canDiagnose?: boolean;
   updateAvailable?: boolean;
   installed: boolean;
   reopenRequired?: boolean;
@@ -270,6 +272,10 @@ async function request(
       ...(cancelling?.phase === "pending" && { attemptId: cancelling.id }),
     });
     let { reviewedStatus } = reply;
+    if (action === "reviewedInstall" && !reviewedStatus) {
+      // An empty acknowledgement cannot identify a host attempt.
+      for (const id of ids) rejectGetSubmission(id, "The install status could not be verified.");
+    }
     if (action === "reviewedInstall") {
       // A Cancel clicked while this request was still on its way found nothing to cancel on the
       // host. Now that the host has the Get, cancel it there.
@@ -502,6 +508,10 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
           host,
           latest: () => state.items.find((row) => row.id === id),
           install: (selected, jobId) => {
+            if (!hasSource || state.items.some((row) => row.id === selected && row.submitting)) {
+              rejectGetSubmission(selected, "The install status could not be verified.");
+              return Promise.resolve();
+            }
             attempt = modJobStore.get(jobId);
             return request("reviewedInstall", [selected], { id: jobId, retry });
           },
