@@ -315,11 +315,13 @@ async function request(
     }
     const stale = isMutation ? mutationToken < appliedMutation : token !== sequence;
     if (stale) return;
-    if (job) {
+    // The Get queue settles rejected submissions as cancelled or failed with a classified reason.
+    // Its completion handler reports that outcome once the job matches the card.
+    if (job && !queuedJob) {
       const jobsBefore = modJobStore.list();
       modJobStore.patch(job.id, (j) => ({ ...j, status: "failed", failure: "unknown" }));
       trackFinishedModJobs(jobsBefore, modJobStore.list());
-    } else if (action !== "reviewedList") {
+    } else if (!queuedJob && action !== "reviewedList") {
       trackDesktopEvent("desktop.mod.action", {
         ...(ids[0] ? { modId: ids[0] } : {}),
         modKind: "reviewed",
