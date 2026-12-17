@@ -8,7 +8,7 @@ import { toastManager } from "../ui/toast";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { LauncherSurface } from "./LauncherSurface";
-import { closeEditor, setEditor, startLocalApp } from "./library";
+import { closeEditor, setEditor, stageVerifiedLocalPreview, startLocalApp } from "./library";
 import "~/index.css";
 
 const mocks = vi.hoisted(() => ({
@@ -165,7 +165,9 @@ it("keeps an isolated preview after recovering from a stale save", async () => {
   fixture.state.ready = true;
   await option("Preview");
   await expect.element(options()).toBeEnabled();
-  expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin allow-forms");
+  expect(frame()?.getAttribute("sandbox")).toBe(
+    "allow-scripts allow-same-origin allow-forms allow-modals",
+  );
   expect(frame()?.getAttribute("src")).toBe("about:blank#preview");
   // Read the actual submit event, which the iframe can block even when scripts run.
   await vi.waitFor(() => expect(frame()?.contentDocument?.body).toBeTruthy());
@@ -405,4 +407,58 @@ it("opens the app sharing waitlist from My Apps", async () => {
   const dialog = page.getByRole("dialog", { name: "App sharing is coming soon" });
   await expect.element(dialog).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Join waitlist" })).toBeVisible();
+});
+
+it("surfaces actionable preview errors without leaking host paths and opens COI views for verified previews", async () => {
+  using fixture = setup();
+  const extraCalls: Array<{ action: string; id?: string; reviewedUrl?: string }> = [];
+  const baseImpl = mocks.source.getMockImplementation()!;
+  let previewError = "public/.htaccess: hidden files are not served. Remove dotfiles when copying.";
+  mocks.source.mockImplementation(
+    async (req: { action: string; id?: string; reviewedUrl?: string }) => {
+      if (
+        req.action === "localViewOpen" ||
+        req.action === "localViewBounds" ||
+        req.action === "localViewClose"
+      ) {
+        extraCalls.push(req);
+        return {};
+      }
+      if (req.action === "localPreview" && previewError) {
+        throw new Error(previewError);
+      }
+      if (req.action === "localPreview") {
+        return { url: "t3code-dev://reading-v1.localapp.invalid/", crossOriginIsolated: true };
+      }
+      return baseImpl(req);
+    },
+  );
+
+  await using screen = await renderLauncher();
+  await act(() => startLocalApp("reading", undefined, "openDAW"));
+  await option("Preview");
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByRole("alert").element().textContent).toContain("public/.htaccess");
+  expect(screen.container.querySelector("iframe")).toBeNull();
+
+  // Verified preview stages directly in the editor and uses the top-level WebContentsView for COI apps.
+  previewError = "";
+  await act(() =>
+    stageVerifiedLocalPreview({
+      id: "reading",
+      url: "t3code-dev://reading-v1.localapp.invalid/",
+      crossOriginIsolated: true,
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(extraCalls).toContainEqual({
+      action: "localViewOpen",
+      id: "reading",
+      reviewedUrl: "t3code-dev://reading-v1.localapp.invalid/",
+    }),
+  );
+  expect(screen.container.querySelector("iframe")).toBeNull();
+  expect(screen.container.querySelector('[data-launcher-coi-view="reading"]')).not.toBeNull();
+  await expect.element(page.getByRole("button", { name: "Keep", exact: true })).toBeEnabled();
+  expect(fixture.state.saved).toBe(0);
 });
