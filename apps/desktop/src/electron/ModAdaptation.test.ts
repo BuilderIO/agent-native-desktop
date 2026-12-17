@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { resolveModAdaptationModel } from "@agent-native/shell/modAdaptationModel";
 import { expect, it } from "vite-plus/test";
-import { verifyAdaptedWorkspace } from "./ModAdaptation.ts";
+import { buildModAdaptationBrief, verifyAdaptedWorkspace } from "./ModAdaptation.ts";
 
 function git(cwd: string, args: readonly string[]): string {
   return NodeChildProcess.execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
@@ -183,4 +183,15 @@ it("verifyAdaptedWorkspace never deletes private-index saved mod files or unrela
     await NodeFSP.rm(privateIndexDir, { recursive: true, force: true });
     await repo.cleanup();
   }
+});
+
+it("tells the reviewed adaptation agent to leave installs, builds, tests and servers to Desktop", () => {
+  const { prompt } = buildModAdaptationBrief("t3", {
+    preservedTree: "tree",
+    reason: "upstream-drift",
+    agentContextMarkdown: "context",
+  });
+  expect(prompt).toContain(
+    "Do not install dependencies or run builds, tests, or dev servers. Desktop builds and verifies the reviewed adaptation after you finish.",
+  );
 });
