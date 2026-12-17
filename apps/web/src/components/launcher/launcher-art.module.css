@@ -40,10 +40,6 @@
   background: linear-gradient(130deg, #43267a, #9779f5);
   color: white;
 }
-.cover[data-art="photocraft"] {
-  background: linear-gradient(130deg, #07303e, #196e7d);
-  color: white;
-}
 .cover[data-art="hyperframes"] {
   background: linear-gradient(135deg, #ffdfb5, #ffaf94);
   color: #4c251f;
@@ -260,6 +256,11 @@
 .cover[data-mod] {
   background: linear-gradient(125deg, #dedcff, #aca5fa);
   color: #242052;
+}
+.cover[data-art="photocraft"],
+[data-mod="photocraft-darkroom"].cover {
+  background: linear-gradient(130deg, #07303e, #196e7d);
+  color: white;
 }
 [data-mod="simple-sidebar"].cover,
 [data-mod^="mail-"].cover,
