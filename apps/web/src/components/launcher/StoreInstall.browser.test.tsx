@@ -7,13 +7,6 @@ import {
 } from "@agent-native/shell";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
-import {
-  readAppearanceModePreference,
-  readThemePreference,
-  setAppearanceMode,
-  setTheme,
-} from "~/hooks/useTheme";
-import { wcagContrast } from "culori/fn";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -787,11 +780,8 @@ function mockReviewedStore() {
   return { first, second, photo, phases, commands };
 }
 
-it("keeps the PhotoCraft download notice below the extension sheet and its Open button", async () => {
+it("shows the PhotoCraft download notice without locking the Store, then opens it", async () => {
   const app = editors.find((editor) => editor.id === "photocraft")!;
-  const theme = readThemePreference();
-  const appearance = readAppearanceModePreference(theme);
-  const original = [window.innerWidth, window.innerHeight] as const;
   const download = Promise.withResolvers<void>();
   ensure.mockImplementationOnce(async () => {
     await download.promise;
@@ -807,53 +797,26 @@ it("keeps the PhotoCraft download notice below the extension sheet and its Open 
     await using screen = await renderStore("store");
     await screen.getByRole("searchbox", { name: "Search" }).fill("PhotoCraft");
     await screen.getByRole("button", { name: "Get PhotoCraft", exact: true }).first().click();
-    const sheet = page.getByRole("dialog", { name: "Want to install any extensions as well?" });
-    await expect.element(sheet.getByText("Downloading PhotoCraft…")).toBeVisible();
-    // A competing foreground Get must not steal the transfer or its Open action.
+    const notice = screen
+      .getByRole("status", { includeHidden: true })
+      .filter({ hasText: "Downloading PhotoCraft" })
+      .first();
+    await expect.element(notice).toBeVisible();
+    // No extensions sheet, and nothing in the Store is hidden from the keyboard or screen readers.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(screen.container.closest("[aria-hidden='true']")).toBeNull();
+    // A competing foreground Get must not steal the transfer.
     const second = editors.find((editor) => editor.id === "figcraft")!;
     const calls = ensure.mock.calls.length;
     await acquire(second, "get");
     expect(ensure).toHaveBeenCalledTimes(calls);
     expect(ensure).toHaveBeenLastCalledWith(app.id, "weekly");
-    await expect.element(sheet.getByText("Downloading PhotoCraft…")).toBeVisible();
-    const notice = screen
-      .getByRole("status", { includeHidden: true })
-      .filter({ hasText: "Downloading PhotoCraft" })
-      .first();
-    expect(sheet.element().contains(notice.element())).toBe(false);
-    const viewport = sheet.element().closest('[data-slot="sheet-viewport"]')!;
-    const layer = (el: Element) => Number(getComputedStyle(el).zIndex);
-    expect.soft(layer(notice.element())).toBeLessThan(layer(viewport));
     download.resolve();
-    const open = sheet.getByRole("button", { name: "Open PhotoCraft" });
-    await expect.element(open).toBeVisible();
-    for (const width of [1120, 390]) {
-      await page.viewport(width, 800);
-      const mode = width === 390 ? "dark" : "light";
-      await act(() => {
-        setAppearanceMode(mode);
-        setTheme(mode);
-      });
-      await page.screenshot({ path: "test-results/photocraft-open-" + width + ".png" });
-      const get = sheet.getByRole("button", { name: "Get History wipe" });
-      const { color, backgroundColor } = getComputedStyle(get.element());
-      expect.soft(wcagContrast(color, backgroundColor), mode).toBeGreaterThanOrEqual(4.5);
-      const button = open.element();
-      const rect = button.getBoundingClientRect();
-      expect(
-        button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + 4)),
-      ).toBe(true);
-    }
-    await open.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     await expect.element(notice).not.toBeInTheDocument();
     expect(commands).toEqual([]);
   } finally {
-    await act(() => {
-      setAppearanceMode(appearance);
-      setTheme(theme);
-    });
-    await page.viewport(...original);
     download.resolve();
     await removeEditor(app);
     source.mockResolvedValue({ apps: [] });
@@ -1168,16 +1131,8 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
 
     source.mockClear();
     await screen.getByRole("button", { name: "Get Super Productivity", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    for (const modName of suggestions) {
-      await expect
-        .element(dialog.getByRole("button", { name: `Get ${modName}`, exact: true }))
-        .toBeEnabled();
-    }
-    expect(activeEditor()).toBeNull();
-    await dialog.getByRole("button", { name: "Open Super Productivity", exact: true }).click();
     await vi.waitFor(() => expect(activeEditor()).toBe("super-productivity"));
-    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "reviewedInstall" }));
   } finally {
     closeEditor(app.id);
