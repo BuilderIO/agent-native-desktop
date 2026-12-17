@@ -658,11 +658,21 @@ export const make = Effect.gen(function* () {
   // The flag is shared updater state, so callers flip it only while holding a reservation.
   const runUpdaterCheck = Effect.fn("desktop.updates.runUpdaterCheck")(function* (
     allowDowngrade: boolean,
+    holdDownload: boolean,
   ) {
     const restoreDowngrade = yield* electronUpdater.allowDowngrade;
+    const restoreAutoDownload = yield* electronUpdater.autoDownload;
     if (allowDowngrade) yield* electronUpdater.setAllowDowngrade(true);
+    // With autoDownload on, a feed that still serves the staged version makes electron-updater
+    // download it again, and Squirrel.Mac deletes the staged bundle before the install runs.
+    if (holdDownload) yield* electronUpdater.setAutoDownload(false);
     return yield* electronUpdater.checkForUpdates.pipe(
-      Effect.ensuring(electronUpdater.setAllowDowngrade(restoreDowngrade).pipe(Effect.ignore)),
+      Effect.ensuring(
+        Effect.all([
+          electronUpdater.setAllowDowngrade(restoreDowngrade),
+          holdDownload ? electronUpdater.setAutoDownload(restoreAutoDownload) : Effect.void,
+        ]).pipe(Effect.ignore),
+      ),
     );
   });
 
@@ -670,6 +680,7 @@ export const make = Effect.gen(function* () {
     reason: string,
     actionReservation: "acquire" | "held" = "acquire",
     allowDowngrade = false,
+    holdDownload = false,
   ) {
     yield* Effect.annotateCurrentSpan({ reason });
     if (yield* Ref.get(desktopState.quitting)) return false;
@@ -695,7 +706,7 @@ export const make = Effect.gen(function* () {
       }
       yield* logUpdaterInfo("checking for updates", { reason });
 
-      return yield* runUpdaterCheck(allowDowngrade).pipe(
+      return yield* runUpdaterCheck(allowDowngrade, holdDownload).pipe(
         Effect.as(true),
         Effect.catchTags({
           ElectronUpdaterCheckForUpdatesError: Effect.fn(
@@ -759,6 +770,7 @@ export const make = Effect.gen(function* () {
         yield* logUpdaterInfo("checking for updates", { reason: "download" });
         yield* runUpdaterCheck(
           offered.channel !== desktopUpdateChannelOf(environment.appVersion),
+          false,
         ).pipe(
           // A failed check keeps electron-updater's earlier result, so the known offer still downloads.
           Effect.catchTags({
@@ -1213,6 +1225,7 @@ export const make = Effect.gen(function* () {
         "install",
         "acquire",
         retained.channel !== desktopUpdateChannelOf(environment.appVersion),
+        true,
       )) &&
       (yield* Ref.get(updateStateRef)).status === "available"
     ) {
