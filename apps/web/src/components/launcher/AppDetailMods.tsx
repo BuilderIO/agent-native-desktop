@@ -23,6 +23,7 @@ import {
   useReviewedError,
   ReviewedGroupUndo,
   ReviewedPreviewNotice,
+  useFirstSetupNote,
   useReviewedAction,
 } from "./ReviewedAction";
 import {
@@ -123,6 +124,7 @@ export function ReviewedCard({
   const working = action.pending;
   const listing = sidebarListing(item);
   const error = useReviewedError(item);
+  const setupNote = useFirstSetupNote(item, action);
   const controls = (
     <div
       className={
@@ -180,6 +182,7 @@ export function ReviewedCard({
       summary={listing.summary}
       promoId={listing.promoId}
       action={controls}
+      feedback={setupNote}
       error={error}
     >
       <ReviewedModDetails listing={listing} />

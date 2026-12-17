@@ -3,7 +3,12 @@ import { useGT } from "gt-react";
 import { ModCard } from "./ModCard";
 import { Button } from "../ui/button";
 import { type ModCapture } from "./ModScreenshot";
-import { ReviewedButton, useReviewedError, useReviewedAction } from "./ReviewedAction";
+import {
+  ReviewedButton,
+  useFirstSetupNote,
+  useReviewedError,
+  useReviewedAction,
+} from "./ReviewedAction";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { StoreHighlights } from "./StoreHighlights";
 import { artworkForDigest, InstalledMod, T3ModComparison } from "./T3ModCard";
@@ -95,6 +100,7 @@ export function SidebarModCard({
 }) {
   const { item, summary, promoId } = listing;
   const error = useReviewedError(item);
+  const setupNote = useFirstSetupNote(item, useReviewedAction(item, mods) ?? {});
   const action = <InstallAction item={item} mods={mods} detail={!onSelect} />;
   return (
     <ModCard
@@ -105,6 +111,7 @@ export function SidebarModCard({
       detailOnly={!onSelect}
       action={action}
       installedStatus={item.installed && action}
+      feedback={setupNote}
       error={error}
     >
       <ReviewedModDetails listing={listing} />

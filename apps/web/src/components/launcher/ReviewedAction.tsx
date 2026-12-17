@@ -51,6 +51,18 @@ export function useReviewedError(item: ReviewedMod) {
   return item.error;
 }
 
+/** The first Get of an app downloads its source and tools. Say so only while that runs. */
+export function useFirstSetupNote(item: ReviewedMod, action: { pending?: boolean | undefined }) {
+  const gt = useGT();
+  const installing = item.operation === undefined || item.operation === "install";
+  if (!action.pending || !item.setupGB || item.installed || !installing) return undefined;
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      {gt("Downloading source and tools (first time only)")}
+    </p>
+  );
+}
+
 interface ModActionState {
   label: string;
   run?: () => void;
