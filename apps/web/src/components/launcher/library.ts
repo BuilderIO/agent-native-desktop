@@ -785,12 +785,19 @@ export function openDrawingChat() {
 }
 /** Reveal the existing conversation without changing the active editor, document or workspace. */
 export function revealEditorChat() {
-  if (session.active) patch({ sideChat: true, panel: "chat", appPaneHidden: false });
+  if (!session.active) return;
+  // An open Mods drawer stays open beside the chat.
+  patch(
+    session.panel === "mods"
+      ? { sideChat: true, modsBesideChat: true, appPaneHidden: false }
+      : { sideChat: true, panel: "chat", appPaneHidden: false },
+  );
 }
 export function toggleEditorChat() {
   // Closing the chat must never leave the window with no pane at all.
   if (!session.sideChat || session.appPaneHidden) return;
-  if (session.panel === "mods" && session.modsBesideChat) patch({ modsBesideChat: false });
+  // Opening the chat keeps an open Mods drawer, and closing it leaves the drawer.
+  if (session.panel === "mods") patch({ modsBesideChat: !session.modsBesideChat });
   else patch({ panel: session.panel === "chat" ? null : "chat" });
 }
 export function setAppPaneHidden(hidden: boolean) {

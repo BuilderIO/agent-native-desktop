@@ -11147,6 +11147,7 @@
   "b9e49ec03efc8383": "Nenhuma thread ativa",
   "b9ebecdb8db71466": "\"Padrão do sistema\" usa o formato de horário do navegador ou do sistema operacional.",
   "b9f27498ad8988de": "Salve seu trabalho, feche e reabra {app} para aplicar as alterações nos mods.",
+  "6a1f5d814d22b8e9": "Atualizações aplicadas. Reabra o {app} para usá-las.",
   "b9f2a24a3757f6c9": "{count, plural, one {Fazer rebase de {count} {term, select, mr {merge request} cr {solicitação de alteração} other {pull request}}?} other {Fazer rebase de {count} {term, select, mr {merge requests} cr {solicitações de alteração} other {pull requests}}?}}",
   "b9ff041d93ad97fa": "O servidor do ambiente entra no Expo e inicia as sessões. Sem um token aqui, ele usa o EXPO_TOKEN e depois o eas login.",
   "ba03873d5356238b": "+{percent}% em {duration} · {time}",

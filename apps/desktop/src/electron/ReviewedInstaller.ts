@@ -50,13 +50,22 @@ export function createReviewedInstaller(driver: {
   const busy = () => running.size > 0 || [...tasks.values()].some(pending);
   const untrack = trackLocalModWork(busy);
   const find = (id: string) => items.find((item) => item.id === id);
+  // A failed install whose patch reached the saved edition anyway (for example through a
+  // concurrent agent save) is installed. Keeping the failure would leave a dead Retry.
+  const settled = (operation: Operation, row: ReviewedItem | undefined) =>
+    (operation === "install" || operation === "remove") &&
+    row?.installed === (operation === "install");
   function refresh() {
     refreshing ??= driver
       .catalog()
       .then((rows) => {
         items = rows;
         for (const [id, task] of tasks) {
-          if (task.operation === "update" && !find(id)?.replacement) tasks.delete(id);
+          if (
+            (task.operation === "update" && !find(id)?.replacement) ||
+            (task.phase === "failed" && settled(task.operation, find(id)))
+          )
+            tasks.delete(id);
         }
       })
       .finally(() => {
@@ -208,6 +217,7 @@ export function createReviewedInstaller(driver: {
       if (!busy()) await refresh();
       return status();
     }
+    if (action === "reviewedRetry" && !busy()) await refresh();
     if (action === "reviewedCancel") {
       for (const [id, task] of tasks) {
         if ((ids.length && !ids.includes(id)) || !pending(task)) continue;
@@ -240,6 +250,8 @@ export function createReviewedInstaller(driver: {
               .filter(([id, t]) => !pending(t) && (!ids.length || ids.includes(id)))
               .map(([id]) => id)
           : [...new Set(ids)];
+    // Retry on a failure that already reconciled to installed is done, not an error.
+    if (action === "reviewedRetry" && !selected.length) return status();
     if (
       !selected.length ||
       ((action === "reviewedRemove" || action === "reviewedUpdate") && selected.length !== 1)
@@ -269,7 +281,10 @@ export function createReviewedInstaller(driver: {
     for (const { row, operation } of requests) {
       const prev = tasks.get(row.id);
       if (prev && pending(prev)) continue;
-      if (operation !== "undo" && row.installed === (operation === "install")) continue;
+      if (operation !== "undo" && row.installed === (operation === "install")) {
+        if (prev?.phase === "failed") tasks.delete(row.id);
+        continue;
+      }
       tasks.set(row.id, { operation, phase: "waiting" });
     }
     start();

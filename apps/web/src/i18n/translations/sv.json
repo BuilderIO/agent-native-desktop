@@ -11155,6 +11155,7 @@
   "b9e49ec03efc8383": "Ingen aktiv tråd",
   "b9ebecdb8db71466": "Systemstandard följer webbläsarens eller operativsystemets klockinställning.",
   "b9f27498ad8988de": "Spara ditt arbete och stäng sedan {app} och öppna appen igen för att tillämpa ändringarna i moddarna.",
+  "6a1f5d814d22b8e9": "Uppdateringarna har tillämpats. Öppna {app} igen för att använda dem.",
   "b9f2a24a3757f6c9": "{count, plural, one {Rebasa {count} {term, select, mr {merge request} cr {ändringsbegäran} other {pull request}}?} other {Rebasa {count} {term, select, mr {merge requests} cr {ändringsbegäranden} other {pull requests}}?}}",
   "b9ff041d93ad97fa": "Miljöns server loggar in på Expo och startar sessionerna. Utan token här använder den EXPO_TOKEN och sedan sin eas login.",
   "ba03873d5356238b": "+{percent} % om {duration} · {time}",

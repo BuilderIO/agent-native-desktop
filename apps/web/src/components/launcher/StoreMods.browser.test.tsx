@@ -555,7 +555,7 @@ it("only flags an open editor whose build changed and clears the warning when it
         <StoreMods query="" onManage={vi.fn()} />
       </GTProvider>,
     );
-    const notice = screen.getByText(/Save your work, then close and reopen Squoosh/);
+    const notice = screen.getByText(/Updates applied\. Reopen Squoosh to use them\./);
     await screen.getByRole("button", { name: "Get Batch compression" }).click();
     await expect.element(notice).toBeVisible();
     const remove = screen.getByRole("button", { name: "Manage Batch compression" });

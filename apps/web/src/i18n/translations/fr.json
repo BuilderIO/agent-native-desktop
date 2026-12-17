@@ -11147,6 +11147,7 @@
   "b9e49ec03efc8383": "Aucun fil actif",
   "b9ebecdb8db71466": "L’option Système suit le format de l’heure de votre navigateur ou de votre OS.",
   "b9f27498ad8988de": "Enregistrez votre travail, puis fermez et rouvrez {app} pour appliquer les modifications des mods.",
+  "6a1f5d814d22b8e9": "Mises à jour appliquées. Rouvrez {app} pour les utiliser.",
   "b9f2a24a3757f6c9": "{count, plural, one {Faire le rebase de {count} {term, select, mr {merge request} cr {demande de modification} other {pull request}} ?} other {Faire le rebase de {count} {term, select, mr {merge requests} cr {demandes de modification} other {pull requests}} ?}}",
   "b9ff041d93ad97fa": "Le serveur de l’environnement se connecte à Expo et démarre les sessions. Sans jeton ici, il utilise EXPO_TOKEN, puis son eas login.",
   "ba03873d5356238b": "+{percent} % dans {duration} · {time}",

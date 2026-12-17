@@ -11151,6 +11151,7 @@
   "b9e49ec03efc8383": "Kein aktiver Thread",
   "b9ebecdb8db71466": "Systemstandard folgt dem Uhrzeitformat deines Browsers oder Betriebssystems.",
   "b9f27498ad8988de": "Speichere deine Arbeit, schließe {app} und öffne die App erneut, um die Mod-Änderungen anzuwenden.",
+  "6a1f5d814d22b8e9": "Updates angewendet. Öffne {app} neu, um sie zu nutzen.",
   "b9f2a24a3757f6c9": "{count, plural, one {{count} {term, select, mr {Merge Request} cr {Änderungsanfrage} other {Pull Request}} rebasen?} other {{count} {term, select, mr {Merge Requests} cr {Änderungsanfragen} other {Pull Requests}} rebasen?}}",
   "b9ff041d93ad97fa": "Der Server der Umgebung meldet sich bei Expo an und startet die Sitzungen. Ohne Token hier verwendet er EXPO_TOKEN, danach seinen eas login.",
   "ba03873d5356238b": "+{percent} % in {duration} · {time}",

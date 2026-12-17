@@ -204,9 +204,7 @@ it("keeps an unsaved Excalidraw drawing and offers Reopen after an in-session Up
     vi.advanceTimersByTime(8000);
   });
   await expect
-    .element(
-      screen.getByText("Save your work, then close and reopen Excalidraw to apply mod changes."),
-    )
+    .element(screen.getByText("Updates applied. Reopen Excalidraw to use them."))
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Reopen" })).toBeVisible();
   expect(loaded).not.toHaveBeenCalled();

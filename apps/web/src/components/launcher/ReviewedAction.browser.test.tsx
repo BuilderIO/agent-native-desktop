@@ -71,3 +71,10 @@ it("offers Update, not Get, for an installed older version, and Get only when no
   await using fresh = await render(show(idle));
   await expect.element(fresh.getByRole("button", { name: "Get Code window" })).toBeVisible();
 });
+
+it("puts Queued to the right of the spinner", async () => {
+  await using screen = await render(view({ ...base, phase: "waiting" }));
+  const spinner = screen.getByRole("progressbar").element().getBoundingClientRect();
+  const label = screen.getByText("Queued", { exact: true }).element().getBoundingClientRect();
+  expect(label.left).toBeGreaterThanOrEqual(spinner.right);
+});

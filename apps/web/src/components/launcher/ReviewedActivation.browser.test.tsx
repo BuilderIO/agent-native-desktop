@@ -119,9 +119,7 @@ it("allows the queue to drain and restores manual guidance if the guest never co
   await act(() => {
     vi.advanceTimersByTime(2001);
   });
-  expect(screen.container.textContent).toContain(
-    "Save your work, then close and reopen Excalidraw",
-  );
+  expect(screen.container.textContent).toContain("Updates applied. Reopen Excalidraw to use them.");
   expect(screen.container.textContent).toContain("Reopen to finish updating");
   expect(screen.getByRole("progressbar").query()).toBeNull();
   expect(host.source).not.toHaveBeenCalled();
@@ -133,7 +131,7 @@ it("allows the queue to drain and restores manual guidance if the guest never co
 it("keeps the existing guidance for a website drawing", async () => {
   await using screen = await render(view(new Set([id]), { website: true }));
   await expect.element(screen.getByText("Reopen to finish updating")).toBeVisible();
-  expect(screen.container.textContent).toContain("Save your work");
+  expect(screen.container.textContent).toContain("Updates applied.");
   expect(screen.getByRole("progressbar").query()).toBeNull();
 });
 
@@ -174,7 +172,7 @@ it("offers Reopen on a tab the host cannot reload, without reloading it", async 
   );
   await using screen = await render(tab(true));
   await expect
-    .element(screen.getByText(/Save your work, then close and reopen PhotoCraft/))
+    .element(screen.getByText(/Updates applied\. Reopen PhotoCraft to use them\./))
     .toBeVisible();
   await screen.getByRole("button", { name: "Reopen" }).click();
   expect(host.close).toHaveBeenCalledWith("photocraft");
