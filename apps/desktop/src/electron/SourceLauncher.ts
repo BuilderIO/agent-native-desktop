@@ -391,6 +391,7 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "localRename",
     "modProposal",
     "modSubmit",
     "modPublish",
@@ -581,6 +582,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   listingEdit: Schema.optional(
@@ -1688,6 +1690,7 @@ export function createSourceLauncher(
       retryStartup,
       reviewedPatch,
       reviewedUrl,
+      displayName,
       frequency,
       id,
       modId,
@@ -2388,6 +2391,9 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localRename":
+          await apps.rename(id, displayName ?? "");
+          break;
         case "localExport": {
           const parent = await chooseFolder("Export app", "Export here", owner, true);
           return parent ? { path: await apps.export(id, parent) } : {};

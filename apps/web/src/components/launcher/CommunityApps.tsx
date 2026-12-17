@@ -555,7 +555,7 @@ export function AppPublishing({
           {!status?.isPrivate && (
             <MenuItem disabled={disabled} onClick={onPublish}>
               <UploadIcon />
-              {gt("Publish to Store")}
+              {gt("Submit for review")}
             </MenuItem>
           )}
         </>,

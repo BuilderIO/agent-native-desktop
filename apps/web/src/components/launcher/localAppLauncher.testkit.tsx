@@ -90,7 +90,7 @@ export async function renderLocalApp(saved?: FakeThread) {
     expect(x.left - dots.right).toBeLessThan(12);
     expect(button("Hide chat").query()).toBeNull();
     expect(button("Preview").query()).toBeNull();
-    expect(button("Publish to Store").query()).toBeNull();
+    expect(button("Submit for review").query()).toBeNull();
   };
   const resources = stack.move();
   return {

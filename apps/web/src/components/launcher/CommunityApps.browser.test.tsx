@@ -529,7 +529,7 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   );
   await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
-  const submit = page.getByRole("button", { name: "Publish draft" });
+  const submit = page.getByRole("button", { name: "Submit for review" });
   await expect.element(submit).toBeEnabled();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   source.mockRejectedValueOnce(
@@ -568,7 +568,7 @@ it("keeps a submitted draft visible without Submit while its status cannot be re
   );
   await expect.element(screen.getByText("Keep the current panel in view.")).toBeVisible();
   await expect.element(page.getByRole("alert")).toHaveTextContent("Could not reach mod review.");
-  expect(page.getByRole("button", { name: "Publish draft" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
   // The disclosure stays readable: what is private, and what would be shared.
   await expect
     .element(
@@ -613,7 +613,7 @@ it("requires review of the selected change and shows a blocked submission", asyn
   );
   await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
-  const submit = page.getByRole("button", { name: "Publish draft" });
+  const submit = page.getByRole("button", { name: "Submit for review" });
   await expect.element(submit).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
   expect(page.getByRole("button", { name: "Share with team" }).query()).toBeNull();
@@ -671,7 +671,7 @@ it("saves local details, then submits exactly the updated mod once for private r
     </GTProvider>,
   );
   await screen.getByRole("button", { name: "Edit details" }).click();
-  const publish = screen.getByRole("button", { name: "Publish draft" });
+  const publish = screen.getByRole("button", { name: "Submit for review" });
   expect(publish.query()).toBeNull();
   await screen.getByRole("textbox", { name: "Name" }).fill(listingEdit.title);
   await screen.getByRole("textbox", { name: "Icon" }).fill(listingEdit.icon);
@@ -745,7 +745,7 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
     receiptId: "one",
   });
   await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Publish draft" }).click();
+  await screen.getByRole("button", { name: "Submit for review" }).click();
   await expect.element(screen.getByText("Submitted for review")).toBeVisible();
   await withdraw.click();
   await expect
@@ -774,7 +774,8 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
       <AppListingPane id="studio" close={vi.fn()} />
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: "Publish draft" }).click();
+  await expect.element(screen.getByText(/It stays public if you withdraw the app/)).toBeVisible();
+  await screen.getByRole("button", { name: "Submit for review" }).click();
   expect(source).toHaveBeenLastCalledWith({
     id: "studio",
     action: "communityDraft",

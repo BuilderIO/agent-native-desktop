@@ -21,7 +21,7 @@ export function tabKey(app: ArtcraftApp | ShellAppEntry): LauncherTabKey {
 
 /** The + follows the last visible tab, even when an earlier tab is active. */
 export function useLauncherTabOrder() {
-  const { active, tabs, library, styleWorkspace } = useLibrary();
+  const { active, tabs, library } = useLibrary();
   const thread = useThreadRouteTarget();
   const launcher = useLauncherPreview();
   const owner = launcher && thread ? threadAppKeyForRoute(thread) : null;
@@ -39,22 +39,24 @@ export function useLauncherTabOrder() {
   if (selected && !apps.some((entry) => shellAppKey(entry) === selectedKey)) apps.push(selected);
   apps.sort((a, b) => a.displayName.localeCompare(b.displayName));
   const available = [...apps, ...tabs.map(({ app }) => app)];
+  const focused = selected ?? current;
+  const key = focused && tabKey(focused);
+  // A picker launch can focus the new guest before the route records its tab.
+  // Style chats skip route recording, but still own their previous tabs.
+  const keys =
+    owned && key && !owned.tabs.includes(key) && !key.startsWith("editor:photo-copy-")
+      ? [...owned.tabs, key]
+      : owned?.tabs;
   // A restored background tab has no mounted guest until it is selected.
-  const visible =
-    owned && !styleWorkspace
-      ? owned.tabs.flatMap((key) => {
-          const app =
-            available.find((candidate) => tabKey(candidate) === key) ??
-            installed.find((candidate) => tabKey(candidate) === key) ??
-            editors.find(
-              (candidate) => tabKey(candidate) === key && library.installed[candidate.id],
-            );
-          return app ? [app] : [];
-        })
-      : available.filter(
-          (app) =>
-            !owner || tabKey(app) === (selected ? tabKey(selected) : current && tabKey(current)),
-        );
+  const visible = keys
+    ? keys.flatMap((key) => {
+        const app =
+          available.find((candidate) => tabKey(candidate) === key) ??
+          installed.find((candidate) => tabKey(candidate) === key) ??
+          editors.find((candidate) => tabKey(candidate) === key && library.installed[candidate.id]);
+        return app ? [app] : [];
+      })
+    : available.filter((app) => !owner || tabKey(app) === key);
   const ordered: Tab[] = [];
   for (const app of visible) {
     if (!("appId" in app) && app.id === "figcraft" && figcraft)

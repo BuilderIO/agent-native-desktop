@@ -785,6 +785,7 @@ function handleThreadRouteSelection(
   }
   const key = target ? (threadAppKeyForRoute(target) ?? threadRouteTargetKey(target)) : null;
   if (threadSelection.current === key) return;
+  threadSelection.fromHome = key === null ? threadSelection.current : null;
   threadSelection.current = key;
   threadSelection.restore = null;
   cancelWorkspaceAppRouting();

@@ -248,6 +248,7 @@ it.each(["select", "finish", "dismiss"])(
     const stock = Promise.withResolvers<void>();
     const build = Promise.withResolvers<void>();
     const installed: string[] = [];
+    let backgroundJobs = false;
     const items = [spec.reviewedPatchSha256, spec.additionalReviewedPatches![0]!.sha256].map(
       (digest, index) => ({
         id: app.id + ":" + digest,
@@ -275,10 +276,14 @@ it.each(["select", "finish", "dismiss"])(
         listings: [],
         mods: [],
         reviewedStatus: {
-          items: items.map((item) =>
-            installed.includes(item.id) ? { ...item, installed: true, phase: "installed" } : item,
-          ),
-          busy: false,
+          items: backgroundJobs
+            ? items.map((item, index) => ({ ...item, phase: index ? "building" : "waiting" }))
+            : items.map((item) =>
+                installed.includes(item.id)
+                  ? { ...item, installed: true, phase: "installed" }
+                  : item,
+              ),
+          busy: backgroundJobs,
           canRetry: false,
         },
       };
@@ -317,6 +322,7 @@ it.each(["select", "finish", "dismiss"])(
           .toBeVisible();
         await expect.element(screen.getByText("Reopen to finish updating")).not.toBeInTheDocument();
         const pane = screen.container.querySelector('[data-style-tab="excalidraw"]')!;
+        expect(pane).toBeVisible();
         await expect.element(button("Reopen")).not.toBeInTheDocument();
         if (choice === "finish") {
           await act(() => build.resolve());
@@ -325,15 +331,46 @@ it.each(["select", "finish", "dismiss"])(
             .element(screen.getByText("Reopen to finish updating"))
             .not.toBeInTheDocument();
         }
-        await button("Go to app").click();
+        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        await button("Close mods").click();
         expect(pane.isConnected).toBe(true);
-        expect(pane.parentElement!.contains(document.activeElement)).toBe(true);
+        expect(pane).toBeVisible();
         if (choice === "select") {
           expect(installed).toEqual([items[0]!.id]);
           await act(() => build.resolve());
         }
         await vi.waitFor(() => expect(installed).toEqual(items.map((item) => item.id)));
-      } else expect(installed).toEqual([]);
+      } else {
+        expect(installed).toEqual([]);
+        await expect.element(button("Close mods")).not.toBeInTheDocument();
+        backgroundJobs = true;
+        await button("Mods").click();
+        await act(() => {
+          window.dispatchEvent(new Event("launcher-mods-changed"));
+        });
+        const progress = (name: string) => screen.getByRole("progressbar", { name });
+        await expect.element(progress("Queued Code window")).toBeVisible();
+        await expect.element(progress("Installing… Fixed Dark Mode")).toBeVisible();
+        await expect.element(button("Custom mods")).toBeVisible();
+        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        const custom = button("Custom mods").element();
+        const drawer = custom.closest("aside")!;
+        expect(drawer.lastElementChild?.contains(custom)).toBe(true);
+        expect(
+          drawer.getBoundingClientRect().bottom - custom.getBoundingClientRect().bottom,
+        ).toBeLessThan(20);
+        await button("Fixed Dark Mode").click();
+        await expect.element(button("Back to mods")).toBeVisible();
+        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        await button("Back to mods").click();
+        await button("Custom mods").click();
+        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        await button("Close mods").click();
+        backgroundJobs = false;
+        await act(() => {
+          window.dispatchEvent(new Event("launcher-mods-changed"));
+        });
+      }
       await expect.element(button("Close mods")).not.toBeInTheDocument();
       expect(activeEditor()).toBe(app.id);
       const actions = source.mock.calls.map(([request]) => request.action);

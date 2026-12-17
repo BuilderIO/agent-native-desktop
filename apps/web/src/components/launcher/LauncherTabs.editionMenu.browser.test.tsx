@@ -1,4 +1,5 @@
 import "~/index.css";
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -12,6 +13,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
 import { render } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
@@ -103,6 +105,7 @@ function Pane() {
       <TooltipProvider>
         <div className="flex h-screen flex-col bg-background text-foreground">
           <LauncherTabs />
+          <ConfirmDialogHost />
           {pickerOpen && <AppPanePicker onDismiss={() => setPickerOpen(false)} />}
           <input aria-label="Draft" defaultValue="Keep this draft" />
         </div>
@@ -188,4 +191,32 @@ it("opens History from the app's own ... menu and restores a version from it", a
     id: editor.id,
     checkpointId: "original",
   });
+});
+
+it("appends the focused app to the existing strip and keeps management in one menu", async () => {
+  bridge.selected = null;
+  bridge.guests = [];
+  bridge.source.mockReset().mockResolvedValue({});
+  setPickerOpen(false);
+  order(tabKey(mail));
+  await using screen = await render(<Pane />);
+  const labels = () =>
+    Array.from(
+      screen.container.querySelectorAll("[data-launcher-tab-target]"),
+      (node) => node.textContent,
+    );
+  expect(labels()).toEqual([workspaceAppName(mail), editor.name]);
+  await button("Drawing options").click();
+  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  await expect.element(item("Mods")).toBeVisible();
+  await expect.element(item("Share")).toBeVisible();
+  await item("Uninstall…").click();
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog).toBeVisible();
+  expect(dialog.element().textContent).toContain("Your chats stay in Recent.");
+  expect(dialog.element().textContent).toContain(
+    "Projects and documents stay where you saved them.",
+  );
+  await button("Cancel").click();
+  expect(labels()).toEqual([workspaceAppName(mail), editor.name]);
 });

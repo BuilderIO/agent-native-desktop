@@ -1,11 +1,16 @@
-import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { currentWorkspaceAppMode, shellAppKey, type ShellAppEntry } from "@agent-native/shell";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { readAppLaunch, rememberAppLaunch } from "~/appChatStore";
+import { readAppLaunch, readThreadLayout, rememberAppLaunch } from "~/appChatStore";
 import { finalizePromotedDraftThreadByRef, useComposerDraftStore } from "~/composerDraftStore";
-import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
+import {
+  threadSelection,
+  useLauncherThreads,
+  visitThreadTabs,
+  type LauncherTabKey,
+} from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -42,7 +47,34 @@ export function appThread(
   const key = JSON.stringify([project.environmentId, tab]);
   const existing = opening.get(key);
   if (existing) return existing;
-  const pending = findOrCreate(project, tab, title, entry).finally(() => opening.delete(key));
+  const from = threadSelection.fromHome;
+  const pending = findOrCreate(project, tab, title, entry)
+    .then((ref) => {
+      const destination = scopedThreadKey(ref);
+      if (
+        from &&
+        from !== destination &&
+        from === threadSelection.fromHome &&
+        parseScopedThreadKey(from)?.environmentId === ref.environmentId
+      ) {
+        const threads = useLauncherThreads.getState();
+        const previous = threads.get(from);
+        const existing = threads.get(destination) ?? readThreadLayout(destination);
+        // Carry only the tab keys. Each app keeps its own chat and composer draft.
+        if (previous?.active) {
+          const carry = previous.tabs.filter((key) => !key.startsWith("editor:photo-copy-"));
+          visitThreadTabs(destination, {
+            ...existing,
+            tabs: [...new Set([...carry, ...(existing?.tabs ?? []), tab])],
+            active: tab,
+            chat: existing?.chat ?? (!!entry && currentWorkspaceAppMode() === "panel"),
+            hiddenTab: undefined,
+          });
+        }
+      }
+      return ref;
+    })
+    .finally(() => opening.delete(key));
   opening.set(key, pending);
   return pending;
 }

@@ -8,6 +8,7 @@ import {
   FolderOutputIcon,
   EyeIcon,
   PanelLeftIcon,
+  PencilIcon,
   PanelsTopLeftIcon,
   RotateCcwIcon,
   SaveIcon,
@@ -24,6 +25,16 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { readThreadShell, useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { toastManager } from "../ui/toast";
+import { Badge } from "../ui/badge";
+import {
+  Dialog,
+  DialogPopup,
+  DialogHeader,
+  DialogTitle,
+  DialogPanel,
+  DialogFooter,
+} from "../ui/dialog";
+import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -31,6 +42,7 @@ import {
   closeEditor,
   forgetLocalApp,
   localAppUrl,
+  liveTab,
   readLocalApps,
   revealBuiltApp,
   setEditor,
@@ -77,6 +89,7 @@ export function LocalAppEditor({
   const threadRef = attached && target?.kind === "server" ? target.threadRef : promoted;
   const thread = useQuietThreadShell(threadRef);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
+  const [rename, setRename] = useState<string | null>(null);
   const [listing, showListing] = useState(false);
   const [preview, setPreview] = useState("");
   const [canSave, setCanSave] = useState(false);
@@ -85,6 +98,22 @@ export function LocalAppEditor({
   const [error, setError] = useState("");
   const writing = threadRuntimeIsActive(thread?.runtime);
   const id = app.localId;
+
+  function syncTitle(name: string) {
+    const current = threadRef && readThreadShell(threadRef);
+    if (!current || current.title === name) return;
+    // Only the app's own title follows subsequent renames. Keep custom chat titles.
+    const generatedBuildTitle =
+      !app.saved &&
+      promoted?.threadId === current.id &&
+      promoted.environmentId === current.environmentId &&
+      !current.titleRenamed;
+    if (!generatedBuildTitle && current.title !== app.name) return;
+    void updateMetadata({
+      environmentId: current.environmentId,
+      input: { threadId: current.id, title: name },
+    });
+  }
 
   // A completed turn can be a question or a plan. Only a validated snapshot
   // from this draft's own promoted thread may open the preview.
@@ -119,10 +148,24 @@ export function LocalAppEditor({
     };
   }, [buildRun, id]);
   const staged = buildDraft && ready?.run === buildRun ? ready.url : "";
+  function acceptPreview(nextUrl: string) {
+    setPreview(nextUrl);
+    setCanSave(true);
+    if (app.saved) return;
+    void readLocalApps().then(
+      (apps) => {
+        const draft = apps.find((item) => item.localId === id);
+        if (!draft || draft.saved || draft.name === app.name || liveTab(app.id)?.app !== app)
+          return;
+        updateLocalApp(draft, url);
+        syncTitle(draft.name);
+      },
+      () => {},
+    );
+  }
   function revealPreview() {
     if (!buildDraft || !staged || !revealBuiltApp(app.id, buildDraft)) return;
-    setPreview(staged);
-    setCanSave(true);
+    acceptPreview(staged);
   }
 
   const lastListing = useRef<{ id: string; stamp: string } | null>(null);
@@ -182,8 +225,7 @@ export function LocalAppEditor({
     return run(
       async () => {
         setCanSave(false);
-        setPreview(await localAppUrl("localPreview", id));
-        setCanSave(true);
+        acceptPreview(await localAppUrl("localPreview", id));
       },
       preview
         ? gt("Could not build this preview. Check your changes with your agent and try again.")
@@ -203,6 +245,7 @@ export function LocalAppEditor({
       return;
     }
     updateLocalApp(saved, refreshed[0]);
+    syncTitle(saved.name);
     setPreview("");
     setRevision((value) => value + 1);
     return saved;
@@ -242,6 +285,17 @@ export function LocalAppEditor({
       );
   }, [writing, settledRun, autoSave, id, gt, reopen]);
 
+  function renameApp() {
+    const displayName = rename?.trim();
+    if (!displayName || displayName === app.name || writing) return;
+    setRename(null);
+    void run(async () => {
+      await source({ action: "localRename", id, displayName });
+      updateLocalApp({ ...app, name: displayName }, url);
+      syncTitle(displayName);
+    }, gt("Could not rename this app."));
+  }
+
   function confirmChange(action: Exclude<Change, "localSave">) {
     switch (action) {
       case "localRemove":
@@ -254,7 +308,9 @@ export function LocalAppEditor({
       case "localDiscard":
         return requestConfirmDialog(
           app.saved
-            ? gt("Discard changes and restore the saved app?")
+            ? gt("Discard unsaved edits to {name} and restore the last saved version?", {
+                name: app.name,
+              })
             : gt("Discard this draft? Its source files will stay on this computer."),
           { variant: "destructive", confirmLabel: gt("Discard") },
         );
@@ -281,22 +337,8 @@ export function LocalAppEditor({
           return;
         }
         const saved = await reopen();
-        if (action === "localSave" && saved) {
-          if (!app.saved) toastManager.add({ type: "success", title: gt("Saved to My Apps") });
-          // Recent reads the server title. A rename during the save must win.
-          const current = threadRef && readThreadShell(threadRef);
-          if (
-            current &&
-            !current.titleRenamed &&
-            (current.title === app.name || current.title === gt("New app")) &&
-            current.title !== saved.name
-          ) {
-            void updateMetadata({
-              environmentId: current.environmentId,
-              input: { threadId: current.id, title: saved.name },
-            });
-          }
-        }
+        if (action === "localSave" && saved && !app.saved)
+          toastManager.add({ type: "success", title: gt("Saved to My Apps") });
       },
       action === "localSave"
         ? gt("Could not save this version. Preview your changes again.")
@@ -307,6 +349,7 @@ export function LocalAppEditor({
   }
 
   const activeUrl = staged || preview || url;
+  const showDraft = !app.saved && !!activeUrl;
   const viewingListing = listing && chatVisible && !writing;
   const emptyReason = gt("Preview the app before capturing its screen.");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
@@ -360,18 +403,24 @@ export function LocalAppEditor({
               {activeUrl ? gt("Refresh preview") : gt("Preview")}
             </MenuItem>
           )}
-          {preview && (
+          {app.saved && preview && (
             <MenuItem disabled={writing || !canSave} onClick={() => void change("localSave")}>
               <SaveIcon />
-              {app.saved ? gt("Save changes") : gt("Keep in My Apps")}
+              {gt("Save changes")}
+            </MenuItem>
+          )}
+          {app.saved && (
+            <MenuItem disabled={writing} onClick={() => setRename(app.name)}>
+              <PencilIcon />
+              {gt("Rename…")}
             </MenuItem>
           )}
           {publishing}
-          <MenuSeparator />
-          {(!app.saved || preview || chatVisible) && (
+          {!showDraft && <MenuSeparator />}
+          {!showDraft && (!app.saved || preview || chatVisible) && (
             <MenuItem disabled={writing} onClick={() => void change("localDiscard")}>
               <RotateCcwIcon />
-              {app.saved ? gt("Discard changes") : gt("Discard draft")}
+              {app.saved ? gt("Discard unsaved edits…") : gt("Discard draft")}
             </MenuItem>
           )}
           {app.canRollback && !preview ? (
@@ -390,7 +439,7 @@ export function LocalAppEditor({
               }
             >
               <FolderOutputIcon />
-              {gt("Export to folder…")}
+              {gt("Export source folder…")}
             </MenuItem>
           ) : null}
           {app.saved ? (
@@ -411,6 +460,41 @@ export function LocalAppEditor({
   // Keep the same browsing context under the listing, including unsaved in-app fields.
   return (
     <>
+      <Dialog
+        open={visible && rename !== null}
+        onOpenChange={(open) => {
+          if (!open) setRename(null);
+        }}
+      >
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>{gt("Rename app")}</DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            <Input
+              aria-label={gt("App name")}
+              maxLength={100}
+              value={rename ?? ""}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => setRename(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) renameApp();
+              }}
+            />
+          </DialogPanel>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRename(null)}>
+              {gt("Cancel")}
+            </Button>
+            <Button
+              disabled={busy || writing || !rename?.trim() || rename.trim() === app.name}
+              onClick={renameApp}
+            >
+              {gt("Rename")}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
       {viewingListing && <AppListingPane id={id} close={() => showListing(false)} />}
       <div ref={bindChat} className={viewingListing ? "hidden" : "flex size-full min-w-0 flex-col"}>
         {visible &&
@@ -432,7 +516,29 @@ export function LocalAppEditor({
                 {options}
               </AppPublishing>
             ) : (
-              options()
+              <>
+                {showDraft && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Badge variant="secondary">{gt("Draft")}</Badge>
+                    <Button
+                      size="compact"
+                      variant="ghost-muted"
+                      disabled={busy || writing}
+                      onClick={() => void change("localDiscard")}
+                    >
+                      {gt("Discard")}
+                    </Button>
+                    <Button
+                      size="compact"
+                      disabled={busy || writing || !canSave || !preview}
+                      onClick={() => void change("localSave")}
+                    >
+                      {gt("Keep")}
+                    </Button>
+                  </div>
+                )}
+                {options()}
+              </>
             ),
             actionsHost,
           )}

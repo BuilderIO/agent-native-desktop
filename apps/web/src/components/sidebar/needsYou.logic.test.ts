@@ -97,6 +97,21 @@ describe("deriveNeedsYouRequests", () => {
     ]);
   });
 
+  it("only uses a project mod workspace for commands that run outside a worktree", () => {
+    const pending = {
+      approvals: [approval("inspect", "2026-12-13T10:01:00Z")],
+      userInputs: [],
+    };
+    const requests = deriveNeedsYouRequests(
+      [
+        shell("first", { hasPendingApprovals: true }),
+        shell("second", { hasPendingApprovals: true, worktreePath: "/other" }),
+      ],
+      () => pending as never,
+    );
+    expect(requests.map((request) => request.projectCommand)).toEqual([true, false]);
+  });
+
   it("skips archived chats and chats with nothing pending", () => {
     const requests = deriveNeedsYouRequests(
       [
