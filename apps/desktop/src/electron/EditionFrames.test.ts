@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
+  cancelEditionSwitch,
+  type EditionNotice,
+  editionNotice,
   editionScope,
   figcraftSaved,
   reloadEditionFrames,
+  SWITCH_LIMIT_MS,
   switchEdition,
 } from "./EditionFrames.ts";
 
@@ -295,6 +299,116 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     expect(await switched).toEqual(id === "figcraft" ? "status" : { viewingOriginal: true });
     if (id === "figcraft") expect(state.showing).toBe(false);
   });
+
+  // The renderer froze its views at `start` and gives up on them 30 s later.
+  const start = 1_000_000;
+  let switches = 0;
+  function consented(enabled: boolean, request: { expiresAt?: number | undefined } = {}) {
+    const switchId = `${id}-${++switches}`;
+    const windows = [window(1, page())];
+    const { state, handle } = launcher(!enabled);
+    const checked = vi.fn(async () => false);
+    const notice = vi.fn<EditionNotice>(async () => {});
+    const switched = switchEdition(
+      {
+        id,
+        enabled,
+        frames: editionScope(windows, id).key,
+        consented: true,
+        switchId,
+        expiresAt: start + SWITCH_LIMIT_MS,
+        ...request,
+      },
+      () => windows,
+      handle,
+      async () => ({ viewingOriginal: state.showing }),
+      checked,
+      notice,
+    );
+    return { switchId, windows, state, handle, checked, notice, switched };
+  }
+
+  it("switches with the user's consent while the renderer still holds its views", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const enabled of [true, false]) {
+        vi.setSystemTime(start);
+        const { switchId, windows, state, handle, notice, switched } = consented(enabled);
+        await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+        vi.setSystemTime(start + SWITCH_LIMIT_MS - 1);
+        state.release();
+        expect(await switched).toEqual({ viewingOriginal: enabled });
+        expect(reloads(windows)).toHaveLength(1);
+        expect(notice.mock.calls).toEqual([
+          ["freeze", { id, switchId }],
+          ["thaw", { id, switchId, switched: true }],
+        ]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["the renderer stops holding its views", () => vi.setSystemTime(start + 30_000)],
+    ["its own limit passes", () => vi.setSystemTime(start + SWITCH_LIMIT_MS)],
+    ["the renderer cancels it", (switchId: string) => void cancelEditionSwitch(switchId)],
+  ])("flips and reloads nothing once %s while a consented switch waits", async (_, drop) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const enabled of [true, false]) {
+        vi.setSystemTime(start);
+        const { switchId, windows, state, handle, checked, notice, switched } = consented(enabled);
+        await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+        drop(switchId);
+        state.release();
+        expect(await switched).toEqual({ viewingOriginal: !enabled, expired: true });
+        expect(state.showing).toBe(!enabled);
+        expect(reloads(windows)).toEqual([]);
+        expect(checked).not.toHaveBeenCalled();
+        expect(notice.mock.calls).toEqual([
+          ["freeze", { id, switchId }],
+          ["thaw", { id, switchId, switched: false }],
+        ]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives a switch without a deadline at most SWITCH_LIMIT_MS from arrival", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(start);
+      const { windows, state, handle, switched } = consented(true, { expiresAt: undefined });
+      await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+      vi.setSystemTime(start + SWITCH_LIMIT_MS);
+      state.release();
+      expect(await switched).toEqual({ viewingOriginal: false, expired: true });
+      expect(reloads(windows)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never queues a switch that expired or was cancelled before it arrived", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(start + SWITCH_LIMIT_MS);
+      const late = consented(true);
+      expect(await late.switched).toEqual({ viewingOriginal: false, expired: true });
+      vi.setSystemTime(start);
+      cancelEditionSwitch(`${id}-${switches + 1}`);
+      const dropped = consented(true);
+      expect(await dropped.switched).toEqual({ viewingOriginal: false, expired: true });
+      for (const { handle, notice } of [late, dropped]) {
+        expect(handle).not.toHaveBeenCalled();
+        expect(notice).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("figcraftSaved", () => {
@@ -319,6 +433,45 @@ describe("figcraftSaved", () => {
       const answer = figcraftSaved(contents(() => new Promise(() => {})));
       await vi.advanceTimersByTimeAsync(1000);
       expect(await answer).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("editionNotice", () => {
+  it("tells each other window showing the editor, and waits at most a second", async () => {
+    vi.useFakeTimers();
+    try {
+      const page = (id: number, url: string, answer: Promise<unknown>) => ({
+        ...window(id, frame(url)),
+        executeJavaScript: vi.fn((_code: string) => answer),
+      });
+      const here = page(1, "t3code://figcraft.artcraft.invalid/", Promise.resolve());
+      const other = page(2, "t3code://figcraft.artcraft.invalid/", new Promise(() => {}));
+      const unrelated = page(3, "t3code://photocraft.artcraft.invalid/", Promise.resolve());
+      const told = editionNotice(
+        () => [here, other, unrelated],
+        "figcraft",
+        1,
+      )("thaw", {
+        id: "figcraft",
+        switchId: "s",
+        switched: true,
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      await told;
+      expect(here.executeJavaScript).not.toHaveBeenCalled();
+      expect(unrelated.executeJavaScript).not.toHaveBeenCalled();
+      expect(other.executeJavaScript).toHaveBeenCalledOnce();
+      // The page gets the event the web app listens for.
+      const target = new EventTarget();
+      const seen: unknown[] = [];
+      target.addEventListener("agent-native:edition-thaw", (event) =>
+        seen.push((event as CustomEvent).detail),
+      );
+      new Function("window", other.executeJavaScript.mock.calls[0]![0])(target);
+      expect(seen).toEqual([{ id: "figcraft", switchId: "s", switched: true }]);
     } finally {
       vi.useRealTimers();
     }

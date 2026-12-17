@@ -331,6 +331,12 @@ type Request = {
   frames?: string;
   /** editorViewOriginal: the user confirmed that unsaved work in those frames may be lost. */
   consented?: boolean;
+  /** editorViewOriginal: names one switch, so `cancel` can drop it. */
+  switchId?: string;
+  /** editorViewOriginal: from this time on the switch must not happen; its views take input again. */
+  expiresAt?: number;
+  /** editorViewOriginal: drop the switch `switchId` if it has not happened yet. */
+  cancel?: boolean;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
@@ -487,6 +493,8 @@ type Reply = Partial<SourceStatus> & {
   frames?: { views: number; elsewhere: number; key: string };
   /** editorViewOriginal: FigCraft had unsaved work when it would have switched, so nothing did. */
   unsaved?: boolean;
+  /** editorViewOriginal: the switch was cancelled or ran out of time before it could happen. */
+  expired?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {

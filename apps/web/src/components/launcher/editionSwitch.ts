@@ -1,9 +1,12 @@
 import { msg } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
+import { type EditionFreeze, freezeEdition } from "./editionFreeze";
 import { figcraftSaved } from "./FigcraftTabs";
 import { editionTabs, tabGeneration } from "./library";
 import { source } from "./sourceClient";
+
+export { FREEZE_LIMIT_MS } from "./editionFreeze";
 
 type Scope = { views: number; elsewhere: number; key: string };
 
@@ -46,53 +49,6 @@ function warning(scope: Scope, name: string) {
     ),
     { name, count: scope.views },
   );
-}
-
-const FROZEN = "data-edition-switching";
-/** Longest a switch keeps the editor's views from taking input, whatever happens to the request. */
-export const FREEZE_LIMIT_MS = 30_000;
-const RELOAD_LIMIT_MS = 5_000;
-
-/**
- * Stops the editor's views in this window, hidden ones included, from taking input until
- * `release`. After a switch, `release(true)` waits for each view to load the other version.
- * Views React already made inert are left to React.
- */
-function freezeEdition(appId: string) {
-  const frames = [
-    ...document.querySelectorAll<HTMLIFrameElement>(
-      `iframe[data-launcher-app-frame][data-editor-id="${appId}"]`,
-    ),
-  ].filter((frame) => !frame.inert);
-  const loaded = frames.map(
-    (frame) =>
-      new Promise<void>((resolve) =>
-        frame.addEventListener("load", () => resolve(), { once: true }),
-      ),
-  );
-  for (const frame of frames) {
-    frame.inert = true;
-    frame.setAttribute(FROZEN, "");
-  }
-  let done = false;
-  const thaw = () => {
-    if (done) return;
-    done = true;
-    clearTimeout(limit);
-    for (const frame of frames) {
-      frame.inert = false;
-      frame.removeAttribute(FROZEN);
-    }
-  };
-  const limit = setTimeout(thaw, FREEZE_LIMIT_MS);
-  return async (switched = false) => {
-    if (switched)
-      await Promise.race([
-        Promise.all(loaded),
-        new Promise((resolve) => setTimeout(resolve, RELOAD_LIMIT_MS)),
-      ]);
-    thaw();
-  };
 }
 
 /**
@@ -145,18 +101,27 @@ export async function switchEdition(
     return await source({ action: "editorViewOriginal", id: appId, enabled });
   // The main process answers `unsaved` when an edit landed while the switch waited: then ask.
   for (const ask of [false, true]) {
-    let release = undefined as ((switched?: boolean) => Promise<void>) | undefined;
+    let freeze = undefined as EditionFreeze | undefined;
     let switched = false;
     try {
-      const go = await agree(appId, name, enabled, ask, () => (release ??= freezeEdition(appId)));
+      const go = await agree(appId, name, enabled, ask, () => (freeze ??= freezeEdition(appId)));
       if (go === "ask") continue;
-      if (!go || !shown()) return null;
-      const reply = await source({ action: "editorViewOriginal", id: appId, enabled, ...go });
+      // Agreeing is bound to the freeze: once it may thaw, the switch is stale and never sent.
+      if (!go || !shown() || !freeze?.live()) return null;
+      const { switchId, expiresAt } = freeze;
+      const reply = await source({
+        action: "editorViewOriginal",
+        id: appId,
+        enabled,
+        ...go,
+        switchId,
+        expiresAt,
+      });
       if (reply.unsaved === true) continue;
-      switched = (reply.viewingOriginal === true) === enabled;
+      switched = reply.expired !== true && (reply.viewingOriginal === true) === enabled;
       return reply;
     } finally {
-      await release?.(switched);
+      await freeze?.release(switched);
     }
   }
   return null;

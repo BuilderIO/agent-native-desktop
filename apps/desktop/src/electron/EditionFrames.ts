@@ -14,7 +14,7 @@ type Contents = {
 };
 
 // Every frame on this editor's host in every window: hidden tabs and photo copies included.
-function* editionFrames(contents: ReadonlyArray<Contents>, id: string) {
+function* editionFrames<C extends Contents>(contents: ReadonlyArray<C>, id: string) {
   const host = `${id}.artcraft.invalid`;
   for (const item of contents) {
     if (item.isDestroyed()) continue;
@@ -88,11 +88,60 @@ export async function figcraftSaved(contents: {
   return await Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
 
+/** Longest after the main process gets a switch that it may still happen; renderers thaw at 30 s. */
+export const SWITCH_LIMIT_MS = 25_000;
+
+// @effect-diagnostics-next-line globalDate:off -- Compared with the renderer's epoch deadline outside any fiber.
+const now = () => Date.now();
+
+// Switches the renderer gave up on. Kept even when the switch has not arrived yet, so a cancel
+// that overtakes its switch still stops it.
+const cancelled = new Set<string>();
+export function cancelEditionSwitch(switchId: string | undefined) {
+  if (!switchId) return { cancelled: false };
+  cancelled.add(switchId);
+  for (const old of cancelled) {
+    if (cancelled.size <= 64) break;
+    cancelled.delete(old);
+  }
+  return { cancelled: true };
+}
+
+/** Tells the other windows showing `id` to hold their views still, or to let them go. */
+export type EditionNotice = (
+  event: "freeze" | "thaw",
+  detail: { readonly id: string; readonly switchId: string; readonly switched?: boolean },
+) => Promise<void>;
+
 /**
- * Switches `id` and reloads its frames. `handle` must call `commit` with the flip at the moment it
- * would flip. Agreed or guarded switches flip only if the frames match `frames` right then;
- * otherwise nothing flips or reloads and `status` answers, so the menu asks again. A FigCraft
- * switch the user did not confirm also needs `clean` right then, or it answers `unsaved`.
+ * Tells each other window showing `id` (not `here`) about a switch: on "freeze" it holds its
+ * views still, on "thaw" it lets them go. Each window gets a second to take it.
+ */
+export function editionNotice(
+  contents: () => ReadonlyArray<Contents & { executeJavaScript(code: string): Promise<unknown> }>,
+  id: string,
+  here?: number,
+): EditionNotice {
+  return async (event, detail) => {
+    const windows = new Set(
+      [...editionFrames(contents(), id)].map(({ item }) => item).filter(({ id }) => id !== here),
+    );
+    const code = `window.dispatchEvent(new CustomEvent(${JSON.stringify(`agent-native:edition-${event}`)}, { detail: ${JSON.stringify(detail)} }))`;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // @effect-diagnostics-next-line globalTimers:off -- Bounds guest page replies outside any fiber.
+    const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, 1000)));
+    const told = Promise.all(
+      [...windows].map((item) => item.executeJavaScript(code).then(undefined, () => undefined)),
+    ).then(() => undefined);
+    await Promise.race([told, late]).finally(() => clearTimeout(timer));
+  };
+}
+
+/**
+ * Switches `id` and reloads its frames; `handle` calls `commit` at the moment it would flip.
+ * Agreed or guarded switches flip only if the frames still match `frames` (FigCraft without
+ * confirmation also needs `clean`). A cancelled switch, or one past `expiresAt` (at most
+ * SWITCH_LIMIT_MS after arrival), flips and reloads nothing and answers `expired`.
  */
 export async function switchEdition(
   request: {
@@ -100,40 +149,65 @@ export async function switchEdition(
     readonly enabled?: boolean | undefined;
     readonly frames?: string | undefined;
     readonly consented?: boolean | undefined;
+    readonly switchId?: string | undefined;
+    readonly expiresAt?: number | undefined;
   },
   contents: () => ReadonlyArray<Contents>,
   handle: (enabled: boolean, commit: Commit) => Promise<unknown>,
   status: () => Promise<unknown>,
   clean: () => Promise<boolean>,
+  notice?: EditionNotice,
 ) {
-  const { id, frames } = request;
+  const { id, frames, switchId } = request;
   const enabled = request.enabled === true;
   const guarded = frames !== undefined || id === "figcraft" || id === "photocraft";
   const vouched = id === "figcraft" && request.consented !== true;
+  const deadline = Math.min(request.expiresAt ?? Infinity, now() + SWITCH_LIMIT_MS);
+  const stale = () =>
+    guarded && ((switchId !== undefined && cancelled.has(switchId)) || !(now() < deadline));
   let reloaded = undefined as ReturnType<typeof reloadEditionFrames> | undefined;
   let unsaved = false as boolean;
-  const reply = await handle(enabled, async (flip) => {
-    // Still inside the serialized work: an edit made while this queued keeps its frame unless
-    // FigCraft now answers saved. Nothing awaits between the checks below and the reload.
-    if (vouched && editionScope(contents(), id).views > 0 && !(await clean())) {
-      unsaved = true;
-      return;
-    }
-    if (guarded && editionScope(contents(), id).key !== frames) return;
-    flip();
-    reloaded = reloadEditionFrames(contents(), id);
-  });
-  if (reloaded === undefined)
-    return unsaved ? { ...((await status()) as object), unsaved: true } : await status();
-  if (reloaded.refused) {
-    // Put the selection back and reload only the frames that took the switch. A frame that
-    // opened or was replaced while this waited was never agreed to, so it is left alone.
-    const took = reloaded.reloaded;
-    await handle(!enabled, (flip) => {
+  let expired = stale();
+  if (expired) return { ...((await status()) as object), expired: true };
+  const told = notice && switchId !== undefined ? { id, switchId } : undefined;
+  if (told) await notice!("freeze", told);
+  try {
+    const reply = await handle(enabled, async (flip) => {
+      // Still inside the serialized work: an edit made while this queued keeps its frame unless
+      // FigCraft now answers saved. Nothing awaits between the checks below and the reload.
+      if (vouched && editionScope(contents(), id).views > 0 && !(await clean())) {
+        unsaved = true;
+        return;
+      }
+      // Past its time the renderer may have let its views take input again: fail closed.
+      if (stale()) {
+        expired = true;
+        return;
+      }
+      if (guarded && editionScope(contents(), id).key !== frames) return;
       flip();
-      reloadEditionFrames(contents(), id, took);
+      reloaded = reloadEditionFrames(contents(), id);
     });
-    throw new Error("Could not switch versions.");
+    if (reloaded === undefined) {
+      if (expired) return { ...((await status()) as object), expired: true };
+      return unsaved ? { ...((await status()) as object), unsaved: true } : await status();
+    }
+    return await settle(reloaded, reply);
+  } finally {
+    if (told) await notice!("thaw", { ...told, switched: reloaded?.refused === false });
   }
-  return reply;
+
+  async function settle(done: ReturnType<typeof reloadEditionFrames>, reply: unknown) {
+    if (done.refused) {
+      // Put the selection back and reload only the frames that took the switch. A frame that
+      // opened or was replaced while this waited was never agreed to, so it is left alone.
+      const took = done.reloaded;
+      await handle(!enabled, (flip) => {
+        flip();
+        reloadEditionFrames(contents(), id, took);
+      });
+      throw new Error("Could not switch versions.");
+    }
+    return reply;
+  }
 }

@@ -14,6 +14,7 @@ import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
+import { useEditionFrozen } from "./editionFreeze";
 import { msg } from "gt-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { m } from "~/i18n/messages";
@@ -217,6 +218,8 @@ export function EditorFrame({
   useLayoutEffect(() => trackFramePaint(editorId), [editorId]);
   const [load, setLoad] = useState(0);
   const [slot, setSlot] = useState(0);
+  // A version switch holds every view of this editor still until it reloads them.
+  const frozen = useEditionFrozen(editorId);
   const [candidate, stage] = useState<PromiseWithResolvers<HTMLIFrameElement | null> | null>(null);
   const replacing = useRef(false);
   const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
@@ -376,7 +379,7 @@ export function EditorFrame({
         <iframe
           key={key}
           ref={key === slot ? frame : undefined}
-          inert={key !== slot}
+          inert={key !== slot || frozen}
           style={
             key !== slot
               ? { position: "absolute", inset: 0, opacity: 0, pointerEvents: "none" }

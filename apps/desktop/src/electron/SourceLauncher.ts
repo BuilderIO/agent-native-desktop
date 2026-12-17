@@ -523,6 +523,12 @@ export const sourceRequest = Schema.Struct({
   frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   // editorViewOriginal: the user confirmed losing unsaved work in those frames.
   consented: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: names one switch, so a later `cancel` can drop it before it happens.
+  switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  // editorViewOriginal: epoch ms from which the switch must not happen; its views thaw after.
+  expiresAt: Schema.optional(Schema.Finite),
+  // editorViewOriginal: drop the switch `switchId` instead of switching.
+  cancel: Schema.optional(Schema.Boolean),
   macApp: Schema.optional(
     Schema.Struct({
       name: Schema.String.check(Schema.isMaxLength(120)),

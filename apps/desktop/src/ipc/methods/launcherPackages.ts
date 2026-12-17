@@ -28,7 +28,13 @@ import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
-import { editionScope, figcraftSaved, switchEdition } from "../../electron/EditionFrames.ts";
+import {
+  cancelEditionSwitch,
+  editionNotice,
+  editionScope,
+  figcraftSaved,
+  switchEdition,
+} from "../../electron/EditionFrames.ts";
 
 class LauncherPackageError extends Schema.TaggedError<LauncherPackageError>()(
   "LauncherPackageError",
@@ -346,6 +352,9 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
               editionScope(Electron.webContents.getAllWebContents(), request.id!, sender?.id);
             // The user agreed to reload a set of frames. If any opened, closed or moved by the time
             // the version flips, switch nothing; the menu asks again over what is open now.
+            // The renderer let its views go without an answer: that switch must not happen now.
+            if (request.action === "editorViewOriginal" && request.cancel === true)
+              return cancelEditionSwitch(request.switchId);
             if (request.action === "editorViewOriginal" && request.id)
               return await switchEdition(
                 { ...request, id: request.id },
@@ -359,6 +368,11 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                   frames: scope(),
                 }),
                 async () => (sender ? await figcraftSaved(sender) : false),
+                editionNotice(
+                  () => Electron.webContents.getAllWebContents(),
+                  request.id,
+                  sender?.id,
+                ),
               );
             const reply = await launcher.handle(request, sender);
             if (request.action === "editorStatus" && request.id)
