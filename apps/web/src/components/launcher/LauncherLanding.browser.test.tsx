@@ -8,7 +8,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { enableLauncherPreview, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
@@ -37,6 +37,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { waitForProject } from "~/state/entities";
 import {
   CLAUDE_PROVIDER,
@@ -80,6 +81,9 @@ vi.mock("~/hooks/useScratchProject", () => ({
   }),
 }));
 
+// One input event, where typing a key at a time takes seconds on a loaded CI runner.
+const insertText = (text: string) => cdp().send("Input.insertText", { text });
+
 const missingCodex = {
   ...CODEX_PROVIDER,
   installed: false,
@@ -88,184 +92,256 @@ const missingCodex = {
   message: "Could not start Codex CLI.",
 };
 
-it("keeps a new Docs draft while connecting AI, hiding chat and restoring the app", async () => {
-  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+async function docsLauncher(providers: readonly (typeof CODEX_PROVIDER)[]) {
+  await using stack = new AsyncDisposableStack();
+  stack.use(installFakeEnvironment([], { providers, acceptCommands: true }));
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   // Fresh drafts wait for the workspace's t3.json defaults before first send.
-  using _file = answerRpc(WS_METHODS.projectsReadFile, () =>
-    Effect.succeed({
-      relativePath: "t3.json",
-      byteLength: 0,
-      contents: "",
-      truncated: false,
-      exists: false,
-    }),
+  stack.use(
+    answerRpc(WS_METHODS.projectsReadFile, () =>
+      Effect.succeed({
+        relativePath: "t3.json",
+        byteLength: 0,
+        contents: "",
+        truncated: false,
+        exists: false,
+      }),
+    ),
   );
   const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
   const launches: string[] = [];
-  using _send = answerRpc(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    (input: { initialMessage?: { text: string } }) => {
-      launches.push(input.initialMessage?.text ?? "");
-      return Effect.never;
-    },
+  stack.use(
+    answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      (input: { initialMessage?: { text: string } }) => {
+        launches.push(input.initialMessage?.text ?? "");
+        return Effect.never;
+      },
+    ),
   );
   enableLauncherPreview();
+  stack.defer(() => {
+    hideWorkspaceApp();
+    applyDispatchCatalog(null);
+    localStorage.removeItem("agent-native:launcher-preview");
+    useLauncherThreads.setState(new Map(), true);
+    // Unmounting AppRoot leaves the fake environment's thread shells alive for the next test.
+    appAtomRegistry.reset();
+  });
+  const catalog = {
+    builder: true,
+    apps: DESKTOP_WORKSPACES[0]!.apps.map((app) => ({
+      path: app.startPath,
+      name: app.displayName,
+    })),
+  };
+  applyDispatchCatalog(catalog);
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+  await router.load();
+  await page.viewport(1240, 800);
+  const app = stack.use(await render(<AppRoot router={router} />, { router: false }));
+  const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  const docs = workspaceAppEntries().find((entry) => entry.displayName === "Docs")!;
+  expect(docs).toBeDefined();
+  const editor = page.getByTestId("composer-editor");
+  const created = () => dispatchedCommands().filter((command) => command.type === "thread.create");
+  const resources = stack.move();
+  return {
+    router,
+    app,
+    scratch,
+    docs,
+    catalog,
+    editor,
+    sent,
+    launches,
+    created,
+    [Symbol.asyncDispose]: () => resources.disposeAsync(),
+  };
+}
+
+it("keeps a new Docs draft while connecting AI, hiding chat and restoring the app", async () => {
+  await using launcher = await docsLauncher([]);
+  const { router, app, docs, editor, sent, launches, created: createdCommands } = launcher;
+  const pending = Promise.withResolvers<typeof project | null>();
+  openScratchProject.mockReturnValueOnce(pending.promise);
+  await act(async () => {
+    await openWorkspaceApp(docs, "fullPage", { persist: false });
+  });
+  await vi.waitFor(() => expect(openScratchProject).toHaveBeenCalledOnce(), { timeout: 3000 });
+  await act(() => {
+    toggleWorkspaceAppChat();
+  });
+  expect(app.container.textContent).not.toContain("Start a chat");
+  await act(() => pending.resolve(null));
+  await expect.element(page.getByText("Couldn’t start a new thread")).toBeVisible();
+  expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
+    0,
+  );
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect.element(editor).toBeVisible();
+  const path = router.state.location.pathname;
+  const created = createdCommands();
+  expect(created).toHaveLength(1);
+  expect(created[0]).toMatchObject({ originApp: shellAppKey(docs), title: "Agent-Native Docs" });
+  expect(path).toBe("/" + ENVIRONMENT_ID + "/" + created[0]!.threadId);
+  expect(sent()).toEqual([]);
+  expect(launches).toEqual([]);
+  await act(() => setFakeProviders([missingCodex]));
+  await userEvent.click(editor);
+  await insertText("Summarize this document");
+  const connect = page.getByRole("button", { name: "Connect AI", exact: true });
+  await expect.element(connect).toBeVisible();
+  await connect.click();
+  const setup = page.getByRole("dialog", { name: "Connect AI" });
+  await expect.element(setup).toBeVisible();
+  expect(router.state.location.pathname).toBe(path);
+  await setup.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(editor).toHaveTextContent("Summarize this document");
+  expect(app.container.textContent).not.toContain(missingCodex.message);
+  await connect.click();
+  await expect.element(setup).toBeVisible();
+  await act(() => setFakeProviders([missingCodex, CLAUDE_PROVIDER]));
+  const claude = setup.getByRole("button", { name: /Claude.*Continue/ });
+  await expect.element(claude).toBeVisible();
+  await claude.click();
+  await expect.element(setup).not.toBeInTheDocument();
+  await expect.element(editor).toHaveTextContent("Summarize this document");
+  expect(router.state.location.pathname).toBe(path);
+  expect(app.container.textContent).not.toContain(missingCodex.message);
+  expect([...useLauncherThreads.getState().values()]).toMatchObject([
+    { active: "workspace:" + shellAppKey(docs), chat: true },
+  ]);
+  await act(() => {
+    toggleWorkspaceAppChat();
+  });
+  await expect.element(editor).not.toBeVisible();
+  const reopen = page.getByRole("button", { name: "Chat", exact: true });
+  await expect.element(reopen).toHaveAttribute("title", "Chat");
+  expect(reopen.element().textContent).toBe("");
+  await reopen.click();
+  await expect.element(editor).toBeVisible();
+  expect(
+    app.container.querySelector("[data-new-chat-beside-app]")?.getAttribute("aria-label"),
+  ).toBe("New chat");
+  await expect.element(editor).toHaveTextContent("Summarize this document");
+  expect(router.state.location.pathname).toBe(path);
+  expect(openScratchProject).toHaveBeenCalledTimes(2);
+  expect(sent()).toEqual([]);
+  expect(launches).toEqual([]);
+});
+
+it("restores a Docs chat after its window-local tabs and app entry are lost, then sends once", async () => {
+  await using launcher = await docsLauncher([CLAUDE_PROVIDER]);
+  const { router, app, scratch, docs, catalog, editor, sent, launches, created } = launcher;
+  await act(async () => {
+    await openWorkspaceApp(docs, "fullPage", { persist: false });
+  });
+  await vi.waitFor(() => expect(created()).toHaveLength(1));
+  await act(() => {
+    toggleWorkspaceAppChat();
+  });
+  await expect.element(editor).toBeVisible();
+  await userEvent.click(editor);
+  await insertText("Summarize this document");
+  await expect.element(editor).toHaveTextContent("Summarize this document");
+  const docsRef = { environmentId: ENVIRONMENT_ID, threadId: created()[0]!.threadId };
+  const key = scopedThreadKey(docsRef);
+  // Drop the whole window-local tab strip, then revisit the original route.
+  await act(async () => {
+    hideWorkspaceApp();
+    await router.navigate({ to: "/", search: {} });
+    useLauncherThreads.setState(new Map(), true);
+    applyDispatchCatalog({ ...catalog, apps: catalog.apps.filter((app) => app.name !== "Docs") });
+    await router.navigate({ to: "/$environmentId/$threadId", params: docsRef });
+  });
+  expect(workspaceAppEntries().some((app) => app.displayName === "Docs")).toBe(false);
+  expect(useLauncherThreads.getState().has(key)).toBe(false);
+  const row = app.container.querySelector('[data-sidebar-row="' + key + '"]');
+  expect(row?.getAttribute("aria-label")).toMatch(/^Agent-Native Docs(,|$)/);
+  expect(row?.querySelectorAll("[data-app-icon]")).toHaveLength(1);
+  await act(() => {
+    applyDispatchCatalog(catalog);
+  });
+  await vi.waitFor(() =>
+    expect(useLauncherThreads.getState().get(key)?.active).toBe("workspace:" + shellAppKey(docs)),
+  );
+  await expect.element(editor).toHaveTextContent("Summarize this document");
+  expect(
+    await appThread(scratch, `workspace:${shellAppKey(docs)}`, docs.displayName, docs),
+  ).toEqual(docsRef);
+  await userEvent.click(editor);
+  const heading = () => app.container.querySelector("[data-chat-header] h2")?.textContent;
+  await vi.waitFor(() => expect(heading()).toBe("Claude"));
+  await userEvent.keyboard("{End}{Enter}");
+  await vi.waitFor(
+    () =>
+      expect(sent()).toMatchObject([
+        {
+          text: "Summarize this document",
+          threadId: created()[0]!.threadId,
+          titleSeed: "Agent-Native Docs",
+          context: { appChat: true },
+          modelSelection: {
+            instanceId: CLAUDE_PROVIDER.instanceId,
+            model: CLAUDE_PROVIDER.models[0]!.slug,
+          },
+        },
+      ]),
+    { timeout: 4000 },
+  );
+  expect(launches).toEqual([]);
+  expect(created()).toHaveLength(1);
+  // Deliver the asynchronous shell update, then reload the route without its window-local tabs.
+  expect(heading()).toBe("Claude");
+  await act(() => {
+    launchFakeThread({
+      id: docsRef.threadId,
+      title: "Document summary",
+      originApp: shellAppKey(docs),
+      runs: [],
+      items: [],
+    });
+  });
+  await vi.waitFor(() => expect(heading()).toBe("Document summary"));
+  await act(async () => {
+    hideWorkspaceApp();
+    await router.navigate({ to: "/", search: {} });
+    useLauncherThreads.setState(new Map(), true);
+    await router.navigate({ to: "/$environmentId/$threadId", params: docsRef });
+  });
+  await vi.waitFor(() => expect(heading()).toBe("Document summary"));
+  expect(sent()).toHaveLength(1);
+  const persisted = JSON.parse(layoutStorage.getItem("agent-native:app-chats:v1")!);
+  expect(persisted.state.launchByThread[key].workspace).not.toHaveProperty("url");
+  expect(created()).toHaveLength(1);
+  expect(sent()).toHaveLength(1);
+});
+
+it("joins concurrent editor opens and restores an older app draft instead of creating another", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  enableLauncherPreview();
   try {
-    const catalog = {
+    applyDispatchCatalog({
       builder: true,
       apps: DESKTOP_WORKSPACES[0]!.apps.map((app) => ({
         path: app.startPath,
         name: app.displayName,
       })),
-    };
-    applyDispatchCatalog(catalog);
+    });
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
     await router.load();
     await page.viewport(1240, 800);
-    await using app = await render(<AppRoot router={router} />, { router: false });
+    await using _app = await render(<AppRoot router={router} />, { router: false });
     const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
-    const docs = workspaceAppEntries().find((app) => app.displayName === "Docs")!;
-    expect(docs).toBeDefined();
-    const pending = Promise.withResolvers<typeof project | null>();
-    openScratchProject.mockReturnValueOnce(pending.promise);
-    await act(async () => {
-      await openWorkspaceApp(docs, "fullPage", { persist: false });
-    });
-    await vi.waitFor(() => expect(openScratchProject).toHaveBeenCalledOnce(), { timeout: 3000 });
-    await act(() => {
-      toggleWorkspaceAppChat();
-    });
-    expect(app.container.textContent).not.toContain("Start a chat");
-    await act(() => pending.resolve(null));
-    await expect.element(page.getByText("Couldn’t start a new thread")).toBeVisible();
-    expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
-      0,
-    );
-    await page.getByRole("button", { name: "Try again", exact: true }).click();
-    const editor = page.getByTestId("composer-editor");
-    await expect.element(editor).toBeVisible();
-    const path = router.state.location.pathname;
-    const created = dispatchedCommands().filter((command) => command.type === "thread.create");
-    expect(created).toHaveLength(1);
-    expect(created[0]).toMatchObject({ originApp: shellAppKey(docs), title: "Agent-Native Docs" });
-    expect(path).toBe("/" + ENVIRONMENT_ID + "/" + created[0]!.threadId);
-    expect(sent()).toEqual([]);
-    expect(launches).toEqual([]);
-    await act(() => setFakeProviders([missingCodex]));
-    await userEvent.click(editor);
-    await userEvent.keyboard("Summarize this document");
-    const connect = page.getByRole("button", { name: "Connect AI", exact: true });
-    await expect.element(connect).toBeVisible();
-    await connect.click();
-    const setup = page.getByRole("dialog", { name: "Connect AI" });
-    await expect.element(setup).toBeVisible();
-    expect(router.state.location.pathname).toBe(path);
-    await setup.getByRole("button", { name: "Close", exact: true }).click();
-    await expect.element(editor).toHaveTextContent("Summarize this document");
-    expect(app.container.textContent).not.toContain(missingCodex.message);
-    await connect.click();
-    await expect.element(setup).toBeVisible();
-    await act(() => setFakeProviders([missingCodex, CLAUDE_PROVIDER]));
-    const claude = setup.getByRole("button", { name: /Claude.*Continue/ });
-    await expect.element(claude).toBeVisible();
-    await claude.click();
-    await expect.element(setup).not.toBeInTheDocument();
-    await expect.element(editor).toHaveTextContent("Summarize this document");
-    expect(router.state.location.pathname).toBe(path);
-    expect(app.container.textContent).not.toContain(missingCodex.message);
-    expect([...useLauncherThreads.getState().values()]).toMatchObject([
-      { active: "workspace:" + shellAppKey(docs), chat: true },
-    ]);
-    await act(() => {
-      toggleWorkspaceAppChat();
-    });
-    await expect.element(editor).not.toBeVisible();
-    const reopen = page.getByRole("button", { name: "Chat", exact: true });
-    await expect.element(reopen).toHaveAttribute("title", "Chat");
-    expect(reopen.element().textContent).toBe("");
-    await reopen.click();
-    await expect.element(editor).toBeVisible();
-    expect(
-      app.container.querySelector("[data-new-chat-beside-app]")?.getAttribute("aria-label"),
-    ).toBe("New chat");
-    await expect.element(editor).toHaveTextContent("Summarize this document");
-    expect(router.state.location.pathname).toBe(path);
-    expect(openScratchProject).toHaveBeenCalledTimes(2);
-    expect(sent()).toEqual([]);
-    expect(launches).toEqual([]);
-    const docsRef = { environmentId: ENVIRONMENT_ID, threadId: created[0]!.threadId };
-    const key = scopedThreadKey(docsRef);
-    // Drop the whole window-local tab strip, then revisit the original route.
-    await act(async () => {
-      hideWorkspaceApp();
-      await router.navigate({ to: "/", search: {} });
-      useLauncherThreads.setState(new Map(), true);
-      applyDispatchCatalog({ ...catalog, apps: catalog.apps.filter((app) => app.name !== "Docs") });
-      await router.navigate({ to: "/$environmentId/$threadId", params: docsRef });
-    });
-    expect(workspaceAppEntries().some((app) => app.displayName === "Docs")).toBe(false);
-    expect(useLauncherThreads.getState().has(key)).toBe(false);
-    const row = app.container.querySelector('[data-sidebar-row="' + key + '"]');
-    expect(row?.getAttribute("aria-label")).toMatch(/^Agent-Native Docs(,|$)/);
-    expect(row?.querySelectorAll("[data-app-icon]")).toHaveLength(1);
-    await act(() => {
-      applyDispatchCatalog(catalog);
-    });
-    await vi.waitFor(() =>
-      expect(useLauncherThreads.getState().get(key)?.active).toBe("workspace:" + shellAppKey(docs)),
-    );
-    await expect.element(editor).toHaveTextContent("Summarize this document");
-    expect(
-      await appThread(scratch, `workspace:${shellAppKey(docs)}`, docs.displayName, docs),
-    ).toEqual(docsRef);
-    await userEvent.click(editor);
-    const heading = () => app.container.querySelector("[data-chat-header] h2")?.textContent;
-    await vi.waitFor(() => expect(heading()).toBe("Claude"));
-    await userEvent.keyboard("{End}{Enter}");
-    await vi.waitFor(
-      () =>
-        expect(sent()).toMatchObject([
-          {
-            text: "Summarize this document",
-            threadId: created[0]!.threadId,
-            titleSeed: "Agent-Native Docs",
-            context: { appChat: true },
-            modelSelection: {
-              instanceId: CLAUDE_PROVIDER.instanceId,
-              model: CLAUDE_PROVIDER.models[0]!.slug,
-            },
-          },
-        ]),
-      { timeout: 4000 },
-    );
-    expect(launches).toEqual([]);
-    expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
-      1,
-    );
-    // Deliver the asynchronous shell update, then reload the route without its window-local tabs.
-    expect(heading()).toBe("Claude");
-    await act(() => {
-      launchFakeThread({
-        id: docsRef.threadId,
-        title: "Document summary",
-        originApp: shellAppKey(docs),
-        runs: [],
-        items: [],
-      });
-    });
-    await vi.waitFor(() => expect(heading()).toBe("Document summary"));
-    await act(async () => {
-      hideWorkspaceApp();
-      await router.navigate({ to: "/", search: {} });
-      useLauncherThreads.setState(new Map(), true);
-      await router.navigate({ to: "/$environmentId/$threadId", params: docsRef });
-    });
-    await vi.waitFor(() => expect(heading()).toBe("Document summary"));
-    expect(sent()).toHaveLength(1);
     const [first, second] = await Promise.all([
       appThread(scratch, "editor:figcraft", "FigCraft", null),
       appThread(scratch, "editor:figcraft", "FigCraft", null),
@@ -274,7 +350,6 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     expect(launchTab(scopedThreadKey(first))).toBe("editor:figcraft");
     const persisted = JSON.parse(layoutStorage.getItem("agent-native:app-chats:v1")!);
     expect(persisted.state.launchByThread[scopedThreadKey(first)]).toEqual({ editor: "figcraft" });
-    expect(persisted.state.launchByThread[key].workspace).not.toHaveProperty("url");
     expect(await appThread(scratch, "editor:figcraft", "FigCraft", null)).toEqual(first);
     const clips = workspaceAppEntries().find((app) => app.displayName === "Clips")!;
     const draftId = DraftId.make("older-clips");
@@ -297,9 +372,9 @@ it("keeps a new Docs draft while connecting AI, hiding chat and restoring the ap
     expect(store.getComposerDraft(restored)?.prompt).toBe("Keep this older note");
     expect(store.getDraftSession(draftId)).toBeNull();
     expect(dispatchedCommands().filter((command) => command.type === "thread.create")).toHaveLength(
-      3,
+      2,
     );
-    expect(sent()).toHaveLength(1);
+    expect(sent()).toEqual([]);
     store.clearDraftThread(restored);
   } finally {
     hideWorkspaceApp();
@@ -339,7 +414,7 @@ it("keeps Connect AI and the unsent draft after closing the last editor tab", as
     const editor = page.getByTestId("composer-editor");
     const connect = page.getByRole("button", { name: "Connect AI", exact: true });
     await userEvent.click(editor);
-    await userEvent.keyboard("Keep my drawing notes");
+    await insertText("Keep my drawing notes");
     await expect.element(connect).toBeVisible();
     const path = router.state.location.pathname;
     await page.getByRole("button", { name: "Close Excalidraw", exact: true }).click();
@@ -499,7 +574,8 @@ it.each(["Docs", "closed"])(
         pane === "closed" ? null : `workspace:${shellAppKey(docs)}`,
       );
       await userEvent.click(editor);
-      await userEvent.keyboard("Plan our kickoff{Enter}");
+      await insertText("Plan our kickoff");
+      await userEvent.keyboard("{Enter}");
       await vi.waitFor(() =>
         expect(
           dispatchedCommands().filter((command) => command.type === "message.dispatch"),
