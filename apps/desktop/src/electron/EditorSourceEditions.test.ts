@@ -4204,6 +4204,47 @@ it("starts no original build stopped while it was checking for free space", asyn
   expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
 });
 
+it("lists reviewed mods while a queued build is still running", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "list-busy-"));
+  let started = () => {};
+  let release = () => {};
+  const fixture = await savedFigcraft(
+    tmp.path,
+    { freeBytes: async () => 64 * 1024 ** 3, diskPollMs: 600_000 },
+    async (input) => {
+      if (NodePath.basename(input.workspace).startsWith("original-")) {
+        started();
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      await NodeFSP.mkdir(input.distDir, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(input.distDir, "index.html"),
+        await NodeFSP.readFile(NodePath.join(input.workspace, "apps/figcraft-web/index.html")),
+      );
+    },
+  );
+  const index = NodePath.join(fixture.workspace, ".git", "draft.index");
+  const staged = await NodeFSP.readFile(index);
+  const holding = new Promise<void>((resolve) => (started = resolve));
+  const building = fixture.mgr.ensureOriginal(fixture.id);
+  await holding;
+  let listed: Awaited<ReturnType<typeof fixture.mgr.batchPatch>>;
+  const listing = fixture.mgr.batchPatch(fixture.id).then((entry) => (listed = entry));
+  try {
+    await vi.waitFor(() => expect(listed).toMatchObject({ installed: false, prepared: true }));
+  } finally {
+    release();
+    await building;
+    await listing;
+  }
+  expect(await NodeFSP.readFile(index)).toEqual(staged);
+  expect(
+    (await NodeFSP.readdir(NodePath.join(fixture.workspace, ".git"))).filter((name) =>
+      name.startsWith("list-"),
+    ),
+  ).toEqual([]);
+});
+
 it("builds the original into its own Cargo target, leaving the user's build cache alone", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "orig-target-"));
   const targets: { workspace: string; target: string }[] = [];
