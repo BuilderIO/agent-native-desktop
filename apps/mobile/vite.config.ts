@@ -13,6 +13,7 @@ const reactTests = [
   "src/features/threads/LinkedThreadSheet.test.tsx",
   "src/features/threads/ThreadHeader.test.tsx",
   "src/features/threads/NeedsYouSection.test.tsx",
+  "src/features/workflows/WorkflowStepCard.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/useSubmitAfterNativeImages.test.tsx",
   "src/features/threads/git/GitBranchesSheet.test.tsx",
