@@ -133,11 +133,11 @@ describe("DesktopConnectionCatalogStore", () => {
       });
       const saved = '{"schemaVersion":1,"targets":[{"id":"synthetic-one"}]}';
       const next = '{"schemaVersion":1,"targets":[{"id":"synthetic-two"}]}';
-      const session = (
+      const session = <E>(
         available: boolean,
         run: (
           store: DesktopConnectionCatalogStore.DesktopConnectionCatalogStore["Service"],
-        ) => Effect.Effect<void, unknown>,
+        ) => Effect.Effect<void, E>,
       ) =>
         Effect.gen(function* () {
           return yield* run(yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore);
