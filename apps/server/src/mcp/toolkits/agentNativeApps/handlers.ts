@@ -1078,19 +1078,44 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
     return unavailable;
   const runId = caller.activeRunId;
   const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
-  const [message] = messages;
+  // A steer joins the running turn as another user message. The turn keeps the editor its first
+  // message attached; a steer may name no other app, and the latest message keys a fresh source
+  // baseline in the pane, as a new turn would.
+  const ordered = messages.toSorted(
+    (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
+  );
+  const [message] = ordered;
+  const latest = ordered.at(-1);
   if (
     !message ||
-    messages.length !== 1 ||
-    message.createdBy !== "user" ||
-    message.creationSource !== "web" ||
-    message.context?.guest
+    !latest ||
+    ordered.some(
+      (each) => each.createdBy !== "user" || each.creationSource !== "web" || each.context?.guest,
+    )
   )
     return unavailable;
-  const views = message.context?.records.filter((record) => record.kind === "app-view");
-  const view = views?.length === 1 ? views[0] : undefined;
-  const payload = view && "payload" in view ? asRecord(view.payload) : undefined;
+  const appViews = (each: (typeof ordered)[number]) =>
+    (each.context?.records ?? []).flatMap((record) =>
+      record.kind === "app-view"
+        ? [asRecord("payload" in record ? record.payload : undefined)]
+        : [],
+    );
+  const views = appViews(message);
+  const payload = views.length === 1 ? views[0] : undefined;
   if (payload?.sourceEditor !== "attached" || typeof payload.appId !== "string") return unavailable;
+  const editorId = payload.appId;
+  if (
+    ordered
+      .slice(1)
+      .some((steer) =>
+        appViews(steer).some(
+          (view) =>
+            view?.appId !== editorId ||
+            (view.sourceEditor !== undefined && view.sourceEditor !== "attached"),
+        ),
+      )
+  )
+    return unavailable;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(
     yield* broker
@@ -1099,10 +1124,10 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
         operation: "workspaceApp",
         input: {
           operation: "prepareSource",
-          appId: payload.appId,
+          appId: editorId,
           projectId: caller.projectId,
           runId,
-          messageId: message.id,
+          messageId: latest.id,
         },
         timeoutMs: 600_000,
         updateCurrentTab: false,
