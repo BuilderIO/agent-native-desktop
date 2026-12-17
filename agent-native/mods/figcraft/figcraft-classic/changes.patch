@@ -252,10 +252,10 @@ index ec5aeee8..b2c83e3b 100644
          state["pendingOpens"] = json!(self.ui.pending_opens.len());
 diff --git a/crates/ui-egui/src/classic_ui_tests.rs b/crates/ui-egui/src/classic_ui_tests.rs
 new file mode 100644
-index 00000000..3b9e0f81
+index 00000000..75e748f1
 --- /dev/null
 +++ b/crates/ui-egui/src/classic_ui_tests.rs
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,119 @@
 +//! Classic UI (View ▸ Panels ▸ Classic UI): the tools dock in a bar across the top of the window
 +//! with the people, Present and Share controls, and the panels sit flush under it. Nothing is
 +//! lost: the tools, Actions and the mode switcher are in the bar, Share and Present with them.
@@ -313,6 +313,16 @@ index 00000000..3b9e0f81
 +}
 +
 +#[test]
++fn classic_people_share_and_present_form_one_right_hand_group() {
++    let mut u = ui(true);
++    let people = find_min(&mut u, "People in this file", 0.0).unwrap();
++    let share = find_min(&mut u, "Share: live session, export", 0.0).unwrap();
++    let play = find_min(&mut u, "Present", 0.0).unwrap();
++    assert!(people.x < share.x && share.x < play.x);
++    assert!(share.x - people.x < play.x - share.x, "the avatar menu sits beside Share");
++}
++
++#[test]
 +fn every_tool_share_and_present_still_work_from_the_bar() {
 +    let mut u = ui(true);
 +    let top = TABS + CLASSIC_BAR_H;
@@ -365,6 +375,30 @@ index 00000000..3b9e0f81
 +    assert!(u.app.session.prefs.classic_tools, "the preference stays on");
 +    assert_eq!(u.app.ui.right_panel_rect.map(|r| r.min.y), Some(TABS));
 +}
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+index b63f05c2..d6bd7622 100644
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -29,6 +29,7 @@ pub use draw::{paint, paint_outlines};
+ 
+ icons! {
+     Move,
++    ClassicMove,
+     /// Select layers using a colour: selection corners around a colour swatch.
+     SelectColor,
+     Scale,
+diff --git a/crates/ui-egui/src/icons/draw.rs b/crates/ui-egui/src/icons/draw.rs
+index 63b9b442..6591384f 100644
+--- a/crates/ui-egui/src/icons/draw.rs
++++ b/crates/ui-egui/src/icons/draw.rs
+@@ -285,6 +285,7 @@ fn draw(p: &P, icon: Icon) {
+     use Icon::*;
+     match icon {
+         Move => p.fill(&[(4.0, 2.0), (4.0, 13.6), (6.9, 10.9), (8.8, 14.8), (10.6, 14.0), (8.7, 10.2), (12.6, 10.2)]),
++        ClassicMove => p.poly(&[(2.5, 1.5), (13.5, 8.5), (8.0, 9.5), (5.0, 14.0)], true),
+         SelectColor => {
+             p.poly(&[(2.5, 5.5), (2.5, 2.5), (5.5, 2.5)], false);
+             p.poly(&[(10.5, 2.5), (13.5, 2.5), (13.5, 5.5)], false);
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
 index 0a7a13af..63588efd 100644
 --- a/crates/ui-egui/src/lib.rs
@@ -399,6 +433,22 @@ index 0a7a13af..63588efd 100644
              nav_bar_out: false,
              nav_bar_focus: false,
              mobile_panel: None,
+diff --git a/crates/ui-egui/src/live.rs b/crates/ui-egui/src/live.rs
+index 19a17244..037050d2 100644
+--- a/crates/ui-egui/src/live.rs
++++ b/crates/ui-egui/src/live.rs
+@@ -557,6 +557,11 @@ pub fn people_bar(app: &mut FigApp, ui: &mut Ui, area: Rect) {
+     let fit = (((area.width() - 2.0 * R - 18.0 - STEP * f32::from(u8::from(agent.is_some()))) / STEP).floor() as usize).max(1);
+     let (show, more) = if peers.len() > fit { (fit - 1, peers.len() - (fit - 1)) } else { (peers.len(), 0) };
+     let mut x = area.min.x + R + 2.0;
++    if app.ui.classic_dock {
++        // Anchor the visible stack by its trailing chevron, including overflow and agent badges.
++        let following = show + usize::from(more > 0) + usize::from(agent.is_some());
++        x = x.max(area.max.x - R - 18.0 - STEP * following as f32);
++    }
+     let ring = |ui: &Ui, c: Pos2| ui.painter().circle_stroke(c, R + 1.0, Stroke::new(2.0, t.panel));
+     avatar(ui.painter(), pos2(x, cy), R, &me_name, me_fill);
+     // Your avatar's menu: spotlight.
 diff --git a/crates/ui-egui/src/menus/palette.rs b/crates/ui-egui/src/menus/palette.rs
 index 4ceec30c..b14f5813 100644
 --- a/crates/ui-egui/src/menus/palette.rs
@@ -482,10 +532,10 @@ index 5f8914fa..03960a62 100644
      // navigation bar, left sidebar, and right sidebar" (Explore the navigation bar and left sidebar).
      let hresp = ui.interact(hr, ui.scope_id().with("hideui"), Sense::click()).tip(tr("Minimize"));
 diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
-index 5e45d966..5d3c55de 100644
+index 5e45d966..ddd19441 100644
 --- a/crates/ui-egui/src/panels/right.rs
 +++ b/crates/ui-egui/src/panels/right.rs
-@@ -119,29 +119,21 @@ impl FigApp {
+@@ -119,35 +119,34 @@ impl FigApp {
      }
  }
  
@@ -523,11 +573,34 @@ index 5e45d966..5d3c55de 100644
 +    } else {
 +        0.0
 +    };
-+    let share = Rect::from_min_size(pos2(top.max.x - 14.0 - zoom_w - sw, top.center().y - 16.0), vec2(sw, 32.0));
++    // Classic groups people, Share, Present and zoom at the trailing edge.
++    let end = top.max.x - 14.0 - zoom_w;
++    let (share_x, play_x) = if app.ui.classic_dock {
++        (end - 50.0 - sw, end - 42.0)
++    } else {
++        (end - sw, end - sw - 50.0)
++    };
++    let share = Rect::from_min_size(pos2(share_x, top.center().y - 16.0), vec2(sw, 32.0));
      let sresp = ui.interact(share, ui.scope_id().with("share"), Sense::click()).tip(tr("Share: live session, export"));
      ui.painter().rect_filled(share, CornerRadius::same(6), if sresp.hovered() { t.accent_hover } else { t.accent });
      ui.painter().galley(share.center() - label.size() / 2.0, label, t.accent_on);
-@@ -175,31 +167,11 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+     crate::live::share_popover(app, &sresp);
+     // Play presents; its chevron opens the play menu (present, or preview in a pane).
+-    let play = Rect::from_min_size(pos2(share.min.x - 50.0, top.center().y - 14.0), vec2(42.0, 28.0));
++    let play = Rect::from_min_size(pos2(play_x, top.center().y - 14.0), vec2(42.0, 28.0));
+     let (tri_r, chev_r) =
+         (Rect::from_min_max(play.min, pos2(play.max.x - 16.0, play.max.y)), Rect::from_min_max(pos2(play.max.x - 16.0, play.min.y), play.max));
+     let present_keys = crate::toolbar::pretty_shortcut(crate::shortcuts::shortcut("proto.present").unwrap_or(""));
+@@ -160,7 +159,7 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+     let c = tri.center();
+     ui.painter().add(egui::Shape::closed_line(vec![c + vec2(-5.0, -7.0), c + vec2(7.0, 0.0), c + vec2(-5.0, 7.0)], Stroke::new(1.4, t.icon)));
+     icons::paint(ui.painter(), Rect::from_center_size(play.center() + vec2(12.0, 0.0), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
+-    crate::live::people_bar(app, ui, Rect::from_min_max(pos2(top.min.x + 12.0, top.min.y), pos2(play.min.x - 6.0, top.max.y)));
++    crate::live::people_bar(app, ui, Rect::from_min_max(pos2(top.min.x + 12.0, top.min.y), pos2(play_x.min(share_x) - 6.0, top.max.y)));
+     if presp.clicked() {
+         app.run("proto.present", json!({}));
+     }
+@@ -175,31 +174,11 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
              ui.close();
          }
      });
@@ -563,7 +636,7 @@ index 5e45d966..5d3c55de 100644
      let zresp = ui.interact(zr, ui.scope_id().with("zoommenu"), Sense::click());
      // The value is only spelled out while a screen reader reads the tree.
      let value = if a11y::active(&zresp.ctx) { format!("{}%", (zoom * 100.0).round()) } else { String::new() };
-@@ -247,6 +219,56 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+@@ -247,6 +226,56 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
              }
          }
      });
@@ -710,7 +783,7 @@ index 4d4b50ab..ef2d71ca 100644
  fn tokens_id() -> egui::Id {
      egui::Id::unique("figcraft_tokens")
 diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
-index 2861109a..dd93da1e 100644
+index 2861109a..16bf8063 100644
 --- a/crates/ui-egui/src/toolbar.rs
 +++ b/crates/ui-egui/src/toolbar.rs
 @@ -138,6 +138,92 @@ fn remembered(ui: &Ui, key: &str, default: ToolId) -> ToolId {
@@ -881,7 +954,7 @@ index 2861109a..dd93da1e 100644
  }
  
  /// How far the buttons of a pill `width` wide drawn at `rect` are scrolled: wider than the pill (a
-@@ -243,14 +359,28 @@ fn pill_scroll(ui: &Ui, rect: Rect, width: f32) -> f32 {
+@@ -243,14 +359,29 @@ fn pill_scroll(ui: &Ui, rect: Rect, width: f32) -> f32 {
  }
  
  /// Tool group `g` at `at` (its left edge, the pill's middle): the shown tool's button, its flyout
@@ -894,6 +967,7 @@ index 2861109a..dd93da1e 100644
      let in_group = g.tools.iter().any(|(tid, _)| *tid == current);
      let shown = if in_group { current } else { remembered(ui, g.key, g.tools.first().map(|x| x.0).unwrap_or(ToolId::Move)) };
      let icon = g.tools.iter().find(|(tid, _)| *tid == shown).map(|(_, i)| *i).unwrap_or(Icon::Move);
++    let icon = if down && icon == Icon::Move { Icon::ClassicMove } else { icon };
      let r = Rect::from_center_size(pos2(at.x + TOOL_CELL / 2.0, at.y), vec2(TOOL_CELL, TOOL_CELL));
 -    let resp = tool_cell(ui, t, r, ("tool", g.key), icon, in_group, &format!("{}  {}", tr(shown.label()), pretty_shortcut(shown.shortcut())));
 +    // The Classic bar: a group with a flyout is one square tile as tall as the bar, its icon in the
@@ -913,7 +987,7 @@ index 2861109a..dd93da1e 100644
      if in_group {
          a11y::prefer(&mut app.ui.nav, Region::Toolbar, resp.id);
      }
-@@ -266,15 +396,21 @@ fn group_cell(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, top: f32
+@@ -266,15 +397,21 @@ fn group_cell(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, top: f32
          }
      }
      let mut x = at.x + TOOL_CELL;
@@ -921,7 +995,7 @@ index 2861109a..dd93da1e 100644
 +    if down {
 +        if g.has_flyout() {
 +            let cr = Rect::from_min_max(pos2(cell.max.x, tile.min.y), tile.max);
-+            flyout_caret_at(app, ui, g, cr, cr.min.x + 6.0, if in_group { t.accent_on } else { t.icon_secondary }, 0, t);
++            flyout_caret_at(app, ui, g, cr, cr.min.x + 6.0, in_group, 0, t);
 +        }
 +        x = tile.max.x - GAP;
 +    } else if g.has_flyout() {
@@ -938,25 +1012,27 @@ index 2861109a..dd93da1e 100644
          }
      }
      x + GAP
-@@ -284,6 +420,13 @@ fn group_cell(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, top: f32
+@@ -284,16 +421,24 @@ fn group_cell(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, top: f32
  /// flyout.
  fn flyout_caret(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, t: &Tokens) {
      let cr = Rect::from_min_size(pos2(at.x + FLYOUT_GAP, at.y - TOOL_CELL / 2.0), vec2(FLYOUT_W, TOOL_CELL));
-+    flyout_caret_at(app, ui, g, cr, cr.center().x, t.icon_secondary, 4, t);
++    flyout_caret_at(app, ui, g, cr, cr.center().x, false, 4, t);
 +}
 +
-+/// A tool group's flyout caret in `cr`, its chevron centred on `glyph_x` in `color`, its hover with
++/// A tool group's flyout caret in `cr`, its chevron centred on `glyph_x` on the active tile, its hover with
 +/// corners of `radius`.
 +#[allow(clippy::too_many_arguments)]
-+fn flyout_caret_at(app: &mut FigApp, ui: &mut Ui, g: &Group, cr: Rect, glyph_x: f32, color: Color32, radius: u8, t: &Tokens) {
++fn flyout_caret_at(app: &mut FigApp, ui: &mut Ui, g: &Group, cr: Rect, glyph_x: f32, active: bool, radius: u8, t: &Tokens) {
      let cresp = ui.interact(cr, ui.scope_id().with(("flyout", g.key)), Sense::click());
      let open = app.ui.tool_flyout == Some(g.key);
      a11y::menu_button(&cresp, tr(g.name), open);
-@@ -291,9 +434,9 @@ fn flyout_caret(app: &mut FigApp, ui: &mut Ui, g: &Group, at: egui::Pos2, t: &To
+     if open {
          a11y::popup(&mut app.ui.nav, cresp.id, flyout_id(g.key));
      }
-     if cresp.hovered() {
+-    if cresp.hovered() {
 -        ui.painter().rect_filled(cr, CornerRadius::same(4), t.hover);
++    let color = if active { t.accent_on } else { t.icon_secondary };
++    if cresp.hovered() && !active {
 +        ui.painter().rect_filled(cr, CornerRadius::same(radius), t.hover);
      }
 -    icons::paint(ui.painter(), Rect::from_center_size(cr.center(), vec2(CARET, CARET)), Icon::Chevron, t.icon_secondary);
@@ -964,7 +1040,7 @@ index 2861109a..dd93da1e 100644
      if cresp.clicked() {
          app.ui.tool_flyout = if open { None } else { Some(g.key) };
      }
-@@ -318,8 +461,8 @@ fn actions_button(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) ->
+@@ -318,8 +463,8 @@ fn actions_button(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) ->
      x + TOOL_CELL + GAP
  }
  
@@ -975,7 +1051,7 @@ index 2861109a..dd93da1e 100644
      let modes = [
          (Icon::Pencil, tr("Draw")),
          (Icon::Frame, tr("Design")),
-@@ -360,6 +503,7 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
+@@ -360,6 +505,7 @@ fn mode_switcher(app: &mut FigApp, ui: &mut Ui, x: f32, cy: f32, t: &Tokens) {
              pick_mode(app, i);
          }
      }
@@ -983,7 +1059,7 @@ index 2861109a..dd93da1e 100644
  }
  
  /// Mode `i` of the switcher chosen.
-@@ -583,6 +727,12 @@ fn pill(ui: &Ui, nav: &mut Nav, canvas: Rect, width: f32, t: &Tokens) -> Rect {
+@@ -583,6 +729,12 @@ fn pill(ui: &Ui, nav: &mut Nav, canvas: Rect, width: f32, t: &Tokens) -> Rect {
  
  /// A square tool button: accent when active, tinted on hover; `tip` is its tooltip and name.
  pub(crate) fn tool_cell(ui: &mut Ui, t: &Tokens, r: Rect, id: impl egui::AsIdSalt, icon: Icon, active: bool, tip: &str) -> egui::Response {
@@ -996,7 +1072,7 @@ index 2861109a..dd93da1e 100644
      let resp = ui.interact(r, ui.scope_id().with(id), Sense::click()).on_hover_ui(|ui| {
          ui.label(tip);
      });
-@@ -594,7 +744,7 @@ pub(crate) fn tool_cell(ui: &mut Ui, t: &Tokens, r: Rect, id: impl egui::AsIdSal
+@@ -594,7 +746,7 @@ pub(crate) fn tool_cell(ui: &mut Ui, t: &Tokens, r: Rect, id: impl egui::AsIdSal
      } else {
          Color32::TRANSPARENT
      };
@@ -1005,7 +1081,7 @@ index 2861109a..dd93da1e 100644
      icons::paint(ui.painter(), glyph_rect(r), icon, if active { t.accent_on } else { t.icon });
      resp
  }
-@@ -619,7 +769,9 @@ fn done_button(ui: &mut Ui, t: &Tokens, x: f32, cy: f32, tip: &str) -> bool {
+@@ -619,7 +771,9 @@ fn done_button(ui: &mut Ui, t: &Tokens, x: f32, cy: f32, tip: &str) -> bool {
  
  /// A board tool's flyout: the colours, shapes or stamps it places, in rows of up to eight. A pick
  /// chooses the tool with it.
@@ -1016,7 +1092,7 @@ index 2861109a..dd93da1e 100644
      let t = Tokens::get(ui.ctx());
      let Some(&(tool, _)) = g.tools.first() else { return };
      let items = crate::board_bar::choices(g.options, &app.session.tool.board, app.session.tool.tool);
-@@ -628,9 +780,9 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
+@@ -628,9 +782,9 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
      let rows = items.len().div_ceil(cols);
      let size = vec2(cols as f32 * (cell + 4.0) - 4.0 + 2.0 * pad, rows as f32 * (cell + 4.0) - 4.0 + 2.0 * pad);
      let mut chosen = None;
@@ -1028,7 +1104,7 @@ index 2861109a..dd93da1e 100644
          for (i, c) in items.iter().enumerate() {
              let at = vec2((i % cols) as f32, (i / cols) as f32) * (cell + 4.0);
              let r = Rect::from_min_size(rect.min + vec2(pad, pad) + at, vec2(cell, cell));
-@@ -657,15 +809,16 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
+@@ -657,15 +811,16 @@ fn options_flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::P
  
  /// Draw a tool group's flyout above its button, with keyboard/hover highlighting, remembered
  /// selection when a tool is clicked, and Escape to close.
@@ -1048,6 +1124,16 @@ index 2861109a..dd93da1e 100644
          let mut y = rect.min.y + 8.0;
          for (tid, icon) in g.tools {
              let r = Rect::from_min_size(pos2(rect.min.x + 8.0, y), vec2(w - 16.0, item_h));
+@@ -679,7 +834,8 @@ fn flyout(app: &mut FigApp, ui: &mut Ui, g: &Group, bottom_left: egui::Pos2) {
+             if *tid == app.session.tool.tool {
+                 icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 10.0, r.center().y), vec2(12.0, 12.0)), Icon::Check, t.menu_text);
+             }
+-            icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 32.0, r.center().y), vec2(16.0, 16.0)), *icon, t.menu_text);
++            let glyph = if down && *icon == Icon::Move { Icon::ClassicMove } else { *icon };
++            icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 32.0, r.center().y), vec2(16.0, 16.0)), glyph, t.menu_text);
+             ui.painter().text(pos2(r.min.x + 48.0, r.center().y), Align2::LEFT_CENTER, tr(tid.label()), regular(12.0), t.menu_text);
+             ui.painter().text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, pretty_shortcut(tid.shortcut()), regular(12.0), t.menu_dim);
+             if resp.clicked() {
 diff --git a/crates/ui-egui/src/widgets/board_picker.rs b/crates/ui-egui/src/widgets/board_picker.rs
 index 766bfece..9e3f7872 100644
 --- a/crates/ui-egui/src/widgets/board_picker.rs
