@@ -182,8 +182,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       {
         name: "Darkroom Layout",
         description:
-          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
-        sha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+          "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+        sha256: "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
       },
     ],
     canvasId: "photocraft_canvas",
