@@ -1621,6 +1621,21 @@ describe("a created card whose text runs past its edge", () => {
     expect(board.updateScene).not.toHaveBeenCalled();
   });
 
+  it("tries smaller fonts until the reflowed card clears a footer below it", () => {
+    const next = { ...card(215, "#b2f2bb"), height: 60 };
+    const footer: Piece = { type: "text", x: 50, y: 410, width: 150, height: 20, text: "Footer" };
+    const board = batchFixture([]);
+    const out = board.paste([card(0, "#a5d8ff"), request, next, footer]);
+    const text = out[1]!.text as string;
+    expect(text.split(/\s+/)).toEqual((request.text as string).split(/\s+/));
+    expect(out[1]!.fontSize).toBe(14);
+    expect(out[0]!.y! + out[0]!.height).toBeLessThanOrEqual(410);
+    expect(out[2]).toEqual({ ...next, customData: undefined });
+    expect(out[3]).toEqual({ ...footer, customData: undefined });
+    expect(board.insert).toHaveBeenCalledTimes(1);
+    expect(board.updateScene).not.toHaveBeenCalled();
+  });
+
   it("shrinks the font for one long unbroken word rather than splitting it", () => {
     const board = batchFixture([]);
     const token = "abcdefghijklmnopqrstuv";

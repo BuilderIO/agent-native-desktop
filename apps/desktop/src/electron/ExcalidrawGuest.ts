@@ -191,7 +191,7 @@ function installDrawing(origin: string, url: string) {
         const height = lines.length * size * (text.lineHeight ?? 1.25);
         const need = text.y + height + 8 - (card.y + card.height);
         const taller = need > 0 ? { ...card, height: card.height + need } : card;
-        if (need > 0 && !free(bounds(taller), was)) break;
+        if (need > 0 && !free(bounds(taller), was)) continue;
         const joined = lines.join("\n");
         changed.set(text, {
           ...text,
