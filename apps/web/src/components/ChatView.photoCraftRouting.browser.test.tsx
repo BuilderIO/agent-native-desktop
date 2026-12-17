@@ -106,6 +106,23 @@ async function renderChat(app: "photocraft" | "excalidraw") {
   fixture.source.mockReset().mockImplementation(async (input: { action: string }) => {
     if (input.action === "editorPrepare") return { workspace };
     if (input.action === "sourceDraft") return { draftDigest: "", proposalStamp: "edition" };
+    if (input.action === "dbeaverStatus") {
+      return {
+        dbeaver: {
+          supported: false,
+          installed: false,
+          source: null,
+          appPath: null,
+          version: null,
+          verified: false,
+          teamId: null,
+          assistantEnabled: false,
+          assistantId: "dbeaver",
+          running: false,
+          bridge: null,
+        },
+      };
+    }
     throw new Error("Unexpected native request " + input.action);
   });
   resources.defer(() => {
@@ -239,7 +256,9 @@ it("keeps an explicitly PhotoCraft-targeted appearance request out of an Excalid
   );
   expect(chat.dispatches()).toEqual([]);
   await expect.element(clarification).toBeVisible();
-  expect(fixture.source).not.toHaveBeenCalled();
+  expect(fixture.source.mock.calls.filter(([input]) => input.action !== "dbeaverStatus")).toEqual(
+    [],
+  );
   await expect
     .element(page.getByTestId("editor-document"))
     .toHaveAttribute("data-app", "excalidraw");
