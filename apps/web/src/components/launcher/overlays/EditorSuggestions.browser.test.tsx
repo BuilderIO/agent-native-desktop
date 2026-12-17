@@ -41,7 +41,7 @@ it("offers T3 prompts in its source checkout and keeps the draft through a canva
   try {
     setEditor("t3", true, { source: root });
     await using screen = await render(surface(root));
-    const t3Heading = screen.getByText("What would you change in T3?");
+    const t3Heading = screen.getByText("What would you change in T3 Code?");
     expect(t3Heading.element()).toBeVisible();
     expect(screen.getByText("How should the canvas look?").query()).toBeNull();
     expect(activeSourceChat(root)).toBe("t3");

@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { ModRowsSkeleton } from "./StoreSkeleton";
 import { markStoreStep } from "~/lib/storeMilestones";
@@ -86,7 +87,9 @@ export function T3Editor({
     catalog.installedPatches?.includes(requestedMod.patch);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe before the native view reports its initial dock state.
   useLayoutEffect(() => (visible ? subscribeToT3Window(setSeparate) : undefined), [visible]);
-  const separateCaptureReason = gt("Move T3 back to this tab to capture its screen.");
+  const separateCaptureReason = gt("Move {appName} back to this tab to capture its screen.", {
+    appName: T3_APP_NAME,
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register embedded T3 WebContentsView for explicit active-app capture.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -109,7 +112,11 @@ export function T3Editor({
       token: `t3:embedded:${status.activeVersion ?? "stock"}:${status.previewing ? "preview" : "saved"}`,
     });
   }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
-  const slot = useLocalTab(visible, () => setError(gt("Could not display T3.")), appearance);
+  const slot = useLocalTab(
+    visible,
+    () => setError(gt("Could not display {appName}.", { appName: T3_APP_NAME })),
+    appearance,
+  );
   const refresh = useStableCallback((mod: SourceMod | null = selected) => {
     setCatalog(null);
     const current = ++request.current;
@@ -203,7 +210,11 @@ export function T3Editor({
   }
   function setupInterrupted(reply: Partial<SourceStatus>) {
     if (reply.setupIssue === "failed")
-      setError(gt("Could not set up T3. Check your connection and free space, then try again."));
+      setError(
+        gt("Could not set up {appName}. Check your connection and free space, then try again.", {
+          appName: T3_APP_NAME,
+        }),
+      );
     return !!reply.setupIssue;
   }
   async function checkDraft(expected = "") {
@@ -213,14 +224,14 @@ export function T3Editor({
   // Publishing never diverts to an unsaved draft: the agent is told to leave unsaved edits out.
   function edit(mod?: Pick<SourceMod, "instructions">, publish = false) {
     return run(
-      gt("Preparing T3…"),
+      gt("Preparing {appName}…", { appName: T3_APP_NAME }),
       async () => {
         if (mod && !publish && !(await checkDraft())) return;
         const reply = await source({ action: "prepare" });
         if (setupInterrupted(reply)) return;
         const { workspace } = reply;
         if (!workspace) {
-          setError(gt("Could not prepare T3. Try again."));
+          setError(gt("Could not prepare {appName}. Try again.", { appName: T3_APP_NAME }));
           return;
         }
         await chat(workspace, mod?.instructions ?? "");
@@ -247,14 +258,17 @@ export function T3Editor({
   }
   function change(action: "save" | "discard" | "rollback") {
     return run(
-      gt("Updating T3…"),
+      gt("Updating {appName}…", { appName: T3_APP_NAME }),
       async () => {
         let reviewedPatch = review?.patch ?? previewPatch;
         if (action === "discard") {
           if (
-            !(await requestConfirmDialog(gt("Discard all unsaved changes to T3?"), {
-              variant: "destructive",
-            }))
+            !(await requestConfirmDialog(
+              gt("Discard all unsaved changes to {appName}?", { appName: T3_APP_NAME }),
+              {
+                variant: "destructive",
+              },
+            ))
           )
             return;
           const reply = await source({ action: "review" });
@@ -265,7 +279,12 @@ export function T3Editor({
         }
         if (action === "rollback") {
           if (!(await checkDraft())) return;
-          if (!(await requestConfirmDialog(gt("Restore the previous version of T3?")))) return;
+          if (
+            !(await requestConfirmDialog(
+              gt("Restore the previous version of {appName}?", { appName: T3_APP_NAME }),
+            ))
+          )
+            return;
         }
         const next = await source(action === "discard" ? { action, reviewedPatch } : { action });
         setStatus(next);
@@ -412,7 +431,7 @@ export function T3Editor({
                     <LauncherErrorDetails
                       summary={error}
                       detail={startFailure.summary === error ? startFailure.detail : ""}
-                      subject="T3"
+                      subject={t3App.name}
                     />
                   </div>
                 </div>
@@ -424,7 +443,11 @@ export function T3Editor({
               ) : null}
               {catalog === "error" ? (
                 <div role="alert" className="space-y-2 text-xs text-muted-foreground">
-                  <p>{gt("Could not load T3 mods. Refresh to try again.")}</p>
+                  <p>
+                    {gt("Could not load {appName} mods. Refresh to try again.", {
+                      appName: T3_APP_NAME,
+                    })}
+                  </p>
                   <Button variant="outline" size="sm" onClick={() => refresh()}>
                     {gt("Retry")}
                   </Button>
@@ -458,7 +481,9 @@ export function T3Editor({
                       <ModCode patch={requestedMod.patch} />
                       {incompatible ? (
                         <p role="status" className="text-xs text-muted-foreground">
-                          {gt("This mod was made for another version of T3.")}
+                          {gt("This mod was made for another version of {appName}.", {
+                            appName: T3_APP_NAME,
+                          })}
                         </p>
                       ) : installed ? (
                         savedBadge

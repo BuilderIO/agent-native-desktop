@@ -1,0 +1,30 @@
+import { LABS_WORKSPACE_ID, LABS_WORKSPACE_NAME, type ShellAppEntry } from "./appProfile";
+
+export const T3_APP_NAME = "T3 Code";
+
+const productNames = new Map([
+  ["design", "Studio"],
+  ["studio", "Studio"],
+  ["mail-2", "Mail"],
+  ["calendar-2", "Calendar"],
+  ["content-2", "Docs"],
+]);
+
+// The same catalog ID in a connected workspace belongs to that workspace.
+export function workspaceAppName(
+  app: Pick<ShellAppEntry, "workspaceId" | "workspaceName" | "catalogId" | "displayName">,
+) {
+  if (app.workspaceId !== LABS_WORKSPACE_ID || app.workspaceName !== LABS_WORKSPACE_NAME)
+    return app.displayName;
+  return firstPartyAppName(app.catalogId, app.displayName);
+}
+
+export function firstPartyAppName(catalogId: string | undefined, displayName: string) {
+  if (catalogId === "dispatch" && displayName === "Agent-Native") return "Agent-Native";
+  const name = productNames.get(catalogId ?? "") ?? displayName;
+  return "Agent-Native " + name.replace(/^Agent[ -]Native /, "");
+}
+
+export function compactAppName(name: string, workspaceId?: string) {
+  return workspaceId === LABS_WORKSPACE_ID ? name.replace(/^Agent-Native /, "AN ") : name;
+}

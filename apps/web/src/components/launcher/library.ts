@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
@@ -55,7 +56,7 @@ const excalidraw: ArtcraftApp = {
 };
 export const t3App: ArtcraftApp = {
   id: "t3",
-  name: "T3",
+  name: T3_APP_NAME,
   get summary() {
     return m(msg("Customize the code editor and agent workspace."));
   },

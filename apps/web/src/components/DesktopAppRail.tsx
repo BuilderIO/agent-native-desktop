@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isListedThreadLineage } from "@t3tools/contracts";
 import {
@@ -88,7 +89,7 @@ export function DesktopRailAppPicker({
     <Combobox<ShellAppEntry>
       items={[...uniqueEntries.values()]}
       itemToStringLabel={(entry) =>
-        `${entry.displayName} ${entry.workspaceId === LABS_WORKSPACE_ID ? label : entry.workspaceName}`
+        `${workspaceAppName(entry)} ${entry.displayName} ${entry.workspaceId === LABS_WORKSPACE_ID ? label : entry.workspaceName}`
       }
       itemToStringValue={shellAppKey}
       autoHighlight
@@ -114,7 +115,7 @@ export function DesktopRailAppPicker({
             <ComboboxItem key={shellAppKey(entry)} value={entry}>
               <AppMark entry={entry} size={22} />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate">{entry.displayName}</span>
+                <span className="truncate">{workspaceAppName(entry)}</span>
                 <span className="truncate text-xs text-muted-foreground">
                   {entry.workspaceId === LABS_WORKSPACE_ID ? label : entry.workspaceName}
                 </span>
@@ -202,7 +203,7 @@ export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) 
         settings: gt("Settings"),
         app: (entry) =>
           gt("{app} · {workspace}", {
-            app: entry.displayName,
+            app: workspaceAppName(entry),
             workspace: entry.workspaceId === LABS_WORKSPACE_ID ? gt("Apps") : entry.workspaceName,
           }),
       }}

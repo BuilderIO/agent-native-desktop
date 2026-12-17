@@ -170,7 +170,7 @@ it("shows progress, retries a failed T3 open and drops an abandoned launch", asy
   });
   const dismiss = vi.fn(() => setPickerOpen(false));
   await using screen = await render(<Picker onDismiss={dismiss} />);
-  const tile = screen.getByRole("button", { name: "T3" });
+  const tile = screen.getByRole("button", { name: "T3 Code" });
   try {
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof source>>>();
     call.mockClear().mockReturnValueOnce(pending.promise);

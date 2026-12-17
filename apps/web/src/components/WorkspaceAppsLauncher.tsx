@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import {
   AppsLauncher,
   getConnectedWorkspaces,
@@ -65,8 +66,8 @@ export function WorkspaceAppsLauncher(
         pinned: gt("Pinned"),
         allPinned: gt("Every app here is pinned"),
         noApps: gt("No apps in this workspace yet"),
-        pin: (entry) => gt("Pin {app}", { app: entry.displayName }),
-        unpin: (entry) => gt("Unpin {app}", { app: entry.displayName }),
+        pin: (entry) => gt("Pin {app}", { app: workspaceAppName(entry) }),
+        unpin: (entry) => gt("Unpin {app}", { app: workspaceAppName(entry) }),
         pinTooltip: gt("Pin", { $context: "verb, pins an app" }),
         unpinTooltip: gt("Unpin", { $context: "verb, unpins an app" }),
         manage: (workspace) => gt("Manage {workspace}", { workspace }),

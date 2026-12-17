@@ -1,3 +1,4 @@
+import { workspaceAppName } from "./appNames";
 import {
   IconChevronDown,
   IconChevronRight,
@@ -254,7 +255,7 @@ function SidebarAppRow({
           .join(" ")}
       >
         <AppMark entry={entry} size={18} />
-        <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
+        <span className="min-w-0 flex-1 truncate">{workspaceAppName(entry)}</span>
         {badge}
       </button>
       {action ? (

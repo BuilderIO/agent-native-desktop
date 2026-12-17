@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import {
   getPinnedAppKeys,
   isPreviewWorkspaceApp,
@@ -20,7 +21,7 @@ it("shows app tiles without an open-in-new-tab arrow on hover and opens the app 
   const first = entries[0]!;
   const onOpen = vi.fn();
   await using screen = await render(<WorkspaceAppsLauncher entries={entries} onOpen={onOpen} />);
-  const tile = screen.getByRole("button", { name: first.displayName, exact: true });
+  const tile = screen.getByRole("button", { name: workspaceAppName(first), exact: true });
   await expect.element(tile).toBeVisible();
   await tile.hover();
   const tileElement = tile.element();
@@ -34,7 +35,7 @@ it("lists a Preview app without a Preview badge", async () => {
   expect(entries.length).toBeGreaterThan(0);
   await using screen = await render(<WorkspaceAppsLauncher entries={entries} onOpen={() => {}} />);
   await expect
-    .element(screen.getByRole("button", { name: entries[0]!.displayName, exact: true }))
+    .element(screen.getByRole("button", { name: workspaceAppName(entries[0]!), exact: true }))
     .toBeVisible();
   expect(screen.container.textContent).not.toContain("Preview");
 });
@@ -57,11 +58,11 @@ it("shows an app's description under its name and nothing when it has none", asy
     <WorkspaceAppsLauncher entries={[mail!, bare]} onOpen={() => {}} />,
   );
   await expect
-    .element(screen.getByRole("button", { name: mail!.displayName, exact: true }))
+    .element(screen.getByRole("button", { name: workspaceAppName(mail!), exact: true }))
     .toHaveAccessibleDescription("Inbox and replies");
-  const bareTile = screen.getByRole("button", { name: bare.displayName, exact: true });
+  const bareTile = screen.getByRole("button", { name: workspaceAppName(bare), exact: true });
   await expect.element(bareTile).not.toHaveAccessibleDescription();
-  expect(bareTile.element().textContent).toBe(bare.displayName);
+  expect(bareTile.element().textContent).toBe(workspaceAppName(bare));
 });
 
 it("moves a pinned app into Pinned, keeps focus on its pin, and empties a fully pinned workspace", async () => {
@@ -69,9 +70,9 @@ it("moves a pinned app into Pinned, keeps focus on its pin, and empties a fully 
   const before = getPinnedAppKeys();
   await using screen = await render(<WorkspaceAppsLauncher entries={[mail]} onOpen={() => {}} />);
   try {
-    const pin = screen.getByRole("button", { name: "Pin Mail" });
+    const pin = screen.getByRole("button", { name: "Pin Agent-Native Mail" });
     await pin.click();
-    const unpin = screen.getByRole("button", { name: "Unpin Mail" });
+    const unpin = screen.getByRole("button", { name: "Unpin Agent-Native Mail" });
     await expect.element(unpin).toHaveAttribute("aria-pressed", "true");
     await expect.element(unpin).toHaveFocus();
     expect(
@@ -79,7 +80,9 @@ it("moves a pinned app into Pinned, keeps focus on its pin, and empties a fully 
     ).toBe("pinned");
     await expect.element(screen.getByText("Every app here is pinned")).toBeVisible();
     await unpin.click();
-    await expect.element(screen.getByRole("button", { name: "Pin Mail" })).toHaveFocus();
+    await expect
+      .element(screen.getByRole("button", { name: "Pin Agent-Native Mail" }))
+      .toHaveFocus();
   } finally {
     if (getPinnedAppKeys().length !== before.length) togglePinnedApp(mail);
   }
