@@ -4203,3 +4203,66 @@ it("starts no original build stopped while it was checking for free space", asyn
   expect(await NodeFSP.readdir(fixture.appDir)).toEqual(files);
   expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
 });
+
+it("builds the original into its own Cargo target, leaving the user's build cache alone", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "orig-target-"));
+  const targets: { workspace: string; target: string }[] = [];
+  const fixture = await savedFigcraft(
+    tmp.path,
+    { freeBytes: async () => 64 * 1024 ** 3, diskPollMs: 600_000 },
+    async (input) => {
+      const target = input.env.CARGO_TARGET_DIR!;
+      targets.push({ workspace: input.workspace, target });
+      // Stands in for compiled engine crates, which Cargo would reuse from any checkout.
+      await NodeFSP.mkdir(target, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(target, "engine.rlib"),
+        await NodeFSP.readFile(NodePath.join(input.workspace, "apps/figcraft-web/src/web.rs")),
+      );
+      await NodeFSP.mkdir(input.distDir, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(input.distDir, "index.html"),
+        await NodeFSP.readFile(NodePath.join(input.workspace, "apps/figcraft-web/index.html")),
+      );
+    },
+  );
+  const userTarget = NodePath.join(fixture.appDir, "target");
+  expect(targets.at(-1)?.target).toBe(userTarget);
+  const cached = await NodeFSP.readFile(NodePath.join(userTarget, "engine.rlib"), "utf8");
+  expect(cached).toContain("Saved");
+
+  await fixture.mgr.ensureOriginal(fixture.id);
+  const original = targets.at(-1)!;
+  expect(NodePath.basename(original.workspace)).toMatch(/^original-/);
+  expect(original.target).toBe(NodePath.join(original.workspace, "target"));
+  expect(await NodeFSP.readFile(NodePath.join(userTarget, "engine.rlib"), "utf8")).toBe(cached);
+  expect(await fixture.mgr.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
+});
+
+it("removes private original checkouts left by a quit or crash, keeping every edition", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "orig-sweep-"));
+  const fixture = await savedFigcraft(tmp.path, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 600_000,
+  });
+  const left = ["original-Ab3dE9", "original-zz9ZZ1"];
+  for (const name of left) {
+    await NodeFSP.mkdir(NodePath.join(fixture.appDir, name, "target"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(fixture.appDir, name, "target", "engine.rlib"), "old");
+  }
+  const relaunched = fixture.harness.makeManager(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    fixture.disk,
+  );
+  await relaunched.ensureOriginal(fixture.id);
+  const names = await NodeFSP.readdir(fixture.appDir);
+  expect(names.filter((name) => name.startsWith("original-"))).toEqual([]);
+  expect((await fixture.editions()).filter((name) => fixture.before.includes(name))).toEqual(
+    fixture.before,
+  );
+  expect(await relaunched.activeDist(fixture.id)).toEqual(fixture.prior);
+  expect(await relaunched.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
+});
