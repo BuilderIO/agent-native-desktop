@@ -1503,8 +1503,9 @@ export function createSourceLauncher(
     }
     if (request.action === "cancelOpen") return gets.cancel(request.requestId, owner);
     if (request.action === "cancelApproval") {
-      if (request.id) approvals.get(request.id)?.abort();
-      return {};
+      const pending = request.id ? approvals.get(request.id) : undefined;
+      pending?.abort();
+      return Promise.resolve({ cancelled: !!pending });
     }
     if (isBackgroundOpen) {
       const { id, requestId } = request;

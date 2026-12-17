@@ -2209,7 +2209,9 @@ it("brings the window forward for setup approval and lets the card cancel a prom
       .mock.calls.filter(([name]) => name === "desktop:launcher-get-stage")
       .map(([, update]) => update);
     expect(stages.at(-1)).toMatchObject({ app: "squoosh", stage: null });
-    expect(await app.handle({ action: "cancelApproval", id: "squoosh" }, owner)).toEqual({});
+    expect(await app.handle({ action: "cancelApproval", id: "squoosh" }, owner)).toEqual({
+      cancelled: false,
+    });
   } finally {
     await app.dispose();
   }
