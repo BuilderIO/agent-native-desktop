@@ -36,7 +36,16 @@ const apps = new Map([
   ["merge-2", "merge"],
 ]);
 
+// Some mod filters have no standalone public app page.
+const modFilters = new Map([
+  ...apps,
+  ["dispatch", "agent-native"],
+  ["meeting-notes-2", "meetings"],
+]);
+
 const nestedMods = new Map([
+  ["content-promise-checklist", "content-2"],
+  ["merge-review-draft-tray", "merge-2"],
   ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:assistant", "dbeaver"],
@@ -75,7 +84,7 @@ const categories = new Map([
   ["development", "develop"],
   ["data", "data"],
   ["creative", "creative"],
-  ["media", "creative"],
+  ["media", "media"],
 ]);
 
 function desktopId(mapping: Map<string, string>, slug: string) {
@@ -93,12 +102,7 @@ export function storeDestination(request: string | StoreLink | null) {
     modId,
     query: "query" in request ? request.query : "",
     collection: filter && request.tab === "apps" ? desktopId(categories, filter) : undefined,
-    filter:
-      filter && request.tab === "mods"
-        ? filter === "agent-native"
-          ? "dispatch"
-          : desktopId(apps, filter)
-        : undefined,
+    filter: filter && request.tab === "mods" ? desktopId(modFilters, filter) : undefined,
   };
 }
 
@@ -122,7 +126,7 @@ export function collectionLink(
   const query = search.trim();
   if (tab === "discover" && !query) return site;
   const params = new URLSearchParams({ tab: tab === "mods" ? "mods" : "apps" });
-  const app = filter === "dispatch" ? "agent-native" : filter && apps.get(filter);
+  const app = filter && modFilters.get(filter);
   const group = category && categories.get(category);
   if (tab === "mods" && app) params.set("app", app);
   if (tab === "apps" && group && !query) params.set("category", group);
