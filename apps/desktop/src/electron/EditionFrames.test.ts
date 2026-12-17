@@ -18,7 +18,7 @@ it("reloads only the frames showing that editor, at their current address", () =
     [window(1, host, board, other), { ...window(2, closed), isDestroyed: () => true }],
     "excalidraw",
   );
-  expect(reloaded).toBe(true);
+  expect(reloaded.refused).toBe(false);
   expect(board.reload).toHaveBeenCalledOnce();
   expect(other.reload).not.toHaveBeenCalled();
   expect(host.reload).not.toHaveBeenCalled();
@@ -27,7 +27,7 @@ it("reloads only the frames showing that editor, at their current address", () =
 
 it("reports a frame that refused to reload", () => {
   const board = { ...frame("t3code://excalidraw.artcraft.invalid/"), reload: vi.fn(() => false) };
-  expect(reloadEditionFrames([window(1, board)], "excalidraw")).toBe(false);
+  expect(reloadEditionFrames([window(1, board)], "excalidraw").refused).toBe(true);
 });
 
 it("counts every frame a switch reloads, in every window and copy", () => {
@@ -174,6 +174,42 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     state.release();
     await expect(switched).rejects.toThrow("Could not switch versions.");
     expect(state.showing).toBe(false);
-    expect(stuck.reload).toHaveBeenCalledTimes(2);
+    expect(stuck.reload).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "a copy opens in another window",
+      (windows: ReturnType<typeof window>[]) => windows.push(window(4, page())),
+    ],
+    [
+      "a view is replaced at the same address",
+      (windows: ReturnType<typeof window>[]) => (windows[0] = window(1, page())),
+    ],
+  ])("switches back over only the agreed views when %s before it", async (_, drift) => {
+    for (const enabled of [true, false]) {
+      const good = page();
+      const stuck = { ...page(), reload: vi.fn(() => false) };
+      const windows = [window(1, good), window(3, stuck)];
+      const { state, handle } = launcher(!enabled);
+      const switched = switchEdition(
+        { id, enabled, frames: editionScope(windows, id).key },
+        () => windows,
+        handle,
+        async () => "status",
+      );
+      await vi.waitFor(() => expect(handle).toHaveBeenCalledTimes(1));
+      state.release();
+      await vi.waitFor(() => expect(handle).toHaveBeenCalledTimes(2));
+      const agreed = new Set(reloads(windows));
+      drift(windows);
+      const kept = windows.some((item) => item.mainFrame.framesInSubtree.includes(good));
+      state.release();
+      await expect(switched).rejects.toThrow("Could not switch versions.");
+      expect(state.showing).toBe(!enabled);
+      expect(reloads(windows).filter((f) => !agreed.has(f))).toEqual([]);
+      expect(good.reload).toHaveBeenCalledTimes(kept ? 2 : 1);
+      expect(stuck.reload).toHaveBeenCalledOnce();
+    }
   });
 });

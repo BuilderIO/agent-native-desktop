@@ -25,11 +25,22 @@ function* editionFrames(contents: ReadonlyArray<Contents>, id: string) {
 
 // Reloads each frame showing this editor at its current address, so its route and its
 // own storage carry over to the other edition. The surrounding app and chat stay as they are.
-// Returns false when a frame refused to reload, so the switch is not reported as done.
-export function reloadEditionFrames(contents: ReadonlyArray<Contents>, id: string) {
-  let reloaded = true;
-  for (const { frame } of editionFrames(contents, id)) if (!frame.reload()) reloaded = false;
-  return reloaded;
+// `only` limits it to frames by window and frame token. Returns the frames that reloaded,
+// and whether one refused, so the switch is not reported as done.
+export function reloadEditionFrames(
+  contents: ReadonlyArray<Contents>,
+  id: string,
+  only?: ReadonlySet<string>,
+) {
+  const reloaded = new Set<string>();
+  let refused = false;
+  for (const { item, frame } of editionFrames(contents, id)) {
+    const key = `${item.id}\n${frame.frameToken}`;
+    if (only && !only.has(key)) continue;
+    if (frame.reload()) reloaded.add(key);
+    else refused = true;
+  }
+  return { reloaded, refused };
 }
 
 /**
@@ -72,18 +83,20 @@ export async function switchEdition(
   const { id, frames } = request;
   const enabled = request.enabled === true;
   const guarded = frames !== undefined || id === "figcraft" || id === "photocraft";
-  let reloaded = undefined as boolean | undefined;
+  let reloaded = undefined as ReturnType<typeof reloadEditionFrames> | undefined;
   const reply = await handle(enabled, (flip) => {
     if (guarded && editionScope(contents(), id).key !== frames) return;
     flip();
     reloaded = reloadEditionFrames(contents(), id);
   });
   if (reloaded === undefined) return await status();
-  if (!reloaded) {
-    // Put the open page and the selection back in step before reporting the failure.
+  if (reloaded.refused) {
+    // Put the selection back and reload only the frames that took the switch. A frame that
+    // opened or was replaced while this waited was never agreed to, so it is left alone.
+    const took = reloaded.reloaded;
     await handle(!enabled, (flip) => {
       flip();
-      reloadEditionFrames(contents(), id);
+      reloadEditionFrames(contents(), id, took);
     });
     throw new Error("Could not switch versions.");
   }
