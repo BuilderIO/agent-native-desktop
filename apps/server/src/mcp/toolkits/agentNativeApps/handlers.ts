@@ -1011,9 +1011,12 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
       operation: "workspaceApp",
       input: {
         ...input,
+        // Auto and full access edit the open canvas without a dialog (every edit is undoable and
+        // the web side still validates the live board, thread, turn and target). Anything below
+        // Auto, on the thread or on its ceiling, asks first.
         confirm:
-          limits.runtimeMode !== "full-access" ||
-          (scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access"),
+          isRuntimeModeAbove("auto", limits.runtimeMode) ||
+          isRuntimeModeAbove("auto", scope.runtimeModeCeiling),
       },
       timeoutMs: 65000,
       updateCurrentTab: false,
