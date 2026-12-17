@@ -12,7 +12,7 @@ it("brands built-in apps once, even when the catalog already supplies the prefix
       workspaceName: workspace.displayName,
     };
     const name = workspaceAppName(entry);
-    expect(name).toBe("Agent-Native " + (app.catalogId === "design" ? "Studio" : app.displayName));
+    expect(name).toBe("Agent-Native " + app.displayName);
     expect(workspaceAppName({ ...entry, displayName: name })).toBe(name);
     expect(compactAppName(name, entry.workspaceId)).toBe(name.replace("Agent-Native ", "AN "));
     expect(compactAppName(name, "other")).toBe(name);
@@ -20,18 +20,26 @@ it("brands built-in apps once, even when the catalog already supplies the prefix
   }
 });
 
-it("uses Studio for the Design route without changing the catalog identity", () => {
-  const workspace = parseDispatchCatalog([{ name: "Design", path: "/design" }])!;
-  const entry = workspace.apps.find((app) => app.catalogId === "design")!;
-  expect(
-    workspaceAppName({
-      ...entry,
+it.each([
+  ["design", "design", "Studio", "Design"],
+  ["clips", "clips", "Recorder", "Clips"],
+  ["mail-2", "mail", "Inbox", "Mail"],
+  ["calendar-2", "calendar", "Schedule", "Calendar"],
+])(
+  "names %s without changing its route or a connected workspace's label",
+  (catalogId, appId, name, product) => {
+    const path = "/" + catalogId;
+    const workspace = parseDispatchCatalog([{ name, path }])!;
+    const entry = {
+      ...workspace.apps.find((app) => app.catalogId === catalogId)!,
       workspaceId: workspace.workspaceId,
       workspaceName: workspace.displayName,
-    }),
-  ).toBe("Agent-Native Studio");
-  expect(entry.startPath).toBe("/design");
-});
+    };
+    expect(workspaceAppName(entry)).toBe("Agent-Native " + product);
+    expect(entry).toMatchObject({ appId, catalogId, startPath: path });
+    expect(workspaceAppName({ ...entry, workspaceId: "other" })).toBe(name);
+  },
+);
 
 it("prefers a workspace's icon choice over legacy artwork and never fetches an icon URL", () => {
   const radar = connectedAppArtwork("radar", "new-app");

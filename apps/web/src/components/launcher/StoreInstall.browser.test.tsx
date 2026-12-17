@@ -1020,14 +1020,14 @@ it("features real workspace previews and drills into the chosen app category", a
     .toBeVisible();
 });
 
-it("shows the connected service and Studio pitch in narrow workspace search results", async () => {
+it("shows the connected service and Design pitch in narrow workspace search results", async () => {
   await page.viewport(414, 800);
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   await using screen = await renderStore("store", entries);
   for (const [query, app] of [
     ["Gmail", "Mail"],
     ["Google Calendar", "Calendar"],
-    ["infinite canvas", "Studio"],
+    ["infinite canvas", "Design"],
   ] as const) {
     await screen.getByRole("searchbox").fill(query);
     const row = screen.getByRole("button", {
@@ -1038,6 +1038,7 @@ it("shows the connected service and Studio pitch in narrow workspace search resu
     expect(subtitle.scrollWidth).toBeLessThanOrEqual(subtitle.clientWidth);
     expect(subtitle.scrollHeight).toBeLessThanOrEqual(subtitle.clientHeight);
   }
+  await page.screenshot({ path: "test-results/design-store-search.png" });
   for (const name of ["Notion", "Agent-Native Merge", "T3 Code"]) {
     await screen.getByRole("searchbox").fill(name);
     await expect

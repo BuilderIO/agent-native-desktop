@@ -147,7 +147,7 @@ describe("sidebar apps section", () => {
     const header = screen.getByRole("button", { name: "Apps", exact: true });
     await expect.element(header).toHaveAttribute("aria-expanded", "true");
     const docsApp = screen.getByRole("button", { name: "Agent-Native Docs", exact: true });
-    const designApp = screen.getByRole("button", { name: "Agent-Native Studio", exact: true });
+    const designApp = screen.getByRole("button", { name: "Agent-Native Design", exact: true });
     const catalog = screen.container.querySelector<HTMLElement>('[data-slot="app-catalog"]')!;
     const chatViewport = screen.container.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
