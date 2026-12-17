@@ -829,7 +829,8 @@ function withInstall(id: string, version: string, checkedAt: number) {
     version,
     checkedAt,
     schedule: latest?.schedule ?? "weekly",
-    mods: latest?.mods ?? [],
+    // Absence of this id means launcher tabs, so only a record that never existed starts upstream.
+    mods: latest?.mods ?? (id === "figcraft" ? ["original-tabs"] : []),
   };
   return { ...library, installed: { ...library.installed, [id]: saved } };
 }

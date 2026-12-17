@@ -1,24 +1,39 @@
-// Builds the DBeaver assistant bundle against an installed DBeaver and runs its Java tests.
-//   node native/dbeaver-assistant/build.ts --jdk <JDK home> --dbeaver <DBeaver.app/Contents/Eclipse> [--out <jar>] [--check]
-// --check rebuilds and fails unless the result matches the committed jar byte for byte.
+// Builds the DBeaver assistant bundle from the unified mod package against an installed DBeaver and runs its Java tests.
+//   node native/dbeaver-assistant/build.ts --jdk <JDK home> --dbeaver <DBeaver.app/Contents/Eclipse> [--package <dir>] [--out <jar>] [--check] [--skip-tests]
+// --check rebuilds and fails unless the result matches the committed jar and manifest jarSha256 byte for byte.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import { readModPackage } from "../../agent-native/modPackage.ts";
 
 const here = import.meta.dirname;
+const defaultPackage = NodePath.resolve(here, "../../agent-native/mods/dbeaver/dbeaver-assistant");
 const committed = NodePath.resolve(here, "../../agent-native/mods/dbeaver/assistant.jar");
 const { values } = NodeUtil.parseArgs({
   options: {
     jdk: { type: "string" },
     dbeaver: { type: "string" },
+    package: { type: "string" },
     out: { type: "string" },
     check: { type: "boolean", default: false },
+    "skip-tests": { type: "boolean", default: false },
   },
 });
 if (!values.jdk || !values.dbeaver) throw new Error("Pass --jdk and --dbeaver.");
+
+const packageDir = NodePath.resolve(values.package ?? defaultPackage);
+const pkg = readModPackage(packageDir);
+if (
+  pkg.manifest.app !== "dbeaver" ||
+  pkg.manifest.id !== "dbeaver-assistant" ||
+  pkg.manifest.kind !== "compiled" ||
+  pkg.manifest.defaultOn
+) {
+  throw new Error("Invalid DBeaver assistant mod package identity.");
+}
 
 const javac = NodePath.join(values.jdk, "bin/javac");
 const jar = NodePath.join(values.jdk, "bin/jar");
@@ -31,50 +46,63 @@ const classpath = NodeFS.readdirSync(plugins)
 
 const work = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dbeaver-assistant-"));
 try {
+  const srcRoot = NodePath.join(work, "src-tree");
   const classes = NodePath.join(work, "classes");
   const stage = NodePath.join(work, "stage");
   const testClasses = NodePath.join(work, "test");
+  NodeFS.mkdirSync(srcRoot);
   NodeFS.mkdirSync(classes);
   NodeFS.mkdirSync(testClasses);
-  const sources = NodeFS.readdirSync(
-    NodePath.join(here, "src/com/agentnative/dbeaver/assistant"),
-  ).map((name) => NodePath.join(here, "src/com/agentnative/dbeaver/assistant", name));
+
+  NodeChildProcess.execFileSync("git", ["apply", NodePath.join(packageDir, "changes.patch")], {
+    cwd: srcRoot,
+    env: { ...process.env, GIT_CEILING_DIRECTORIES: work },
+    stdio: "inherit",
+  });
+
+  const javaDir = NodePath.join(srcRoot, "src/com/agentnative/dbeaver/assistant");
+  const sources = NodeFS.readdirSync(javaDir)
+    .filter((name) => name.endsWith(".java"))
+    .sort()
+    .map((name) => NodePath.join(javaDir, name));
+  if (sources.length === 0) throw new Error("No Java sources materialized from changes.patch.");
+
   NodeChildProcess.execFileSync(
     javac,
     ["--release", "21", "-Xlint:all", "-Xlint:-path", "-d", classes, "-cp", classpath, ...sources],
     { stdio: "inherit" },
   );
 
-  NodeChildProcess.execFileSync(
-    javac,
-    [
-      "--release",
-      "21",
-      "-Xlint:-path",
-      "-d",
-      testClasses,
-      "-cp",
-      `${classes}:${classpath}`,
-      NodePath.join(here, "test/BridgeTest.java"),
-    ],
-    { stdio: "inherit" },
-  );
-  const runtime = NodePath.join(values.dbeaver, "jre/Contents/Home/bin/java");
-  NodeChildProcess.execFileSync(
-    runtime,
-    [
-      "-cp",
-      `${testClasses}:${classes}:${NodePath.join(
-        plugins,
-        NodeFS.readdirSync(plugins).find((name) => name.startsWith("com.google.gson_"))!,
-      )}`,
-      "BridgeTest",
-    ],
-    { stdio: "inherit" },
-  );
+  if (!values["skip-tests"]) {
+    NodeChildProcess.execFileSync(
+      javac,
+      [
+        "--release",
+        "21",
+        "-Xlint:-path",
+        "-d",
+        testClasses,
+        "-cp",
+        `${classes}:${classpath}`,
+        NodePath.join(srcRoot, "test/BridgeTest.java"),
+      ],
+      { stdio: "inherit" },
+    );
+    const bundledJre = NodePath.join(values.dbeaver, "jre/Contents/Home/bin/java");
+    const runtime = NodeFS.existsSync(bundledJre)
+      ? bundledJre
+      : NodePath.join(values.jdk, "bin/java");
+    const gsonJar = NodeFS.readdirSync(plugins).find((name) => name.startsWith("com.google.gson_"));
+    if (!gsonJar) throw new Error("Could not find com.google.gson plugin jar.");
+    NodeChildProcess.execFileSync(
+      runtime,
+      ["-cp", `${testClasses}:${classes}:${NodePath.join(plugins, gsonJar)}`, "BridgeTest"],
+      { stdio: "inherit" },
+    );
+  }
 
   NodeFS.cpSync(classes, stage, { recursive: true });
-  NodeFS.cpSync(NodePath.join(here, "plugin.xml"), NodePath.join(stage, "plugin.xml"));
+  NodeFS.cpSync(NodePath.join(srcRoot, "plugin.xml"), NodePath.join(stage, "plugin.xml"));
   const built = NodePath.join(work, "assistant.jar");
   NodeChildProcess.execFileSync(
     jar,
@@ -83,7 +111,7 @@ try {
       "--file",
       built,
       "--manifest",
-      NodePath.join(here, "META-INF/MANIFEST.MF"),
+      NodePath.join(srcRoot, "META-INF/MANIFEST.MF"),
       "--date",
       "2026-01-01T00:00:00Z",
       "-C",
@@ -94,10 +122,18 @@ try {
   );
   const digest = (path: string) =>
     NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(path)).digest("hex");
-  console.log(`assistant.jar sha256 ${digest(built)}`);
+  const builtDigest = digest(built);
+  console.log(`assistant.jar sha256 ${builtDigest}`);
   if (values.check) {
-    if (digest(built) !== digest(committed))
+    if (builtDigest !== digest(committed)) {
       throw new Error("The committed assistant.jar does not match this source.");
+    }
+    if (
+      typeof pkg.manifest.metadata?.jarSha256 === "string" &&
+      builtDigest !== pkg.manifest.metadata.jarSha256
+    ) {
+      throw new Error("The built assistant.jar does not match mod.json metadata.jarSha256.");
+    }
     console.log("committed jar matches");
   } else {
     const out = NodePath.resolve(values.out ?? committed);

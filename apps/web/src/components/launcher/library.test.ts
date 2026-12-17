@@ -122,10 +122,58 @@ it("offers theme matching only for the compatible local editor and remembers opt
   await library.acquire(fig, "get");
   await library.acquire(grid, "get");
   library.toggleMod(fig.id, "independent-theme", true);
-  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   expect(saved().installed.gridcraft.mods).toEqual([]);
   library.toggleMod(fig.id, "independent-theme", false);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+});
+
+it("starts a fresh FigCraft on upstream tabs and seeds no other default", async () => {
+  const { saved } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const grid = library.editors.find((app) => app.id === "gridcraft")!;
+  await library.acquire(fig, "get", "agent-mentions");
+  await library.acquire(grid, "get");
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.gridcraft.mods).toEqual([]);
+});
+
+it.each([
+  ["a legacy empty list that already means launcher tabs", []],
+  ["an explicit upstream choice", ["original-tabs"]],
+  ["an opted-out theme", ["independent-theme"]],
+  ["local agent mentions", ["agent-mentions", "unknown-mod"]],
+])("keeps %s when FigCraft is checked again", async (_name, mods) => {
+  const { saved, ensure } = setup();
+  const record = { version: "0.0.1", checkedAt: 5, mods, schedule: "manual" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: { figcraft: record }, pins: [], recent: [] }),
+  );
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(fig, "check");
+  expect(ensure).toHaveBeenCalledWith("figcraft", "now");
+  expect(saved().installed.figcraft).toMatchObject({ version: "1", mods, schedule: "manual" });
+});
+
+it("lets FigCraft tabs be turned on and off again, and treats a removed copy as a fresh install", async () => {
+  const { saved } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(fig, "get");
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  library.toggleMod(fig.id, "original-tabs", false);
   expect(saved().installed.figcraft.mods).toEqual([]);
+  library.toggleMod(fig.id, "original-tabs", true);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  library.toggleMod(fig.id, "original-tabs", false);
+  library.closeEditor(fig.id);
+  await library.removeEditor(fig);
+  expect(saved().installed.figcraft).toBeUndefined();
+  await library.acquire(fig, "get");
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
 });
 
 it("restores an installed editor after restart and skips uninstalled editors", async () => {
@@ -329,13 +377,13 @@ it("keeps open documents on one release until close, including manual checks and
   await library.acquire(editor, "open");
   expect(library.activeEditor()).toBe(editor.id);
   expect(ensure).toHaveBeenCalledTimes(1);
-  expect(saved().installed.figcraft.mods).toEqual(["alignment-grid"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
   library.closeEditor(editor.id);
   await library.acquire(editor, "check");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
   await library.acquire(editor, "open");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "daily");
-  expect(saved().installed.figcraft.mods).toEqual(["alignment-grid"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
   library.closeEditor(editor.id);
   await library.removeEditor(editor);
   expect(remove).toHaveBeenCalledExactlyOnceWith("figcraft");
@@ -808,14 +856,14 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(edit).status).toBe("stale_target");
   expect(inspect()).toMatchObject({ matchTheme: true, canUndo: false });
   library.togglePin(app.id);
-  expect(saved().installed.figcraft.mods).toEqual([]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
   edit.target = inspect().target;
   store.mockImplementationOnce(() => {});
   expect(receive(edit)).toEqual({ status: "save_failed" });
   expect(inspect().matchTheme).toBe(true);
   edit.target = inspect().target;
   expect(receive(edit)).toMatchObject({ status: "ok", matchTheme: false, canUndo: true });
-  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   expect(receive(edit).status).toBe("stale_target");
   const after = inspect();
   expect(after.matchTheme).toBe(false);
@@ -824,10 +872,10 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(undo)).toEqual({ status: "save_failed" });
   expect(receive(undo).status).toBe("stale_target");
   expect(inspect()).toMatchObject({ matchTheme: false, canUndo: true });
-  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   undo.target = inspect().target;
   expect(receive(undo)).toMatchObject({ matchTheme: true, canUndo: false });
-  expect(saved().installed.figcraft.mods).toEqual([]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
   expect(receive(undo).status).toBe("stale_target");
   for (const change of [
     { generation: 2 },
@@ -839,7 +887,7 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   library.setEditor(null);
   library.setEditor("figcraft");
   expect(receive({ ...edit, target: old }).status).toBe("stale_target");
-  expect(saved().installed.figcraft.mods).toEqual([]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
 });
 
 it("blocks new Mailspring installs but keeps existing copies openable and removable", async () => {
