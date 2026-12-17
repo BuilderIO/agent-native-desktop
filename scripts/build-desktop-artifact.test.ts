@@ -2280,6 +2280,32 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
   );
 
+  it.effect("gives only ad-hoc macOS builds their own Safe Storage bundle name", () =>
+    Effect.gen(function* () {
+      const adHoc = yield* createBuildConfig(
+        "mac",
+        "dir",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const signed = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+        entitlementsPath: "/stage/entitlements.mac.plist",
+        provisioningProfilePath: undefined,
+      });
+      const info = (config: { readonly mac?: unknown }) =>
+        (config.mac as { extendInfo: Record<string, unknown> }).extendInfo;
+      assert.equal(info(adHoc).CFBundleName, "Agent-Native Dev");
+      assert.notProperty(info(signed), "CFBundleName");
+      for (const config of [adHoc, signed]) {
+        assert.equal(config.appId, "com.agentnative.app");
+        assert.equal(config.productName, "Agent-Native");
+      }
+    }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  );
+
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {
       const signedWinConfig = (hostPlatform: string) =>
