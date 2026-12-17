@@ -280,6 +280,49 @@ const ToolSearchTool = Tool.make("agent_native_tool_search", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const StoreFindAppsTool = Tool.make("store_find_apps", {
+  description:
+    "Find an app or mod for a task (edit a PSD, draw a diagram, take local notes) in the Agent-Native Store. Returns matching Store apps with category, tagline and mods; every Store app is available through Get (`agent_native_app_get`). When nothing in the Store matches, searches GitHub for active, well-starred open-source apps and returns `owner/repo` candidates with an importHint for Import from GitHub (`agent_native_app_import_github`).",
+  parameters: Schema.Struct({
+    query: Schema.optional(
+      Schema.String.annotate({ description: "What the user wants to do, in their words." }),
+    ),
+    category: Schema.optional(
+      Schema.String.annotate({ description: "Limit to one Store category, such as Drawing." }),
+    ),
+  }),
+  success: Schema.Struct({
+    apps: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        category: Schema.String,
+        tagline: Schema.String,
+        mods: Schema.Array(Schema.String),
+      }),
+    ),
+    github: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          repo: Schema.String,
+          stars: Schema.Number,
+          license: Schema.NullOr(Schema.String),
+          pushedAt: Schema.String,
+          description: Schema.String,
+          importHint: Schema.String,
+        }),
+      ),
+    ),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+})
+  .annotate(Tool.Title, "Find Store apps")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const AppScreenshot = Schema.Struct({
   mimeType: Schema.Literal("image/png"),
   data: Schema.String,
@@ -521,6 +564,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppsTool,
   AppToolsTool,
   ToolSearchTool,
+  StoreFindAppsTool,
   AppCallTool,
   AppOpenTool,
   AppGetTool,
