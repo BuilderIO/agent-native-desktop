@@ -124,6 +124,7 @@ function BuildActions({ appId }: { readonly appId: string }) {
         {status === null ? gt("Build options unavailable") : gt("Loading…")}
       </MenuItem>
     );
+  if (!status.rebuildable) return null;
   return (
     <>
       <MenuItem disabled={status.building} onClick={() => void run("rebuild")}>

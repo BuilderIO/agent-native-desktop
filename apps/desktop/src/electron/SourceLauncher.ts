@@ -1487,8 +1487,12 @@ export function createSourceLauncher(
       );
     }
     const status = await builds.status(id);
+    // A stock app has nothing saved to rebuild, so the menu hides the build actions.
+    const rebuildable =
+      id === "t3" ? !!(await editions.status()).saved : (await editorEditions.status(id)).saved;
     return {
       ...status,
+      rebuildable,
       building:
         status.building ||
         installer.active(id) ||

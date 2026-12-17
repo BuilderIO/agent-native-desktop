@@ -3446,10 +3446,15 @@ it("persists the production build pause per app and publishes a manual rebuild o
     decode({ action: "productionBuild", id, command });
   expect(() => request("typo")).toThrow();
   await expect(app.handle(request("pause", "../other"))).rejects.toThrow("supported");
-  await expect(app.handle(request("pause"))).resolves.toEqual({ paused: true, building: false });
+  await expect(app.handle(request("pause"))).resolves.toEqual({
+    paused: true,
+    building: false,
+    rebuildable: false,
+  });
   await expect(app.handle(request("status", "excalidraw"))).resolves.toEqual({
     paused: false,
     building: false,
+    rebuildable: false,
   });
   const cold = createSourceLauncher(app.root);
   try {
@@ -3469,21 +3474,24 @@ it("persists the production build pause per app and publishes a manual rebuild o
     const first = cold.handle(request("rebuild"), owner);
     const second = cold.handle(request("rebuild"), owner);
     await start.promise;
-    await expect(cold.handle(request("status"))).resolves.toEqual({ paused: true, building: true });
+    await expect(cold.handle(request("status"))).resolves.toMatchObject({
+      paused: true,
+      building: true,
+    });
     expect(desktop.load).toHaveBeenCalledTimes(1);
     desktop.current.mockResolvedValueOnce("rebuilt");
     release.resolve("rebuilt");
-    await expect(Promise.all([first, second])).resolves.toEqual(
+    await expect(Promise.all([first, second])).resolves.toMatchObject(
       Array.from({ length: 2 }, () => ({ paused: true, building: false })),
     );
     expect(desktop.rebuild).toHaveBeenCalledOnce();
     expect(desktop.load).toHaveBeenCalledTimes(2);
     expect(desktop.load).toHaveBeenLastCalledWith("rebuilt", "rebuilt");
-    await expect(cold.handle(request("resume"))).resolves.toEqual({
+    await expect(cold.handle(request("resume"))).resolves.toMatchObject({
       paused: false,
       building: false,
     });
-    await expect(app.handle(request("status"))).resolves.toEqual({
+    await expect(app.handle(request("status"))).resolves.toMatchObject({
       paused: false,
       building: false,
     });
@@ -3552,6 +3560,19 @@ it("still builds the original when the native patch update fails, as for unsaved
   await using app = await fixture();
   await app.handle({ action: "editorStatus", id: kept.id });
   await vi.waitFor(() => expect(kept.events).toEqual(["update automatic", "original on old base"]));
+});
+
+it("reports whether T3 has a saved edition that a rebuild could republish", async () => {
+  await using app = await fixture();
+  const status = Schema.decodeUnknownSync(sourceRequest)({
+    action: "productionBuild",
+    id: "t3",
+    command: "status",
+  });
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
+  await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: true });
+  desktop.status.mockResolvedValueOnce({ saved: false, updatePending: false });
+  await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
 });
 
 it("builds the original while automatic builds are paused and updates once they resume", async () => {
