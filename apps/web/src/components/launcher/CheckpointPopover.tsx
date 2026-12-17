@@ -27,7 +27,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { confirmEditionSwitch } from "./editionSwitch";
+import { switchEdition } from "./editionSwitch";
 import { noteModChanges, setEditor } from "./library";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { OriginalMark, type HistorySlot } from "./historySlot";
@@ -86,13 +86,12 @@ function useOriginalEdition(appId: string, appName: string, enabled: boolean) {
     const enabled = !view.viewing;
     setView((current) => ({ ...current, busy: true }));
     try {
-      const go = await confirmEditionSwitch(id, appName, enabled, () => shown.current === id);
-      if (!go) {
+      const reply = await switchEdition(id, appName, enabled, () => shown.current === id);
+      if (!reply) {
         setView((current) => ({ ...current, busy: false }));
         void read();
         return;
       }
-      const reply = await source({ action: "editorViewOriginal", id, enabled, ...go });
       setView({
         available: reply.canViewOriginal === true,
         viewing: reply.viewingOriginal === true,

@@ -3359,7 +3359,10 @@ export function createEditorSourceEditions(
     }
 
     // `commit` makes the flip, or skips it when what the user agreed to changed while this waited.
-    async function viewOriginal(original: boolean, commit = (flip: () => void) => flip()) {
+    async function viewOriginal(
+      original: boolean,
+      commit: (flip: () => void) => void | Promise<void> = (flip) => flip(),
+    ) {
       if (original) {
         const state = await read();
         if (
@@ -3370,7 +3373,7 @@ export function createEditorSourceEditions(
           throw new Error(`The original ${spec.name} is not on this computer.`);
         }
       }
-      commit(() => (original ? showingOriginal.add(id) : showingOriginal.delete(id)));
+      await commit(() => (original ? showingOriginal.add(id) : showingOriginal.delete(id)));
       return status();
     }
 
@@ -3656,8 +3659,11 @@ export function createEditorSourceEditions(
       context: { readonly fromVersion: string; readonly toVersion: string },
     ) => serial(id, () => appManager(id).reconcilePackageRollback(context)),
     status: (id: string) => appManager(id).status(),
-    viewOriginal: (id: string, original: boolean, commit?: (flip: () => void) => void) =>
-      serial(id, () => appManager(id).viewOriginal(original, commit)),
+    viewOriginal: (
+      id: string,
+      original: boolean,
+      commit?: (flip: () => void) => void | Promise<void>,
+    ) => serial(id, () => appManager(id).viewOriginal(original, commit)),
     ensureOriginal: (id: string) => {
       if (originalAttempts.has(id) || !resolveSpec(id)) return Promise.resolve();
       return serial(id, async () => {

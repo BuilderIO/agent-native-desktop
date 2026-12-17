@@ -132,6 +132,11 @@ if (typeof window !== "undefined") {
     const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
     if (session && Array.isArray(pending)) pending.push(session.sync());
   });
+  // A version switch nobody confirmed asks this right before it reloads FigCraft.
+  window.addEventListener("agent-native:figcraft-saved", (event) => {
+    const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
+    if (Array.isArray(pending)) pending.push(figcraftSaved());
+  });
 }
 export function useFigcraftTabs() {
   return useSyncExternalStore(subscribe, snapshot);

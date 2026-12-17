@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { editionScope, reloadEditionFrames, switchEdition } from "./EditionFrames.ts";
+import {
+  editionScope,
+  figcraftSaved,
+  reloadEditionFrames,
+  switchEdition,
+} from "./EditionFrames.ts";
 
 let tokens = 0;
 const frame = (url: string) => ({ url, frameToken: `t${++tokens}`, reload: vi.fn(() => true) });
@@ -78,13 +83,16 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
   // A launcher whose switch waits on `release`, like a queued job or a slow read of the install.
   function launcher(showing: boolean) {
     const state = { showing, release: () => {} };
-    const handle = vi.fn(async (enabled: boolean, commit: (flip: () => void) => void) => {
-      await new Promise<void>((resolve) => (state.release = resolve));
-      commit(() => (state.showing = enabled));
-      return { viewingOriginal: state.showing };
-    });
+    const handle = vi.fn(
+      async (enabled: boolean, commit: (flip: () => void) => void | Promise<void>) => {
+        await new Promise<void>((resolve) => (state.release = resolve));
+        await commit(() => (state.showing = enabled));
+        return { viewingOriginal: state.showing };
+      },
+    );
     return { state, handle };
   }
+  const saved = async () => true;
   const page = () => frame(`t3code://${id}.artcraft.invalid/file/1`);
   const reloads = (windows: ReturnType<typeof window>[]) =>
     windows
@@ -111,6 +119,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
         () => windows,
         handle,
         status,
+        saved,
       );
       await vi.waitFor(() => expect(handle).toHaveBeenCalled());
       drift(windows);
@@ -133,6 +142,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
         () => windows,
         handle,
         status,
+        saved,
       );
       await vi.waitFor(() => expect(handle).toHaveBeenCalled());
       state.release();
@@ -150,6 +160,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
       () => windows,
       handle,
       async () => "status",
+      saved,
     );
     await vi.waitFor(() => expect(handle).toHaveBeenCalled());
     state.release();
@@ -167,6 +178,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
       () => windows,
       handle,
       async () => "status",
+      saved,
     );
     await vi.waitFor(() => expect(handle).toHaveBeenCalledTimes(1));
     state.release();
@@ -197,6 +209,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
         () => windows,
         handle,
         async () => "status",
+        saved,
       );
       await vi.waitFor(() => expect(handle).toHaveBeenCalledTimes(1));
       state.release();
@@ -210,6 +223,104 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
       expect(reloads(windows).filter((f) => !agreed.has(f))).toEqual([]);
       expect(good.reload).toHaveBeenCalledTimes(kept ? 2 : 1);
       expect(stuck.reload).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("keeps a view edited while an unconfirmed switch waits", async () => {
+    for (const enabled of [true, false]) {
+      const windows = [window(1, page())];
+      const { state, handle } = launcher(!enabled);
+      let clean = true;
+      const checked = vi.fn(async () => clean);
+      const switched = switchEdition(
+        { id, enabled, frames: editionScope(windows, id).key },
+        () => windows,
+        handle,
+        async () => ({ viewingOriginal: state.showing }),
+        checked,
+      );
+      // The switch holds the queue while FigCraft goes from saved to edited.
+      await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+      clean = false;
+      state.release();
+      const reply = await switched;
+      expect(state.showing).toBe(id === "figcraft" ? !enabled : enabled);
+      if (id === "figcraft") {
+        expect(reply).toEqual({ viewingOriginal: !enabled, unsaved: true });
+        expect(reloads(windows)).toEqual([]);
+        expect(checked).toHaveBeenCalledOnce();
+      } else {
+        // PhotoCraft always asks the user first, so there is nothing to check again.
+        expect(reply).toEqual({ viewingOriginal: enabled });
+        expect(checked).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("does not check again once the user agreed to lose the edit", async () => {
+    for (const enabled of [true, false]) {
+      const windows = [window(1, page())];
+      const { state, handle } = launcher(!enabled);
+      const checked = vi.fn(async () => false);
+      const switched = switchEdition(
+        { id, enabled, frames: editionScope(windows, id).key, consented: true },
+        () => windows,
+        handle,
+        async () => "status",
+        checked,
+      );
+      await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+      state.release();
+      expect(await switched).toEqual({ viewingOriginal: enabled });
+      expect(reloads(windows)).toHaveLength(1);
+      expect(checked).not.toHaveBeenCalled();
+    }
+  });
+
+  it("checks the views again after the saved answer comes back", async () => {
+    const windows = [window(1, page())];
+    const { state, handle } = launcher(false);
+    const switched = switchEdition(
+      { id, enabled: true, frames: editionScope(windows, id).key },
+      () => windows,
+      handle,
+      async () => "status",
+      async () => {
+        windows.push(window(2, page()));
+        return true;
+      },
+    );
+    await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+    state.release();
+    expect(await switched).toEqual(id === "figcraft" ? "status" : { viewingOriginal: true });
+    if (id === "figcraft") expect(state.showing).toBe(false);
+  });
+});
+
+describe("figcraftSaved", () => {
+  const contents = (answer: () => Promise<unknown>, destroyed = false) => ({
+    isDestroyed: () => destroyed,
+    executeJavaScript: vi.fn(answer),
+  });
+
+  it("is true only when FigCraft answers saved", async () => {
+    expect(await figcraftSaved(contents(async () => true))).toBe(true);
+    expect(await figcraftSaved(contents(async () => false))).toBe(false);
+    expect(await figcraftSaved(contents(async () => "true"))).toBe(false);
+    expect(await figcraftSaved(contents(() => Promise.reject(new Error("gone"))))).toBe(false);
+    const closed = contents(async () => true, true);
+    expect(await figcraftSaved(closed)).toBe(false);
+    expect(closed.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  it("is false when FigCraft does not answer within a second", async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = figcraftSaved(contents(() => new Promise(() => {})));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await answer).toBe(false);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

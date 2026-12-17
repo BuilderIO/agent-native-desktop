@@ -329,6 +329,8 @@ type Request = {
   enabled?: boolean;
   /** editorViewOriginal: the editorStatus `frames.key` the user agreed to reload. */
   frames?: string;
+  /** editorViewOriginal: the user confirmed that unsaved work in those frames may be lost. */
+  consented?: boolean;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
@@ -483,6 +485,8 @@ type Reply = Partial<SourceStatus> & {
   viewingOriginal?: boolean;
   /** editorStatus: every open frame of this editor, in every window. */
   frames?: { views: number; elsewhere: number; key: string };
+  /** editorViewOriginal: FigCraft had unsaved work when it would have switched, so nothing did. */
+  unsaved?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {

@@ -28,7 +28,7 @@ import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
-import { editionScope, switchEdition } from "../../electron/EditionFrames.ts";
+import { editionScope, figcraftSaved, switchEdition } from "../../electron/EditionFrames.ts";
 
 class LauncherPackageError extends Schema.TaggedError<LauncherPackageError>()(
   "LauncherPackageError",
@@ -358,6 +358,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                   )) as object),
                   frames: scope(),
                 }),
+                async () => (sender ? await figcraftSaved(sender) : false),
               );
             const reply = await launcher.handle(request, sender);
             if (request.action === "editorStatus" && request.id)

@@ -63,33 +63,68 @@ export function editionScope(contents: ReadonlyArray<Contents>, id: string, here
   };
 }
 
-type Commit = (flip: () => void) => void;
+type Commit = (flip: () => void) => void | Promise<void>;
+
+// Asks FigCraft in the window that asked, by a sync it must answer, whether every document is saved.
+const FIGCRAFT_SAVED = `new Promise((resolve) => {
+  const pending = [];
+  window.dispatchEvent(new CustomEvent("agent-native:figcraft-saved", { detail: { pending } }));
+  Promise.all(pending).then((all) => resolve(all.length === 1 && all[0] === true), () => resolve(false));
+})`;
+
+/** True only when FigCraft in `contents` answers within a second that nothing is unsaved. */
+export async function figcraftSaved(contents: {
+  isDestroyed(): boolean;
+  executeJavaScript(code: string): Promise<unknown>;
+}) {
+  if (contents.isDestroyed()) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // @effect-diagnostics-next-line globalTimers:off -- Bounds a guest page reply outside any fiber.
+  const late = new Promise<false>((resolve) => (timer = setTimeout(resolve, 1000, false)));
+  const answer = contents.executeJavaScript(FIGCRAFT_SAVED).then(
+    (saved) => saved === true,
+    () => false,
+  );
+  return await Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Switches `id` and reloads its frames. `handle` must call `commit` with the flip at the moment it
  * would flip. Agreed or guarded switches flip only if the frames match `frames` right then;
- * otherwise nothing flips or reloads and `status` answers, so the menu asks again.
+ * otherwise nothing flips or reloads and `status` answers, so the menu asks again. A FigCraft
+ * switch the user did not confirm also needs `clean` right then, or it answers `unsaved`.
  */
 export async function switchEdition(
   request: {
     readonly id: string;
     readonly enabled?: boolean | undefined;
     readonly frames?: string | undefined;
+    readonly consented?: boolean | undefined;
   },
   contents: () => ReadonlyArray<Contents>,
   handle: (enabled: boolean, commit: Commit) => Promise<unknown>,
   status: () => Promise<unknown>,
+  clean: () => Promise<boolean>,
 ) {
   const { id, frames } = request;
   const enabled = request.enabled === true;
   const guarded = frames !== undefined || id === "figcraft" || id === "photocraft";
+  const vouched = id === "figcraft" && request.consented !== true;
   let reloaded = undefined as ReturnType<typeof reloadEditionFrames> | undefined;
-  const reply = await handle(enabled, (flip) => {
+  let unsaved = false as boolean;
+  const reply = await handle(enabled, async (flip) => {
+    // Still inside the serialized work: an edit made while this queued keeps its frame unless
+    // FigCraft now answers saved. Nothing awaits between the checks below and the reload.
+    if (vouched && editionScope(contents(), id).views > 0 && !(await clean())) {
+      unsaved = true;
+      return;
+    }
     if (guarded && editionScope(contents(), id).key !== frames) return;
     flip();
     reloaded = reloadEditionFrames(contents(), id);
   });
-  if (reloaded === undefined) return await status();
+  if (reloaded === undefined)
+    return unsaved ? { ...((await status()) as object), unsaved: true } : await status();
   if (reloaded.refused) {
     // Put the selection back and reload only the frames that took the switch. A frame that
     // opened or was replaced while this waited was never agreed to, so it is left alone.

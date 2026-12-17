@@ -3,10 +3,11 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { readConfirmDialogState } from "~/confirmDialog";
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
+import { FREEZE_LIMIT_MS, switchEdition } from "./editionSwitch";
 import {
   acquire,
   activeEditor,
@@ -25,6 +26,9 @@ const bridge = vi.hoisted(() => ({
   elsewhere: {} as Record<string, string[]>,
   // While set, editorStatus answers from the moment it was asked, but only once this settles.
   hold: undefined as Promise<void> | undefined,
+  // While set, editorViewOriginal waits in the queue, then checks and switches once this settles.
+  queued: undefined as Promise<void> | undefined,
+  fail: false,
   source: vi.fn(),
 }));
 vi.mock("./sourceClient", async (original) => ({
@@ -72,20 +76,26 @@ function scope(id: string) {
     key: JSON.stringify([...here, ...there].sort()),
   };
 }
-bridge.source.mockImplementation(async ({ action, id, enabled, frames }) => {
+bridge.source.mockImplementation(async ({ action, id, enabled, frames, consented }) => {
   const status = () => ({ canViewOriginal: true, viewingOriginal: bridge.viewing[id] === true });
   if (action === "editorStatus") {
     const reply = { ...status(), frames: scope(id) };
     await bridge.hold;
     return reply;
   }
-  // As the main process does: FigCraft and PhotoCraft switch only over the frames agreed to.
+  if (action !== "editorViewOriginal") return status();
+  await bridge.queued;
+  if (bridge.fail) throw new Error("Could not switch versions.");
+  // As the main process does, at the head of the queue: FigCraft switches unconfirmed only while
+  // it still answers saved, and FigCraft and PhotoCraft only over the frames agreed to.
+  if (id === "figcraft" && consented !== true && scope(id).views > 0 && !figcraft.saved)
+    return { ...status(), unsaved: true };
   const guarded = id === "figcraft" || id === "photocraft";
-  if (
-    action === "editorViewOriginal" &&
-    ((frames === undefined && !guarded) || frames === scope(id).key)
-  )
+  if ((frames === undefined && !guarded) || frames === scope(id).key) {
     bridge.viewing[id] = enabled === true;
+    for (const frame of document.querySelectorAll(`iframe[data-editor-id="${id}"]`))
+      frame.dispatchEvent(new Event("load"));
+  }
   return status();
 });
 
@@ -98,6 +108,8 @@ function fresh(): Disposable {
       bridge.viewing = {};
       bridge.elsewhere = {};
       bridge.hold = undefined;
+      bridge.queued = undefined;
+      bridge.fail = false;
       bridge.source.mockClear();
       figcraft.saved = false;
       figcraft.vouched = undefined;
@@ -139,6 +151,21 @@ function holdStatus() {
       .poll(() => bridge.source.mock.calls.slice(asked).some(([r]) => r.action === "editorStatus"))
       .toBe(true);
   return { pending, release: () => release() };
+}
+// Holds the next editorViewOriginal in the queue until the returned release is called.
+function queueSwitch() {
+  let release!: () => void;
+  bridge.queued = new Promise((resolve) => (release = resolve));
+  return release;
+}
+// A FigCraft view in this window; React keeps a hidden candidate inert itself.
+function view(inert = false) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("data-launcher-app-frame", "");
+  frame.setAttribute("data-editor-id", "figcraft");
+  frame.inert = inert;
+  document.body.append(frame);
+  return Object.assign(frame, { [Symbol.dispose]: () => frame.remove() });
 }
 async function settled() {
   await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("idle"));
@@ -396,3 +423,107 @@ it.each([
     expect(bridge.viewing.figcraft).toBe(viewing);
   },
 );
+
+it.each([
+  ["View original", false],
+  ["Back to my version", true],
+])(
+  "asks for FigCraft when an edit lands while its switch waits in the queue: %s",
+  async (from, viewing) => {
+    using _state = fresh();
+    await acquire({ ...figma, url: "about:blank" }, "open");
+    using frame = view();
+    bridge.viewing.figcraft = viewing;
+    figcraft.saved = true;
+    await using _ = await render(<Menu current={figma} />);
+    const release = queueSwitch();
+    await choose(from);
+    await expect.poll(() => switches().length).toBe(1);
+    expect(frame.inert).toBe(true);
+    // The main process finds the edit at the head of the queue: nothing switches, so ask.
+    figcraft.saved = false;
+    release();
+    await asked();
+    expect(frame.inert).toBe(false);
+    expect(bridge.viewing.figcraft).toBe(viewing);
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect.poll(() => bridge.viewing.figcraft).toBe(!viewing);
+    expect(switches()).toHaveLength(2);
+    expect(switches()[1]![0]).toMatchObject({ consented: true });
+    await expect.poll(() => frame.inert).toBe(false);
+  },
+);
+
+it.each([
+  ["Escape", () => userEvent.keyboard("{Escape}")],
+  ["Cancel", () => page.getByRole("button", { name: "Cancel" }).click()],
+])("lets FigCraft take input again when its second ask ends in %s", async (_label, decline) => {
+  using _state = fresh();
+  await acquire({ ...figma, url: "about:blank" }, "open");
+  using frame = view();
+  figcraft.saved = true;
+  await using _ = await render(<Menu current={figma} />);
+  const release = queueSwitch();
+  await choose("View original");
+  await expect.poll(() => frame.inert).toBe(true);
+  figcraft.saved = false;
+  release();
+  await asked();
+  await decline();
+  await settled();
+  expect(frame.inert).toBe(false);
+  expect(switches()).toHaveLength(1);
+  expect(bridge.viewing.figcraft).toBeUndefined();
+});
+
+it("lets FigCraft take input again when the switch fails", async () => {
+  using _state = fresh();
+  await acquire({ ...figma, url: "about:blank" }, "open");
+  using frame = view();
+  figcraft.saved = true;
+  bridge.fail = true;
+  await using _ = await render(<Menu current={figma} />);
+  const release = queueSwitch();
+  await choose("View original");
+  await expect.poll(() => frame.inert).toBe(true);
+  release();
+  await expect.poll(() => frame.inert).toBe(false);
+  expect(bridge.viewing.figcraft).toBeUndefined();
+});
+
+it("lets FigCraft take input again when the switch never answers", async () => {
+  using _state = fresh();
+  await acquire({ ...figma, url: "about:blank" }, "open");
+  using frame = view();
+  figcraft.saved = true;
+  const release = queueSwitch();
+  using _timers = fakeTimers();
+  const start = vi.getMockedSystemTime()!.valueOf();
+  void switchEdition("figcraft", "FigCraft", true, () => true);
+  // vi.waitFor advances the fake clock while it polls: the freeze began within that time.
+  await vi.waitFor(() => expect(switches()).toHaveLength(1));
+  const polled = vi.getMockedSystemTime()!.valueOf() - start;
+  expect(frame.inert).toBe(true);
+  vi.advanceTimersByTime(FREEZE_LIMIT_MS - 1 - polled);
+  expect(frame.inert).toBe(true);
+  vi.advanceTimersByTime(polled + 1);
+  expect(frame.inert).toBe(false);
+  release();
+});
+
+it("keeps FigCraft from taking input until the other version loads", async () => {
+  using _state = fresh();
+  await acquire({ ...figma, url: "about:blank" }, "open");
+  using frame = view();
+  using hidden = view(true);
+  figcraft.saved = true;
+  await using _ = await render(<Menu current={figma} />);
+  const release = queueSwitch();
+  await choose("View original");
+  await expect.poll(() => frame.inert).toBe(true);
+  release();
+  await expect.poll(() => bridge.viewing.figcraft).toBe(true);
+  await expect.poll(() => frame.inert).toBe(false);
+  expect(hidden.inert).toBe(true);
+  expect(switches()[0]![0]).not.toHaveProperty("consented");
+});

@@ -521,6 +521,8 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   // editorViewOriginal: the editorStatus frames key the user agreed to reload.
   frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+  // editorViewOriginal: the user confirmed losing unsaved work in those frames.
+  consented: Schema.optional(Schema.Boolean),
   macApp: Schema.optional(
     Schema.Struct({
       name: Schema.String.check(Schema.isMaxLength(120)),
@@ -1463,7 +1465,7 @@ export function createSourceLauncher(
   function handle(
     request: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
-    commit?: (flip: () => void) => void,
+    commit?: (flip: () => void) => void | Promise<void>,
   ) {
     if (request.action === "productionBuild") {
       const { id, command } = request;
@@ -1610,7 +1612,7 @@ export function createSourceLauncher(
     }: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
     target?: typeof pendingClient,
-    commit?: (flip: () => void) => void,
+    commit?: (flip: () => void) => void | Promise<void>,
   ) {
     if (disposed) throw new Error("Launcher closed.");
     // Only the initiating window and request should show progress, and only after consent.
