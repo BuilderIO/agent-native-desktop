@@ -15112,5 +15112,12 @@
   "0bb5a55fa97ce715": "Die erste Registrierung legt das Inhaberkonto nur für diese Kopie an. Wähle einen beliebigen Namen und ein Passwort.",
   "8ce0932784bbb0de": "Aktiviere unter Mods die Journal-Tastenkombination, um die heutige Notiz mit Option J zu beginnen.",
   "e90b89937ff730e5": "Halte Notizen und Gedanken in einem privaten Notizbuch auf diesem Mac fest.",
-  "226f28ff193dcdee": "Memos ist ein Open-Source-Notizbuch für schnelle Gedanken. Schreibe eine Notiz in ein oder zwei Zeilen, versieh sie mit #Themen, hänge Bilder und Dateien an und finde sie per Suche wieder. Jeder Mac behält seine eigene private Kopie in einer lokalen Datenbank, also gibt es keinen Server zu betreiben und kein Konto anderswo anzulegen. Dies ist eine inoffizielle Ausgabe: Agent Native führt die veröffentlichte Memos-Version auf deinem Mac aus."
+  "226f28ff193dcdee": "Memos ist ein Open-Source-Notizbuch für schnelle Gedanken. Schreibe eine Notiz in ein oder zwei Zeilen, versieh sie mit #Themen, hänge Bilder und Dateien an und finde sie per Suche wieder. Jeder Mac behält seine eigene private Kopie in einer lokalen Datenbank, also gibt es keinen Server zu betreiben und kein Konto anderswo anzulegen. Dies ist eine inoffizielle Ausgabe: Agent Native führt die veröffentlichte Memos-Version auf deinem Mac aus.",
+  "2e7b2c9e42226824": "Das konnte nicht an den Assistenten gesendet werden. Versuche es erneut.",
+  "d993480ffb55e632": "Prüfe, was gesendet wird. Es wird erst gesendet, wenn du auf Senden klickst.",
+  "28dca834d1378976": "Aktiviere einen lokalen Assistenten, um dies zu senden.",
+  "dbe090b4ef47f1ca": "Nachricht an den Assistenten",
+  "bb081b4501ebd5a7": "Senden",
+  "ab2447ab16fe647c": "Diesen Text zusammenfassen",
+  "ad99fa1e6daa3386": "Aufgaben in diesem Text finden"
 }

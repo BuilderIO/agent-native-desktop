@@ -15110,5 +15110,12 @@
   "0bb5a55fa97ce715": "La première inscription crée le compte propriétaire pour cette copie uniquement. Choisissez n'importe quel nom et mot de passe.",
   "8ce0932784bbb0de": "Activez le raccourci journal dans Mods pour commencer la note du jour avec Option J.",
   "e90b89937ff730e5": "Capturez des notes et des idées rapides dans un carnet privé sur ce Mac.",
-  "226f28ff193dcdee": "Memos est un carnet open source pour les idées rapides. Écrivez une note en une ou deux lignes, ajoutez des #thèmes, joignez des images et des fichiers, puis retrouvez-la grâce à la recherche. Chaque Mac conserve sa propre copie privée dans une base de données locale : aucun serveur à héberger, aucun compte à créer ailleurs. Il s'agit d'une édition non officielle : Agent Native exécute sur votre Mac la version publiée de Memos."
+  "226f28ff193dcdee": "Memos est un carnet open source pour les idées rapides. Écrivez une note en une ou deux lignes, ajoutez des #thèmes, joignez des images et des fichiers, puis retrouvez-la grâce à la recherche. Chaque Mac conserve sa propre copie privée dans une base de données locale : aucun serveur à héberger, aucun compte à créer ailleurs. Il s'agit d'une édition non officielle : Agent Native exécute sur votre Mac la version publiée de Memos.",
+  "2e7b2c9e42226824": "Impossible d'envoyer ceci à l'assistant. Réessayez.",
+  "d993480ffb55e632": "Vérifiez ce qui sera envoyé. Rien n'est envoyé tant que vous n'appuyez pas sur Envoyer.",
+  "28dca834d1378976": "Activez un assistant local pour l'envoyer.",
+  "dbe090b4ef47f1ca": "Message pour l'assistant",
+  "bb081b4501ebd5a7": "Envoyer",
+  "ab2447ab16fe647c": "Résumer ce texte",
+  "ad99fa1e6daa3386": "Trouver les actions à mener dans ce texte"
 }

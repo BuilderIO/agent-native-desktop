@@ -15117,5 +15117,12 @@
   "0bb5a55fa97ce715": "Den första registreringen skapar ägarkontot enbart för den här kopian. Välj valfritt namn och lösenord.",
   "8ce0932784bbb0de": "Slå på dagboksgenvägen i Mods för att starta dagens anteckning med Option J.",
   "e90b89937ff730e5": "Fånga snabba anteckningar och tankar i ett privat block på den här Macen.",
-  "226f28ff193dcdee": "Memos är ett öppen källkod-block för snabba tankar. Skriv en anteckning på en rad eller två, tagga den med #ämnen, bifoga bilder och filer och hitta den igen med sökning. Varje Mac har sin egen privata kopia i en lokal databas, så det finns ingen server att drifta och inget konto att skapa någon annanstans. Det här är en inofficiell utgåva: Agent Native kör den publicerade Memos-versionen på din Mac."
+  "226f28ff193dcdee": "Memos är ett öppen källkod-block för snabba tankar. Skriv en anteckning på en rad eller två, tagga den med #ämnen, bifoga bilder och filer och hitta den igen med sökning. Varje Mac har sin egen privata kopia i en lokal databas, så det finns ingen server att drifta och inget konto att skapa någon annanstans. Det här är en inofficiell utgåva: Agent Native kör den publicerade Memos-versionen på din Mac.",
+  "2e7b2c9e42226824": "Det gick inte att skicka detta till assistenten. Försök igen.",
+  "d993480ffb55e632": "Granska vad som skickas. Inget skickas förrän du trycker på Skicka.",
+  "28dca834d1378976": "Aktivera en lokal assistent för att skicka detta.",
+  "dbe090b4ef47f1ca": "Meddelande till assistenten",
+  "bb081b4501ebd5a7": "Skicka",
+  "ab2447ab16fe647c": "Sammanfatta den här texten",
+  "ad99fa1e6daa3386": "Hitta åtgärder i den här texten"
 }

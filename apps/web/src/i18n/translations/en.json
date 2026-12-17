@@ -15118,5 +15118,12 @@
   "0bb5a55fa97ce715": "The first sign-up creates the owner account for this copy only. Pick any name and password.",
   "8ce0932784bbb0de": "Turn on the journal shortcut in Mods to start today's note with Option J.",
   "e90b89937ff730e5": "Capture quick notes and thoughts in a private notebook on this Mac.",
-  "226f28ff193dcdee": "Memos is an open-source notebook for quick thoughts. Write a note in a line or two, tag it with #topics, attach images and files, and find it again with search. Each Mac keeps its own private copy in a local database, so there is no server to host and no account to create elsewhere. This is an unofficial edition: Agent Native runs the published Memos release on your Mac."
+  "226f28ff193dcdee": "Memos is an open-source notebook for quick thoughts. Write a note in a line or two, tag it with #topics, attach images and files, and find it again with search. Each Mac keeps its own private copy in a local database, so there is no server to host and no account to create elsewhere. This is an unofficial edition: Agent Native runs the published Memos release on your Mac.",
+  "2e7b2c9e42226824": "Could not send this to the assistant. Try again.",
+  "d993480ffb55e632": "Review what will be sent. Nothing is sent until you press Send.",
+  "28dca834d1378976": "Turn on a local assistant to send this.",
+  "dbe090b4ef47f1ca": "Message to the assistant",
+  "bb081b4501ebd5a7": "Send",
+  "ab2447ab16fe647c": "Summarize this text",
+  "ad99fa1e6daa3386": "Find action items in this text"
 }
