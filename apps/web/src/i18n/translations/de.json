@@ -2721,6 +2721,8 @@
   "2dc05fc592c6ea45": "{name} zoomen",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} Prüfung} other {{count} Prüfungen}}",
   "2dc45b337a7ecc94": "Verbesserter Dunkelmodus",
+  "effbd4db6035b293": "Folienleiste",
+  "f049ee1e6fcd56d5": "Öffne Folien in der Seitenleiste, um deine Frames als nummerierte Folien zu sehen. „Von links nach rechts sortieren“ bringt sie in Canvas-Reihenfolge, nachdem du einen Frame dupliziert oder verschoben hast.",
   "2dcb34eb2856dca0": [
     "Bis zu ",
     {

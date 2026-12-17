@@ -2726,6 +2726,8 @@
   "2dc05fc592c6ea45": "Zoom {name}",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} check} other {{count} checks}}",
   "2dc45b337a7ecc94": "Fixed Dark Mode",
+  "effbd4db6035b293": "Slides sidebar",
+  "f049ee1e6fcd56d5": "Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.",
   "2dcb34eb2856dca0": [
     "Up to ",
     {

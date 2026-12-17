@@ -11,6 +11,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
+  ListOrderedIcon,
   MoonIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
@@ -169,6 +170,15 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
+        name: msg("Slides sidebar"),
+        patchSha256: sourcePackages["excalidraw-slides"].patchId,
+        patchSummary: msg(
+          "Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.",
+        ),
+        icon: ListOrderedIcon,
+        instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
@@ -215,12 +225,15 @@ const ideas = new Map(
   }),
 );
 
+// A digest names exactly one reviewed patch. An unknown digest has no card, so it can never
+// borrow another mod's title, summary or intent. Only a call with no digest gets the base mod.
 export function editorPatchIdea(appId: string, sha256?: string) {
   const entries = ideas.get(appId) ?? [];
   if (sha256) {
     for (const idea of entries) {
       if ("patchSha256" in idea && idea.patchSha256 === sha256) return idea;
     }
+    return null;
   }
   for (const idea of entries) {
     if ("patchSummary" in idea && !("patchSha256" in idea)) return idea;
