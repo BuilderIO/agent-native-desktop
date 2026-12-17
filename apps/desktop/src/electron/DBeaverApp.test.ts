@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and a mock loopback bridge.
+// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temporary directories and a mock loopback bridge.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -9,8 +10,21 @@ import {
   DBEAVER_ASSISTANT,
   DBEAVER_RELEASE,
   createDBeaverApp,
+  readDBeaverAssistantPackage,
   type DBeaverRunner,
 } from "./DBeaverApp.ts";
+
+const REVIEWED_PACKAGE = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/dbeaver/dbeaver-assistant",
+);
+const REVIEWED_JAR = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/dbeaver/assistant.jar",
+);
+function sha256(data: Buffer | string) {
+  return NodeCrypto.createHash("sha256").update(data).digest("hex");
+}
 
 const cleanupDirs: string[] = [];
 const jarBytes = Buffer.from("reviewed jar");
@@ -121,9 +135,23 @@ afterEach(async () => {
 });
 
 describe("DBeaverApp", () => {
-  it("pins the reviewed assistant jar to a sha256", () => {
+  it("pins the reviewed assistant jar and unified mod package to sha256 digests", async () => {
     expect(DBEAVER_ASSISTANT.jarSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(DBEAVER_ASSISTANT.packageDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(DBEAVER_RELEASE.sha256).toMatch(/^[a-f0-9]{64}$/);
+
+    const pkg = readDBeaverAssistantPackage(REVIEWED_PACKAGE);
+    expect(pkg.manifest).toMatchObject({
+      schemaVersion: 1,
+      id: "dbeaver-assistant",
+      app: "dbeaver",
+      base: DBEAVER_RELEASE.sha256,
+      defaultOn: false,
+      kind: "compiled",
+    });
+    expect(pkg.digest).toBe(DBEAVER_ASSISTANT.packageDigest);
+    expect(pkg.manifest.screenshots.length).toBeGreaterThanOrEqual(1);
+    expect(sha256(await NodeFSP.readFile(REVIEWED_JAR))).toBe(DBEAVER_ASSISTANT.jarSha256);
   });
 
   it("is unsupported off Apple silicon and never installs or launches", async () => {
@@ -429,7 +457,7 @@ describe("DBeaverApp", () => {
     expect(spawns).toBe(1);
   });
 
-  it("refuses to load an assistant jar that does not match the reviewed hash", async () => {
+  it("refuses to load an assistant jar or package that does not match the reviewed hash", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
@@ -443,22 +471,49 @@ describe("DBeaverApp", () => {
     );
     await app.setAssistant(true);
     await expect(app.launch()).rejects.toThrow(/reviewed version/);
+
+    const tamperedPkgDir = NodePath.join(root, "mods", "dbeaver", "dbeaver-assistant");
+    await NodeFSP.cp(REVIEWED_PACKAGE, tamperedPkgDir, { recursive: true });
+    await NodeFSP.appendFile(NodePath.join(tamperedPkgDir, "README.md"), "\ntampered\n");
+    const realJar = await NodeFSP.readFile(REVIEWED_JAR);
+    const tampered = createDBeaverApp(
+      NodePath.join(root, "data-tampered"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        readAssistantJar: async () => realJar,
+        assistantPackageDir: () => tamperedPkgDir,
+      }),
+    );
+    await tampered.setAssistant(true);
+    await expect(tampered.launch()).rejects.toThrow(/reviewed checksum/);
+
+    const missing = createDBeaverApp(
+      NodePath.join(root, "data-missing"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        readAssistantJar: async () => realJar,
+        assistantPackageDir: () => undefined,
+      }),
+    );
+    await missing.setAssistant(true);
+    await expect(missing.launch()).rejects.toThrow(/package is missing/);
   });
 
-  it("opts in per launch: token and bridge file in the environment, assistant jar in the configuration", async () => {
+  it("opts in per launch: token and bridge file in the environment, verified package and assistant jar in the configuration", async () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
     const spawned: Array<{ env: NodeJS.ProcessEnv }> = [];
-    const realJar = await NodeFSP.readFile(
-      NodePath.join(import.meta.dirname, "../../../../agent-native/mods/dbeaver/assistant.jar"),
-    );
+    const realJar = await NodeFSP.readFile(REVIEWED_JAR);
     const app = createDBeaverApp(
       NodePath.join(root, "data"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
         readAssistantJar: async () => realJar,
+        assistantPackageDir: () => REVIEWED_PACKAGE,
         spawn: (_file, _args, env) => {
           spawned.push({ env });
           return { pid: 1 };

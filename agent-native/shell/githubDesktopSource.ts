@@ -1,3 +1,7 @@
+import reviewProgress from "../mods/github-desktop/review-progress/mod.json" with { type: "json" };
+import askAgent from "../mods/github-desktop/ask-agent/mod.json" with { type: "json" };
+import reviewSince from "../mods/github-desktop/review-since/mod.json" with { type: "json" };
+
 // Pinned upstream for Agent Native Git, the unofficial GitHub Desktop fork. The revision is
 // a full commit id; the patch hashes cover the exact bytes shipped in agent-native/mods.
 export interface GithubDesktopSourceSpec {
@@ -53,26 +57,25 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
   },
   optionalPatches: [
     {
-      id: "review-progress",
-      name: "003-review-progress.patch",
-      title: "Review progress",
-      description:
-        "Mark changed files reviewed, jump to the next unreviewed one, and see a file go back to unreviewed when it changes again.",
+      id: reviewProgress.id,
+      name: reviewProgress.id + "/changes.patch",
+      title: reviewProgress.title,
+      description: reviewProgress.description,
       sha256: "17f64aabc93a357e82e12262111fc06b8ed2f2f61c98fa415bcdce8e3c67cc6b",
     },
     {
-      id: "ask-agent",
-      name: "004-ask-agent.patch",
-      title: "Ask Agent",
-      description: "Ask a connected agent about a line or hunk in a diff.",
+      id: askAgent.id,
+      name: askAgent.id + "/changes.patch",
+      title: askAgent.title,
+      description: askAgent.description,
       needsBridge: true,
       sha256: "532dea0f8ff048c23fde4adf59c1e2980ddfb8adc40b6fd00b023fb0fa375d13",
     },
     {
-      id: "review-since",
-      name: "005-review-since.patch",
-      title: "Review since last pass",
-      description: "Send only what changed since the assistant last received a review.",
+      id: reviewSince.id,
+      name: reviewSince.id + "/changes.patch",
+      title: reviewSince.title,
+      description: reviewSince.description,
       needsBridge: true,
       sha256: "d6fe0a98c858443626a5313362e358f10dfd4d49ef147822953fae139c4c9a3c",
     },

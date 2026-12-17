@@ -14,13 +14,7 @@ const compactCount = new Intl.NumberFormat(undefined, {
 export const repo = (app: ArtcraftApp) => app.source.replace(/^https:\/\/github\.com\//, "");
 export const starCount = (app?: ArtcraftApp) =>
   stars[app ? (app.id === "t3" ? app.id : repo(app)) : frameworkRepo];
-export function GitHubStars({
-  app,
-  showFramework = false,
-}: {
-  readonly app?: ArtcraftApp;
-  readonly showFramework?: boolean;
-}) {
+export function GitHubStars({ app }: { readonly app?: ArtcraftApp }) {
   const gt = useGT();
   const count = starCount(app);
   if (count === undefined) return null;
@@ -35,9 +29,6 @@ export function GitHubStars({
           <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums" />
         }
       >
-        {app ? null : (
-          <span className={showFramework ? undefined : "sr-only"}>{gt("Framework")}</span>
-        )}
         <span className="sr-only">{description}</span>
         <StarIcon aria-hidden="true" className="size-3" />
         <span aria-hidden="true">{compactCount.format(count)}</span>
@@ -62,6 +53,7 @@ const websites = new Map([
   ["excalidraw", "https://excalidraw.com/"],
   ["hyperframes", "https://hyperframes.studio/"],
   ["opencode", "https://opencode.ai/"],
+  ["memos", "https://usememos.com/"],
   ["orca", "https://orca.dev/"],
   ["sculta", "https://sculta.org/"],
   ["appflowy", "https://appflowy.com/"],

@@ -87,7 +87,7 @@ describe("PostHog pinned source and patches", () => {
     for (const name of NodeFS.readdirSync(mods).filter((file) => file.endsWith(".patch"))) {
       expect(validEditorPatch(spec, read(name), "base"), name).toBe(true);
     }
-    const reviewed = read("reviewed", `${spec.revision}.patch`);
+    const reviewed = read("posthog-dense", "changes.patch");
     expect(NodeCrypto.hash("sha256", reviewed)).toBe(spec.reviewedPatchSha256);
     expect(validEditorPatch(spec, reviewed)).toBe(true);
   });

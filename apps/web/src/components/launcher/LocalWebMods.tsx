@@ -1,0 +1,56 @@
+import { useGT } from "gt-react";
+import { useEffect, useState } from "react";
+import { closeEditor, useLibrary } from "./library";
+import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
+import { NativeMods, type NativeMod } from "./NativeMods";
+
+// Mods of a local web app turn on at its next open. A copy that is open closes so the change shows.
+export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
+  const gt = useGT();
+  const { library } = useLibrary();
+  const [state, setState] = useState<readonly LocalWebModState[] | null>(null);
+  const [error, setError] = useState("");
+  const installed = !!library.installed[appId];
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the app's saved mod choices from the desktop host on mount.
+  useEffect(() => {
+    let live = true;
+    void localWebMods(appId).then(
+      (next) => live && setState(next),
+      () => live && setError(gt("Could not read the mods for this app.")),
+    );
+    return () => {
+      live = false;
+    };
+  }, [appId, gt]);
+
+  async function set(modId: string, enabled: boolean) {
+    setState(await setLocalWebMod(appId, modId, enabled));
+    closeEditor(appId);
+  }
+
+  // Copy for the starter mods is translated here. Anything else shows the host's own text.
+  const copy: Record<string, readonly [string, string]> = {
+    "journal-shortcut": [
+      gt("Journal shortcut"),
+      gt("Press Option J in a note to add today's journal tag."),
+    ],
+    "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
+    custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],
+  };
+  const mods: NativeMod[] = (state ?? []).map((mod) => ({
+    id: mod.id,
+    name: copy[mod.id]?.[0] ?? mod.name,
+    summary: copy[mod.id]?.[1] ?? mod.description,
+    installed: mod.enabled,
+    requiresApp: installed ? undefined : appId,
+    get: () => set(mod.id, true),
+    remove: () => set(mod.id, false),
+  }));
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <NativeMods appId={appId} mods={mods} />
+    </>
+  );
+}

@@ -18,6 +18,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { acquire, closeEditor, editors, noteModChanges, setEditor, setTabEdition } from "./library";
+import { applySourceDraft } from "./applySourceDraft";
 import { SourceDraftReview } from "./SourceDraftReview";
 import { rememberSourceDraft } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
@@ -363,4 +364,22 @@ it("keeps a successful OpenCode review receipt when the same conversation reopen
     closeEditor(id);
     source.mockReset();
   }
+});
+
+it("records a lost same-line race as rejected without preparing a build-failure recovery", async () => {
+  const onFailure = vi.fn();
+  const lost = vi.fn(async () => {
+    throw new Error("The draft changed during the build.");
+  });
+  const broken = vi.fn(async () => {
+    throw new Error("vite build failed");
+  });
+  await expect(
+    applySourceDraft("figcraft", "/managed/figcraft", "patch", "turn", lost, onFailure),
+  ).resolves.toBeUndefined();
+  expect(onFailure).not.toHaveBeenCalled();
+  await expect(
+    applySourceDraft("figcraft", "/managed/figcraft", "patch", "turn", broken, onFailure),
+  ).resolves.toBeUndefined();
+  expect(onFailure).toHaveBeenCalledExactlyOnceWith(new Error("vite build failed"));
 });
