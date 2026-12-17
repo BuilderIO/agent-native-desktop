@@ -160,8 +160,14 @@ function drawingSummary(elements: Creation["elements"]) {
       case "arrow":
         shape = m(msg("Arrow", { $context: "drawing shape" }));
         break;
+      case "diamond":
+        shape = m(msg("Diamond", { $context: "drawing shape" }));
+        break;
+      case "triangle":
+        shape = m(msg("Triangle", { $context: "drawing shape" }));
+        break;
       default:
-        continue;
+        shape = m(msg("Other", { $context: "drawing shape" }));
     }
     counts.set(shape, (counts.get(shape) ?? 0) + 1);
   }

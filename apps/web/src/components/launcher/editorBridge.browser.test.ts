@@ -758,6 +758,16 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
             "Circle × 2 · Rectangle × 1 · Arrow × 1 · Ellipse × 1",
           ],
           [[circle, label, arrow, { ...label, text: "Finish" }], "Start · Finish"],
+          [
+            [
+              rectangle,
+              { ...circle, x: 240 },
+              { ...circle, type: "triangle" },
+              { ...circle, type: "diamond" },
+              { ...circle, type: "hexagon" as "rectangle" },
+            ],
+            "Rectangle × 1 · Circle × 1 · Triangle × 1 · Diamond × 1 · Other × 1",
+          ],
         ] as const) {
           const target = String(payload()?.createTarget);
           const confirm = vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(false);
