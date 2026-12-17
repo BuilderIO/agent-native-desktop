@@ -1,6 +1,15 @@
 diff --git a/packages/excalidraw/components/Dialog.tsx b/packages/excalidraw/components/Dialog.tsx
 --- a/packages/excalidraw/components/Dialog.tsx
 +++ b/packages/excalidraw/components/Dialog.tsx
+@@ -47,7 +47,7 @@ function getDialogSize(size: DialogSize): number {
+ export const Dialog = (props: DialogProps) => {
+   const [islandNode, setIslandNode] = useCallbackRefState<HTMLDivElement>();
+   const [lastActiveElement] = useState(document.activeElement);
+-  const { id } = useExcalidrawContainer();
++  const { id, container: excalidrawContainer } = useExcalidrawContainer();
+   const isFullscreen = useDevice().viewport.isMobile;
+ 
+   useEffect(() => {
 @@ -61,6 +61,10 @@ export const Dialog = (props: DialogProps) => {
        if (focusableElements.length > 0 && props.autofocus !== false) {
          // If there's an element other than close, focus it.
@@ -12,11 +21,85 @@ diff --git a/packages/excalidraw/components/Dialog.tsx b/packages/excalidraw/com
        }
      });
  
+@@ -97,6 +101,16 @@ export const Dialog = (props: DialogProps) => {
+     setAppState({ openMenu: null });
+     setIsLibraryMenuOpen(false);
+     (lastActiveElement as HTMLElement).focus();
++    // If that element is gone, focus would stay in this closing dialog or fall to the page, and
++    // keys like Escape and undo would stop working until a click.
++    const { activeElement } = document;
++    if (
++      !activeElement ||
++      activeElement === document.body ||
++      islandNode?.contains(activeElement)
++    ) {
++      excalidrawContainer?.focus();
++    }
+     props.onCloseRequest();
+   };
+ 
+diff --git a/packages/excalidraw/components/ErrorDialog.tsx b/packages/excalidraw/components/ErrorDialog.tsx
+--- a/packages/excalidraw/components/ErrorDialog.tsx
++++ b/packages/excalidraw/components/ErrorDialog.tsx
+@@ -1,4 +1,4 @@
+-import React, { useState } from "react";
++import React, { useRef, useState } from "react";
+ import { t } from "../i18n";
+ 
+ import { Dialog } from "./Dialog";
+@@ -13,6 +13,8 @@ export const ErrorDialog = ({
+ }) => {
+   const [modalIsShown, setModalIsShown] = useState(!!children);
+   const { container: excalidrawContainer } = useExcalidrawContainer();
++  const contentRef = useRef<HTMLDivElement>(null);
++  const [lastActiveElement] = useState(document.activeElement);
+ 
+   const handleClose = React.useCallback(() => {
+     setModalIsShown(false);
+@@ -20,9 +22,26 @@ export const ErrorDialog = ({
+     if (onClose) {
+       onClose();
+     }
++    // Another dialog can still be open beneath this one, such as Export. Focus goes back
++    // inside it, so Escape closes it next. Only with nothing left open does it go to the board.
++    const ours = contentRef.current?.closest(".Modal");
++    const remaining = Array.from(
++      document.querySelectorAll<HTMLElement>(".Modal"),
++    ).filter((modal) => modal !== ours);
++    const below = remaining[remaining.length - 1];
++    if (below) {
++      const target =
++        lastActiveElement instanceof HTMLElement &&
++        lastActiveElement.isConnected &&
++        below.contains(lastActiveElement)
++          ? lastActiveElement
++          : below.querySelector<HTMLElement>(".Modal__content");
++      target?.focus();
++      return;
++    }
+     // TODO: Fix the A11y issues so this is never needed since we should always focus on last active element
+     excalidrawContainer?.focus();
+-  }, [onClose, excalidrawContainer]);
++  }, [onClose, excalidrawContainer, lastActiveElement]);
+ 
+   return (
+     <>
+@@ -32,7 +51,9 @@ export const ErrorDialog = ({
+           onCloseRequest={handleClose}
+           title={t("errorDialog.title")}
+         >
+-          <div style={{ whiteSpace: "pre-wrap" }}>{children}</div>
++          <div ref={contentRef} style={{ whiteSpace: "pre-wrap" }}>
++            {children}
++          </div>
+         </Dialog>
+       )}
+     </>
 diff --git a/packages/excalidraw/tests/errorDialogKeyboard.test.tsx b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
 new file mode 100644
 --- /dev/null
 +++ b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,59 @@
 +import React from "react";
 +import { Excalidraw } from "../index";
 +import { KEYS } from "../keys";
@@ -63,6 +146,13 @@ new file mode 100644
 +    expect(errorDialog.isConnected).toBe(false);
 +    expect(exportDialog.isConnected).toBe(true);
 +    expect(h.state.openDialog).toEqual({ name: "imageExport" });
++    // Focus is back inside the Export dialog, so the next Escape reaches it.
++    expect(exportDialog.contains(document.activeElement)).toBe(true);
++
++    fireEvent.keyDown(document.activeElement!, { key: KEYS.ESCAPE });
++    await waitFor(() => expect(h.state.openDialog).toBeNull());
++    expect(exportDialog.isConnected).toBe(false);
++    // No click: focus is on the board, so undo works.
 +    expect(container.contains(document.activeElement)).toBe(true);
 +
 +    Keyboard.undo();
