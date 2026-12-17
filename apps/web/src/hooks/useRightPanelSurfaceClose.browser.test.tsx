@@ -43,6 +43,7 @@ vi.mock("../composerDraftStore", async () => {
   const Schema = await import("effect/Schema");
   return {
     useComposerDraftStore: () => null,
+    composerDraftHasUserContent: () => false,
     DraftId: Schema.String.pipe(Schema.brand("DraftId")),
   };
 });
