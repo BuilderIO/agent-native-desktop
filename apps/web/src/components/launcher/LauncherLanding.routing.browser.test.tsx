@@ -194,7 +194,7 @@ async function renderLauncher() {
     await button("New tab").click();
     const picker = page.getByTestId("app-pane-picker");
     await expect.element(picker).toBeVisible();
-    const docs = picker.getByRole("button", { name: "Docs", exact: true });
+    const docs = picker.getByRole("button", { name: "Agent-Native Docs", exact: true });
     if (!docs.query()) await picker.getByRole("button", { name: /Show all/ }).click();
     await docs.click();
     await expect.element(picker).not.toBeInTheDocument();

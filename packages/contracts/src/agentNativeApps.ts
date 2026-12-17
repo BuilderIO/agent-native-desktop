@@ -611,6 +611,19 @@ export const AppAcquireResult = Schema.Struct({
   message: Schema.String,
 });
 
+/** Lists or changes this chat's own tabs (apps, browsers, side chats) through the tab strip's own actions. */
+export const ChatTabsRequest = Schema.Struct({
+  operation: Schema.Literal("tabs"),
+  action: Schema.Literals(["list", "activate", "close", "openBrowser", "openSideChat"]),
+  surfaceId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
+});
+export const ChatTabsResult = Schema.Struct({
+  status: Schema.Literals(["ok", "not_found", "unavailable"]),
+  message: Schema.optionalKey(Schema.String),
+  activeId: Schema.NullOr(Schema.String),
+  tabs: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })),
+});
+
 export const EditorSceneReadRequest = Schema.Struct({
   operation: Schema.Literal("readElements"),
 });

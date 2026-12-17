@@ -285,11 +285,11 @@ describe("mod jobs", () => {
     const reloadStorage = memory();
     const other = createModJobStore(reloadStorage);
     const running = other.beginT3Update();
-    expect(jobSummary(running)).toBe("Updating T3 and replaying your mods");
+    expect(jobSummary(running)).toBe("Updating T3 Code and replaying your mods");
     const restored = createModJobStore(reloadStorage);
     expect(restored.get(running.id)?.kind).toBe("t3-update");
     expect(jobSummary(restored.finishT3Update("succeeded")!)).toBe(
-      "Updated T3 and replayed your mods",
+      "Updated T3 Code and replayed your mods",
     );
   });
 });

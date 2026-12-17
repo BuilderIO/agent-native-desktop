@@ -664,6 +664,15 @@ describe("rightPanelStore", () => {
     expect(panel.activeSurfaceId).toBe("thread:child");
   });
 
+  it("adds a side chat without taking focus when the person already switched tabs", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "diff");
+    store.openThread(refA, ThreadId.make("late"), { activate: false });
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces.map((surface) => surface.id)).toEqual(["diff", "thread:late"]);
+    expect(panel.activeSurfaceId).toBe("diff");
+  });
+
   it("keeps side chat tabs saved before they became thread surfaces", () => {
     const migrated = migratePersistedRightPanelState({
       byThreadKey: {

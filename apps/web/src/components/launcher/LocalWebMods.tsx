@@ -49,7 +49,7 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     "ask-selection": [
       gt("Ask @Agent about selection"),
       gt(
-        "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent Native assistant.",
+        "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent-Native assistant.",
       ),
     ],
     "focus-workbench": [

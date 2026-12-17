@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -109,7 +110,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "editor":
         if ("id" in app && app.id === t3App.id)
           return gt(
-            "The embedded T3 uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            "The embedded {appName} uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            { appName: T3_APP_NAME },
           );
         if ("id" in app && app.id === "opencode")
           return gt("OpenCode runs a local server and web client with a separate profile.");

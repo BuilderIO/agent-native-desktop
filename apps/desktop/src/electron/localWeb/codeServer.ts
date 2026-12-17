@@ -127,7 +127,7 @@ const askSelectionScript = `(() => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "an-code-ask-btn";
-    button.title = "Copy selection for Agent Native (Option+Shift+A)";
+    button.title = "Copy selection for Agent-Native (Option+Shift+A)";
     button.textContent = "Ask @Agent";
     // Keep focus in the editor so its selection can still be read on click.
     button.addEventListener("mousedown", (event) => event.preventDefault());
@@ -282,7 +282,7 @@ export const codeServer: LocalWebManifest = {
       id: "ask-selection",
       name: "Ask @Agent about selection",
       description:
-        "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent Native assistant.",
+        "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent-Native assistant.",
       style: askSelectionStyle,
       script: askSelectionScript,
     },
