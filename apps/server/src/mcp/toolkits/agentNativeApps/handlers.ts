@@ -1148,6 +1148,20 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
         message:
           "Another conversation is using this app’s source. Leave its work intact and stop here.",
       };
+    // The editor was attached; setup itself stopped. Saying otherwise sends the person looking for
+    // an editor that is already open.
+    if (result?.reason === "failed" || result?.reason === "blocked")
+      return {
+        prepared: false,
+        message:
+          "The attached editor's source could not be set up for this change. Tell the person setup did not finish and stop without changing files or permissions.",
+      };
+    if (result?.reason === "stale")
+      return {
+        prepared: false,
+        message:
+          "The person moved away from the attached editor before setup finished. Stop without changing files or permissions.",
+      };
     return unavailable;
   }
   const current = yield* threads.getThreadShell(caller.id).pipe(Effect.orElseSucceed(() => null));
@@ -1473,13 +1487,18 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     Effect.gen(function* () {
       const result = yield* editCanvas({ operation: "readElements" });
       const elements = Array.isArray(result?.elements) ? result.elements : undefined;
+      // An unread board is not an empty one: no elements list, so the reply cannot call it empty.
       return elements
         ? {
             available: true,
             ...(typeof result?.background === "string" ? { background: result.background } : {}),
             elements,
           }
-        : { available: false, elements: [] };
+        : {
+            available: false,
+            message:
+              "The board could not be read: no visible editor answered for this chat. Its contents are unknown, not empty, and nothing was declined. Do not edit it; ask the person to show the board, or stop.",
+          };
     }),
   ),
   agent_native_apps: McpToolAccess.reads(() =>

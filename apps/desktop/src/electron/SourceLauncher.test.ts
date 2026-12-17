@@ -1490,6 +1490,7 @@ describe("progress of a reviewed Get", () => {
           ? ({ text: "patch " + id, drift: false, installed: false, prepared: false } as never)
           : undefined,
       ensureReviewed: async () => {},
+      ensureTools: async () => {},
       prepare: (async (id: string) => {
         emit(id, "downloading");
         await gates.get(id as (typeof apps)[number])!.promise;
@@ -1560,6 +1561,26 @@ describe("progress of a reviewed Get", () => {
     expect(stagesOf(a).every(([appId]) => appId === "figcraft")).toBe(true);
     expect(stagesOf(b).every(([appId]) => appId === "pdfcraft")).toBe(true);
     expect(stagesOf(a)).toContainEqual(["figcraft", "downloading"]);
+  });
+
+  it("queues a chat's source prepare behind the app's in-flight Get, then prepares", async () => {
+    await using stand = await standIn();
+    const { app, gates } = stand;
+    const owner = windowOwner();
+    const key = await ids(app, owner);
+    await app.handle({ action: "reviewedInstall", ids: [key.figcraft!] } as never, owner);
+    await vi.waitFor(() => expect(stagesOf(owner)).toContainEqual(["figcraft", "downloading"]));
+    let settled = false;
+    const prepare = app
+      .handle({ action: "editorPrepare", id: "figcraft", authorized: true } as never, owner)
+      .finally(() => {
+        settled = true;
+      });
+    // A later request through the same launcher settles after an immediate refusal would have.
+    expect((await ids(app, owner)).figcraft).toBe(key.figcraft);
+    expect(settled).toBe(false);
+    gates.get("figcraft")!.resolve();
+    await expect(prepare).resolves.not.toHaveProperty("setupIssue");
   });
 
   it("sends one window the progress of every app in its request", async () => {

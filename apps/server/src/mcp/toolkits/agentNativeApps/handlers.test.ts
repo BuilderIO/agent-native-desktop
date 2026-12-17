@@ -1224,6 +1224,75 @@ describe("agent_native_app_open", () => {
   );
 
   it.effect(
+    "tells a failed or abandoned setup apart from a missing editor and never calls either empty",
+    () =>
+      Effect.gen(function* () {
+        for (const [paneResult, expected] of [
+          [{ reason: "failed" }, "could not be set up"],
+          [{ reason: "blocked" }, "could not be set up"],
+          [{ reason: "stale" }, "moved away from the attached editor"],
+          [{ reason: "busy" }, "Another conversation is using this app"],
+          [
+            { status: "error", code: "invalid_request" },
+            "No eligible editor is attached to this turn",
+          ],
+        ] as const) {
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_prepare_source", {});
+                expect(result.structuredContent).toMatchObject({ prepared: false });
+                expect(text(result)).toContain(expected);
+                expect(text(result)).not.toMatch(/empty|declined|denied/i);
+                expect(invocations).toHaveLength(1);
+              }),
+            [],
+            { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+            {
+              editorTurn: {
+                appId: "excalidraw",
+                prompt: "move the top toolbar to the bottom",
+                runId: RunId.make("run:toolbar"),
+              },
+              paneResponse: () => paneResult,
+            },
+          );
+        }
+      }),
+  );
+
+  it.effect(
+    "reports an unreadable or wrong board as unknown, and only a read empty board as empty",
+    () =>
+      Effect.gen(function* () {
+        for (const [paneResult, expected] of [
+          [undefined, { available: false }],
+          [{ available: false }, { available: false }],
+          [{ applied: false, reason: "wrong-guest" }, { available: false }],
+          [{ elements: [] }, { available: true, elements: [] }],
+        ] as const) {
+          yield* run(
+            ["preview"],
+            (call) =>
+              Effect.gen(function* () {
+                const read = yield* call("agent_native_read_elements", {});
+                expect(read.isError).toBe(false);
+                expect(read.structuredContent).toMatchObject(expected);
+                if (expected.available) return;
+                expect(read.structuredContent).not.toHaveProperty("elements");
+                expect(text(read)).toContain("unknown, not empty");
+                expect(text(read)).toContain("nothing was declined");
+              }),
+            [],
+            undefined,
+            { paneResponse: () => paneResult },
+          );
+        }
+      }),
+  );
+
+  it.effect(
     "declines preparation outside an attached editor, in plan mode or under a restricted ceiling",
     () =>
       Effect.gen(function* () {

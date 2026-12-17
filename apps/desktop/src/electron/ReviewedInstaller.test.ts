@@ -381,3 +381,28 @@ it("reconciles a failed install that a concurrent agent save already applied, so
     expect(job.apply).toHaveBeenCalledTimes(1);
   }
 });
+
+it("reports an app idle only after its running and queued batches finish", async () => {
+  const job = fixture();
+  await expect(job.idle("t3")).resolves.toBeUndefined();
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  job.apply
+    .mockImplementationOnce(() => first.promise)
+    .mockImplementationOnce(() => second.promise);
+  await job.handle("reviewedList");
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await vi.waitFor(() => expect(job.apply).toHaveBeenCalledOnce());
+  await job.handle("reviewedInstall", ["t3:b"]);
+  let idle = false;
+  void job.idle("t3").then(() => {
+    idle = true;
+  });
+  await expect(job.idle("editor")).resolves.toBeUndefined();
+  first.resolve();
+  await vi.waitFor(() => expect(job.apply).toHaveBeenCalledTimes(2));
+  expect(idle).toBe(false);
+  second.resolve();
+  await vi.waitFor(() => expect(idle).toBe(true));
+  expect(job.active("t3")).toBe(false);
+});
