@@ -1135,6 +1135,19 @@ describe("native code windows", () => {
     });
   });
 
+  it("reports not applied when the board is hidden while the capability is still working", async () => {
+    const { win, send, target, page, results } = setup();
+    let finish: (v: object) => void = () => {};
+    capability(
+      win,
+      vi.fn(() => new Promise((resolve) => (finish = resolve))),
+    );
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    page.hidden = true;
+    finish({ id: "rect", textId: "text" });
+    await vi.waitFor(() => expect(results()).toEqual([false]));
+  });
+
   it("refuses honestly without the capability and creates no plain shapes", () => {
     const { send, target, setData, results, port } = setup();
     expect(port.postMessage.mock.calls.findLast(([m]) => m.type === "canvas")?.[0].codeWindow).toBe(

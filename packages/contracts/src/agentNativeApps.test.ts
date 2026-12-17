@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   AppUpdateSuggestion,
   EditorContent,
+  EditorContentRequest,
   WorkspaceAppTurnGrantResult,
 } from "./agentNativeApps.ts";
 
@@ -134,6 +135,7 @@ it("accepts diamonds and triangles in a drawing but not beside a FigCraft frame"
   expect(() => decode({ target, elements: [frame, shape("diamond")] })).toThrow();
 });
 
+const decodeRequest = Schema.decodeUnknownSync(EditorContentRequest);
 it("accepts native code windows in an unframed drawing only", () => {
   const decode = Schema.decodeUnknownSync(EditorContent);
   const target = "12345678-abcd-4000-8012-123456789012";
@@ -168,5 +170,18 @@ it("accepts native code windows in an unframed drawing only", () => {
   expect(() => decode({ target, elements: [frame, window] })).toThrow();
   expect(() =>
     decode({ target, elements: [window, { ...window, type: "rectangle", codeWindow: undefined }] }),
+  ).toThrow();
+  expect(() => decode({ target, elements: [window, window] })).toThrow();
+  expect(() =>
+    decode({ target, placement: { anchor: "arrow", side: "below" }, elements: [window] }),
+  ).toThrow();
+  expect(() =>
+    decodeRequest({
+      operation: "createContent",
+      confirm: true,
+      target,
+      placement: { anchor: "arrow", side: "below" },
+      elements: [window],
+    }),
   ).toThrow();
 });

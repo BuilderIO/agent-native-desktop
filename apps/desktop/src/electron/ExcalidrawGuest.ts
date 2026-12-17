@@ -1173,20 +1173,21 @@ function installDrawing(origin: string, url: string) {
       if (data.elements.some((e: { type?: string }) => e.type === "codeWindow")) {
         const api = codeWindowApi();
         if (!api || data.placement) return result(false);
+        const [e] = data.elements;
+        if (data.elements.length !== 1 || !e.codeWindow) return result(false);
         creatingCodeWindow = true;
         target = null;
+        const started = board();
         void (async () => {
           let applied = true;
           try {
-            for (const e of data.elements) {
-              if (e.type === "codeWindow" && e.codeWindow)
-                await api.create({ ...e.codeWindow, x: e.x, y: e.y, width: e.width });
-            }
+            await api.create({ ...e.codeWindow, x: e.x, y: e.y, width: e.width });
           } catch {
             applied = false;
           }
           creatingCodeWindow = false;
-          result(applied && available());
+          // The font load is asynchronous: the board may have changed or hidden meanwhile.
+          result(applied && available() && board() === started);
           refresh();
         })();
         return;

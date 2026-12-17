@@ -513,6 +513,12 @@ const CanvasElement = Schema.Struct({
       : "A text element needs nonblank text without control characters.";
   }),
 );
+const noCodeWindowPlacement = Schema.makeFilter(
+  (content: { placement?: unknown; elements: ReadonlyArray<{ type: string }> }) =>
+    content.placement !== undefined && content.elements.some((item) => item.type === "codeWindow")
+      ? "Remove placement from the codeWindow. Code windows go at x and y."
+      : undefined,
+);
 export const EditorContent = Schema.Struct({
   placement: Schema.optionalKey(
     Schema.Struct({
@@ -535,7 +541,7 @@ export const EditorContent = Schema.Struct({
         if (items.some((item) => item.type === "codeWindow")) {
           if (items.some((item) => item.type !== "codeWindow"))
             return "Create code windows in their own batch, without other shapes or frames.";
-          if (items.length > 4) return "Create at most 4 code windows at once.";
+          if (items.length > 1) return "Create one code window per call.";
         }
         let frame: typeof CanvasElement.Type | undefined;
         let groupSize = 0;
@@ -585,12 +591,12 @@ export const EditorContent = Schema.Struct({
         return Effect.fail(new SchemaIssue.Composite(issue.ast, [first, ...other]));
       }),
     ),
-});
+}).check(noCodeWindowPlacement);
 export const EditorContentRequest = Schema.Struct({
   ...EditorContent.fields,
   operation: Schema.Literal("createContent"),
   confirm: Schema.Boolean,
-});
+}).check(noCodeWindowPlacement);
 
 /** Asks the visible side chat to build its edited source checkout and reload the running app. */
 export const EditorApplySourceRequest = Schema.Struct({ operation: Schema.Literal("applySource") });
