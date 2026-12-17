@@ -994,3 +994,51 @@ index 2861109..1685886 100644
      /// The width the pill asks for is the width its items take — the groups, Actions, the divider
      /// and the end (the mode switcher, or a board's two buttons), PAD in from either end and one
      /// GAP apart — so its last item ends exactly PAD from its right edge.
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index f4c5c94..2bb2d3d 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -95,7 +95,13 @@ impl FigApp {
+ 
+     /// Show command `id`'s error.
+     pub(crate) fn failed(&mut self, id: &str, e: &figcraft_engine::EngineError) {
+-        let msg = e.to_string();
++        let msg = match e {
++            // Play or Preview with no frame to start from: say what to do, not the engine's parameter error.
++            figcraft_engine::EngineError::BadParams { cmd, msg } if matches!(cmd.as_str(), "proto.present" | "proto.preview") && msg == "no frame to present" => {
++                crate::i18n::tr("Add a frame to play your prototype").to_string()
++            }
++            _ => e.to_string(),
++        };
+         // A plugin's failure text may carry CR or terminal controls: log it escaped.
+         log::warn!("{id}: {}", msg.escape_debug());
+         self.show_error(msg);
+diff --git a/crates/ui-egui/src/present_tests.rs b/crates/ui-egui/src/present_tests.rs
+index 8788317..f7aea04 100644
+--- a/crates/ui-egui/src/present_tests.rs
++++ b/crates/ui-egui/src/present_tests.rs
+@@ -262,3 +262,24 @@ fn full_window_presenter_shares_the_player() {
+     assert!(u.app.ui.preview.is_none());
+     assert!(crate::control::handle(&mut u.app, &u.ctx, "ui.set", &json!({"presentScroll": [0, 1]})).is_err(), "nothing presented");
+ }
++
++#[test]
++fn play_and_preview_without_a_frame_say_what_to_do() {
++    let friendly = Some("Add a frame to play your prototype");
++    for cmd in ["proto.present", "proto.preview"] {
++        let mut u = Ui::new(Session::new());
++        assert!(u.app.run(cmd, json!({})).is_none());
++        assert_eq!(u.app.ui.last_error.as_deref(), friendly, "{cmd}");
++    }
++    // Other failures keep the engine's text.
++    let mut u = Ui::new(Session::new());
++    u.app.run("proto.preview", json!({"start": 987_654}));
++    assert!(u.app.ui.last_error.as_deref().is_some_and(|e| e.contains("proto.preview")), "{:?}", u.app.ui.last_error);
++}
++
++#[test]
++fn play_with_a_frame_opens_the_player_without_an_error() {
++    let (mut u, a, _, _) = setup();
++    assert_eq!(u.app.run("proto.present", json!({})).unwrap()["start"], json!(a));
++    assert_eq!(u.app.ui.last_error, None);
++}
