@@ -194,11 +194,24 @@ diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/compon
          isHoldingSpace = true;
          setCursor(this.interactiveCanvas, CURSOR_TYPE.GRAB);
          event.preventDefault();
+diff --git a/packages/excalidraw/components/Switch.tsx b/packages/excalidraw/components/Switch.tsx
+--- a/packages/excalidraw/components/Switch.tsx
++++ b/packages/excalidraw/components/Switch.tsx
+@@ -29,6 +29,9 @@ export const Switch = ({
+         onChange={() => onChange(!checked)}
+         onKeyDown={(event) => {
+           if (event.key === " ") {
++            // The key toggles here. Without this the browser also clicks on key up and the
++            // switch flips straight back.
++            event.preventDefault();
+             onChange(!checked);
+           }
+         }}
 diff --git a/packages/excalidraw/tests/errorDialogKeyboard.test.tsx b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
 new file mode 100644
 --- /dev/null
 +++ b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,190 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
@@ -365,5 +378,27 @@ new file mode 100644
 +    });
 +    expect(fireEvent.keyDown(document.body, { key: KEYS.SPACE })).toBe(false);
 +    fireEvent.keyUp(document.body, { key: KEYS.SPACE });
++  });
++
++  it("cancels Space on an Export dialog switch so it toggles once, and leaves Space on buttons alone", async () => {
++    await render(<Excalidraw handleKeyboardGlobally={true} />);
++    UI.createElement("rectangle", { size: 100 });
++    act(() => {
++      h.setState({ openDialog: { name: "imageExport" } });
++    });
++    const exportDialog = await waitFor(() => {
++      const dialog = document.querySelector<HTMLElement>(".ImageExportModal");
++      expect(dialog).not.toBeNull();
++      return dialog!.closest<HTMLElement>(".Modal")!;
++    });
++    const toggle = exportDialog.querySelector<HTMLInputElement>(
++      ".Switch input[type='checkbox']",
++    )!;
++    const before = toggle.checked;
++    // A cancelled key down keeps the browser from clicking again on key up.
++    expect(fireEvent.keyDown(toggle, { key: KEYS.SPACE })).toBe(false);
++    await waitFor(() => expect(toggle.checked).toBe(!before));
++    const button = exportDialog.querySelector<HTMLElement>("button")!;
++    expect(fireEvent.keyDown(button, { key: KEYS.SPACE })).toBe(true);
 +  });
 +});
