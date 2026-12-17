@@ -162,6 +162,9 @@ type EditorEditions = ReturnType<
 // Lets a test stand in for parts of the real editor editions.
 const editorHooks = vi.hoisted(() => ({
   wrap: undefined as ((editions: EditorEditions) => EditorEditions) | undefined,
+  options: undefined as Parameters<
+    typeof import("./EditorSourceEditions.ts").createEditorSourceEditions
+  >[1],
 }));
 vi.mock("./EditorSourceEditions.ts", async (importOriginal) => {
   const real = await importOriginal<typeof import("./EditorSourceEditions.ts")>();
@@ -169,6 +172,7 @@ vi.mock("./EditorSourceEditions.ts", async (importOriginal) => {
     ...real,
     createEditorSourceEditions: (...args: Parameters<typeof real.createEditorSourceEditions>) => {
       const editions = real.createEditorSourceEditions(...args);
+      editorHooks.options = args[1];
       return editorHooks.wrap?.(editions) ?? editions;
     },
   };
@@ -1471,6 +1475,111 @@ it.each([
     ]);
   },
 );
+
+describe("progress of a reviewed Get", () => {
+  const apps = ["figcraft", "pdfcraft"] as const;
+  async function standIn() {
+    const emit = (app: string, stage: "downloading" | "building" | null) =>
+      editorHooks.options!.onStage!(app, stage, 1);
+    const gates = new Map(apps.map((app) => [app, Promise.withResolvers<void>()]));
+    editorHooks.wrap = (editions) => ({
+      ...editions,
+      reviewedIds: async () => [...apps],
+      batchPatch: async (id: string) =>
+        (apps as readonly string[]).includes(id)
+          ? ({ text: "patch " + id, drift: false, installed: false, prepared: false } as never)
+          : undefined,
+      ensureReviewed: async () => {},
+      prepare: (async (id: string) => {
+        emit(id, "downloading");
+        await gates.get(id as (typeof apps)[number])!.promise;
+        emit(id, "building");
+        emit(id, null);
+      }) as never,
+      applyReviewed: async () => {},
+    });
+    // Both setups reserve their full download, so a small disk would fail the second.
+    const disk = vi
+      .spyOn((await import("node:fs")).promises, "statfs")
+      .mockResolvedValue({ bavail: 1e9, bsize: 1e3 } as never);
+    const app = await fixture();
+    return {
+      app,
+      emit,
+      gates,
+      [Symbol.asyncDispose]: async () => {
+        await app[Symbol.asyncDispose]();
+        disk.mockRestore();
+      },
+    };
+  }
+  const stagesOf = (owner: Electron.WebContents) =>
+    vi
+      .mocked(owner.send)
+      .mock.calls.filter(([channel]) => channel === "desktop:launcher-get-stage")
+      .map(([, update]) => [update.app, update.stage]);
+  async function ids(
+    app: { handle: (request: never, owner: Electron.WebContents) => Promise<unknown> },
+    owner: Electron.WebContents,
+  ) {
+    const list = (await app.handle({ action: "reviewedList" } as never, owner)) as {
+      reviewedStatus: { items: { id: string; appId: string }[] };
+    };
+    return Object.fromEntries(
+      apps.map((id) => [id, list.reviewedStatus.items.find((row) => row.appId === id)!.id]),
+    );
+  }
+
+  it("reaches the window that asked for a Get of another app, with no T3 shortcut or tab", async () => {
+    await using stand = await standIn();
+    const { app, gates } = stand;
+    const asker = windowOwner();
+    const key = await ids(app, asker);
+    gates.get("figcraft")!.resolve();
+    await app.handle({ action: "reviewedInstall", ids: [key.figcraft!] } as never, asker);
+    await vi.waitFor(() => expect(stagesOf(asker)).toContainEqual(["figcraft", "building"]));
+    expect(stagesOf(asker)).toEqual([
+      ["figcraft", "downloading"],
+      ["figcraft", "building"],
+      ["figcraft", null],
+    ]);
+  });
+
+  it("sends each window only the progress of the app it asked for", async () => {
+    await using stand = await standIn();
+    const { app, gates } = stand;
+    const a = windowOwner();
+    const b = windowOwner();
+    const key = await ids(app, a);
+    await app.handle({ action: "reviewedInstall", ids: [key.figcraft!] } as never, a);
+    await app.handle({ action: "reviewedInstall", ids: [key.pdfcraft!] } as never, b);
+    await vi.waitFor(() => expect(stagesOf(b)).toContainEqual(["pdfcraft", "downloading"]));
+    gates.get("figcraft")!.resolve();
+    gates.get("pdfcraft")!.resolve();
+    await vi.waitFor(() => expect(stagesOf(b)).toContainEqual(["pdfcraft", null]));
+    expect(stagesOf(a).every(([appId]) => appId === "figcraft")).toBe(true);
+    expect(stagesOf(b).every(([appId]) => appId === "pdfcraft")).toBe(true);
+    expect(stagesOf(a)).toContainEqual(["figcraft", "downloading"]);
+  });
+
+  it("sends one window the progress of every app in its request", async () => {
+    await using stand = await standIn();
+    const { app, gates } = stand;
+    const asker = windowOwner();
+    const bystander = windowOwner();
+    const key = await ids(app, asker);
+    await app.handle(
+      { action: "reviewedInstall", ids: [key.figcraft!, key.pdfcraft!] } as never,
+      asker,
+    );
+    await vi.waitFor(() => expect(stagesOf(asker)).toContainEqual(["pdfcraft", "downloading"]));
+    gates.get("figcraft")!.resolve();
+    gates.get("pdfcraft")!.resolve();
+    await vi.waitFor(() => expect(stagesOf(asker)).toContainEqual(["pdfcraft", null]));
+    expect(stagesOf(asker)).toContainEqual(["figcraft", "downloading"]);
+    expect(bystander.send).not.toHaveBeenCalled();
+  });
+});
 
 it("deduplicates a reviewed Get during first open and retries a failed download without setup", async () => {
   await using app = await fixture();

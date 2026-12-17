@@ -1541,8 +1541,12 @@ export function createSourceLauncher(
     const requestApp = request.id ?? "t3";
     const isBackgroundOpen =
       request.action === "open" && (request.background || request.requestId !== undefined);
+    // A reviewed request names mods, not an app. It binds each mod's own app below, so it never
+    // claims T3's progress for the window that asked.
+    const namesMods = request.id === undefined && request.action.startsWith("reviewed");
     if (
       owner &&
+      !namesMods &&
       !owner.isDestroyed() &&
       request.action !== "cancelOpen" &&
       !isBackgroundOpen &&
@@ -1904,6 +1908,19 @@ export function createSourceLauncher(
       action === "reviewedRetry"
     ) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
+      if (
+        action === "reviewedInstall" ||
+        action === "reviewedUpdate" ||
+        action === "reviewedRetry"
+      ) {
+        // Each app's progress goes to the window that asked for it. A job already running for the
+        // app keeps its own window.
+        const rows = await trustedMods();
+        for (const key of ids ?? []) {
+          const appId = rows.find((row) => row.id === key)?.appId;
+          if (appId && !gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
+        }
+      }
       const { reviewedStatus } = await installer.handle(action, ids);
       // Report successful activation even while a later build holds the edition lock.
       // Missing pending metadata alone cannot prove the requested client loaded.
