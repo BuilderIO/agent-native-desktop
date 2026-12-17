@@ -184,6 +184,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
       </TooltipProvider>
     </GTProvider>,
   );
+  await screen.getByRole("tab", { name: "Apps" }).click();
   await screen.getByRole("button", { name: /^Plannotator .*Review a local Markdown plan/ }).click();
   await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
   await expect.element(screen.getByText(/one local plan/)).toBeVisible();

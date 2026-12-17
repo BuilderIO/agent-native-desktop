@@ -39,7 +39,7 @@ it("serves only over a private socket and keeps notes and settings inside the pr
   expect(memos.run.env).toBeUndefined();
 });
 
-it("registers only a manifest id the launcher knows, with Get hidden until it can be edited", () => {
+it("registers only a manifest id the launcher knows, with prompt editing closed", () => {
   expect(isLocalWebId(memos.id)).toBe(true);
   expect(isLocalWebEditable(memos.id)).toBe(false);
 });

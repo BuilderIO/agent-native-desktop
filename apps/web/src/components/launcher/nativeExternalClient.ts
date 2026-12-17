@@ -114,7 +114,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://zed.dev/",
     summary: msg("Edit code in a native GPU-accelerated editor with an isolated profile."),
     category: msg("Developer tools"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
       {
         id: "agent-tasks",
@@ -140,7 +140,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://ghostty.org/",
     summary: msg("Run a fast native macOS terminal with an isolated Agent-Native config."),
     category: msg("Developer tools"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
       {
         id: "assistant-handoff",
