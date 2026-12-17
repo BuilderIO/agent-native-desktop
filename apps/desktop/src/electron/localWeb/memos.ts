@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Builds paths inside the app's private profile folder.
 import * as NodePath from "node:path";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 
@@ -12,13 +13,39 @@ export const journalScript = `(() => {
     const now = new Date();
     return "#journal/" + now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate());
   };
-  const editor = () =>
-    Array.from(document.querySelectorAll("textarea")).find(
-      (field) => field.offsetParent !== null && !field.disabled && !field.readOnly,
-    );
+  const usable = (field) =>
+    field.offsetParent !== null &&
+    (field.isContentEditable || (!field.disabled && !field.readOnly));
+  // Memos writes notes in a rich text box; a plain textarea is its raw text mode.
+  const editors = 'textarea, [role="textbox"][contenteditable="true"]';
+  const editor = () => {
+    const focused = document.activeElement?.closest(editors);
+    if (focused && usable(focused)) return focused;
+    return Array.from(document.querySelectorAll(editors)).find(usable);
+  };
   const write = (field, value) => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  // Typed through the browser's editing commands, so the editor keeps its own state and undo.
+  const append = (field, today) => {
+    if (!field.contains(document.activeElement)) field.focus();
+    if (field.textContent.includes(today)) return;
+    let end = field;
+    while (end.lastElementChild && end.lastElementChild.tagName !== "BR") end = end.lastElementChild;
+    const selection = getSelection();
+    selection.selectAllChildren(end);
+    selection.collapseToEnd();
+    // The editor learns about a moved caret on the next selection change, so type after it has.
+    setTimeout(() => {
+      if (!field.isConnected || field.textContent.includes(today)) return;
+      // Type only where the caret still sits, collapsed inside this same editor.
+      const caret = getSelection();
+      if (!caret.rangeCount || !caret.isCollapsed || !field.contains(caret.anchorNode)) return;
+      if (!field.contains(document.activeElement)) return;
+      const gap = /\\S$/.test(field.textContent) ? " " : "";
+      document.execCommand("insertText", false, gap + today + " ");
+    }, 30);
   };
   document.addEventListener("keydown", (event) => {
     if (event.code !== "KeyJ" || !event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -26,6 +53,7 @@ export const journalScript = `(() => {
     if (!field) return;
     event.preventDefault();
     const today = tag();
+    if (field.isContentEditable) return append(field, today);
     if (!field.value.includes(today)) write(field, (field.value ? field.value.replace(/\\s*$/, "\\n") : "") + today + " ");
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
@@ -84,6 +112,8 @@ export const memos: LocalWebManifest = {
     folders: ["data", "config"],
     ready: "/healthz",
   },
+  promptHint:
+    "Memos is a note app. Notes are cards in a feed with a composer on top and a sidebar of search, tags and filters. Class names change between releases, so prefer tags, roles, aria labels and attributes. Notes are Markdown text and tags start with #.",
   mods: [
     {
       id: "journal-shortcut",

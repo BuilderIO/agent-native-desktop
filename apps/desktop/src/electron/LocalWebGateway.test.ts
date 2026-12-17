@@ -182,3 +182,21 @@ it("inserts mod tags before the head closes, or at the end of a fragment", () =>
   );
   expect(injectMods("<p>x</p>", [])).toBe("<p>x</p>");
 });
+
+it("never lets the browser keep an older copy of a page that mods change", async () => {
+  let on: readonly LocalWebMod[] = [];
+  const { origin, seen } = await gateway({ mods: () => on });
+  const page = { ...authed, accept: "text/html", "if-none-match": "stock" };
+  await get(origin, "/", page);
+  expect(seen.at(-1)!.headers["if-none-match"]).toBe("stock");
+  on = mods;
+  const modded = await get(origin, "/", {
+    ...page,
+    "if-modified-since": "Wed, 16 Dec 2026 00:00:00 GMT",
+  });
+  expect(seen.at(-1)!.headers["if-none-match"]).toBeUndefined();
+  expect(seen.at(-1)!.headers["if-modified-since"]).toBeUndefined();
+  expect(modded.headers["cache-control"]).toBe("no-store");
+  expect(modded.headers.etag).toBeUndefined();
+  expect(modded.body).toContain("/__local-web/quick.js");
+});

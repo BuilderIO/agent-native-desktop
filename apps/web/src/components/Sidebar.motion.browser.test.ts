@@ -32,4 +32,21 @@ describe("sidebar list motion", () => {
 
     expect(above.getBoundingClientRect().top).toBe(before);
   });
+
+  it("places the first rows to arrive in an empty list without entering animation", async () => {
+    await using screen = await render(null);
+    const list = document.createElement("ul");
+    list.style.cssText = "position: relative; margin: 0; padding: 0; list-style: none";
+    screen.container.append(list);
+    const motion = createSidebarListMotion(list);
+    using _motion = { [Symbol.dispose]: () => motion.dispose() };
+    motion.update(true);
+
+    const row = document.createElement("li");
+    row.style.height = "32px";
+    list.append(row);
+    motion.update(true);
+
+    expect(row.getAnimations()).toHaveLength(0);
+  });
 });

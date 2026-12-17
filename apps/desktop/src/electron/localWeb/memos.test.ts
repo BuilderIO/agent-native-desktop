@@ -76,7 +76,10 @@ function page(initial: string, visible = true) {
     },
     HTMLTextAreaElement: TextArea,
     Event: class {
-      constructor(readonly type: string) {}
+      readonly type: string;
+      constructor(type: string) {
+        this.type = type;
+      }
     },
     Date: Today,
   });
@@ -106,4 +109,100 @@ it("leaves other keys, other modifiers and hidden editors alone", () => {
   const hidden = page("", false);
   expect(hidden.press({ code: "KeyJ", altKey: true })).toBe(false);
   expect(hidden.field.value).toBe("");
+});
+
+function richPage(text: string) {
+  const handlers: Array<(event: Record<string, unknown>) => void> = [];
+  const timers: Array<() => void> = [];
+  const commands: Array<[string, boolean, string]> = [];
+  const caret = { rangeCount: 1, isCollapsed: true, anchorNode: null as unknown };
+  const body = {};
+  const other = { contains: () => false, closest: () => null };
+  const field = {
+    isContentEditable: true,
+    isConnected: true,
+    offsetParent: {},
+    textContent: text,
+    lastElementChild: null,
+    tagName: "DIV",
+    contains: (node: unknown) => node === field || node === body,
+    focus: () => {
+      doc.activeElement = field;
+    },
+    closest: () => field,
+  };
+  caret.anchorNode = field;
+  const doc = {
+    activeElement: field as unknown,
+    addEventListener: (_: string, handler: (event: Record<string, unknown>) => void) =>
+      handlers.push(handler),
+    querySelectorAll: () => [field],
+    execCommand: (...args: [string, boolean, string]) => commands.push(args),
+  };
+  class Today extends Date {
+    constructor() {
+      super(2026, 11, 4, 9);
+    }
+  }
+  NodeVM.runInNewContext(journalScript, {
+    document: doc,
+    getSelection: () => ({
+      ...caret,
+      selectAllChildren: () => {},
+      collapseToEnd: () => {},
+    }),
+    setTimeout: (callback: () => void) => timers.push(callback),
+    HTMLTextAreaElement: Object,
+    Event: Object,
+    Date: Today,
+  });
+  const press = () => {
+    let prevented = false;
+    handlers[0]!({ code: "KeyJ", altKey: true, preventDefault: () => (prevented = true) });
+    return prevented;
+  };
+  return { field, doc, other, caret, commands, timers, press };
+}
+
+it("types the tag into Memos' rich text editor through the browser's own editing command", () => {
+  const { commands, timers, press } = richPage("Ideas");
+  expect(press()).toBe(true);
+  expect(commands).toEqual([]);
+  timers.forEach((run) => run());
+  expect(commands).toEqual([["insertText", false, " #journal/2026-12-04 "]]);
+});
+
+it("adds no leading gap to an empty editor and never adds the tag twice", () => {
+  const empty = richPage("");
+  empty.press();
+  empty.timers.forEach((run) => run());
+  expect(empty.commands).toEqual([["insertText", false, "#journal/2026-12-04 "]]);
+  const tagged = richPage("Done #journal/2026-12-04 ");
+  tagged.press();
+  tagged.timers.forEach((run) => run());
+  expect(tagged.commands).toEqual([]);
+});
+
+it("writes nothing if focus, the selection or the editor changes before the delayed command", () => {
+  const moved = richPage("Ideas");
+  moved.press();
+  moved.doc.activeElement = moved.other;
+  moved.timers.forEach((run) => run());
+  const ranged = richPage("Ideas");
+  ranged.press();
+  ranged.caret.isCollapsed = false;
+  ranged.timers.forEach((run) => run());
+  const elsewhere = richPage("Ideas");
+  elsewhere.press();
+  elsewhere.caret.anchorNode = elsewhere.other;
+  elsewhere.timers.forEach((run) => run());
+  const detached = richPage("Ideas");
+  detached.press();
+  detached.field.isConnected = false;
+  detached.timers.forEach((run) => run());
+  const empty = richPage("Ideas");
+  empty.press();
+  empty.caret.rangeCount = 0;
+  empty.timers.forEach((run) => run());
+  for (const run of [moved, ranged, elsewhere, detached, empty]) expect(run.commands).toEqual([]);
 });

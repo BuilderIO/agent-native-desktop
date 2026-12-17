@@ -66,27 +66,45 @@ the listener is missing, the PostHog page cannot sign in at all.
 Anything that can run script inside the PostHog page itself, including a mod, can still read what
 the signed-in project returns. It cannot read a token.
 
+## Claude and Codex use the same sign-in
+
+PostHog's MCP server (`mcp.posthog.com`, `mcp-eu.posthog.com`) takes the same OAuth bearer as the
+API: it introspects the token against PostHog and hides the tools whose scopes the token lacks. It
+has no audience binding in its source, so Desktop's bearer works there without a second sign-in.
+
+- `PosthogMcpProxy.ts` listens on `127.0.0.1` (random port, per-run secret in the path), adds the
+  bearer from `PosthogAuth.bearer()`, retries once with a forced refresh on a 401, and streams the
+  answer back. The caller's own `Authorization` is dropped. It writes its URL to
+  `posthog-mcp.json` in the state directory and removes it on exit.
+- The backend (`PosthogMcpEndpoint.ts`) reads that file and asks `/status`. Only when Desktop is
+  signed in does it register a `posthog` server for Claude (`mcpServers`) and Codex
+  (`mcp_servers.posthog`) at the start of each turn. Signed out, nothing is added and the
+  provider's own PostHog sign-in works as before. Signing in takes effect on the next turn.
+- Claude stops announcing "PostHog tools need a sign-in" for a plugin PostHog server while Desktop
+  covers it.
+- No token reaches a provider process, a config value or a log.
+
+Tools that need a scope outside the list above (feature flags, experiments, surveys) stay hidden
+until that scope is added and the person signs in again. Not verified against a real account.
+
 ## Scopes
 
 Read and write, because PostHog here is a working app: adding a chart to a dashboard, saving an
 insight and switching dark mode all change data. PostHog treats `x:write` as also allowing
 `x:read`, so each object is requested once.
 
-- Write: `user`, `dashboard`, `insight`, `insight_variable`, `event_definition`,
-  `property_definition`, `action`, `cohort`, `annotation`, `group`, `person`, `file_system`,
-  `file_system_shortcut` and `health_issue`.
-- Read: `organization`, `project` and `query`. `query` has no write scope upstream, so running and
+- Write: every product object the app's tabs call: the core analytics objects (`user`, `dashboard`, `insight`, `insight_variable`, `event_definition`, `property_definition`, `action`, `cohort`, `annotation`, `group`, `person`, `file_system`, `file_system_shortcut`, `health_issue`) and the product areas (`conversation`, `session_recording`, `session_recording_playlist`, `error_tracking`, `feature_flag`, `experiment`, `survey`, `early_access_feature`, `notebook`, `alert`, `hog_function`, `warehouse_table`, `warehouse_view`, `external_data_source`, `export`, `batch_export`, `endpoint`, `subscription`, `logs`, `llm_analytics`, `web_analytics` and more, see `posthogScopes`).
+- Read: `organization`, `project`, `query`, `activity_log`, `plugin`, `event`, `ingestion_warning`, `element` and `uploaded_media`. `query` has no write scope upstream, so running and
   cancelling a query need only `query:read`.
 
 `file_system`, `group` and `health_issue` load the app shell (the Files sidebar, group names and the
 status banner). Without `file_system:read` the sidebar raises unhandled errors. `user:write` is what
-lets `PATCH /api/users/@me/` save settings such as dark mode. Billing and conversations stay out,
-and so does the `*` wildcard. Add a scope only after a request for it returns 403 on a real
+lets `PATCH /api/users/@me/` save settings such as dark mode. Billing, organization members, access control and internal scopes stay out,
+and so does the `*` wildcard. The list was taken from PostHog's OpenAPI schema (`/api/schema/`): registration silently drops a name PostHog does not know, so a typo fails quietly. Add a scope only after a request for it returns 403 on a real
 dashboard, and re-authorize, because scopes do not change on refresh. The list was checked against
 a fake that enforces scopes per viewset and method, not against PostHog.
 
-Installs that signed in before write scopes were requested keep their read-only grant. Signing out
-and in again opens PostHog's consent page with the full list.
+A saved sign-in records the scope list it asked for. When that differs from the current list (an app update added scopes), the main process drops the session and the stale registration, revokes the old refresh token, and the page shows the sign-in screen with "PostHog needs new permissions. Sign in again." One click reconnects with the full list.
 
 The host proxy forwards `GET`, `HEAD`, `POST`, `PATCH`, `PUT` and `DELETE` to the signed-in
 region's `/api/`. It does not decide what may change: PostHog does, from the granted scopes. Any

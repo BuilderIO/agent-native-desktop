@@ -1823,6 +1823,11 @@ body {
   --workspace-topbar-height: 46px;
 }
 
+/* Fullscreen hides macOS traffic lights, so controls return to the corner across every surface. */
+.electron-macos[data-window-fullscreen] {
+  --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);
+}
+
 /* Keep native window controls clear when navigation becomes a sheet. */
 :is(.electron-macos, .electron-windows) [data-mobile="true"]:has(> [data-app-sidebar]) {
   max-width: min(320px, 90vw);

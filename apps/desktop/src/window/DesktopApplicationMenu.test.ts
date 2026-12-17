@@ -408,6 +408,10 @@ describe("DesktopApplicationMenu", () => {
       }
       const reload = viewMenu.submenu.find((item) => item.label === "Reload App");
       assert.equal(reload?.accelerator, undefined);
+      assert.isUndefined(
+        viewMenu.submenu.find((item) => item.accelerator === "CmdOrCtrl+R"),
+        "Cmd+R belongs to workspaceApp.reload, not a shell reload item",
+      );
       if (typeof reload?.click !== "function") {
         throw new Error("Expected Reload menu item to have a click handler.");
       }

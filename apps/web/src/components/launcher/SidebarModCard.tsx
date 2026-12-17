@@ -67,7 +67,7 @@ function InstallAction({
       {action.ready ? <InstalledMod /> : <ReviewedButton item={item} action={action} />}
       {!action.pending && !action.adapt && (
         <>
-          {undo && (
+          {detail && undo && (
             <Button
               size="sm-pill"
               variant="secondary"
@@ -105,6 +105,7 @@ export function SidebarModCard({
 }) {
   const { item, summary, promoId } = listing;
   const error = useReviewedError(item);
+  const action = <InstallAction item={item} mods={mods} detail={!onSelect} />;
   return (
     <ModCard
       name={item.name}
@@ -112,7 +113,8 @@ export function SidebarModCard({
       promoId={promoId}
       onDetail={onSelect}
       detailOnly={!onSelect}
-      action={<InstallAction item={item} mods={mods} detail={!onSelect} />}
+      action={action}
+      installedStatus={item.installed && action}
       error={error}
     >
       <ReviewedModDetails listing={listing} />

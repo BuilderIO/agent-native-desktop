@@ -14,7 +14,13 @@ const compactCount = new Intl.NumberFormat(undefined, {
 export const repo = (app: ArtcraftApp) => app.source.replace(/^https:\/\/github\.com\//, "");
 export const starCount = (app?: ArtcraftApp) =>
   stars[app ? (app.id === "t3" ? app.id : repo(app)) : frameworkRepo];
-export function GitHubStars({ app }: { readonly app?: ArtcraftApp }) {
+export function GitHubStars({
+  app,
+  showFramework = false,
+}: {
+  readonly app?: ArtcraftApp;
+  readonly showFramework?: boolean;
+}) {
   const gt = useGT();
   const count = starCount(app);
   if (count === undefined) return null;
@@ -30,7 +36,7 @@ export function GitHubStars({ app }: { readonly app?: ArtcraftApp }) {
         }
       >
         {app ? null : (
-          <span className="sr-only @min-[20rem]/store-copy:not-sr-only">{gt("Framework")}</span>
+          <span className={showFramework ? undefined : "sr-only"}>{gt("Framework")}</span>
         )}
         <span className="sr-only">{description}</span>
         <StarIcon aria-hidden="true" className="size-3" />
@@ -59,7 +65,7 @@ const websites = new Map([
   ["memos", "https://usememos.com/"],
   ["syncthing", "https://syncthing.net/"],
   ["orca", "https://orca.dev/"],
-  ["blender", "https://www.blender.org/"],
+  ["sculta", "https://sculta.org/"],
   ["appflowy", "https://appflowy.com/"],
   ["mailspring", "https://getmailspring.com/"],
   ["dbeaver", "https://dbeaver.io/"],

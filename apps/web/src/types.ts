@@ -73,6 +73,8 @@ export function isVideoAttachment(attachment: ChatFileAttachment): boolean {
 }
 
 export interface ChatMessage {
+  /** The editor item a mention comment was written about; shown as a chip in the bubble. */
+  readonly appSelection?: { readonly kind: string; readonly title: string } | undefined;
   readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
   readonly id: MessageId;
   readonly role: "user" | "assistant" | "system";

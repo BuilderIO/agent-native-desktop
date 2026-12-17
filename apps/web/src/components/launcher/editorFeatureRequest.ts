@@ -6,16 +6,34 @@ import { t3App } from "./library";
 import { hasT3, source } from "./sourceClient";
 import type { usePreparedSourceChat } from "./useSourceChat";
 
-// T3 has its own managed checkout outside the editor source catalog.
-export function editorFeatureTarget(id: string, prompt: string) {
-  if (!isEditorFeatureRequest(id, prompt)) return undefined;
-  if (id === t3App.id) return hasT3 ? t3App : undefined;
-  return editorSourceById(id);
+// Only a direct request starts a listing. While it is open, follow-ups refine that listing.
+function listingIntent(prompt: string, open: boolean) {
+  if (open) return "refine" as const;
+  const text = prompt.trim().replace(/\s+/g, " ");
+  if (
+    /^(?:please )?publish (?:this |my |a )?(?:custom )?mod(?:[.!]?$| (?:for|with|called|named) )/i.test(
+      text,
+    ) ||
+    /^(?:please )?publish (?:(?:this|that)(?: change)?|my (?:last )?change) as (?:a )?(?:custom )?mod[.!]?$/i.test(
+      text,
+    )
+  )
+    return "create" as const;
+  return undefined;
+}
+
+export function editorFeatureTarget(id: string, prompt: string, listingOpen = false) {
+  const listing = listingIntent(prompt, listingOpen);
+  if (!listing && !isEditorFeatureRequest(id, prompt)) return undefined;
+  // T3 has its own managed checkout outside the editor source catalog.
+  const target = id === t3App.id ? (hasT3 ? t3App : undefined) : editorSourceById(id);
+  return target && { id: target.id, name: target.name, listing };
 }
 
 // Match the owner of a control, not another app named as an export destination.
 function namesControl(request: string, name: string) {
   const app = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`\\bbutton in (?:the )?${app}\\b`).test(request)) return true;
   return new RegExp(
     `\\b${app}(?:'s)? (?:labell?ed )?(?:toolbar|sidebar|(?:\\w+ )?menu)\\b|` +
       `\\b(?:toolbar(?: button)?|sidebar|menu(?: item)?) (?:in|to|for|of|at the (?:top|bottom) of) (?:the )?${app}\\b`,
@@ -44,9 +62,8 @@ function isEditorFeatureRequest(id: string, prompt: string) {
   )
     return false;
 
-  const owners = [...editorSourceSpecs, t3App].filter((editor) =>
-    namesControl(request, editor.name),
-  );
+  const editors = [...editorSourceSpecs, t3App];
+  const owners = editors.filter((editor) => namesControl(request, editor.name));
   if (owners.some((editor) => editor.id !== id)) return false;
 
   // A labeled toolbar might be artwork. Require a named owner and a real menu control.
@@ -63,6 +80,32 @@ function isEditorFeatureRequest(id: string, prompt: string) {
   }
 
   if (/^let (?:me|us) (?:know|see|show|explain|draw|sketch|place)\b/.test(request)) return false;
+
+  // A button drawn on the canvas can have the same name as an app control.
+  const buttonOwner =
+    /^change (?:the )?(.+?) so (?:[\w-]+ )*button (?:reads|says|displays)\b/.exec(request)?.[1] ??
+    /^(?:make|change) (?:[\w.…-]+ )*button (?:in|on) (?:the )?(.+?)(?:'s home screen)? (?:to )?(?:read|say|display)\b/.exec(
+      request,
+    )?.[1];
+  if (
+    buttonOwner &&
+    /\b(?:selected|(?:on|in|inside) (?:(?:the|this|my|a) )?(?:canvas|frame|drawing|board|selection))\b/.test(
+      request,
+    )
+  )
+    return false;
+
+  const target =
+    buttonOwner ??
+    /^(?:edit|change) (?:the )?(.+?) source(?: code)? so \S/.exec(request)?.[1] ??
+    /^customize (?:the |this )?(.+?)(?: app| editor)? (?:in code\b|so \S)/.exec(request)?.[1];
+  if (target) {
+    return (
+      target === "app" ||
+      target === "editor" ||
+      editors.some((editor) => editor.id === id && editor.name.toLowerCase() === target)
+    );
+  }
 
   // Requests for an ongoing capability need not name the UI used to invoke it.
   if (
@@ -119,14 +162,15 @@ export async function startEditorFeature(
   current: () => boolean,
   send: ReturnType<typeof usePreparedSourceChat>,
   activeWorkspace?: string,
+  onPreparing?: () => void,
 ) {
   const id = request.appId;
   if (!current()) return "stale";
   let workspace = activeWorkspace;
   if (!workspace) {
-    const prepared = await source(
-      id === t3App.id ? { action: "prepare" } : { action: "editorPrepare", id },
-    );
+    const operation =
+      id === t3App.id ? { action: "prepare" as const } : { action: "editorPrepare" as const, id };
+    const prepared = await (onPreparing ? source(operation, onPreparing) : source(operation));
     if (!current()) return "stale";
     if (prepared.setupIssue === "cancelled") return "cancelled";
     if (prepared.blocked === "identity") return "blocked";
@@ -135,10 +179,15 @@ export async function startEditorFeature(
   }
 
   // Check against the saved edition without copying its diff into chat.
-  const { draftDigest } = await source({ action: "sourceDraft", id, workspace });
+  const { draftDigest, proposalStamp } = await source({ action: "sourceDraft", id, workspace });
   if (!current()) return "stale";
   if (draftDigest === undefined) return "failed";
   if (draftDigest) return "dirty";
-  await send({ ...request, workspace, isCurrent: current });
+  await send({
+    ...request,
+    workspace,
+    isCurrent: current,
+    baseline: { digest: draftDigest, stamp: proposalStamp },
+  });
   return "started";
 }

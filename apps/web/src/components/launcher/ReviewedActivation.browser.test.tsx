@@ -15,11 +15,15 @@ const host = vi.hoisted(() => ({
     pendingMods: ReadonlySet<string>;
   }>,
   source: vi.fn(),
+  close: vi.fn(),
+  restore: vi.fn(),
 }));
 vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: host.tabs }),
   t3App: { id: "t3" },
   didReloadT3: vi.fn(),
+  closeEditor: host.close,
+  restoreEditorTab: host.restore,
 }));
 vi.mock("./sourceClient", () => ({ source: host.source }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
@@ -85,7 +89,7 @@ it("shows local refresh progress until the tab acknowledges the saved drawing", 
   expect(screen.container.textContent).not.toMatch(/reopen|installed/i);
   expect(screen.getByRole("button").query()).toBeNull();
   await screen.rerender(view(new Set()));
-  await expect.element(screen.getByText("Installed", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Manage", { exact: true })).toBeVisible();
   expect(screen.getByRole("progressbar").query()).toBeNull();
   expect(host.source).not.toHaveBeenCalled();
 });
@@ -116,7 +120,7 @@ it("allows the queue to drain and restores manual guidance if the guest never co
   expect(screen.getByRole("progressbar").query()).toBeNull();
   expect(host.source).not.toHaveBeenCalled();
   await screen.rerender(view(new Set()));
-  expect(screen.container.textContent).toContain("Installed");
+  expect(screen.container.textContent).toContain("Manage");
   expect(screen.container.textContent).not.toMatch(/reopen/i);
 });
 
@@ -125,4 +129,27 @@ it("keeps the existing guidance for a website drawing", async () => {
   await expect.element(screen.getByText("Reopen to finish updating")).toBeVisible();
   expect(screen.container.textContent).toContain("Save your work");
   expect(screen.getByRole("progressbar").query()).toBeNull();
+});
+
+it("reopens an app with unsaved mod changes from the notice", async () => {
+  host.close.mockClear();
+  host.restore.mockClear();
+  await using screen = await render(view(new Set([id]), { drawer: true }));
+  await screen.getByRole("button", { name: "Reopen" }).click();
+  expect(host.close).toHaveBeenCalledWith("excalidraw");
+  expect(host.restore).toHaveBeenCalledWith("excalidraw", true);
+});
+
+it("reloads PostHog once on its saved build after an automatic save", async () => {
+  const reload = vi.fn();
+  const pending = new Set(["posthog:buttons"]);
+  host.busy = true;
+  const posthog = () => <ReviewedActivation appId="posthog" pending={pending} onReload={reload} />;
+  await using screen = await render(posthog());
+  expect(reload).not.toHaveBeenCalled();
+  host.busy = false;
+  await screen.rerender(posthog());
+  await screen.rerender(posthog());
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(host.source).not.toHaveBeenCalledWith({ action: "reopenT3" });
 });

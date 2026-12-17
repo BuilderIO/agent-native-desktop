@@ -9,6 +9,7 @@ import type {
   RuntimeRequestId,
 } from "@t3tools/contracts";
 
+import { addAgentChatTab } from "~/chatSidebarTabs";
 import { readThreadShell } from "~/state/entities";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -31,8 +32,8 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
 });
 
 /**
- * The real chat APIs, driven without touching the router: a job's thread is created silently
- * and sits in the chat list; the visible route never changes and nothing runs on a model
+ * The real chat APIs, driven without touching the router: a job's thread is created without
+ * navigating and opens as a chat tab beside the active app; the visible route never changes and nothing runs on a model
  * until the user asks.
  */
 export const modJobGateway: ModJobGateway = {
@@ -69,6 +70,7 @@ export const modJobGateway: ModJobGateway = {
         options,
       ),
     );
+    addAgentChatTab({ environmentId, threadId });
     return { environmentId, threadId };
   },
   async sendTurn(thread, text, context?: OrchestrationMessageContext) {

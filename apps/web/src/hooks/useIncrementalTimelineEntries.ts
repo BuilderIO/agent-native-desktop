@@ -1,7 +1,7 @@
 import { groupActionReceipts } from "@t3tools/client-runtime/work-log/action-receipt";
 import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";
-import { hideAlwaysOnWakeNoise } from "../components/alwaysOn/hideWakeNoise";
+import { hideAlwaysOnWakeNoise, showMentionComments } from "../components/alwaysOn/hideWakeNoise";
 import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   type TimelineEntriesInput,
@@ -26,7 +26,7 @@ const presentedEntries = new WeakMap<
 >();
 
 function presentEntries(projection: TimelineEntriesProjection) {
-  const entries = hideAlwaysOnWakeNoise(projection.entries);
+  const entries = showMentionComments(hideAlwaysOnWakeNoise(projection.entries));
   const cached = presentedEntries.get(entries);
   if (cached !== undefined) return cached;
   const grouped = groupActionReceipts(entries, (entry) =>

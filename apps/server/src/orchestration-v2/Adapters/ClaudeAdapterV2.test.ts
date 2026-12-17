@@ -775,6 +775,38 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     assert.isFalse(overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD));
   });
 
+  it("adds Desktop's PostHog proxy only when one is signed in, and never in desktop smoke", () => {
+    const mcpSession = mcpSessionFor(ThreadId.make("thread-claude-posthog"));
+    const posthogMcpUrl = "http://127.0.0.1:4321/run-secret/mcp";
+    const signedIn = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession,
+      readOnlySandbox: false,
+      posthogMcpUrl,
+    });
+    assert.deepEqual(signedIn.mcpServers?.posthog, { type: "http", url: posthogMcpUrl });
+    assert.isDefined(signedIn.mcpServers?.["t3-code"]);
+    assert.isUndefined(
+      ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }).mcpServers
+        ?.posthog,
+    );
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession: undefined,
+        readOnlySandbox: false,
+        posthogMcpUrl,
+      }).mcpServers,
+      { posthog: { type: "http", url: posthogMcpUrl } },
+    );
+    assert.isUndefined(
+      ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession,
+        readOnlySandbox: false,
+        posthogMcpUrl,
+        desktopSmoke: true,
+      }).mcpServers?.posthog,
+    );
+  });
+
   it("keeps only T3's MCP server and disables Claude account connectors in desktop smoke", () => {
     const threadId = ThreadId.make("thread-claude-desktop-smoke");
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({

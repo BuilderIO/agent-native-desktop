@@ -1,5 +1,11 @@
 import { expect, it, vi } from "vite-plus/test";
-import { REPLY_FAILED, editorAnswer, editorFailure, watchEditorAnswer } from "./editorReply";
+import {
+  REPLY_FAILED,
+  editorAnswer,
+  editorFailure,
+  plainTextReply,
+  watchEditorAnswer,
+} from "./editorReply";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type {
@@ -74,6 +80,18 @@ it("requires successful completion of the exact addressed run for an unphased an
   ).toBeNull();
   expect(
     editorAnswer([request, row({ ...plain.item }, "other")], ref, "delivery", [run]),
+  ).toBeNull();
+});
+
+it("still delivers an unphased answer followed by a sign-in notice in the same run", () => {
+  const notice = row({ type: "system_notice", message: "posthog tools need a sign-in" });
+  expect(
+    editorAnswer([request, plain, notice, row({ type: "checkpoint" })], ref, "delivery", [run]),
+  ).toBe("Violet");
+  expect(
+    editorAnswer([request, plain, row({ type: "command_execution" }), notice], ref, "delivery", [
+      run,
+    ]),
   ).toBeNull();
 });
 
@@ -158,3 +176,15 @@ it.each(["failed", "interrupted", "cancelled", "rolled_back"])(
     expect(send).toHaveBeenCalledTimes(1);
   },
 );
+
+it("removes literal markdown marks from a FigCraft pin reply", () => {
+  expect(plainTextReply("The frame is **Juniper** at `309x192`.")).toBe(
+    "The frame is Juniper at 309x192.",
+  );
+  expect(plainTextReply("## Summary\n\n*Italic* and __bold__ and ~~gone~~\n* one\n> quote")).toBe(
+    "Summary\n\nItalic and bold and gone\n- one\nquote",
+  );
+  expect(plainTextReply("See [docs](https://x.dev/a) and 2 * 3 * 4, snake_case_name")).toBe(
+    "See docs (https://x.dev/a) and 2 * 3 * 4, snake_case_name",
+  );
+});

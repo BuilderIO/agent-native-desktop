@@ -1,7 +1,7 @@
 import { editorPatchIntents } from "@agent-native/shell/editorSources";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import {
-  ArrowUpRightIcon,
+  ApertureIcon,
   AudioLinesIcon,
   BracesIcon,
   BrushIcon,
@@ -19,7 +19,6 @@ import {
   StarIcon,
   TableIcon,
 } from "lucide-react";
-import { Button } from "../ui/button";
 
 const ideas = new Map(
   Object.entries({
@@ -39,9 +38,11 @@ const ideas = new Map(
     ],
     figcraft: [
       {
-        name: msg("Classic tools"),
+        name: msg("Classic UI"),
         capture: "figcraft-classic" as const,
-        patchSummary: msg("Move labeled tools above the canvas with flyouts that open below."),
+        patchSummary: msg(
+          "Dock the tools in a top bar with Layers on the left and Design on the right, like classic Figma.",
+        ),
         icon: PanelsTopLeftIcon,
         instructions: editorPatchIntents.figcraft,
       },
@@ -65,6 +66,16 @@ const ideas = new Map(
         patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions: editorPatchIntents.photocraft,
+      },
+      {
+        name: msg("Darkroom Layout"),
+        patchSha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+        patchSummary: msg(
+          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
+        ),
+        icon: ApertureIcon,
+        instructions:
+          "Add a Darkroom workspace and open on it once: Layers, Channels and Paths in a sidebar at the start edge, the tools in a column at the end edge with Properties beside them, and the canvas between. Pair it with a graphite Darkroom theme. Keep every tool, panel, shortcut and Window › Workspace choice working, so Essentials is one click away.",
       },
       {
         name: msg("Masked adjustment"),
@@ -138,13 +149,13 @@ const ideas = new Map(
       },
       {
         name: msg("Fixed Dark Mode"),
-        patchSha256: "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+        patchSha256: "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
         patchSummary: msg(
-          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
+          "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
         ),
         icon: MoonIcon,
         instructions:
-          "Follow the host color scheme in the embedded editor. Use a neutral dark canvas for the default white background and show ink, swatches and images without color filters. Preserve custom backgrounds, saved colors and exports.",
+          "Follow the host color scheme in the embedded editor. Flip the board with invert(100%) hue-rotate(180deg) so white becomes true black and images stay un-inverted. In dark mode the color picker hex input shows and accepts the displayed color. Preserve saved colors and exports.",
       },
       {
         name: msg("Editable tables"),
@@ -206,43 +217,4 @@ export function editorPatchIdea(appId: string, sha256?: string) {
     if ("patchSummary" in idea && !("patchSha256" in idea)) return idea;
   }
   return null;
-}
-
-export function SourceModIdeas({
-  appId,
-  appName,
-  onChoose,
-}: {
-  appId: string;
-  appName: string;
-  onChoose: (idea: { name: string; instructions: string }) => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const options = ideas.get(appId);
-  if (!options) return null;
-  return (
-    <section className="space-y-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{gt("Draft with agent")}</h3>
-      {options.map(({ name, icon: Icon, instructions }) => (
-        <Button
-          key={instructions}
-          size="compact"
-          variant="ghost"
-          className="w-full justify-start"
-          onClick={() =>
-            onChoose({
-              name: m(name),
-              // Draft rows use the first line of the prompt as their title.
-              instructions: `${m(name)} · ${appName}\n\nEdit the local app source to implement this mod. ${instructions}\n\nFollow the workspace instructions, reuse native controls and keep unrelated changes intact. Leave the diff for my review. Do not commit, publish or deploy.`,
-            })
-          }
-        >
-          <Icon />
-          <span className="ms-1 flex-1 truncate text-left">{m(name)}</span>
-          <ArrowUpRightIcon className="text-muted-foreground" />
-        </Button>
-      ))}
-    </section>
-  );
 }

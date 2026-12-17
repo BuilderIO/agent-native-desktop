@@ -4729,6 +4729,21 @@
     },
     " app left its page and was stopped"
   ],
+  "796b81c4875c4feb": [
+    "The ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " app needs a newer ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " server on this environment. Update the server to use it."
+  ],
   "5ef18e4d39b398bf": [
     "Unable to load the ",
     {
@@ -5910,7 +5925,6 @@
     }
   ],
   "e03642e49bf7d42e": "Customize the code editor and agent workspace.",
-  "817cec1d8c1b54e9": "Model, animate and render 3D scenes.",
   "eed32d4aa5749c52": "Write and organize notes and docs on this Mac.",
   "1c367a7b752ece3d": "Browse and query databases.",
   "fcc9f3b4635936b1": "Edit a video on a timeline and preview it locally.",

@@ -23,6 +23,7 @@ import {
   openLocalApp,
   readLocalApps,
   recordLaunch,
+  isChatShown,
   setEditor,
   setAppPaneHidden,
   setPickerOpen,
@@ -63,7 +64,7 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
   const thread = useThreadRouteTarget();
   const sideTools = useOfferedSideTools();
   const entries = useWorkspaceAppEntries();
-  const { library, styleWorkspace, sideChat, panel, busy, error } = useLibrary();
+  const { library, styleWorkspace, sideChat, panel, modsBesideChat, busy, error } = useLibrary();
   const workspace = useWorkspaceApp();
   const mode = useWorkspaceAppMode();
   const [opening, setOpening] = useState<App | null>(null);
@@ -111,7 +112,9 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
   async function launch(app: App, retry = false) {
     if (busy || (opening && "appId" in opening)) return;
     const follow = thread !== null && !styleWorkspace;
-    const collapsed = workspace ? mode === "fullPage" : sideChat && panel !== "chat";
+    const collapsed = workspace
+      ? mode === "fullPage"
+      : sideChat && !isChatShown({ panel, modsBesideChat });
     setOpening(app);
     if ("appId" in app) {
       recordLaunch(app.profileId);

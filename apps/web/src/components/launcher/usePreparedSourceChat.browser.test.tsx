@@ -11,7 +11,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore, readComposerDraftPrompt } from "~/composerDraftStore";
 import { activeEditorChat, activeCraftChat, activeSourceChat, setEditor } from "./library";
-import { preparedSourceWorkspace } from "./sourceTurn";
+import { preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { usePreparedSourceChat } from "./useSourceChat";
 
@@ -157,6 +157,71 @@ it.each([true, false])(
     expect(readComposerDraftPrompt(f.target)).toBe("unfinished note");
   },
 );
+
+it("keeps the publish request and screenshot refinement in the same app chat", async () => {
+  using f = fixture(false);
+  await using _screen = await render(f.element);
+  setEditor("posthog", true);
+  const workspace = "/tmp/managed/posthog";
+  for (const [listing, prompt] of [
+    ["create", "Publish this as a mod"],
+    ["refine", "Use 🪶 and show the new buttons in the first screenshot."],
+  ] as const) {
+    await f.chat.current!({
+      ...request,
+      title: "PostHog",
+      appId: "posthog",
+      workspace,
+      prompt,
+      listing,
+    });
+    const { input } = f.start.mock.calls.at(-1)![0];
+    expect(input.threadId).toBe(ref.threadId);
+    expect(input.bootstrap).toBeUndefined();
+    expect(input.message.text).toContain(prompt);
+    expect(input.message.context).toMatchObject({
+      records: [
+        {
+          payload: {
+            appId: "posthog",
+            note: expect.stringContaining(
+              listing === "create" ? "just the saved change" : "Preserve the selected patch",
+            ),
+          },
+        },
+      ],
+    });
+    expect(input.message.context).toMatchObject({
+      records: [
+        {
+          payload: {
+            note: expect.stringContaining(
+              "Do not change the app, commit, submit, upload or publish",
+            ),
+          },
+        },
+      ],
+    });
+    expect(input.message.context).toMatchObject({
+      records: [
+        {
+          payload: {
+            note: expect.stringContaining("representative screenshots with synthetic data"),
+          },
+        },
+      ],
+    });
+    expect(input.message.context).toMatchObject({
+      records: [{ payload: { note: expect.stringContaining(".agent-native-mod-guide.md") } }],
+    });
+    expect(JSON.stringify(input.message.context)).not.toContain("agent_native_apply_source");
+    expect(preparedSourceWorkspace(input.message.messageId, "posthog")).toBe(workspace);
+    expect(sourceBaseline(input.message.messageId, "posthog", workspace)?.listingRequested).toBe(
+      true,
+    );
+  }
+  expect(readComposerDraftPrompt(f.target)).toBe("unfinished note");
+});
 
 it("scopes a prepared T3 feature to one message in the original Auto chat", async () => {
   using f = fixture(false);

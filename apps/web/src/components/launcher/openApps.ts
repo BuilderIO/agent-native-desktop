@@ -64,6 +64,18 @@ export const openApps: readonly ArtcraftApp[] = [
     source: "https://github.com/drawdb-io/drawdb",
   },
   {
+    id: "sculta",
+    name: "Sculta",
+    get summary() {
+      return m(msg("Model 3D parts for web and printing, then export .glb, .stl or .step."));
+    },
+    get category() {
+      return m(msg("3D", { $context: "application category" }));
+    },
+    url: "https://sculta.org/",
+    source: "https://github.com/wrong-nebula/sculta",
+  },
+  {
     id: "markmap",
     name: "Markmap",
     get summary() {

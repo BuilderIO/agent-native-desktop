@@ -184,3 +184,112 @@ it("forwards Cmd+Option+C from an app guest to the Browser menu action", () => {
     "browser.open",
   );
 });
+
+it.each([
+  { focus: "launcher editor iframe", sent: true },
+  { focus: "host page", sent: false },
+])("forwards Cmd+R from the $focus in the host window only for a subframe", ({ sent }) => {
+  const mainFrame = {};
+  const guest = Object.assign(new NodeEvents.EventEmitter(), {
+    mainFrame,
+    focusedFrame: sent ? {} : mainFrame,
+  });
+  const owner = {
+    isDestroyed: () => false,
+    webContents: guest as unknown as WebContents,
+  };
+  Object.assign(guest, { focus: vi.fn(), send: vi.fn() });
+  const reload: PreviewForwardedShortcut = {
+    command: "workspaceApp.reload",
+    shortcut: {
+      key: "r",
+      modKey: true,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    },
+  };
+  forwardWorkspaceAppShortcuts(
+    guest as unknown as WebContents,
+    owner as unknown as BrowserWindow,
+    () => [reload],
+    "darwin",
+  );
+  const event = { defaultPrevented: false, preventDefault: vi.fn() };
+  guest.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "r",
+    code: "KeyR",
+    meta: true,
+    control: false,
+    shift: false,
+    alt: false,
+    isComposing: false,
+    isAutoRepeat: false,
+  });
+  expect(event.preventDefault).toHaveBeenCalledTimes(sent ? 1 : 0);
+  expect((guest as unknown as { send: ReturnType<typeof vi.fn> }).send).toHaveBeenCalledTimes(
+    sent ? 1 : 0,
+  );
+});
+
+it.each([
+  { key: "[", code: "BracketLeft", shift: false, command: "navigation.back" as const, sent: true },
+  {
+    key: "]",
+    code: "BracketRight",
+    shift: false,
+    command: "navigation.forward" as const,
+    sent: true,
+  },
+  { key: "{", code: "BracketLeft", shift: true, command: "navigation.back" as const, sent: false },
+  {
+    key: "}",
+    code: "BracketRight",
+    shift: true,
+    command: "navigation.forward" as const,
+    sent: false,
+  },
+])(
+  "Cmd+[ and Cmd+] from an app guest: $key shift=$shift",
+  ({ key, code, shift, command, sent }) => {
+    const guest = new NodeEvents.EventEmitter();
+    const owner = {
+      isDestroyed: () => false,
+      webContents: { focus: vi.fn(), send: vi.fn() },
+    };
+    const shortcut: PreviewForwardedShortcut = {
+      command,
+      shortcut: {
+        key: command === "navigation.back" ? "[" : "]",
+        modKey: true,
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      },
+    };
+    forwardWorkspaceAppShortcuts(
+      guest as unknown as WebContents,
+      owner as unknown as BrowserWindow,
+      () => [shortcut],
+      "darwin",
+    );
+    const event = { defaultPrevented: false, preventDefault: vi.fn() };
+    guest.emit("before-input-event", event, {
+      type: "keyDown",
+      key,
+      code,
+      meta: true,
+      control: false,
+      shift,
+      alt: false,
+      isComposing: false,
+      isAutoRepeat: false,
+    });
+    if (sent)
+      expect(owner.webContents.send).toHaveBeenCalledExactlyOnceWith(MENU_ACTION_CHANNEL, command);
+    else expect(owner.webContents.send).not.toHaveBeenCalled();
+  },
+);

@@ -8,7 +8,11 @@ import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-ex
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
 const repoEnv = loadRepoEnv();
-const domTests = ["src/preview/PickPreload.test.ts", "src/electron/GuestRecovery.test.ts"];
+const domTests = [
+  "src/preview/PickPreload.test.ts",
+  "src/electron/GuestRecovery.test.ts",
+  "src/electron/T3SidebarUpdate.test.ts",
+];
 
 // Install only bundle externals; the server bundle already carries its dependency tree.
 const isMainProcessExternal = (id: string) =>
@@ -151,9 +155,10 @@ export default defineConfig({
       define: publicConfigDefine,
       entry: ["src/preload.ts"],
       deps: {
-        // Sandboxed preloads cannot resolve imports inside ASAR; bundle Clerk's bridge.
+        // Bundle runtime imports because sandboxed preloads cannot resolve them inside ASAR.
         alwaysBundle: (id) =>
           id === "@agent-native/shell/workspaceBridge" ||
+          id === "@t3tools/shared/localWebApps" ||
           id === "@clerk/electron" ||
           id.startsWith("@clerk/electron/"),
       },

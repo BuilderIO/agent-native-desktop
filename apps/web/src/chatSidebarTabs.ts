@@ -4,7 +4,12 @@ import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { useComposerDraftStore } from "./composerDraftStore";
-import { copyTabsForNewChat } from "./launcherThreadTabs";
+import {
+  copyTabsForNewChat,
+  threadSelection,
+  useLauncherThreads,
+  visitThreadTabs,
+} from "./launcherThreadTabs";
 
 type ChatSidebarTabsState = {
   /** Chats open as tabs in one sidebar, in order, keyed by the first chat's thread key. */
@@ -98,4 +103,20 @@ export function newSideChatOptions(fromKey: string | null, environmentId: Enviro
       if (fromKey) addChatSidebarTab(fromKey, scopedThreadKey({ environmentId, threadId }));
     },
   };
+}
+
+/**
+ * An agent run started for the person (a mod install, an adaptation) opens as a tab beside the
+ * chat they are in, with the same open apps, so it is always visible and repliable.
+ */
+export function addAgentChatTab(ref: ScopedThreadRef) {
+  const from = threadSelection.current;
+  const key = scopedThreadKey(ref);
+  if (!from || from === key) return;
+  const threads = useLauncherThreads.getState();
+  const source = threads.get(from);
+  if (source?.active && !threads.get(key)) {
+    visitThreadTabs(key, { ...source, tabs: [...source.tabs], chat: true });
+  }
+  addChatSidebarTab(from, key);
 }
