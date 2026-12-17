@@ -21,6 +21,23 @@ async function setup(root: string) {
   return { apps, id, workspace, index, metadata };
 }
 
+it("keeps the launcher name across saves, restarts and undo without changing the source", async () => {
+  await using root = await temp();
+  const { apps, id, index, metadata } = await setup(root.path);
+  await expect(apps.rename(id, "Calendar")).rejects.toThrow("Save");
+  await apps.save(id, await apps.preview(id));
+  for (const name of [" ", "A\nB", "x".repeat(101)])
+    await expect(apps.rename(id, name)).rejects.toThrow("name");
+  await NodeFSP.writeFile(index, "second");
+  const preview = await apps.preview(id);
+  await apps.rename(id, "  Calendar  ");
+  await apps.save(id, preview);
+  expect(await launcher(root.path).list()).toMatchObject([{ name: "Calendar" }]);
+  await apps.rollback(id);
+  expect(await apps.list()).toMatchObject([{ name: "Calendar" }]);
+  expect(await NodeFSP.readFile(metadata, "utf8")).toBe('{"name":"Planner"}');
+});
+
 it("asks new apps to restore saved data before rendering defaults", async () => {
   await using root = await temp();
   const { workspace } = await launcher(root.path).create();

@@ -12,6 +12,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import {
   NATIVE_EXTERNAL_APP_MANIFESTS,
@@ -166,8 +167,16 @@ async function verifyApp(
   const appEvidenceDir = NodePath.join(evidenceRoot, id);
   await NodeFSP.mkdir(appEvidenceDir, { recursive: true, mode: 0o700 });
 
-  const workRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), `an-native-e2e-${id}-`));
-  const syntheticHome = NodePath.join(workRoot, "synthetic-home");
+  // Chromium on macOS cannot always issue sandbox extensions for a bundle inside $TMPDIR.
+  const scratch =
+    id === "brave" ? NodePath.join(NodeOS.homedir(), "Library", "Caches") : NodeOS.tmpdir();
+  const workRoot = await NodeFSP.mkdtemp(
+    NodePath.join(scratch, id === "brave" ? "an-" : `an-native-e2e-${id}-`),
+  );
+  const syntheticHome =
+    id === "brave"
+      ? await NodeFSP.mkdtemp("/private/tmp/an-b-")
+      : NodePath.join(workRoot, "synthetic-home");
   const syntheticTmp = NodePath.join(workRoot, "synthetic-tmp");
   await Promise.all([
     NodeFSP.mkdir(syntheticHome, { recursive: true, mode: 0o700 }),
@@ -205,7 +214,7 @@ async function verifyApp(
         return child;
       },
       fetchImpl: fetch,
-      systemSearchPaths: { zed: [], ghostty: [] },
+      systemSearchPaths: { [id]: [] },
     },
   );
 
@@ -249,7 +258,7 @@ async function verifyApp(
       await stopOwnedPid(firstPid);
     }
 
-    // 3. Apply both starter mods + observe real workflow & settings effects.
+    // 3. Apply starter mods + observe real workflow & settings effects.
     const modIds = manifest.mods.map((mod) => mod.id);
     for (const modId of modIds) {
       await apps.setMod(id, modId, true);
@@ -261,7 +270,104 @@ async function verifyApp(
       );
     }
 
-    if (id === "ghostty") {
+    if (id === "zen" || id === "brave") {
+      const layout = NodePath.join(afterMods.editableWorkspace, "layout.json");
+      const readLayout = () =>
+        NodeFS.existsSync(layout) ? NodeFSP.readFile(layout, "utf8") : undefined;
+      const original = await readLayout();
+      const session = await apps.prepareEdit(id);
+      if (session.workspace !== NodePath.join(workRoot, id, "layout"))
+        throw new Error("Expected a separate layout workspace.");
+      const edit = id === "zen" ? { sidebarMaxWidth: 327 } : { showHomeButton: true };
+      await NodeFSP.writeFile(layout, JSON.stringify(edit));
+      const reapply = modIds[0]!;
+      await apps.setMod(id, reapply, true);
+      const hasEdit = async () => {
+        if (id === "zen") {
+          const prefs = await NodeFSP.readFile(
+            NodePath.join(profileDir, "zen-profile/user.js"),
+            "utf8",
+          );
+          return prefs.includes('user_pref("zen.view.sidebar-expanded.max-width", 327);');
+        }
+        const prefs = JSON.parse(
+          await NodeFSP.readFile(
+            NodePath.join(profileDir, "user-data/Default/Preferences"),
+            "utf8",
+          ),
+        );
+        return prefs.browser?.show_home_button === true;
+      };
+      if (!(await hasEdit())) throw new Error("Layout edit did not reach the isolated browser.");
+      const { args, env } = manifest.buildLaunch(profileDir, minimalEnv);
+      const page = NodePath.join(workRoot, "fixture.html");
+      await NodeFSP.writeFile(
+        page,
+        "<!doctype html><title>QA</title><h1>Agent-Native browser check</h1>",
+      );
+      for (const phase of ["edited", "restored"] as const) {
+        if (phase === "restored") {
+          await apps.rollbackEdit(id);
+          if ((await hasEdit()) || (await readLayout()) !== original)
+            throw new Error("Undo did not restore layout.");
+        }
+        const photo = NodePath.join(appEvidenceDir, phase + ".png");
+        const url = NodeURL.pathToFileURL(page).href;
+        if (id === "zen") {
+          await execFileAsync(execPath, [...args, "--headless", "--screenshot", photo, url], {
+            env,
+            timeout: 45000,
+            killSignal: "SIGKILL",
+          });
+        } else {
+          const { chromium } = await import("playwright-core");
+          const rootFlag = args.find((arg) => arg.startsWith("--user-data-dir="));
+          if (!rootFlag) throw new Error("Missing test profile");
+          // Sparkle asks about automatic updates on the second launch, even headless.
+          // Keep the preference process-local. Playwright rejects the separate NO argument.
+          const wrapper = NodePath.join(workRoot, "launch-brave");
+          await NodeFSP.writeFile(
+            wrapper,
+            '#!/bin/sh\nexec "$QA_BRAVE" -SUEnableAutomaticChecks NO "$@"\n',
+            { mode: 0o700 },
+          );
+          const context = await chromium.launchPersistentContext(
+            rootFlag.slice("--user-data-dir=".length),
+            {
+              executablePath: wrapper,
+              // Chromium counts the Cocoa preference value as a startup target.
+              ignoreDefaultArgs: ["about:blank"],
+              chromiumSandbox: true,
+              headless: true,
+              args: [...args.filter((arg) => arg !== rootFlag), "--disable-gpu"],
+              // Keep Chromium IPC socket paths short.
+              env: {
+                ...env,
+                QA_BRAVE: execPath,
+                TMPDIR: NodeOS.tmpdir(),
+                USER: NodeOS.userInfo().username,
+                LOGNAME: NodeOS.userInfo().username,
+              },
+              timeout: 30000,
+            },
+          );
+          try {
+            const tab = await context.newPage();
+            await tab.goto(url);
+            await tab.getByRole("heading", { name: "Agent-Native browser check" }).waitFor();
+            await tab.screenshot({ path: photo });
+          } finally {
+            await context.close();
+          }
+        }
+        const rendered = (await NodeFSP.stat(photo)).size > 1024;
+        steps.push({
+          step: "headless_" + phase,
+          ok: rendered,
+          detail: { enabledMods: afterMods.enabledMods },
+        });
+      }
+    } else if (id === "ghostty") {
       const resolvedMods = await readGhosttyResolvedConfig(
         execPath,
         profileDir,
@@ -336,93 +442,96 @@ async function verifyApp(
       });
     }
 
-    // 4. Prompt edit snapshot + visible settings edit + observe change + undo (rollback).
-    const editSession = await apps.prepareEdit(id);
-    if (!editSession.status.canRollbackEdit) {
-      throw new Error(`${manifest.name} prepareEdit did not enable rollback.`);
+    if (id === "zed" || id === "ghostty") {
+      // 4. Prompt edit snapshot + visible settings edit + observe change + undo (rollback).
+      const editSession = await apps.prepareEdit(id);
+      if (!editSession.status.canRollbackEdit) {
+        throw new Error(`${manifest.name} prepareEdit did not enable rollback.`);
+      }
+
+      if (id === "ghostty") {
+        const userFile = NodePath.join(profileDir, "user.ghostty");
+        await NodeFSP.appendFile(userFile, "\nfont-size = 17\nwindow-padding-x = 24\n", "utf8");
+        const resolvedEdited = await readGhosttyResolvedConfig(
+          execPath,
+          profileDir,
+          syntheticHome,
+          syntheticTmp,
+        );
+        await NodeFSP.writeFile(
+          NodePath.join(appEvidenceDir, "ghostty-show-config-edited.txt"),
+          resolvedEdited,
+        );
+        if (
+          !resolvedEdited.includes("font-size = 17") ||
+          !resolvedEdited.includes("window-padding-x = 24")
+        ) {
+          throw new Error(
+            "Ghostty edited user.ghostty did not take visible effect in +show-config.",
+          );
+        }
+        const rolledBack = await apps.rollbackEdit(id);
+        const resolvedRestored = await readGhosttyResolvedConfig(
+          execPath,
+          profileDir,
+          syntheticHome,
+          syntheticTmp,
+        );
+        await NodeFSP.writeFile(
+          NodePath.join(appEvidenceDir, "ghostty-show-config-restored.txt"),
+          resolvedRestored,
+        );
+        if (rolledBack.canRollbackEdit || resolvedRestored.includes("window-padding-x = 24")) {
+          throw new Error("Ghostty rollbackEdit failed to restore pre-edit config.");
+        }
+        steps.push({
+          step: "prompt_edit_and_rollback",
+          ok: resolvedRestored.includes("window-padding-x = 14"),
+          detail: {
+            workspace: editSession.workspace,
+            canRollbackAfterUndo: rolledBack.canRollbackEdit,
+          },
+        });
+      } else {
+        const settingsPath = NodePath.join(profileDir, "config", "settings.json");
+        const edited = JSON.parse(await NodeFSP.readFile(settingsPath, "utf8")) as Record<
+          string,
+          unknown
+        >;
+        edited.buffer_font_size = 18;
+        edited.theme = "One Light";
+        await NodeFSP.writeFile(settingsPath, `${JSON.stringify(edited, null, 2)}\n`);
+        await NodeFSP.copyFile(
+          settingsPath,
+          NodePath.join(appEvidenceDir, "zed-settings-edited.json"),
+        );
+        if (gui) {
+          await apps.launch(id);
+          const secondPid = spawnedPids.at(-1);
+          if (secondPid) await waitForRunningCommand(secondPid, profileDir, minimalEnv);
+          await stopOwnedPid(secondPid);
+        }
+
+        const rolledBack = await apps.rollbackEdit(id);
+        const restoredRaw = await NodeFSP.readFile(settingsPath, "utf8");
+        await NodeFSP.writeFile(
+          NodePath.join(appEvidenceDir, "zed-settings-restored.json"),
+          restoredRaw,
+        );
+        if (rolledBack.canRollbackEdit || restoredRaw.includes('"buffer_font_size": 18')) {
+          throw new Error("Zed rollbackEdit failed to restore pre-edit settings.json.");
+        }
+        steps.push({
+          step: "prompt_edit_and_rollback",
+          ok: restoredRaw.includes('"show": "never"'),
+          detail: {
+            workspace: editSession.workspace,
+            canRollbackAfterUndo: rolledBack.canRollbackEdit,
+          },
+        });
+      }
     }
-
-    if (id === "ghostty") {
-      const userFile = NodePath.join(profileDir, "user.ghostty");
-      await NodeFSP.appendFile(userFile, "\nfont-size = 17\nwindow-padding-x = 24\n", "utf8");
-      const resolvedEdited = await readGhosttyResolvedConfig(
-        execPath,
-        profileDir,
-        syntheticHome,
-        syntheticTmp,
-      );
-      await NodeFSP.writeFile(
-        NodePath.join(appEvidenceDir, "ghostty-show-config-edited.txt"),
-        resolvedEdited,
-      );
-      if (
-        !resolvedEdited.includes("font-size = 17") ||
-        !resolvedEdited.includes("window-padding-x = 24")
-      ) {
-        throw new Error("Ghostty edited user.ghostty did not take visible effect in +show-config.");
-      }
-      const rolledBack = await apps.rollbackEdit(id);
-      const resolvedRestored = await readGhosttyResolvedConfig(
-        execPath,
-        profileDir,
-        syntheticHome,
-        syntheticTmp,
-      );
-      await NodeFSP.writeFile(
-        NodePath.join(appEvidenceDir, "ghostty-show-config-restored.txt"),
-        resolvedRestored,
-      );
-      if (rolledBack.canRollbackEdit || resolvedRestored.includes("window-padding-x = 24")) {
-        throw new Error("Ghostty rollbackEdit failed to restore pre-edit config.");
-      }
-      steps.push({
-        step: "prompt_edit_and_rollback",
-        ok: resolvedRestored.includes("window-padding-x = 14"),
-        detail: {
-          workspace: editSession.workspace,
-          canRollbackAfterUndo: rolledBack.canRollbackEdit,
-        },
-      });
-    } else {
-      const settingsPath = NodePath.join(profileDir, "config", "settings.json");
-      const edited = JSON.parse(await NodeFSP.readFile(settingsPath, "utf8")) as Record<
-        string,
-        unknown
-      >;
-      edited.buffer_font_size = 18;
-      edited.theme = "One Light";
-      await NodeFSP.writeFile(settingsPath, `${JSON.stringify(edited, null, 2)}\n`);
-      await NodeFSP.copyFile(
-        settingsPath,
-        NodePath.join(appEvidenceDir, "zed-settings-edited.json"),
-      );
-      if (gui) {
-        await apps.launch(id);
-        const secondPid = spawnedPids.at(-1);
-        if (secondPid) await waitForRunningCommand(secondPid, profileDir, minimalEnv);
-        await stopOwnedPid(secondPid);
-      }
-
-      const rolledBack = await apps.rollbackEdit(id);
-      const restoredRaw = await NodeFSP.readFile(settingsPath, "utf8");
-      await NodeFSP.writeFile(
-        NodePath.join(appEvidenceDir, "zed-settings-restored.json"),
-        restoredRaw,
-      );
-      if (rolledBack.canRollbackEdit || restoredRaw.includes('"buffer_font_size": 18')) {
-        throw new Error("Zed rollbackEdit failed to restore pre-edit settings.json.");
-      }
-      steps.push({
-        step: "prompt_edit_and_rollback",
-        ok: restoredRaw.includes('"show": "never"'),
-        detail: {
-          workspace: editSession.workspace,
-          canRollbackAfterUndo: rolledBack.canRollbackEdit,
-        },
-      });
-    }
-
-    // 5. Undo both starter mods + remove managed app while preserving isolated user data.
+    // 5. Undo starter mods + remove managed app while preserving isolated user data.
     for (const modId of modIds) {
       await apps.setMod(id, modId, false);
     }
@@ -445,6 +554,7 @@ async function verifyApp(
     for (const pid of spawnedPids) {
       await stopOwnedPid(pid);
     }
+    if (id === "brave") await NodeFSP.rm(syntheticHome, { recursive: true, force: true });
     await NodeFSP.rm(workRoot, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -462,7 +572,7 @@ function parseArgs(argv: readonly string[]): {
     if (flag === "--app") {
       const value = argv[++i];
       if (!value || value.startsWith("--")) {
-        throw new Error("Missing value for --app (expected zed, ghostty or all).");
+        throw new Error("Missing value for --app (expected zed, ghostty, zen, brave or all).");
       }
       target = value;
     } else if (flag === "--evidence-dir") {
@@ -477,7 +587,7 @@ function parseArgs(argv: readonly string[]): {
       gui = false;
     } else {
       throw new Error(
-        `Unknown argument: ${flag}. Supported flags: --app <zed|ghostty|all>, --evidence-dir <dir>, --cli-only (default), --gui.`,
+        `Unknown argument: ${flag}. Supported flags: --app <zed|ghostty|zen|brave|all>, --evidence-dir <dir>, --cli-only (default), --gui.`,
       );
     }
   }

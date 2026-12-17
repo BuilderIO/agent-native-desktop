@@ -108,6 +108,14 @@
   background: linear-gradient(125deg, #ffe9be, #ffb15d);
   color: #46250f;
 }
+.cover[data-art="zen"] {
+  background: linear-gradient(125deg, #faf3dc, #ffb299);
+  color: #55261e;
+}
+.cover[data-art="brave"] {
+  background: linear-gradient(125deg, #302253, #623998);
+  color: #fff;
+}
 .cover[data-art="zed"] {
   background: linear-gradient(125deg, #1c304a, #466c84);
   color: #ffffff;
@@ -184,6 +192,30 @@
   width: 51%;
   max-height: none;
 }
+.hero {
+  grid-auto-columns: 100%;
+}
+.hero .feature {
+  height: 100%;
+}
+.hero .screen {
+  object-fit: cover;
+  object-position: top;
+  border-radius: 9px 9px 0 0;
+}
+@container (width >= 390px) {
+  .hero .feature {
+    padding-inline-end: calc(60% + clamp(16px, 3cqw, 32px));
+    min-height: clamp(180px, 30cqw, 300px);
+  }
+  .hero .screen {
+    top: 11%;
+    transform: none;
+    width: 56%;
+    max-width: none;
+    height: 89%;
+  }
+}
 .appBadge {
   position: absolute;
   bottom: 0;
@@ -208,6 +240,10 @@
   .cover:has(.action) .coverName {
     margin-inline-end: 4rem;
   }
+  .hero .cover:has(.action) .coverName {
+    /* Reserve the action's height and its 3px offset before the pitch. */
+    min-height: 33px;
+  }
   .screen,
   [data-mod] .screen {
     position: relative;
@@ -217,6 +253,13 @@
     max-width: none;
     width: 100%;
     margin: 14px 0 16px;
+  }
+  .hero .coverPitch {
+    margin-bottom: 14px;
+  }
+  .hero .screen {
+    margin-block: auto 0;
+    aspect-ratio: 2 / 1;
   }
   .action {
     top: 19px;

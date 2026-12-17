@@ -6,6 +6,7 @@ import { render } from "../../../test/render";
 import { WindowModeMenu } from "./WindowModeMenu";
 
 const mocks = vi.hoisted(() => ({
+  subscribe: vi.fn<(listener: (separate: boolean) => void) => () => void>(),
   call: vi.fn(
     async (_request: { action: string; nativeWindowMode?: string }) =>
       ({}) as Record<string, unknown>,
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./sourceClient", () => ({
   hasT3: true,
   hasT3Shortcut: false,
-  subscribeToT3Window: () => () => {},
+  subscribeToT3Window: mocks.subscribe,
   source: mocks.call,
 }));
 
@@ -67,6 +68,14 @@ it("offers only embedded and separate window for T3", async () => {
   await expect.element(option("Embedded")).toHaveAttribute("aria-checked", "true");
   await option("Separate window").click();
   expect(mocks.call).toHaveBeenCalledWith({ action: "pop" });
+  await menuClosed();
+  mocks.subscribe.mock.calls.at(-1)![0](true);
+  await trigger().click();
+  await expect.element(option("Separate window")).toHaveAttribute("aria-checked", "true");
+  option("Embedded").element().focus();
+  await userEvent.keyboard("{Enter}");
+  await menuClosed();
+  expect(mocks.call).toHaveBeenLastCalledWith({ action: "dock" });
 });
 
 it("renders nothing for apps without window modes", async () => {

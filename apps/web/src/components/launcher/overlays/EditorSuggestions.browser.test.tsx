@@ -43,7 +43,7 @@ it("offers T3 prompts in its source checkout and keeps the draft through a canva
     await using screen = await render(surface(root));
     const t3Heading = screen.getByText("What would you change in T3 Code?");
     expect(t3Heading.element()).toBeVisible();
-    expect(screen.getByText("How should the canvas look?").query()).toBeNull();
+    expect(screen.getByText("Make a mod for Draw").query()).toBeNull();
     expect(activeSourceChat(root)).toBe("t3");
     expect(editorForSend(undefined, "local")).toMatchObject({ id: "t3", modWorkspace: true });
     await screen.getByRole("button", { name: "Make thread rows slimmer" }).click();
@@ -53,6 +53,10 @@ it("offers T3 prompts in its source checkout and keeps the draft through a canva
     expect(store.getComposerDraft(target)?.prompt).toBe("Make thread rows slimmer");
     expect(screen.getByRole("group").query()).toBeNull();
     await act(() => store.setPrompt(target, ""));
+    await expect.element(screen.getByText("Make a mod for Draw")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Show Draw in grayscale" }))
+      .toBeVisible();
     await screen.getByRole("button", { name: "Increase canvas contrast" }).click();
     expect(pick).toHaveBeenLastCalledWith("Increase canvas contrast");
     await act(() => {

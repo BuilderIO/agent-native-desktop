@@ -29,7 +29,7 @@ import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json"
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { checkBundledStock, writeStockManifest } from "./EditorStock.ts";
-import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
+import { createSourceLauncher, resolveBundledEditorDir, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
@@ -869,6 +869,10 @@ it("opens a created app through an isolated origin and persists exactly the prev
     throw new Error("Expected app preview.");
   await expect(app.handle({ action: "localSave", id })).rejects.toThrow("Preview");
   await app.handle({ action: "localSave", id, reviewedUrl: candidate.url });
+  await app.handle({ action: "localRename", id, displayName: "My planner" });
+  expect(await app.handle({ action: "localList" })).toMatchObject({
+    apps: [{ id, name: "My planner" }],
+  });
   const reopened = await app.handle({ action: "localOpen", id });
   expect(reopened).toHaveProperty("url", expect.stringContaining(".localapp.invalid/"));
   expect(await app.handle({ action: "localList" })).toMatchObject({ apps: [{ id }] });
@@ -1119,6 +1123,22 @@ it("warns once and serves the verified earlier build across status, document and
     await app.dispose();
   }
 });
+
+it.each(["src/electron", "dist-electron"])(
+  "finds editor mods and stock builds from %s",
+  async (layout) => {
+    await using repo = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editors-"));
+    const desktopDir = NodePath.join(repo.path, "apps/desktop");
+    const moduleDir = NodePath.join(desktopDir, layout);
+    const mods = NodePath.join(repo.path, "agent-native/mods/squoosh");
+    const stock = NodePath.join(desktopDir, "prod-resources/editor-defaults/squoosh");
+    await NodeFSP.mkdir(mods, { recursive: true });
+    await NodeFSP.mkdir(stock, { recursive: true });
+
+    expect(resolveBundledEditorDir("editor-mods", "squoosh", moduleDir)).toBe(mods);
+    expect(resolveBundledEditorDir("editor-defaults", "squoosh", moduleDir)).toBe(stock);
+  },
+);
 
 it("opens a verified release build before any source setup and refuses a mismatched one", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stock-"));
@@ -1855,6 +1875,9 @@ it("keeps Picker pending through busy work, a close veto and a failed load until
     const pending = async () =>
       (await list()).items.filter((item) => "reopenRequired" in item).map((item) => item.id);
     expect(await pending()).toEqual([id]);
+    const attempt = async () => (await list()).items.find((row) => row.id === id)?.attempt;
+    const saved = await attempt();
+    expect(saved).toMatchObject({ requestedId: id, operation: "install", phase: "committed" });
     desktop.status.mockResolvedValueOnce({
       saved: true,
       updatePending: false,
@@ -1874,10 +1897,12 @@ it("keeps Picker pending through busy work, a close veto and a failed load until
     expect(desktop.rollback).not.toHaveBeenCalled();
     expect(await pending()).toEqual([id]);
     expect(await list()).not.toMatchObject({ t3Current: true });
+    expect(await attempt()).toEqual(saved);
     await expect(reopen()).resolves.toMatchObject({ reopened: true });
     expect(desktop.load).toHaveBeenLastCalledWith("combined", "combined");
     expect(await pending()).toEqual([]);
     expect(await list()).toMatchObject({ t3Current: true });
+    expect(await attempt()).toEqual({ ...saved, phase: "activated" });
   } finally {
     desktop.current.mockResolvedValue(undefined);
     desktop.installedPatches.mockResolvedValue([]);

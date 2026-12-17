@@ -34,7 +34,6 @@ import {
   isGitDesktopApp,
   isNativeApp,
   setPickerOpen,
-  toggleDrawer,
   isChatShown,
   liveTab,
   setTabEdition,
@@ -273,7 +272,6 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   } = useLibrary();
   const workspaceApp = useWorkspaceApp();
   const drawer = panel === "mods";
-  const editorPane = useRef<HTMLDivElement>(null);
   const enabled = useLauncherPreview();
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
@@ -470,8 +468,6 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
           {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
           <div
-            ref={editorPane}
-            tabIndex={-1}
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
           >
             {tabs.map(({ app, url, version, photo, pendingMods, buildDraft }) => (
@@ -613,18 +609,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           !isNativeApp(tab.app) &&
           (!isAppTab(tab.app.id) || isSourceEditableEditor(tab.app.id)) &&
           tab.app.id !== "t3" ? (
-            <EditorModStore
-              key={tab.app.id}
-              tab={tab}
-              onGoToApp={() => {
-                toggleDrawer();
-                const pane = editorPane.current;
-                const frame = pane?.querySelector<HTMLElement>(
-                  "[data-style-tab]:not(.hidden) iframe",
-                );
-                (frame ?? pane)?.focus({ preventScroll: true });
-              }}
-            />
+            <EditorModStore key={tab.app.id} tab={tab} />
           ) : null}
           {show && pickerOpen ? (
             <div className="absolute inset-0 z-10 bg-background">

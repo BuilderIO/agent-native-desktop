@@ -201,6 +201,7 @@ export function SimpleOnboardingPage({
         summary
           ? {
               plan: summary.id,
+              instanceId: summary.instanceId,
               selection: resolvePreferredModelSelectionForPlan(summary, defaultModelSelection),
             }
           : undefined,
