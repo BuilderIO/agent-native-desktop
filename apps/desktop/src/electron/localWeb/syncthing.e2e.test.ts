@@ -124,6 +124,40 @@ async function expectPrivateByDefault(client: GatewayClient, home: string) {
   expect(sockets.filter((line) => /UDP/.test(line))).toEqual([]);
   for (const line of sockets.filter((entry) => /LISTEN/.test(entry)))
     expect(line).toMatch(/127\.0\.0\.1:\d+ \(LISTEN\)/);
+  for (const line of sockets.filter((entry) => /ESTABLISHED|SYN_SENT/.test(entry)))
+    expect(line).toMatch(/127\.0\.0\.1:\d+->127\.0\.0\.1:\d+/);
+  return pid!;
+}
+
+interface FolderStatus {
+  readonly state: string;
+  readonly localFiles: number;
+  readonly localBytes: number;
+  readonly localDeleted: number;
+}
+
+// Waits on the app's own event stream between reads, so it never sleeps on a clock.
+async function waitStatus(
+  client: GatewayClient,
+  folder: string,
+  done: (status: FolderStatus) => boolean,
+) {
+  let since = 0;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const status: FolderStatus = JSON.parse(
+      (await client.get(`/rest/db/status?folder=${folder}`)).text,
+    );
+    if (status.state === "idle" && done(status)) return status;
+    const events = JSON.parse(
+      (
+        await client.get(
+          `/rest/events?events=StateChanged,LocalIndexUpdated&since=${since}&timeout=3`,
+        )
+      ).text,
+    );
+    since = events.at(-1)?.id ?? since;
+  }
+  throw new Error("The folder never reached the expected state.");
 }
 
 async function waitIdle(client: GatewayClient, folder: string) {
@@ -143,12 +177,7 @@ it.skipIf(!enabled)(
   "installs, opens, edits, applies both starter mods and undoes them, all synthetic",
   async () => {
     const evidence = await runLocalWebE2e(syncthing, async ({ open, setMod, base, log }) => {
-      const home = NodePath.join(
-        await NodeFSP.realpath(base),
-        "syncthing",
-        "profile",
-        "syncthing",
-      );
+      const home = NodePath.join(await NodeFSP.realpath(base), "syncthing", "profile", "syncthing");
 
       let app = await open();
       let client = gatewayClient(app);
@@ -221,5 +250,85 @@ it.skipIf(!enabled)(
       log.step("undone: mods gone from the page, folder removed, defaults still private");
     });
     expect(evidence).toContain("local-web-e2e-syncthing");
+  },
+);
+
+it.skipIf(!enabled)(
+  "scans a real text file through edit, rename, delete and a restart, with no peers and no outside network",
+  async () => {
+    await runLocalWebE2e(syncthing, async ({ open, base, log }) => {
+      const home = NodePath.join(await NodeFSP.realpath(base), "syncthing", "profile", "syncthing");
+      const folder = NodePath.join(base, "notes-folder");
+      await NodeFSP.mkdir(folder);
+      await NodeFSP.writeFile(NodePath.join(folder, "a.txt"), "hello");
+
+      let app = await open();
+      let client = gatewayClient(app);
+      const pid = await expectPrivateByDefault(client, home);
+      log.step("opened, private by default", { pid: Number(pid) });
+      const scan = async (done: (status: FolderStatus) => boolean) => {
+        expect((await client.send("POST", "/rest/db/scan?folder=notes")).status).toBe(200);
+        return waitStatus(client, "notes", done);
+      };
+
+      const added = await client.send("POST", "/rest/config/folders", {
+        id: "notes",
+        label: "Notes",
+        path: folder,
+        type: "sendreceive",
+        devices: [],
+      });
+      expect(added.status).toBe(200);
+      let status = await waitStatus(client, "notes", (next) => next.localFiles === 1);
+      expect([status.localFiles, status.localBytes]).toEqual([1, 5]);
+      log.step("added: scanned one text file", {
+        files: status.localFiles,
+        bytes: status.localBytes,
+      });
+
+      await NodeFSP.writeFile(NodePath.join(folder, "a.txt"), "hello world");
+      status = await scan((next) => next.localBytes === 11);
+      expect([status.localFiles, status.localBytes]).toEqual([1, 11]);
+      log.step("edited: size change seen after a scan", { bytes: status.localBytes });
+
+      await NodeFSP.rename(NodePath.join(folder, "a.txt"), NodePath.join(folder, "b.txt"));
+      status = await scan((next) => next.localDeleted === 1);
+      expect([status.localFiles, status.localBytes, status.localDeleted]).toEqual([1, 11, 1]);
+      const file = async (name: string) =>
+        JSON.parse((await client.get(`/rest/db/file?folder=notes&file=${name}`)).text);
+      expect((await file("b.txt")).local.deleted).toBe(false);
+      expect((await file("a.txt")).local.deleted).toBe(true);
+      log.step("renamed: new name present, old name recorded as deleted", {
+        files: status.localFiles,
+        deleted: status.localDeleted,
+      });
+
+      await NodeFSP.rm(NodePath.join(folder, "b.txt"));
+      status = await scan((next) => next.localFiles === 0);
+      expect([status.localFiles, status.localBytes, status.localDeleted]).toEqual([0, 0, 2]);
+      log.step("deleted: no files left, two deletions recorded", { deleted: status.localDeleted });
+
+      await app.stop();
+      await NodeFSP.writeFile(NodePath.join(folder, "c.txt"), "written while stopped");
+      app = await open();
+      client = gatewayClient(app);
+      const restartedPid = await expectPrivateByDefault(client, home);
+      status = await waitStatus(client, "notes", (next) => next.localFiles === 1);
+      expect(status.localBytes).toBe("written while stopped".length);
+      expect(restartedPid).not.toBe(pid);
+      log.step("restarted: the start-up scan found the file written while stopped", {
+        pid: Number(restartedPid),
+        files: status.localFiles,
+      });
+
+      expect((await client.send("DELETE", "/rest/config/folders/notes")).status).toBe(200);
+      expect(JSON.parse((await client.get("/rest/config/folders")).text)).toEqual([]);
+      expect(await NodeFSP.readFile(NodePath.join(folder, "c.txt"), "utf8")).toBe(
+        "written while stopped",
+      );
+      expect(JSON.parse((await client.get("/rest/config/devices")).text)).toHaveLength(1);
+      await expectPrivateByDefault(client, home);
+      log.step("undone: folder removed from the app, the text file left untouched, still no peers");
+    });
   },
 );
