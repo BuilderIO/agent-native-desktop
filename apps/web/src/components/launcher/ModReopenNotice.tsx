@@ -2,7 +2,9 @@ import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
-import { closeEditor, didReloadT3, restoreEditorTab, t3App, useLibrary } from "./library";
+import { useRouter } from "@tanstack/react-router";
+import { didReloadT3, t3App, useLibrary } from "./library";
+import { reopenEditor } from "./reopenEditor";
 import { useLocalModRefresh } from "./localModRefresh";
 import { source } from "./sourceClient";
 import type { ReviewedMod } from "./useReviewedMods";
@@ -17,6 +19,7 @@ export function ModReopenNotice({
   reopenRequired?: boolean | undefined;
 }) {
   const gt = useGT();
+  const router = useRouter();
   const { tabs } = useLibrary();
   const refreshing = useLocalModRefresh();
   const isT3 = appId === t3App.id;
@@ -40,10 +43,7 @@ export function ModReopenNotice({
       <Button
         size="sm"
         variant="secondary"
-        onClick={() => {
-          closeEditor(id);
-          void restoreEditorTab(id, true);
-        }}
+        onClick={() => void reopenEditor(id, stale.photo ? "PhotoCraft" : stale.app.name, router)}
       >
         {gt("Reopen")}
       </Button>
