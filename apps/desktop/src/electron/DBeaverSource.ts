@@ -7,12 +7,15 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import type { DBeaverEdition } from "./DBeaverApp.ts";
+import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import { createNativeEditions } from "./NativeRollback.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
 /** Full Community source at the commit that built the pinned release. Siblings are required by the Tycho build. */
 export const DBEAVER_SOURCE = {
+  kind: "maven",
+  editableRoots: ["plugins/"],
   version: "26.3.0",
   license: "Apache-2.0",
   repos: [
@@ -142,10 +145,7 @@ export interface DBeaverSourceOptions {
 
 /** DBeaver source paths an edit may touch. Build files stay out so a rebuild never runs reviewed-looking scripts. */
 export function isEditableDBeaverPath(path: string) {
-  if (!path.startsWith("plugins/") || path.includes("..") || path.includes("\\")) return false;
-  const name = NodePath.posix.basename(path);
-  if (name === "pom.xml" || name === "build.properties" || name === ".gitignore") return false;
-  return !path.split("/").includes(".mvn");
+  return sourcePathAllowed(DBEAVER_SOURCE, path);
 }
 
 export function createDBeaverSource(options: DBeaverSourceOptions) {
@@ -338,7 +338,7 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
       previewReady: editions.preview !== null,
       canRollback:
         !changed && editions.preview === null && (await nativeEditions.targetReady(editions)),
-      editableRoots: ["plugins/"],
+      editableRoots: DBEAVER_SOURCE.editableRoots,
     };
   }
 

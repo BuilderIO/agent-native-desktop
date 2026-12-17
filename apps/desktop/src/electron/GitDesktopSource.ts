@@ -9,6 +9,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { cleanEnv, readVerifiedPatches } from "./GitDesktopApp.ts";
+import { sourcePathAllowed, validSourcePath } from "./SourcePathPolicy.ts";
 import { createNativeEditions } from "./NativeRollback.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -224,8 +225,8 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
   }
 
   async function isEditable(path: string) {
-    if (path.includes("..") || path.includes("\\") || path.startsWith("/")) return false;
-    if (spec.editableRoots.some((root) => path.startsWith(root))) return true;
+    if (sourcePathAllowed({ kind: "git", editableRoots: spec.editableRoots }, path)) return true;
+    if (!validSourcePath(path) || path.includes("..")) return false;
     // A reviewed optional patch may reach its own files, and nothing else outside the roots.
     const mods = await optionalPatches().catch(() => []);
     if (mods.some(({ text }) => patchPaths(text).includes(path))) return true;

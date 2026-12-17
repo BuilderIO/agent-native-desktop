@@ -70,6 +70,41 @@ Native modules never load on the Electron main process startup path. Native capa
 crash or stall (such as accessibility or window-capture helpers) run in isolated child processes or
 workers with deadlines, never as top-level imports in main.
 
+## Desktop host and mods
+
+Host Core owns the parts that must work with every optional change disabled. It verifies and
+mounts the pinned app, serves offline assets, authenticates the guest port, scopes reads and
+writes to the visible document, tracks dirty state, and commits or rolls back editions. Native
+toolchains, trusted patch digests and source path restrictions belong here. A mod cannot change
+its own permissions. Keep exceptions for shipped base patches in the source spec and out of
+imported packages.
+
+Use a `ModDescriptor` for an independently removable change to what a person sees or can do.
+A descriptor supplies a stable app and mod identity, kind, compatibility and initial state.
+Source patches refer to pinned revisions, runtime assets and CSS to their enablement switch,
+and workspace settings or native toggles to their owning service. The same identity drives
+discovery, installed state, removal and recovery. Translated names and descriptions stay in
+the web layer. Apply defaults only on first acquisition. An existing empty list records a
+deliberate choice.
+
+Two features cross that boundary.
+
+- The host detects appearance changes and delivers them only to compatible local frames.
+  Automatic Light/Dark Mode Sync is visible and on by default. Its persisted
+  `independent-theme` flag means the person opted out. A fixed dark palette is a separate
+  source mod and must leave that preference intact.
+- The host captures selections and checks frame, document, thread and target freshness.
+  The selection chip is default-on presentation. Disabling it must suppress the attachment
+  and clear its pending context. It must never grant permission to write or weaken stale
+  selection checks.
+
+A script injected into a guest can contain both kinds of behavior. File transport and
+focus handling stay in the host. Launcher tabs, importing a selected image into PhotoCraft,
+agent mentions, layer comments, chart assistance and optional styles need visible switches.
+Serving their script alone is insufficient evidence that the feature is enabled. Existing
+bundled integrations without a switch remain migration work. Preserve their stored choices
+when introducing descriptors, including the inverted `original-tabs` flag.
+
 ## Bundled computer-use CLI
 
 The macOS app ships the pinned `agent-desktop` CLI in `Resources/agent-desktop/`, signed with the app

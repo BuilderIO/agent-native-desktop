@@ -176,7 +176,8 @@ const PROD_BRANCH = "main";
 const publicModManifestPath = /^templates\/([^/]+)\/mods\/([^/]+)\/mod\.json$/;
 // What a public app needs checked out to build and run: its template, the workspace packages and
 // the scripts that build them. The public repo has no pin overlay, so main is the framework.
-const PUBLIC_PREVIEW_CHECKOUT = ["packages", "scripts"];
+// recap-cli's build reads .github/workflows/pr-visual-recap.yml from the repo root.
+const PUBLIC_PREVIEW_CHECKOUT = ["packages", "scripts", ".github/workflows"];
 const publicShareCheckout = (appId: string) => [
   `templates/${appId}/mods`,
   `templates/${appId}/setups`,
@@ -303,10 +304,12 @@ const make = Effect.gen(function* () {
     catalogPath: join(root, "mods-catalog-public.json"),
   };
   type Source = typeof labsSource | typeof publicSource;
-  const sourceOf = (appId: string): Source =>
-    customAppUsesLabs(appId) ? labsSource : publicSource;
+  // A saved record keeps the source it was forked from, so an app that graduates to the public repo
+  // leaves work already forked from Labs where it is. Callers load state first.
+  const usesLabs = (appId: string) => customAppUsesLabs(appId, recordFor(appId));
+  const sourceOf = (appId: string): Source => (usesLabs(appId) ? labsSource : publicSource);
   const defaultPreviewMode = (appId: string): CustomAppPreviewMode =>
-    customAppUsesLabs(appId) ? "labs" : "local-server";
+    usesLabs(appId) ? "labs" : "local-server";
   const sharedCheckout = (source: Source): readonly string[] =>
     source.labs ? APP_SHARED_CHECKOUT : [];
   const worktree = (appId: string) => join(root, "worktrees", appId);
@@ -652,11 +655,10 @@ const make = Effect.gen(function* () {
       });
     }
   });
-  const ensureClone = Effect.fn("CustomApps.ensureClone")(function* (
-    appId: string,
+  const ensureSourceClone = Effect.fn("CustomApps.ensureSourceClone")(function* (
+    source: Source,
     operation: string,
   ) {
-    const source = sourceOf(appId);
     if (source.labs) yield* requireLabsAccess(operation);
     yield* io("create directory", fs.makeDirectory(join(root, "worktrees"), { recursive: true }));
     yield* Effect.gen(function* () {
@@ -669,6 +671,13 @@ const make = Effect.gen(function* () {
     }).pipe(fetchLock.withPermit);
     yield* refuseBarePushes(source);
     return source;
+  });
+  const ensureClone = Effect.fn("CustomApps.ensureClone")(function* (
+    appId: string,
+    operation: string,
+  ) {
+    yield* load();
+    return yield* ensureSourceClone(sourceOf(appId), operation);
   });
   const forkUnlocked = Effect.fn("CustomApps.fork")(function* (appId: string) {
     yield* validate(appId);
@@ -725,6 +734,19 @@ const make = Effect.gen(function* () {
         "limit checkout",
       );
       yield* git(["checkout", branch], path, "check out app");
+      // A remote without this app's template would save a path that never exists. Undo what this
+      // call made so a retry, once the source has the template, starts clean.
+      if (!(yield* io("read", fs.exists(join(path, "templates", appId))))) {
+        yield* git(["worktree", "remove", "--force", path], clone, "remove worktree");
+        if (local.code !== 0 && !existing) {
+          yield* git(["branch", "-D", branch], clone, "delete local branch");
+        }
+        return yield* new CustomAppError({
+          operation: "fork",
+          reason: "app_unavailable",
+          detail: `templates/${appId} is not in the source repository`,
+        });
+      }
     } else {
       // Worktrees made before a folder joined APP_SHARED_CHECKOUT get it here. Only a type check
       // needs it, so a worktree git won't update (mid-merge, say) still opens.
@@ -754,6 +776,7 @@ const make = Effect.gen(function* () {
           branch,
           url: "",
           mode: "prod",
+          source: source.labs ? "labs" : "public",
           autoSelect: true,
           build: { sha: "", state: "none", updatedAt: yield* timestamp },
         },
@@ -788,6 +811,15 @@ const make = Effect.gen(function* () {
     );
     return result.stdout.split("\0").filter(Boolean);
   });
+  // A Labs checkout made before the app went public gets templates/<id> from the public pin, and
+  // public-sync.py excludes that folder from git. Edits there never reach a commit.
+  const appFolderExcluded = (appId: string) =>
+    git(
+      ["check-ignore", "-q", "--no-index", "--", `templates/${appId}`],
+      worktree(appId),
+      "read excludes",
+      [0, 1],
+    ).pipe(Effect.map((result) => result.code === 0));
   const ensureLocalPreviewUnlocked = Effect.fn("CustomApps.ensureLocalPreview")(function* (
     appId: string,
     path: string,
@@ -795,7 +827,7 @@ const make = Effect.gen(function* () {
     previewMode: CustomAppPreviewMode,
   ) {
     if (previews.running().get(appId)?.mode === previewMode) return;
-    if (customAppUsesLabs(appId)) {
+    if (usesLabs(appId)) {
       const pinPath = join(path, "PUBLIC_PIN");
       const pin = (yield* io("read public pin", fs.exists(pinPath)))
         ? (yield* io("read public pin", fs.readFileString(pinPath))).trim()
@@ -805,6 +837,17 @@ const make = Effect.gen(function* () {
         ? yield* io("read public overlay", fs.readFileString(overlayPath))
         : "";
       if (!pin || !overlay.startsWith(`pin\n${pin}\n`)) {
+        // Re-overlaying the pin rewrites the app folder. Keep what is there first.
+        if ((yield* io("read", fs.exists(appPath))) && (yield* appFolderExcluded(appId))) {
+          const backups = join(root, "overlay-backups");
+          const backup = join(backups, `${appId}-${(yield* timestamp).replaceAll(/\W/g, "")}`);
+          yield* io("back up app folder", fs.makeDirectory(backups, { recursive: true }));
+          yield* io("back up app folder", fs.copy(appPath, backup));
+          yield* Effect.logWarning("Backed up an excluded app folder before refreshing it", {
+            appId,
+            backup,
+          });
+        }
         yield* git(
           ["sparse-checkout", "add", "scripts", "packages", ".agent-native"],
           path,
@@ -896,7 +939,7 @@ const make = Effect.gen(function* () {
         AGENT_NATIVE_DISABLE_DESKTOP_SSO_FALLBACK: "1",
         // The house skin is the desktop's default for the public apps, and the reference skin is
         // never bundled into a desktop preview. Fleet launches set neither, so they are unaffected.
-        ...(customAppUsesLabs(appId)
+        ...(usesLabs(appId)
           ? {}
           : { AGENT_NATIVE_DEFAULT_SKIN: "house", AGENT_NATIVE_INCLUDE_REFERENCE_SKIN: "0" }),
         ...Object.fromEntries(databaseVariables.map((name) => [name, `pglite:${database}`])),
@@ -1118,7 +1161,7 @@ const make = Effect.gen(function* () {
       const record = yield* requireRecord(appId);
       if (!previews.running().has(appId))
         return yield* new CustomAppError({ operation, reason: "build_not_ready" });
-      if (customAppUsesLabs(appId)) yield* requireLabsAccess(operation);
+      if (usesLabs(appId)) yield* requireLabsAccess(operation);
       yield* checkBranch(appId, record.branch);
       const path = worktree(appId);
       const mods = yield* refreshInstalledMods(appId);
@@ -1297,6 +1340,9 @@ const make = Effect.gen(function* () {
         reason: "conflicts",
       });
     const path = worktree(appId);
+    // Git would report nothing to commit, which reads as a saved no-op.
+    if (yield* appFolderExcluded(appId))
+      return yield* new CustomAppError({ operation: "publish", reason: "ignored_changes" });
     const dirty = (yield* git(
       ["status", "--porcelain"],
       path,
@@ -1437,9 +1483,8 @@ const make = Effect.gen(function* () {
     const catalogs = yield* Effect.forEach(sources, (source) =>
       Effect.gen(function* () {
         if (!source.labs) {
-          const [publicAppId] = PUBLIC_CUSTOM_APP_IDS;
-          if (publicAppId === undefined) return undefined;
-          yield* ensureClone(publicAppId, "list mods");
+          if (PUBLIC_CUSTOM_APP_IDS.length === 0) return undefined;
+          yield* ensureSourceClone(source, "list mods");
         }
         return yield* refreshCatalog(source);
       }).pipe(Effect.orElseSucceed((): ModsCatalog | undefined => undefined)),
@@ -1619,8 +1664,8 @@ const make = Effect.gen(function* () {
     return { conflicts: [], record: yield* saveLocalCommit(appId, record) };
   }, lock.withPermit);
   const select = Effect.fn("CustomApps.select")(function* (appId: string, mode: "custom" | "prod") {
-    if (mode === "custom" && customAppUsesLabs(appId)) yield* requireLabsAccess("select");
     const record = yield* requireRecord(appId);
+    if (mode === "custom" && usesLabs(appId)) yield* requireLabsAccess("select");
     const previewMode = record.previewMode ?? defaultPreviewMode(appId);
     if (mode === "custom" && previews.running().get(appId)?.mode !== previewMode) {
       if (record.build.state !== "success") {
@@ -1646,8 +1691,8 @@ const make = Effect.gen(function* () {
     return snapshot(state).apps[appId]!;
   }, lock.withPermit);
   const resync = Effect.fn("CustomApps.resync")(function* (appId: string) {
-    if (customAppUsesLabs(appId)) yield* requireLabsAccess("resync");
     const record = yield* requireRecord(appId);
+    if (usesLabs(appId)) yield* requireLabsAccess("resync");
     yield* checkBranch(appId, record.branch);
     const path = worktree(appId);
     const unresolved = yield* conflicts(appId);
@@ -1707,6 +1752,7 @@ const make = Effect.gen(function* () {
     appId: string,
     customBranch: string | undefined,
   ) {
+    yield* load();
     const { clone } = sourceOf(appId);
     const path = shareWorktree(appId);
     const head = yield* shareHead(path);
@@ -1768,8 +1814,8 @@ const make = Effect.gen(function* () {
   });
   const revert = Effect.fn("CustomApps.revert")(function* (appId: string) {
     yield* validate(appId);
-    const { clone } = sourceOf(appId);
     yield* load();
+    const { clone } = sourceOf(appId);
     const record = recordFor(appId);
     const path = worktree(appId);
     // Both worktrees are read before anything is removed, so a failed read changes nothing.
@@ -1846,7 +1892,9 @@ const make = Effect.gen(function* () {
           ...record,
           mode: show ? "custom" : "prod",
           autoSelect: show,
-          ...(previewMode === "local-server" ? { previewMode } : {}),
+          // Labs is the default only for Labs apps; a public app prepared on Labs must say so, or
+          // the snapshot compares its runner against local-server and shows no preview.
+          ...(previewMode === "local-server" || !usesLabs(appId) ? { previewMode } : {}),
         },
       });
     }).pipe(

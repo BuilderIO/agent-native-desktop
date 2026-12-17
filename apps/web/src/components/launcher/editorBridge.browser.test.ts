@@ -26,6 +26,7 @@ import {
   editorForSend,
   createVisibleContent as createVisibleContentResult,
   readVisibleScene,
+  setVisibleBackground,
   updateVisibleScene,
   grantSelectedChartRead,
   readSelectedChart,
@@ -384,6 +385,84 @@ it("offers local agents in a PhotoCraft copy opened from FigCraft before PhotoCr
   }
 });
 
+it.each(["openpencil", "openslide"])(
+  "routes a %s comment to Claude and replies to that comment only",
+  async (id) => {
+    const deliver = vi.fn(
+      async (
+        _app: string,
+        _key: string,
+        message: Parameters<
+          Parameters<typeof registerWorkspaceAppAssistantMentions>[0]["deliver"]
+        >[2],
+      ) => {
+        message.response?.send("Increase the contrast.");
+        return true;
+      },
+    );
+    const stop = registerWorkspaceAppAssistantMentions({
+      environmentId: EnvironmentId.make("local"),
+      editorsOnly: true,
+      assistants: [],
+      editorRecipients: [
+        {
+          name: "Claude",
+          handle: "editor-claude",
+          editorProvider: ProviderInstanceId.make("claudeAgent"),
+        },
+      ],
+      deliver,
+    });
+    let port!: MessagePort;
+    const received: unknown[] = [];
+    const guest = {
+      postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+        port = ports[0]!;
+        port.onmessage = ({ data }) => received.push(data);
+      },
+    } as unknown as Window;
+    const origin = location.protocol + "//" + id + ".artcraft.invalid/";
+    expect(attachEditorBridge(guest, id, id, origin + "untrusted")).toBeUndefined();
+    const detach = attachEditorBridge(guest, id, id, origin)!;
+    const mention = {
+      handle: "editor-claude",
+      prompt: "Improve the heading",
+      source: "board:7:comment-2",
+      deliveryId: "comment-2",
+    };
+    try {
+      setEditor(id);
+      await vi.waitFor(() =>
+        expect(received).toContainEqual({
+          type: "assistants",
+          assistants: [{ name: "Claude", handle: "editor-claude" }],
+        }),
+      );
+      port.postMessage({ type: "mention", id: 1, mention });
+      await vi.waitFor(() =>
+        expect(received).toContainEqual({
+          type: "reply",
+          deliveryId: "comment-2",
+          text: "Increase the contrast.",
+        }),
+      );
+      setEditor(null);
+      port.postMessage({ type: "mention", id: 2, mention: { ...mention, deliveryId: "hidden" } });
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(
+        id,
+        "editor:" + id,
+        expect.objectContaining({ editorProvider: "claudeAgent", prompt: mention.prompt }),
+      );
+    } finally {
+      detach();
+      stop();
+      setEditor(null);
+      port.close();
+    }
+  },
+);
+
 it("scopes a PostHog mention to the selected insight and rejects mismatches", async () => {
   const deliver = vi.fn(async () => true);
   const stop = registerWorkspaceAppAssistantMentions({
@@ -689,6 +768,18 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       port = ports[0];
       port.onmessage = ({ data }) => {
         if (data.type === "assistants" && app !== "excalidraw") return;
+        if (data.type === "readElements") {
+          port?.postMessage(
+            {
+              type: "editResult",
+              id: data.id,
+              ok: true,
+              data: { available: true, elements: [{ id }] },
+            },
+            [],
+          );
+          return;
+        }
         sent.push(data);
         port?.postMessage({ type: "editResult", id: data.id, ok: true }, []);
       };
@@ -773,6 +864,15 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       }
       port!.postMessage({ type: "canvas", target }, []);
       await vi.waitFor(() => expect(payload()).toHaveProperty("createTarget"));
+      if (app !== "excalidraw") {
+        expect(await readVisibleScene(visible)).toEqual({ available: true, elements: [{ id }] });
+        expect(
+          await setVisibleBackground(
+            { operation: "setBackground", color: "#ffffff", confirm: false },
+            visible,
+          ),
+        ).toBe(false);
+      }
       const initial = payload();
       expect(initial).toMatchObject({
         note: expect.stringContaining("agent_native_create_content"),

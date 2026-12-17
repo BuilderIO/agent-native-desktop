@@ -2,7 +2,7 @@ import { verifyDesktopCompanion } from "../../scripts/lib/desktop-companion.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
-import { brand, replacements } from "./brand.ts";
+import { adHocProductName, brand, replacements } from "./brand.ts";
 
 const assetDir = NodePath.join(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "assets");
 const isNotice = (p: string) =>
@@ -54,6 +54,11 @@ export async function transformStage(root: string) {
   // In the launcher the catalog, window title and shortcut refer to a separate
   // app. Keep branding the host server and the normal desktop distribution.
   const launcher = stagePackage.build.appId === "com.agentnative.launcher.preview";
+  const adHoc =
+    !launcher &&
+    stagePackage.build.appId !== "com.agentnative.nativeproof" &&
+    stagePackage.build.mac?.identity === "-";
+  const productName = adHoc ? adHocProductName : brand.name;
   const companions = new Set<string>();
   if (stagePackage.build.mac?.extendInfo?.AgentNativeLocalCompanionProtocol === 1) {
     for (const relative of [
@@ -136,12 +141,15 @@ export async function transformStage(root: string) {
       }
       if (rel === "package.json") {
         const pkg = JSON.parse(text);
-        pkg.productName = brand.name;
+        pkg.productName = productName;
         if (pkg.build) {
           pkg.build.appId = brand.appId;
-          pkg.build.productName = brand.name;
+          pkg.build.productName = productName;
+          // Keep the executable (and so MacOS/Agent-Native paths) while the bundle, helpers and
+          // CFBundleName carry the ad-hoc product name.
+          if (adHoc) pkg.build.mac = { ...pkg.build.mac, executableName: brand.name };
           pkg.build.artifactName = "Agent-Native-${version}-${arch}.${ext}";
-          pkg.build.extraMetadata = { ...pkg.build.extraMetadata, productName: brand.name };
+          pkg.build.extraMetadata = { ...pkg.build.extraMetadata, productName };
           pkg.build.publish = resolveApprovedFeed(pkg.build.publish);
           pkg.build.protocols = [{ name: brand.name, schemes: [brand.scheme] }];
           for (const platform of ["mac", "linux", "win"]) {

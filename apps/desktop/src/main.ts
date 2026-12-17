@@ -121,17 +121,21 @@ const layerDesktopEnvironment = Layer.unwrap(
     );
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const appBuiltAt = yield* fs.readFileString(path.join(metadata.appPath, "package.json")).pipe(
+    const packageInfo = yield* fs.readFileString(path.join(metadata.appPath, "package.json")).pipe(
       Effect.flatMap(
         Schema.decodeUnknownEffect(
           Schema.fromJsonString(
-            Schema.Struct({ t3codeBuiltAt: Schema.optionalKey(Schema.String) }),
+            Schema.Struct({
+              t3codeBuiltAt: Schema.optionalKey(Schema.String),
+              productName: Schema.optionalKey(Schema.String),
+            }),
           ),
         ),
       ),
-      Effect.map((info) => info.t3codeBuiltAt),
-      Effect.orElseSucceed(() => undefined),
+      Effect.orElseSucceed(() => ({ t3codeBuiltAt: undefined, productName: undefined })),
     );
+    const appBuiltAt = packageInfo.t3codeBuiltAt;
+    const packagedProductName = packageInfo.productName;
     const platform = yield* HostProcess.Platform;
     const processArch = yield* HostProcess.Architecture;
     return DesktopEnvironment.layer({
@@ -141,6 +145,7 @@ const layerDesktopEnvironment = Layer.unwrap(
       processArch,
       ...metadata,
       ...(appBuiltAt === undefined ? {} : { appBuiltAt }),
+      ...(packagedProductName === undefined ? {} : { packagedProductName }),
     });
   }),
 );

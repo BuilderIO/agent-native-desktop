@@ -10,6 +10,7 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import * as Yauzl from "yauzl";
 import { APPFLOWY_EDITION_BUNDLE_ID, type AppFlowyEdition } from "./AppFlowyApp.ts";
+import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import { createNativeEditions, type EditionState } from "./NativeRollback.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -19,6 +20,7 @@ const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
  * work, so its corresponding source is this commit plus the reviewed patches in agent-native/mods/appflowy.
  */
 export const APPFLOWY_SOURCE = {
+  kind: "dart",
   version: "0.15.3",
   license: "AGPL-3.0",
   url: "https://github.com/AppFlowy-IO/AppFlowy.git",
@@ -141,11 +143,7 @@ export interface AppFlowySourceOptions {
 
 /** Source paths an edit may touch: Dart files under the app's lib folder, never generated or build files. */
 export function isEditableAppFlowyPath(path: string) {
-  if (path.includes("..") || path.includes("\\")) return false;
-  if (!APPFLOWY_SOURCE.editableRoots.some((root) => path.startsWith(root))) return false;
-  if (!path.endsWith(".dart")) return false;
-  const name = NodePath.posix.basename(path);
-  return !/\.(?:g|freezed|gen)\.dart$/.test(name) && !path.split("/").includes("generated");
+  return sourcePathAllowed(APPFLOWY_SOURCE, path);
 }
 
 /** The reviewed patch files in name order, or an error when the bundled set is not the reviewed one. */

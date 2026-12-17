@@ -13,6 +13,7 @@ import {
   ListChecksIcon,
   ListOrderedIcon,
   MoonIcon,
+  MessageCircleIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
   RefreshCwIcon,
@@ -121,6 +122,24 @@ const ideas = new Map(
         ),
         icon: LayersIcon,
         instructions: editorPatchIntents.posthog,
+      },
+    ],
+    openpencil: [
+      {
+        name: msg("Canvas comments"),
+        patchSummary: msg("Tag @Claude in a design comment and get a reply in the same thread."),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.openpencil,
+      },
+    ],
+    openslide: [
+      {
+        name: msg("Slide comments"),
+        patchSummary: msg(
+          "Tag @Claude on a slide to get a second opinion on the headline or layout.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.openslide,
       },
     ],
     univer: [

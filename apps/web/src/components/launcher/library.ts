@@ -1,3 +1,4 @@
+import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
@@ -116,8 +117,41 @@ export const univerApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/dream-num/univer",
 };
+const designApps: readonly ArtcraftApp[] = [
+  {
+    id: "openpencil",
+    name: "OpenPencil",
+    get summary() {
+      return m(
+        msg("Turn Figma files into editable layouts, refine components and export React code."),
+      );
+    },
+    get category() {
+      return m(msg("Design", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/open-pencil/open-pencil",
+  },
+  {
+    id: "openslide",
+    name: "Open Slide",
+    get summary() {
+      return m(
+        msg(
+          "Build interactive decks in React, refine individual slides and present from the same project.",
+        ),
+      );
+    },
+    get category() {
+      return m(msg("Presentations", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/open-slide/open-slide",
+  },
+];
 // These apps have no packaged build. Each is built from its pinned source on this device.
-export const isLocalBuildId = (id: string) => id === posthogApp.id || id === univerApp.id;
+export const isLocalBuildId = (id: string) =>
+  id === posthogApp.id || id === univerApp.id || designApps.some((app) => app.id === id);
 export const isLocalBuild = (app: ArtcraftApp) => isLocalBuildId(app.id);
 const skylineApp: ArtcraftApp = {
   id: "skyline",
@@ -308,6 +342,7 @@ export const editors = [
   studioApp,
   plannotator,
   posthogApp,
+  ...designApps,
   ...(univerStoreEnabled ? [univerApp] : []),
   skylineApp,
   opencodeApp,
@@ -361,7 +396,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog and Univer open their release build, or build from pinned source on this device.
+  // Local editors open their release build, or build from pinned source on this device.
   if (isLocalBuild(app)) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
@@ -561,12 +596,6 @@ export function subscribeActiveEditor(listener: (id: string | null) => void) {
     previous = session.active;
     listener(previous);
   });
-}
-// Defaults apply only to a record that never existed, so a removed mod stays removed.
-// A PhotoCraft copy opened from FigCraft has no record of its own until PhotoCraft is installed.
-function defaultMods(id: string) {
-  if (id === "figcraft") return ["original-tabs", "agent-mentions"];
-  return id === "photocraft" ? ["agent-mentions"] : [];
 }
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
@@ -1118,7 +1147,7 @@ export function subscribeLauncherControl(
       previous.environmentId !== environmentId
     )
       previous = undefined;
-    const matches = !install.mods.includes("independent-theme");
+    const matches = runtimeModEnabled(runtimeMods.theme, install.mods);
     if (action !== "inspect") {
       if (!previous || command.target !== previous.target) return { status: "stale_target" };
       const next = action === "undo" ? previous.undo : command.enabled;
@@ -1154,7 +1183,7 @@ export function subscribeLauncherControl(
       status: "ok",
       target: previous.target,
       canUndo: previous.undo !== undefined,
-      matchTheme: !previous.install.mods.includes("independent-theme"),
+      matchTheme: runtimeModEnabled(runtimeMods.theme, previous.install.mods),
     };
   });
 }

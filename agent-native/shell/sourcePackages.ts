@@ -1,3 +1,5 @@
+import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
+import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -18,6 +20,14 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "openpencil-comments": {
+    manifest: openpencilComments,
+    patchId: "cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a",
+  },
+  "openslide-comments": {
+    manifest: openslideComments,
+    patchId: "251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9",
+  },
   "simple-sidebar": {
     manifest: simpleSidebar,
     patchId: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",

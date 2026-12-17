@@ -58,6 +58,35 @@ it("keeps Univer out of the Store until it is enabled, and builds it on this dev
   expect(isLocalBuild(editors[0]!)).toBe(false);
 });
 
+it.each(["openpencil", "openslide"])(
+  "builds %s on Get and reopens the kept source edition",
+  async (id) => {
+    const { saved } = setup();
+    const editionUrl = `t3code://${id}.artcraft.invalid/`;
+    let installed = false;
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "editorInstall") installed = true;
+      return installed ? { editionUrl, activeVersion: "1.0" } : {};
+    });
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === id)!;
+    expect(app.url).toBe("");
+    expect(library.canGet(app)).toBe(true);
+    expect(library.isLocalBuild(app)).toBe(true);
+    await library.acquire(app, "get");
+    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+    expect(saved().installed[id].version).toBe("1.0");
+    expect(library.activeEditor()).toBe(id);
+    library.closeEditor(id);
+    await library.acquire(app, "open");
+    expect(library.activeEditor()).toBe(id);
+    expect(
+      source.mock.calls.filter(([request]) => request.action === "editorInstall"),
+    ).toHaveLength(1);
+  },
+);
+
 it("records an app installed by a mod without opening it or replacing user settings", async () => {
   const { saved, ensure } = setup();
   const { rememberNativeInstall, preferences, activeEditor } = await import("./library");
@@ -1619,7 +1648,7 @@ it("acquireForMod stops waiting for another app's open when cancelled", async ()
   expect(source).toHaveBeenCalledOnce();
 });
 
-it.each(["posthog", "super-productivity"] as const)(
+it.each(["posthog", "super-productivity", "openpencil", "openslide"] as const)(
   "acquireForMod skips redundant modal base build for source-only %s when no stock archive exists, and syncInstalledSourceApp records it after install",
   async (id) => {
     const { saved } = setup();

@@ -638,6 +638,8 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "hyperframes",
       "posthog",
       "opencode",
+      "openpencil",
+      "openslide",
     ],
     installedPatches: [],
   });
@@ -4042,4 +4044,21 @@ describe("source setup the user already authorized", () => {
       await dispose();
     }
   });
+
+  it.each(["editorPrepare", "editorInstall"] as const)(
+    "still asks before a background %s, even one marked authorized",
+    async (action) => {
+      const { app, owner, dispose } = await launcher();
+      try {
+        const reply = await app.handle(
+          { action, id: "squoosh", authorized: true, background: true },
+          owner,
+        );
+        expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+        expect(reply).toMatchObject({ setupIssue: "cancelled" });
+      } finally {
+        await dispose();
+      }
+    },
+  );
 });

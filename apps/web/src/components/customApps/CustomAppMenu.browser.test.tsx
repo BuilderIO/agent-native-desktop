@@ -56,7 +56,8 @@ vi.mock(import("@t3tools/contracts"), async (original) => {
   return {
     ...contracts,
     PUBLIC_CUSTOM_APP_IDS: publicIds,
-    customAppUsesLabs: (appId: string) => !publicIds.includes(appId),
+    customAppUsesLabs: (appId: string, record?: { readonly source?: "labs" | "public" }) =>
+      record ? record.source !== "public" : !publicIds.includes(appId),
   };
 });
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));

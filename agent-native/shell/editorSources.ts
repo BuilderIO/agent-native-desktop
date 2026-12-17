@@ -1,6 +1,24 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+interface EditorCapabilities {
+  readonly extraExtensions?: readonly string[];
+  readonly baseOnlyPaths?: readonly string[];
+  readonly isolate?: boolean;
+  readonly allowDraft?: boolean;
+  readonly requiresLocalEdition?: boolean;
+  readonly repairDependencies?: boolean;
+  readonly finalize?: "localFonts" | "offlineAssets" | "skyline";
+}
+
+export const drawingCapabilities = {
+  isolate: true,
+  allowDraft: true,
+  requiresLocalEdition: true,
+  repairDependencies: true,
+  finalize: "localFonts",
+} as const satisfies EditorCapabilities;
+
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
   readonly id: "figcraft" | "photocraft" | "pdfcraft";
@@ -52,7 +70,7 @@ export interface NodeAngularEditorSourceSpec extends Omit<
 
 export interface BunViteEditorSourceSpec {
   readonly kind: "bun-vite";
-  readonly id: "hyperframes" | "opencode";
+  readonly id: "hyperframes" | "opencode" | "openpencil";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -102,7 +120,7 @@ export interface PnpmEsbuildEditorSourceSpec extends PnpmWorkspaceEditorSourceSp
 
 export interface PnpmViteEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
   readonly kind: "pnpm-vite";
-  readonly id: "univer";
+  readonly id: "univer" | "openslide";
 }
 
 export type PnpmEditorSourceSpec = PnpmEsbuildEditorSourceSpec | PnpmViteEditorSourceSpec;
@@ -112,7 +130,7 @@ export const isPnpmEditorSource = (spec: { readonly kind: string }): spec is Pnp
 
 // Skyline is built from a scratch checkout with npm and Vite. Its brand files and the reviewed
 // base patches ship with the app under `modsDir`; `baseOnlyPaths` may change in a base patch only.
-export interface NpmViteEditorSourceSpec {
+export interface NpmViteEditorSourceSpec extends EditorCapabilities {
   readonly kind: "npm-vite";
   readonly id: "skyline";
   readonly name: string;
@@ -150,22 +168,24 @@ export type EditorSourceSpec = (
   | BunViteEditorSourceSpec
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
-) & {
-  // A production build of the pinned source, published by release CI and fetched on Get.
-  // Set only once the archive is published at url; until then Get builds from source.
-  readonly stock?: EditorStockPin;
-  readonly reviewedPatchSha256?: string;
-  // Digests of earlier releases of the primary reviewed patch. An install of one is offered an Update.
-  readonly previousReviewedPatchSha256?: readonly string[];
-  readonly additionalReviewedPatches?: readonly {
-    readonly name: string;
-    readonly description: string;
-    readonly sha256: string;
-  }[];
-};
+) &
+  EditorCapabilities & {
+    // A production build of the pinned source, published by release CI and fetched on Get.
+    // Set only once the archive is published at url; until then Get builds from source.
+    readonly stock?: EditorStockPin;
+    readonly reviewedPatchSha256?: string;
+    // Digests of earlier releases of the primary reviewed patch. An install of one is offered an Update.
+    readonly previousReviewedPatchSha256?: readonly string[];
+    readonly additionalReviewedPatches?: readonly {
+      readonly name: string;
+      readonly description: string;
+      readonly sha256: string;
+    }[];
+  };
 
 export const skylineEditorSpec: NpmViteEditorSourceSpec = {
   kind: "npm-vite",
+  finalize: "skyline",
   id: skylineSource.id,
   name: skylineSource.name,
   source: skylineSource.upstream,
@@ -297,6 +317,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "node-vite",
+    ...drawingCapabilities,
+    baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
     id: "excalidraw",
     name: "Excalidraw",
     source: "https://github.com/excalidraw/excalidraw",
@@ -324,6 +346,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "node-rollup",
+    finalize: "offlineAssets",
     id: "squoosh",
     name: "Squoosh",
     source: "https://github.com/GoogleChromeLabs/squoosh",
@@ -435,6 +458,43 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["packages/app/src/", "packages/gui-plugins/src/review/"],
     workspacePrereqFilters: [],
   },
+  {
+    kind: "bun-vite",
+    id: "openpencil",
+    requiresLocalEdition: true,
+    extraExtensions: [".vue"],
+    name: "OpenPencil",
+    source: "https://github.com/open-pencil/open-pencil",
+    version: "0.19.0-beta.1",
+    revision: "c67206c77864d0c4cf45d5852e217cc20943f676",
+    reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
+    webDir: ".",
+    nodeMajor: 22,
+    bunVersion: "1.4.5",
+    entryMarker: "openpencil",
+    editableRoots: ["src/", "packages/vue/src/", "packages/core/src/", "packages/scene-graph/src/"],
+    baseOnlyPaths: ["vite/aliases.ts", "vite/automation.ts"],
+    workspacePrereqFilters: ["@open-pencil/canvaskit", "@open-pencil/taffy"],
+  },
+  {
+    kind: "pnpm-vite",
+    id: "openslide",
+    name: "Open Slide",
+    source: "https://github.com/open-slide/open-slide",
+    version: "2.6.0",
+    revision: "94bd950352398dff9066ef6962dc7b26428fdf9b",
+    reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
+    webDir: "apps/demo",
+    nodeMajor: 26,
+    pnpmVersion: "10.17.0",
+    baseOnlyPaths: ["packages/core/src/vite/loc-tags-plugin.ts", "apps/demo/open-slide.config.ts"],
+    entryMarker: "open-slide",
+    editableRoots: ["apps/demo/slides/", "apps/demo/themes/", "packages/core/src/app/"],
+    installFilters: ["demo..."],
+    workspacePrereqs: [{ dir: "", filters: ["@open-slide/core"] }],
+    build: { program: "pnpm", args: ["run", "build"] },
+    distDir: "dist",
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
   ...(univerStoreEnabled ? [univerEditorSpec] : []),
 ];
@@ -458,6 +518,8 @@ export const editorPatchIntents = {
   excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
+  openslide: sourcePackages["openslide-comments"].manifest.metadata.intent,
+  openpencil: sourcePackages["openpencil-comments"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

@@ -27,7 +27,7 @@ import {
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
-import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import { isEditorMentionApp, isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { plainTextReply } from "./editorReply";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
@@ -468,8 +468,12 @@ async function sceneRequest(
 ): Promise<SceneResult> {
   const id = activeEditorChat();
   if (!id) return { ok: false, reason: "no-editor-chat" };
-  // Documents, decks and sheets take reads and text edits; only the drawing board also takes colors.
-  if (!(id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground")))
+  const modelRead =
+    input.operation === "readElements" &&
+    (id === "figcraft" || id === "photocraft" || id.startsWith("photo-copy-"));
+  if (
+    !(modelRead || id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground"))
+  )
     return { ok: false, reason: "unsupported" };
   if (!visible()) return { ok: false, reason: "not-visible" };
   const bridge = editors.get(id);
@@ -558,13 +562,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const drawing = isDrawingFrame(app, url);
   if (
     !drawing &&
-    ((app !== "figcraft" &&
-      app !== "photocraft" &&
-      app !== "posthog" &&
+    ((!isEditorMentionApp(app) &&
       app !== "wordcraft" &&
       app !== "deckcraft" &&
-      app !== "gridcraft" &&
-      app !== "univer") ||
+      app !== "gridcraft") ||
       url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;
@@ -575,7 +576,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
   // Use the same gate for the visible picker and late posts from a mounted guest.
-  let mentionsEnabled = app === "posthog" || app === "univer";
+  let mentionsEnabled = isEditorMentionApp(app) && app !== "figcraft" && app !== "photocraft";
   const roster = () => (mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null);
   const sync = () => {
     const target = roster();
@@ -660,7 +661,13 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                 {
                   type: "reply",
                   deliveryId: message.deliveryId,
-                  text: app === "figcraft" || app === "photocraft" ? plainTextReply(text) : text,
+                  text:
+                    app === "figcraft" ||
+                    app === "photocraft" ||
+                    app === "openpencil" ||
+                    app === "openslide"
+                      ? plainTextReply(text)
+                      : text,
                 },
                 [],
               );

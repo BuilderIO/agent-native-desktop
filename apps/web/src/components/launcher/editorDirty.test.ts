@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { connectPhotocraftDirty, isPhotocraftEditor } from "./photocraftDirty";
+import { connectEditorDirty, dirtyChannel } from "./editorDirty";
 
 const origin = "t3code://photocraft.artcraft.invalid";
 
@@ -13,7 +13,7 @@ function setup() {
     dataset,
     removeAttribute: () => delete dataset.unsavedChanges,
   } as unknown as HTMLIFrameElement;
-  const disconnect = connectPhotocraftDirty(host, frame, origin);
+  const disconnect = connectEditorDirty(host, frame, origin, "photocraft:dirty");
   const flush = () => {
     const pending: Promise<boolean>[] = [];
     host.dispatchEvent(new CustomEvent("agent-native:flush-editors", { detail: { pending } }));
@@ -32,9 +32,18 @@ function setup() {
   return { frame, flush, reply, postMessage, askedIds, disconnect };
 }
 
-it("covers PhotoCraft and its session copies only", () => {
-  expect(["photocraft", "photo-copy-3"].every(isPhotocraftEditor)).toBe(true);
-  expect(isPhotocraftEditor("figcraft")).toBe(false);
+it("asks PhotoCraft, its copies and the Word, Grid, Deck and original-tabs FigCraft on their own channels", () => {
+  const channel = (id: string) => dirtyChannel(id, false);
+  expect(["photocraft", "photo-copy-3"].map(channel)).toEqual([
+    "photocraft:dirty",
+    "photocraft:dirty",
+  ]);
+  expect(["wordcraft", "gridcraft", "deckcraft", "figcraft"].map(channel)).toEqual(
+    Array(4).fill("agent-native:dirty"),
+  );
+  expect(["pdfcraft", "excalidraw"].map(channel)).toEqual([undefined, undefined]);
+  // FigCraft's unified tab strip already reports its documents.
+  expect(dirtyChannel("figcraft", true)).toBeUndefined();
 });
 
 it("marks a frame clean or dirty only from a reply to the current request", async () => {
