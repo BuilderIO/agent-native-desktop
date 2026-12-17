@@ -1,9 +1,19 @@
 // The one place a Store app's visible name is decided. Anything not listed keeps the name it ships with.
 const workspaceNames: Readonly<Record<string, string>> = {
-  "mail-2": "Agent Native Mail",
-  "calendar-2": "Agent Native Calendar",
-  "content-2": "Agent Native Docs",
+  "mail-2": "Agent-Native Mail",
+  "calendar-2": "Agent-Native Calendar",
+  "content-2": "Agent-Native Docs",
+  "merge-2": "Agent-Native Merge",
+  clips: "Agent-Native Clips",
+  design: "Agent-Native Design",
+  "decks-2": "Agent-Native Decks",
+  decks: "Agent-Native Decks",
+  "brain-2": "Agent-Native Brain",
+  brain: "Agent-Native Brain",
 };
+
+// The compact My Apps grid has little room, so it abbreviates the product name.
+export const shortAppName = (name: string) => name.replace(/^Agent-Native /, "AN ");
 
 type NamedWorkspaceApp = {
   catalogId?: string;

@@ -54,7 +54,7 @@ import { featuredMods } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
 import { storeCollections } from "./storeCollections";
-import { workspaceAppName } from "./appNames";
+import { shortAppName, workspaceAppName } from "./appNames";
 import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
@@ -168,9 +168,11 @@ function hasAction(app: ArtcraftApp, installed: boolean, reviewed: ReviewedMods)
 function AppAction({
   app,
   reviewed,
+  prominent = false,
 }: {
   readonly app: ArtcraftApp;
   readonly reviewed: ReviewedMods;
+  readonly prominent?: boolean;
 }) {
   const { library, busy } = useLibrary();
   const gt = useGT();
@@ -179,7 +181,14 @@ function AppAction({
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
   const action = open ? gt("Open") : gt("Get");
   return (
-    <AppGet app={app} reviewed={reviewed} installed={open} actionLabel={action} busyAppId={busy} />
+    <AppGet
+      app={app}
+      reviewed={reviewed}
+      installed={open}
+      actionLabel={action}
+      busyAppId={busy}
+      prominent={prominent}
+    />
   );
 }
 function PackageRestore({ app }: { app: ArtcraftApp }) {
@@ -446,7 +455,7 @@ function Detail({
           </div>
           {hasAction(app, !!installed, reviewed) ? (
             <div className="@md:mt-3">
-              <AppAction app={app} reviewed={reviewed} />
+              <AppAction app={app} reviewed={reviewed} prominent />
             </div>
           ) : null}
         </div>
@@ -794,16 +803,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <span className={cn("flex items-center gap-x-2", workspace && "flex-wrap")}>
               <span className="flex min-w-0 items-center gap-1">
                 <span className="truncate font-semibold tracking-tight">{label(app)}</span>
-                {workspaceDetails ? (
-                  <ChevronRightIcon
-                    aria-hidden
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                  />
-                ) : null}
               </span>
               {"appId" in app ? (
                 workspace ? (
-                  <GitHubStars showFramework />
+                  <GitHubStars />
                 ) : app.description ? (
                   <span className="truncate text-xs text-muted-foreground">
                     {app.workspaceName}
@@ -816,7 +819,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <span className="line-clamp-2 text-xs text-muted-foreground">
               {"appId" in app ? subtitle(app) : isLocalApp(app) ? app.category : app.summary}
             </span>
-            <RequiresAccount app={app} />
           </span>
         </button>
         {"appId" in app || isLocalApp(app) ? (
@@ -892,34 +894,46 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         .filter(
           (app) => !picks.some((pick) => pick.app === app) || (!("appId" in app) && isHosted(app)),
         )
-        .slice(0, 3),
+        .slice(0, 8),
     }))
     .filter(({ items }) => items.length > 0);
   function discoverySection(
     { id, title: category, items }: (typeof discovery)[number],
     lead = false,
   ) {
+    const viewAll = (
+      <Button
+        variant="ghost-muted"
+        size="sm"
+        aria-label={gt("View all {category} apps", { category })}
+        onClick={() => {
+          setCollection(id);
+          setTab("apps");
+        }}
+      >
+        {gt("View all apps")}
+        <ChevronRightIcon />
+      </Button>
+    );
+    // Five or more apps scroll sideways instead of stacking down the page.
+    if (items.length >= 5)
+      return (
+        <FeaturedRail key={id} label={category} title={category} action={viewAll} autoplay={false}>
+          {items.map((app) => (
+            <div key={key(app)} className="min-w-0 snap-start">
+              {row(app)}
+            </div>
+          ))}
+        </FeaturedRail>
+      );
     return (
       <section key={id} aria-label={category} className="min-w-0">
-        <Title
-          action={
-            <Button
-              variant="ghost-muted"
-              size="sm"
-              aria-label={gt("See all {category} apps", { category })}
-              onClick={() => {
-                setCollection(id);
-                setTab("apps");
-              }}
-            >
-              {gt("See all")}
-              <ChevronRightIcon />
-            </Button>
-          }
-        >
-          {category}
-        </Title>
-        {lead ? list(items) : items.map((app) => row(app))}
+        <Title action={viewAll}>{category}</Title>
+        {lead ? (
+          list(items)
+        ) : (
+          <div className="grid gap-x-7 @2xl:grid-cols-2">{items.map((app) => row(app))}</div>
+        )}
       </section>
     );
   }
@@ -1020,7 +1034,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         tabIndex={-1}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
       >
-        <div className="mx-auto max-w-[1160px] space-y-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
+        <div className="mx-auto flex min-h-full max-w-[1160px] flex-col gap-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className={cn("font-bold", styles.title)}>
@@ -1195,7 +1209,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             />
           ) : null}
           {/* Keep the listing and sticky download notices in the same scroll boundary. */}
-          <div hidden={showingDetail} className="space-y-6">
+          <div hidden={showingDetail} className="flex flex-1 flex-col gap-6">
             {inStore && tab === "installed" ? (
               <Updates />
             ) : inStore && tab === "mods" ? (
@@ -1254,7 +1268,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                               <LaunchTile app={app} pending={pending} />
                             </span>
                             <span className="max-w-full truncate text-center text-sm leading-5">
-                              {label(app)}
+                              {shortAppName(label(app))}
                             </span>
                           </button>
                         </div>
@@ -1309,12 +1323,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   {hasT3 ? (
                     <div className="-mt-3 flex justify-end">
                       <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
-                        {gt("See all mods")}
+                        {gt("View all mods")}
                         <ChevronRightIcon />
                       </Button>
                     </div>
                   ) : null}
-                  <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                  <div className="space-y-8">
                     {discovery.slice(1).map((group) => discoverySection(group))}
                   </div>
                 </StoreListings>
@@ -1396,7 +1410,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </>
             )}
             {inStore ? (
-              <footer className="pt-2 text-center text-xs text-muted-foreground">
+              <footer className="mt-auto pt-10 text-center text-xs text-muted-foreground">
                 <T>
                   All trademarks belong to their respective owners. Listings do not imply
                   affiliation or endorsement.

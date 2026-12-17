@@ -1,0 +1,239 @@
+diff --git a/keymaps/keyboard-triage.json b/keymaps/keyboard-triage.json
+new file mode 100644
+--- /dev/null
++++ b/keymaps/keyboard-triage.json
+@@ -0,0 +1,3 @@
++{
++  "keyboard-triage:toggle": "mod+shift+p"
++}
+diff --git a/lib/commands.js b/lib/commands.js
+new file mode 100644
+--- /dev/null
++++ b/lib/commands.js
+@@ -0,0 +1,35 @@
++// Each entry dispatches an existing Mailspring command; the palette adds no mail behavior of its own.
++const COMMANDS = [
++  { label: "Archive", command: "core:archive-item", hint: "E" },
++  { label: "Move to Trash", command: "core:delete-item", hint: "#" },
++  { label: "Star or unstar", command: "core:star-item", hint: "S" },
++  { label: "Mark as read", command: "core:mark-as-read", hint: "Shift+I" },
++  { label: "Mark as unread", command: "core:mark-as-unread", hint: "Shift+U" },
++  { label: "Snooze", command: "core:snooze-item", hint: "Z" },
++  { label: "Reply", command: "core:reply", hint: "R" },
++  { label: "Reply all", command: "core:reply-all", hint: "A" },
++  { label: "Forward", command: "core:forward", hint: "F" },
++  { label: "Archive and open next", command: "core:remove-and-next", hint: "[" },
++  { label: "Archive and open previous", command: "core:remove-and-previous", hint: "]" },
++  { label: "Next conversation", command: "core:next-item", hint: "J" },
++  { label: "Previous conversation", command: "core:previous-item", hint: "K" },
++  { label: "Undo", command: "core:undo", hint: "Cmd+Z" },
++  { label: "Search mail", command: "core:focus-search", hint: "/" },
++  { label: "New message", command: "keyboard-triage:compose", hint: "C" },
++  { label: "Go to Inbox", command: "navigation:go-to-inbox", hint: "G I" },
++  { label: "Go to Unread", command: "navigation:go-to-unread", hint: "G U" },
++  { label: "Go to Starred", command: "navigation:go-to-starred", hint: "G S" },
++  { label: "Go to Sent", command: "navigation:go-to-sent", hint: "G T" },
++  { label: "Go to Drafts", command: "navigation:go-to-drafts", hint: "G D" },
++];
++
++function filterCommands(query) {
++  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
++  if (!words.length) return COMMANDS;
++  return COMMANDS.filter(({ label }) => {
++    const text = label.toLowerCase();
++    return words.every((word) => text.includes(word));
++  });
++}
++
++module.exports = { COMMANDS, filterCommands };
+diff --git a/lib/main.js b/lib/main.js
+new file mode 100644
+--- /dev/null
++++ b/lib/main.js
+@@ -0,0 +1,30 @@
++const { React, Actions } = require("mailspring-exports");
++const Palette = require("./palette");
++
++let disposables = [];
++
++function dispatch(command) {
++  if (command === "keyboard-triage:compose") {
++    Actions.composeNewBlankDraft();
++    return;
++  }
++  const target = document.activeElement || document.body;
++  target.dispatchEvent(new CustomEvent(command, { bubbles: true, cancelable: true }));
++}
++
++exports.activate = function activate() {
++  disposables.push(
++    AppEnv.commands.add(document.body, "keyboard-triage:toggle", () => {
++      Actions.openModal({
++        component: React.createElement(Palette, { dispatch }),
++        height: 420,
++        width: 440,
++      });
++    }),
++  );
++};
++
++exports.deactivate = function deactivate() {
++  disposables.forEach((d) => d.dispose());
++  disposables = [];
++};
+diff --git a/lib/palette.js b/lib/palette.js
+new file mode 100644
+--- /dev/null
++++ b/lib/palette.js
+@@ -0,0 +1,77 @@
++const { React, Actions } = require("mailspring-exports");
++const { filterCommands } = require("./commands");
++
++class Palette extends React.Component {
++  static displayName = "KeyboardTriagePalette";
++
++  constructor(props) {
++    super(props);
++    this.state = { query: "", index: 0 };
++  }
++
++  componentDidMount() {
++    if (this._input) this._input.focus();
++  }
++
++  _run(entry) {
++    if (!entry) return;
++    Actions.closeModal();
++    setTimeout(() => this.props.dispatch(entry.command), 0);
++  }
++
++  _onKeyDown = (event) => {
++    const matches = filterCommands(this.state.query);
++    if (event.key === "ArrowDown") {
++      event.preventDefault();
++      this.setState({ index: Math.min(this.state.index + 1, matches.length - 1) });
++    } else if (event.key === "ArrowUp") {
++      event.preventDefault();
++      this.setState({ index: Math.max(this.state.index - 1, 0) });
++    } else if (event.key === "Enter") {
++      event.preventDefault();
++      this._run(matches[this.state.index]);
++    } else if (event.key === "Escape") {
++      event.preventDefault();
++      Actions.closeModal();
++    }
++  };
++
++  render() {
++    const matches = filterCommands(this.state.query);
++    return React.createElement(
++      "div",
++      { className: "keyboard-triage", role: "dialog", "aria-label": "Mail actions" },
++      React.createElement("input", {
++        ref: (el) => (this._input = el),
++        className: "keyboard-triage-input",
++        placeholder: "Type an action",
++        value: this.state.query,
++        onChange: (event) => this.setState({ query: event.target.value, index: 0 }),
++        onKeyDown: this._onKeyDown,
++      }),
++      React.createElement(
++        "div",
++        { className: "keyboard-triage-list", role: "listbox" },
++        matches.length === 0
++          ? React.createElement("div", { className: "keyboard-triage-empty" }, "No matching action")
++          : matches.map((entry, i) =>
++              React.createElement(
++                "div",
++                {
++                  key: entry.command,
++                  role: "option",
++                  "aria-selected": i === this.state.index,
++                  className: "keyboard-triage-row" + (i === this.state.index ? " selected" : ""),
++                  onMouseEnter: () => this.setState({ index: i }),
++                  onClick: () => this._run(entry),
++                },
++                React.createElement("span", { className: "label" }, entry.label),
++                React.createElement("span", { className: "hint" }, entry.hint),
++              ),
++            ),
++      ),
++    );
++  }
++}
++
++module.exports = Palette;
+diff --git a/package.json b/package.json
+new file mode 100644
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,12 @@
++{
++  "name": "keyboard-triage",
++  "displayName": "Keyboard Triage",
++  "version": "1.0.0",
++  "private": true,
++  "description": "Press Cmd+Shift+P to run any mail action from the keyboard.",
++  "license": "GPL-3.0",
++  "main": "./lib/main",
++  "engines": {
++    "mailspring": "*"
++  }
++}
+diff --git a/styles/keyboard-triage.less b/styles/keyboard-triage.less
+new file mode 100644
+--- /dev/null
++++ b/styles/keyboard-triage.less
+@@ -0,0 +1,52 @@
++// Modals ignore the active theme, so this palette uses fixed colors on the white modal surface.
++.keyboard-triage {
++  display: flex;
++  flex-direction: column;
++  height: 100%;
++  padding: 12px;
++  box-sizing: border-box;
++  color: #2b2f36;
++
++  .keyboard-triage-input {
++    width: 100%;
++    box-sizing: border-box;
++    padding: 8px 10px;
++    margin-bottom: 8px;
++    font-size: 14px;
++    color: #2b2f36;
++    background: #fff;
++  }
++
++  .keyboard-triage-list {
++    flex: 1;
++    overflow-y: auto;
++  }
++
++  .keyboard-triage-row {
++    display: flex;
++    justify-content: space-between;
++    padding: 6px 10px;
++    border-radius: 6px;
++    cursor: default;
++    color: #2b2f36;
++
++    &.selected {
++      background: #3478f6;
++      color: #fff;
++
++      .hint {
++        opacity: 0.85;
++      }
++    }
++
++    .hint {
++      opacity: 0.55;
++      font-size: 12px;
++    }
++  }
++
++  .keyboard-triage-empty {
++    padding: 12px 10px;
++    color: #6b7280;
++  }
++}

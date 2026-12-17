@@ -933,6 +933,25 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Nothing leaves your Mac unless you press Ask. Excel file import and export are not included."),
     ],
   ],
+  memos: [
+    [
+      msg("Quick notes"),
+      msg("Write a thought in a line or two and tag it with #topics to find it later."),
+      msg("Attach images and files, and search every note from one place."),
+    ],
+    [
+      msg("Private by design"),
+      msg("Notes live in one local database in this app's own folder on this Mac."),
+      msg("Nothing is hosted for you, so there is no server to run or pay for."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg(
+        "The first sign-up creates the owner account for this copy only. Pick any name and password.",
+      ),
+      msg("Turn on the journal shortcut in Mods to start today's note with Option J."),
+    ],
+  ],
   opencode: [
     [
       msg("Coding agent"),

@@ -11,6 +11,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor, univerStoreEnabled } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
+import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -139,6 +140,18 @@ const opencodeApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/anomalyco/opencode",
 };
+const memosApp: ArtcraftApp = {
+  id: "memos",
+  name: "Memos",
+  get summary() {
+    return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
+  },
+  get category() {
+    return m(msg("Productivity"));
+  },
+  url: "",
+  source: "https://github.com/usememos/memos",
+};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -214,6 +227,7 @@ export const editors = [
   ...(univerStoreEnabled ? [univerApp] : []),
   skylineApp,
   opencodeApp,
+  memosApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -244,6 +258,7 @@ export function isAppTab(id: string) {
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
+    isLocalWebId(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
   );
@@ -256,6 +271,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
+  // PostHog and Univer open their release build, or build from pinned source on this device.
   if (isLocalBuild(app)) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
@@ -269,6 +285,7 @@ export function canGet(app: ArtcraftApp) {
   if (app.id === mailspringApp.id || isGitDesktopApp(app) || app.id === skylineApp.id) return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
+  if (isLocalWebId(app.id)) return isLocalWebEditable(app.id) && hasMacTools;
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
@@ -327,6 +344,8 @@ type Tab = {
   url: string;
   version: string;
   pendingMods?: ReadonlySet<string>;
+  /** Changes this tab reloaded for whose frame has not painted yet. */
+  loadingMods?: ReadonlySet<string>;
   openingJobs?: ReadonlySet<string>;
 };
 export function canMatchTheme({ app, version, url }: Tab) {
@@ -609,6 +628,10 @@ export async function openEditorMods(app: ArtcraftApp) {
 export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
   return state.panel === "chat" || (state.panel === "mods" && state.modsBesideChat);
 }
+/** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
+export function showModsDrawer() {
+  if (session.panel !== "mods") toggleDrawer();
+}
 export function toggleDrawer() {
   if (session.panel === "mods") {
     patch({ panel: isChatShown(session) ? "chat" : null, modsBesideChat: false });
@@ -844,7 +867,8 @@ function withInstall(id: string, version: string, checkedAt: number) {
     version,
     checkedAt,
     schedule: latest?.schedule ?? "weekly",
-    mods: latest?.mods ?? [],
+    // Absence of this id means launcher tabs, so only a record that never existed starts upstream.
+    mods: latest?.mods ?? (id === "figcraft" ? ["original-tabs"] : []),
   };
   return { ...library, installed: { ...library.installed, [id]: saved } };
 }
@@ -1104,6 +1128,7 @@ export async function acquire(
       prerequisite &&
       (app.id === "hyperframes" ||
         app.id === "opencode" ||
+        isLocalWebId(app.id) ||
         app.id === "plannotator" ||
         app.id === t3App.id)
         ? await prepareGuest(app, prerequisite)
@@ -1147,7 +1172,14 @@ export async function acquire(
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (action === "get" && isLocalBuild(app)) {
+    // A verified production build ships with the release. Opening it needs no checkout;
+    // source setup waits until the user edits or adds a mod.
+    const stockStatus =
+      sourceEditable && !modId && (action === "get" || (action === "open" && !app.url))
+        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        : null;
+    const stockReady = !!stockStatus?.editionUrl;
+    if (!stockReady && action === "get" && isLocalBuild(app)) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
         throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
@@ -1166,7 +1198,11 @@ export async function acquire(
             { name: app.name },
           ),
         );
-    } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
+    } else if (
+      !stockReady &&
+      sourceEditable &&
+      (action === "get" || (action === "open" && !app.url))
+    ) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
@@ -1184,9 +1220,12 @@ export async function acquire(
     // is open, before there is a tab to notify, so choose the edition at Open.
     const hostedEditor = sourceEditable && !!app.url;
     if (beforeOpen && hostedEditor) await waitForChoice();
+    // A mod can finish while a hosted editor's picker is open, so read the status again.
     const managedSourceEdition =
       action !== "check" && sourceEditable
-        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        ? stockReady && !(beforeOpen && hostedEditor)
+          ? stockStatus
+          : await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
     if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
       throw new Error(m(msg("Could not open this app. Try again.")));
@@ -1303,13 +1342,40 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }
 
-/** Resolves true once no open tab still waits to load `changeId`, or false after `timeoutMs`. */
+// Tabs whose frame reports its own first paint after a reload. Others count as loaded at once.
+const paintedFrames = new Map<string, number>();
+
+export function trackFramePaint(appId: string) {
+  paintedFrames.set(appId, (paintedFrames.get(appId) ?? 0) + 1);
+  return () => {
+    const count = (paintedFrames.get(appId) ?? 1) - 1;
+    if (count) paintedFrames.set(appId, count);
+    else paintedFrames.delete(appId);
+  };
+}
+
+/** The frame showing `url` painted, so the changes it reloaded for are on screen. */
+export function noteFramePainted(appId: string, url: string) {
+  const tabs = session.tabs.map((tab) =>
+    tab.app.id === appId && tab.url === url && tab.loadingMods?.size
+      ? { ...tab, loadingMods: new Set<string>() }
+      : tab,
+  );
+  if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
+}
+
+/**
+ * Resolves true once every tab that held `changeId` painted it. A change no tab held, a closed
+ * tab or `timeoutMs` passing resolves false: nothing on screen shows the change.
+ */
 export function waitForModLoaded(changeId: string, timeoutMs: number) {
-  const loaded = () => !session.tabs.some((tab) => tab.pendingMods?.has(changeId));
-  if (loaded()) return Promise.resolve(true);
+  const holds = (tab: Tab) => !!(tab.pendingMods?.has(changeId) || tab.loadingMods?.has(changeId));
+  const holders = session.tabs.filter(holds).map((tab) => tab.app.id);
+  if (!holders.length) return Promise.resolve(false);
   return new Promise<boolean>((resolve) => {
     const stop = subscribe(() => {
-      if (loaded()) finish(true);
+      if (holders.some((id) => !session.tabs.some((tab) => tab.app.id === id))) finish(false);
+      else if (!session.tabs.some(holds)) finish(true);
     });
     const timer = setTimeout(() => finish(false), timeoutMs);
     function finish(value: boolean) {
@@ -1326,15 +1392,20 @@ export function didReloadT3(expected?: ReadonlySet<string>) {
     setTabEdition(t3App.id, tab.url);
 }
 
-export function setTabEdition(id: string, url: string, version?: string) {
+/** `painted`: the caller already saw the new frame on screen, as a staged swap does. */
+export function setTabEdition(id: string, url: string, version?: string, painted = false) {
   const current = session.tabs.find((tab) => tab.app.id === id);
   if (!current) return;
   const nextVersion = version ?? current.version;
   const installed = session.library.installed[id];
+  const loadingMods =
+    painted || !paintedFrames.has(id)
+      ? new Set<string>()
+      : new Set([...(current.loadingMods ?? []), ...(current.pendingMods ?? [])]);
   patch({
     tabs: session.tabs.map((tab) =>
       tab.app.id === id
-        ? { ...tab, url, version: nextVersion, pendingMods: new Set<string>() }
+        ? { ...tab, url, version: nextVersion, pendingMods: new Set<string>(), loadingMods }
         : tab,
     ),
     ...(installed && installed.version !== nextVersion
@@ -1461,6 +1532,7 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
+    else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });

@@ -221,6 +221,9 @@ const descriptions: Readonly<Record<string, string>> = {
   hyperframes: msg(
     "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
   ),
+  memos: msg(
+    "Memos is an open-source notebook for quick thoughts. Write a note in a line or two, tag it with #topics, attach images and files, and find it again with search. Each Mac keeps its own private copy in a local database, so there is no server to host and no account to create elsewhere. This is an unofficial edition: Agent Native runs the published Memos release on your Mac.",
+  ),
   opencode: msg(
     "OpenCode is an open-source coding agent. Connect your own AI provider, point it at a project and follow its work in sessions you can review. This is an unofficial edition: Agent Native runs the published OpenCode server and web app on your Mac.",
   ),

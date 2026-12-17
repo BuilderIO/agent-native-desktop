@@ -15,7 +15,7 @@ import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
 import { TeamSourceLine } from "./TeamMods";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { setEditor } from "./library";
+import { setEditor, showModsDrawer } from "./library";
 import { formatElapsed } from "./getProgress";
 import { source, type SourceStatus } from "./sourceClient";
 import { useSourceChat } from "./useSourceChat";
@@ -31,6 +31,8 @@ type Props = {
   name: string;
   version: string;
   visible: boolean;
+  /** Whether the Mods drawer is open. Defaults to `visible`. */
+  drawer?: boolean;
   needsReopen?: boolean;
   pendingSwitch?: EditionSwitchPending | undefined;
   onEditionChange: () => void;
@@ -106,6 +108,7 @@ function SourceSession({
   name,
   version,
   visible,
+  drawer = visible,
   needsReopen,
   pendingSwitch,
   onEditionChange,
@@ -122,7 +125,9 @@ function SourceSession({
   if (checkedForUpdate && (!visible || needsReopen)) setCheckedForUpdate(false);
   const [now, setNow] = useState(() => Date.now());
   const target = useSyncExternalStore(subscribeEmpty, () =>
-    visible ? document.querySelector(`[data-style-controls="${CSS.escape(appId)}"]`) : null,
+    visible && drawer
+      ? document.querySelector(`[data-style-controls="${CSS.escape(appId)}"]`)
+      : null,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep latest reload callback registered so background build completion refreshes the editor frame.
@@ -175,8 +180,6 @@ function SourceSession({
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [visible, isRunningBuild, startedAt]);
-
-  if (!target) return null;
 
   const { status, reviewPatch, importReview, teamSource, busy, busyKind, error, note } = state;
   const coldBuild = status?.coldBuild !== false;
@@ -427,7 +430,7 @@ function SourceSession({
     );
   }
 
-  const updateTarget = target.closest("aside")?.querySelector("[data-editor-update]");
+  const updateTarget = target?.closest("aside")?.querySelector("[data-editor-update]");
   const updating = busyKind === "upgrade" || (status?.building && status.buildAction === "upgrade");
   const canUpdate =
     checkedForUpdate &&
@@ -438,211 +441,233 @@ function SourceSession({
     !needsReopen;
   const elapsed = startedAt !== null ? formatElapsed(startedAt, now) : "";
 
-  return createPortal(
-    <section
-      data-style-edit={working || undefined}
-      className="space-y-3 text-sm"
-      aria-busy={isRunningBuild}
-    >
-      <LendAdvancedActions
-        appId={appId}
-        latest={canUpdate ? () => change("editorUpgrade") : undefined}
-        review={status?.prepared || status?.previewing ? inspect : undefined}
-        restore={status?.canRollback ? () => change("editorRollback") : undefined}
-      />
-      {updateTarget &&
-        (updating || (status?.saved && canUpdate)) &&
-        createPortal(
-          <div className="flex items-center gap-3 rounded-xl border p-3">
-            <div className="min-w-0 flex-1 text-sm">
-              <span className="font-medium">{name}</span>
-              <p role="status" className="text-xs text-muted-foreground">
-                {updating ? gt("Updating…") : gt("Update available")}
-              </p>
-            </div>
-            {updating ? (
-              <ReviewedProgress label={gt("Updating…")} name={name} />
-            ) : (
-              <Button
-                size="sm-pill"
-                variant="secondary"
-                disabled={isRunningBuild}
-                aria-label={gt("Update {name}", { name })}
-                onClick={() => change("editorUpgrade")}
-              >
-                {gt("Update")}
-              </Button>
+  const lend = (
+    <LendAdvancedActions
+      appId={appId}
+      latest={canUpdate ? () => change("editorUpgrade") : undefined}
+      review={
+        status?.prepared || status?.previewing
+          ? () => {
+              showModsDrawer();
+              inspect();
+            }
+          : undefined
+      }
+      restore={status?.canRollback ? () => change("editorRollback") : undefined}
+    />
+  );
+  if (!target) return lend;
+  return (
+    <>
+      {lend}
+      {createPortal(
+        <section
+          data-style-edit={working || undefined}
+          className="space-y-3 text-sm"
+          aria-busy={isRunningBuild}
+        >
+          {updateTarget &&
+            (updating || (status?.saved && canUpdate)) &&
+            createPortal(
+              <div className="flex items-center gap-3 rounded-xl border p-3">
+                <div className="min-w-0 flex-1 text-sm">
+                  <span className="font-medium">{name}</span>
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {updating ? gt("Updating…") : gt("Update available")}
+                  </p>
+                </div>
+                {updating ? (
+                  <ReviewedProgress label={gt("Updating…")} name={name} />
+                ) : (
+                  <Button
+                    size="sm-pill"
+                    variant="secondary"
+                    disabled={isRunningBuild}
+                    aria-label={gt("Update {name}", { name })}
+                    onClick={() => change("editorUpgrade")}
+                  >
+                    {gt("Update")}
+                  </Button>
+                )}
+              </div>,
+              updateTarget,
             )}
-          </div>,
-          updateTarget,
-        )}
-      {working ? (
-        <div className="flex items-center gap-3 pb-1">
-          <ModIcon id="custom" />
-          <div className="min-w-0 flex-1">
-            <h3 className="font-semibold tracking-tight">{gt("Custom source mod")}</h3>
-            {status?.saved && !status.previewing && !isRunningBuild && !needsReopen ? (
-              status.activeVersion && version && status.activeVersion !== version ? (
-                <p role="status" className="text-xs text-muted-foreground">
-                  {status.canRollback
+          {working ? (
+            <div className="flex items-center gap-3 pb-1">
+              <ModIcon id="custom" />
+              <div className="min-w-0 flex-1">
+                <h3 className="font-semibold tracking-tight">{gt("Custom source mod")}</h3>
+                {status?.saved && !status.previewing && !isRunningBuild && !needsReopen ? (
+                  status.activeVersion && version && status.activeVersion !== version ? (
+                    <p role="status" className="text-xs text-muted-foreground">
+                      {status.canRollback
+                        ? gt(
+                            "Saved build is for {savedVersion}, while {installedVersion} is installed. Roll back here or update in Updates.",
+                            { savedVersion: status.activeVersion, installedVersion: version },
+                          )
+                        : gt(
+                            "Saved build is for {savedVersion}, while {installedVersion} is installed. Update in Updates to use your saved build.",
+                            { savedVersion: status.activeVersion, installedVersion: version },
+                          )}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {gt("Running your saved build")}
+                    </p>
+                  )
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {isRunningBuild && (busyKind !== "prepare" || state.busyStartedAt !== null) ? (
+            <div role="status" className="space-y-1.5 rounded-lg bg-muted p-3 text-xs">
+              <p className="flex items-center gap-2 font-medium">
+                <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
+                <span className="min-w-0 flex-1">
+                  {busy ||
+                    (status?.buildAction === "upgrade"
+                      ? gt("Updating {name}…", { name })
+                      : gt("Building {name} preview…", { name }))}
+                </span>
+                {elapsed ? (
+                  <span className="tabular-nums text-muted-foreground">{elapsed}</span>
+                ) : null}
+              </p>
+              {busyKind === "build" || busyKind === "upgrade" || status?.building ? (
+                <p className="leading-relaxed text-muted-foreground">
+                  {coldBuild
                     ? gt(
-                        "Saved build is for {savedVersion}, while {installedVersion} is installed. Roll back here or update in Updates.",
-                        { savedVersion: status.activeVersion, installedVersion: version },
+                        "The first build compiles the app from source. You can keep working and return here anytime.",
                       )
                     : gt(
-                        "Saved build is for {savedVersion}, while {installedVersion} is installed. Update in Updates to use your saved build.",
-                        { savedVersion: status.activeVersion, installedVersion: version },
+                        "Rebuilding from your local cache. You can keep working and return here anytime.",
                       )}
                 </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">{gt("Running your saved build")}</p>
-              )
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+              ) : null}
+            </div>
+          ) : null}
 
-      {isRunningBuild && (busyKind !== "prepare" || state.busyStartedAt !== null) ? (
-        <div role="status" className="space-y-1.5 rounded-lg bg-muted p-3 text-xs">
-          <p className="flex items-center gap-2 font-medium">
-            <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
-            <span className="min-w-0 flex-1">
-              {busy ||
-                (status?.buildAction === "upgrade"
-                  ? gt("Updating {name}…", { name })
-                  : gt("Building {name} preview…", { name }))}
-            </span>
-            {elapsed ? <span className="tabular-nums text-muted-foreground">{elapsed}</span> : null}
-          </p>
-          {busyKind === "build" || busyKind === "upgrade" || status?.building ? (
-            <p className="leading-relaxed text-muted-foreground">
-              {coldBuild
-                ? gt(
-                    "The first build compiles the app from source. You can keep working and return here anytime.",
-                  )
-                : gt(
-                    "Rebuilding from your local cache. You can keep working and return here anytime.",
-                  )}
+          {pendingSwitch ? (
+            <div
+              role={pendingSwitch.kind === "failed" ? "alert" : "status"}
+              className="space-y-2 rounded-lg border bg-muted/40 p-3 text-xs"
+            >
+              <p className="leading-relaxed text-muted-foreground">
+                {pendingSwitch.kind === "failed"
+                  ? gt(
+                      "Could not check the {name} edition status. Your live board was kept open.",
+                      {
+                        name,
+                      },
+                    )
+                  : pendingSwitch.toLocal
+                    ? gt(
+                        "Your local {name} build is ready. Export any unsaved work on {host}, then switch when ready.",
+                        { name, host: pendingSwitch.host },
+                      )
+                    : gt(
+                        "{name} was reset to the website. Export any unsaved local work, then switch back to {host} when ready.",
+                        { name, host: pendingSwitch.host },
+                      )}
+              </p>
+              <Button size="compact" variant="outline" onClick={onEditionChange}>
+                {pendingSwitch.kind === "failed"
+                  ? gt("Retry switch")
+                  : pendingSwitch.toLocal
+                    ? gt("Switch to local edition")
+                    : gt("Switch to website")}
+              </Button>
+            </div>
+          ) : null}
+
+          {error ? (
+            <p role="alert" className="wrap-anywhere text-xs text-destructive">
+              {error}
             </p>
           ) : null}
-        </div>
-      ) : null}
 
-      {pendingSwitch ? (
-        <div
-          role={pendingSwitch.kind === "failed" ? "alert" : "status"}
-          className="space-y-2 rounded-lg border bg-muted/40 p-3 text-xs"
-        >
-          <p className="leading-relaxed text-muted-foreground">
-            {pendingSwitch.kind === "failed"
-              ? gt("Could not check the {name} edition status. Your live board was kept open.", {
-                  name,
-                })
-              : pendingSwitch.toLocal
-                ? gt(
-                    "Your local {name} build is ready. Export any unsaved work on {host}, then switch when ready.",
-                    { name, host: pendingSwitch.host },
-                  )
-                : gt(
-                    "{name} was reset to the website. Export any unsaved local work, then switch back to {host} when ready.",
-                    { name, host: pendingSwitch.host },
-                  )}
-          </p>
-          <Button size="compact" variant="outline" onClick={onEditionChange}>
-            {pendingSwitch.kind === "failed"
-              ? gt("Retry switch")
-              : pendingSwitch.toLocal
-                ? gt("Switch to local edition")
-                : gt("Switch to website")}
-          </Button>
-        </div>
-      ) : null}
-
-      {error ? (
-        <p role="alert" className="wrap-anywhere text-xs text-destructive">
-          {error}
-        </p>
-      ) : null}
-
-      {note ? (
-        <p role="status" className="text-xs text-muted-foreground">
-          {note}
-        </p>
-      ) : null}
-
-      <fieldset disabled={isRunningBuild} className="min-w-0 space-y-2.5 disabled:opacity-60">
-        {canUpdate ? (
-          <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">
-              {gt("A newer {name} release is available. Replay your source edits onto it.", {
-                name,
-              })}
+          {note ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {note}
             </p>
-            <Button size="compact" variant="outline" onClick={() => change("editorUpgrade")}>
-              {gt("Update and replay")}
-            </Button>
-          </div>
-        ) : null}
+          ) : null}
 
-        {reviewPatch ? (
-          <>
-            {teamSource?.patch === reviewPatch ? (
-              <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
-            ) : null}
-            {importReview?.patch === reviewPatch ? (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">{importReview.name}</p>
-                <ModIntent details={importReview.details} importing={false} />
+          <fieldset disabled={isRunningBuild} className="min-w-0 space-y-2.5 disabled:opacity-60">
+            {canUpdate ? (
+              <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                <p className="text-xs text-muted-foreground">
+                  {gt("A newer {name} release is available. Replay your source edits onto it.", {
+                    name,
+                  })}
+                </p>
+                <Button size="compact" variant="outline" onClick={() => change("editorUpgrade")}>
+                  {gt("Update and replay")}
+                </Button>
               </div>
             ) : null}
-            {isRunningBuild ? null : <ModCode patch={reviewPatch} />}
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {gt("Preview builds and runs this code locally. Only build changes you trust.")}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button size="compact" className="flex-1" onClick={build}>
-                {gt("Build preview")}
-              </Button>
-              <Button size="compact" variant="outline" onClick={() => change("editorDiscard")}>
-                {gt("Discard")}
-              </Button>
-            </div>
-          </>
-        ) : status?.previewing ? (
-          <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-1">
-              <p className="font-medium">{gt("Preview")}</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
-                <CheckIcon />
-                {gt("Keep")}
-              </Button>
-              <Button
-                size="compact"
-                className="flex-1"
-                variant="outline"
-                onClick={() => change("editorDiscard")}
-              >
-                {gt("Discard")}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {!working && (
-              <p role="status" className="py-2 text-sm text-muted-foreground">
-                {gt("No custom mods yet.")}
-              </p>
+
+            {reviewPatch ? (
+              <>
+                {teamSource?.patch === reviewPatch ? (
+                  <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
+                ) : null}
+                {importReview?.patch === reviewPatch ? (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">{importReview.name}</p>
+                    <ModIntent details={importReview.details} importing={false} />
+                  </div>
+                ) : null}
+                {isRunningBuild ? null : <ModCode patch={reviewPatch} />}
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {gt("Preview builds and runs this code locally. Only build changes you trust.")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="compact" className="flex-1" onClick={build}>
+                    {gt("Build preview")}
+                  </Button>
+                  <Button size="compact" variant="outline" onClick={() => change("editorDiscard")}>
+                    {gt("Discard")}
+                  </Button>
+                </div>
+              </>
+            ) : status?.previewing ? (
+              <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <p className="font-medium">{gt("Preview")}</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
+                    <CheckIcon />
+                    {gt("Keep")}
+                  </Button>
+                  <Button
+                    size="compact"
+                    className="flex-1"
+                    variant="outline"
+                    onClick={() => change("editorDiscard")}
+                  >
+                    {gt("Discard")}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {!working && (
+                  <p role="status" className="py-2 text-sm text-muted-foreground">
+                    {gt("No custom mods yet.")}
+                  </p>
+                )}
+                <Button className="w-full" variant="outline" onClick={() => edit()}>
+                  <PlusIcon />
+                  {gt("Create a mod")}
+                </Button>
+              </div>
             )}
-            <Button className="w-full" variant="outline" onClick={() => edit()}>
-              <PlusIcon />
-              {gt("Create a mod")}
-            </Button>
-          </div>
-        )}
-      </fieldset>
-    </section>,
-    target,
+          </fieldset>
+        </section>,
+        target,
+      )}
+    </>
   );
 }

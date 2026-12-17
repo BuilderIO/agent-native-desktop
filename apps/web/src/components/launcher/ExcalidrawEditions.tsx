@@ -75,7 +75,7 @@ export function ExcalidrawEditions({
         const frame = local.current?.querySelector("iframe");
         if (!frame || url !== expected || !reply.saved || reply.preview || reply.building) return;
         reloadSavedDrawing(frame, signal, () => {
-          if (!hasPendingGets("excalidraw")) setTabEdition("excalidraw", expected, version);
+          if (!hasPendingGets("excalidraw")) setTabEdition("excalidraw", expected, version, true);
         });
       })
       .catch(() => {
@@ -117,7 +117,7 @@ export function ExcalidrawEditions({
       if (empty === "occupied") {
         if ((await copyWebsiteDrawing(from, to, confirmCopy, valid)) !== true) return;
       } else if (empty !== true) return;
-      if (valid()) setTabEdition("excalidraw", staged.url, staged.version);
+      if (valid()) setTabEdition("excalidraw", staged.url, staged.version, true);
     })().catch(() => {
       /* a failed copy leaves the live website visible */
     });

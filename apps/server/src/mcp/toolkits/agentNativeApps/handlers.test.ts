@@ -820,6 +820,42 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("routes GitHub import to the launcher dialog and refuses it in plan mode", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const imported = yield* call("agent_native_app_import_github", { repo: "acme/widgets" });
+          expect(imported.structuredContent).toMatchObject({ status: "opened" });
+          expect(invocations).toHaveLength(1);
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            input: { operation: "importGithubApp", repo: "acme/widgets" },
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", message: "The import agent started." }) },
+    ).pipe(
+      Effect.andThen(
+        run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const refused = yield* call("agent_native_app_import_github", {
+                repo: "acme/widgets",
+              });
+              expect(refused.isError).toBe(true);
+              expect(invocations).toHaveLength(0);
+            }),
+          [],
+          undefined,
+          { planMode: true },
+        ),
+      ),
+    ),
+  );
+
   it.effect("does not claim an edit from an unavailable or unverified guest", () =>
     run(["preview"], (call) =>
       Effect.gen(function* () {

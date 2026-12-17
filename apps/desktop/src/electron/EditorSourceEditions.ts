@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
   adaptedChange,
   adaptationFor,
@@ -340,13 +341,17 @@ const repairMarker = ".agent-native-repair";
 
 async function markMissingBinding(workspace: string, file: string) {
   const modules = NodePath.join(workspace, "node_modules");
-  if (file !== NodePath.normalize(file) || !file.startsWith(modules + NodePath.sep)) return;
+  if (file !== NodePath.normalize(file)) return;
   await checkDirectory(modules);
+  // A compiler may report /private/var for a workspace opened through /var.
+  // Check the real managed directory without resolving the missing file itself.
+  const root = file.startsWith(modules + NodePath.sep) ? modules : await NodeFSP.realpath(modules);
+  if (!file.startsWith(root + NodePath.sep)) return;
   if (await exists(file)) return;
   // Yarn Classic can publish its integrity file even if an extracted cache entry lost its binding.
   // Mark just this installation. The next successful staged replacement drops the marker with it.
   await NodeFSP.writeFile(NodePath.join(modules, repairMarker), "", { flag: "wx" });
-  const relative = NodePath.relative(modules, file).split(NodePath.sep).join("/");
+  const relative = NodePath.relative(root, file).split(NodePath.sep).join("/");
   return /^(?:.*\/node_modules\/)?@rollup\/rollup-([a-z0-9-]+)\/rollup\.\1\.node$/.test(relative);
 }
 
@@ -471,11 +476,15 @@ async function loadReviewedPatch(
     !spec.additionalReviewedPatches?.some((p) => p.sha256 === digest)
   )
     return;
-  const reviewed = NodePath.join(dir, "reviewed");
+  const packaged = packageForPatch(spec.id, digest);
+  if (packaged && packaged.manifest.base !== spec.revision) return;
+  const reviewed = NodePath.join(dir, packaged?.id ?? "reviewed");
   if (!(await exists(reviewed))?.isDirectory()) return;
   const file = NodePath.join(
     reviewed,
-    (digest === spec.reviewedPatchSha256 ? spec.revision : digest) + ".patch",
+    packaged
+      ? "changes.patch"
+      : (digest === spec.reviewedPatchSha256 ? spec.revision : digest) + ".patch",
   );
   const info = await exists(file);
   if (!info?.isFile() || info.nlink !== 1 || info.size > maxPatch) return;

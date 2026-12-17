@@ -1,3 +1,4 @@
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorPatchIntents } from "@agent-native/shell/editorSources";
 import { msg } from "gt-react";
 import {
@@ -159,13 +160,12 @@ const ideas = new Map(
       },
       {
         name: msg("Fixed Dark Mode"),
-        patchSha256: "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
+        patchSha256: sourcePackages["excalidraw-dark"].patchId,
         patchSummary: msg(
           "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
         ),
         icon: MoonIcon,
-        instructions:
-          "Follow the host color scheme in the embedded editor. Flip the board with invert(100%) hue-rotate(180deg) so white becomes true black and images stay un-inverted. In dark mode the color picker hex input shows and accepts the displayed color. Preserve saved colors and exports.",
+        instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
         name: msg("Editable tables"),
@@ -193,24 +193,22 @@ const ideas = new Map(
       {
         name: msg("All Tasks"),
         capture: "super-productivity-alltasks" as const,
-        patchSha256: "968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+        patchSha256: sourcePackages["super-productivity-alltasks"].patchId,
         patchSummary: msg(
           "See every task across Inbox, projects and backlog in one filterable master list.",
         ),
         icon: ListChecksIcon,
-        instructions:
-          "Add an All Tasks view in the left navigation that brings Inbox, every project and backlog tasks into one master list with Overdue, Deadlines, Today, Unscheduled and High Priority filter chips, project pills, search and one-click Plan Today.",
+        instructions: sourcePackages["super-productivity-alltasks"].manifest.metadata.intent,
       },
       {
         name: msg("Overdue Fresh Start"),
         capture: "super-productivity-freshstart" as const,
-        patchSha256: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+        patchSha256: sourcePackages["super-productivity-freshstart"].patchId,
         patchSummary: msg(
           "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
         ),
         icon: RefreshCwIcon,
-        instructions:
-          "Add a Fresh Start triage bar for overdue tasks that defaults bulk actions to soft-planned tasks only, never silently changes hard deadlines, scheduled times, reminders or repeat rules, lets me explicitly select tasks with clear counts and provides instant Undo.",
+        instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
       },
     ],
   }),
