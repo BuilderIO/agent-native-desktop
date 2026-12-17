@@ -5430,7 +5430,7 @@
   "5b56b7c5d024d2f2": "Cargando la salida…",
   "5b5c8fcf447e3aa7": "{amount} en {environment}",
   "5b660a378c56cc91": "{others, plural, =0 {Se comparte con otros hilos en curso. Detenlos para liberarlo.} one {Se comparte con {others} hilo en curso. Detenlo para liberarlo.} other {Se comparte con {others} hilos en curso. Detenlos para liberarlo.}}",
-  "5b6a217023d4c958": "El almacenamiento seguro del escritorio no está disponible en este contexto del sistema.",
+  "6d64507f87c7108a": "El almacenamiento seguro está bloqueado o no disponible, por lo que no se guardó la conexión. Desbloquea el llavero o el almacén de claves del sistema, vuelve a abrir la app e inténtalo de nuevo.",
   "5b70ee26739beb98": "Lectura lógica",
   "5b7dfaf95a5da994": "{title} {before} → {after} tokens",
   "5b7ff1208620c2c2": "{organization} limita los hilos a Acceso total.",

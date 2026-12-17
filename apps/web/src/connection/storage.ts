@@ -535,7 +535,11 @@ export function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
               : Effect.fail(
                   catalogError(
                     "save",
-                    m(msg("Desktop secure storage is unavailable in this system context.")),
+                    m(
+                      msg(
+                        "Secure storage is locked or unavailable, so the connection was not saved. Unlock your keychain or system keyring, then reopen the app and try again.",
+                      ),
+                    ),
                   ),
                 ),
           ),
