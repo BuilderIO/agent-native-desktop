@@ -143,7 +143,12 @@ it.skipIf(!enabled)(
   "installs, opens, edits, applies both starter mods and undoes them, all synthetic",
   async () => {
     const evidence = await runLocalWebE2e(syncthing, async ({ open, setMod, base, log }) => {
-      const home = NodePath.join(base, "syncthing", "profile", "syncthing");
+      const home = NodePath.join(
+        await NodeFSP.realpath(base),
+        "syncthing",
+        "profile",
+        "syncthing",
+      );
 
       let app = await open();
       let client = gatewayClient(app);
