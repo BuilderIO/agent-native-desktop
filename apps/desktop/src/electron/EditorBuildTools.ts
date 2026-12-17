@@ -1059,10 +1059,7 @@ export function createEditorBuildTools(
       if (program !== "node" && program !== "pnpm") {
         throw new Error(`${program} is not used for ${spec.name}.`);
       }
-      const [node, pnpm] = await Promise.all([
-        pnpmTools.find("node"),
-        pnpmTools.find("pnpm"),
-      ]);
+      const [node, pnpm] = await Promise.all([pnpmTools.find("node"), pnpmTools.find("pnpm")]);
       if (!node || !pnpm) {
         throw new Error(`Retry setup to finish preparing ${spec.name}.`);
       }

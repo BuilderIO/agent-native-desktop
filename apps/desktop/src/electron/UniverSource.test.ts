@@ -72,14 +72,18 @@ describe("Univer source edition", () => {
   });
 
   it("limits the formula helper to a yes or no about the one cell it would write to", () => {
-    const formulas = read("reviewed", `${univerEditorSpec.additionalReviewedPatches![0]!.sha256}.patch`);
+    const formulas = read(
+      "reviewed",
+      `${univerEditorSpec.additionalReviewedPatches![0]!.sha256}.patch`,
+    );
     expect(formulas).not.toMatch(/getValues|getDisplayValues|getFormulas|getDisplayValue\(/);
     expect(formulas).toContain("getCellData()");
   });
 
   describe("release regressions", () => {
     const ask = () => read("reviewed", `${univerEditorSpec.revision}.patch`);
-    const formulas = () => read("reviewed", `${univerEditorSpec.additionalReviewedPatches![0]!.sha256}.patch`);
+    const formulas = () =>
+      read("reviewed", `${univerEditorSpec.additionalReviewedPatches![0]!.sha256}.patch`);
 
     it("never overwrites: the helper checks room and the target again right before writing", () => {
       const text = formulas();
@@ -137,7 +141,13 @@ describe("Univer source edition", () => {
 
     it("ships unit specs for every guard", () => {
       const all = allPatches();
-      for (const spec of ["store.spec.ts", "autosave.spec.ts", "selection.spec.ts", "bridge.spec.ts", "place.spec.ts"]) {
+      for (const spec of [
+        "store.spec.ts",
+        "autosave.spec.ts",
+        "selection.spec.ts",
+        "bridge.spec.ts",
+        "place.spec.ts",
+      ]) {
         expect(all).toContain(spec);
       }
     });

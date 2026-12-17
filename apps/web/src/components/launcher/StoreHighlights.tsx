@@ -930,7 +930,9 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     [
       msg("Working in Agent Native"),
       msg("Ask your agent about the cells you select. You see what is shared before you send it."),
-      msg("Nothing leaves your Mac unless you press Ask. Excel file import and export are not included."),
+      msg(
+        "Nothing leaves your Mac unless you press Ask. Excel file import and export are not included.",
+      ),
     ],
   ],
   memos: [

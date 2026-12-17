@@ -165,7 +165,6 @@ export const skylineEditorSpec: NpmViteEditorSourceSpec = {
   ],
 };
 
-
 // Univer stays out of the Store until its checks pass on a signed build.
 export const univerStoreEnabled: boolean = false;
 
@@ -196,7 +195,10 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
     },
     { dir: "", filters: ["@univerjs/preset-sheets-*"], script: "prepare" },
   ],
-  build: { program: "pnpm", args: ["exec", "vite", "build", "--base", "./", "--sourcemap", "false"] },
+  build: {
+    program: "pnpm",
+    args: ["exec", "vite", "build", "--base", "./", "--sourcemap", "false"],
+  },
   distDir: "dist",
   reviewedPatchSha256: "73bf9d8d269209e6954c644e95f447b11c670e11e05442c383a8bab806fa37d5",
   additionalReviewedPatches: [

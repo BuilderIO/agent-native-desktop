@@ -1103,7 +1103,11 @@ export function createEditorSourceEditions(
           "pnpm",
           [
             ...(prereq.filters?.flatMap((filter) => ["--filter", filter]) ?? []),
-            ...(prereq.script ? ["run", prereq.script] : prereq.filters ? ["build"] : ["run", "build"]),
+            ...(prereq.script
+              ? ["run", prereq.script]
+              : prereq.filters
+                ? ["build"]
+                : ["run", "build"]),
           ],
           { env: { ...pnpmEnv, TMPDIR: scratch.path }, timeout: 900_000 },
         );

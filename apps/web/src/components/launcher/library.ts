@@ -92,7 +92,9 @@ export const univerApp: ArtcraftApp = {
   id: "univer",
   name: "Univer Sheets",
   get summary() {
-    return m(msg("Build spreadsheets that save on this Mac and ask your agent about selected cells."));
+    return m(
+      msg("Build spreadsheets that save on this Mac and ask your agent about selected cells."),
+    );
   },
   get category() {
     return m(msg("Spreadsheets", { $context: "application category" }));
