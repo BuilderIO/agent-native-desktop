@@ -459,10 +459,6 @@ export const sourceRequest = Schema.Struct({
     "localWebRemove",
     "localWebEditWorkspace",
     "localWebEditStatus",
-    "localWebEditPreview",
-    "localWebEditKeep",
-    "localWebEditDiscard",
-    "localWebEditRollback",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -1859,10 +1855,6 @@ export function createSourceLauncher(
           "opencodeRemove",
           "localWebSetMod",
           "localWebRemove",
-          "localWebEditPreview",
-          "localWebEditKeep",
-          "localWebEditDiscard",
-          "localWebEditRollback",
         ].includes(action))
     )
       throw new Error("A mod is being installed for this app.");
@@ -2317,6 +2309,8 @@ export function createSourceLauncher(
       }
       return styles.status(id, release);
     }
+    if (isLocalWebEditAction(id, action))
+      return localWeb.edit(action, id, { workspace: expectedWorkspace, reviewedPatch });
     // A passive turn check must never enter Review's tool setup or approval flow.
     // The supplied path is only a guard against a stale chat, never a checkout to open.
     if (action === "sourceDraft") {
@@ -2541,12 +2535,7 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
-    if (
-      action === "localWebMods" ||
-      action === "localWebSetMod" ||
-      action === "localWebRemove" ||
-      isLocalWebEditAction(action)
-    )
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
       return localWeb.handle(action, id, modId, enabled);
     const tab = id && tabs.get(id);
     if (tab) {

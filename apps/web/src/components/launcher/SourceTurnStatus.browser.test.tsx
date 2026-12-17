@@ -160,7 +160,8 @@ it("does not hold a send behind a long build or attribute a late baseline to the
   await capture;
   locked.resolve({ draftDigest: "too late" });
   await locked.promise;
-  expect(sourceBaseline("locked", "figcraft", workspace)).toBeNull();
+  // The turn stays as the chat's latest with an unknown baseline, so an earlier clean turn never decides for it.
+  expect(sourceBaseline("locked", "figcraft", workspace)).toMatchObject({ digest: null });
 });
 
 it("keeps source changes visible with a new or existing Store listing", async () => {
