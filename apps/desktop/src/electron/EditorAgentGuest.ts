@@ -8,10 +8,25 @@ type Editor = {
   docInspect(args: object): Promise<Record<string, unknown>>;
 };
 type Edit = { id: string; find?: string; text?: string };
+// One write the batch issued, recorded before the write runs, so a write whose read-back fails is
+// still known. Each check looks only at the place the write changed.
+type Step = {
+  reverted(): Promise<boolean>;
+  // Puts the old text back only while the place still holds the agent's text.
+  revert(): Promise<boolean>;
+};
+type Read = { truncated: boolean; elements: object[]; selection?: string };
 type Adapter = {
-  read(api: Editor): Promise<{ truncated: boolean; elements: object[]; selection?: string }>;
-  // Applies one verified change and returns how many undo steps it left.
-  update(api: Editor, edit: Edit): Promise<number>;
+  read(api: Editor): Promise<Read & { seen?: Map<string, string> }>;
+  // The document part a read was taken from, such as the active sheet. A later write must match it.
+  part?(api: Editor): Promise<string>;
+  // Applies one verified change, calling record before it writes.
+  update(
+    api: Editor,
+    edit: Edit,
+    record: (step: Step) => void,
+    seen?: Map<string, string>,
+  ): Promise<void>;
 };
 
 // Serialized into the offline guest. The host talks to it over one private port, and
@@ -27,6 +42,12 @@ function installAgent(origin: string, id: string) {
   let target: string | undefined;
   let visible = false;
   let busy = false;
+  // Trusted input since the frame loaded; a batch that sees it change never undoes blindly.
+  let inputs = 0;
+  // What the last read saw: its document part and, for a sheet, the inputs. It outlives target
+  // refreshes, because the host adopts a new target on its own after a tab switch. A failed batch
+  // spends it, so the agent reads again before its next write.
+  let lastRead: { part?: string; seen?: Map<string, string>; spent?: boolean } | undefined;
 
   function refresh() {
     // @effect-diagnostics-next-line cryptoRandomUUID:off -- An unguessable per-frame capability for the private port.
@@ -59,7 +80,7 @@ function installAgent(origin: string, id: string) {
       };
     },
     // Each change is checked against the document before and after it.
-    async update(api, edit) {
+    async update(api, edit, record) {
       const { find, text } = edit;
       if (!find || typeof text !== "string" || !text || text.includes("\n")) throw new Error();
       const before = await blocks(api);
@@ -69,10 +90,28 @@ function installAgent(origin: string, id: string) {
       await api.execute("select.text", { text: find, occurrence: 1 });
       if (((await api.docInspect({})).selection as { text?: string } | undefined)?.text !== find)
         throw new Error();
+      const written = block.text.replace(find, () => text);
+      const current = async () =>
+        (await blocks(api)).find((item) => item.index === block.index)?.text;
+      // What the write left in the block, which an autocorrect can make differ from `written`.
+      let produced = written;
+      record({
+        reverted: async () => (await current()) === block.text,
+        // Swaps the whole block back only while it still holds exactly what the write left.
+        async revert() {
+          const now = await blocks(api);
+          const copies = now.reduce((n, item) => n + item.text.split(produced).length - 1, 0);
+          if (!produced || copies !== 1 || (await current()) !== produced) return false;
+          await api.execute("select.text", { text: produced, occurrence: 1 });
+          const selected = (await api.docInspect({})).selection as { text?: string } | undefined;
+          if (selected?.text !== produced) return false;
+          await api.execute("text.insert", { text: block.text });
+          return (await current()) === block.text;
+        },
+      });
       await api.execute("text.insert", { text });
-      const after = (await blocks(api)).find((item) => item.index === block.index);
-      if (after?.text !== block.text.replace(find, () => text)) throw new Error();
-      return 1;
+      produced = (await current()) ?? "";
+      if (produced !== written) throw new Error();
     },
   };
 
@@ -92,29 +131,41 @@ function installAgent(origin: string, id: string) {
           .map((slide) => element("s" + slide.index, "slide", slide.title)),
       };
     },
-    async update(api, edit) {
+    async update(api, edit, record) {
       const { find, text } = edit;
       if (!find || typeof text !== "string" || !text || text.includes("\n")) throw new Error();
       const matches = await found(api, find);
       const [match] = matches;
       if (matches.length !== 1 || !match || "s" + match.slide !== edit.id) throw new Error();
+      const at = async (value: string) =>
+        (await found(api, value)).find(
+          (item) =>
+            item.slide === match.slide &&
+            item.shape === match.shape &&
+            item.para === match.para &&
+            item.start === match.start,
+        );
+      record({
+        reverted: async () => !!(await at(find)),
+        async revert() {
+          const placed = await at(text);
+          if (!placed) return false;
+          const result = (await api.execute("text.replace", {
+            text,
+            with: find,
+            matchCase: true,
+            at: placed,
+          })) as { replaced?: number };
+          return result.replaced === 1 && !!(await at(find));
+        },
+      });
       const result = (await api.execute("text.replace", {
         text: find,
         with: text,
         matchCase: true,
         at: match,
       })) as { replaced?: number };
-      if (result.replaced !== 1) throw new Error();
-      const again = await found(api, text);
-      const same = again.some(
-        (item) =>
-          item.slide === match.slide &&
-          item.shape === match.shape &&
-          item.para === match.para &&
-          item.start === match.start,
-      );
-      if (!same) throw new Error();
-      return 1;
+      if (result.replaced !== 1 || !(await at(text))) throw new Error();
     },
   };
 
@@ -132,53 +183,115 @@ function installAgent(origin: string, id: string) {
 
   // The active sheet's used range, one element per filled cell (id = its address, text =
   // what was typed into it, so a formula reads as a formula). An edit writes one cell.
+  // A sparse sheet's used range can span millions of empty cells; stop scanning well before that.
+  const maxScan = 20_000;
   const grid: Adapter = {
+    async part(api) {
+      const book = await api.docInspect({});
+      const active = book.activeSheet as number;
+      const sheet = (book.sheets as { name?: unknown }[])[active];
+      return JSON.stringify([active, String(sheet?.name ?? "")]);
+    },
     async read(api) {
       const book = await api.docInspect({});
       const sheets = book.sheets as { usedRange: string | null }[];
       const range = /^([A-Z]+)([0-9]+):([A-Z]+)([0-9]+)$/.exec(
         sheets[book.activeSheet as number]?.usedRange ?? "",
       );
+      const selection = String(book.selection ?? "");
       const elements: object[] = [];
+      const seen = new Map<string, string>();
       let truncated = false;
       if (range) {
         const [c1, r1, c2, r2] = [columns(range[1]!), +range[2]!, columns(range[3]!), +range[4]!];
-        for (let row = r1; row <= r2 && !truncated; row += 1)
+        scan: for (let row = r1; row <= r2; row += 1)
           for (let column = c1; column <= c2; column += 1) {
+            if (seen.size >= maxScan) {
+              truncated = true;
+              break scan;
+            }
             const cell = cellName(column, row);
             const input = await cellInput(api, cell);
+            seen.set(cell, input);
             if (!input) continue;
             if (elements.length >= maxItems) {
               truncated = true;
-              break;
+              break scan;
             }
             elements.push(element(cell, "cell", input));
           }
       }
-      return { truncated, elements, selection: String(book.selection ?? "") };
+      // A selected empty cell is listed too, so it reads as empty rather than missing.
+      if (address.test(selection) && !seen.get(selection)) {
+        const input = await cellInput(api, selection);
+        seen.set(selection, input);
+        if (!input) elements.push(element(selection, "cell", ""));
+      }
+      return { truncated, elements, selection, seen };
     },
-    // find is the cell's current input (compare-and-set) and text is its new input.
-    async update(api, edit) {
+    // find is the cell's current input (compare-and-set) and text is its new input. Without find,
+    // a cell the last read saw must still hold what it saw.
+    async update(api, edit, record, seen) {
       const { find, text } = edit;
       if (!address.test(edit.id) || typeof text !== "string" || text.includes("\n"))
         throw new Error();
-      if (find !== undefined && (await cellInput(api, edit.id)) !== find) throw new Error();
+      const before = await cellInput(api, edit.id);
+      if (find !== undefined && before !== find) throw new Error();
+      const read = seen?.get(edit.id);
+      if (find === undefined && read !== undefined && before !== read) throw new Error();
+      const holds = async (value: string) => (await cellInput(api, edit.id)) === value;
+      // What the write left in the cell, which the engine may store differently than asked.
+      let produced = text;
+      record({
+        reverted: () => holds(before),
+        // Puts the old input back only while the cell still holds exactly what the write left.
+        async revert() {
+          if (!(await holds(produced))) return false;
+          await api.execute("cell.set", { cell: edit.id, input: before });
+          return holds(before);
+        },
+      });
       await api.execute("cell.set", { cell: edit.id, input: text });
-      if ((await cellInput(api, edit.id)) !== text) throw new Error();
-      return 1;
+      produced = await cellInput(api, edit.id);
+      if (produced !== text) throw new Error();
     },
   };
 
   const adapter = { wordcraft: word, deckcraft: deck, gridcraft: grid }[id as "wordcraft"];
 
-  // Any miss undoes every change of the batch, so the result is all of it or none of it.
-  async function update(api: Editor, edits: Edit[]): Promise<boolean> {
-    let done = 0;
+  // Rolls back every write of a failed batch, read-back failures included; resolves whether all
+  // are back. Undo only while nobody else has typed, checking each undo restored its own write;
+  // otherwise a write is put back by hand only where it is untouched, so the person's edits stay.
+  async function rollback(steps: Step[], start: number) {
+    let undoing = inputs === start;
+    let clean = true;
+    for (const step of steps.reverse()) {
+      if (await step.reverted().catch(() => false)) continue;
+      // With no other input since the batch began, the newest undo step is this write, even one
+      // the engine stored differently than asked (its read-back failed).
+      if (undoing) {
+        await engine()
+          .execute("edit.undo", {})
+          .catch(() => undefined);
+        if (inputs === start && (await step.reverted().catch(() => false))) continue;
+        undoing = false;
+        if (await step.reverted().catch(() => false)) continue;
+      }
+      if (!(await step.revert().catch(() => false))) clean = false;
+    }
+    return clean;
+  }
+  const engine = () => globals[id]!;
+  async function update(edits: Edit[], seen?: Map<string, string>): Promise<boolean> {
+    const start = inputs;
+    const steps: Step[] = [];
     try {
-      for (const edit of edits) done += await adapter.update(api, edit);
+      for (const edit of edits)
+        await adapter.update(engine(), edit, (step) => steps.push(step), seen);
+      if (seen) for (const edit of edits) seen.set(edit.id, edit.text!);
       return true;
     } catch {
-      for (let i = 0; i < done; i += 1) await api.execute("edit.undo", {}).catch(() => undefined);
+      if (!(await rollback(steps, start)) && lastRead) lastRead.spent = true;
       return false;
     }
   }
@@ -209,8 +322,16 @@ function installAgent(origin: string, id: string) {
         return reply(false);
       busy = true;
       try {
-        if (data.type === "readElements") return reply(true, await adapter.read(api));
-        return reply(Array.isArray(data.elements) && (await update(api, data.elements)));
+        const read = lastRead;
+        const part = adapter.part ? await adapter.part(api) : undefined;
+        if (data.type === "readElements") {
+          const { seen, ...result } = await adapter.read(api);
+          lastRead = { ...(part !== undefined && { part }), ...(seen && { seen }) };
+          return reply(true, result);
+        }
+        // A write goes only to the document part its read saw, such as the same sheet.
+        if (read && (read.spent || read.part !== part)) return reply(false);
+        return reply(Array.isArray(data.elements) && (await update(data.elements, read?.seen)));
       } catch {
         return reply(false);
       } finally {
@@ -220,7 +341,15 @@ function installAgent(origin: string, id: string) {
   });
   // A person's own typing or a tab switch may change the document, so earlier reads expire.
   for (const type of ["pointerdown", "keydown"] as const)
-    window.addEventListener(type, (event) => event.isTrusted && refresh(), true);
+    window.addEventListener(
+      type,
+      (event) => {
+        if (!event.isTrusted) return;
+        inputs += 1;
+        refresh();
+      },
+      true,
+    );
   document.addEventListener("visibilitychange", refresh);
   new IntersectionObserver(([entry]) => {
     visible = !!entry?.isIntersecting;
