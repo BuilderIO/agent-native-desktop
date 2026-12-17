@@ -6498,7 +6498,6 @@
   "6e1720a4653e2910": "Justera timing, notlängd och spelstyrka för att forma framträdandet.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
   "6e1c295082b3261e": "Installera om Antigravity",
-  "6e1cf7870eb5af9c": "Pausad",
   "6e213186f9f6f071": "Öppna överordnad",
   "6e3b59fdd05f6fde": "Synka gren",
   "6e425918eb1de81c": "Granskning",
@@ -7840,7 +7839,6 @@
   "83830f423b579c96": "Loading voice settings…",
   "83915f0968cde2cc": "Körs",
   "8399bc5237a1ccb2": "Avbruten",
-  "839ce7c29ed1d511": "Logga in i en inbyggd app för att se dina installerade moddar.",
   "83a0e763474f61be": [
     "Ta bort ",
     {
@@ -11564,7 +11562,7 @@
   "c156140c3f5ebb75": "Gå till svaret som detta besvarar: {label}",
   "c15885a14f85831e": "Uppdaterar {count} leverantörer…",
   "c15d962d83797ab0": "Öppna igen för att slutföra uppdateringen",
-  "e883a5a37770fb3c": "Ej verifierad",
+  "d65f530b947c57e6": "Ej verifierad",
   "c1638fb4fd0cefd5": "Sammanslagningsnyckeln måste innehålla en giltig platshållare för begäran.",
   "c165e95dd1b35bfd": "Den här sessionen kan visa leverantörerna för {environment} men inte ändra deras inställningar.",
   "c170720e67d01733": "Sluta vidarebefordra",
@@ -12226,6 +12224,7 @@
   "cc090d2a1eb9fdd3": "Import repo",
   "cc0b642bad761dcd": "Används",
   "cc0e82d6578ff61e": "Avinstallera",
+  "2c87759394b65c15": "Avinstallera",
   "cc12a94ad6235f72": "{term, select, mr {MR} cr {Ändringsbegäran} other {PR}} #{number} – mergad",
   "cc18e3e6397cf257": "Mail",
   "cc1e07e36df0e86d": "Installing verified DBeaver…",

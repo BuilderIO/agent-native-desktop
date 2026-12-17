@@ -6494,7 +6494,6 @@
   "6e1720a4653e2910": "Ajuste o tempo, a duração das notas e a força ao tocar para moldar a performance.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
   "6e1c295082b3261e": "Reinstalar Antigravity",
-  "6e1cf7870eb5af9c": "Pausado",
   "6e213186f9f6f071": "Abrir thread pai",
   "6e3b59fdd05f6fde": "Sincronizar branch",
   "6e425918eb1de81c": "Revisão",
@@ -7836,7 +7835,6 @@
   "83830f423b579c96": "Loading voice settings…",
   "83915f0968cde2cc": "Executando",
   "8399bc5237a1ccb2": "Cancelado",
-  "839ce7c29ed1d511": "Entre em um app integrado para conferir os mods instalados.",
   "83a0e763474f61be": [
     "Remover ",
     {
@@ -11556,7 +11554,7 @@
   "c156140c3f5ebb75": "Ir para a resposta a que esta responde: {label}",
   "c15885a14f85831e": "Atualizando {count} provedores…",
   "c15d962d83797ab0": "Reabra o app para concluir a atualização",
-  "e883a5a37770fb3c": "Não verificado",
+  "d65f530b947c57e6": "Não verificado",
   "c1638fb4fd0cefd5": "A chave de agrupamento deve conter um placeholder de requisição válido.",
   "c165e95dd1b35bfd": "Esta sessão pode ver os provedores de {environment}, mas não pode alterar as configurações deles.",
   "c170720e67d01733": "Parar de encaminhar",
@@ -12218,6 +12216,7 @@
   "cc090d2a1eb9fdd3": "Import repo",
   "cc0b642bad761dcd": "Em uso",
   "cc0e82d6578ff61e": "Desinstalar",
+  "2c87759394b65c15": "Desinstalar",
   "cc12a94ad6235f72": "{term, select, mr {MR} cr {Solicitação de alteração} other {PR}} #{number} - {term, select, mr {Mesclado} cr {Mesclada} other {Mesclado}}",
   "cc18e3e6397cf257": "Mail",
   "cc1e07e36df0e86d": "Installing verified DBeaver…",
