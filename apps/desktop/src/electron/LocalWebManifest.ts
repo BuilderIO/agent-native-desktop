@@ -81,4 +81,6 @@ export interface LocalWebManifest {
   // shell, which shows the person what would be sent and only sends after they confirm.
   readonly assistant?: { readonly actions: readonly LocalWebAssistantAction[] };
   readonly mods?: readonly LocalWebMod[];
+  // What the assistant needs to know to restyle or extend this app, such as its page structure.
+  readonly promptHint?: string;
 }
