@@ -55,7 +55,7 @@ it.each([
 
   for (const query of queries) {
     await store.getByRole("searchbox").fill(query);
-    await expect.element(store.getByText("No apps found.")).toBeVisible();
+    await expect.element(store.getByText("No apps found matching your search")).toBeVisible();
   }
   await store.getByRole("searchbox").fill("mail");
   await expect.element(mail).toBeVisible();

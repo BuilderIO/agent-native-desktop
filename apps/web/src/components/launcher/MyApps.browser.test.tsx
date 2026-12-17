@@ -87,7 +87,7 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     }
   }
   const search = screen.getByRole("searchbox");
-  for (const query of ["Mail", "FigCraft"]) {
+  for (const query of ["Mail", "FigCraft", "photoshop", "excalidrw", "compress png"]) {
     await search.fill(query);
     await expect.element(screen.getByText("No apps found.")).toBeVisible();
     expect(empty.query()).toBeNull();

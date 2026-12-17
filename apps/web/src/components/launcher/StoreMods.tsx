@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
 import { ModReopenNotice } from "./ModReopenNotice";
@@ -244,8 +245,18 @@ export function T3CatalogStatus({ loading }: { loading: boolean }) {
   );
 }
 
+function NoModResults() {
+  const gt = useGT();
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {gt("No results found.")}
+    </p>
+  );
+}
+
 function SourceList({
   morePromos,
+  empty,
   state,
   query,
   active,
@@ -253,6 +264,7 @@ function SourceList({
   embedded = false,
 }: {
   readonly morePromos?: ReactNode;
+  empty?: ReactNode;
   workspace?: ReactNode;
   embedded?: boolean;
   state: ReturnType<typeof useSourceCatalog>;
@@ -265,13 +277,14 @@ function SourceList({
   const stages = useGetStages();
 
   const title = gt("Source patches for {name}", { name: t3App.name });
-  const results = (catalog?.mods ?? []).filter((mod) =>
-    [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
-  );
+  const ordered = rankStore(orderedT3Mods(catalog?.mods ?? []), query, ({ mod }) => ({
+    modFor: "t3",
+    name: mod.name,
+    text: title + " " + mod.instructions,
+  }));
   const paged = catalog?.nextPage || catalog?.previousPage;
-  const ordered = orderedT3Mods(results);
   const editorIds = catalog?.editorPatches;
-  const patches = editors.flatMap<{
+  const candidates = editors.flatMap<{
     app: (typeof editors)[number];
     name: string;
     summary: string;
@@ -283,15 +296,12 @@ function SourceList({
     if (!canLaunch(app) || active === "t3") return [];
     const items = reviewed.items.filter((i) => i.appId === app.id);
     if (items.length)
-      return items
-        .filter((i) => [app.name, i.name, i.description].join(" ").toLowerCase().includes(query))
-        .map((item) => ({ app, name: item.name, summary: item.description, item }));
+      return items.map((item) => ({ app, name: item.name, summary: item.description, item }));
     if (!editorIds?.includes(app.id)) return [];
     const idea = editorPatchIdea(app.id);
     if (!idea) return [];
     const name = m(idea.name);
     const summary = m(idea.patchSummary);
-    if (![app.name, name, summary].join(" ").toLowerCase().includes(query)) return [];
     return [
       {
         app,
@@ -302,7 +312,12 @@ function SourceList({
       },
     ];
   });
-  const noMatches = !!query && !results.length && !failed && !offline;
+  const patches = rankStore(candidates, query, ({ app, name, summary }) => ({
+    modFor: app.id,
+    name,
+    text: app.name + " " + summary,
+  }));
+  const noMatches = !!query && !ordered.length && !failed && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
   const t3Installed = hasT3 && !!library.installed[t3App.id];
@@ -329,11 +344,7 @@ function SourceList({
         {!embedded && !offline && !failed && (
           <T3CatalogStatus loading={(loading && !catalog) || syncing} />
         )}
-        {noMatches && !loading && !syncing ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {gt("No results found.")}
-          </p>
-        ) : null}
+        {noMatches && !loading && !syncing ? (empty ?? <NoModResults />) : null}
         {!embedded && <ModReopenNotice appId={t3App.id} items={reviewed.items} />}
         {offline ? (
           <p role="status" className="text-sm text-muted-foreground">
@@ -472,9 +483,7 @@ function SourceList({
         {t3}
         {editorRows(patches, mentions)}
         {!t3 && !patches.length && !mentions.length && !workspace ? (
-          <p role="status" className="hidden text-sm text-muted-foreground only:block">
-            {gt("No results found.")}
-          </p>
+          <div className="hidden only:block">{empty ?? <NoModResults />}</div>
         ) : null}
       </>
     );
@@ -564,6 +573,7 @@ function WorkspaceModAction({
 }
 
 export function BuiltInMods({
+  empty,
   morePromos,
   sidebar = false,
   children,
@@ -574,6 +584,7 @@ export function BuiltInMods({
 }: {
   readonly morePromos?: ReactNode;
   readonly children?: ((active: string) => ReactNode) | undefined;
+  readonly empty?: ReactNode;
   readonly sidebar?: boolean;
   readonly store?: boolean;
   readonly catalogId?: string | undefined;
@@ -619,9 +630,11 @@ export function BuiltInMods({
     }
   }
   const active = catalogId ?? (apps.has(filter) ? filter : "all");
-  const catalog = discoverMods(active, available).filter((item) =>
-    [m(item.title), appName(item), m(item.tagline)].join(" ").toLowerCase().includes(query),
-  );
+  const catalog = rankStore(discoverMods(active, available), query, (item) => ({
+    modFor: item.appCatalogId,
+    name: m(item.title),
+    text: appName(item) + " " + m(item.tagline),
+  }));
   function appIcon(id: string, className: string) {
     if (id === "t3") return <AppTile app={t3App} small />;
     const editor = sourceApps.get(id);
@@ -637,7 +650,7 @@ export function BuiltInMods({
     </Button>
   );
   // The Store lists mods under the app they change. Apps without their own artwork share one group.
-  const grouped = store && active === "all" && catalog.length > 0;
+  const grouped = store && active === "all" && !query && catalog.length > 0;
   const groups = grouped
     ? [
         ...catalog
@@ -786,6 +799,7 @@ export function BuiltInMods({
         <div className="space-y-9">
           {showSource ? (
             <SourceList
+              empty={empty}
               morePromos={morePromos}
               query={query}
               state={sourceState}
@@ -795,9 +809,7 @@ export function BuiltInMods({
           ) : catalog.length ? (
             workspace
           ) : (
-            <p role="status" className="hidden text-sm text-muted-foreground only:block">
-              {gt("No results found.")}
-            </p>
+            <div className="hidden only:block">{empty ?? <NoModResults />}</div>
           )}
           {children?.(active)}
         </div>
@@ -806,6 +818,7 @@ export function BuiltInMods({
   );
 }
 export function StoreMods({
+  empty,
   morePromos,
   children,
   header,
@@ -813,6 +826,7 @@ export function StoreMods({
   query,
 }: {
   readonly morePromos?: ReactNode;
+  readonly empty?: ReactNode;
   readonly header?: ReactNode;
   readonly onManage: () => void;
   readonly query: string;
@@ -821,7 +835,7 @@ export function StoreMods({
   return (
     <div className="group/store-mods space-y-6">
       {header && <div className="group-has-[[data-store-mod]]/store-mods:hidden">{header}</div>}
-      <BuiltInMods store morePromos={morePromos} onManage={onManage} query={query}>
+      <BuiltInMods store empty={empty} morePromos={morePromos} onManage={onManage} query={query}>
         {children}
       </BuiltInMods>
     </div>

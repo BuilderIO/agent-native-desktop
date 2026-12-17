@@ -6,6 +6,46 @@ const names = (query: string) => searchStoreApps(query, undefined).map((app) => 
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
+  it.each([
+    ["photoshop", "photocraft"],
+    ["figma", "figcraft"],
+    ["video editor", "filmcraft"],
+    ["whiteboard", "excalidraw"],
+    ["sql", "dbeaver"],
+    ["compress png", "squoosh"],
+    ["make slides", "deckcraft"],
+    ["email client", "mail-2"],
+    ["remove background", "photocraft"],
+    ["edit video", "filmcraft"],
+    ["flowchart", "mermaid"],
+    ["database browser", "dbeaver"],
+    ["shrink jpeg", "squoosh"],
+    ["presentation", "deckcraft"],
+    ["email", "mail-2"],
+    ["markdown notes", "stackedit"],
+    ["json viewer", "jsoncrack"],
+    ["fotoshop", "photocraft"],
+    ["excalidrw", "excalidraw"],
+    ["keynote", "deckcraft"],
+    ["miro", "excalidraw"],
+    ["premiere pro", "filmcraft"],
+    ["notion", "appflowy"],
+    ["screen recorder", "clips"],
+    ["edit .xlsx", "gridcraft"],
+  ])("ranks %s first for the intended task", (query, id) => {
+    expect(ids(query)[0]).toBe(id);
+  });
+
+  it("ranks every eligible full name first and never expands the selected category", () => {
+    for (const app of searchStoreApps(undefined, undefined)) {
+      expect(ids(app.name)[0]).toBe(app.id);
+      for (const mod of app.mods) expect(ids(mod.split(": ")[0])[0]).toBe(app.id);
+    }
+    expect(searchStoreApps("photoshop", "drawing")).toEqual([]);
+    expect(ids("git gui")).toEqual([]);
+    expect(ids("important mail")[0]).toBe("mail-2");
+  });
+
   it("finds apps by the task, not just the name", () => {
     expect(names("edit a PSD")[0]).toBe("PhotoCraft");
     expect(names("draw a diagram")).toContain("Excalidraw");

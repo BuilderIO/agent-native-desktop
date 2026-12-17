@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { ScreenshotGallery } from "./StoreGallery";
 import { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
@@ -6,7 +7,7 @@ import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
+import { IconBrandGithub } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -419,11 +420,7 @@ export function GitHubImport({
           disabled={disabled}
           onClick={() => setOpen(true)}
         >
-          {label ? (
-            <IconBrandGithubFilled aria-hidden="true" />
-          ) : (
-            <IconBrandGithub aria-hidden="true" />
-          )}
+          <IconBrandGithub aria-hidden="true" />
           {label ?? gt("Import")}
         </Button>
       )}
@@ -457,9 +454,15 @@ export function CommunityApps({
   const gt = useGT();
   const { data, failure } = useStoreDirectory("communityList");
   const apps = data && (data.listings ?? []);
-  const rows = apps
-    ?.filter((a) => [a.name, a.repo, a.description].some((v) => v.toLowerCase().includes(query)))
-    .sort((a, b) => (sort === "stars" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name));
+  const rows =
+    apps &&
+    rankStore(
+      apps.toSorted(
+        (a, b) => (sort === "stars" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name),
+      ),
+      query,
+      (a) => ({ name: a.name, text: a.repo + " " + a.description }),
+    );
   if (query && rows?.length === 0) return empty ?? null;
   return (
     <section className="space-y-3" aria-label={gt("Community apps")}>
@@ -548,7 +551,7 @@ export function AppPublishing({
         <>
           {(status?.update || status?.pending || status?.retryUpdate) && (
             <MenuItem disabled={disabled} onClick={() => setOpen("update")}>
-              <IconBrandGithubFilled />
+              <IconBrandGithub />
               {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
             </MenuItem>
           )}

@@ -403,7 +403,7 @@ it.each(["Mailspring", "GitHub Desktop", "Skyline", "Telegram"])(
       </GTProvider>,
     );
     await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+    await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
   },
 );
 
@@ -1027,6 +1027,30 @@ it("features real workspace previews and drills into the chosen app category", a
   }
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeEnabled();
+});
+
+it("searches eligible apps by intent and clears a carried query on the Mods tab", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await using screen = await renderStore("store", entries);
+  const search = screen.getByRole("searchbox");
+  for (const [query, name] of [
+    ["fotoshop", "PhotoCraft"],
+    ["figma", "FigCraft"],
+    ["compress png", "Squoosh"],
+    ["excalidrw", "Excalidraw"],
+  ] as const) {
+    await search.fill(query);
+    await expect
+      .element(screen.getByRole("button", { name: /^Get / }).first())
+      .toHaveAccessibleName("Get " + name);
+  }
+  await search.fill("unknownzzzz");
+  await screen.getByRole("tab", { name: "Mods" }).click();
+  await expect.element(screen.getByText("No mods found matching your search")).toBeVisible();
+  await screen.getByRole("button", { name: "Clear search" }).click();
+  await expect.element(search).toHaveValue("");
+  await search.fill("important mail");
+  await expect.element(screen.getByText("Priority Inbox", { exact: true }).first()).toBeVisible();
 });
 
 it("shows the connected service and Studio pitch in narrow workspace search results", async () => {

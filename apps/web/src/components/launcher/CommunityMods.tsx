@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
 import { ScreenshotGallery } from "./StoreGallery";
@@ -60,10 +61,14 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const rows = useRef(new Map<string, HTMLDivElement>());
   const [preparing, setPreparing] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
-  const matches = mods.filter(
-    (m) =>
-      (active === "all" || m.mod.app === active) &&
-      [m.mod.app, m.listing.title, m.listing.summary].some((s) => s.toLowerCase().includes(query)),
+  const matches = rankStore(
+    mods.filter((m) => active === "all" || m.mod.app === active),
+    query,
+    (m) => ({
+      name: m.listing.title,
+      modFor: m.mod.app,
+      text: m.mod.app + " " + m.listing.summary,
+    }),
   );
   if (!matches.length && !failure) return null;
   return (

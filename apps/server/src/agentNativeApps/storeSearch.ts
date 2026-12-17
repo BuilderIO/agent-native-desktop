@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
@@ -236,78 +237,17 @@ const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
   mods: modsFor(app.id),
 }));
 
-// Plain words people use for a job that the tagline words do not cover.
-const synonyms: Readonly<Record<string, string>> = {
-  psd: "photo image edit photoshop",
-  photoshop: "photo image edit",
-  word: "docx document write",
-  docx: "document write",
-  pdf: "document",
-  excel: "xlsx spreadsheet formulas",
-  spreadsheet: "xlsx formulas",
-  diagram: "diagrams flowchart whiteboard sketch",
-  notes: "note markdown write",
-  slides: "presentation deck",
-  figma: "design interface prototype",
-  sql: "database tables query",
-  gmail: "email mail inbox",
-};
-
-const STOP_WORDS: ReadonlySet<string> = new Set([
-  "a",
-  "an",
-  "the",
-  "for",
-  "to",
-  "of",
-  "in",
-  "on",
-  "with",
-  "and",
-  "or",
-  "my",
-  "me",
-  "i",
-  "app",
-  "apps",
-  "tool",
-  "tools",
-  "mod",
-  "mods",
-  "store",
-]);
-
-const tokens = (text: string) => text.toLowerCase().match(/[a-z0-9.+#]+/g) ?? [];
-
-const tokenMatches = (haystack: readonly string[], word: string) =>
-  haystack.some((token) =>
-    word.length <= 2 ? token === word : token === word || token.startsWith(word),
-  );
-
 export function searchStoreApps(query: string | undefined, category: string | undefined) {
   const wanted = category?.trim().toLowerCase();
   const pool = wanted
     ? storeApps.filter((app) => app.category.toLowerCase() === wanted)
     : storeApps;
-  const raw = tokens(query ?? "");
-  if (raw.length === 0) return pool;
-  const meaningful = raw.filter((word) => !STOP_WORDS.has(word));
-  if (meaningful.length === 0) return pool;
-  const words = meaningful.flatMap((word) => [word, ...tokens(synonyms[word] ?? "")]);
-  return pool
-    .map((app) => {
-      const nameTokens = tokens(app.name);
-      const restTokens = tokens(`${app.id} ${app.tagline} ${app.category} ${app.mods.join(" ")}`);
-      const score = words.reduce(
-        (sum, word) =>
-          sum + (tokenMatches(nameTokens, word) ? 3 : 0) + (tokenMatches(restTokens, word) ? 1 : 0),
-        0,
-      );
-      return { app, score };
-    })
-    .filter((hit) => hit.score > 0)
-    .toSorted((a, b) => b.score - a.score)
-    .map((hit) => hit.app);
+  return rankStore(pool, query ?? "", (app) => ({
+    id: app.id,
+    name: app.name,
+    text: [app.id, app.tagline, app.category, ...app.mods].join(" "),
+    mods: app.mods.map((mod) => mod.split(": ")[0]!),
+  }));
 }
 
 interface GitHubSearchResponse {

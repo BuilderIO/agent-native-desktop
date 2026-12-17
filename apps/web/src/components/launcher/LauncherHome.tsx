@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText } from "./getProgress";
@@ -790,23 +791,27 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .trim()
     .toLowerCase()
     .replace(/^agent native /, "agent-native ");
-  const match = (app: App) =>
-    !query ||
-    [
-      label(app),
-      ...("appId" in app
-        ? [
-            app.displayName,
-            app.catalogId === "design" ? "design" : "",
-            app.workspaceName,
-            app.description,
-            subtitle(app),
-          ]
-        : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]),
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(query);
+  const describe = (app: App) => ({
+    name: label(app),
+    id:
+      "appId" in app
+        ? isWorkspaceApp(app)
+          ? app.catalogId
+          : undefined
+        : isLocalApp(app)
+          ? undefined
+          : app.id,
+    text: ("appId" in app
+      ? [
+          app.displayName,
+          app.catalogId === "design" ? "design" : "",
+          app.workspaceName,
+          app.description,
+          subtitle(app),
+        ]
+      : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]
+    ).join(" "),
+  });
 
   const builtin = entries
     .filter(
@@ -922,38 +927,56 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   function list(items: readonly App[]) {
     return (
       <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @6xl:grid-cols-3">
-        {items
-          .filter(match)
-          .map((app, i, visible) =>
-            row(app, i > 0 && isCraft(key(app)) && isCraft(key(visible[i - 1]!))),
-          )}
+        {items.map((app, i, visible) =>
+          row(app, i > 0 && isCraft(key(app)) && isCraft(key(visible[i - 1]!))),
+        )}
       </div>
     );
   }
-  const searchApps = !inStore
-    ? mainApps
-    : query
-      ? [...localApps, ...builtin, ...available, ...savedSites]
-      : [];
+  function changeSearch(value: string) {
+    setMod(undefined);
+    setSearch(value);
+  }
+  const searchApps =
+    !query || (inStore && (tab === "mods" || tab === "installed"))
+      ? []
+      : rankStore(
+          inStore ? [...localApps, ...builtin, ...available, ...savedSites] : mainApps,
+          query,
+          describe,
+        );
   const emptySearch =
-    query && !searchApps.some(match) ? (
-      hasSource && inStore ? (
+    query && !searchApps.length ? (
+      inStore ? (
         <div className="flex flex-col items-center px-4 py-16 text-center">
           <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-muted">
             <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground" />
           </div>
           <h2 className="text-lg font-semibold tracking-tight">
-            <T>No apps found.</T>
+            {tab === "mods" ? (
+              gt("No mods found matching your search")
+            ) : (
+              <T>No apps found matching your search</T>
+            )}
           </h2>
-          <p className="mt-1 mb-5 text-sm text-muted-foreground">
-            {gt("You can add an app using its GitHub URL.")}
-          </p>
-          <GitHubImport
-            label={gt("Import from GitHub")}
-            search={search}
-            showInstaller={setDetail}
-            disabled={creating || !!busy}
-          />
+          {hasSource && tab !== "mods" && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {gt("You can add an app using its GitHub URL.")}
+            </p>
+          )}
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Button variant="outline" onClick={() => changeSearch("")}>
+              {gt("Clear search")}
+            </Button>
+            {hasSource && tab !== "mods" && (
+              <GitHubImport
+                label={gt("Import from GitHub")}
+                search={search}
+                showInstaller={setDetail}
+                disabled={creating || !!busy}
+              />
+            )}
+          </div>
         </div>
       ) : (
         <p className="text-muted-foreground">
@@ -1177,10 +1200,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     <Input
                       type="search"
                       value={search}
-                      onChange={(e) => {
-                        setMod(undefined);
-                        setSearch(e.currentTarget.value);
-                      }}
+                      onChange={(e) => changeSearch(e.currentTarget.value)}
                       placeholder={
                         inStore && tab === "mods" ? gt("Search mods") : gt("Search apps")
                       }
@@ -1336,6 +1356,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <Updates />
             ) : inStore && tab === "mods" ? (
               <StoreMods
+                empty={emptySearch}
                 onManage={onOpenMods}
                 morePromos={splitMods && !query ? promos.slice(-3) : null}
                 query={query}
