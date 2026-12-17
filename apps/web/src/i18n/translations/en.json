@@ -11160,6 +11160,7 @@
   "b9e49ec03efc8383": "No active thread",
   "b9ebecdb8db71466": "System default follows your browser or OS clock preference.",
   "b9f27498ad8988de": "Save your work, then close and reopen {app} to apply mod changes.",
+  "6a1f5d814d22b8e9": "Updates applied. Reopen {app} to use them.",
   "b9f2a24a3757f6c9": "{count, plural, one {Rebase {count} {term, select, mr {merge request} cr {change request} other {pull request}}?} other {Rebase {count} {term, select, mr {merge requests} cr {change requests} other {pull requests}}?}}",
   "b9ff041d93ad97fa": "The environment's server signs in to Expo and starts the sessions. Without a token here it uses EXPO_TOKEN, then its eas login.",
   "ba03873d5356238b": "+{percent}% in {duration} · {time}",

@@ -36,6 +36,17 @@ vi.mock("./modJobGateway", () => ({
   modJobGateway: { createThread, sendTurn },
   resumeModJobs: vi.fn(),
 }));
+const t3Chat = vi.hoisted(() => ({
+  current: null as null | { ref: { environmentId: string; threadId: string } },
+}));
+vi.mock("./modAppChat", async (original) => {
+  const actual = await original<typeof import("./modAppChat")>();
+  return {
+    ...actual,
+    currentModAppChat: (app: string) =>
+      app === "t3" && t3Chat.current ? t3Chat.current : actual.currentModAppChat(app as never),
+  };
+});
 const confirmRollback = vi.hoisted(() => vi.fn());
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmRollback }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
@@ -68,6 +79,8 @@ it("opens a completed job after the first silent attempt had no model", async ()
   const job = modJobStore.begin([item.id], [item])!;
   createThread.mockResolvedValueOnce(null);
   await attachModJobChat(modJobStore, job.id, modJobGateway);
+  const dest = { environmentId: "synthetic", threadId: "new" };
+  createThread.mockResolvedValueOnce(dest);
   await using _screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ModNotifications />
@@ -77,26 +90,25 @@ it("opens a completed job after the first silent attempt had no model", async ()
   expect(modJobStore.get(job.id)?.chat).toBe("unavailable");
   const other = modJobStore.beginT3Update();
   modJobStore.finishT3Update("succeeded");
-  const dest = { environmentId: "synthetic", threadId: "new" };
-  createThread.mockResolvedValueOnce(dest);
   // Only the failed job raises a toast with a chat. A finished, unasked install has none.
   expect(toast).toHaveBeenCalledOnce();
-  const open = toast.mock.calls[0]![0].actionProps.onClick as () => void;
   expect(toast.mock.calls[0]![0].actionProps.children).toBe("Open chat");
+  const open = toast.mock.calls[0]![0].actionProps.onClick as () => void;
+  // The failure needs an agent, so its own conversation opens with one recovery turn.
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(modJobStore.get(job.id)?.asked).toBe(true));
   open();
-  expect(createThread).toHaveBeenCalledTimes(2);
   await vi.waitFor(() =>
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: dest })),
   );
-  open();
   expect(createThread).toHaveBeenCalledTimes(2);
+  expect(sendTurn).toHaveBeenCalledOnce();
   expect(modJobStore.get(other.id)?.chat).toBe("pending");
-  expect(sendTurn).not.toHaveBeenCalled();
   expect(modJobStore.get(job.id)).toMatchObject({
     status: "failed",
     chat: "ready",
     thread: dest,
-    asked: false,
+    asked: true,
   });
 });
 
@@ -457,4 +469,76 @@ it("shows no install line at the top of a chat while its mod installs", async ()
     </GTProvider>,
   );
   expect(screen.container.textContent).toBe("");
+});
+
+const failedItem = (name: string) => ({
+  id: "excalidraw:" + name,
+  appId: "excalidraw",
+  name,
+  installed: false,
+  phase: "idle" as const,
+});
+
+it("opens its own conversation with one recovery turn only for failures an agent can fix", async () => {
+  vi.clearAllMocks();
+  const { ModNotifications } = await import("./ModActivity");
+  const { modJobStore } = await import("./modJobs");
+  const dest = { environmentId: "synthetic", threadId: "recovery" };
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModNotifications />
+    </GTProvider>,
+  );
+  for (const error of ["No network: download failed", "Not enough free space on disk"]) {
+    const item = failedItem(error);
+    modJobStore.begin([item.id], [item]);
+    modJobStore.observe({ busy: false, items: [{ ...item, phase: "failed", error }] });
+  }
+  const cancelled = failedItem("Cancelled");
+  const cancelledJob = modJobStore.begin([cancelled.id], [cancelled])!;
+  modJobStore.patch(cancelledJob.id, (job) => ({ ...job, status: "cancelled" }));
+  await act(async () => {});
+  expect(createThread).not.toHaveBeenCalled();
+  expect(sendTurn).not.toHaveBeenCalled();
+  expect(navigate).not.toHaveBeenCalled();
+
+  createThread.mockResolvedValue(dest);
+  const item = failedItem("Conflicting");
+  const job = modJobStore.begin([item.id], [item])!;
+  modJobStore.observe({
+    busy: false,
+    items: [{ ...item, phase: "failed", error: "This conflicts with the other changes" }],
+  });
+  await vi.waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: dest })),
+  );
+  expect(sendTurn).toHaveBeenCalledOnce();
+  expect(modJobStore.get(job.id)).toMatchObject({ asked: true, thread: dest });
+  // The same job failing again after a retry never earns a second turn.
+  modJobStore.resume([item.id], job.id);
+  modJobStore.observe({
+    busy: false,
+    items: [{ ...item, phase: "failed", error: "This conflicts with the other changes" }],
+  });
+  await act(async () => {});
+  expect(sendTurn).toHaveBeenCalledOnce();
+});
+
+it("gives a T3 replay its own conversation and never binds the current chat", async () => {
+  vi.clearAllMocks();
+  const { beginReplay } = await import("./ModActivity");
+  const { modJobStore } = await import("./modJobs");
+  const dest = { environmentId: "synthetic", threadId: "replay" };
+  t3Chat.current = { ref: { environmentId: "local", threadId: "users-chat" } };
+  createThread.mockResolvedValueOnce(dest);
+  try {
+    beginReplay();
+    await vi.waitFor(() => expect(createThread).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(modJobStore.list().find((job) => job.kind === "t3-update")?.thread).toEqual(dest),
+    );
+  } finally {
+    t3Chat.current = null;
+    modJobStore.finishT3Update("cancelled");
+  }
 });

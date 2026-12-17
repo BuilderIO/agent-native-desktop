@@ -11148,6 +11148,7 @@
   "b9e49ec03efc8383": "No hay ningún hilo activo",
   "b9ebecdb8db71466": "Con «Del sistema» se usa el formato de hora de tu navegador o sistema operativo.",
   "b9f27498ad8988de": "Guarda tu trabajo, cierra {app} y vuelve a abrir la aplicación para aplicar los cambios en los mods.",
+  "6a1f5d814d22b8e9": "Actualizaciones aplicadas. Reabre {app} para usarlas.",
   "b9f2a24a3757f6c9": "{count, plural, one {¿Hacer rebase de {count} {term, select, mr {merge request} cr {solicitud de cambios} other {pull request}}?} other {¿Hacer rebase de {count} {term, select, mr {merge requests} cr {solicitudes de cambios} other {pull requests}}?}}",
   "b9ff041d93ad97fa": "El servidor del entorno inicia sesión en Expo y arranca las sesiones. Sin un token aquí, usa EXPO_TOKEN y después su eas login.",
   "ba03873d5356238b": "+{percent} % en {duration} · {time}",
