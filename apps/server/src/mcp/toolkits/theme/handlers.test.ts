@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  ComposerContextId,
+  MessageId,
   type EnvironmentThemeFile,
   ProviderInstanceId,
   ThreadId,
@@ -17,7 +19,7 @@ import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandE
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as ThemeHandlers from "./handlers.ts";
 import { ThemeToolkit } from "./tools.ts";
 
@@ -33,6 +35,7 @@ const AGENT_THEME = {
 
 it.effect("applies the theme through the service and reports a refusal as an invalid request", () =>
   Effect.gen(function* () {
+    let attached = false;
     const layerDependencies = Layer.mergeAll(
       ThreadCommandExecutor.layer,
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
@@ -49,6 +52,43 @@ it.effect("applies the theme through the service and reports a refusal as an inv
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+        getThreadRecords: () =>
+          Effect.sync(() => {
+            const shell = liveThreadShell(threadId);
+            return {
+              ...idleThreadProjection(shell),
+              messages: [
+                {
+                  id: MessageId.make("message:theme"),
+                  threadId,
+                  runId: shell.activeRunId,
+                  nodeId: null,
+                  createdBy: "user" as const,
+                  creationSource: "web" as const,
+                  role: "user" as const,
+                  text: "Change the theme",
+                  attachments: [],
+                  streaming: false,
+                  createdAt: shell.createdAt,
+                  updatedAt: shell.updatedAt,
+                  context: {
+                    version: 1 as const,
+                    records: attached
+                      ? [
+                          {
+                            version: 1 as const,
+                            contextId: ComposerContextId.make("view"),
+                            kind: "app-view" as const,
+                            label: "T3",
+                            payload: { sourceEditor: "attached" },
+                          },
+                        ]
+                      : [],
+                  },
+                },
+              ],
+            };
+          }),
       }),
       Layer.mock(EnvironmentThemeService)({
         apply: (input) =>
@@ -85,6 +125,11 @@ it.effect("applies the theme through the service and reports a refusal as an inv
       expect(yield* call({ themeId: "missing" })).toMatchObject({
         code: "invalid_request",
         message: 'Theme "missing" is not a built-in or published theme.',
+      });
+      attached = true;
+      expect(yield* call({ appearance: "dark" })).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("attached editor"),
       });
     }).pipe(
       Effect.provide(

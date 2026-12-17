@@ -113,6 +113,10 @@ dbeaver.png
 The unmodified DBeaver application icon (Apache-2.0). See "Store screenshots and
 app icons" in the desktop credits for the source and notice.
 
+memos.png
+The unmodified Memos application icon (MIT). See "Store screenshots and app icons" in
+the desktop credits for the source and notice.
+
 zed.png
 The unmodified Zed application icon from v1.33.0 (GPL-3.0-or-later / Apache-2.0).
 Zed is a trademark of Zed Industries, Inc. See the desktop credits for source and notice.

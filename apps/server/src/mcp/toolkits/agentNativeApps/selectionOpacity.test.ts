@@ -21,3 +21,21 @@ it("advertises selection opacity as an optional number between zero and one", ()
     expect(() => decode({ ...rename, opacity })).toThrow();
   }
 });
+
+it("rejects malformed scene edits before they reach the editor", () => {
+  const decode = Schema.decodeUnknownSync(
+    Schema.toCodecJson(AgentNativeAppsToolkit.tools.agent_native_update_elements.parametersSchema),
+  );
+  const ok = { elements: [{ id: "code", backgroundColor: "#112233", customData: { a: 1 } }] };
+  expect(decode(ok)).toEqual(ok);
+  for (const elements of [[], [{ id: "bad id" }], [{ id: "a", strokeColor: "red" }]]) {
+    expect(() => decode({ elements })).toThrow();
+  }
+  const color = Schema.decodeUnknownSync(
+    Schema.toCodecJson(
+      AgentNativeAppsToolkit.tools.agent_native_set_canvas_background.parametersSchema,
+    ),
+  );
+  expect(color({ color: "transparent" })).toEqual({ color: "transparent" });
+  expect(() => color({ color: "blue" })).toThrow();
+});

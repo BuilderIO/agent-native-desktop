@@ -1,11 +1,10 @@
 import { useGT } from "gt-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-export type GetStage = "downloading" | "installing" | "building" | "opening";
+export type GetStage = "approval" | "downloading" | "installing" | "building" | "opening";
 type Entry = { readonly stage: GetStage; readonly startedAt: number };
 
-// One live stage per app. The desktop pushes the first three as a cold Get moves through
-// them, and the launcher adds the last when it hands over to the app.
+// The desktop reports setup stages. The launcher adds opening when it hands over to the app.
 let stages: ReadonlyMap<string, Entry> = new Map();
 const listeners = new Set<() => void>();
 let unsubscribe: (() => void) | undefined;
@@ -47,7 +46,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-function useGetStage(app: string) {
+export function useGetStage(app: string) {
   return useSyncExternalStore(subscribe, () => stages.get(app));
 }
 
@@ -60,17 +59,19 @@ export function formatElapsed(startedAt: number, now: number) {
 
 const SHOW_ELAPSED_AFTER_MS = 10_000;
 
-function Elapsed({ startedAt }: { startedAt: number }) {
+function Elapsed({ startedAt }: { startedAt: number | undefined }) {
+  const [mountedAt] = useState(Date.now);
   const [now, setNow] = useState(Date.now);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The clock is the external source this label displays.
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  if (now - startedAt < SHOW_ELAPSED_AFTER_MS) return null;
+  const start = startedAt ?? mountedAt;
+  if (now - start < SHOW_ELAPSED_AFTER_MS) return null;
   return (
     <span aria-hidden className="tabular-nums text-muted-foreground">
-      {formatElapsed(startedAt, now)}
+      {formatElapsed(start, now)}
     </span>
   );
 }
@@ -87,7 +88,7 @@ export function GetProgressText({
 }) {
   const gt = useGT();
   const entry = useGetStage(app);
-  const [mountedAt] = useState(Date.now);
+  if (entry?.stage === "approval") return `${name} · ${gt("Waiting for approval")}`;
   const label =
     entry?.stage === "downloading"
       ? gt("Downloading {app}…", { app: name })
@@ -101,7 +102,7 @@ export function GetProgressText({
   return (
     <>
       {label}
-      {timer && <Elapsed startedAt={entry?.startedAt ?? mountedAt} />}
+      {timer && <Elapsed startedAt={entry?.startedAt} />}
     </>
   );
 }

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git checkouts, base patches, builds, save, restart, rollback and upgrade replay.
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -177,9 +178,11 @@ async function createTestHarness(basePath: string) {
       customBuild = buildCommand,
       profile = storeRoot,
       onStage?: (app: string, stage: GetStage | null, startedAt: number) => void,
+      bundledStock?: (id: string) => string | undefined,
     ) {
       return createEditorSourceEditions(profile, {
         ...(onStage && { onStage }),
+        ...(bundledStock && { bundledStock }),
         resolveSpec,
         basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
         env: { PATH: binDir },
@@ -327,6 +330,204 @@ it("supports base patches, reviewed edits, preview, keep, cold restart, discard 
   await relaunched.rollback("figcraft");
   expect((await relaunched.status("figcraft")).saved).toBe(false);
   expect(await relaunched.activeDist("figcraft")).toBeUndefined();
+});
+
+async function keptEditionOnOldNativePatch(root: string) {
+  const harness = await createTestHarness(root);
+  let builds = 0;
+  let failBuilds = false;
+  const build: typeof harness.buildCommand = async (input) => {
+    builds++;
+    if (failBuilds) throw new Error("build failed");
+    await harness.buildCommand(input);
+  };
+  const store = NodePath.join(root, "store");
+  const mgr = harness.makeManager(build, store);
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, "apps/figcraft-web/src/web.rs"),
+    `pub const TITLE: &str = "Mine";\n`,
+  );
+  await mgr.preview("figcraft", await mgr.diff("figcraft"));
+  await mgr.save("figcraft");
+  expect(await mgr.nativeBaseChanged("figcraft")).toBe(false);
+  // The next Desktop release ships a changed native patch for the same FigCraft version.
+  const nativePatch = NodePath.join(root, "patches/001-native.patch");
+  const text = await NodeFSP.readFile(nativePatch, "utf8");
+  await NodeFSP.writeFile(nativePatch, text.replace("Edit copy in PhotoCraft", "Edit copy v2"));
+  const shown = async (manager = mgr) => {
+    const active = await manager.activeDist("figcraft");
+    return {
+      dir: active!.dir,
+      js: await NodeFSP.readFile(NodePath.join(active!.dir, "figcraft-web.js"), "utf8"),
+      title: await NodeFSP.readFile(
+        NodePath.join(NodePath.dirname(active!.dir), "changes.patch"),
+        "utf8",
+      ),
+    };
+  };
+  return {
+    relaunch: () => harness.makeManager(build, store),
+    builds: () => builds,
+    failBuilds: () => {
+      failBuilds = true;
+    },
+    shown,
+    state: () => NodeFSP.readFile(NodePath.join(store, "figcraft/editions.json"), "utf8"),
+  };
+}
+
+it("rebuilds a kept edition made on an older native patch and keeps the user's edits", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const kept = await keptEditionOnOldNativePatch(tmp.path);
+  const upgraded = kept.relaunch();
+  expect(await upgraded.nativeBaseChanged("figcraft")).toBe(true);
+  expect((await upgraded.status("figcraft")).updatePending).toBe(true);
+  expect((await kept.shown(upgraded)).js).not.toContain("Edit copy v2");
+
+  await upgraded.upgrade("figcraft", true);
+  const refreshed = await kept.shown(upgraded);
+  expect(refreshed.js).toContain("Edit copy v2");
+  expect(refreshed.title).toContain(`+pub const TITLE: &str = "Mine";`);
+  expect((await upgraded.status("figcraft")).updatePending).toBeUndefined();
+
+  // Later launches find the edition current and build nothing.
+  const built = kept.builds();
+  const later = kept.relaunch();
+  expect(await later.nativeBaseChanged("figcraft")).toBe(false);
+  await later.upgrade("figcraft", true);
+  expect(kept.builds()).toBe(built);
+  expect((await kept.shown(later)).js).toContain("Edit copy v2");
+});
+
+it("keeps the last good edition serving when the native patch refresh fails", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const kept = await keptEditionOnOldNativePatch(tmp.path);
+  const upgraded = kept.relaunch();
+  const before = { shown: await kept.shown(upgraded), state: await kept.state() };
+  kept.failBuilds();
+  await expect(upgraded.upgrade("figcraft", true)).rejects.toThrow("build failed");
+  expect(await kept.shown(upgraded)).toEqual(before.shown);
+  expect(await kept.state()).toBe(before.state);
+  // Mods still offers the update, and the next launch tries again.
+  expect(await upgraded.nativeBaseChanged("figcraft")).toBe(true);
+});
+
+it("compares the original with the kept version across two edits and a restart without rebuilding", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  let builds = 0;
+  const counted: typeof harness.buildCommand = async (input) => {
+    builds++;
+    await harness.buildCommand(input);
+  };
+  const store = NodePath.join(tmp.path, "store");
+  const mgr = harness.makeManager(counted, store);
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  const menusPath = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  const footer = (text: string) =>
+    NodeFSP.writeFile(
+      menusPath,
+      `pub const MENU: &str = "Edit copy in PhotoCraft";\npub const FOOTER: &str = "${text}";\n`,
+    );
+  const shown = async (manager = mgr) => {
+    const active = await manager.activeDist("figcraft");
+    return NodeFSP.readFile(NodePath.join(active!.dir, "figcraft-web.js"), "utf8");
+  };
+  const keep = async (text: string) => {
+    await footer(text);
+    await mgr.preview("figcraft", await mgr.diff("figcraft"));
+    await mgr.save("figcraft");
+  };
+
+  // Nothing is kept yet, so there is nothing to compare.
+  expect((await mgr.status("figcraft")).canViewOriginal).toBeUndefined();
+  await expect(mgr.viewOriginal("figcraft", true)).rejects.toThrow("original");
+  await keep("Edit one");
+  // The workspace holds the edit, so the original is built once from a private checkout.
+  await mgr.ensureOriginal("figcraft");
+  await mgr.ensureOriginal("figcraft");
+  expect(await NodeFSP.readFile(menusPath, "utf8")).toContain("Edit one");
+  await keep("Edit two");
+  expect(await shown()).toContain("Edit two");
+
+  // A draft being previewed is neither version, so the switch waits until it is kept or discarded.
+  await footer("Edit three");
+  await mgr.preview("figcraft", await mgr.diff("figcraft"));
+  expect((await mgr.status("figcraft")).canViewOriginal).toBeUndefined();
+  await mgr.discard("figcraft", await mgr.diff("figcraft"));
+
+  const appDir = NodePath.join(store, "figcraft");
+  const snapshot = async () => ({
+    state: await NodeFSP.readFile(NodePath.join(appDir, "editions.json"), "utf8"),
+    files: (await NodeFSP.readdir(appDir, { recursive: true })).sort(),
+  });
+  const before = await snapshot();
+  const built = builds;
+  const cycle = async (manager: typeof mgr) => {
+    for (let round = 0; round < 2; round++) {
+      expect(await manager.viewOriginal("figcraft", true)).toMatchObject({
+        canViewOriginal: true,
+        viewingOriginal: true,
+      });
+      const original = await shown(manager);
+      expect(original).toContain(`FOOTER: &str = "Default"`);
+      expect(original).toContain("Edit copy in PhotoCraft");
+      expect((await manager.viewOriginal("figcraft", false)).viewingOriginal).toBeUndefined();
+      expect(await shown(manager)).toContain("Edit two");
+    }
+  };
+  await cycle(mgr);
+  await mgr.viewOriginal("figcraft", true);
+  const relaunched = harness.makeManager(counted, store);
+  // A restart shows the user's version again.
+  expect(await relaunched.status("figcraft")).toMatchObject({ canViewOriginal: true });
+  expect((await relaunched.status("figcraft")).viewingOriginal).toBeUndefined();
+  expect(await shown(relaunched)).toContain("Edit two");
+  await cycle(relaunched);
+  expect(builds).toBe(built);
+  expect(await snapshot()).toEqual(before);
+  expect(await NodeFSP.readFile(menusPath, "utf8")).toContain("Edit two");
+
+  // Keeping another change shows it, not the original.
+  await relaunched.viewOriginal("figcraft", true);
+  await footer("Edit four");
+  await relaunched.preview("figcraft", await relaunched.diff("figcraft"));
+  await relaunched.save("figcraft");
+  expect((await relaunched.status("figcraft")).viewingOriginal).toBeUndefined();
+  expect(await shown(relaunched)).toContain("Edit four");
+});
+
+it("uses the build shipped with the app as the original and never builds one", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  const bundled = NodePath.join(tmp.path, "bundled");
+  await NodeFSP.mkdir(bundled);
+  await NodeFSP.writeFile(NodePath.join(bundled, "index.html"), "<!doctype html>shipped\n");
+  let builds = 0;
+  const mgr = harness.makeManager(
+    async (input) => {
+      builds++;
+      await harness.buildCommand(input);
+    },
+    NodePath.join(tmp.path, "store"),
+    undefined,
+    (id) => (id === "figcraft" ? bundled : undefined),
+  );
+  await mgr.ensureTools("figcraft", async () => true);
+  await mgr.prepare("figcraft");
+  expect((await mgr.status("figcraft")).canViewOriginal).toBeUndefined();
+  await mgr.preview("figcraft", await mgr.stageReviewed("figcraft"));
+  await mgr.save("figcraft");
+  await mgr.ensureOriginal("figcraft");
+  expect(builds).toBe(1);
+  await mgr.viewOriginal("figcraft", true);
+  expect(await mgr.activeDist("figcraft")).toMatchObject({ dir: bundled, preview: false });
+  await mgr.viewOriginal("figcraft", false);
+  expect((await mgr.activeDist("figcraft"))?.dir).not.toBe(bundled);
+  expect(builds).toBe(1);
 });
 
 it("shares only the saved edition and stages an import for review in a second clean profile", async () => {
@@ -2972,7 +3173,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   expect(validEditorPatch(spec!, basePatch, "base")).toBe(true);
 
   const primaryPatch = await NodeFSP.readFile(
-    NodePath.join(modsDir, "reviewed", `${spec!.revision}.patch`),
+    NodePath.join(modsDir, "super-productivity-focus3", "changes.patch"),
     "utf8",
   );
   expect(NodeCrypto.hash("sha256", primaryPatch)).toBe(spec!.reviewedPatchSha256);
@@ -2980,7 +3181,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
 
   for (const extra of spec!.additionalReviewedPatches!) {
     const patchText = await NodeFSP.readFile(
-      NodePath.join(modsDir, "reviewed", `${extra.sha256}.patch`),
+      NodePath.join(modsDir, packageForPatch(spec!.id, extra.sha256)!.id, "changes.patch"),
       "utf8",
     );
     expect(NodeCrypto.hash("sha256", patchText)).toBe(extra.sha256);
@@ -3296,4 +3497,40 @@ it("preserves adapted mod receipts across an unrelated Preview and Keep in a man
   });
   expect(await NodeFSP.readFile(NodePath.join(cwd, menu), "utf8")).toContain("Default");
   expect(await NodeFSP.readFile(secondFile, "utf8")).toContain("// user edit");
+});
+
+it("rebuilds saved production for an editor without promoting a preview or changing draft bytes", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-rebuild-"),
+  );
+  const harness = await createTestHarness(root.path);
+  const id = "figcraft";
+  const mgr = harness.makeManager();
+  await mgr.ensureTools(id, async () => true);
+  const workspace = await mgr.prepare(id);
+  const patch = await mgr.stageReviewed(id);
+  await mgr.applyDraft(id, workspace, patch);
+  const saved = await mgr.activeDist(id);
+  const file = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  await NodeFSP.appendFile(file, "// draft\n");
+  await expect(mgr.rebuild(id)).rejects.toThrow("draft");
+  expect(await NodeFSP.readFile(file, "utf8")).toContain("// draft");
+  expect((await mgr.activeDist(id))?.dir).toBe(saved?.dir);
+  await mgr.discard(id, await mgr.diff(id));
+  const failed = harness.makeManager(async () => {
+    throw new Error("compiler failed");
+  });
+  await expect(failed.rebuild(id)).rejects.toThrow("compiler failed");
+  expect((await mgr.activeDist(id))?.dir).toBe(saved?.dir);
+  await mgr.rebuild(id);
+  const cold = harness.makeManager();
+  const active = await cold.activeDist(id);
+  expect(active?.dir).not.toBe(saved?.dir);
+  expect(active?.preview).toBe(false);
+  expect(await NodeFSP.readFile(NodePath.join(active!.dir, "figcraft-web.js"), "utf8")).toContain(
+    "Custom V1",
+  );
+  expect((await cold.shareDiff(id))?.patch).toBe(patch);
+  await cold.rollback(id);
+  expect(await cold.activeDist(id)).toBeUndefined();
 });

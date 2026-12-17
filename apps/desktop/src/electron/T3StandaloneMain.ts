@@ -64,15 +64,43 @@ async function customClient() {
   }
 }
 
-function loopbackPort() {
+function listenOn(port) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.once("error", reject);
-    server.listen(0, host, () => {
+    server.listen(port, host, () => {
       const address = server.address();
       server.close(() => (address && typeof address !== "string" ? resolve(address.port) : reject(new Error("No local port."))));
     });
   });
+}
+
+// The window's saved environments, sign-ins and sidebar state live in browser storage keyed
+// by this origin, so the port must survive relaunches. Older bundles picked a fresh random
+// port each launch and left their storage under the last origin in userData.
+async function preferredPort() {
+  try {
+    const saved = Number(JSON.parse(await fs.promises.readFile(path.join(baked.root, "server-port.json"), "utf8")).port);
+    if (Number.isInteger(saved) && saved > 1024 && saved < 65536) return saved;
+  } catch {}
+  try {
+    const dir = path.join(baked.root, "electron", "IndexedDB");
+    const found = [];
+    for (const name of await fs.promises.readdir(dir)) {
+      const match = /^http_127\.0\.0\.1_(\d+)\.indexeddb\.leveldb$/.exec(name);
+      if (match) found.push({ port: Number(match[1]), time: (await fs.promises.stat(path.join(dir, name))).mtimeMs });
+    }
+    found.sort((a, b) => b.time - a.time);
+    if (found[0] && found[0].port > 1024 && found[0].port < 65536) return found[0].port;
+  } catch {}
+  return 0;
+}
+
+async function loopbackPort() {
+  const wanted = await preferredPort();
+  const port = wanted ? await listenOn(wanted).catch(() => listenOn(0)) : await listenOn(0);
+  await fs.promises.writeFile(path.join(baked.root, "server-port.json"), JSON.stringify({ port }), { mode: 0o600 }).catch(() => {});
+  return port;
 }
 
 function safeExternal(value) {
@@ -211,7 +239,7 @@ let quitting = false;
 let window;
 
 function openWindow() {
-  window = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 640,
@@ -223,13 +251,24 @@ function openWindow() {
     backgroundColor: "#0b0b0f",
     webPreferences: { preload: path.join(__dirname, "guest.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: true },
   });
-  const contents = window.webContents;
+  window = win;
+  const contents = win.webContents;
+  const syncFullscreen = (fullscreen) => {
+    if (win.isDestroyed() || contents.isDestroyed()) return;
+    void contents
+      .executeJavaScript(
+        fullscreen
+          ? 'document.documentElement.setAttribute("data-window-fullscreen", "")'
+          : 'document.documentElement.removeAttribute("data-window-fullscreen")',
+      )
+      .catch(() => {});
+  };
   // Use the pinned client's existing titlebar geometry without adding a desktop bridge.
   contents.on("dom-ready", () => {
     void contents.insertCSS([
       // Open Mac app can select a previously saved web edition with text labels.
       '[data-composer-shortcut="composer.mode"] [data-composer-control-label], [data-composer-context-control]:has(> :is(.lucide-lock, .lucide-pen-line, .lucide-shield-check, .lucide-shield-off)) [data-composer-label] { display: none; }',
-      '[data-slot="sidebar-wrapper"] { --workspace-controls-left: 90px; }',
+      'html:not([data-window-fullscreen]) [data-slot="sidebar-wrapper"] { --workspace-controls-left: 90px; }',
       '[data-workspace-area="home"]::before { content: ""; flex: none; height: var(--workspace-topbar-height); -webkit-app-region: drag; }',
       '[data-slot="sidebar-inner"] [class*="workspace-topbar-height"] { -webkit-app-region: drag; }',
       '[data-slot="sidebar-inner"] [class*="workspace-topbar-height"] > * { -webkit-app-region: initial; }',
@@ -238,7 +277,10 @@ function openWindow() {
       'main header[data-chat-header]::before { content: ""; position: absolute; inset: 0 calc(var(--workspace-controls-right) + 8rem) 0 0; pointer-events: none; -webkit-app-region: drag; }',
       '[data-sidebar-control], [data-sidebar-control] *, header :is(button, input, a, [role="button"]), [data-slot="sidebar-inner"] :is(button, input, a, [role="button"]) { -webkit-app-region: no-drag; }',
     ].join("\n"));
+    syncFullscreen(win.isFullScreen());
   });
+  win.on("enter-full-screen", () => syncFullscreen(true));
+  win.on("leave-full-screen", () => syncFullscreen(false));
   contents.setWindowOpenHandler(({ url }) => {
     const external = safeExternal(url);
     if (external) void shell.openExternal(external).catch(() => {});
@@ -251,11 +293,11 @@ function openWindow() {
     if (external) void shell.openExternal(external).catch(() => {});
   });
   (${configureGuestWrites.toString()})(contents, "http://" + host + ":" + server.port, true);
-  window.once("ready-to-show", () => window.show());
-  window.on("closed", () => {
-    window = undefined;
+  win.once("ready-to-show", () => win.show());
+  win.on("closed", () => {
+    if (window === win) window = undefined;
   });
-  return window;
+  return win;
 }
 
 async function pair(contents, url) {

@@ -1,6 +1,7 @@
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT } from "gt-react";
 import {
   canLaunch,
@@ -24,6 +25,7 @@ function scope(app: Listing) {
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
+  if (isLocalWebId(app.id)) return "local";
   if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
     if (app.id === "zed") return "zed";
@@ -84,7 +86,11 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           "Ghostty opens in its own native window with an isolated Agent Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
         );
       case "native":
-        return gt("Blender opens separately. Check the Mods tab for add-on availability.");
+        return gt("This app opens separately. Check the Mods tab for add-on availability.");
+      case "local":
+        return gt(
+          "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
+        );
       case "git":
         return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":

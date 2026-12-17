@@ -1,7 +1,14 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
-import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
 
 const TURN_GRANT_APPS = [
   { app: "calendar", basePath: "/calendar-2" },
@@ -483,7 +490,7 @@ export const EditorContent = Schema.Struct({
   elements: Schema.Array(CanvasElement)
     .check(
       Schema.isMinLength(1),
-      Schema.isMaxLength(64),
+      Schema.isMaxLength(192),
       Schema.makeFilter((items) => {
         // Name the way out: models repeat a rejected batch when the message does not.
         if (
@@ -492,7 +499,13 @@ export const EditorContent = Schema.Struct({
         )
           return `Arrows cannot share a batch with frames. ${DRAWING_HINT}`;
         let frame: typeof CanvasElement.Type | undefined;
+        let groupSize = 0;
         for (const item of items) {
+          groupSize = item.type === "frame" ? 1 : groupSize + 1;
+          if (groupSize > 64)
+            return frame
+              ? "Use at most 63 layers per FigCraft frame."
+              : "Use at most 64 objects for a drawing without frames.";
           if (
             item.imageRef !== undefined &&
             (!frame || (item.type !== "rectangle" && item.type !== "ellipse"))
@@ -536,6 +549,68 @@ export const EditorContentRequest = Schema.Struct({
   ...EditorContent.fields,
   operation: Schema.Literal("createContent"),
   confirm: Schema.Boolean,
+});
+
+/** Asks the visible side chat to build its edited source checkout and reload the running app. */
+export const EditorApplySourceRequest = Schema.Struct({ operation: Schema.Literal("applySource") });
+
+// The server resolves these identifiers from the current user turn. The tool accepts no target.
+export const EditorPrepareSourceRequest = Schema.Struct({
+  operation: Schema.Literal("prepareSource"),
+  appId: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  runId: RunId,
+  messageId: MessageId,
+});
+export type EditorPrepareSourceRequest = typeof EditorPrepareSourceRequest.Type;
+const SceneColor = Schema.String.check(Schema.isPattern(/^(#[0-9a-fA-F]{6}|transparent)$/));
+const SceneElementId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,100}$/));
+
+/** One existing drawing element to change; omitted fields stay as they are. */
+export const EditorSceneUpdate = Schema.Struct({
+  id: SceneElementId,
+  text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(10_000))),
+  strokeColor: Schema.optionalKey(SceneColor),
+  backgroundColor: Schema.optionalKey(SceneColor),
+  /** Merged into the element's customData, e.g. a Code window's snippet. */
+  customData: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Unknown).check(
+      Schema.makeFilter((data) =>
+        JSON.stringify(data).length <= 20_000 ? undefined : "customData is too large.",
+      ),
+    ),
+  ),
+});
+export type EditorSceneUpdate = typeof EditorSceneUpdate.Type;
+
+export const EditorSceneUpdateRequest = Schema.Struct({
+  operation: Schema.Literal("updateElements"),
+  elements: Schema.Array(EditorSceneUpdate).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  confirm: Schema.Boolean,
+});
+export const EditorBackgroundRequest = Schema.Struct({
+  operation: Schema.Literal("setBackground"),
+  color: SceneColor,
+  confirm: Schema.Boolean,
+});
+/** Gets or opens a catalog app through the launcher's own acquire path. */
+export const AppAcquireRequest = Schema.Struct({
+  operation: Schema.Literal("acquireApp"),
+  app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
+  action: Schema.Literals(["get", "open"]),
+});
+/** Imports a GitHub repository through the launcher's own import dialog. */
+export const AppImportRequest = Schema.Struct({
+  operation: Schema.Literal("importGithubApp"),
+  repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
+});
+export const AppAcquireResult = Schema.Struct({
+  status: Schema.Literals(["opened", "busy", "unavailable", "declined", "superseded", "failed"]),
+  message: Schema.String,
+});
+
+export const EditorSceneReadRequest = Schema.Struct({
+  operation: Schema.Literal("readElements"),
 });
 
 /** Asks the desktop for the one Git diff a person shared with this discussion; names no repository. */

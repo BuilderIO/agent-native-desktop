@@ -9,8 +9,9 @@ import { Button } from "../ui/button";
 import { ModCard, ModCollection } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { GitDesktopDetailMods } from "./GitDesktopMods";
-import { BlenderDetailMods } from "./BlenderSurface";
 import { MailspringDetailMods } from "./MailspringSurface";
+import { LocalWebDetailMods } from "./LocalWebMods";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
@@ -224,24 +225,25 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     );
   }
 
+  if (isLocalWebId(app.id) && canLaunch(app)) return <LocalWebDetailMods appId={app.id} />;
   if (isNativeApp(app) && canLaunch(app)) {
     if (isExternalNativeApp(app))
       return <NativeExternalDetailMods key={app.id} appId={app.id} appName={app.name} />;
     if (isGitDesktopApp(app)) return <GitDesktopDetailMods />;
     if (app.id === "mailspring") return <MailspringDetailMods />;
-    return app.id === "appflowy" ? (
-      <AppFlowyDetailMods />
-    ) : app.id === "dbeaver" ? (
-      <DBeaverDetailMods />
-    ) : (
-      <BlenderDetailMods />
-    );
+    return app.id === "appflowy" ? <AppFlowyDetailMods /> : <DBeaverDetailMods />;
   }
   const included =
     fig || photo ? (
       <>
-        <CommentPreview photo={photo} />
+        {photo && <CommentPreview />}
         <AgentMentionsMod appId={app.id} />
+        {fig &&
+          preference(
+            "original-tabs",
+            gt("Use Agent Native tabs"),
+            gt("Open each file in a tab at the top of the launcher."),
+          )}
       </>
     ) : null;
   if (!reviewed && !included && !theme)
@@ -255,22 +257,15 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
       ) : (
         included
       )}
-      {(fig || theme) && (
+      {theme && (
         <section>
           <h2 className="text-lg font-semibold tracking-tight">{gt("On by default")}</h2>
           <div className="mt-3 grid gap-4 @2xl:grid-cols-2">
-            {fig &&
-              preference(
-                "original-tabs",
-                gt("Use Agent Native tabs"),
-                gt("Open each file in a tab at the top of the launcher."),
-              )}
-            {theme &&
-              preference(
-                "independent-theme",
-                gt("Match launcher theme"),
-                gt("Follow the launcher’s light or dark appearance."),
-              )}
+            {preference(
+              "independent-theme",
+              gt("Match launcher theme"),
+              gt("Follow the launcher’s light or dark appearance."),
+            )}
           </div>
         </section>
       )}

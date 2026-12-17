@@ -17,6 +17,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
+import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
@@ -36,14 +37,15 @@ import {
   isGitDesktopApp,
   isNativeApp,
   setPickerOpen,
+  isChatShown,
   setTabEdition,
   useLibrary,
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
+import { NativeSeparateWindow } from "./SeparateWindowCard";
 import { LauncherTabs } from "./LauncherTabs";
 import { AppFlowySurface } from "./AppFlowySurface";
-import { BlenderSurface } from "./BlenderSurface";
 import { GitDesktopSurface } from "./GitDesktopSurface";
 import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
@@ -192,7 +194,7 @@ function AppTab({
   name,
   visible,
 }: {
-  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode";
+  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode" | LocalWebId;
   name: string;
   visible: boolean;
 }) {
@@ -205,7 +207,9 @@ function AppTab({
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
         : id === "opencode"
           ? gt("OpenCode stopped. Reopen it to continue.")
-          : gt("Could not open this app. Try again."),
+          : isLocalWebId(id)
+            ? gt("{name} stopped. Reopen it to continue.", { name })
+            : gt("Could not open this app. Try again."),
     ),
   );
   const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
@@ -229,7 +233,9 @@ function AppTab({
       appName: name,
       kind: "app-tab",
       routeKind:
-        id === "hyperframes" || id === "plannotator" || id === "opencode" ? "local" : "hosted",
+        id === "hyperframes" || id === "plannotator" || id === "opencode" || isLocalWebId(id)
+          ? "local"
+          : "hosted",
       token: `${id}:open`,
     });
   }, [visible, id, name, feedback, closedReason]);
@@ -255,6 +261,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     sideChat,
     library,
     panel,
+    modsBesideChat,
     pickerOpen,
     appPaneHidden,
     proposalMessage,
@@ -273,7 +280,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
   const reloadEdition = async (id: string) => {
-    if (id === "hyperframes" || id === "opencode") {
+    if (id === "hyperframes" || id === "opencode" || isLocalWebId(id)) {
       try {
         await source({ action: "close", id });
         const reply = await source({ action: "open", id });
@@ -283,7 +290,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           id,
           id === "opencode"
             ? gt("OpenCode stopped. Reopen it to continue.")
-            : gt("HyperFrames stopped. Reopen it to continue editing."),
+            : isLocalWebId(id)
+              ? gt("{name} stopped. Reopen it to continue.", {
+                  name: tabs.find((entry) => entry.app.id === id)?.app.name ?? "",
+                })
+              : gt("HyperFrames stopped. Reopen it to continue editing."),
         );
         return;
       }
@@ -380,8 +391,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const show =
     enabled &&
     ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
-  const split = !!opening || sideChat;
-  const chatHidden = opening ? !opening.chat : panel !== "chat";
+  const split = opening ? opening.chat !== undefined : sideChat;
+  const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
       enabled &&
@@ -400,7 +411,10 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     [allowControl],
   );
   return (
-    <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
+    <div
+      data-launcher-surface=""
+      className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]"
+    >
       {enabled && <ModNotifications />}
       <LauncherChatPane split={show && split} hidden={show && chatHidden}>
         <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
@@ -433,7 +447,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 )}
               >
                 {pendingMods?.size ? (
-                  <ReviewedActivation appId={app.id} pending={pendingMods} />
+                  <ReviewedActivation
+                    appId={app.id}
+                    pending={pendingMods}
+                    onReload={() => void reloadEdition(app.id)}
+                  />
                 ) : null}
                 {isLocalApp(app) ? (
                   <LocalAppEditor
@@ -442,7 +460,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     app={app}
                     url={url}
                     visible={show && !listing && active === app.id}
-                    chatVisible={active === app.id && panel === "chat"}
+                    chatVisible={active === app.id && isChatShown({ panel, modsBesideChat })}
                   />
                 ) : isGitDesktopApp(app) ? (
                   <GitDesktopSurface visible={show && !listing && active === app.id} />
@@ -451,10 +469,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     <AppFlowySurface visible={show && !listing && active === app.id} />
                   ) : app.id === "mailspring" ? (
                     <MailspringSurface visible={show && !listing && active === app.id} />
-                  ) : app.id === "dbeaver" ? (
-                    <DBeaverSurface visible={show && !listing && active === app.id} />
                   ) : (
-                    <BlenderSurface visible={show && !listing && active === app.id} />
+                    <DBeaverSurface visible={show && !listing && active === app.id} />
                   )
                 ) : isAppTab(app.id) ? (
                   <AppTab
@@ -520,7 +536,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                       appId={app.id}
                       name={app.name}
                       version={version}
-                      visible={show && active === app.id && drawer}
+                      visible={show && active === app.id}
+                      drawer={drawer}
                       pendingSwitch={
                         pendingSwitches[app.id]?.urlAtDecision === url
                           ? pendingSwitches[app.id]
@@ -536,6 +553,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     />
                   )
                 ) : null}
+                {isNativeApp(app) ? <NativeSeparateWindow app={app} /> : null}
               </div>
             ))}
           </div>

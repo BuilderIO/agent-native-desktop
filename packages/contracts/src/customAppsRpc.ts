@@ -19,6 +19,9 @@ import {
   CustomAppRecord,
   CustomAppResyncResult,
   CustomAppRevertModInput,
+  CustomAppCheckpointsInput,
+  CustomAppCheckpointsResult,
+  CustomAppRestoreCheckpointInput,
   CustomAppRevertModResult,
   CustomAppRevertResult,
   CustomAppSelectInput,
@@ -82,6 +85,16 @@ export const customAppsRpcs = [
   }),
   Rpc.make(methods.customAppsRevertMod, {
     payload: CustomAppRevertModInput,
+    success: CustomAppRevertModResult,
+    error,
+  }),
+  Rpc.make(methods.customAppsCheckpoints, {
+    payload: CustomAppCheckpointsInput,
+    success: CustomAppCheckpointsResult,
+    error,
+  }),
+  Rpc.make(methods.customAppsRestoreCheckpoint, {
+    payload: CustomAppRestoreCheckpointInput,
     success: CustomAppRevertModResult,
     error,
   }),

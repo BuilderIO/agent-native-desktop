@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
+import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { nativeArchive, nativeBuild } from "./T3Native.ts";
 import { buildT3Standalone, isT3Standalone, t3StandaloneBundleId } from "./T3Standalone.ts";
@@ -43,7 +44,14 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
     NodePath.join(NodeOS.tmpdir(), "native-edition-"),
   );
   await NodeFSP.writeFile(NodePath.join(dir.path, "index.html"), "custom");
-  const { archive, headerHash } = await nativeArchive(fixture(), dir.path, dir.path);
+  const stock = await nativeArchive(fixture(), dir.path, undefined, "/fixture/Agent-Native.app");
+  expect(stock.archive.toString()).not.toContain("--launcher-update-t3");
+  const { archive, headerHash } = await nativeArchive(
+    fixture(),
+    dir.path,
+    dir.path,
+    "/fixture/Agent-Native.app",
+  );
   const header = archive.subarray(16, 16 + archive.readUInt32LE(12));
   expect(NodeCrypto.createHash("sha256").update(header).digest("hex")).toBe(headerHash);
   const rootFiles = JSON.parse(header.toString()).files;
@@ -57,6 +65,9 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
   expect(JSON.parse(read(rootFiles["package.json"])).name).toBe("agent-native-t3-custom");
   const boot = read(desktop["boot.cjs"]);
   expect(boot).toContain(NodePath.join(dir.path, "profile"));
+  expect(boot).toContain("--launcher-update-t3");
+  expect(boot).toContain("t3code://app");
+  expect(boot).toContain("/fixture/Agent-Native.app");
   expect(boot).toContain('require("./main.cjs")');
   expect(read(desktop["main.cjs"])).toContain("agent-native-t3-custom");
   expect(read(apps.server.files.dist.files.client.files["index.html"])).toBe("custom");
@@ -124,3 +135,40 @@ it.skipIf(!zip || HostProcess.Platform.defaultValue() !== "darwin")(
     expect((await NodeFSP.stat(file)).ino).toBe(inode);
   },
 );
+
+it("pins the profile-local app to private Electron and provider data on cold launch", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-qa-"));
+  await NodeFSP.writeFile(NodePath.join(dir.path, "index.html"), "custom");
+  const { archive } = await nativeArchive(
+    fixture(),
+    dir.path,
+    dir.path,
+    "/fixture/Agent-Native.app",
+    "com.agentnative.t3standalone.qa123",
+  );
+  const header = JSON.parse(archive.subarray(16, 16 + archive.readUInt32LE(12)).toString());
+  const entry = header.files.apps.files.desktop.files["dist-electron"].files["boot.cjs"];
+  const start = 8 + archive.readUInt32LE(4) + Number(entry.offset);
+  const boot = archive.subarray(start, start + Number(entry.size)).toString();
+  expect(archive.toString()).toContain("com.agentnative.t3standalone.qa123");
+  expect(boot).not.toContain("--launcher-update-t3");
+  const env = {};
+  const paths = new Map<string, string>();
+  NodeVM.runInNewContext(boot, {
+    process: { env },
+    require: (id: string) => {
+      if (id === "./main.cjs") return;
+      expect(id).toBe("electron");
+      return {
+        app: { once: () => {}, setPath: (key: string, value: string) => paths.set(key, value) },
+      };
+    },
+  });
+  expect(paths.get("userData")).toBe(dir.path);
+  expect(paths.get("sessionData")).toBe(dir.path);
+  expect(env).toMatchObject({
+    HOME: dir.path,
+    CODEX_HOME: NodePath.join(dir.path, ".codex"),
+    T3CODE_HOME: NodePath.join(dir.path, "profile"),
+  });
+});

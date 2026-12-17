@@ -1,4 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Desktop bundling verifies pinned files on disk.
 import "vite-plus/test/config";
+import { readModPackage } from "../../agent-native/modPackage.ts";
+import * as NodePath from "node:path";
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 
 import { defaultInclude, defineConfig } from "vite-plus";
@@ -8,7 +12,11 @@ import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-ex
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
 const repoEnv = loadRepoEnv();
-const domTests = ["src/preview/PickPreload.test.ts", "src/electron/GuestRecovery.test.ts"];
+const domTests = [
+  "src/preview/PickPreload.test.ts",
+  "src/electron/GuestRecovery.test.ts",
+  "src/electron/T3SidebarUpdate.test.ts",
+];
 
 // Install only bundle externals; the server bundle already carries its dependency tree.
 const isMainProcessExternal = (id: string) =>
@@ -97,6 +105,42 @@ export default defineConfig({
       define: publicConfigDefine,
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
+      plugins: [
+        {
+          name: "desktop:packaged-patch",
+          buildStart() {
+            const root = NodePath.resolve(import.meta.dirname, "../../agent-native/mods");
+            const lock = NodePath.join(root, "source-lock.json");
+            this.addWatchFile(lock);
+            const pins: Record<string, string> = JSON.parse(NodeFS.readFileSync(lock, "utf8"));
+            for (const [path, pin] of Object.entries(pins)) {
+              const dir = NodePath.join(root, path);
+              const { manifest, digest } = readModPackage(dir);
+              if (
+                digest !== pin ||
+                manifest.kind !== "source" ||
+                path !== manifest.app + "/" + manifest.id
+              )
+                throw new Error("Review updated mod package " + path);
+              for (const file of [
+                "README.md",
+                "changes.patch",
+                "mod.json",
+                manifest.icon,
+                manifest.promoTile,
+                ...manifest.screenshots,
+              ])
+                this.addWatchFile(NodePath.join(dir, file));
+            }
+          },
+          load(id) {
+            if (!id.endsWith(".patch?raw") && !id.endsWith("/README.md?raw")) return null;
+            const file = id.slice(0, -4);
+            this.addWatchFile(file);
+            return "export default " + JSON.stringify(NodeFS.readFileSync(file, "utf8"));
+          },
+        },
+      ],
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
@@ -151,9 +195,10 @@ export default defineConfig({
       define: publicConfigDefine,
       entry: ["src/preload.ts"],
       deps: {
-        // Sandboxed preloads cannot resolve imports inside ASAR; bundle Clerk's bridge.
+        // Bundle runtime imports because sandboxed preloads cannot resolve them inside ASAR.
         alwaysBundle: (id) =>
           id === "@agent-native/shell/workspaceBridge" ||
+          id === "@t3tools/shared/localWebApps" ||
           id === "@clerk/electron" ||
           id.startsWith("@clerk/electron/"),
       },

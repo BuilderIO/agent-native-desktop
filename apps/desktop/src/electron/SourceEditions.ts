@@ -9,6 +9,7 @@ import {
   writeAdapted,
   type AdaptedMod,
 } from "./AdaptedMods.ts";
+import { rebuildSaved } from "./ProductionBuild.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
@@ -21,6 +22,13 @@ import { createT3BuildTools, type T3SetupPlan } from "./T3BuildTools.ts";
 import { sourceModKey } from "./SourceModPackage.ts";
 import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 import { validPatch } from "./SourceModStore.ts";
+import {
+  checkpointTitleForPatch,
+  createCheckpoints,
+  originalCheckpoint,
+  reviewedTitle,
+  type CheckpointEntry,
+} from "./Checkpoints.ts";
 import {
   createModHistory,
   modGuideFile,
@@ -253,6 +261,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (JSON.stringify(await read()) !== JSON.stringify(state))
       throw new Error("The T3 edition changed. Try again.");
   }
+  // Names the version the next published save creates. Mutations are serialized.
+  let checkpointTitle: string | undefined;
   async function publish(old: State, next: State) {
     const stage = NodePath.join(root, NodeCrypto.randomUUID());
     await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
@@ -263,6 +273,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await NodeFSP.rm(stage, { force: true });
       throw error;
     }
+    // Before cleanup, so a retired checkout can still hand its history over.
+    await track(old, next);
     for (const [ref, saved] of [
       [old.active, old.saved],
       [old.prior, old.previous],
@@ -278,6 +290,31 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     for (const item of [old.preview, old.saved, old.previous]) {
       if (item && ![next.preview, next.saved, next.previous].some((e) => e?.id === item.id))
         await NodeFSP.rm(dir(item), { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  // Every saved version lands in the history. History never blocks a save.
+  async function track(old: State, next: State) {
+    const moved = old.active.id !== next.active.id;
+    if (!moved && old.saved?.id === next.saved?.id) return;
+    const title = checkpointTitle ?? "Saved changes";
+    checkpointTitle = undefined;
+    try {
+      const repo = checkout(next.active);
+      const book = createCheckpoints(repo.git);
+      if (moved) await book.carry(checkout(old.active).workspace);
+      const baseTree = await repo.savedTree();
+      const entry = { baseTree, baseRevision: next.active.revision };
+      // Versions kept before history existed become its first entry.
+      if (!moved && old.saved && !(await book.list()).length)
+        await book.record({
+          ...entry,
+          tree: await repo.savedTree(old.saved),
+          title: "Earlier changes",
+        });
+      await book.record({ ...entry, tree: await repo.savedTree(next.saved), title });
+    } catch {
+      // A missing history entry only shortens the list.
     }
   }
 
@@ -539,6 +576,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
     return {
       workspace,
+      git,
       prepared: async () => (await buildReady()) && !(await exists(incomplete)),
       install,
       assertClean,
@@ -641,6 +679,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       }
       await candidate.assertClean(saved);
       await old.assertClean(state.saved);
+      checkpointTitle = `Updated to T3 ${t3Guest.version}`;
       await publish(state, {
         active,
         saved,
@@ -724,6 +763,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     // Recorded before the version is committed: a kept change is never missing from history.
     const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
     await remember(shown, state.active.revision, kind);
+    checkpointTitle ??= checkpointTitleForPatch(
+      await NodeFSP.readFile(delta(shown), "utf8").catch(() => ""),
+    );
     await publish(state, {
       active: state.active,
       saved: shown,
@@ -745,6 +787,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await verify(previous);
       await active.replace(before, await active.savedTree(previous), state);
     }
+    checkpointTitle = "Undid last change";
     await publish(state, {
       active: prior ?? state.active,
       saved: previous,
@@ -831,6 +874,66 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return "";
     }
   }
+  async function checkpoints(): Promise<{ checkpoints: CheckpointEntry[]; dirty: boolean }> {
+    const state = await read();
+    const repo = checkout(state.active);
+    const baseTree = await repo.savedTree().catch(() => undefined);
+    if (!baseTree) return { checkpoints: [], dirty: false };
+    const saved = await repo.savedTree(state.saved);
+    const draft = await repo.snapshot().catch(() => saved);
+    return {
+      checkpoints: await createCheckpoints(repo.git).entries(saved, baseTree),
+      dirty: draft !== saved,
+    };
+  }
+  async function saveCheckpoint() {
+    const state = await read();
+    const repo = checkout(state.active);
+    const saved = await repo.savedTree(state.saved);
+    const draft = await repo.snapshot();
+    await createCheckpoints(repo.git).record({
+      tree: draft,
+      baseTree: await repo.savedTree(),
+      baseRevision: state.active.revision,
+      title:
+        draft === saved ? "Checkpoint" : checkpointTitleForPatch(await repo.patch(saved, draft)),
+    });
+  }
+  // Restoring only ever adds versions: unsaved edits are saved first, then the target is rebuilt.
+  async function restoreCheckpoint(id: string) {
+    const state = await recover(await read());
+    if (state.preview || state.pendingTree)
+      throw new Error("Keep or discard the current preview first.");
+    const repo = checkout(state.active);
+    await verify(state.saved);
+    const book = createCheckpoints(repo.git);
+    const baseTree = await repo.savedTree();
+    const target = id === originalCheckpoint ? undefined : await book.find(id);
+    const title = target?.title ?? "Original";
+    const draft = await repo.snapshot();
+    const saved = await repo.savedTree(state.saved);
+    if (draft !== saved)
+      await book.record({
+        tree: draft,
+        baseTree,
+        baseRevision: state.active.revision,
+        title: `Before restoring ${title}`,
+      });
+    const tree = target ? await book.replay(target, baseTree) : baseTree;
+    if (tree === saved) {
+      await repo.replace(draft, saved, state);
+      return state.saved && dist(state.saved);
+    }
+    await repo.replace(draft, tree, state);
+    checkpointTitle = `Restored: ${title}`;
+    try {
+      return await preview(await repo.patch(saved, tree), repo.workspace);
+    } catch (error) {
+      checkpointTitle = undefined;
+      await repo.replace(tree, draft).catch(() => undefined);
+      throw error;
+    }
+  }
   registerModProposalHost(root, (): ModProposalHost => ({
     app: "t3",
     root,
@@ -881,6 +984,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const repo = checkout(state.active);
     await verify(state.saved);
     const resolved = adaptedChange(stored, change, addition);
+    checkpointTitle = reviewedTitle(change);
     await commitReviewed<Edition, State>(state, repo, resolved.change, {
       verify,
       publish,
@@ -934,11 +1038,27 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     shareDiff: serial(shareDiff),
     teamUpdatePatch: serial(teamUpdatePatch),
     apply: mutation(apply),
+    rebuild: mutation(async () => {
+      const state = await read();
+      if (!state.saved || state.preview || state.pendingTree || state.active.revision !== pin)
+        throw new Error("Finish reviewing or updating T3 before rebuilding.");
+      const active = checkout(state.active);
+      const candidate = await rebuildSaved(state.saved, dir, {
+        clean: () => active.assertClean(state.saved),
+        build: active.build,
+        verify,
+        publish: (saved) => publish(state, { ...state, saved }),
+      });
+      return dist(candidate);
+    }),
     preview: mutation((patch?: string) => preview(patch)),
     applyDraft: mutation((workspace: string, patch: string) => preview(patch, workspace)),
     save: mutation(save),
     rollback: mutation(rollback),
     discard: mutation(discard),
+    checkpoints: serial(checkpoints),
+    saveCheckpoint: mutation(saveCheckpoint),
+    restoreCheckpoint: mutation(restoreCheckpoint),
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
     current: async () => {
       const { saved, previous } = await read();

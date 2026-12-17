@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise the serialized guest in a separate context.
 import type { WebContents } from "electron";
 import * as NodeVM from "node:vm";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { allowDrawingCopy, excalidrawGuestScript } from "./ExcalidrawGuest.ts";
 
 const origin = "t3code-dev://app";
@@ -23,6 +23,7 @@ function drawingGuest(
   scene?: object,
   insert?: (input: { position: { clientX: number; clientY: number } }) => void,
   href = url,
+  extra: object = {},
 ) {
   const ui = { hover: false, welcome: false, blocked: false, modal: false };
   const win = new EventTarget();
@@ -35,11 +36,22 @@ function drawingGuest(
     contains: () => true,
     dispatchEvent: vi.fn(),
   };
+  const listeners: (() => void)[] = [];
   const editor = {
     scene,
+    onChangeEmitter: { on: (callback: () => void) => listeners.push(callback) },
     excalidrawContainerRef: { current: root },
-    state: { scrollX: 10, scrollY: -30, offsetLeft: 4, offsetTop: 6, zoom: { value: 2 } },
+    state: {
+      scrollX: 10,
+      scrollY: -30,
+      offsetLeft: 4,
+      offsetTop: 6,
+      zoom: { value: 2 },
+      selectedElementIds: {} as Record<string, boolean>,
+      selectedElementsAreBeingDragged: false,
+    },
     addElementsFromPasteOrLibrary: insert,
+    ...extra,
   };
   if (scene) Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
   const setData = vi.fn();
@@ -99,7 +111,8 @@ function drawingGuest(
         ],
       },
     });
-  return { win, port, canvas, root, page, setData, target, send, ui, editor };
+  const change = () => listeners.forEach((callback) => callback());
+  return { win, port, canvas, root, page, setData, target, send, ui, editor, change };
 }
 
 it("invalidates queued inserts when a file replaces the scene even if the original returns", () => {
@@ -656,3 +669,249 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     });
   },
 );
+
+it("publishes the selected elements as a chip and clears it on deselect", () => {
+  const elements = [
+    { id: "box", type: "rectangle", x: 10, y: 20, width: 100, height: 50 },
+    {
+      id: "label",
+      type: "text",
+      x: 12,
+      y: 22,
+      width: 40,
+      height: 20,
+      text: "Login",
+      containerId: "box",
+    },
+    { id: "line", type: "arrow", x: 200, y: 100, width: -50, height: 0 },
+  ];
+  const { port, editor, change, ui } = drawingGuest({
+    getNonDeletedElements: () => elements,
+    onUpdate() {},
+  });
+  const selections = () =>
+    port.postMessage.mock.calls.map(([data]) => data).filter((data) => data.type === "selection");
+  expect(selections().at(-1)).toMatchObject({ item: null });
+  editor.state.selectedElementIds = { box: true };
+  change();
+  expect(selections().at(-1)).toEqual({
+    type: "selection",
+    item: {
+      id: "box",
+      documentId: "board",
+      kind: "rectangle",
+      title: "Rectangle \u00b7 'Login'",
+      metadata: {
+        count: 1,
+        types: "rectangle",
+        elementIds: "box",
+        text: "Login",
+        bounds: "10,20,100,50",
+      },
+    },
+  });
+  const count = selections().length;
+  change();
+  expect(selections()).toHaveLength(count);
+  editor.state.selectedElementsAreBeingDragged = true;
+  editor.state.selectedElementIds = { box: true, line: true };
+  change();
+  expect(selections()).toHaveLength(count);
+  editor.state.selectedElementsAreBeingDragged = false;
+  change();
+  expect(selections().at(-1)?.item).toMatchObject({
+    kind: "selection",
+    title: "2 selected elements",
+    metadata: {
+      count: 2,
+      types: "rectangle,arrow",
+      elementIds: "box,line",
+      bounds: "10,20,190,80",
+    },
+  });
+  ui.hover = false;
+  editor.state.selectedElementIds = {};
+  change();
+  expect(selections().at(-1)).toEqual({ type: "selection", item: null });
+});
+
+it("reads and edits existing elements and the background through the live editor", () => {
+  type Item = Record<string, unknown> & { id: string; version: number };
+  let elements: Item[] = [
+    {
+      id: "code",
+      type: "rectangle",
+      version: 1,
+      strokeColor: "#000000",
+      backgroundColor: "transparent",
+      customData: { language: "ts", keep: 1 },
+    },
+    {
+      id: "label",
+      type: "text",
+      version: 1,
+      text: "old",
+      originalText: "old",
+      fontSize: 20,
+      strokeColor: "#000000",
+      backgroundColor: "transparent",
+    },
+  ];
+  const state: Record<string, unknown> = { viewBackgroundColor: "#ffffff" };
+  let live: Record<string, unknown> = state;
+  const updateScene = vi.fn(
+    (options: { elements?: Item[]; appState?: { viewBackgroundColor: string } }) => {
+      if (options.elements) elements = options.elements;
+      if (options.appState) Object.assign(live, options.appState);
+    },
+  );
+  const { port, target, editor } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    () => {},
+    url,
+    { updateScene },
+  );
+  Object.assign(editor.state, state);
+  live = editor.state;
+  const token = target();
+  const ask = (message: object) => {
+    port.postMessage.mockClear();
+    port.onmessage({
+      data: {
+        id: "r",
+        target: token,
+        expires: Number.MAX_SAFE_INTEGER,
+        ...message,
+      },
+    });
+    return port.postMessage.mock.calls.at(-1)?.[0];
+  };
+
+  expect(
+    ask({ type: "updateElements", elements: [{ id: "missing", strokeColor: "#ff0000" }] }),
+  ).toMatchObject({ ok: false });
+  expect(ask({ type: "updateElements", elements: [{ id: "code", text: "x" }] })).toMatchObject({
+    ok: false,
+  });
+  expect(updateScene).not.toHaveBeenCalled();
+
+  expect(
+    ask({
+      type: "updateElements",
+      elements: [
+        { id: "code", backgroundColor: "#ffec99", customData: { language: "py" } },
+        { id: "label", text: "new", strokeColor: "#e03131" },
+      ],
+    }),
+  ).toMatchObject({ type: "editResult", ok: true });
+  expect(updateScene).toHaveBeenCalledOnce();
+  expect(elements[0]).toMatchObject({
+    backgroundColor: "#ffec99",
+    customData: { language: "py", keep: 1 },
+    version: 2,
+  });
+  expect(elements[1]).toMatchObject({
+    text: "new",
+    originalText: "new",
+    strokeColor: "#e03131",
+    version: 2,
+  });
+
+  expect(ask({ type: "setBackground", color: "#f1f3f5" })).toMatchObject({ ok: true });
+  expect(updateScene).toHaveBeenLastCalledWith(
+    expect.objectContaining({ appState: { viewBackgroundColor: "#f1f3f5" } }),
+  );
+
+  const read = ask({ type: "readElements" });
+  expect(read).toMatchObject({ ok: true, data: { available: true, background: "#f1f3f5" } });
+  expect(read.data.elements[1]).toMatchObject({ id: "label", text: "new" });
+
+  expect(ask({ type: "readElements", target: "stale" })).toMatchObject({ ok: false });
+  expect(ask({ type: "readElements", expires: 0 })).toMatchObject({ ok: false });
+});
+
+describe("bound code windows", () => {
+  type Item = Record<string, unknown> & { id: string; version: number };
+  const windowPair = (n: string, text: string): Item[] => [
+    {
+      id: `rect-${n}`,
+      type: "rectangle",
+      version: 1,
+      strokeColor: "#000000",
+      backgroundColor: "#eeeeee",
+      boundElements: [{ id: `text-${n}`, type: "text" }],
+    },
+    {
+      id: `text-${n}`,
+      type: "text",
+      version: 1,
+      containerId: `rect-${n}`,
+      text,
+      originalText: text,
+      fontSize: 16,
+      strokeColor: "#000000",
+      backgroundColor: "transparent",
+    },
+  ];
+  const setup = (initial: Item[]) => {
+    let elements = initial;
+    const updateScene = vi.fn((options: { elements?: Item[] }) => {
+      if (options.elements) elements = options.elements;
+    });
+    const { port, target } = drawingGuest(
+      { getNonDeletedElements: () => elements },
+      () => {},
+      url,
+      { updateScene },
+    );
+    const token = target();
+    const ask = (message: object) => {
+      port.postMessage.mockClear();
+      port.onmessage({
+        data: { id: "r", target: token, expires: Number.MAX_SAFE_INTEGER, ...message },
+      });
+      return port.postMessage.mock.calls.at(-1)?.[0];
+    };
+    return { ask, updateScene, get: () => elements };
+  };
+
+  it("reads the text-to-container link and edits only the targeted bound text", () => {
+    const s = setup([...windowPair("a", "const a = 1;"), ...windowPair("b", "const b = 2;")]);
+    const read = s.ask({ type: "readElements" }).data.elements;
+    expect(read.find((e: { id: string }) => e.id === "text-a")).toMatchObject({
+      containerId: "rect-a",
+      textLength: 12,
+    });
+    expect(read.find((e: { id: string }) => e.id === "rect-b")).toMatchObject({
+      boundElements: [{ id: "text-b", type: "text" }],
+    });
+
+    expect(
+      s.ask({ type: "updateElements", elements: [{ id: "text-b", text: "const b = 3;" }] }),
+    ).toMatchObject({ ok: true });
+    const after = s.get();
+    expect(after.map((e) => e.version)).toEqual([1, 1, 1, 2]);
+    expect(after[3]).toMatchObject({ text: "const b = 3;", containerId: "rect-b" });
+    expect(after[1]).toMatchObject({ text: "const a = 1;" });
+  });
+
+  it("never overwrites text longer than a read can return", () => {
+    const long = `${"x".repeat(10_000)}UNIQUE_SUFFIX`;
+    const s = setup(windowPair("a", long));
+    const read = s.ask({ type: "readElements" }).data.elements[1];
+    expect(read).toMatchObject({ textTruncated: true, textLength: long.length });
+    expect(read.text).not.toContain("UNIQUE_SUFFIX");
+
+    expect(
+      s.ask({ type: "updateElements", elements: [{ id: "text-a", text: "short" }] }),
+    ).toMatchObject({ ok: false });
+    expect(s.updateScene).not.toHaveBeenCalled();
+    expect(s.get()[1]).toMatchObject({ text: long });
+
+    // Style-only edits on the same long text are still allowed.
+    expect(
+      s.ask({ type: "updateElements", elements: [{ id: "text-a", strokeColor: "#ff0000" }] }),
+    ).toMatchObject({ ok: true });
+    expect(s.get()[1]).toMatchObject({ text: long, strokeColor: "#ff0000" });
+  });
+});

@@ -43,10 +43,9 @@ it.each([
     expect(container.textContent).not.toMatch(new RegExp(`(^|[^\\w])${name}([^\\w]|$)`));
 
   await using store = await render_("store");
-  const mail = store.getByRole("button", { name: /^Agent Native Mail/ });
-  // Mail is a real workspace app that stays in the Store but is not a featured cover.
+  const mail = store.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ });
+  // Mail is a real workspace app that stays in the Store.
   await expect.element(store.getByRole("tab", { name: "Discover" })).toBeVisible();
-  expect(store.container.querySelector('article [data-art="mail-2"]')).toBeNull();
   absent(store.container);
 
   await store.getByRole("tab", { name: "Apps" }).click();

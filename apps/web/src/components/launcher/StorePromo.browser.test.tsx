@@ -1,0 +1,92 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
+import { TooltipProvider } from "../ui/tooltip";
+import { FeaturedRail, PromoCard, shuffled } from "./FeaturedRail";
+import { LauncherHome } from "./LauncherHome";
+
+const { source } = vi.hoisted(() => {
+  vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
+  return { source: vi.fn() };
+});
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: true,
+  hasSource: true,
+  source,
+}));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.unstubAllGlobals();
+
+function store(initialPage: "store" | "mods") {
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <div style={{ height: "100vh" }}>
+          <LauncherHome
+            entries={[]}
+            initialPage={initialPage}
+            onOpenApp={vi.fn()}
+            onOpenMods={vi.fn()}
+          />
+        </div>
+      </TooltipProvider>
+    </GTProvider>
+  );
+}
+
+function pending() {
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "catalog") return { mods: [] };
+    if (action === "communityList") return { listings: [] };
+    return { apps: [], reviewedStatus: { items: [], busy: false, canRetry: false } };
+  });
+}
+
+it("shuffles a start order from a seed without losing or repeating tiles", () => {
+  const items = ["a", "b", "c", "d", "e", "f"];
+  const order = shuffled(items, 7);
+  expect(order).toEqual(shuffled(items, 7));
+  expect([...order].sort()).toEqual(items);
+  expect(items).toEqual(["a", "b", "c", "d", "e", "f"]);
+});
+
+it("rotates the featured tiles and stops while the pointer is over them", async () => {
+  await page.viewport(480, 400);
+  await using screen = await render(
+    <div style={{ width: 440 }}>
+      <FeaturedRail interval={500}>
+        {["one", "two", "three"].map((id) => (
+          <PromoCard key={id} id={id} name={id} cta="View" onSelect={vi.fn()} />
+        ))}
+      </FeaturedRail>
+    </div>,
+  );
+  const rail = screen
+    .getByRole("region", { name: "Featured" })
+    .element()
+    .querySelector("article")!.parentElement!;
+  await expect.poll(() => rail.scrollLeft, { timeout: 3000 }).toBeGreaterThan(100);
+  await expect.poll(() => rail.scrollLeft, { timeout: 6000 }).toBeLessThan(2);
+});
+
+it("leads the Mods tab with featured mod tiles that narrow the list", async () => {
+  await page.viewport(1280, 800);
+  pending();
+  await using screen = await render(store("mods"));
+  const rail = screen.getByRole("region", { name: "Featured" });
+  await expect.element(rail).toBeVisible();
+  await expect.element(rail.getByText("Classic UI")).toBeVisible();
+  await rail.getByRole("button", { name: /Classic UI/ }).click();
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("classic ui");
+});
+
+it("shows featured mods beside apps on Discover", async () => {
+  await page.viewport(1280, 800);
+  pending();
+  await using screen = await render(store("store"));
+  await expect.element(screen.getByRole("heading", { name: "Featured mods" })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Featured" })).toBeVisible();
+});

@@ -50,7 +50,8 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
   expect(ring.query()).toBeNull();
   await button("Get Compact rows").click();
   await screen.rerender(view(false, true));
-  await button("Remove Compact rows").click();
+  await button("Manage Compact rows").click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   expect(get).toHaveBeenCalledTimes(2);
   expect(remove).toHaveBeenCalledTimes(1);
 });
@@ -58,7 +59,7 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
 it("shows the selected layer’s thread before the empty composer and enlarges the original", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <CommentPreview photo />
+      <CommentPreview />
     </GTProvider>,
   );
   const lead = screen.container.querySelector<HTMLImageElement>(
@@ -86,7 +87,6 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   for (const id of [
     "photocraft-comments",
     "photocraft:agent-mentions",
-    "figcraft-comments",
     "figcraft:agent-mentions",
     "local-assistant-mentions",
     "calendar-focus-blocks",
@@ -119,7 +119,7 @@ it.each([390, 640])(
     await using screen = await render(
       <GTProvider translations={{ en: {}, de }} locale="de">
         <div style={{ width }}>
-          <CommentPreview photo />
+          <CommentPreview />
         </div>
       </GTProvider>,
     );
@@ -200,10 +200,22 @@ it.each([320, 980])(
     await screen.getByRole("button", { name, exact: true }).click();
     const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();
     expect(frames).toHaveLength(2);
+    const title = screen
+      .getByRole("heading", { name, exact: true })
+      .element()
+      .getBoundingClientRect();
+    const get = screen
+      .getByRole("button", { name: "Get " + name })
+      .element()
+      .getBoundingClientRect();
+    expect(get.top >= title.bottom).toBe(width === 320);
+    expect(screen.getByRole("button", { name: "Show more" }).query()).toBeNull();
     const copy = screen.getByText(descriptionFor(id)!, { exact: true }).element();
     for (const frame of frames) {
       const rect = frame.getBoundingClientRect();
-      expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
+      if (width === 320 && frame !== frames[0])
+        expect(rect.top).toBeGreaterThan(frames[0]!.getBoundingClientRect().bottom);
+      else expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
       expect(rect.width / rect.height).toBeCloseTo(1.6, 2);
       expect(rect.bottom).toBeLessThan(copy.getBoundingClientRect().top);
     }

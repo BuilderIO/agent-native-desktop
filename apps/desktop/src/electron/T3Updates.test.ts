@@ -156,7 +156,12 @@ it("persists the replay retry before a slow build starts and clears it on succes
   await using test = await fixture();
   const started = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<boolean>();
-  test.request.mockResolvedValueOnce(Response.json([release("0.1.17")]));
+  // Hold the first metadata response so the simulated restart reads the retry
+  // marker before either launcher can write release metadata over it.
+  const metadata = Promise.withResolvers<Response>();
+  test.request
+    .mockReturnValueOnce(metadata.promise)
+    .mockResolvedValueOnce(Response.json([release("0.1.17")]));
   const opening = test.updates.onOpen(() => {
     started.resolve();
     return finish.promise;
@@ -165,6 +170,7 @@ it("persists the replay retry before a slow build starts and clears it on succes
   const retry = vi.fn();
   await test.restart().onOpen(retry);
   expect(retry).not.toHaveBeenCalled();
+  metadata.resolve(Response.json([release("0.1.17")]));
   finish.resolve(true);
   await opening;
   test.time.mockReturnValue(now + day);
@@ -190,6 +196,43 @@ it("ignores prerelease nightlies when pinned to a stable T3 release", async () =
       Response.json([release("0.1.18-nightly.20261214.1"), release("0.1.17"), release("0.1.16")]),
     );
     expect((await stable.check()).available).toBe("0.1.17");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("treats a release page of only nightlies as up to date for a stable pin", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-nightly-"));
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  try {
+    const stable = createT3Updates(root.path, () => now, "0.1.16");
+    request.mockResolvedValueOnce(
+      Response.json([
+        release("0.1.17-nightly.20261216.6339"),
+        release("0.1.17-nightly.20261215.6288"),
+      ]),
+    );
+    expect((await stable.check()).available).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers a stable release newer than 0.1.16 and shows nothing for a nightly-only feed", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-feed-"));
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  try {
+    const updates = createT3Updates(root.path, () => now, "0.1.16");
+    request.mockResolvedValueOnce(
+      Response.json([release("0.1.18-nightly.20261216.1"), release("0.1.17")]),
+    );
+    expect((await updates.check()).available).toBe("0.1.17");
+    request.mockResolvedValueOnce(
+      Response.json([release("0.1.18-nightly.20261216.2"), release("0.1.18-nightly.20261215.1")]),
+    );
+    expect((await updates.check()).available).toBeNull();
   } finally {
     vi.unstubAllGlobals();
   }

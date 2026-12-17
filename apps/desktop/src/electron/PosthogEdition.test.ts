@@ -27,7 +27,7 @@ async function git(cwd: string, args: string[]) {
   return stdout.trim();
 }
 
-it("installs the stock PostHog build from a sparse MIT-only checkout with base patches applied", async () => {
+it("retries PostHog prerequisites under a long profile and installs the patched MIT-only checkout", async () => {
   const base = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "posthog-edition-"));
   try {
     const upstream = NodePath.join(base, "upstream");
@@ -77,28 +77,67 @@ it("installs the stock PostHog build from a sparse MIT-only checkout with base p
       entryMarker: "root",
       editableRoots: ["frontend/src/", "frontend/build.mjs"],
       sparseRules: ["/*", "!/ee/"],
-      workspacePrereqs: [],
+      workspacePrereqs: [{ dir: "", filters: ["@posthog/quill..."] }],
     };
-    const built: string[] = [];
-    const editions = createEditorSourceEditions(NodePath.join(base, "store"), {
+    const root = NodePath.join(base, "long-profile-".repeat(10), "editor-source");
+    const tempLog = NodePath.join(base, "prereq-temp");
+    const bin = NodePath.join(base, "bin");
+    await NodeFSP.mkdir(bin);
+    const tool = (name: string, script: string) =>
+      NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\nset -e\n${script}\n`, {
+        mode: 0o755,
+      });
+    await tool(
+      "node",
+      `if [ "$1" = "-v" ]; then echo v26.14.0; exit; fi
+      test ! -e ../ee
+      echo build >> "$TEMP_LOG.build"
+      mkdir dist
+      cp src/index.html dist/index.html
+      printf original > dist/index.js`,
+    );
+    // Bind the same Unix socket as tsx in the Quill prerequisite, without installing any packages.
+    await tool(
+      "pnpm",
+      `if [ "$1" = "--version" ]; then echo 11.28.5; exit; fi
+      if [ "$1" = "install" ]; then exit; fi
+      exec "${process.execPath}" -e '
+        const fs = require("node:fs");
+        const tmp = require("node:os").tmpdir();
+        const assert = require("node:assert/strict");
+        assert.equal(fs.statSync(tmp).mode & 0o077, 0);
+        const dir = tmp + "/tsx-" + process.getuid();
+        fs.mkdirSync(dir, { recursive: true });
+        const socket = dir + "/" + process.pid + ".pipe";
+        const server = require("node:net").createServer();
+        server.listen(socket, () => {
+          assert(fs.statSync(socket).isSocket());
+          const log = process.env.TEMP_LOG;
+          if (!fs.existsSync(log)) {
+            console.error("interrupted Quill build");
+            process.exitCode = 1;
+          }
+          fs.writeFileSync(log, tmp);
+          server.close();
+        });
+      '`,
+    );
+    const editions = createEditorSourceEditions(root, {
       resolveSpec: (id) => (id === "posthog" ? spec : undefined),
       basePatchesDir: (id) => (id === "posthog" ? patches : undefined),
-      buildCommand: async ({ workspace, distDir }) => {
-        built.push(workspace);
-        expect(await NodeFSP.stat(NodePath.join(workspace, "ee")).catch(() => undefined)).toBe(
-          undefined,
-        );
-        await NodeFSP.mkdir(distDir, { recursive: true });
-        await NodeFSP.writeFile(NodePath.join(distDir, "index.js"), "original");
-        await NodeFSP.writeFile(
-          NodePath.join(distDir, "index.html"),
-          await NodeFSP.readFile(NodePath.join(workspace, "frontend/src/index.html"), "utf8"),
-        );
-      },
+      env: { PATH: bin + NodePath.delimiter + process.env.PATH, TEMP_LOG: tempLog },
     });
 
-    await editions.ensureTools("posthog", async () => true);
+    await editions.ensureTools("posthog", async (plan) => plan.tools.length === 0);
+    await expect(editions.installBase("posthog")).rejects.toThrow("interrupted Quill build");
+    expect(await editions.activeDist("posthog")).toBeUndefined();
+    const interrupted = await NodeFSP.readFile(tempLog, "utf8");
+    await expect(NodeFSP.stat(interrupted)).rejects.toMatchObject({ code: "ENOENT" });
+    await editions.ensureTools("posthog", async (plan) => plan.tools.length === 0);
     await editions.installBase("posthog");
+    const scratch = await NodeFSP.readFile(tempLog, "utf8");
+    expect(scratch).not.toBe(interrupted);
+    await expect(NodeFSP.stat(scratch)).rejects.toMatchObject({ code: "ENOENT" });
     // Parallel boot requests must share the scan even before the first asset is ready.
     const requests = await Promise.all(
       Array.from({ length: 12 }, () => editions.activeDist("posthog")),
@@ -106,7 +145,7 @@ it("installs the stock PostHog build from a sparse MIT-only checkout with base p
     const active = requests[0];
     expect(active?.verifyAsset).toBeTypeOf("function");
     for (const result of requests) expect(result?.verifyAsset).toBe(active?.verifyAsset);
-    expect(built).toHaveLength(1);
+    expect(await NodeFSP.readFile(tempLog + ".build", "utf8")).toBe("build\n");
     expect(active?.dir).toBeTruthy();
     expect(await NodeFSP.readFile(NodePath.join(active!.dir, "index.html"), "utf8")).toContain(
       "standalone",

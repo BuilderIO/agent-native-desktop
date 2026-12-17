@@ -4,6 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CircleCheckIcon, XIcon } from "lucide-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { formatLauncherError } from "./launcherError";
 import { source, type ProposedMod, type AppListing, type ReviewReceipt } from "./sourceClient";
 
 type Draft = { digest: string } & (
@@ -28,7 +30,8 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [linked, setLinked] = useState(false);
-  const [operation, setOperation] = useState<"submit" | "withdraw">();
+  const [editing, setEditing] = useState(false);
+  const [operation, setOperation] = useState<"submit" | "withdraw" | "edit">();
   const busy = !!operation;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch the reviewed snapshot on mount and manual refresh, ignoring closed panes.
@@ -61,6 +64,34 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved";
   const publishMod = draft?.kind === "mod" && receipt?.status === "approved" && !receipt.repo;
+  async function saveDetails(data: FormData) {
+    if (busy || !workspace || draft?.kind !== "mod") return;
+    setOperation("edit");
+    setError("");
+    try {
+      const result = await source({
+        action: "modProposal",
+        id,
+        workspace,
+        reviewedDigest: draft.digest,
+        listingEdit: {
+          title: String(data.get("title")).trim(),
+          icon: String(data.get("icon")).trim(),
+          summary: String(data.get("summary")).trim(),
+        },
+      });
+      if (result.proposalDigest && result.modDraft) {
+        setDraft({ kind: "mod", entry: result.modDraft, digest: result.proposalDigest });
+        setReceipt(result.receipt);
+        setError(result.receiptError ?? "");
+        setUnconfirmed(!!result.receiptError);
+        setEditing(false);
+      } else setError(gt("Could not save the listing."));
+    } catch (e) {
+      setError(formatLauncherError(e, gt("Could not save the listing.")));
+    }
+    setOperation(undefined);
+  }
   async function withdraw(button: HTMLButtonElement) {
     if (busy || draft?.kind !== "mod" || !receipt) return;
     setOperation("withdraw");
@@ -121,6 +152,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const listing = draft?.kind === "mod" ? draft.entry.listing : undefined;
   const app = draft?.kind === "app" ? draft.app : undefined;
   const state = receipt?.status;
+  const editable = !!listing && !unconfirmed && (!state || state === "withdrawn");
   const checkLocal = local && state === "pending" && !linked;
   return (
     <section
@@ -143,28 +175,105 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
           {draft ? (
             <>
-              <div className="flex items-center gap-4">
-                {app ? (
-                  <img src={app.icon} alt="" className="size-16 rounded-2xl object-cover" />
-                ) : (
-                  <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-muted text-4xl">
-                    {listing?.extras.icon}
-                  </span>
-                )}
-                <div className="min-w-0">
-                  <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
-                    {app?.name ?? listing?.title}
-                  </h3>
+              {editing && editable ? (
+                <form
+                  className="grid gap-3 text-sm"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void saveDetails(new FormData(event.currentTarget));
+                  }}
+                >
+                  <div className="flex gap-3">
+                    <label className="grid w-20 gap-1">
+                      {gt("Icon")}
+                      <Input
+                        name="icon"
+                        required
+                        maxLength={16}
+                        disabled={busy}
+                        defaultValue={listing.extras.icon}
+                      />
+                    </label>
+                    <label className="grid min-w-0 flex-1 gap-1">
+                      {gt("Name")}
+                      <Input
+                        name="title"
+                        required
+                        maxLength={80}
+                        disabled={busy}
+                        defaultValue={listing.title}
+                      />
+                    </label>
+                  </div>
+                  <label className="grid gap-1">
+                    {gt("Description")}
+                    <Input
+                      name="summary"
+                      required
+                      maxLength={500}
+                      disabled={busy}
+                      defaultValue={listing.summary}
+                    />
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditing(false);
+                        setError("");
+                      }}
+                    >
+                      {gt("Cancel")}
+                    </Button>
+                    <Button type="submit" disabled={busy}>
+                      {gt("Save details")}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex items-center gap-4">
+                  {app ? (
+                    <img src={app.icon} alt="" className="size-16 rounded-2xl object-cover" />
+                  ) : (
+                    <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-muted text-4xl">
+                      {listing?.extras.icon}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
+                      {app?.name ?? listing?.title}
+                    </h3>
+                  </div>
+                  {editable && (
+                    <Button
+                      className="ml-auto"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setEditing(true)}
+                    >
+                      {gt("Edit details")}
+                    </Button>
+                  )}
                 </div>
-              </div>
+              )}
               {listing ? (
                 <ScreenshotGallery name={listing.title} images={listing.screenshots} />
               ) : (
                 app && <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
               )}
-              <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
-                {app?.description ?? listing?.summary}
-              </p>
+              {!editing && (
+                <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
+                  {app?.description ?? listing?.summary}
+                </p>
+              )}
+              {editable && (
+                <p className="text-sm text-muted-foreground">
+                  {gt("Use this chat to refine the name, icon or screenshots.")}
+                </p>
+              )}
             </>
           ) : !error ? (
             <p role="status">{gt("Loading listing…")}</p>
@@ -204,10 +313,15 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                 {receipt?.reason ??
                   (state === "pending"
                     ? workspace
-                      ? null
+                      ? gt("Your mod is private. You can publish it on GitHub after approval.")
                       : gt("Your draft is private until it passes review.")
                     : null)}
               </p>
+              {workspace && state === "pending" && (
+                <p className="text-xs text-muted-foreground wrap-anywhere">
+                  {gt("Review ID {id}", { id: receipt.id })}
+                </p>
+              )}
               {receipt.repo && receipt.revision && (
                 <a
                   className="inline-block text-xs underline wrap-anywhere"
@@ -235,16 +349,18 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                 "Publishing makes your mod, listing and screenshots public on GitHub and in the Store.",
               )
             : workspace
-              ? receipt?.repo
+              ? receipt?.repo || state === "pending"
                 ? null
-                : gt("Review is private. Publishing requires a public GitHub repository.")
+                : gt(
+                    "Only reviewers will receive this draft. Publishing on GitHub is a separate step.",
+                  )
               : createRepo
                 ? gt(
                     "This creates a public GitHub repository from the approved app and submits its link for Store review.",
                   )
                 : gt("Refine in chat. Submissions go to private review.")}
         </div>
-        {draft && (
+        {draft && !editing && (
           <details className="min-w-0 max-w-full text-xs">
             <summary className="cursor-pointer">{gt("What will be shared")}</summary>
             <pre className="mt-2 max-h-[min(11rem,18dvh)] max-w-lg overflow-auto whitespace-pre-wrap wrap-anywhere">
@@ -272,6 +388,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
           </Button>
         )}
         {draft &&
+          !editing &&
           !unconfirmed &&
           (!state || state === "withdrawn" || publishMod || createRepo || checkLocal) && (
             <Button disabled={busy} onClick={() => void submit()}>
@@ -283,9 +400,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                     ? gt("Create public GitHub repo")
                     : checkLocal
                       ? gt("Check review status")
-                      : workspace
-                        ? gt("Submit for review")
-                        : gt("Publish draft")}
+                      : gt("Publish draft")}
             </Button>
           )}
       </footer>

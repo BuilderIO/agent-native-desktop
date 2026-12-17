@@ -151,9 +151,10 @@ async function renderLauncher() {
     await expect.element(editor).toBeVisible();
   }
   const canonicalNames: Record<string, string> = {
-    Mail: "Agent Native Mail",
-    Calendar: "Agent Native Calendar",
-    Docs: "Agent Native Docs",
+    Mail: "Agent-Native Mail",
+    Calendar: "Agent-Native Calendar",
+    Docs: "Agent-Native Docs",
+    Clips: "Agent-Native Clips",
   };
   async function openFromHome(name: string, chat = true) {
     if (router.state.location.pathname !== "/") await button("My Apps").first().click();
@@ -282,7 +283,7 @@ async function renderLauncher() {
 it("creates only one Mail Recent on three opens before typing", async () => {
   await using launcher = await renderLauncher();
   await launcher.openMailThreeTimes();
-  expect(launcher.created()).toMatchObject([{ title: "Agent Native Mail" }]);
+  expect(launcher.created()).toMatchObject([{ title: "Agent-Native Mail" }]);
   launcher.expectNoSends();
 });
 
@@ -467,27 +468,27 @@ it("restores each Recent's selected tabs, closed pane and chat after losing wind
   await clickRecent(calendar);
   await vi.waitFor(() =>
     expect(tabs()).toEqual([
-      ["Agent Native Calendar", false],
-      ["Agent Native Docs", true],
+      ["Agent-Native Calendar", false],
+      ["Agent-Native Docs", true],
     ]),
   );
   await expect.element(editor).not.toBeVisible();
   await clickRecent(docs);
-  expect(tabs()).toEqual([["Agent Native Docs", true]]);
+  expect(tabs()).toEqual([["Agent-Native Docs", true]]);
   await expect.element(editor).toBeVisible();
   await expect.element(editor).toHaveTextContent("violet");
   await button("Close app pane").click();
   await clickRecent(calendar);
-  await button("Agent Native Calendar").click();
-  await button("Close Agent Native Docs").click();
-  await vi.waitFor(() => expect(tabs()).toEqual([["Agent Native Calendar", true]]));
+  await button("Agent-Native Calendar").click();
+  await button("Close Agent-Native Docs").click();
+  await vi.waitFor(() => expect(tabs()).toEqual([["Agent-Native Calendar", true]]));
   await launcher.restoreDrafts();
   await clickRecent(docs);
   expect(tabs()).toEqual([]);
   expect(selectedWorkspaceAppKey()).toBeNull();
   await expect.element(editor).toHaveTextContent("violet");
   await clickRecent(calendar);
-  expect(tabs()).toEqual([["Agent Native Calendar", true]]);
+  expect(tabs()).toEqual([["Agent-Native Calendar", true]]);
   await expect.element(editor).not.toBeVisible();
   await launcher.showChat();
   await expect.element(editor).toHaveTextContent("amber");

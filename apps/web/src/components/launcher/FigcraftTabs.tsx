@@ -1,5 +1,11 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
-import { activeEditor, closeEditor, setTabEdition } from "./library";
+import {
+  activeEditor,
+  closeEditor,
+  noteFramePainted,
+  setTabEdition,
+  trackFramePaint,
+} from "./library";
 import { flushSync } from "react-dom";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { trackLocalModRefresh } from "./localModRefresh";
@@ -125,6 +131,31 @@ function promoteFrame(replacing: { current: boolean }, activate: () => void) {
   }
 }
 
+// The last page each guest reported. A rebuilt edition reopens there instead of at its home page.
+const guestRoutes = new Map<string, { readonly origin: string; readonly route: string }>();
+
+function originOf(url: string) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+}
+
+function frameSource(url: string, route: string | undefined, control: boolean) {
+  if (!route) return control ? url + "?control" : url;
+  const hashAt = route.indexOf("#");
+  const path = hashAt < 0 ? route : route.slice(0, hashAt);
+  const hash = hashAt < 0 ? "" : route.slice(hashAt);
+  const queryAt = path.indexOf("?");
+  const params = (queryAt < 0 ? "" : path.slice(queryAt + 1))
+    .split("&")
+    .filter((part) => part && part !== "control" && !part.startsWith("control="));
+  if (control) params.push("control");
+  const base = url.slice(0, -1) + (queryAt < 0 ? path : path.slice(0, queryAt));
+  return base + (params.length ? "?" + params.join("&") : "") + hash;
+}
+
 export function EditorFrame({
   pending,
   suspended,
@@ -142,12 +173,46 @@ export function EditorFrame({
   useLayoutEffect(() => {
     if (!visible) frame.current?.blur();
   }, [visible]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload counts as loaded only once this frame paints it.
+  useLayoutEffect(() => trackFramePaint(editorId), [editorId]);
   const [load, setLoad] = useState(0);
   const [slot, setSlot] = useState(0);
   const [candidate, stage] = useState<PromiseWithResolvers<HTMLIFrameElement | null> | null>(null);
   const replacing = useRef(false);
   const origin = `${window.location.protocol}//figcraft.artcraft.invalid`;
   const local = url === origin + "/";
+  const [start] = useState(() => (photo ? undefined : guestRoutes.get(editorId)));
+  // Only a guest served from its origin's root reopens at a remembered page.
+  const route = start && url === start.origin + "/" ? start.route : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remember the guest's own page so the next edition reopens it.
+  useLayoutEffect(() => {
+    const guestOrigin = originOf(url);
+    if (photo || !guestOrigin || guestOrigin === "null") return;
+    const remember = (event: MessageEvent) => {
+      const data: unknown = event.data;
+      if (
+        event.source !== frame.current?.contentWindow ||
+        event.origin !== guestOrigin ||
+        !data ||
+        typeof data !== "object"
+      )
+        return;
+      const { channel, route: next } = data as Record<string, unknown>;
+      if (
+        channel !== "artcraft:route" ||
+        typeof next !== "string" ||
+        !next.startsWith("/") ||
+        next.startsWith("//") ||
+        next.length > 4096 ||
+        next === "/login" ||
+        next.startsWith("/login?")
+      )
+        return;
+      guestRoutes.set(editorId, { origin: guestOrigin, route: next });
+    };
+    window.addEventListener("message", remember);
+    return () => window.removeEventListener("message", remember);
+  }, [editorId, url, photo]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- transfer a fresh port only to the current loaded guest.
   useLayoutEffect(() => {
     const guest = frame.current?.contentWindow;
@@ -205,6 +270,7 @@ export function EditorFrame({
             editorId,
             window.location.protocol + "//figcraft.artcraft.invalid/",
             version,
+            true,
           );
         });
       },
@@ -277,6 +343,8 @@ export function EditorFrame({
               : undefined
           }
           title={name}
+          data-launcher-app-frame=""
+          data-unsaved-changes={tabs?.documents.some((doc) => doc.dirty) ? "true" : undefined}
           data-figcraft-tabs={clipped ? "unified" : undefined}
           className={
             clipped
@@ -288,7 +356,7 @@ export function EditorFrame({
           allow={isDrawingFrame(editorId, url) ? "clipboard-write 'src'" : undefined}
           referrerPolicy="no-referrer"
           src={
-            photo ? url + "?photoCopy" : local || appearance !== undefined ? url + "?control" : url
+            photo ? url + "?photoCopy" : frameSource(url, route, local || appearance !== undefined)
           }
           onLoad={(event) => {
             if (key !== slot) {
@@ -301,6 +369,13 @@ export function EditorFrame({
                 window.location.protocol + "//photocraft.artcraft.invalid",
               );
             setLoad((n) => n + 1);
+            // The second frame callback runs after the loaded document reached the screen.
+            const loaded = event.currentTarget;
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                if (loaded.isConnected && frame.current === loaded) noteFramePainted(editorId, url);
+              }),
+            );
           }}
         />
       ))}

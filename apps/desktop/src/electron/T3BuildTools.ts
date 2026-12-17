@@ -138,7 +138,11 @@ async function install(root: string, name: Tool, destination: string) {
   }
 }
 
-export function createT3BuildTools(root: string, env: NodeJS.ProcessEnv) {
+export function createT3BuildTools(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  findLocal?: (name: Tool) => Promise<string | undefined>,
+) {
   const directory = (name: Tool) =>
     NodePath.join(root, `tool-${name}-${releases[name].hash.slice(0, 12)}`);
   const search = [...new Set(env.PATH?.split(NodePath.delimiter).filter(NodePath.isAbsolute))];
@@ -170,6 +174,7 @@ export function createT3BuildTools(root: string, env: NodeJS.ProcessEnv) {
     } catch {
       // A missing or damaged installation can be replaced after consent.
     }
+    if (findLocal) return findLocal(name);
     const probe = { timeout: 4_000, cwd: root, env: { ...env, COREPACK_ENABLE_NETWORK: "0" } };
     for (const bin of search) {
       const file = NodePath.join(bin, name);
@@ -232,5 +237,5 @@ export function createT3BuildTools(root: string, env: NodeJS.ProcessEnv) {
       },
     };
   }
-  return { ensure, command, hasGit: async () => !!(await find("git")) };
+  return { ensure, command, find, hasGit: async () => !!(await find("git")) };
 }

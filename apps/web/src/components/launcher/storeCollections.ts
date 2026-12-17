@@ -13,6 +13,7 @@ const collections = [
     title: msg("Productivity"),
     apps: [
       "appflowy",
+      "memos",
       "calendar-2",
       "content-2",
       "tasks-2",
@@ -59,7 +60,7 @@ const collections = [
       "figcraft",
       "design",
       "photocraft",
-      "blender",
+      "sculta",
       "squoosh",
       "pixelorama",
       "svgedit",

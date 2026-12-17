@@ -36,6 +36,7 @@ export interface EditorContext {
   readonly name: string;
   readonly source: boolean;
   readonly modWorkspace?: boolean;
+  readonly canPrepareSource?: boolean;
   readonly restoreCreateTarget?: (
     threadId: string,
     records: readonly UnknownContextRecord[],
@@ -47,10 +48,10 @@ export interface EditorContext {
 
 // Instructions sent to the model, outside the translated UI.
 const APP_FEATURE_NOTE =
-  "For a request to change the app itself (a feature, interface or behavior), you can edit its local source. Work only in the app's prepared workspace, preserve unrelated changes and verify the result. Never infer a source path from canvas data or edit an unrelated project. ";
+  "For a request to change the app itself (a feature, interface or behavior), you can edit its local source. Work only in the app's prepared workspace, preserve unrelated changes and verify the result. Never infer a source path from canvas data or edit an unrelated project. The prepared source workspace and its edit tools are available for any request to change the app, however it is worded. ";
 const SOURCE_WORKSPACE_NOTE =
   APP_FEATURE_NOTE +
-  "This turn targets the prepared mod workspace. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard.";
+  "This turn targets the prepared mod workspace. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard. After editing files in this app's source checkout, ALWAYS call agent_native_apply_source so the user immediately sees the live change in the running app - never leave changes unbuilt or write a standalone .patch file!";
 const PHOTOCRAFT_CREATION_NOTE =
   "For a PhotoCraft design, send elements back to front in a new document. The outer layer edges set the canvas size. For a solid background, start with a rectangle at (0, 0) covering the requested size. Use only rectangle, ellipse and text. Give each editable title or caption its own text box with room for the full text. Leave out name and fontSize. The user can save the result as a layered PSD. ";
 const NO_SELECTION_NOTE =
@@ -89,7 +90,7 @@ function appViewNote(
     editor && createTarget
       ? "For a request to create or draw content, call agent_native_create_content once with target from createTarget and all editable objects. " +
         (editor.id === "excalidraw"
-          ? 'For placement relative to a single existing shape, include placement (e.g. {"anchor":"arrow","side":"below"}). The board centers the batch on that side using current geometry. Never guess coordinates from earlier turns or claim relative placement without this field. For flowcharts, add each step to the visible board as a rectangle or ellipse with a text element inside it, and run each arrow from the edge of one shape to the edge of the next. Never send a frame. Do not substitute a scene file or the clipboard. '
+          ? 'For placement relative to a single existing shape, include placement (e.g. {"anchor":"arrow","side":"below"}). The board centers the batch on that side using current geometry. Never guess coordinates from earlier turns or claim relative placement without this field. For flowcharts, add each step to the visible board as a rectangle or ellipse with a text element inside it, and run each arrow from the edge of one shape to the edge of the next. Never send a frame. Do not substitute a scene file or the clipboard. To change existing elements (text, colors, a Code window\x27s customData) or the canvas background, call agent_native_read_elements for ids, then agent_native_update_elements or agent_native_set_canvas_background, never Computer Use. '
           : editor.id === "figcraft"
             ? "For screens in this open canvas, send a single flat list starting with a named frame for each screen followed by its editable layers (optional name, local x and y inside that frame). Use distinct frame positions. Without frames this opens a new document. " +
               (item?.metadata.imageRefs
@@ -100,7 +101,14 @@ function appViewNote(
               : "It opens a new document. ") +
         "Only claim creation on applied=true. Do not use source edits, scripts or messages to draw. "
       : "";
-  const guidance = (editor ? APP_FEATURE_NOTE : "") + creation;
+  const guidance =
+    (editor?.canPrepareSource
+      ? "For requested changes to the app's UI or behavior, including follow-ups, call agent_native_prepare_source first. It prepares this Desktop app's local source. Never use Labs templates, the host theme, computer control or a host search. Edit only the returned folder, then call agent_native_apply_source. If unavailable or cancelled, stop. For questions, data and artwork use the app tools without preparing source. "
+      : editor?.canPrepareSource === false
+        ? "Source setup is unavailable for this turn. Do not search for files or change permissions. "
+        : editor
+          ? APP_FEATURE_NOTE
+          : "") + creation;
   if (!item) return guidance + (creation ? "" : NO_SELECTION_NOTE);
   if (item.metadata.editTool !== "agent_native_edit_selection" || !item.metadata.editTarget) {
     if (editor?.id === "figcraft" && createTarget && item.metadata.imageRefs)
@@ -297,6 +305,9 @@ export function appViewContextForSend(
       payload: {
         app: view.displayName,
         appId: view.appId,
+        ...(editor && editor.id === view.appId && (editor.canPrepareSource || editor.source)
+          ? { sourceEditor: editor.source ? "prepared" : "attached" }
+          : {}),
         url: view.url,
         title: view.title,
         selection: view.selection,

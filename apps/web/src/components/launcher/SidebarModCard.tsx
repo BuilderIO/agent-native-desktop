@@ -1,3 +1,4 @@
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { useGT } from "gt-react";
 import { ModCard } from "./ModCard";
 import { Button } from "../ui/button";
@@ -25,18 +26,7 @@ export function sidebarListing(item: ReviewedMod) {
         : undefined;
   const summary = (kind && summaryFor(kind)) || item.description;
   const promoId =
-    capture ??
-    (kind && kind !== "custom"
-      ? kind
-      : idea
-        ? ((
-            {
-              excalidraw: "excalidraw-dark",
-              opencode: "opencode-review",
-              posthog: "posthog-dense",
-            } as Record<string, string>
-          )[appId] ?? appId)
-        : id);
+    packageForPatch(appId, digest)?.id ?? capture ?? (kind && kind !== "custom" ? kind : id);
   return { item, kind, capture, summary, promoId };
 }
 
@@ -67,7 +57,7 @@ function InstallAction({
       {action.ready ? <InstalledMod /> : <ReviewedButton item={item} action={action} />}
       {!action.pending && !action.adapt && (
         <>
-          {undo && (
+          {detail && undo && (
             <Button
               size="sm-pill"
               variant="secondary"
@@ -105,6 +95,7 @@ export function SidebarModCard({
 }) {
   const { item, summary, promoId } = listing;
   const error = useReviewedError(item);
+  const action = <InstallAction item={item} mods={mods} detail={!onSelect} />;
   return (
     <ModCard
       name={item.name}
@@ -112,7 +103,8 @@ export function SidebarModCard({
       promoId={promoId}
       onDetail={onSelect}
       detailOnly={!onSelect}
-      action={<InstallAction item={item} mods={mods} detail={!onSelect} />}
+      action={action}
+      installedStatus={item.installed && action}
       error={error}
     >
       <ReviewedModDetails listing={listing} />

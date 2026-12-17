@@ -246,7 +246,8 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         }
         released = null;
       }
-      positions = next;
+      // An empty list is no baseline: the first rows to arrive on load must appear in place.
+      positions = next.size > 0 ? next : null;
       if (scroller !== null) scrollTop = scroller.scrollTop;
     },
     release() {

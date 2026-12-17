@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- This macOS boundary compiles a local applet in the account's Applications folder.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -7,19 +8,24 @@ import * as NodeUtil from "node:util";
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import { LAUNCHER_SOURCE_CHANNEL } from "../ipc/channels.ts";
 
+import { updateT3Flag } from "./T3SidebarUpdate.ts";
+
 const flag = "--launcher-open-t3";
 const name = "T3 (Agent Native).app";
 
-function launcherHome() {
-  if (
-    process.env.AGENT_NATIVE_PROOF_MODE !== "1" ||
+function supportedHost() {
+  return (
+    process.env.AGENT_NATIVE_PROOF_MODE === "1" &&
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Only Apple silicon has a supported T3 guest.
-    process.platform !== "darwin" ||
+    process.platform === "darwin" &&
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The host architecture must match the guest release.
-    process.arch !== "arm64" ||
-    process.argv.includes("--agent-native-desktop-smoke")
-  )
-    return;
+    process.arch === "arm64" &&
+    !process.argv.includes("--agent-native-desktop-smoke")
+  );
+}
+
+export function launcherHome() {
+  if (!supportedHost()) return;
   // Preview boot points HOME at its isolated profile. The shortcut belongs to the account.
   const home = NodeOS.userInfo().homedir;
   if (
@@ -42,13 +48,60 @@ function launcherHome() {
     return home;
 }
 
-export function supportsT3Shortcut() {
-  return !!launcherHome();
+// The packaged QA launcher can live outside Applications. Only its own standalone
+// copy is eligible. The account applets used by other apps stay unavailable.
+function standaloneHome() {
+  const root = process.env.AGENT_NATIVE_PROFILE_ROOT;
+  if (!root) return launcherHome();
+  const state = process.env.T3CODE_HOME;
+  if (
+    !supportedHost() ||
+    (!process.execPath.endsWith("/Agent-Native.app/Contents/MacOS/Agent-Native") &&
+      !launcherHome()) ||
+    !NodePath.isAbsolute(root) ||
+    !state ||
+    !NodePath.isAbsolute(state) ||
+    !NodePath.resolve(state).startsWith(NodePath.resolve(root) + NodePath.sep)
+  )
+    return;
+  try {
+    const home = NodeFS.realpathSync(root);
+    const account = NodeOS.userInfo().homedir;
+    if (
+      home === NodePath.parse(home).root ||
+      home === account ||
+      home === NodePath.join(account, "Applications") ||
+      home.startsWith(NodePath.join(account, "Applications") + NodePath.sep) ||
+      NodeFS.lstatSync(root).isSymbolicLink()
+    )
+      return;
+    for (const entry of [
+      "Applications",
+      "T3 (Custom)",
+      "T3 (Custom)/desktop-cache",
+      "T3 (Custom)/profile",
+    ]) {
+      if (NodeFS.lstatSync(NodePath.join(home, entry), { throwIfNoEntry: false })?.isSymbolicLink())
+        return;
+    }
+    return home;
+  } catch {
+    return;
+  }
 }
 
-let pending = process.argv.includes(flag);
+export function supportsT3Shortcut() {
+  return !!standaloneHome() || !!launcherHome();
+}
+
+function shortcutRequest(argv: readonly string[]) {
+  if (argv.includes(updateT3Flag)) return "update";
+  return argv.includes(flag) ? "open" : undefined;
+}
+let pending = shortcutRequest(process.argv);
 type ShortcutListener = (stillEnabled: () => boolean) => void;
 let listener: ShortcutListener | undefined;
+let checkUpdates: ShortcutListener | undefined;
 let main: Electron.WebContents | undefined;
 let preference: { frame: Electron.WebFrameMain; enabled: boolean | undefined } | undefined;
 
@@ -59,7 +112,7 @@ export function registerT3ShortcutWindow(owner: Electron.WebContents) {
     if (main !== owner) return;
     main = undefined;
     preference = undefined;
-    pending = false;
+    pending = undefined;
   });
 }
 
@@ -71,8 +124,9 @@ function currentPreference() {
 function deliver() {
   const approval = currentPreference();
   if (!pending || !listener || !approval?.enabled) return;
-  pending = false;
-  listener(() => currentPreference() === approval && approval.enabled === true);
+  const run = pending === "update" ? checkUpdates : listener;
+  pending = undefined;
+  run?.(() => currentPreference() === approval && approval.enabled === true);
 }
 
 // A cold request can arrive before either the launcher or the Labs preference is ready.
@@ -81,34 +135,42 @@ export function setT3ShortcutPreference(owner: Electron.WebContents, enabled: bo
   if (owner !== main || owner.isDestroyed() || owner.isCrashed() || owner.mainFrame.detached)
     return;
   if (currentPreference()?.enabled !== enabled) preference = { frame: owner.mainFrame, enabled };
-  if (!enabled) pending = false;
+  if (!enabled) pending = undefined;
   else deliver();
 }
 
 export function dispatchT3Shortcut(argv: readonly string[]): boolean {
-  if (!argv?.includes(flag) || !supportsT3Shortcut()) return false;
+  const request = argv && shortcutRequest(argv);
+  if (!request || !supportsT3Shortcut()) return false;
   const state = currentPreference();
   if (state?.enabled === false) return false;
-  pending = true;
+  pending = request;
   if (state) {
     // Re-read storage on each launch, even if an earlier change notification was missed.
     state.enabled = undefined;
     try {
       state.frame.send(LAUNCHER_SOURCE_CHANNEL);
     } catch {
-      pending = false;
+      pending = undefined;
       return false;
     }
   }
   return true;
 }
 
-export function listenForT3Shortcut(launch: ShortcutListener): () => void {
+export function listenForT3Shortcut(
+  launch: ShortcutListener,
+  update?: ShortcutListener,
+): () => void {
   if (!supportsT3Shortcut()) return () => {};
   listener = launch;
+  checkUpdates = update;
   deliver();
   return () => {
-    if (listener === launch) listener = undefined;
+    if (listener === launch) {
+      listener = undefined;
+      checkUpdates = undefined;
+    }
   };
 }
 
@@ -274,12 +336,13 @@ async function install(home: string) {
 }
 
 export function standaloneDataRoot() {
-  const home = launcherHome();
+  const home = standaloneHome();
+  if (home && process.env.AGENT_NATIVE_PROFILE_ROOT) return NodePath.join(home, "T3 (Custom)");
   return home ? NodePath.join(home, "Library", "Application Support", "T3 (Custom)") : undefined;
 }
 
 export function standaloneAppPath() {
-  const home = launcherHome();
+  const home = standaloneHome();
   if (!home || !currentPreference()?.enabled)
     throw new Error("The T3 app is only available in the installed Mac app.");
   return NodePath.join(home, "Applications", "T3 (Custom).app");

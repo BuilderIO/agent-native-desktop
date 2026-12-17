@@ -1,0 +1,77 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
+import { SeparateWindowCard } from "./SeparateWindowCard";
+import { setAppPaneHidden, t3App, useLibrary } from "./library";
+import { restoreWindowWidth } from "./windowWidth";
+
+const mocks = vi.hoisted(() => ({
+  call: vi.fn(
+    async (_request: { action: string; windowWidth?: number }) => ({}) as Record<string, unknown>,
+  ),
+  toggleChat: vi.fn(),
+}));
+vi.mock("./sourceClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./sourceClient")>()),
+  source: mocks.call,
+}));
+vi.mock("./useEditorChat", () => ({ useEditorChat: () => mocks.toggleChat }));
+
+function PaneState() {
+  return <output data-testid="pane">{useLibrary().appPaneHidden ? "hidden" : "shown"}</output>;
+}
+
+function setup(props: { onOpenHere?: () => void } = {}) {
+  vi.clearAllMocks();
+  setAppPaneHidden(false);
+  mocks.call.mockImplementation(async ({ action }) =>
+    action === "windowWidth" ? { windowWidth: 1400 } : {},
+  );
+  return render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div style={{ width: 500 }}>
+        <PaneState />
+        <SeparateWindowCard
+          app={t3App}
+          onBringToFront={() => mocks.call({ action: "pop" })}
+          {...props}
+        />
+      </div>
+    </GTProvider>,
+  );
+}
+
+it("says where the app is and that chat still works", async () => {
+  await using _view = await setup();
+  await expect.element(page.getByText("T3 is open in a separate window")).toBeVisible();
+  await expect.element(page.getByText("You can still chat with it here.")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Open here" })).not.toBeInTheDocument();
+});
+
+it("shrinks to chat: opens chat, hides the pane, narrows the window, then restores it", async () => {
+  await using _view = await setup();
+  await page.getByRole("button", { name: "Shrink to chat" }).click();
+  await vi.waitFor(() =>
+    expect(mocks.call).toHaveBeenCalledWith({
+      action: "windowWidth",
+      windowWidth: expect.any(Number),
+    }),
+  );
+  const width = mocks.call.mock.calls.find(([r]) => r.action === "windowWidth")![0].windowWidth!;
+  expect(width).toBeGreaterThanOrEqual(640);
+  expect(mocks.toggleChat).toHaveBeenCalledOnce();
+  await expect.element(page.getByTestId("pane")).toHaveTextContent("hidden");
+  await restoreWindowWidth();
+  expect(mocks.call).toHaveBeenLastCalledWith({ action: "windowWidth", windowWidth: 1400 });
+});
+
+it("brings the window to the front and offers Open here when the app can embed", async () => {
+  const onOpenHere = vi.fn();
+  await using _view = await setup({ onOpenHere });
+  await page.getByRole("button", { name: "Bring to front" }).click();
+  expect(mocks.call).toHaveBeenCalledWith({ action: "pop" });
+  await page.getByRole("button", { name: "Open here" }).click();
+  expect(onOpenHere).toHaveBeenCalledOnce();
+});

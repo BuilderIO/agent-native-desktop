@@ -14,8 +14,7 @@ versions of Mailspring.
 - Pinned engine revision: `5396658b17cf45ec5ab14a62c51527ea894f2c5e`. The engine is the prebuilt binary the pinned
   app downloads for that revision. Agent Native checks its sha256 and its macOS code signature before opening it.
   Its source is at the revision above. The libraries it vendors keep their own licenses.
-- Changes: `001-standalone.patch` in this folder, and the `keyboard-triage` package, a plugin that Agent Native
-  copies into your Mailspring profile only while the mod is on.
+- Changes: `001-standalone.patch` in this folder, and the `keyboard-triage` unified mod package (`mod.json`, `README.md`, `changes.patch`, `assets/`), whose extension tree Agent Native materializes into your Mailspring profile only while the mod is on.
 
 Agent Native does not ship a Mailspring binary. Get fetches the pinned revision, checks the patch against a
 recorded sha256, applies it, builds on your Mac and keeps the editable source on your disk. Everything needed to

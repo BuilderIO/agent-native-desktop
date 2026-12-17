@@ -128,7 +128,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               }
             >
               <a
-                className="block text-xs text-muted-foreground hover:underline wrap-anywhere"
+                className="block text-xs text-muted-foreground hover:text-foreground wrap-anywhere"
                 href={"https://github.com/" + m.repo + "/tree/" + m.revision}
                 target="_blank"
                 rel="noreferrer"

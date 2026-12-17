@@ -1,14 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Catalog files require exclusive creation and bounded, no-follow reads.
-import { t3Guest } from "@agent-native/shell/t3Guest";
+import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import { directory } from "./ModDirectory.ts";
+import { lastProject } from "./PackagedT3.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import {
   extractPatchFiles,
   validateSourceModPackage,
   type SourceModPackage,
 } from "./SourceModPackage.ts";
+
+export { directory };
 
 export type SourceMod = SourceModPackage & { readonly app: "t3" };
 
@@ -46,22 +49,6 @@ export function validate(value: unknown): SourceMod {
   return validateSourceModPackage(value, { expectedApp: "t3" }) as SourceMod;
 }
 
-export async function directory(path: string) {
-  if (!NodePath.isAbsolute(path) || path.includes("\0")) throw new Error("Invalid mod folder");
-  // macOS exposes its system temporary directories through these aliases.
-  const folder =
-    // oxlint-disable-next-line t3code/no-global-process-runtime -- Native filesystem aliases depend on the local OS.
-    NodeOS.platform() === "darwin" ? path.replace(/^\/(tmp|var)(?=\/|$)/, "/private/$1") : path;
-  let current = NodePath.parse(folder).root;
-  for (const part of folder.slice(current.length).split(NodePath.sep)) {
-    if (part === "..") throw new Error("Invalid mod folder");
-    current = NodePath.join(current, part);
-    if (!(await NodeFSP.lstat(current)).isDirectory())
-      throw new Error("Expected a folder without links");
-  }
-  return current;
-}
-
 export async function readJson(file: string, limit = maxBytes): Promise<unknown> {
   const info = await NodeFSP.lstat(file);
   if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw new Error("Invalid mod file");
@@ -85,6 +72,32 @@ export async function readJson(file: string, limit = maxBytes): Promise<unknown>
   } catch (cause) {
     throw new Error("Expected a UTF-8 JSON mod file.", { cause });
   }
+}
+
+// Folder submissions remain untrusted and go through the same app-specific
+// validation and review as the older single-file exports.
+export async function readSourceModFile(file: string) {
+  const root = await directory(NodePath.dirname(file));
+  const value = await readJson(file);
+  if (
+    NodePath.basename(file) !== "mod.json" ||
+    !value ||
+    typeof value !== "object" ||
+    !("schemaVersion" in value)
+  )
+    return value;
+  const { manifest, patch, readme } = readModPackage(root);
+  if (manifest.kind !== "source" || manifest.defaultOn) throw new Error("Expected a source mod");
+  return {
+    version: 1,
+    app: manifest.app,
+    base: manifest.base,
+    name: manifest.title,
+    instructions: manifest.metadata?.intent ?? manifest.description,
+    context: readme,
+    author: manifest.author,
+    patch,
+  };
 }
 
 function filename(mod: SourceMod) {
@@ -111,7 +124,7 @@ async function writeNew(path: string, mod: SourceMod) {
 export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
   const { open, save } = { ...dialogs, ...picker };
   return {
-    list: () => [{ ...lastProject }],
+    list: (): SourceMod[] => [{ ...lastProject }],
     async exportFile(input: SourceMod) {
       const mod = validate(input);
       const file = await save(filename(mod));
@@ -123,32 +136,7 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
     async importFile() {
       const file = await open();
       if (!file) return;
-      await directory(NodePath.dirname(file));
-      return validate(await readJson(file));
+      return validate(await readSourceModFile(file));
     },
   };
 }
-
-const lastProject: SourceMod = {
-  version: 1,
-  app: "t3",
-  base: t3Guest.revision,
-  name: "New Chat in Last Project",
-  instructions:
-    "Press ⌘N to start a chat in your current or last project. If no project is available, choose one.",
-  patch: `diff --git a/apps/web/src/shortcuts/chatRouteCommands.ts b/apps/web/src/shortcuts/chatRouteCommands.ts
---- a/apps/web/src/shortcuts/chatRouteCommands.ts
-+++ b/apps/web/src/shortcuts/chatRouteCommands.ts
-@@ -152,6 +152,10 @@
-         void scratch.startScratchThread(environmentId);
-       },
-       "chat.new": (event) => {
-+        if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey &&
-+            (event.code === "KeyN" || event.key?.toLowerCase() === "n")) {
-+          return startNewLocal(event);
-+        }
-         const groups = readProjectGroups();
-         const settings = getClientSettings();
-         const scopeKeys = resolveSidebarProjectScopeKeys({
-`,
-};

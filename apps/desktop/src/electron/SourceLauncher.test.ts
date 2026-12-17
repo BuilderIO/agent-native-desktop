@@ -1,28 +1,31 @@
+import {
+  simpleSidebar as sidebar,
+  agentInbox as inbox,
+  browserElementPicker as picker,
+} from "./PackagedT3.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { createLocalApps } from "./LocalApps.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
 import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
-import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
-import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json" };
 import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json" };
-import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
@@ -35,6 +38,9 @@ const desktop = vi.hoisted(() => ({
   dataRoot: vi.fn(() => "/fixture/app-data"),
   nativeBusy: vi.fn(() => false),
   macExists: vi.fn(async () => false),
+  macPending: vi.fn(async () => false),
+  check: vi.fn(async () => ({ available: null as string | null })),
+  updateShortcut: vi.fn<(enabled: () => boolean) => void>(),
   syncMac: vi.fn(async () => {}),
   workActive: vi.fn(() => false),
   closeForReopen: vi.fn(async () => true),
@@ -75,6 +81,7 @@ const desktop = vi.hoisted(() => ({
   installed: vi.fn(async (_mod: SourceMod) => {}),
   cached: vi.fn(async () => [] as SourceMod[]),
   navigation: vi.fn((): { nextPage?: boolean; previousPage?: boolean } => ({})),
+  rebuild: vi.fn(async () => "rebuilt"),
   applyDraft: vi.fn(async (): Promise<string | undefined> => undefined),
   applyReviewed: vi.fn(async (): Promise<string | undefined> => undefined),
   reviewedUndo: vi.fn(async (): Promise<readonly string[] | undefined> => undefined),
@@ -87,7 +94,7 @@ const desktop = vi.hoisted(() => ({
   shareDiff: vi.fn(async () => ""),
   teamUpdatePatch: vi.fn(async (text: string) => text),
   proposalOnly: false,
-  submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/mod-anything/pull/23"),
+  submit: vi.fn(async (_mod: SourceMod) => "https://github.com/BuilderIO/agent-native/pull/23"),
   list: vi.fn(async () => [] as SourceMod[]),
   current: vi.fn(async (): Promise<string | undefined> => undefined),
   prepare: vi.fn(async () => "managed"),
@@ -126,6 +133,7 @@ vi.mock("./T3Updates.ts", () => ({ createT3Updates: () => desktop }));
 vi.mock("./T3Standalone.ts", () => ({
   buildT3Standalone: desktop.buildMac,
   isT3Standalone: desktop.macExists,
+  standaloneUpdatePending: desktop.macPending,
   hostElectronApp: () => "/Applications/Agent-Native.app",
   writeT3StandaloneConfig: desktop.syncMac,
 }));
@@ -133,7 +141,11 @@ vi.mock("./T3Shortcut.ts", () => ({
   standaloneDataRoot: desktop.dataRoot,
   standaloneAppPath: () => "/fixture/Applications/T3 (Custom).app",
   setT3ShortcutPreference: vi.fn(),
-  listenForT3Shortcut: (open: (stillEnabled: () => boolean) => void) => {
+  listenForT3Shortcut: (
+    open: (stillEnabled: () => boolean) => void,
+    update: (enabled: () => boolean) => void,
+  ) => {
+    desktop.updateShortcut.mockImplementation(update);
     desktop.shortcut.mockImplementation(open);
     return () => desktop.shortcut.mockReset();
   },
@@ -737,12 +749,16 @@ it("restores the working version if an upgrade builds but the guest cannot load"
   await using app = await fixture();
   await app.handle({ action: "open" });
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
-  desktop.current.mockResolvedValueOnce("replayed");
+  desktop.current.mockResolvedValueOnce("replayed").mockResolvedValueOnce("previous");
+  desktop.macExists.mockResolvedValueOnce(true);
   desktop.load.mockRejectedValueOnce(new Error("load failed"));
   desktop.rollback.mockResolvedValueOnce("previous");
   await app.handle({ action: "upgrade" });
   expect(desktop.rollback).toHaveBeenCalledWith("replayed");
   expect(desktop.load).toHaveBeenLastCalledWith("previous");
+  expect(desktop.syncMac).toHaveBeenCalledExactlyOnceWith("/fixture/app-data", {
+    clientDir: "previous",
+  });
   expect(await app.handle({ action: "status" })).toHaveProperty("updateError", expect.any(String));
 });
 it("keeps a replayed edition and makes one attempt when the runtime download fails", async () => {
@@ -1049,6 +1065,63 @@ it("warns once and serves the verified earlier build across status, document and
   }
 });
 
+it("opens a verified release build before any source setup and refuses a mismatched one", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stock-"));
+  const id = "squoosh";
+  const dir = NodePath.join(root.path, "resources", "editor-defaults", id);
+  const files = { "index.html": "<p>stock</p>", "app.js": "stock()" };
+  await NodeFSP.mkdir(dir, { recursive: true });
+  for (const [name, text] of Object.entries(files))
+    await NodeFSP.writeFile(NodePath.join(dir, name), text);
+  const manifest = (version: string) =>
+    NodeFSP.writeFile(
+      NodePath.join(dir, "stock.json"),
+      JSON.stringify({
+        version,
+        files: Object.fromEntries(
+          Object.entries(files).map(([name, text]) => [name, NodeCrypto.hash("sha256", text)]),
+        ),
+      }),
+    );
+  await manifest(editorSourceById(id)!.version);
+  const resources = Object.getOwnPropertyDescriptor(process, "resourcesPath");
+  Object.defineProperty(process, "resourcesPath", {
+    value: NodePath.join(root.path, "resources"),
+    configurable: true,
+  });
+  const app = createSourceLauncher(NodePath.join(root.path, "profile"));
+  const packages = createLauncherPackages(root.path, "t3code://app", [], Date.now, {
+    resolveEdition: app.editorEdition,
+  });
+  const read = (file = "") =>
+    packages.serve(new Request("t3code://" + id + ".artcraft.invalid/" + file));
+  try {
+    await expect(app.handle({ action: "editorStatus", id })).resolves.toMatchObject({
+      prepared: false,
+      saved: false,
+      editionUrl: "t3code://squoosh.artcraft.invalid/",
+    });
+    expect(await (await read()).text()).toContain("stock");
+    expect(await (await read("app.js")).text()).toBe("stock()");
+    await NodeFSP.writeFile(NodePath.join(dir, "app.js"), "tampered()");
+    expect((await read("app.js")).status).toBe(404);
+    expect((await read("stock.json")).status).toBe(404);
+    await NodeFSP.rm(NodePath.join(dir, "stock.json"));
+    await manifest("0.0.0-other");
+    const status = await app.handle({ action: "editorStatus", id });
+    expect(status).not.toHaveProperty("editionUrl");
+    expect(await app.editorEdition(id)).toBeUndefined();
+    await expect(
+      NodeFSP.access(NodePath.join(root.path, "profile", "editor-source", id)),
+    ).rejects.toThrow();
+  } finally {
+    packages.close();
+    await app.dispose();
+    if (resources) Object.defineProperty(process, "resourcesPath", resources);
+    else Reflect.deleteProperty(process, "resourcesPath");
+  }
+});
+
 it("can quit while the fallback warning is open", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "quit-"));
   await damagedEdition(root.path, "excalidraw");
@@ -1129,7 +1202,6 @@ it("uses the advertised picker capability for catalog discovery", async () => {
   await using app = await fixture();
   const status = await app.handle({ action: "status" });
   expect(catalogFactory).toHaveBeenCalledWith(
-    undefined,
     expect.any(String),
     undefined,
     undefined,
@@ -1173,6 +1245,11 @@ it("checks source drafts without setup, approval, or preview and never returns f
     hasProposal: true,
     proposalStamp: expect.any(String),
   });
+  await NodeFSP.rename(NodePath.join(folder, "mod.json"), NodePath.join(folder, "listing.json"));
+  const listing = await app.handle({ ...request, workspace: app.root });
+  expect(listing).toMatchObject({ hasProposal: true, proposalStamp: expect.any(String) });
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), "another tile");
+  expect(await app.handle({ ...request, workspace: app.root })).not.toEqual(listing);
   desktop.diff
     .mockResolvedValueOnce("earlier edit")
     .mockResolvedValueOnce("earlier edit")
@@ -1188,6 +1265,90 @@ it("checks source drafts without setup, approval, or preview and never returns f
   expect(desktop.prepare).not.toHaveBeenCalled();
   expect(desktop.ensureTools).not.toHaveBeenCalled();
   expect(desktop.preview).not.toHaveBeenCalled();
+});
+
+async function clickUpdate() {
+  const { BrowserWindow } = await import("electron");
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce({
+    isDestroyed: () => false,
+  } as Electron.BrowserWindow);
+  desktop.updateShortcut(() => true);
+}
+
+it("repairs a stale native edition without its sidecar and does not double-open the replacement", async () => {
+  await using data = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "missing-config-"),
+  );
+  desktop.dataRoot.mockReturnValueOnce(data.path);
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "shortcutPreference", enabled: true }, owner);
+  desktop.macExists
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(true);
+  desktop.macPending.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  desktop.current
+    .mockResolvedValueOnce("saved")
+    .mockResolvedValueOnce("saved")
+    .mockResolvedValueOnce("saved");
+  expect(await app.handle({ action: "standaloneStatus" })).toMatchObject({
+    enabled: true,
+    updatePending: true,
+  });
+  desktop.buildMac.mockResolvedValueOnce({ relaunched: true });
+  await clickUpdate();
+  await vi.waitFor(() =>
+    expect(desktop.syncMac).toHaveBeenCalledWith(data.path, { clientDir: "saved" }),
+  );
+  expect(desktop.check).not.toHaveBeenCalled();
+  expect(desktop.openPath).not.toHaveBeenCalled();
+  expect(desktop.open).not.toHaveBeenCalled();
+  expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
+});
+
+it("uses the approved upgrade flow from the sidebar and defers a newly active conversation", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "open" }, owner);
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: true })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  desktop.macExists.mockResolvedValueOnce(true);
+  desktop.upgrade.mockImplementationOnce(async () => {
+    desktop.workActive.mockReturnValue(true);
+    desktop.current.mockResolvedValue("next");
+  });
+  try {
+    await clickUpdate();
+    await vi.waitFor(() => expect(desktop.syncMac).toHaveBeenCalledOnce());
+    expect(desktop.upgrade).toHaveBeenCalledExactlyOnceWith(false);
+    expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
+    expect(desktop.closeForReopen).not.toHaveBeenCalled();
+    desktop.workActive.mockReturnValue(false);
+    await app.handle({ action: "reopenT3" }, owner);
+    expect(desktop.load.mock.calls).toEqual([["stock"], ["next", "next"]]);
+  } finally {
+    desktop.current.mockResolvedValue(undefined);
+    desktop.workActive.mockReturnValue(false);
+  }
+});
+
+it("checks release metadata without installing an unreviewed release or opening a guest", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  await app.handle({ action: "shortcutPreference", enabled: true }, owner);
+  desktop.check.mockResolvedValueOnce({ available: "9.9.9" });
+  await clickUpdate();
+  await vi.waitFor(() =>
+    expect(desktop.showMessageBox).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: "T3 9.9.9 has been released" }),
+    ),
+  );
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  expect(desktop.open).not.toHaveBeenCalled();
 });
 
 it("installs the kept edition separately and never replaces a missing app on Open", async () => {
@@ -1377,6 +1538,9 @@ it.each([
 ])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
   desktop.cached.mockResolvedValueOnce([validate(old)]);
   desktop.installedPatches.mockResolvedValueOnce([old.patch]);
+  desktop.macExists.mockResolvedValueOnce(true);
+  desktop.applyReviewed.mockResolvedValueOnce("updated");
+  desktop.current.mockResolvedValueOnce("updated");
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
   const result = await app.handle({ action: "reviewedList" }, owner);
@@ -1400,6 +1564,13 @@ it.each([
     ),
   );
   expect(desktop.applyReviewed).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() =>
+    expect(desktop.syncMac).toHaveBeenCalledExactlyOnceWith("/fixture/app-data", {
+      clientDir: "updated",
+    }),
+  );
+  expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
+  expect(desktop.openPath).not.toHaveBeenCalled();
 });
 
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
@@ -1870,6 +2041,73 @@ esac
   };
   return { editorOpts, rev, teamDir, upstreamDir, runFile, gitEnv };
 }
+
+it("reports source preparation only after approval and only to the requesting window", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-consent-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const request = { action: "editorPrepare", id: "squoosh", requestId: "cancelled" } as const;
+  const channel = "desktop:launcher-source-preparing";
+  const reports = () => vi.mocked(owner.send).mock.calls.filter(([name]) => name === channel);
+  try {
+    const stages = () =>
+      vi
+        .mocked(owner.send)
+        .mock.calls.filter(([name]) => name === "desktop:launcher-get-stage")
+        .map(([, update]) => update);
+    let atPrompt: unknown;
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      atPrompt = stages();
+      return { response: 1 };
+    });
+    expect(await app.handle({ action: "editorInstall", id: request.id }, owner)).toMatchObject({
+      setupIssue: "cancelled",
+    });
+    expect(atPrompt).toEqual([
+      { app: request.id, stage: "approval", startedAt: expect.any(Number) },
+    ]);
+    expect(reports()).toEqual([]);
+    expect(stages()).toEqual([
+      expect.objectContaining({ app: request.id, stage: "approval" }),
+      expect.objectContaining({ app: request.id, stage: null }),
+    ]);
+
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      expect(reports()).toEqual([]);
+      return { response: 1 };
+    });
+    expect(await app.handle(request, owner)).toMatchObject({ setupIssue: "cancelled" });
+    expect(reports()).toEqual([]);
+    const other = windowOwner();
+    let status: Promise<unknown> | undefined;
+    desktop.showMessageBox.mockImplementationOnce(async () => {
+      status = app.handle({ action: "editorStatus", id: request.id }, other);
+      expect(reports()).toEqual([]);
+      return { response: 0 };
+    });
+    expect(await app.handle({ ...request, requestId: "retry" }, owner)).toMatchObject({
+      workspace: expect.any(String),
+    });
+    await status;
+    expect(reports()).toEqual([[channel, "retry"]]);
+    expect(other.send).not.toHaveBeenCalledWith(channel, "retry");
+  } finally {
+    await app.dispose();
+  }
+});
 
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
@@ -2514,6 +2752,28 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     launcher.handle({ action: "modSubmit", id: "t3", workspace, reviewedDigest }, owner);
   try {
     const first = (await open()) as { proposalDigest: string };
+    const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
+    await expect(
+      launcher.handle({
+        action: "modProposal",
+        id: "t3",
+        workspace,
+        listingEdit,
+        reviewedDigest: first.proposalDigest,
+      }),
+    ).rejects.toThrow("Open the listing");
+    await expect(
+      launcher.handle(
+        {
+          action: "modSubmit",
+          id: "t3",
+          workspace,
+          listingEdit,
+          reviewedDigest: first.proposalDigest,
+        },
+        owner,
+      ),
+    ).rejects.toThrow("Open the listing");
     expect(calls).toEqual([]);
     await submit(first.proposalDigest);
     expect(calls).toEqual(["POST online"]);
@@ -2802,6 +3062,23 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toBe(
       enteredDraft,
     );
+
+    // An imported app can rewrite these same files during an ordinary edit.
+    const apps = createLocalApps(NodePath.join(dir.path, "projects"));
+    const repo = "example/counter";
+    const revision = "a".repeat(40);
+    await apps.setGithub(id, { repo, revision, pinned: false, isPrivate: false });
+    const before = await launcher.handle({ action: "communityStamp", id });
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "public/index.html"),
+      "<h1>Orbit Counter</h1>",
+    );
+    await NodeFSP.writeFile(NodePath.join(workspace, "app.yaml"), "build: npm run build\n");
+    expect(await launcher.handle({ action: "communityStamp", id })).toEqual(before);
+    expect(await launcher.handle({ action: "communityPreview", id })).toMatchObject({
+      listing: { repo, revision, recipe: "build: npm run build\n" },
+    });
+    expect(requests).toHaveLength(2);
   } finally {
     await launcher.dispose();
   }
@@ -2937,7 +3214,10 @@ it("retries only the latest saved native edition when standalone work finishes",
   }
 });
 
-it("activates a reviewed T3 mod after commit without a renderer event", async () => {
+it("activates reviewed T3 mods and syncs the installed app even when its sidecar is missing", async () => {
+  await using data = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "native-get-"));
+  desktop.dataRoot.mockReturnValueOnce(data.path);
+  desktop.macExists.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
   desktop.cached.mockResolvedValueOnce([validate(sidebar), validate(picker)]);
@@ -2955,6 +3235,8 @@ it("activates a reviewed T3 mod after commit without a renderer event", async ()
     await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
     await vi.waitFor(async () => expect((await list()).busy).toBe(false));
     expect(desktop.load.mock.calls).toEqual([["stock"], ["edition", "edition"]]);
+    expect(desktop.syncMac).toHaveBeenCalledExactlyOnceWith(data.path, { clientDir: "edition" });
+    expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
     expect(await list()).toMatchObject({ t3Current: true });
     expect(desktop.closeForReopen).toHaveBeenCalledTimes(1);
     await app.handle({ action: "reopenT3" }, owner);
@@ -2978,5 +3260,58 @@ it("activates a reviewed T3 mod after commit without a renderer event", async ()
     await vi.waitFor(async () => expect((await list()).busy).toBe(false));
     desktop.installedPatches.mockResolvedValue([]);
     desktop.current.mockResolvedValue(undefined);
+  }
+});
+
+it("persists the production build pause per app and publishes a manual rebuild once while paused", async () => {
+  await using app = await fixture();
+  const decode = Schema.decodeUnknownSync(sourceRequest);
+  const request = (command: string, id = "t3") =>
+    decode({ action: "productionBuild", id, command });
+  expect(() => request("typo")).toThrow();
+  await expect(app.handle(request("pause", "../other"))).rejects.toThrow("supported");
+  await expect(app.handle(request("pause"))).resolves.toEqual({ paused: true, building: false });
+  await expect(app.handle(request("status", "excalidraw"))).resolves.toEqual({
+    paused: false,
+    building: false,
+  });
+  const cold = createSourceLauncher(app.root);
+  try {
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    await cold.handle({ action: "open" }, owner);
+    await expect(desktop.onOpen.mock.calls[0]![0]()).resolves.toBe(false);
+    expect(desktop.upgrade).not.toHaveBeenCalled();
+    expect(desktop.rebuild).not.toHaveBeenCalled();
+    expect(desktop.ensureTools).not.toHaveBeenCalled();
+    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
+    const start = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<string>();
+    desktop.rebuild.mockImplementationOnce(() => {
+      start.resolve();
+      return release.promise;
+    });
+    const first = cold.handle(request("rebuild"), owner);
+    const second = cold.handle(request("rebuild"), owner);
+    await start.promise;
+    await expect(cold.handle(request("status"))).resolves.toEqual({ paused: true, building: true });
+    expect(desktop.load).toHaveBeenCalledTimes(1);
+    desktop.current.mockResolvedValueOnce("rebuilt");
+    release.resolve("rebuilt");
+    await expect(Promise.all([first, second])).resolves.toEqual(
+      Array.from({ length: 2 }, () => ({ paused: true, building: false })),
+    );
+    expect(desktop.rebuild).toHaveBeenCalledOnce();
+    expect(desktop.load).toHaveBeenCalledTimes(2);
+    expect(desktop.load).toHaveBeenLastCalledWith("rebuilt", "rebuilt");
+    await expect(cold.handle(request("resume"))).resolves.toEqual({
+      paused: false,
+      building: false,
+    });
+    await expect(app.handle(request("status"))).resolves.toEqual({
+      paused: false,
+      building: false,
+    });
+  } finally {
+    await cold.dispose();
   }
 });

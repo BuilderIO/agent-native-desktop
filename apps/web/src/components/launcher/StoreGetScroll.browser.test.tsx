@@ -24,7 +24,7 @@ it("keeps the Store viewport still while Get runs and when it fails", async () =
   await page.viewport(1180, 780);
   const install = Promise.withResolvers<never>();
   source.mockReset().mockImplementation(async ({ action }) => {
-    if (action === "blenderInstall") return install.promise;
+    if (action === "dbeaverInstall") return install.promise;
     return { apps: [] };
   });
   await using screen = await render(
@@ -36,7 +36,7 @@ it("keeps the Store viewport still while Get runs and when it fails", async () =
       </TooltipProvider>
     </GTProvider>,
   );
-  const get = screen.getByRole("button", { name: "Get Blender", exact: true });
+  const get = screen.getByRole("button", { name: "Get DBeaver", exact: true });
   await expect.element(get).toBeVisible();
   const button = get.element();
   button.scrollIntoView({ block: "center" });
@@ -46,7 +46,7 @@ it("keeps the Store viewport still while Get runs and when it fails", async () =
   expect(top).toBeGreaterThan(0);
   await get.click();
   await expect
-    .element(screen.getByRole("progressbar", { name: "Preparing… Blender" }))
+    .element(screen.getByRole("progressbar", { name: "Preparing… DBeaver" }))
     .toBeVisible();
   expect(scroller.scrollTop).toBe(top);
   expect(scroller.scrollHeight).toBe(height);

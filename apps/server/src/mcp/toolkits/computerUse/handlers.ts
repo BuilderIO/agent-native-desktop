@@ -2,7 +2,9 @@ import { ComputerUseError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as ComputerUse from "../../../computerUse/ComputerUseService.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { currentUserMessages } from "../../appTurn.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   ComputerUseScreenshotToolkit,
@@ -20,24 +22,50 @@ const requireComputerUse = McpInvocationContext.requireThreadMcpCapability("comp
   ),
 );
 
+// Sessions can outlive an app turn. Recheck its actual user message before
+// requesting OS access, even when a previous turn already armed the thread.
+const requireDesktopTurn = Effect.gen(function* () {
+  const scope = yield* requireComputerUse;
+  const { threadId } = scope.thread;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const denied = new ComputerUseError({
+    reason:
+      "Use the app’s own tools for this request. Computer control is unavailable in an app chat.",
+  });
+  const shell = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(() => denied));
+  if (!shell?.activeRunId || shell.originApp || scope.thread.originApp) return yield* denied;
+  const messages = yield* currentUserMessages(threads, shell).pipe(Effect.mapError(() => denied));
+  if (
+    messages.length === 0 ||
+    messages.some(
+      (message) =>
+        message.originApp ||
+        message.context?.appChat ||
+        message.context?.records.some((record) => record.kind === "app-view"),
+    )
+  )
+    return yield* denied;
+  return scope;
+});
+
 const handlers = {
   computer_status: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
-      yield* requireComputerUse;
+      yield* requireDesktopTurn;
       const computerUse = yield* ComputerUse.ComputerUse;
       return yield* computerUse.state;
     }),
   ),
   computer_run: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const scope = yield* requireComputerUse;
+      const scope = yield* requireDesktopTurn;
       const computerUse = yield* ComputerUse.ComputerUse;
       return yield* computerUse.run(scope.thread.threadId, input.args);
     }),
   ),
   computer_screenshot: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const scope = yield* requireComputerUse;
+      const scope = yield* requireDesktopTurn;
       const computerUse = yield* ComputerUse.ComputerUse;
       const shot = yield* computerUse.screenshot(scope.thread.threadId, { app: input.app });
       // A refusal is a failure here: an image result has no place to say why there is no image.

@@ -3,6 +3,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AppActionApprovalId,
+  ComposerContextId,
+  MessageId,
+  RunId,
   EnvironmentId,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -104,6 +107,7 @@ const run = <A, E>(
     /** Refuses opens that name a profile, like a browser pane that lists only its own profiles. */
     readonly rejectsProfiles?: boolean;
     readonly planMode?: boolean;
+    readonly editorTurn?: { appId: string; prompt: string; runId: RunId; provider?: string };
     readonly call?: (
       tool: string,
       args: unknown,
@@ -268,12 +272,72 @@ const run = <A, E>(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: (id, fields, filter) =>
+              Effect.sync(() => {
+                const shell = McpToolAccessTestkit.liveThreadShell(
+                  id,
+                  appsOverrides.editorTurn?.runId
+                    ? { activeRunId: appsOverrides.editorTurn.runId }
+                    : {},
+                );
+                expect(fields).toEqual(["messages"]);
+                expect(filter).toEqual({
+                  messageRunIds: [shell.activeRunId],
+                  messageRoles: ["user"],
+                });
+                const turn = appsOverrides.editorTurn;
+                return {
+                  ...McpToolAccessTestkit.idleThreadProjection(shell),
+                  messages: turn
+                    ? [
+                        {
+                          id: MessageId.make("message:" + shell.activeRunId),
+                          threadId: id,
+                          runId: shell.activeRunId,
+                          nodeId: null,
+                          createdBy: "user" as const,
+                          creationSource: "web" as const,
+                          role: "user" as const,
+                          text: turn.prompt,
+                          attachments: [],
+                          streaming: false,
+                          createdAt: shell.createdAt,
+                          updatedAt: shell.updatedAt,
+                          context: {
+                            version: 1 as const,
+                            records: [
+                              {
+                                version: 1 as const,
+                                contextId: ComposerContextId.make("view"),
+                                kind: "app-view" as const,
+                                label: "Editor",
+                                payload: { appId: turn.appId, sourceEditor: "attached" },
+                              },
+                            ],
+                          },
+                        },
+                      ]
+                    : [],
+                };
+              }),
             getThreadShell: (id) =>
               Effect.sync(() => ({
-                ...McpToolAccessTestkit.liveThreadShell(
-                  id,
-                  appsOverrides.planMode ? { interactionMode: "plan" } : {},
-                ),
+                ...McpToolAccessTestkit.liveThreadShell(id, {
+                  ...(appsOverrides.planMode ? { interactionMode: "plan" } : {}),
+                  ...(appsOverrides.editorTurn
+                    ? {
+                        runtimeMode: "auto",
+                        activeRunId: appsOverrides.editorTurn.runId,
+                      }
+                    : {}),
+                }),
+                ...(appsOverrides.editorTurn?.provider
+                  ? {
+                      providerInstanceId: ProviderInstanceId.make(
+                        appsOverrides.editorTurn.provider,
+                      ),
+                    }
+                  : {}),
                 latestUserAuthoredMessageAt: appsOverrides.latestUserAuthoredMessageAt?.() ?? null,
               })),
           }),
@@ -386,9 +450,12 @@ it.effect(
   },
 );
 
+// A valid 1x1 PNG, as the desktop returns for a captured app.
+const appPng =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+
 describe("agent_native_screenshot", () => {
-  const data =
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  const data = appPng;
   const screenshot = { data, width: 1, height: 1 };
 
   it.effect("returns only the current thread's app image with no pixels in text or metadata", () =>
@@ -492,14 +559,38 @@ describe("agent_native_create_content", () => {
             height: 32,
             color: "#222222",
           };
-          const elements = ["Home", "Search", "Profile"].flatMap((name, i) => [
-            { ...frame, name, x: i * 420 },
-            { ...title, text: name },
+          // Three screens with two selected images each exceeded the old whole-request limit.
+          const shape = {
+            type: "rectangle",
+            x: 24,
+            y: 16,
+            width: 44,
+            height: 44,
+            color: "#184533",
+          };
+          const elements = ["Discover", "Details", "Saved"].flatMap((name, i) => [
+            { ...frame, name, x: i * 420, height: 800 },
+            { ...shape, type: "ellipse", imageRef: "21234567-abcd-4000-8012-123456789012" },
+            {
+              ...shape,
+              y: 72,
+              width: 342,
+              height: 204,
+              imageRef: "11234567-abcd-4000-8012-123456789012",
+            },
+            ...Array.from({ length: 14 }, (_, j) => ({ ...title, text: name, y: 280 + j * 32 })),
+            ...Array.from({ length: 5 }, (_, j) => ({
+              ...shape,
+              type: j === 0 ? "ellipse" : "rectangle",
+              x: 24 + j * 60,
+              y: 740,
+            })),
           ]);
+          expect(elements).toHaveLength(66);
           const result = yield* call("agent_native_create_content", { target, elements });
           expect(result.structuredContent).toMatchObject({ applied: true });
           expect(invocations[0]).toMatchObject({
-            input: { target, elements, operation: "createContent" },
+            input: { target, elements, operation: "createContent", confirm: true },
           });
           for (const invalid of [
             [{ ...frame, name: " " }],
@@ -549,7 +640,7 @@ describe("agent_native_create_content", () => {
           });
         }),
       [],
-      undefined,
+      { ...invocation(["preview"]), runtimeModeCeiling: "approval-required" },
       { paneResponse: () => ({ applied: true }) },
     ),
   );
@@ -707,6 +798,143 @@ describe("agent_native_app_open", () => {
       ),
   );
 
+  it.effect("routes scene reads and edits to the caller's editor and confirms only applied", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const update = yield* call("agent_native_update_elements", {
+            elements: [{ id: "code", customData: { language: "py" }, backgroundColor: "#111111" }],
+          });
+          expect(update.structuredContent).toMatchObject({ applied: true });
+          const background = yield* call("agent_native_set_canvas_background", {
+            color: "#101010",
+          });
+          expect(background.structuredContent).toMatchObject({ applied: true });
+          const read = yield* call("agent_native_read_elements", {});
+          expect(read.structuredContent).toMatchObject({
+            available: true,
+            background: "#ffffff",
+            elements: [{ id: "code" }],
+          });
+          expect(
+            invocations.map((item) => (item.input as { operation: string }).operation),
+          ).toEqual(["updateElements", "setBackground", "readElements"]);
+        }),
+      [],
+      undefined,
+      {
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "readElements"
+            ? { background: "#ffffff", elements: [{ id: "code" }] }
+            : { applied: true },
+      },
+    ),
+  );
+
+  it.effect("routes Get and Open to the launcher's own acquire and reports its result", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const got = yield* call("agent_native_app_get", { app: "excalidraw", action: "get" });
+          expect(got.structuredContent).toMatchObject({ status: "opened" });
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            input: { operation: "acquireApp", app: "excalidraw", action: "get" },
+          });
+          expect(invocations).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", message: "Excalidraw is open." }) },
+    ),
+  );
+
+  it.effect("Get and open Excalidraw in Auto mode drives the launcher, never a web preview", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const opened = yield* call("agent_native_app_get", { app: "excalidraw", action: "open" });
+          expect(opened.structuredContent).toMatchObject({ status: "opened" });
+          expect(invocations.map((entry) => entry.operation)).toEqual(["workspaceApp"]);
+          expect(invocations[0]).toMatchObject({
+            input: { operation: "acquireApp", app: "excalidraw", action: "open" },
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", message: "Excalidraw is open." }) },
+    ),
+  );
+
+  it.effect("reports a declined Get as declined, not failed", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const got = yield* call("agent_native_app_get", { app: "excalidraw", action: "get" });
+          expect(got.structuredContent).toMatchObject({ status: "declined" });
+          expect(text(got)).toContain("declined");
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "declined", detail: "Excalidraw" }) },
+    ),
+  );
+
+  it.effect("refuses Get and Open in plan mode without touching the launcher", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_get", { app: "excalidraw", action: "get" });
+          expect(result.isError).toBe(true);
+          expect(invocations).toHaveLength(0);
+        }),
+      [],
+      undefined,
+      { planMode: true },
+    ),
+  );
+
+  it.effect("routes GitHub import to the launcher dialog and refuses it in plan mode", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const imported = yield* call("agent_native_app_import_github", { repo: "acme/widgets" });
+          expect(imported.structuredContent).toMatchObject({ status: "opened" });
+          expect(invocations).toHaveLength(1);
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            input: { operation: "importGithubApp", repo: "acme/widgets" },
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", message: "The import agent started." }) },
+    ).pipe(
+      Effect.andThen(
+        run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const refused = yield* call("agent_native_app_import_github", {
+                repo: "acme/widgets",
+              });
+              expect(refused.isError).toBe(true);
+              expect(invocations).toHaveLength(0);
+            }),
+          [],
+          undefined,
+          { planMode: true },
+        ),
+      ),
+    ),
+  );
+
   it.effect("does not claim an edit from an unavailable or unverified guest", () =>
     run(["preview"], (call) =>
       Effect.gen(function* () {
@@ -729,6 +957,235 @@ describe("agent_native_app_open", () => {
         expect(invocations).toHaveLength(0);
       }),
     ),
+  );
+
+  it.effect(
+    "prepares only the current Auto editor from the user turn with no target arguments",
+    () =>
+      Effect.gen(function* () {
+        for (const provider of ["claude", "codex"]) {
+          const scope = invocation(["preview"]);
+          const editorTurn = { provider, appId: "", prompt: "", runId: RunId.make("run:initial") };
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                for (const [appId, prompt] of [
+                  ["photocraft", "Flatten the raised buttons"],
+                  ["photocraft", "A little flatter"],
+                  ["t3", "Compact T3 sidebar rows"],
+                  ["excalidraw", "Simplify the More tools button on this canvas"],
+                ] as const) {
+                  const index = invocations.length;
+                  const runId = RunId.make("run:" + index);
+                  Object.assign(editorTurn, { appId, prompt, runId });
+                  const result = yield* call("agent_native_prepare_source", {});
+                  expect(result.structuredContent, text(result)).toMatchObject({
+                    prepared: true,
+                    workspace: "/managed/" + appId,
+                  });
+                  expect(invocations).toHaveLength(index + 1);
+                  expect(invocations[index]).toMatchObject({
+                    operation: "workspaceApp",
+                    updateCurrentTab: false,
+                    input: {
+                      operation: "prepareSource",
+                      appId,
+                      messageId: "message:" + runId,
+                      projectId: "project:mcp-test",
+                      runId,
+                    },
+                  });
+                }
+              }),
+            [],
+            {
+              ...scope,
+              thread: { ...scope.thread, providerInstanceId: ProviderInstanceId.make(provider) },
+              runtimeModeCeiling: "auto",
+            },
+            { editorTurn, paneResponse: () => ({ workspace: "/managed/" + editorTurn.appId }) },
+          );
+        }
+      }),
+  );
+
+  it.effect(
+    "declines preparation outside an attached editor, in plan mode or under a restricted ceiling",
+    () =>
+      Effect.gen(function* () {
+        const editorTurn = {
+          appId: "figcraft",
+          prompt: "Change this control",
+          runId: RunId.make("run:plan"),
+        };
+        for (const [ceiling, options] of [
+          ["auto", {}],
+          ["auto", { planMode: true, editorTurn }],
+          ["approval-required", { editorTurn }],
+        ] as const) {
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_prepare_source", {});
+                expect(result.structuredContent).toMatchObject({ prepared: false });
+                expect(invocations).toHaveLength(0);
+              }),
+            [],
+            { ...invocation(["preview"]), runtimeModeCeiling: ceiling },
+            options,
+          );
+        }
+      }),
+  );
+
+  it.effect("returns the reloaded app's screenshot so the agent checks it before replying", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
+          expect(result.content.map((entry) => entry.type)).toEqual(["text", "image"]);
+          expect(text(result)).toContain("fix anything wrong in this chat");
+          expect(text(result)).not.toContain(appPng);
+          expect(invocations.map((item) => item.input)).toEqual([
+            { operation: "applySource" },
+            { operation: "captureVisibleApp" },
+          ]);
+          expect(invocations[0]).toMatchObject({ operation: "workspaceApp", timeoutMs: 600_000 });
+        }),
+      [],
+      { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      {
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "captureVisibleApp"
+            ? { data: appPng, width: 1, height: 1 }
+            : { applied: true, loaded: true },
+      },
+    ),
+  );
+  it.effect("still asks for an on-screen check when the reloaded app cannot be captured", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
+          expect(result.content.map((entry) => entry.type)).toEqual(["text"]);
+          expect(text(result)).toContain("agent_native_screenshot");
+          expect(invocations).toHaveLength(2);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: true, loaded: true }) },
+    ),
+  );
+  it.effect("reports saved, never reloaded, when the app has not shown the new build", () =>
+    Effect.gen(function* () {
+      // An unconfirmed reload and a dropped acknowledgement both stay "saved", with one save.
+      for (const paneResponse of [
+        () => ({ applied: true, loaded: false }),
+        () => ({ applied: true }),
+      ])
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("agent_native_apply_source", {});
+              expect(result.structuredContent).toMatchObject({ applied: true, loaded: false });
+              expect(text(result)).toContain("saved, not done");
+              expect(text(result)).not.toMatch(/reloaded|Review|Keep|Build preview/);
+              expect(invocations).toHaveLength(1);
+            }),
+          [],
+          undefined,
+          { paneResponse },
+        );
+    }),
+  );
+  it.effect("reports a clean checkout or failed build as not applied", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toContain("No source changes");
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason: "clean" }) },
+    ),
+  );
+  it.effect("tells the agent a rejected save kept the newer change, apart from a no-op", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toContain("Not saved");
+          expect(text(result)).toContain("without undoing the other change");
+          expect(text(result)).not.toContain("No source changes");
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason: "rejected" }) },
+    ),
+  );
+  it.effect("hands the agent the build errors without the IPC wrapper", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toContain("previous version");
+          expect(text(result)).toContain("src/App.tsx(3,1): error TS1005");
+          expect(text(result)).not.toMatch(/Error invoking remote method|\u001b/);
+        }),
+      [],
+      undefined,
+      {
+        paneResponse: () => ({
+          applied: false,
+          reason: "failed",
+          detail:
+            "Error invoking remote method 'source:applyDraft': Error: vite failed. \u001b[31msrc/App.tsx(3,1): error TS1005\u001b[39m",
+        }),
+      },
+    ),
+  );
+  it.effect("leaves source for Review under a restricted ceiling and in plan mode", () =>
+    Effect.gen(function* () {
+      yield* run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_apply_source", {});
+            expect(result.structuredContent).toMatchObject({ applied: false });
+            expect(text(result)).toContain("approval");
+            expect(text(result)).not.toMatch(/Review|Keep|Build preview/);
+            expect(invocations).toHaveLength(0);
+          }),
+        [],
+        { ...invocation(["preview"]), runtimeModeCeiling: "approval-required" },
+      );
+      yield* run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_apply_source", {});
+            expect(result.isError).toBe(true);
+            expect(invocations).toHaveLength(0);
+          }),
+        [],
+        undefined,
+        { planMode: true },
+      );
+    }),
   );
 
   it.effect("opens the Dispatch apps pane for a show-my-apps ask (K-DISP-1-2)", () =>

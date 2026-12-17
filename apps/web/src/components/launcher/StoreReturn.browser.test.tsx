@@ -184,3 +184,66 @@ it("reflects a package installed while Discover is behind app details", async ()
     .element(screen.getByRole("button", { name: "Get FigCraft" }))
     .not.toBeInTheDocument();
 });
+
+it.each([370, 1280])(
+  "puts one compact app collection between Featured and mods at %i px",
+  async (width) => {
+    await page.viewport(width, 910);
+    const pending = Promise.withResolvers<{ mods: never[] }>();
+    directory(() => pending.promise);
+    const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+    await using screen = await render(store(entries));
+    const shelf = screen.getByRole("region", { name: "Productivity", exact: true });
+    await expect.element(shelf).toHaveLength(1);
+    const glyph = screen
+      .getByRole("button", { name: "Import", exact: true })
+      .element()
+      .querySelector("svg");
+    expect(glyph?.getAttribute("fill")).toBe("none");
+    expect(glyph?.getAttribute("stroke")).toBe("currentColor");
+    const hero = screen.container.querySelector("[data-art]")!;
+    const loading = screen.getByText("Loading mods…");
+    const row = shelf.element();
+    expect(hero.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      row.compareDocumentPosition(loading.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+    const calendar = shelf.getByRole("button", { name: /^Agent-Native Calendar/ });
+    await expect.element(calendar).toBeVisible();
+    await expect
+      .element(calendar.getByText("Fully customizable calendar that syncs with Google Calendar."))
+      .toBeVisible();
+    expect(calendar.element().textContent).not.toContain("Framework");
+    expect(calendar.element().textContent).toContain("GitHub stars");
+    const top = row.getBoundingClientRect().top;
+    pending.resolve({ mods: [] });
+    await expect.element(loading).not.toBeInTheDocument();
+    expect(shelf.element().getBoundingClientRect().top).toBe(top);
+    await calendar.click();
+    await expect
+      .element(screen.getByRole("heading", { name: "Agent-Native Calendar", exact: true }))
+      .toBeVisible();
+    const open = screen
+      .getByRole("button", { name: "Open Agent-Native Calendar", exact: true })
+      .element();
+    const heading = screen
+      .getByRole("heading", { name: "Agent-Native Calendar", exact: true })
+      .element();
+    // Every detail page puts its primary action under the title.
+    expect(open.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom).toBe(true);
+    await screen.getByRole("button", { name: "Back", exact: true }).click();
+    await expect.element(calendar).toHaveFocus();
+
+    await screen.getByRole("button", { name: /FigCraft View app/ }).click();
+    const detail = screen.getByRole("region", { name: "FigCraft", exact: true });
+    const action = detail.getByRole("button", { name: /^(Get|Open) FigCraft$/ });
+    await expect.element(action).toBeVisible();
+    const icon = detail.element().querySelector("img")!;
+    await icon.decode();
+    expect(
+      action.element().getBoundingClientRect().top >= icon.getBoundingClientRect().bottom,
+    ).toBe(width === 370);
+    await page.screenshot({ path: "test-results/app-header-" + width + ".png" });
+  },
+);

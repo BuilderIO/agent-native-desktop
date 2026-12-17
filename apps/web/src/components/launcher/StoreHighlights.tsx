@@ -48,6 +48,23 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Export a still image as PNG or an animation as GIF."),
     ],
   ],
+  sculta: [
+    [
+      msg("Model"),
+      msg("Describe a part, enclosure or lamp and refine its dimensions and colors."),
+      msg("Write a short script to cut holes, bevel edges and add materials."),
+    ],
+    [
+      msg("Inspect"),
+      msg("Orbit the shaded model or switch to wireframe and blueprint views."),
+      msg("Check that the solid is watertight and see its size in millimeters."),
+    ],
+    [
+      msg("Export"),
+      msg("Download .glb for web and games, or .stl and .3mf for 3D printing."),
+      msg("Export .step to continue in CAD software."),
+    ],
+  ],
   readest: [
     [
       msg("Library"),
@@ -840,27 +857,6 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Only the selection and your question are sent. Nothing is edited for you."),
     ],
   ],
-  blender: [
-    [
-      msg("3D modeling and materials"),
-      msg(
-        "Build objects from simple shapes or sculpt fine details as if you were working with clay.",
-      ),
-      msg("Paint surfaces and give them the qualities of materials like glass, metal or fabric."),
-    ],
-    [
-      msg("Animation and effects"),
-      msg("Give a character a skeleton so you can pose it and animate a performance."),
-      msg("Simulate motion such as a flag blowing in the wind or objects falling and colliding."),
-    ],
-    [
-      msg("Lighting and rendering"),
-      msg("Place cameras and lights to frame a shot and set the mood."),
-      msg(
-        "Render stills or animation, combine the results with live footage and edit the final sequence.",
-      ),
-    ],
-  ],
   dbeaver: [
     [
       msg("Browse and query"),
@@ -976,6 +972,25 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Working in Agent Native"),
       msg("Mention @Claude on a selected chart to ask about the numbers it shows."),
       msg("Sign in with your PostHog account. Your project data stays in PostHog Cloud."),
+    ],
+  ],
+  memos: [
+    [
+      msg("Quick notes"),
+      msg("Write a thought in a line or two and tag it with #topics to find it later."),
+      msg("Attach images and files, and search every note from one place."),
+    ],
+    [
+      msg("Private by design"),
+      msg("Notes live in one local database in this app's own folder on this Mac."),
+      msg("Nothing is hosted for you, so there is no server to run or pay for."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg(
+        "The first sign-up creates the owner account for this copy only. Pick any name and password.",
+      ),
+      msg("Turn on the journal shortcut in Mods to start today's note with Option J."),
     ],
   ],
   opencode: [

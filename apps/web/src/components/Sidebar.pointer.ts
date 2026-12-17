@@ -35,9 +35,9 @@ export class SidebarPointerSensor {
     this.document.addEventListener("pointercancel", this.pointerCancel, { capture: true });
     this.document.addEventListener("keydown", this.keydown, { capture: true });
     this.document.addEventListener("visibilitychange", this.visibilityChange);
-    this.window.addEventListener("blur", this.cancel);
-    this.window.addEventListener("pagehide", this.cancel);
-    this.window.addEventListener("resize", this.cancel);
+    this.window.addEventListener("blur", this.interrupt);
+    this.window.addEventListener("pagehide", this.interrupt);
+    this.window.addEventListener("resize", this.interrupt);
     this.document.addEventListener("dragstart", this.preventDefault);
     this.document.addEventListener("contextmenu", this.preventDefault);
     props.options.onAttach(this);
@@ -107,8 +107,11 @@ export class SidebarPointerSensor {
     if (event.code === "Escape") this.cancel();
   };
   private visibilityChange = () => {
-    if (this.document.hidden) this.cancel();
+    if (this.document.hidden) this.interrupt();
   };
+  // Focus moving into an embedded app's webview blurs this window mid-press. A press that is not yet a
+  // drag still owns its click; only a live drag is cancelled.
+  private interrupt = () => (this.phase === "pending" ? this.finish(false) : this.cancel());
   cancel = () => this.finish(true);
 
   private finish(cancelled: boolean) {
@@ -120,9 +123,9 @@ export class SidebarPointerSensor {
     this.document.removeEventListener("pointercancel", this.pointerCancel, { capture: true });
     this.document.removeEventListener("keydown", this.keydown, { capture: true });
     this.document.removeEventListener("visibilitychange", this.visibilityChange);
-    this.window.removeEventListener("blur", this.cancel);
-    this.window.removeEventListener("pagehide", this.cancel);
-    this.window.removeEventListener("resize", this.cancel);
+    this.window.removeEventListener("blur", this.interrupt);
+    this.window.removeEventListener("pagehide", this.interrupt);
+    this.window.removeEventListener("resize", this.interrupt);
     this.document.removeEventListener("dragstart", this.preventDefault);
     this.document.removeEventListener("contextmenu", this.preventDefault);
     this.document.removeEventListener("selectionchange", this.clearSelection);

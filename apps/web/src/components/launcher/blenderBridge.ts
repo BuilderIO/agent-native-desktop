@@ -1,17 +1,14 @@
 import * as Shell from "@agent-native/shell";
 import { decodeAlwaysOnDiscussionMention, type EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { m } from "~/i18n/messages";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
   blenderAction,
-  blenderStatus,
   type BlenderAssistant,
   type BlenderBridgeContext,
   type BlenderPendingMention,
   type BlenderSelection,
-  type BlenderStatus,
 } from "./blenderClient";
 
 export const BLENDER_SELECTION_KEY = "editor:blender";
@@ -245,110 +242,4 @@ export async function deliverBlenderMention(
     }).catch(() => {});
   }
   return ok;
-}
-
-/** Syncs opt-in v1.0.4 Blender selection chips, dynamic assistant roster, and explicit mentions. */
-export function useBlenderBridge(
-  status: BlenderStatus | null,
-  shareSelection: boolean,
-  onStatus: (next: BlenderStatus) => void,
-) {
-  const [assistants, setAssistants] = useState<readonly BlenderAssistant[]>([]);
-  const active = Boolean(
-    status?.modAvailable &&
-    status.running &&
-    status.bridge?.ok &&
-    status.bridge.modVersion === BLENDER_SUPPORTED_MOD_VERSION,
-  );
-  const handleStatus = useEffectEvent(onStatus);
-  const lastRosterKeyRef = useRef("");
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Syncs opted-in Blender object/scene selection with the external shell selection registry while mounted.
-  useEffect(() => {
-    if (!active || !shareSelection) {
-      publishBlenderSelection(null);
-      return;
-    }
-    publishBlenderSelection(blenderSelectionFromBridge(status?.bridge));
-    return () => {
-      publishBlenderSelection(null);
-    };
-  }, [active, shareSelection, status?.bridge]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribes to the external shell assistant mention registry and syncs the dynamic roster into Blender.
-  useEffect(() => {
-    const shellApis = defaultShellApis();
-    const readRoster = () => {
-      const target =
-        shellApis.workspaceAppAssistantMentions?.(readPrimaryEnvironmentId(), true) ?? null;
-      const next = uniqueBlenderAssistants(target?.assistants);
-      setAssistants(next);
-      return next;
-    };
-
-    const pushRoster = () => {
-      const next = readRoster();
-      if (!active) return;
-      const key = JSON.stringify(next);
-      if (key === lastRosterKeyRef.current) return;
-      lastRosterKeyRef.current = key;
-      void blenderAction("sync_assistants", { assistants: next }).catch(() => {});
-    };
-
-    pushRoster();
-    const unsubscribe = shellApis.subscribeWorkspaceAppAssistantMentions?.(pushRoster);
-    return () => {
-      unsubscribe?.();
-      if (!active) lastRosterKeyRef.current = "";
-    };
-  }, [active]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the live opt-in Blender loopback bridge while mounted for selection updates and explicit mentions.
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    let inFlight = false;
-
-    const tick = async () => {
-      if (inFlight || controller.signal.aborted) return;
-      inFlight = true;
-      try {
-        const next = await blenderStatus();
-        if (!controller.signal.aborted) {
-          handleStatus(next);
-          if (
-            next.modAvailable &&
-            next.running &&
-            next.bridge?.modVersion === BLENDER_SUPPORTED_MOD_VERSION &&
-            (next.bridge.pendingMentionCount ?? 0) > 0
-          ) {
-            const claimed = await blenderAction("claim_pending_mentions");
-            const mentions = Array.isArray(claimed.mentions)
-              ? (claimed.mentions as readonly BlenderPendingMention[])
-              : [];
-            for (const mention of mentions) {
-              if (controller.signal.aborted) break;
-              await deliverBlenderMention(mention, { signal: controller.signal });
-            }
-            if (!controller.signal.aborted && mentions.length > 0) {
-              handleStatus(await blenderStatus());
-            }
-          }
-        }
-      } catch {
-        // Keep companion quiet if Blender closed between ticks.
-      }
-      inFlight = false;
-    };
-
-    const timer = window.setInterval(() => {
-      void tick();
-    }, 1_500);
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-    };
-  }, [active]);
-
-  return { assistants };
 }
