@@ -705,11 +705,12 @@ export function createEditorSourceEditions(
     }
   }
 
-  // Only a first build reports. Downloads are git fetches, installs are package installs, and
-  // every other tool run is the build. Commands that only inspect the checkout keep the stage.
+  // Every shown job reports, including a reviewed mod's apply build. Downloads are git fetches,
+  // installs are package installs, and every other tool run is the build. Commands that only
+  // inspect the checkout keep the stage.
   function reportStage(id: string, program: string, args: readonly string[]) {
     const job = activeJobs.get(id);
-    if (!job || job.action !== "prepare" || !options.onStage) return;
+    if (!job || !options.onStage) return;
     const stage: GetStage | undefined =
       program === "git"
         ? args[0] === "fetch"
@@ -2023,7 +2024,7 @@ export function createEditorSourceEditions(
         else buildSignals.delete(id);
         untrack();
         if (shown) activeJobs.delete(id);
-        if (action === "prepare") options.onStage?.(id, null, startedAt);
+        if (shown) options.onStage?.(id, null, startedAt);
       }
     }
 

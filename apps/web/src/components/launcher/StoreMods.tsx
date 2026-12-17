@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ReviewedProgress } from "./ReviewedProgress";
+import { useGetStages } from "./getProgress";
 import { hiddenFromStore, modHiddenFromStore } from "./storeHidden";
 import type { StarterModOption } from "../onboarding/starterCatalog";
 import { ModAction } from "./ModListing";
@@ -260,6 +261,7 @@ function SourceList({
   const { catalog, busy, library, refresh, offline, syncing, loading, failed, reviewed } = state;
   const gt = useGT();
   const m = useMessages();
+  const stages = useGetStages();
 
   const title = gt("Source patches for {name}", { name: t3App.name });
   const results = (catalog?.mods ?? []).filter((mod) =>
@@ -418,7 +420,7 @@ function SourceList({
                     app: app.name,
                     tagline: listing?.summary || summary,
                   })}
-                  setupNote={item && firstSetupNote(item, gt)}
+                  setupNote={item && firstSetupNote(item, gt, stages.get(item.appId)?.stage)}
                   action={
                     item ? (
                       <ReviewedAction item={item} controller={reviewed} />

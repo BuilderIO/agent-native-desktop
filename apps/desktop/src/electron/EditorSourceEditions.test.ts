@@ -301,6 +301,21 @@ it("reports the first download to the Store and clears it when setup ends", asyn
   expect(stages).not.toHaveBeenCalled();
 });
 
+it("reports a reviewed apply build to the Store like a first build, then clears it", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  const stages = vi.fn();
+  const mgr = harness.makeManager(harness.buildCommand, undefined, stages);
+  await mgr.ensureTools("figcraft", async () => true);
+  await mgr.prepare("figcraft");
+  stages.mockClear();
+  await mgr.preview("figcraft", await mgr.stageReviewed("figcraft"));
+  const reported = stages.mock.calls.map(([app, stage]) => [app, stage]);
+  expect(reported[0]).toEqual(["figcraft", "downloading"]);
+  expect(reported.at(-1)).toEqual(["figcraft", null]);
+  expect(reported.filter(([, stage]) => stage === null)).toHaveLength(1);
+});
+
 it("leaves a dirty draft intact and rejects changed bundled source", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
   const harness = await createTestHarness(tmp.path);
