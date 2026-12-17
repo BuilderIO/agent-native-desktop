@@ -264,7 +264,18 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       () => import("../../electron/EditorDownloadBridge.ts"),
     );
     if (Electron.session?.defaultSession) {
-      const detachDownloadBridge = attachEditorDownloadBridge(Electron.session.defaultSession);
+      const { BrowserWindow } = Electron;
+      const detachDownloadBridge = attachEditorDownloadBridge(
+        Electron.session.defaultSession,
+        (contents) => {
+          // A <webview> guest has no window of its own; its sheet attaches to the embedder's.
+          const guest = contents as Electron.WebContents;
+          return (
+            BrowserWindow.fromWebContents(guest) ??
+            (guest.hostWebContents && BrowserWindow.fromWebContents(guest.hostWebContents))
+          );
+        },
+      );
       yield* Effect.addFinalizer(() => Effect.sync(() => detachDownloadBridge()));
     }
     const { createSourceLauncher, sourceRequest } = yield* Effect.promise(
