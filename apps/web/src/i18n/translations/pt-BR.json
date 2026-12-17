@@ -2724,6 +2724,8 @@
   "2dc05fc592c6ea45": "Zoom em {name}",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} verificação} other {{count} verificações}}",
   "2dc45b337a7ecc94": "Modo escuro corrigido",
+  "effbd4db6035b293": "Barra lateral de slides",
+  "f049ee1e6fcd56d5": "Abra Slides na barra lateral para ver seus quadros como slides numerados. Ordenar da esquerda para a direita os coloca na ordem da tela depois de duplicar ou arrastar um quadro.",
   "2dcb34eb2856dca0": [
     "Até ",
     {
