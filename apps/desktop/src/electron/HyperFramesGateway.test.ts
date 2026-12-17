@@ -110,6 +110,10 @@ describe("startHyperFramesGateway", () => {
       });
       expect(shellRes.status).toBe(200);
       expect(shellRes.body).toContain('<meta name="hyperframes-local-share" content="1">');
+      expect(shellRes.body).toContain("<script>window.__HF_CLI_TELEMETRY_DISABLED=true;</script>");
+      expect(shellRes.body.indexOf("__HF_CLI_TELEMETRY_DISABLED")).toBeLessThan(
+        shellRes.body.indexOf("</head>"),
+      );
       expect(shellRes.headers["x-frame-options"]).toBe("SAMEORIGIN");
       expect(shellRes.headers["content-security-policy"]).toBe("frame-ancestors 'self'");
 

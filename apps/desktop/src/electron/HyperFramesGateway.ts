@@ -275,7 +275,12 @@ export async function startHyperFramesGateway(
         headers["Content-Security-Policy"] = "frame-ancestors 'self'";
         const html = body
           .toString("utf8")
-          .replace("<head>", '<head><meta name="hyperframes-local-share" content="1">');
+          // The CLI preview server injects this opt-out into its own shell; the gateway serves the
+          // static one, so without it the guest sends usage events from before Studio starts.
+          .replace(
+            "<head>",
+            '<head><meta name="hyperframes-local-share" content="1"><script>window.__HF_CLI_TELEMETRY_DISABLED=true;</script>',
+          );
         body = Buffer.from(html, "utf8");
       }
 
