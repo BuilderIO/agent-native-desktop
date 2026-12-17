@@ -38,7 +38,8 @@
     "./modAdaptationModel": "./modAdaptationModel.ts",
     "./sourcePackages": "./sourcePackages.ts",
     "./editorSources": "./editorSources.ts",
-    "./githubDesktopSource": "./githubDesktopSource.ts"
+    "./githubDesktopSource": "./githubDesktopSource.ts",
+    "./unsavedEditors": "./unsavedEditors.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

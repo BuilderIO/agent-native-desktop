@@ -1,3 +1,5 @@
+import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
+
 const CHANNEL = "photocraft:dirty";
 const TIMEOUT_MS = 400;
 let syncCount = 0;
@@ -48,10 +50,10 @@ export function connectPhotocraftDirty(
     (event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(sync());
   };
   host.addEventListener("message", onMessage as EventListener);
-  host.addEventListener("agent-native:flush-editors", onFlush);
+  host.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
   return () => {
     host.removeEventListener("message", onMessage as EventListener);
-    host.removeEventListener("agent-native:flush-editors", onFlush);
+    host.removeEventListener(FLUSH_EDITORS_EVENT, onFlush);
     frame.removeAttribute("data-unsaved-changes");
   };
 }

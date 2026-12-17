@@ -14,6 +14,7 @@ import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
 import { connectPhotocraftDirty, isPhotocraftEditor } from "./photocraftDirty";
+import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { useEditionFrozen } from "./editionFreeze";
 import { msg } from "gt-react";
@@ -128,7 +129,6 @@ function snapshot() {
  * The desktop asks before it quits or closes a window. A guest that has just been edited, or hidden,
  * may not have reported yet, so it is asked for its current documents first.
  */
-const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
 if (typeof window !== "undefined") {
   window.addEventListener(FLUSH_EDITORS_EVENT, (event) => {
     const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
