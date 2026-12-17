@@ -809,19 +809,16 @@ export const make = Effect.gen(function* () {
               ),
             );
           }
-          yield* Effect.all(
-            [
-              cache.clear(environmentId).pipe(
-                Effect.catch((error) =>
-                  Effect.logWarning("Could not clear cached environment data after removal.", {
-                    environmentId,
-                    error,
-                  }),
-                ),
-              ),
-              ownedDataCleanup.clear(environmentId),
-            ],
-            { concurrency: "unbounded", discard: true },
+          // A platform poll that omits an environment (a backend restart, a relaunch, a blip) is not
+          // the person removing it. Only the rebuildable cache goes; unsent drafts and other
+          // user-owned data stay for when the environment returns under the same id.
+          yield* cache.clear(environmentId).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not clear cached environment data after removal.", {
+                environmentId,
+                error,
+              }),
+            ),
           );
           return true;
         }),
