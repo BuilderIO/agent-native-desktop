@@ -37,10 +37,9 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
  * until the user asks.
  */
 export const modJobGateway: ModJobGateway = {
-  async createThread(title) {
+  async createThread(title, origin = captureAgentChatOrigin()) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return null;
-    const origin = captureAgentChatOrigin();
     // Keep job chats in the app's scratch workspace, never in the user's active repo.
     const opened = await runAtomCommand(
       appAtomRegistry,

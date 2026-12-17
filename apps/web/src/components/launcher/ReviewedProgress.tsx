@@ -1,7 +1,19 @@
 import { useGT } from "gt-react";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useQuietThreadShell } from "~/state/entities";
 import { XIcon } from "lucide-react";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../ui/button";
+
+/** The Store and the conversation follow the same agent, including requests for input. */
+export function useRepairPhase(chat: ScopedThreadRef | undefined, applying: boolean) {
+  const gt = useGT();
+  const shell = useQuietThreadShell(chat ?? null);
+  if (!chat) return;
+  if (shell?.hasPendingApprovals) return gt("Waiting for approval");
+  if (shell?.hasPendingUserInput) return gt("Waiting for your answer");
+  return applying ? gt("Applying changes") : gt("Fixing with agent");
+}
 
 export function ReviewedProgress({
   label,
