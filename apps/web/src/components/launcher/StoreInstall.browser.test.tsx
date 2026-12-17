@@ -1038,7 +1038,6 @@ it("shows the connected service and Design pitch in narrow workspace search resu
     expect(subtitle.scrollWidth).toBeLessThanOrEqual(subtitle.clientWidth);
     expect(subtitle.scrollHeight).toBeLessThanOrEqual(subtitle.clientHeight);
   }
-  await page.screenshot({ path: "test-results/design-store-search.png" });
   for (const name of ["Notion", "Agent-Native Merge", "T3 Code"]) {
     await screen.getByRole("searchbox").fill(name);
     await expect
