@@ -2,6 +2,7 @@ import { IS_AGENT_NATIVE } from "./branding";
 import { dispatchMenuAction } from "./shortcuts/dispatcher";
 import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
 
+import type { DraftId } from "./composerDraftStore";
 import { dispatchCommandPalette, isCommandPaletteMounted } from "./commandPaletteStore";
 
 export interface CommandPaletteLinkedThreads {
@@ -11,6 +12,8 @@ export interface CommandPaletteLinkedThreads {
 
 export interface CommandPaletteOpenDetail {
   readonly open?: "add-project" | "new-thread-in";
+  /** With add-project: the draft the new project is picked for. */
+  readonly draftId?: DraftId | null;
   readonly query?: string;
   readonly linkedThreads?: CommandPaletteLinkedThreads;
 }
@@ -23,7 +26,12 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
     if (IS_AGENT_NATIVE) dispatchMenuAction("chat.new");
     else dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
   } else if (detail.open === "add-project") {
-    if (!IS_AGENT_NATIVE) dispatchCommandPalette({ _tag: "OpenAddProject" });
+    if (!IS_AGENT_NATIVE) {
+      dispatchCommandPalette({
+        _tag: "OpenAddProject",
+        ...(detail.draftId ? { draftId: detail.draftId } : {}),
+      });
+    }
   } else if (detail.query !== undefined) {
     dispatchCommandPalette({
       _tag: "OpenSearch",

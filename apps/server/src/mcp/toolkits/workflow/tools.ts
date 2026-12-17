@@ -17,7 +17,7 @@ const ExactName = Schema.String.check(
 
 const WorkflowTool = Tool.make("t3_workflow", {
   description:
-    "Durable server workflows. start: `workflow`, `input`, `idempotencyKey` (same key, same run). list by `status` and `tag`. read: run and steps. questions: human prompts by `kind`. hooks: trigger URLs. store: list by `key` prefix. store_set: `key`, `value`. store_delete: `key`. signal: send `value` to `runId` + `wait` or `workflow` + `channel`. Answer with `{choice, reason?}`. resume: retry a paused run's failed step. cancel.",
+    "Durable workflows. start(workflow,input,idempotencyKey dedupes). list(status,tag,subject URL/threadId). read: run+steps. questions(kind). hooks: trigger URLs. store(key prefix), store_set, store_delete. signal: value to runId+wait or workflow+channel ({choice,reason?}). withdraw: end wait unanswered. resume: retry failed step. cancel.",
   parameters: Schema.Struct({
     action: Schema.Literals([
       ...WORKFLOW_READ_ACTIONS,
@@ -26,6 +26,7 @@ const WorkflowTool = Tool.make("t3_workflow", {
       "signal",
       "resume",
       "cancel",
+      "withdraw",
       "store_set",
       "store_delete",
     ]),
@@ -35,6 +36,7 @@ const WorkflowTool = Tool.make("t3_workflow", {
     runId: Schema.optional(TrimmedNonEmptyString),
     status: Schema.optional(WorkflowRunStatus),
     tag: Schema.optional(ExactName),
+    subject: Schema.optional(ExactName),
     kind: Schema.optional(ExactName),
     wait: Schema.optional(ExactName),
     key: Schema.optional(ExactName),
@@ -57,6 +59,7 @@ const WorkflowTool = Tool.make("t3_workflow", {
       Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })),
     ),
     delivery: Schema.optional(Schema.Literals(["delivered", "buffered"])),
+    withdrawal: Schema.optional(Schema.Literals(["withdrawn", "not_open"])),
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,

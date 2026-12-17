@@ -1,6 +1,7 @@
 // Usage events go to Builder's first-party Agent-Native Analytics and, when configured,
 // Builder's production PostHog and Amplitude projects. Never sends to upstream T3.
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isCiEnvironment, isDoNotTrackSet } from "@t3tools/shared/otelEnvironment";
 import type { ClientOs, TelemetryRecordingConfig } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -108,12 +109,10 @@ const INITIAL_DELIVERY_STATE: DeliveryState = {
 
 const isOffValue = (value: string | undefined) =>
   value !== undefined && ["0", "false", "no", "off"].includes(value.trim().toLowerCase());
-const isOnValue = (value: string | undefined) =>
-  value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 
 /** The user's own opt-outs besides T3CODE_TELEMETRY_ENABLED. */
 const optedOutByEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
-  isOffValue(env.AGENT_NATIVE_TELEMETRY) || isOnValue(env.DO_NOT_TRACK);
+  isOffValue(env.AGENT_NATIVE_TELEMETRY) || isDoNotTrackSet(env);
 
 const nonEmpty = (value: Option.Option<string>) =>
   Option.filter(
@@ -156,7 +155,7 @@ const TelemetryEnvConfig = Config.all({
   fallbackAmplitudeEndpoint: Config.String("AMPLITUDE_ENDPOINT").pipe(Config.option),
   agentNativeTelemetry: Config.String("AGENT_NATIVE_TELEMETRY").pipe(Config.option),
   doNotTrack: Config.String("DO_NOT_TRACK").pipe(Config.option),
-  enabled: Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.withDefault(true)),
+  enabled: Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.option),
   flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
   maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
     Config.withDefault(1_000),
@@ -253,14 +252,17 @@ export const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
   const hostEnvironment = yield* HostProcess.Environment;
   const awaitingShellConsent = hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1";
+  const enabledByDefault = !isCiEnvironment(hostEnvironment);
+  const enabledAtStartup = Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);
   // A managed policy can switch analytics off over the environment, never on.
   const policyAllows =
     ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry") === undefined;
   // A cached PATH does not establish consent from the current login shell.
   const telemetryEnabled = Effect.suspend(() => {
     if (
-      !telemetryConfig.enabled ||
+      !enabledAtStartup ||
       !policyAllows ||
+      isDoNotTrackSet(hostEnvironment) ||
       optedOutByEnvironment({
         AGENT_NATIVE_TELEMETRY: Option.getOrUndefined(telemetryConfig.agentNativeTelemetry),
         DO_NOT_TRACK: Option.getOrUndefined(telemetryConfig.doNotTrack),
@@ -273,7 +275,7 @@ export const make = Effect.gen(function* () {
     if (optedOutByEnvironment(hostEnvironment)) return Effect.succeed(false);
     const preference = hostEnvironment.T3CODE_TELEMETRY_ENABLED;
     return Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(
-      Config.withDefault(true),
+      Config.withDefault(enabledByDefault),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
         ConfigProvider.fromEnv({

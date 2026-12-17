@@ -37,7 +37,9 @@ visiting hosted web without an authenticated connection does not count as produc
 - The sole exception is opt-in `agent.feedback`, which
   [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
   values, and secret-shaped strings, and only attaches bounded conversation traces when the user
-  explicitly previews and sends them. Reports without a preview carry only categories. Each destination receives each report in its own request with a fresh event ID and no installation ID, session linkage or host properties.
+  explicitly previews and sends them. Reports without a preview carry only categories. Each
+  destination receives each report in its own request with a fresh event ID and no installation ID,
+  session linkage or host properties.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) fans each
   event out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
   configured via env or build-time defines, Builder's production PostHog (`AGENT_NATIVE_POSTHOG_API_KEY`
@@ -48,8 +50,11 @@ visiting hosted web without an authenticated connection does not count as produc
 - Client product events (onboarding, app installs/opens, mod installs/toggles, and sanitized renderer
   errors) flow through the typed `telemetry.track` WebSocket RPC (`packages/contracts/src/telemetry.ts`)
   so the server enforces closed event names, opt-out, identity, and multi-sink delivery.
-- Dev-runner servers and CI smoke tests disable telemetry (and relay tracing) by default so they do
-  not inflate install counts; set `T3CODE_TELEMETRY_ENABLED=true` to test locally.
+- Dev-runner servers and servers on CI runners disable telemetry (and relay tracing) by default so
+  they do not inflate install counts. CI detection is `isCiEnvironment` in
+  [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). An explicit
+  `T3CODE_TELEMETRY_ENABLED=true` overrides both defaults; `DO_NOT_TRACK=1`, `AGENT_NATIVE_TELEMETRY=0`,
+  or a managed policy that denies telemetry overrides everything.
 
 ## Filtering Desktop from the public apps, page views, and active users
 

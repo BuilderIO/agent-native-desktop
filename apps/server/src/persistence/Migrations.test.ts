@@ -66,10 +66,26 @@ describe("runMigrations", () => {
         [126, "ForkHistoryMembership"],
       ]);
       assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 126 }), []);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 129 }), [
+        [127, "WorkflowMailSender"],
+        [128, "WorkflowPools"],
+        [129, "WorkflowRunSubject"],
+      ]);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 129 }), []);
       const forkColumns = yield* sql<{ name: string }>`
         PRAGMA table_info(orchestration_v2_projection_threads)
       `;
       assert.isTrue(forkColumns.some((column) => column.name === "fork_run_ids_json"));
+      const mailColumns = yield* sql<{ name: string }>`
+        PRAGMA table_info(workflow_mail)
+      `;
+      assert.isTrue(mailColumns.some((column) => column.name === "sender_json"));
+      const runColumns = yield* sql<{ name: string }>`
+        PRAGMA table_info(workflow_runs)
+      `;
+      for (const columnName of ["subject_kind", "subject_key", "subject_url", "subject_json"]) {
+        assert.isTrue(runColumns.some((column) => column.name === columnName));
+      }
       const runs = yield* sql<{ run_id: string; tags_json: string }>`
         SELECT run_id, tags_json FROM workflow_runs
       `;
