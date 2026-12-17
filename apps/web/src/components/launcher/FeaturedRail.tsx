@@ -54,10 +54,16 @@ function scrollBySlot(track: HTMLElement, direction: number) {
 export function FeaturedRail({
   children,
   label,
+  title,
+  action,
+  autoplay = true,
   interval = ROTATE_MS,
 }: {
   readonly children: ReactNode;
   readonly label?: string;
+  readonly title?: ReactNode;
+  readonly action?: ReactNode;
+  readonly autoplay?: boolean;
   readonly interval?: number;
 }) {
   const gt = useGT();
@@ -69,7 +75,7 @@ export function FeaturedRail({
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The timer is an external clock that stops on hover, focus, hidden tabs and reduced motion.
   useEffect(() => {
-    if (paused || reducedMotion()) return;
+    if (!autoplay || paused || reducedMotion()) return;
     const timer = window.setInterval(() => {
       const track = rail.current;
       if (!track || document.hidden) return;
@@ -78,7 +84,7 @@ export function FeaturedRail({
       else scrollBySlot(track, 1);
     }, interval);
     return () => window.clearInterval(timer);
-  }, [paused, interval]);
+  }, [autoplay, paused, interval]);
   return (
     <section
       aria-label={label ?? gt("Featured")}
@@ -91,15 +97,16 @@ export function FeaturedRail({
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">
-          <T>Featured</T>
-        </h2>
-        <div className="flex gap-1">
+        <h2 className="text-lg font-semibold tracking-tight">{title ?? <T>Featured</T>}</h2>
+        <div className="flex items-center gap-1">
+          {action}
           <Button
             size="icon-sm"
             variant="ghost"
             disabled={edges.first}
-            aria-label={gt("Previous featured app")}
+            aria-label={
+              label ? gt("Previous in {name}", { name: label }) : gt("Previous featured app")
+            }
             onClick={() => scrollCards(-1)}
           >
             <ChevronLeftIcon />
@@ -108,7 +115,7 @@ export function FeaturedRail({
             size="icon-sm"
             variant="ghost"
             disabled={edges.last}
-            aria-label={gt("Next featured app")}
+            aria-label={label ? gt("Next in {name}", { name: label }) : gt("Next featured app")}
             onClick={() => scrollCards(1)}
           >
             <ChevronRightIcon />

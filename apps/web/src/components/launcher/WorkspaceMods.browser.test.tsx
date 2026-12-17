@@ -32,7 +32,7 @@ vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 
 const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
 const listing = (name: string) =>
-  page.getByRole("button", { name: new RegExp(`^(Agent Native )?${name}(?! View app)( |$)`) });
+  page.getByRole("button", { name: new RegExp(`^(Agent-Native )?${name}(?! View app)( |$)`) });
 const open = vi.fn();
 function store() {
   return (
@@ -82,7 +82,7 @@ it("opens Merge from its Store listing and shows its available review mod", asyn
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Review draft tray")).toBeVisible();
   open.mockClear();
-  await page.getByRole("button", { name: "Open Merge" }).click();
+  await page.getByRole("button", { name: "Open Agent-Native Merge" }).click();
   const picker = page.getByRole("dialog", {
     name: "Want to install any extensions as well?",
     exact: true,
@@ -91,7 +91,7 @@ it("opens Merge from its Store listing and shows its available review mod", asyn
     .element(picker.getByRole("button", { name: "Get Review draft tray", exact: true }))
     .toBeEnabled();
   expect(open).not.toHaveBeenCalled();
-  await picker.getByRole("button", { name: "Open Merge" }).click();
+  await picker.getByRole("button", { name: "Open Agent-Native Merge" }).click();
   await expect.element(picker).not.toBeInTheDocument();
   expect(open).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "merge-2"));
@@ -135,14 +135,14 @@ it("previews without changing the workspace and reads back the confirmed selecti
   expect(change).toHaveBeenCalledWith("mail-split-pane", "installed");
   await detail.getByRole("button", { name: "Back to mods" }).click();
   open.mockClear();
-  await screen.getByRole("button", { name: "Open Agent Native Mail" }).click();
+  await screen.getByRole("button", { name: "Open Agent-Native Mail" }).click();
   const picker = page.getByRole("dialog", {
     name: "Want to install any extensions as well?",
     exact: true,
   });
   await expect.element(picker).toBeVisible();
   expect(open).not.toHaveBeenCalled();
-  await picker.getByRole("button", { name: "Open Agent Native Mail" }).click();
+  await picker.getByRole("button", { name: "Open Agent-Native Mail" }).click();
   expect(open).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "mail-2"));
   await screen.getByRole("button", { name: "Back", exact: true }).click();
@@ -168,7 +168,7 @@ it("offers Calendar mods before first navigation, then opens directly on return"
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   await listing("Calendar").click();
   open.mockClear();
-  const launch = screen.getByRole("button", { name: "Open Agent Native Calendar", exact: true });
+  const launch = screen.getByRole("button", { name: "Open Agent-Native Calendar", exact: true });
   await launch.click();
   const picker = page.getByRole("dialog", {
     name: "Want to install any extensions as well?",
@@ -182,7 +182,7 @@ it("offers Calendar mods before first navigation, then opens directly on return"
     ["calendar-conflict-preview"],
   ]);
   expect(open).not.toHaveBeenCalled();
-  await picker.getByRole("button", { name: "Open Agent Native Calendar" }).click();
+  await picker.getByRole("button", { name: "Open Agent-Native Calendar" }).click();
   await expect.element(picker).not.toBeInTheDocument();
   expect(open).toHaveBeenCalledExactlyOnceWith(entries.find((e) => e.catalogId === "calendar-2"));
   await launch.click();
