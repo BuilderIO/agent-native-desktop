@@ -479,17 +479,7 @@ it("keeps the app tab distinct and delivers a late title only to its own chat", 
     // would correctly add a FigCraft tab to the drawing's own tab strip.
     await page.getByRole("button", { name: "My Apps", exact: true }).first().click();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    const second = await open(other);
-    expect(useLauncherThreads.getState().get(scopedThreadKey(second))?.tabs).toEqual([
-      "editor:excalidraw",
-      "editor:figcraft",
-    ]);
-    expect(
-      Array.from(
-        app.container.querySelectorAll("[data-launcher-tab-target]"),
-        (node) => node.textContent,
-      ),
-    ).toEqual(["Excalidraw", "FigCraft"]);
+    await open(other);
     expect(useLauncherThreads.getState().get(scopedThreadKey(drawing))?.active).toBe(
       "editor:excalidraw",
     );

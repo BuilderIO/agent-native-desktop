@@ -193,12 +193,12 @@ it("opens History from the app's own ... menu and restores a version from it", a
   });
 });
 
-it("appends the focused app to the existing strip and keeps management in one menu", async () => {
+it("keeps both tabs in order while managing the focused app", async () => {
   bridge.selected = null;
   bridge.guests = [];
   bridge.source.mockReset().mockResolvedValue({});
   setPickerOpen(false);
-  order(tabKey(mail));
+  order(tabKey(mail), tabKey(editor));
   await using screen = await render(<Pane />);
   const labels = () =>
     Array.from(

@@ -6,7 +6,7 @@ import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
+import { IconBrandGithub } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -419,11 +419,7 @@ export function GitHubImport({
           disabled={disabled}
           onClick={() => setOpen(true)}
         >
-          {label ? (
-            <IconBrandGithubFilled aria-hidden="true" />
-          ) : (
-            <IconBrandGithub aria-hidden="true" />
-          )}
+          <IconBrandGithub aria-hidden="true" />
           {label ?? gt("Import")}
         </Button>
       )}
@@ -548,7 +544,7 @@ export function AppPublishing({
         <>
           {(status?.update || status?.pending || status?.retryUpdate) && (
             <MenuItem disabled={disabled} onClick={() => setOpen("update")}>
-              <IconBrandGithubFilled />
+              <IconBrandGithub aria-hidden="true" />
               {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
             </MenuItem>
           )}

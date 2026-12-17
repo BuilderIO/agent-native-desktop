@@ -18,13 +18,19 @@ export type LauncherThread = {
 // Live references can include window-local documents, unlike the saved layout.
 export const useLauncherThreads = create<ReadonlyMap<string, LauncherThread>>(() => new Map());
 
-export function showThreadTab(key: string, tab: LauncherTabKey, chat: boolean, name?: string) {
+export function showThreadTab(
+  key: string,
+  tab: LauncherTabKey,
+  chat: boolean,
+  name?: string,
+  initialTabs: readonly LauncherTabKey[] = [],
+) {
   const threads = useLauncherThreads.getState();
   const previous = threads.get(key);
   const updateName =
     name && name !== previous?.name && (!previous?.name || previous.nameSource === tab);
   if (previous?.active === tab && previous.chat === chat && !updateName) return;
-  const tabs = previous?.tabs ?? [];
+  const tabs = previous?.tabs ?? initialTabs;
   useLauncherThreads.setState(
     new Map(threads).set(key, {
       ...previous,
