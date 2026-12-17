@@ -80,6 +80,7 @@ import {
 
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
+import { isExternalNativeApp, nativeExternalListing } from "./nativeExternalClient";
 const publisher = "ArtCraft";
 
 type Props = {
@@ -410,9 +411,14 @@ function Detail({
                 ? gt(
                     "Remove AppFlowy from My Apps? An official copy an earlier version downloaded is deleted. Your pages and the AppFlowy you built stay on this Mac.",
                   )
-                : hosted
-                  ? gt("Remove {name} from My Apps?", { name: app.name })
-                  : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
+                : isExternalNativeApp(app)
+                  ? gt(
+                      "Remove {name} from My Apps? Agent Native's managed copy and mods are removed. Your isolated profile data and any personal {name} install stay untouched.",
+                      { name: app.name },
+                    )
+                  : hosted
+                    ? gt("Remove {name} from My Apps?", { name: app.name })
+                    : gt("Remove {name} and disable its mods on this device?", { name: app.name }),
         { variant: "destructive" },
       )
     )
@@ -486,11 +492,14 @@ function Detail({
                           ? gt("Native desktop app · {version}", {
                               version:
                                 installed?.version ??
+                                nativeExternalListing(app.id)?.version ??
                                 (isGitDesktopApp(app)
                                   ? "4.0.0"
                                   : app.id === "mailspring"
                                     ? "1.26.2"
-                                    : "5.3.1"),
+                                    : app.id === "dbeaver"
+                                      ? "26.3.0"
+                                      : "5.3.1"),
                             })
                           : gt("Requires Agent Native on an Apple silicon Mac")
                         : localPackage(app)

@@ -1,0 +1,136 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
+import { NativeExternalDetailMods } from "./NativeExternalMods";
+
+const source = vi.hoisted(() => vi.fn());
+const confirm = vi.hoisted(() => vi.fn());
+const rememberNativeInstall = vi.hoisted(() => vi.fn());
+const openPromptChat = vi.hoisted(() => vi.fn());
+
+vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
+vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => openPromptChat }));
+
+function makeStatus(
+  id: "zed" | "ghostty",
+  overrides: {
+    installed?: boolean;
+    enabledMods?: readonly string[];
+    canRollbackEdit?: boolean;
+  } = {},
+) {
+  const enabled = new Set(overrides.enabledMods ?? []);
+  const mods =
+    id === "zed"
+      ? [
+          {
+            id: "agent-tasks",
+            name: "Assistant handoff & Git tasks",
+            summary: "Adds assistant handoff and Git tasks.",
+            enabled: enabled.has("agent-tasks"),
+          },
+          {
+            id: "quiet-defaults",
+            name: "Focused editor defaults",
+            summary: "Turns off telemetry and hides minimap.",
+            enabled: enabled.has("quiet-defaults"),
+          },
+        ]
+      : [
+          {
+            id: "assistant-handoff",
+            name: "Assistant scrollback & screen handoff",
+            summary: "Exports scrollback or screen for an assistant.",
+            enabled: enabled.has("assistant-handoff"),
+          },
+          {
+            id: "macos-comfort",
+            name: "macOS comfort & quick terminal",
+            summary: "Sets macOS defaults and quick terminal.",
+            enabled: enabled.has("macos-comfort"),
+          },
+        ];
+  return {
+    id,
+    supported: true,
+    installed: overrides.installed ?? false,
+    source: overrides.installed ? ("managed" as const) : null,
+    appPath: overrides.installed ? `/profile/${id}` : null,
+    version: overrides.installed ? (id === "zed" ? "1.33.0" : "1.4.0") : null,
+    pinnedVersion: id === "zed" ? "1.33.0" : "1.4.0",
+    verified: overrides.installed ?? false,
+    teamId: overrides.installed ? "TEAMID0001" : null,
+    running: false,
+    profileDir: `/profile/${id}/profile`,
+    editableWorkspace: id === "zed" ? "/profile/zed/profile/config" : "/profile/ghostty/profile",
+    canRollbackEdit: overrides.canRollbackEdit ?? false,
+    enabledMods: [...enabled],
+    mods,
+  };
+}
+
+it("installs Zed on first mod Get, toggles starter mods and runs reversible prompt customization", async () => {
+  source.mockReset();
+  confirm.mockReset();
+  rememberNativeInstall.mockReset();
+  openPromptChat.mockReset();
+
+  let installed = false;
+  let enabledMods: string[] = [];
+  let canRollbackEdit = false;
+
+  source.mockImplementation(
+    async (req: { action: string; id?: "zed" | "ghostty"; slug?: string; enabled?: boolean }) => {
+      if (req.action === "nativeExternalInstall") installed = true;
+      if (req.action === "nativeExternalSetMod" && req.slug) {
+        enabledMods = req.enabled
+          ? [...new Set([...enabledMods, req.slug])]
+          : enabledMods.filter((item) => item !== req.slug);
+      }
+      if (req.action === "nativeExternalPrepareEdit") {
+        canRollbackEdit = true;
+        return {
+          nativeExternal: makeStatus("zed", { installed, enabledMods, canRollbackEdit }),
+          workspace: "/profile/zed/profile/config",
+          prompt: "Zed · Isolated profile customization",
+        };
+      }
+      if (req.action === "nativeExternalRollbackEdit") {
+        canRollbackEdit = false;
+      }
+      return {
+        nativeExternal: makeStatus("zed", { installed, enabledMods, canRollbackEdit }),
+      };
+    },
+  );
+  confirm.mockResolvedValue(true);
+
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zed" appName="Zed" />
+    </GTProvider>,
+  );
+
+  const getMod = screen.getByRole("button", { name: "Get Focused editor defaults" });
+  await getMod.click();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove Focused editor defaults" }))
+    .toBeEnabled();
+  expect(rememberNativeInstall).toHaveBeenCalledWith("zed", "1.33.0");
+
+  await screen.getByRole("button", { name: "Remove Focused editor defaults" }).click();
+  await expect.element(getMod).toBeEnabled();
+
+  await screen.getByRole("button", { name: "Customize with a prompt" }).click();
+  expect(openPromptChat).toHaveBeenCalledWith(
+    "/profile/zed/profile/config",
+    "Zed · Isolated profile customization",
+  );
+
+  await screen.getByRole("button", { name: "Undo prompt edits" }).click();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(source).toHaveBeenLastCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
+});

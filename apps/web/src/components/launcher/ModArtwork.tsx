@@ -53,6 +53,22 @@ const summaries = new Map([
   ["mailspring-palette", msg("Find mail commands from your keyboard.")],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
   ["blender-comments", msg("Discuss a selected object in your scene.")],
+  [
+    "zed-agent-tasks",
+    msg("Hand off selected code or files to an assistant from Zed's task runner."),
+  ],
+  [
+    "zed-quiet-defaults",
+    msg("Hide the minimap, disable telemetry and enable autosave, format on save and Git tabs."),
+  ],
+  [
+    "ghostty-assistant-handoff",
+    msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
+  ],
+  [
+    "ghostty-macos-comfort",
+    msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -64,6 +80,10 @@ const nativeKeys = new Map([
   ["blender:agent-native-studio", "blender-comments"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
   ["mailspring:local-agents", "mailspring-agents"],
+  ["zed:agent-tasks", "zed-agent-tasks"],
+  ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
+  ["ghostty:macos-comfort", "ghostty-macos-comfort"],
 ]);
 
 function keyFor(id: string) {

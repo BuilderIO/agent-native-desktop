@@ -5,6 +5,7 @@ import type { GitDesktopStatus } from "./gitDesktopClient";
 import type { GitDesktopSourceStatus } from "./gitSourceClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
+import type { NativeExternalAppStatus } from "./nativeExternalClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
 
@@ -272,6 +273,13 @@ type Request = {
     | "dbeaverSourceSave"
     | "dbeaverSourceDiscard"
     | "dbeaverSourceRollback"
+    | "nativeExternalStatus"
+    | "nativeExternalInstall"
+    | "nativeExternalLaunch"
+    | "nativeExternalSetMod"
+    | "nativeExternalPrepareEdit"
+    | "nativeExternalRollbackEdit"
+    | "nativeExternalRemove"
     | "captureView";
   captureKind?: AppViewCaptureKind;
   guestWebContentsId?: number;
@@ -414,6 +422,7 @@ type Reply = Partial<SourceStatus> & {
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
+  nativeExternal?: NativeExternalAppStatus;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";

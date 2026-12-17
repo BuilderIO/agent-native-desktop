@@ -27,6 +27,11 @@ import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
 import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
+import {
+  createNativeExternalApps,
+  defaultNativeExternalRunner,
+  isNativeExternalAppId,
+} from "./NativeExternalApp.ts";
 import { createEditorBuildTools } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
@@ -414,6 +419,13 @@ export const sourceRequest = Schema.Struct({
     "dbeaverSourceSave",
     "dbeaverSourceDiscard",
     "dbeaverSourceRollback",
+    "nativeExternalStatus",
+    "nativeExternalInstall",
+    "nativeExternalLaunch",
+    "nativeExternalSetMod",
+    "nativeExternalPrepareEdit",
+    "nativeExternalRollbackEdit",
+    "nativeExternalRemove",
     "captureView",
   ]),
   captureKind: Schema.optional(
@@ -596,6 +608,13 @@ export function createSourceLauncher(
     root,
     t3Supported,
     defaultMailspringRunner(() => resolveBundledEditorDir("editor-mods", "mailspring")),
+  );
+  const nativeExternalApps = createNativeExternalApps(
+    NodePath.join(root, "native-apps"),
+    t3Supported,
+    defaultNativeExternalRunner((appId, stage) => {
+      reportGetStage(appId, stage, Date.now());
+    }),
   );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
@@ -1301,6 +1320,7 @@ export function createSourceLauncher(
       case "mailspringStatus":
       case "dbeaverStatus":
       case "dbeaverSourceStatus":
+      case "nativeExternalStatus":
         return dispatch(request, owner);
       default:
         return withLocalModWork(() => dispatch(request, owner));
@@ -1772,6 +1792,47 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (
+      action === "nativeExternalStatus" ||
+      action === "nativeExternalInstall" ||
+      action === "nativeExternalLaunch" ||
+      action === "nativeExternalSetMod" ||
+      action === "nativeExternalPrepareEdit" ||
+      action === "nativeExternalRollbackEdit" ||
+      action === "nativeExternalRemove"
+    ) {
+      if (!id || !isNativeExternalAppId(id)) throw new Error("Choose a supported native app.");
+      if (action === "nativeExternalStatus") {
+        return { nativeExternal: await nativeExternalApps.status(id) };
+      }
+      if (action === "nativeExternalInstall") {
+        if (owner && !owner.isDestroyed()) requesters.set(id, owner);
+        try {
+          return { nativeExternal: await nativeExternalApps.install(id) };
+        } finally {
+          requesters.delete(id);
+        }
+      }
+      if (action === "nativeExternalLaunch") {
+        return { nativeExternal: await nativeExternalApps.launch(id) };
+      }
+      if (action === "nativeExternalSetMod") {
+        if (!slug) throw new Error("Choose a mod to update.");
+        return { nativeExternal: await nativeExternalApps.setMod(id, slug, enabled === true) };
+      }
+      if (action === "nativeExternalPrepareEdit") {
+        const session = await nativeExternalApps.prepareEdit(id);
+        return {
+          nativeExternal: session.status,
+          workspace: session.workspace,
+          prompt: session.prompt,
+        };
+      }
+      if (action === "nativeExternalRollbackEdit") {
+        return { nativeExternal: await nativeExternalApps.rollbackEdit(id) };
+      }
+      return { nativeExternal: await nativeExternalApps.remove(id) };
     }
     if (action === "modWithdraw") {
       if (!owner || owner.isDestroyed() || !reviewedDigest || !receiptId)

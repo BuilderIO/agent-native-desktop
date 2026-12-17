@@ -1,0 +1,177 @@
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+import { source } from "./sourceClient";
+
+export type NativeExternalAppId = "zed" | "ghostty";
+
+export interface NativeExternalModStatus {
+  readonly id: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly enabled: boolean;
+}
+
+export interface NativeExternalAppStatus {
+  readonly id: NativeExternalAppId;
+  readonly supported: boolean;
+  readonly installed: boolean;
+  readonly source: "managed" | "system" | null;
+  readonly appPath: string | null;
+  readonly version: string | null;
+  readonly pinnedVersion: string;
+  readonly verified: boolean;
+  readonly teamId: string | null;
+  readonly running: boolean;
+  readonly profileDir: string;
+  readonly editableWorkspace: string;
+  readonly canRollbackEdit: boolean;
+  readonly enabledMods: readonly string[];
+  readonly mods: readonly NativeExternalModStatus[];
+}
+
+export interface NativeExternalModCopy {
+  readonly id: string;
+  readonly name: string;
+  readonly summary: string;
+}
+
+export interface NativeExternalListing {
+  readonly id: NativeExternalAppId;
+  readonly name: string;
+  readonly version: string;
+  readonly source: string;
+  readonly website: string;
+  readonly summary: string;
+  readonly category: string;
+  /** Kept false until M5 CLI and settings verification passes. */
+  readonly storeEnabled: boolean;
+  readonly mods: readonly NativeExternalModCopy[];
+}
+
+const nativeExternalListings: readonly NativeExternalListing[] = [
+  {
+    id: "zed",
+    name: "Zed",
+    version: "1.33.0",
+    source: "https://github.com/zed-industries/zed",
+    website: "https://zed.dev/",
+    summary: msg("Edit code in a native GPU-accelerated editor with an isolated profile."),
+    category: msg("Developer tools"),
+    storeEnabled: false,
+    mods: [
+      {
+        id: "agent-tasks",
+        name: msg("Assistant handoff & Git tasks"),
+        summary: msg(
+          "Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+        ),
+      },
+      {
+        id: "quiet-defaults",
+        name: msg("Focused editor defaults"),
+        summary: msg(
+          "Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "ghostty",
+    name: "Ghostty",
+    version: "1.4.0",
+    source: "https://github.com/ghostty-org/ghostty",
+    website: "https://ghostty.org/",
+    summary: msg("Run a fast native macOS terminal with an isolated Agent Native config."),
+    category: msg("Developer tools"),
+    storeEnabled: false,
+    mods: [
+      {
+        id: "assistant-handoff",
+        name: msg("Assistant scrollback & screen handoff"),
+        summary: msg(
+          "Binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
+        ),
+      },
+      {
+        id: "macos-comfort",
+        name: msg("macOS comfort & quick terminal"),
+        summary: msg(
+          "Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
+        ),
+      },
+    ],
+  },
+];
+
+const listingById = new Map<string, NativeExternalListing>(
+  nativeExternalListings.map((entry) => [entry.id, entry]),
+);
+
+export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListings.map(
+  (entry) => ({
+    id: entry.id,
+    name: entry.name,
+    get summary() {
+      return m(entry.summary);
+    },
+    get category() {
+      return m(entry.category);
+    },
+    url: "",
+    source: entry.source,
+  }),
+);
+
+export function isExternalNativeApp(app: { readonly id: string }): app is {
+  readonly id: NativeExternalAppId;
+} {
+  return listingById.has(app.id);
+}
+
+export function nativeExternalListing(id: string): NativeExternalListing | undefined {
+  return listingById.get(id);
+}
+
+export function isExternalNativeStoreEnabled(id: string): boolean {
+  return listingById.get(id)?.storeEnabled === true;
+}
+
+async function request(
+  action:
+    | "nativeExternalStatus"
+    | "nativeExternalInstall"
+    | "nativeExternalSetMod"
+    | "nativeExternalRollbackEdit",
+  id: NativeExternalAppId,
+  extra?: { readonly slug?: string; readonly enabled?: boolean },
+): Promise<NativeExternalAppStatus> {
+  const reply = await source({ action, id, ...extra });
+  if (!reply.nativeExternal) throw new Error(`Missing status for ${id}.`);
+  return reply.nativeExternal;
+}
+
+export const nativeExternalStatus = (id: NativeExternalAppId) =>
+  request("nativeExternalStatus", id);
+export const nativeExternalInstall = (id: NativeExternalAppId) =>
+  request("nativeExternalInstall", id);
+export const nativeExternalSetMod = (id: NativeExternalAppId, modId: string, enabled: boolean) =>
+  request("nativeExternalSetMod", id, { slug: modId, enabled });
+export const nativeExternalRollbackEdit = (id: NativeExternalAppId) =>
+  request("nativeExternalRollbackEdit", id);
+
+export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promise<{
+  readonly status: NativeExternalAppStatus;
+  readonly workspace: string;
+  readonly prompt: string;
+}> {
+  const reply = await source({ action: "nativeExternalPrepareEdit", id });
+  if (!reply.nativeExternal || !reply.workspace || !reply.prompt) {
+    throw new Error(`Could not open ${id} profile customization.`);
+  }
+  return {
+    status: reply.nativeExternal,
+    workspace: reply.workspace,
+    prompt: reply.prompt,
+  };
+}
