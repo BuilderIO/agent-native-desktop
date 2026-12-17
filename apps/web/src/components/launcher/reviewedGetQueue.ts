@@ -4,9 +4,16 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { requestConnectAi } from "~/lib/connectAi";
-import { acquireForMod, activeEditor, editors, noteModChanges, pendingAppSetup } from "./library";
+import {
+  acquireForMod,
+  activeEditor,
+  consumePrerequisiteError,
+  editors,
+  noteModChanges,
+  pendingAppSetup,
+  syncInstalledSourceApp,
+} from "./library";
 import { classifyFailure, errorDetail, modJobStore } from "./modJobs";
-import { consumePrerequisiteError, syncInstalledSourceApp } from "./modPrerequisite";
 import { applyReviewedGet, connected } from "./reviewedGet";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";

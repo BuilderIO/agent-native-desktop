@@ -1,11 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real zip extraction and atomic activation in a temporary profile.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
-import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import {
+  editorSourceById,
+  releaseStockApps,
+  type EditorSourceSpec,
+} from "@agent-native/shell/editorSources";
 import { expect, it, vi } from "vite-plus/test";
 import { createStockDownloads, stockManifestName } from "./EditorStock.ts";
 
@@ -208,4 +213,16 @@ it("does nothing for a release that pins no stock", async () => {
   const downloads = createStockDownloads(root.path, fetchStock);
   await expect(downloads.ensure(base)).resolves.toBeUndefined();
   expect(fetchStock).not.toHaveBeenCalled();
+});
+
+it("keeps build-editor-stock.ts CLI options aligned with releaseStockApps", () => {
+  for (const id of releaseStockApps) expect(editorSourceById(id)).toBeDefined();
+  const script = NodePath.resolve(import.meta.dirname, "../../scripts/build-editor-stock.ts");
+  const result = NodeChildProcess.spawnSync(process.execPath, [script, "not-a-stock-app", "/tmp"], {
+    encoding: "utf8",
+  });
+  expect(result.status).toBe(2);
+  expect(result.stderr.trim()).toBe(
+    `Usage: build-editor-stock.ts <${[...releaseStockApps].join("|")}> <out-dir>`,
+  );
 });

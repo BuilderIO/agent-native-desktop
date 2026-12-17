@@ -42,6 +42,8 @@ vi.mock("./library", async () => {
     activeEditor: () => null,
     editors: [{ id: "excalidraw" }],
     acquireForMod: async () => true,
+    consumePrerequisiteError: () => undefined,
+    syncInstalledSourceApp: async () => {},
     noteModChanges: (changes: readonly { appId: string; id: string; update?: boolean }[]) => {
       const pendingMods = new Set(host.tab.pendingMods as Set<string>);
       for (const { id, update } of changes)

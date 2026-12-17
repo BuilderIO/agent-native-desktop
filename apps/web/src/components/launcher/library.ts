@@ -22,12 +22,6 @@ import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { isLocalWebEditable, isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import {
-  clearPrerequisiteError,
-  hasPrerequisiteError,
-  recordPrerequisiteError,
-  registerSourceAppSync,
-} from "./modPrerequisite";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
 import {
   isExternalNativeApp,
@@ -1168,8 +1162,15 @@ export function subscribeLauncherControl(
 // An optional mod can be picked before its app finishes opening. Share the
 // verified setup result without waiting for dismissal of the optional screen.
 const openingForMods = new Map<string, { promise: Promise<boolean>; jobs: Set<string> }>();
+const prerequisiteErrors = new Map<string, string>();
 
-registerSourceAppSync(async (appId: string) => {
+export function consumePrerequisiteError(appId: string): string | undefined {
+  const reason = prerequisiteErrors.get(appId);
+  prerequisiteErrors.delete(appId);
+  return reason;
+}
+
+export async function syncInstalledSourceApp(appId: string): Promise<void> {
   if (session.library.installed[appId]) return;
   const app = editors.find((candidate) => candidate.id === appId);
   if (!app || !canOpenSourceEdition(app)) return;
@@ -1180,7 +1181,7 @@ registerSourceAppSync(async (appId: string) => {
     version: status.activeVersion ?? status.version ?? "web",
     checkedAt: Date.now(),
   });
-});
+}
 
 // Only the optional choices made during this acquisition belong to its first chat.
 export function pendingAppSetup(appId: string, jobId?: string) {
@@ -1213,14 +1214,14 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
     });
     return acquireForMod(app, signal);
   }
-  clearPrerequisiteError(app.id);
+  prerequisiteErrors.delete(app.id);
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
   await acquire(app, action, undefined, false, undefined, signal);
   if (signal.aborted) return false;
   if (session.library.installed[app.id]) return true;
   // Source-only apps without a published stock archive defer their first build to
   // ReviewedInstaller so mod Get runs one checksum-pinned build with no modal prompt.
-  return !app.web && !app.url && canOpenSourceEdition(app) && !hasPrerequisiteError(app.id);
+  return !app.web && !app.url && canOpenSourceEdition(app) && !prerequisiteErrors.has(app.id);
 }
 
 async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
@@ -1605,7 +1606,7 @@ export async function acquire(
     });
     if (prerequisite) {
       const reason = formatLauncherError(error, "");
-      if (reason) recordPrerequisiteError(app.id, reason);
+      if (reason) prerequisiteErrors.set(app.id, reason);
       return patch({ busy: null });
     }
     if (requestedFrom !== selection) return patch({ busy: null });

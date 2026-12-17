@@ -6,7 +6,10 @@ import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
 
 const mocks = vi.hoisted(() => ({
+  acquireForMod: vi.fn(async () => true),
   activeEditor: vi.fn((): string | null => null),
+  consumePrerequisiteError: vi.fn((): string | undefined => undefined),
+  syncInstalledSourceApp: vi.fn(async () => {}),
   currentModAppChat: vi.fn(
     (): { ref: { environmentId: EnvironmentId; threadId: ThreadId } } | null => null,
   ),
@@ -17,11 +20,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./library", () => ({
-  acquireForMod: vi.fn(async () => true),
+  acquireForMod: mocks.acquireForMod,
   activeEditor: mocks.activeEditor,
+  consumePrerequisiteError: mocks.consumePrerequisiteError,
   editors: [{ id: "figcraft" }, { id: "t3" }],
   noteModChanges: vi.fn(),
   pendingAppSetup: () => undefined,
+  syncInstalledSourceApp: mocks.syncInstalledSourceApp,
 }));
 vi.mock("./modAppChat", () => ({
   currentModAppChat: mocks.currentModAppChat,
@@ -360,4 +365,26 @@ it("does not reject an unsubmitted Get on a stale idle poll, and isolates submis
   await doneFirst;
   const succeededJob = modJobStore.list().find((j) => j.items.some((i) => i.id === first.id));
   expect(succeededJob?.status).toBe("succeeded");
+  expect(mocks.syncInstalledSourceApp).toHaveBeenCalledWith("figcraft");
+
+  // Prerequisite failures read the error directly from ./library without a separate state module.
+  mocks.acquireForMod.mockResolvedValueOnce(false);
+  mocks.consumePrerequisiteError.mockReturnValueOnce("Could not download FigCraft");
+  const blocked: ReviewedMod = {
+    ...first,
+    id: "figcraft:blocked",
+    name: "Blocked mod",
+  };
+  await enqueueGet({
+    item: blocked,
+    router,
+    host,
+    catalog: [blocked],
+    install: async () => {},
+    refresh: async () => {},
+    latest: () => blocked,
+  });
+  const blockedJob = modJobStore.list().find((j) => j.items.some((i) => i.id === blocked.id));
+  expect(blockedJob?.status).toBe("failed");
+  expect(blockedJob?.detail).toContain("Could not download FigCraft");
 });

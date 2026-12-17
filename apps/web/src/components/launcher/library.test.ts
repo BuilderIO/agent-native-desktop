@@ -1635,14 +1635,13 @@ it.each(["posthog", "super-productivity"] as const)(
     vi.stubGlobal("launcherPackages", { source, t3Supported: true });
     vi.stubGlobal("window", { dispatchEvent: vi.fn() });
     const library = await import("./library");
-    const { syncInstalledSourceApp } = await import("./modPrerequisite");
     const app = library.editors.find((entry) => entry.id === id)!;
 
     await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
     expect(calls).toEqual(["editorStock"]);
     expect(saved()?.installed?.[id]).toBeUndefined();
 
-    await syncInstalledSourceApp(id);
+    await library.syncInstalledSourceApp(id);
     expect(saved()?.installed?.[id]?.version).toBe("2026-12-15");
   },
 );
@@ -1656,10 +1655,9 @@ it("acquireForMod returns false and preserves the prerequisite error when editor
   vi.stubGlobal("launcherPackages", { source, t3Supported: true });
   vi.stubGlobal("window", { dispatchEvent: vi.fn() });
   const library = await import("./library");
-  const { consumePrerequisiteError } = await import("./modPrerequisite");
   const posthog = library.editors.find((entry) => entry.id === "posthog")!;
 
   await expect(library.acquireForMod(posthog, new AbortController().signal)).resolves.toBe(false);
   expect(saved()?.installed?.posthog).toBeUndefined();
-  expect(consumePrerequisiteError("posthog")).toMatch(/Could not download PostHog/i);
+  expect(library.consumePrerequisiteError("posthog")).toMatch(/Could not download PostHog/i);
 });
