@@ -94,6 +94,11 @@ vi.mock(import("../../state/session"), async (original) => ({
   useEnvironmentScope: () => true,
   useEnvironmentsWithScope: () => new Set([environmentId]),
 }));
+vi.mock(import("~/branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));
+
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: () => projects,

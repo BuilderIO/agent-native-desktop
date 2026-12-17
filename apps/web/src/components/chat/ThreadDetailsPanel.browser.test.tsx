@@ -25,6 +25,11 @@ const t3File = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
 }));
 
+vi.mock(import("~/branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));
+
 vi.mock(import("~/components/files/projectFilesQueryState"), async (importOriginal) => {
   const actual = await importOriginal();
   const { useSyncExternalStore } = await import("react");
