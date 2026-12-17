@@ -1,6 +1,7 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
+import { readThreadLayout } from "~/appChatStore";
+import { showThreadTab, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { readThreadShells } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
@@ -27,8 +28,12 @@ export async function reopenEditor(id: string, name: string, router: AnyRouter) 
       })
     : null;
   closeEditor(id);
-  void restoreEditorTab(id, true);
+  // With no chat to return to, leave the chat hidden so Home starts this editor's first one.
+  void restoreEditorTab(id, !!match);
   if (!match) return;
+  // A saved strip with no live entry must come back whole before this tab is activated.
+  const saved = readThreadLayout(match.key);
+  if (saved && !useLauncherThreads.getState().has(match.key)) visitThreadTabs(match.key, saved);
   showThreadTab(match.key, `editor:${id}`, true, name);
   if (match.target.kind === "server")
     await router.navigate({
