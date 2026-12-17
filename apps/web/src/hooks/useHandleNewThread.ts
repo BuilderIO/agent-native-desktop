@@ -45,7 +45,7 @@ import {
   resolveConfiguredDefaultModelSelection,
   resolveNewDraftStartFromOrigin,
   resolveNewThreadModelSelectionOverride,
-  resolveSourceChatModelSelection,
+  availableModelSelection,
   threadHasStarted,
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -200,6 +200,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
       getDraftSession,
       getDraftThread,
       applyStickyState,
+      stickyActiveProvider,
+      stickyModelSelectionByProvider,
       setDraftThreadContext,
       setLogicalProjectDraftThreadId,
       setModelSelection,
@@ -260,48 +262,19 @@ function createRawNewThreadHandler(router: AnyRouter) {
       projectSettings.settings.defaultModelSelection ?? null,
       targetServerSettings.defaultModelSelection ?? null,
     );
-    const pickedModelSelection =
-      carryModelSelection ??
-      (() => {
-        const sticky = useComposerDraftStore.getState();
-        return sticky.stickyActiveProvider
-          ? (sticky.stickyModelSelectionByProvider[sticky.stickyActiveProvider] ?? null)
-          : null;
-      })();
-    const modSelection =
-      options?.sourceMod && options.localSource && options.fresh
-        ? resolveSourceChatModelSelection(
-            pickedModelSelection,
-            sourceModModel(
-              providerInstanceEntriesFor(
-                environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
-                targetServerSettings,
-                projectRef.projectId,
-              ),
-              carryModelSelection?.instanceId ??
-                useComposerDraftStore.getState().stickyActiveProvider ??
-                configuredDefaultModelSelection?.instanceId ??
-                resolveProjectDefaultProviderModelSelection(
-                  environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
-                  targetServerSettings,
-                  projectRef.projectId,
-                )?.instanceId ??
-                null,
-            ),
-          )
-        : null;
+    const providers = environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [];
+    const projectDefault = () =>
+      resolveProjectDefaultProviderModelSelection(
+        providers,
+        targetServerSettings,
+        projectRef.projectId,
+      );
     const fallbackResolution = resolveNewThreadModelSelection({
       defaultSelection:
         configuredDefaultModelSelection ??
-        (carryModelSelection || useComposerDraftStore.getState().stickyActiveProvider !== null
-          ? null
-          : resolveProjectDefaultProviderModelSelection(
-              environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
-              targetServerSettings,
-              projectRef.projectId,
-            )),
+        (carryModelSelection || stickyActiveProvider !== null ? null : projectDefault()),
       fallbackSelection: targetServerSettings.fallbackModelSelection ?? null,
-      providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+      providers,
       settings: targetServerSettings,
       projectId: projectRef.projectId,
       now: Date.now(),
@@ -309,6 +282,48 @@ function createRawNewThreadHandler(router: AnyRouter) {
     const projectDefaultModelSelection = fallbackResolution.fallback
       ? fallbackResolution.selection
       : configuredDefaultModelSelection;
+    const sourceSelection = () => {
+      if (!options?.fresh || !options.localSource) return null;
+      if (
+        !options.sourceMod &&
+        (fallbackResolution.fallback || projectSettings.overrides.defaultModelSelection)
+      ) {
+        return null;
+      }
+      const entries = providerInstanceEntriesFor(
+        providers,
+        targetServerSettings,
+        projectRef.projectId,
+      );
+      const sticky = stickyActiveProvider
+        ? stickyModelSelectionByProvider[stickyActiveProvider]
+        : null;
+      const picked =
+        options.sourceMod || hasExplicitComposerModelSelection(carrySourceComposer)
+          ? (carryModelSelection ?? sticky ?? null)
+          : (sticky ?? null);
+      const fallback = options.sourceMod
+        ? sourceModModel(
+            entries,
+            picked?.instanceId ??
+              stickyActiveProvider ??
+              configuredDefaultModelSelection?.instanceId ??
+              projectDefault()?.instanceId ??
+              null,
+          )
+        : projectDefaultModelSelection;
+      const entry = entries.find((candidate) => candidate.instanceId === fallback?.instanceId);
+      if (
+        !entry?.enabled ||
+        !entry.isAvailable ||
+        !entry.installed ||
+        entry.status !== "ready" ||
+        entry.snapshot.auth.status === "unauthenticated"
+      )
+        return null;
+      return availableModelSelection(picked, entry) ?? (options.sourceMod ? fallback : null);
+    };
+    const sourceModel = sourceSelection();
     const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
     const resolveModelSelectionOverride = (destinationDraftId: DraftId) =>
       resolveNewThreadModelSelectionOverride({
@@ -551,11 +566,11 @@ function createRawNewThreadHandler(router: AnyRouter) {
       applyStickyState(draftId);
       if (options?.localSource)
         useComposerDraftStore.getState().setRuntimeMode(draftId, defaultRuntimeMode);
-      const modelSelectionOverride = modSelection ?? resolveModelSelectionOverride(draftId);
+      const modelSelectionOverride = sourceModel ?? resolveModelSelectionOverride(draftId);
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, {
           replaceOptions: true,
-          explicit: !!modSelection,
+          explicit: !!sourceModel,
         });
       }
       seedPrompt(draftId);

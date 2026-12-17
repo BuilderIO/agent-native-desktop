@@ -15,7 +15,7 @@ const testState = vi.hoisted(() => {
   let targetSettings = {
     defaultThreadEnvMode: "local" as "local" | "worktree" | null,
     newWorktreesStartFromOrigin: false,
-    defaultModelSelection: null,
+    defaultModelSelection: null as { instanceId: string; model: string } | null,
     defaultRuntimeMode: "full-access" as RuntimeMode,
   };
   let storedDraft: {
@@ -57,6 +57,7 @@ const testState = vi.hoisted(() => {
     setDraftThreadContext: vi.fn(),
     setLogicalProjectDraftThreadId: vi.fn(),
     setModelSelection: vi.fn(),
+    setRuntimeMode: vi.fn(),
     setPrompt: vi.fn(),
   };
 
@@ -117,6 +118,7 @@ const testState = vi.hoisted(() => {
       draftStore.setDraftThreadContext.mockClear();
       draftStore.setLogicalProjectDraftThreadId.mockClear();
       draftStore.setPrompt.mockClear();
+      draftStore.setModelSelection.mockClear();
       projectFileRead = new Promise<ProjectFile>((resolve) => {
         completeProjectFileRead = resolve;
       });
@@ -208,12 +210,19 @@ vi.mock("../composerDraftStore", () => {
     useComposerDraftStore,
   };
 });
-vi.mock("../lib/chatThreadActions", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/chatThreadActions")>()),
-  hasExplicitComposerModelSelection: () => false,
-  resolveNewThreadModelSelectionOverride: () => null,
+vi.mock("../providerInstances", () => ({
+  providerInstanceEntriesFor: () => [
+    {
+      instanceId: "work",
+      enabled: true,
+      isAvailable: true,
+      installed: true,
+      status: "ready",
+      snapshot: { auth: { status: "authenticated" } },
+      models: [{ slug: "picked" }],
+    },
+  ],
 }));
-vi.mock("../providerInstances", () => ({ resolveDefaultProviderModelSelection: () => null }));
 vi.mock("../lib/t3ProjectFileDefaults", () => ({
   readT3ProjectFile: () => testState.projectFileRead,
   peekT3ProjectFile: () => undefined,
@@ -269,6 +278,34 @@ import {
   resolveDefaultProjectRef,
   useNewThreadHandler,
 } from "./useHandleNewThread";
+
+it("a new editor chat keeps an unsent model pick over the Welcome default, while plain chat uses the default", async () => {
+  const project = { environmentId: "environment-ssh", projectId: "project-remote" } as never;
+  for (const localSource of [true, false]) {
+    testState.reset(null);
+    testState.openEmptyDraft("open");
+    const welcome = { instanceId: "work", model: "base" };
+    const picked = { instanceId: "work", model: "picked" };
+    testState.targetSettings.defaultModelSelection = welcome;
+    const draft = {
+      draftId: "open",
+      activeProvider: "work",
+      modelSelectionExplicit: true,
+      modelSelectionByProvider: { work: picked },
+    };
+    testState.draftStore.getComposerDraft.mockReturnValueOnce(draft);
+    const opened = await useNewThreadHandler()(project, {
+      fresh: true,
+      localSource,
+      envMode: "local",
+    });
+    expect(testState.draftStore.setModelSelection).toHaveBeenCalledExactlyOnceWith(
+      opened?.draftId,
+      localSource ? picked : welcome,
+      { explicit: localSource, replaceOptions: true },
+    );
+  }
+});
 
 describe.each([
   ["new", null],

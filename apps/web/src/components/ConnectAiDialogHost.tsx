@@ -15,7 +15,8 @@ import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 export function ConnectAiDialogHost() {
   const gt = useGT();
   const request = useSyncExternalStore(subscribeConnectAi, readConnectAi, readConnectAi);
-  const environmentId = usePrimaryEnvironmentId();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const environmentId = request?.environmentId ?? primaryEnvironmentId;
   return (
     <Dialog
       open={request !== null && environmentId !== null}
@@ -27,11 +28,14 @@ export function ConnectAiDialogHost() {
         <DialogTitle className="sr-only">{gt("Connect AI")}</DialogTitle>
         {request && environmentId ? (
           <SimpleOnboardingPage
+            key={request.id + ":" + environmentId}
             embedded
             environmentId={environmentId}
             context={request.context}
             onExit={closeConnectAi}
-            onDone={(plan) => (plan ? completeConnectAi(plan) : closeConnectAi())}
+            onDone={(choice) =>
+              choice ? completeConnectAi(choice.plan, choice.selection, request) : closeConnectAi()
+            }
           />
         ) : null}
       </DialogPopup>

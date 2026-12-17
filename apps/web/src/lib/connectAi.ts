@@ -1,22 +1,28 @@
+import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
 import type { OnboardingPlanId } from "../onboarding/simpleOnboarding.logic";
 
 export interface ConnectAiRequest {
+  readonly environmentId?: EnvironmentId;
   /** One line of context, such as "Connect AI to finish installing Notes". */
   readonly context?: string | undefined;
   /** Runs once, after the user connects an AI account. Skipped when they dismiss. */
-  readonly onConnected?: ((plan: OnboardingPlanId) => void) | undefined;
+  readonly onConnected?:
+    | ((plan: OnboardingPlanId, selection: ModelSelection | null) => void)
+    | undefined;
 }
 
-let current: ConnectAiRequest | null = null;
+type PendingConnection = ConnectAiRequest & { readonly id: number };
+let nextId = 0;
+let current: PendingConnection | null = null;
 const listeners = new Set<() => void>();
 
-function set(next: ConnectAiRequest | null) {
+function set(next: PendingConnection | null) {
   current = next;
   for (const listener of listeners) listener();
 }
 
 export function requestConnectAi(request: ConnectAiRequest = {}) {
-  set(request);
+  set({ ...request, id: ++nextId });
 }
 
 export function closeConnectAi() {
@@ -24,10 +30,14 @@ export function closeConnectAi() {
 }
 
 /** Dismisses the dialog and resumes whatever asked for AI. */
-export function completeConnectAi(plan: OnboardingPlanId) {
-  const request = current;
+export function completeConnectAi(
+  plan: OnboardingPlanId,
+  selection: ModelSelection | null = null,
+  request = current,
+) {
+  if (!request || request !== current) return;
   set(null);
-  request?.onConnected?.(plan);
+  request.onConnected?.(plan, selection);
 }
 
 export function subscribeConnectAi(listener: () => void) {

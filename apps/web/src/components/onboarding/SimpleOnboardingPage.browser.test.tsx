@@ -1,4 +1,6 @@
 import "../../index.css";
+import { StrictMode } from "react";
+import { setDesktopEventTransportForTest } from "../../lib/analytics";
 import { page, userEvent } from "vite-plus/test/browser";
 import { WelcomeSettingsDialog } from "../settings/WelcomeSettingsDialog";
 import { EditorFrame } from "../launcher/FigcraftTabs";
@@ -12,6 +14,7 @@ import {
   type DesktopPreviewAccount,
   type ProviderAuthState,
   type ServerProvider,
+  type TelemetryTrackInput,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
@@ -96,6 +99,14 @@ function provider(id: ProviderInstanceId, driver: string): ServerProvider {
     skills: [],
     setup: { canAuthenticate: true, canInstall: false },
   };
+}
+
+function captureOnboarding() {
+  const events: TelemetryTrackInput[] = [];
+  setDesktopEventTransportForTest((_, input) => {
+    if (input.event.startsWith("onboarding.")) events.push(input);
+  });
+  return { events, [Symbol.dispose]: () => setDesktopEventTransportForTest(null) };
 }
 
 function setup() {
@@ -521,6 +532,7 @@ it("keeps the live editor document and its unsaved canvas through Welcome, Explo
 });
 
 it("opens the desktop store without checking an account or requesting permissions", async () => {
+  using analytics = captureOnboarding();
   await page.viewport(320, 660);
   const { onDone, bridge, readAgentNativeAccount } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
@@ -545,6 +557,11 @@ it("opens the desktop store without checking an account or requesting permission
   await expect.element(screen.getByRole("button", { name: /Builder/ })).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Explore without AI" }).click();
   expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+  expect(analytics.events.map(({ event }) => event)).toEqual([
+    "onboarding.started",
+    "onboarding.stage_viewed",
+    "onboarding.skipped",
+  ]);
   expect(readAgentNativeAccount).not.toHaveBeenCalled();
   expect(mocks.start).not.toHaveBeenCalled();
 });
@@ -572,6 +589,7 @@ it("hides Explore without AI in the Connect AI modal but keeps it on the full pa
 });
 
 it("hands other harnesses to the Settings provider setup without finishing onboarding", async () => {
+  using analytics = captureOnboarding();
   const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
   await using screen = await render(
@@ -585,6 +603,12 @@ it("hands other harnesses to the Settings provider setup without finishing onboa
     expect(screen.router?.state.location.pathname).toBe("/settings/providers"),
   );
   expect(onDone).not.toHaveBeenCalled();
+  expect(analytics.events.slice(2)).toEqual([
+    {
+      event: "onboarding.plan_selected",
+      properties: { plan: "more_providers", alreadyConnected: false },
+    },
+  ]);
 });
 
 function setupConnectedPlans() {
@@ -598,15 +622,18 @@ function setupConnectedPlans() {
 }
 
 it("shows Continue on both connected plans and retries a failed store transition", async () => {
+  using analytics = captureOnboarding();
   using _bridge = stubGlobal("desktopBridge", setupConnectedPlans());
   const onDone = vi
     .fn()
     .mockRejectedValueOnce(new Error("navigation failed"))
     .mockResolvedValue(undefined);
   await using screen = await render(
-    <AppAtomRegistryProvider>
-      <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
-    </AppAtomRegistryProvider>,
+    <StrictMode>
+      <AppAtomRegistryProvider>
+        <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+      </AppAtomRegistryProvider>
+    </StrictMode>,
   );
   const chatgpt = screen.getByRole("button", { name: /^ChatGPT Connected.*Continue/ });
   const claude = screen.getByRole("button", { name: /^Claude Connected.*Continue/ });
@@ -622,7 +649,14 @@ it("shows Continue on both connected plans and retries a failed store transition
   await expect.element(claude).toBeEnabled();
   await chatgpt.click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
-  expect(onDone.mock.calls).toEqual([["chatgpt"], ["chatgpt"]]);
+  expect(onDone).toHaveBeenCalledTimes(2);
+  expect(analytics.events.map(({ event }) => event)).toEqual([
+    "onboarding.started",
+    "onboarding.stage_viewed",
+    "onboarding.plan_selected",
+    "onboarding.plan_selected",
+    "onboarding.plan_connected",
+  ]);
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
@@ -646,7 +680,7 @@ it.each([
     await expect.element(claude).toHaveFocus();
   }
   await userEvent.keyboard(key);
-  expect(onDone).toHaveBeenCalledExactlyOnceWith(plan);
+  expect(onDone).toHaveBeenCalledExactlyOnceWith({ plan, selection: null });
   await expect.element(chatgpt).toBeDisabled();
   await expect.element(claude).toBeDisabled();
   expect(mocks.start).not.toHaveBeenCalled();
@@ -666,10 +700,28 @@ it("opens the store once after connecting ChatGPT without a second sign-in", asy
   await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
   expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
 
+  // An unrelated account finishing first cannot complete or replace this sign-in.
+  await act(() =>
+    appAtomRegistry.set(bridge.providers, [
+      {
+        ...provider(ProviderInstanceId.make("other"), "codex"),
+        status: "ready",
+        auth: { status: "authenticated" },
+      },
+      provider(codexId, "codex"),
+    ]),
+  );
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+
   await act(() => bridge.callback.resolve(callbackUrl));
-  await vi.waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith("chatgpt"), {
-    timeout: 3500,
-  });
+  await vi.waitFor(
+    () => expect(onDone).toHaveBeenCalledExactlyOnceWith({ plan: "chatgpt", selection: null }),
+    {
+      timeout: 3500,
+    },
+  );
 });
 
 it("clears the macOS traffic-light inset on the Welcome header in fullscreen and restores it on exit", async ({

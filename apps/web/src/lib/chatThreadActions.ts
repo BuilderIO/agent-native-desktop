@@ -5,6 +5,7 @@ import type {
   ModelSelection,
   ProjectId,
   ScopedProjectRef,
+  ServerProvider,
 } from "@t3tools/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
@@ -63,13 +64,14 @@ export function resolveNewThreadModelSelectionOverride(input: {
   );
 }
 
-/** A new source chat keeps the model the user picked last on the same provider; the adaptation
- * model is only its default. */
-export function resolveSourceChatModelSelection(
+export function availableModelSelection(
   picked: ModelSelection | null,
-  adaptation: ModelSelection | null,
+  provider: Pick<ServerProvider, "instanceId" | "models">,
 ): ModelSelection | null {
-  return picked && adaptation && picked.instanceId === adaptation.instanceId ? picked : adaptation;
+  return picked?.instanceId === provider.instanceId &&
+    provider.models.some((model) => !model.isLegacy && model.slug === picked.model)
+    ? picked
+    : null;
 }
 
 export async function startNewChatFromContext(
