@@ -9,6 +9,7 @@ import {
 } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { isLocalWebEditable } from "@t3tools/shared/localWebApps";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 
 export interface StoreApp {
   readonly id: string;
@@ -27,22 +28,11 @@ export interface GitHubCandidate {
   readonly importHint: string;
 }
 
-// Mirrors apps/web/src/components/launcher/{storeHidden,LauncherHome}.ts so hidden apps stay out of chat discovery.
-const HIDDEN_STORE_IDS: ReadonlySet<string> = new Set([
-  "slack-2",
-  "tasks-2",
-  "merge-2",
-  "content-2",
-  "dispatch",
-  "t3",
-]);
-
 const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline: string]>> = {
   "mail-2": ["Communication", "Fully customizable email that syncs with Gmail."],
   "calendar-2": ["Productivity", "Fully customizable calendar that syncs with Google Calendar."],
   clips: ["Communication", "Record your screen and share a walkthrough."],
   design: ["Design", "Build apps on an infinite canvas."],
-  "forms-2": ["Data", "Build a form for a survey, signup or request."],
 };
 
 const workspaceMods: Readonly<Record<string, readonly string[]>> = {
@@ -181,7 +171,7 @@ const univerStoreApps: readonly BaseStoreApp[] = univerStoreEnabled
 const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps ?? []).flatMap(
   (app) => {
     const id = app.catalogId;
-    if (!id || HIDDEN_STORE_IDS.has(id)) return [];
+    if (!id || !firstPartyStoreApps.has(id)) return [];
     const meta = workspaceMeta[id];
     const [category, tagline] = meta ?? ["Workspace", app.description ?? ""];
     return [{ id, name: firstPartyAppName(id, app.displayName), category, tagline }];
@@ -189,9 +179,7 @@ const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps 
 );
 
 const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
-  .filter(
-    (app) => !HIDDEN_STORE_IDS.has(app.id) && Boolean(app.web || isSourceEditableEditor(app.id)),
-  )
+  .filter((app) => app.web || isSourceEditableEditor(app.id))
   .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
 
 function modsFor(id: string): readonly string[] {
@@ -226,7 +214,7 @@ for (const app of [
   ...gatedLocalWebApps,
   ...liveWorkspaceApps,
 ]) {
-  if (HIDDEN_STORE_IDS.has(app.id) || seenIds.has(app.id)) continue;
+  if (app.id === "t3" || seenIds.has(app.id)) continue;
   seenIds.add(app.id);
   dedupedBaseApps.push(app);
 }

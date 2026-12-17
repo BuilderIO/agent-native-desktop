@@ -72,7 +72,7 @@ import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
 import { StoreListings, StoreMods } from "./StoreMods";
-import { hiddenFromStore } from "./storeHidden";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import {
   acquire,
   onStoreOpen,
@@ -655,6 +655,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
   const inStore = page !== "home";
+  const builtin = entries
+    .filter(
+      (app) =>
+        app.appId !== "browser" &&
+        (!inStore || !isWorkspaceApp(app) || firstPartyStoreApps.has(app.catalogId ?? "")),
+    )
+    .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const [destination] = useState(() => storeDestination(requestedDetail));
   const [mod, setMod] = useState(destination.modId);
   const [back] = useState(() =>
@@ -682,12 +689,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 opensWebsite(app) ||
                 library.installed[app.id]))),
       ) ??
-      entries.find(
+      builtin.find(
         (entry) =>
-          !!destination.appId &&
-          entry.catalogId === destination.appId &&
-          !hiddenFromStore(entry.catalogId) &&
-          hasWorkspaceDetail(entry),
+          !!destination.appId && entry.catalogId === destination.appId && hasWorkspaceDetail(entry),
       ) ??
       null,
   );
@@ -712,7 +716,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }
   const detail =
     selection && "appId" in selection
-      ? entries.find(
+      ? builtin.find(
           (entry) => entry.profileId === selection.profileId && hasWorkspaceDetail(entry),
         )
       : selection;
@@ -808,17 +812,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       .toLowerCase()
       .includes(query);
 
-  const builtin = entries
-    .filter(
-      (a) =>
-        a.appId !== "browser" &&
-        !(
-          inStore &&
-          isWorkspaceApp(a) &&
-          (hiddenFromStore(a.catalogId) || a.catalogId === "merge-2" || a.catalogId === "content-2")
-        ),
-    )
-    .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const installed = editors.filter((a) => library.installed[a.id]);
   // A workspace catalog includes every bundled and discovered app, even on first run.
   const added = builtin.filter(
@@ -963,9 +956,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     ) : null;
   const workspace = inStore ? builtin.filter(isWorkspaceApp) : [];
   function modTarget(id: string) {
-    // A mod can belong to a direct-link app such as Docs outside the browse grid.
     const target =
-      entries.find((app) => app.catalogId === id && isWorkspaceApp(app) && !hiddenFromStore(id)) ??
+      workspace.find((app) => app.catalogId === id) ??
       editors.find((app) => app.id === id && canLaunch(app));
     if (!target) return null;
     const bundled = "appId" in target;

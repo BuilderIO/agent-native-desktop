@@ -17,7 +17,6 @@ const collections = [
       "open-webui",
       "syncthing",
       "calendar-2",
-      "content-2",
       "openslide",
       "super-productivity",
       "stackedit",
@@ -54,7 +53,7 @@ const collections = [
   {
     id: "data",
     title: msg("Data and diagrams"),
-    apps: ["dbeaver", "posthog", "forms-2", "mermaid", "graphviz", "markmap", "worldmonitor"],
+    apps: ["dbeaver", "posthog", "mermaid", "graphviz", "markmap", "worldmonitor"],
   },
   {
     id: "creative",
