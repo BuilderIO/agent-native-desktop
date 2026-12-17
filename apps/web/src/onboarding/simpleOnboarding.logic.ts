@@ -10,9 +10,15 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 
+import { availableModelSelection } from "../lib/chatThreadActions";
 import { getOnboardingProviderState } from "./providerReadiness.logic";
 
 export type OnboardingPlanId = "chatgpt" | "claude" | "builder";
+
+export interface OnboardingChoice {
+  readonly plan: OnboardingPlanId;
+  readonly selection: ModelSelection | null;
+}
 
 export type OnboardingPlanStatus = "connected" | "needs-sign-in" | "not-installed" | "checking";
 
@@ -33,13 +39,18 @@ function findPlanProvider(
   driver: ProviderDriverKind,
   defaultInstanceId: ProviderInstanceId,
   providers: ReadonlyArray<ServerProvider>,
+  preferred: ProviderInstanceId | undefined,
 ): ServerProvider | undefined {
+  const candidates = providers.filter(
+    (provider) => provider.driver === driver && provider.availability !== "unavailable",
+  );
+  const ready = candidates.filter((provider) => getOnboardingProviderState(provider) === "ready");
   return (
-    providers.find(
-      (provider) => provider.driver === driver && provider.enabled && provider.status === "ready",
-    ) ??
-    providers.find((provider) => provider.instanceId === defaultInstanceId) ??
-    providers.find((provider) => provider.driver === driver)
+    ready.find((provider) => provider.instanceId === preferred) ??
+    ready[0] ??
+    candidates.find((provider) => provider.instanceId === defaultInstanceId && provider.enabled) ??
+    candidates.find((provider) => provider.enabled) ??
+    candidates[0]
   );
 }
 
@@ -47,6 +58,7 @@ export function deriveOnboardingPlanSummary(
   plan: OnboardingPlanId,
   providers: ReadonlyArray<ServerProvider>,
   providerInstances: Readonly<Record<string, ProviderInstanceConfig | undefined>>,
+  preferred?: ProviderInstanceId,
 ): OnboardingPlanSummary {
   if (plan === "builder") {
     const provider = providers.find(
@@ -71,7 +83,7 @@ export function deriveOnboardingPlanSummary(
   const driver = plan === "chatgpt" ? CODEX_DRIVER : CLAUDE_DRIVER;
   const defaultInstanceId =
     plan === "chatgpt" ? CODEX_DEFAULT_INSTANCE_ID : CLAUDE_DEFAULT_INSTANCE_ID;
-  const provider = findPlanProvider(driver, defaultInstanceId, providers);
+  const provider = findPlanProvider(driver, defaultInstanceId, providers, preferred);
   const readiness = getOnboardingProviderState(provider);
   const status: OnboardingPlanStatus =
     readiness === "ready"
@@ -121,17 +133,17 @@ export function formatInstallProgressPercent(state: ProviderInstallState | null)
 }
 
 export function resolvePreferredModelSelectionForPlan(
-  plan: OnboardingPlanId,
-  providers: ReadonlyArray<ServerProvider>,
-  providerInstances: Readonly<Record<string, ProviderInstanceConfig | undefined>>,
+  summary: OnboardingPlanSummary,
+  preferred: ModelSelection | null,
 ): ModelSelection | null {
-  const summary = deriveOnboardingPlanSummary(plan, providers, providerInstances);
-  const provider = summary.provider;
-  if (!provider || provider.status !== "ready" || !provider.enabled) return null;
-  const model = provider.models.find((entry) => !entry.isCustom) ?? provider.models[0];
-  if (!model) return null;
-  return {
-    instanceId: provider.instanceId,
-    model: model.slug,
-  };
+  const { provider } = summary;
+  if (summary.status !== "connected" || !provider) return null;
+  const saved = availableModelSelection(preferred, provider);
+  if (saved) return saved;
+  const models = provider.models.filter((model) => !model.isLegacy);
+  const model =
+    models.find((entry) => entry.isDefault && !entry.isCustom) ??
+    models.find((entry) => !entry.isCustom) ??
+    models[0];
+  return model ? { instanceId: provider.instanceId, model: model.slug } : null;
 }

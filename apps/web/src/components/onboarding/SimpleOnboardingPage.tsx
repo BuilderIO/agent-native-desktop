@@ -11,6 +11,7 @@ import {
   type EnvironmentId,
   type ProviderAuthState,
   type ProviderInstanceConfig,
+  type ProviderInstanceId,
   ProviderSetupError,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -39,6 +40,8 @@ import {
   currentOnboardingAuth,
   deriveOnboardingPlanSummary,
   formatInstallProgressPercent,
+  resolvePreferredModelSelectionForPlan,
+  type OnboardingChoice,
   type OnboardingPlanId,
   type OnboardingPlanSummary,
 } from "../../onboarding/simpleOnboarding.logic";
@@ -139,7 +142,7 @@ interface SimpleOnboardingPageProps {
   readonly context?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly onExit?: (() => void | Promise<void>) | undefined;
-  readonly onDone: (connectedPlan?: OnboardingPlanId) => void | Promise<void>;
+  readonly onDone: (choice?: OnboardingChoice) => void | Promise<void>;
 }
 
 export function SimpleOnboardingPage({
@@ -154,49 +157,64 @@ export function SimpleOnboardingPage({
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const providerInstances = useEnvironmentSettings(
+  const { providerInstances, defaultModelSelection } = useEnvironmentSettings(
     environmentId,
-    (settings) => settings.providerInstances,
+    (settings) => ({
+      providerInstances: settings.providerInstances,
+      defaultModelSelection: settings.defaultModelSelection,
+    }),
   );
-  const trackedStartRef = useRef(false);
+  const trackedStartRef = useRef<EnvironmentId | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports onboarding funnel progression to external analytics
   useEffect(() => {
-    if (!trackedStartRef.current) {
-      trackedStartRef.current = true;
-      trackDesktopEvent("onboarding.started", { stage: "plan" }, environmentId);
-    }
+    if (trackedStartRef.current === environmentId) return;
+    trackedStartRef.current = environmentId;
+    trackDesktopEvent("onboarding.started", { stage: "plan" }, environmentId);
     trackDesktopEvent("onboarding.stage_viewed", { stage: "plan" }, environmentId);
   }, [environmentId]);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
-  const [startedCliPlans, setStartedCliPlans] = useState<ReadonlySet<OnboardingPlanId>>(
-    () => new Set(),
-  );
+  const [startedCliPlans, setStartedCliPlans] = useState<
+    ReadonlyMap<OnboardingPlanId, ProviderInstanceId>
+  >(() => new Map());
   const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
   const [finishStatus, setFinishStatus] = useState<"idle" | "pending" | "failed">("idle");
   const finishing = finishStatus === "pending";
 
-  const chatgpt = deriveOnboardingPlanSummary("chatgpt", providers, providerInstances);
-  const claude = deriveOnboardingPlanSummary("claude", providers, providerInstances);
-  const summaries: ReadonlyArray<OnboardingPlanSummary> = [chatgpt, claude];
+  const summaries = (["chatgpt", "claude"] as const).map((plan) => {
+    const started = startedCliPlans.get(plan);
+    return deriveOnboardingPlanSummary(
+      plan,
+      started ? providers.filter((provider) => provider.instanceId === started) : providers,
+      providerInstances,
+      defaultModelSelection?.instanceId,
+    );
+  });
 
-  const completeAll = async (plan?: OnboardingPlanId) => {
-    if (finishing) return;
+  const finishingRef = useRef(false);
+  const advanceAfterPlan = async (summary?: OnboardingPlanSummary) => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
     setFinishStatus("pending");
     try {
-      await onDone(plan);
+      await onDone(
+        summary
+          ? {
+              plan: summary.id,
+              selection: resolvePreferredModelSelectionForPlan(summary, defaultModelSelection),
+            }
+          : undefined,
+      );
     } catch {
+      finishingRef.current = false;
       setFinishStatus("failed");
+      return;
     }
-  };
-
-  const advanceAfterPlan = (plan?: OnboardingPlanId) => {
-    if (plan !== undefined) {
-      trackDesktopEvent("onboarding.plan_connected", { plan }, environmentId);
+    if (summary) {
+      trackDesktopEvent("onboarding.plan_connected", { plan: summary.id }, environmentId);
     } else {
       trackDesktopEvent("onboarding.skipped", { stage: "plan" }, environmentId);
     }
-    void completeAll(plan);
   };
 
   const handleSelectPlan = (summary: OnboardingPlanSummary) => {
@@ -209,11 +227,11 @@ export function SimpleOnboardingPage({
       environmentId,
     );
     if (summary.status === "connected") {
-      advanceAfterPlan(summary.id);
+      void advanceAfterPlan(summary);
       return;
     }
     if (summary.id !== "builder") {
-      setStartedCliPlans((plans) => new Set(plans).add(summary.id));
+      setStartedCliPlans((plans) => new Map(plans).set(summary.id, summary.instanceId));
     }
     setFinishStatus("idle");
     setActivePlan(summary.id);
@@ -297,13 +315,9 @@ export function SimpleOnboardingPage({
               </div>
             </>
           ) : null}
-          {(
-            [
-              ["chatgpt", chatgpt],
-              ["claude", claude],
-            ] as const
-          ).map(([plan, summary]) => {
-            if (!startedCliPlans.has(plan)) return null;
+          {summaries.map((summary) => {
+            const plan = summary.id;
+            if (plan === "builder" || !startedCliPlans.has(plan)) return null;
             return (
               <div
                 key={plan + ":" + summary.instanceId}
@@ -318,13 +332,13 @@ export function SimpleOnboardingPage({
                   onBack={() => setActivePlan(null)}
                   onCancel={() => {
                     setStartedCliPlans((plans) => {
-                      const remaining = new Set(plans);
+                      const remaining = new Map(plans);
                       remaining.delete(plan);
                       return remaining;
                     });
                     setActivePlan(null);
                   }}
-                  onConnected={() => advanceAfterPlan(plan)}
+                  onConnected={() => void advanceAfterPlan(summary)}
                   onChooseAnother={activePlan === plan ? undefined : () => setActivePlan(null)}
                 />
               </div>
@@ -342,7 +356,7 @@ export function SimpleOnboardingPage({
             size="xs"
             variant="ghost-subtle"
             disabled={finishing}
-            onClick={() => advanceAfterPlan()}
+            onClick={() => void advanceAfterPlan()}
           >
             <T>Explore without AI</T>
           </Button>

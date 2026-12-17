@@ -24,6 +24,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import {
+  CLAUDE_PROVIDER,
   CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -203,18 +204,18 @@ it("Connect AI opens the shared modal, keeps the unsent message, and sends it on
   await expect.element(dialog.getByText("Claude", { exact: true })).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: /Builder/ })).not.toBeInTheDocument();
   expect(chat.router.state.location.pathname).toBe("/draft/connect-ai-round-trip");
-  setFakeProviders([CODEX_PROVIDER], instances);
-  await dialog.getByRole("button", { name: /ChatGPT.*Connected.*Continue/ }).click();
+  setFakeProviders([CODEX_PROVIDER, CLAUDE_PROVIDER], instances);
+  await dialog.getByRole("button", { name: /Claude.*Connected.*Continue/ }).click();
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(chat.editor).toHaveTextContent("Keep me");
-  await vi.waitFor(() => expect(pickerLabel()).toBe("6.2 Sol"));
+  await vi.waitFor(() => expect(pickerLabel()).toContain("Opus"));
   await userEvent.click(chat.editor);
   await userEvent.keyboard("{End}{Enter}");
 
   await vi.waitFor(() => expect(chat.launched).toHaveLength(1));
   expect(chat.launched[0]).toMatchObject({
     text: "Keep me",
-    modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
+    modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
   });
 });
 
@@ -231,7 +232,10 @@ it("a background action opens the same modal with its context and resumes once A
   setFakeProviders([CODEX_PROVIDER], instances);
   await dialog.getByRole("button", { name: /ChatGPT.*Connected.*Continue/ }).click();
   await expect.element(dialog).not.toBeInTheDocument();
-  expect(resume).toHaveBeenCalledExactlyOnceWith("chatgpt");
+  expect(resume).toHaveBeenCalledExactlyOnceWith("chatgpt", {
+    instanceId: "codex",
+    model: "gpt-6.2-sol",
+  });
 });
 
 it("renders the first assistant answer exactly once after ChatGPT connects with stubbed auth", async () => {

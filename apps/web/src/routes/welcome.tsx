@@ -1,6 +1,5 @@
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../lib/analytics";
-import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts";
 import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -8,15 +7,11 @@ import * as Schema from "effect/Schema";
 
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
-import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
+import { useUpdateEnvironmentSettings } from "../hooks/useSettings";
 import { setExploringWithoutAI, finishStoreOnboarding } from "../lib/appLauncher";
 import { completeOnboarding } from "../onboarding/firstRun";
-import {
-  resolvePreferredModelSelectionForPlan,
-  type OnboardingPlanId,
-} from "../onboarding/simpleOnboarding.logic";
+import type { OnboardingChoice } from "../onboarding/simpleOnboarding.logic";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
-import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "../state/server";
 
 const decodeEnvironmentId = Schema.decodeOption(EnvironmentId);
 
@@ -52,37 +47,26 @@ function WelcomeRouteView() {
 
 function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const navigate = useNavigate();
-  const providers =
-    useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const providerInstances = useEnvironmentSettings(
-    environmentId,
-    (settings) => settings.providerInstances,
-  );
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
 
-  const handleDone = async (connectedPlan?: OnboardingPlanId) => {
-    trackDesktopEvent(
-      "onboarding.completed",
-      {
-        ...(connectedPlan !== undefined ? { plan: connectedPlan } : {}),
-        exploredWithoutAi: connectedPlan === undefined,
-      },
-      environmentId,
+  const handleDone = async (choice?: OnboardingChoice) => {
+    setExploringWithoutAI(choice === undefined);
+    markStoreStep(choice ? "ai-connected" : "explore");
+    const saved = await completeOnboarding().then(
+      () => true,
+      () => false,
     );
-    setExploringWithoutAI(connectedPlan === undefined);
-    markStoreStep(connectedPlan ? "ai-connected" : "explore");
-    await completeOnboarding().catch(() => undefined);
-    if (connectedPlan !== undefined) {
-      const preferredModel = resolvePreferredModelSelectionForPlan(
-        connectedPlan,
-        providers,
-        providerInstances,
-      );
-      if (preferredModel !== null) {
-        updateEnvironmentSettings({ defaultModelSelection: preferredModel });
-      }
+    if (choice?.selection) {
+      updateEnvironmentSettings({ defaultModelSelection: choice.selection });
     }
     await navigate({ to: "/", hash: finishStoreOnboarding() ? "store" : "", replace: true });
+    if (saved) {
+      trackDesktopEvent(
+        "onboarding.completed",
+        choice ? { plan: choice.plan, exploredWithoutAi: false } : { exploredWithoutAi: true },
+        environmentId,
+      );
+    }
   };
 
   return <SimpleOnboardingPage environmentId={environmentId} onDone={handleDone} />;

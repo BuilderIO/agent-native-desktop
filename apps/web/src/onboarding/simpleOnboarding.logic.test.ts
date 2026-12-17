@@ -195,9 +195,61 @@ describe("resolvePreferredModelSelectionForPlan", () => {
       }),
     ];
 
-    expect(resolvePreferredModelSelectionForPlan("claude", providers, {})).toEqual({
+    expect(
+      resolvePreferredModelSelectionForPlan(
+        deriveOnboardingPlanSummary("claude", providers, {}),
+        null,
+      ),
+    ).toEqual({
       instanceId: ProviderInstanceId.make("claudeAgent"),
       model: "claude-sonnet-4-6",
     });
   });
 });
+
+it.each([
+  ["chatgpt", "codex"],
+  ["claude", "claudeAgent"],
+] as const)(
+  "continues on the eligible %s account with its saved model and options",
+  (plan, driver) => {
+    const model = (slug: string) => ({ slug, name: slug, isCustom: false, capabilities: null });
+    const first = makeProvider({
+      instanceId: ProviderInstanceId.make(driver),
+      driver: ProviderDriverKind.make(driver),
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      models: [model("first")],
+    });
+    const other = {
+      ...first,
+      instanceId: ProviderInstanceId.make("work"),
+      models: [model("base"), model("picked")],
+    };
+    const saved = {
+      instanceId: other.instanceId,
+      model: "picked",
+      options: [{ id: "effort", value: "medium" }],
+    };
+    const summary = deriveOnboardingPlanSummary(plan, [first, other], {}, saved.instanceId);
+    expect(summary.instanceId).toBe(other.instanceId);
+    expect(resolvePreferredModelSelectionForPlan(summary, saved)).toEqual(saved);
+    expect(resolvePreferredModelSelectionForPlan(summary, { ...saved, model: "removed" })).toEqual({
+      instanceId: other.instanceId,
+      model: "base",
+    });
+    for (const stale of [
+      { ...other, enabled: false },
+      { ...other, availability: "unavailable" as const },
+      { ...other, installed: false },
+      { ...other, auth: { status: "unauthenticated" as const } },
+    ]) {
+      const fallback = deriveOnboardingPlanSummary(plan, [stale, first], {}, saved.instanceId);
+      expect(resolvePreferredModelSelectionForPlan(fallback, saved)).toEqual({
+        instanceId: first.instanceId,
+        model: "first",
+      });
+    }
+  },
+);
