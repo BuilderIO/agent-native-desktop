@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 000000000..99973f424
+index 000000000..e94d5090b
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,491 @@
+@@ -0,0 +1,508 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -202,10 +202,12 @@ index 000000000..99973f424
 +  const elements = app.scene.getElementsIncludingDeleted();
 +  const appState = app.state;
 +  const area = getCodeWindowPlacementArea(app, appState);
++  // A window never asks for more room than the clear area beside the palette and tool strip.
 +  const width = Math.round(
 +    Math.min(
 +      MAX_AGENT_WINDOW_WIDTH,
 +      Math.max(MIN_AGENT_WINDOW_WIDTH, input.width ?? area.width),
++      area.width,
 +    ),
 +  );
 +  const base = {
@@ -241,6 +243,19 @@ index 000000000..99973f424
 +  await Fonts.loadElementsFonts(created);
 +  // The editor may have unmounted while the fonts loaded; never write to a stale target.
 +  assertMounted(app);
++  // The asked-for spot stays. When it sits outside the clear area, scroll the view (same zoom) so
++  // the window shows between the palette and the right edge instead of off screen or under it.
++  const box = created.find((element) => element.id === containerId)!;
++  const live = getCodeWindowPlacementArea(app, app.state).viewport;
++  const shift = (start: number, size: number, from: number, span: number) => {
++    const past = start + size - (from + span);
++    const moved = past > 0 ? -past : 0;
++    return start + moved < from ? from - start : moved;
++  };
++  const scrollX =
++    app.state.scrollX + shift(box.x, box.width, live.x, live.width);
++  const scrollY =
++    app.state.scrollY + shift(box.y, box.height, live.y, live.height);
 +  app.syncActionResult({
 +    elements: syncInvalidIndices([
 +      ...app.scene.getElementsIncludingDeleted(),
@@ -248,6 +263,8 @@ index 000000000..99973f424
 +    ]),
 +    appState: {
 +      ...app.state,
++      scrollX,
++      scrollY,
 +      selectedElementIds: { [containerId]: true },
 +      editingGroupId: null,
 +      selectedGroupIds: {},
@@ -2378,10 +2395,10 @@ index a7570862d..e5666c022 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..aa37c5ae0
+index 000000000..270779f2a
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,917 @@
+@@ -0,0 +1,993 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
@@ -2390,6 +2407,7 @@ index 000000000..aa37c5ae0
 +import { actionInsertCodeWindow } from "../actions/actionCodeWindow";
 +import {
 +  CODE_WINDOW_BOTTOM_INSET,
++  CODE_WINDOW_PALETTE_INSET,
 +  CODE_WINDOW_RIGHT_INSET,
 +  CODE_WINDOW_TOOLBAR_INSET,
 +  createCodeWindowElements,
@@ -2738,6 +2756,81 @@ index 000000000..aa37c5ae0
 +      API.setElements([]);
 +    };
 +
++    describe("at an explicit position in a narrow view", () => {
++      const inSafeArea = (box: {
++        x: number;
++        y: number;
++        width: number;
++        height: number;
++      }) => {
++        const zoom = h.state.zoom.value;
++        const screen = {
++          left: (box.x + h.state.scrollX) * zoom,
++          right: (box.x + box.width + h.state.scrollX) * zoom,
++          top: (box.y + h.state.scrollY) * zoom,
++          bottom: (box.y + box.height + h.state.scrollY) * zoom,
++        };
++        expect(screen.left).toBeGreaterThanOrEqual(CODE_WINDOW_PALETTE_INSET);
++        expect(screen.right).toBeLessThanOrEqual(
++          h.state.width - CODE_WINDOW_RIGHT_INSET,
++        );
++        expect(screen.top).toBeGreaterThanOrEqual(CODE_WINDOW_TOOLBAR_INSET);
++        expect(screen.bottom).toBeLessThanOrEqual(
++          h.state.height - CODE_WINDOW_BOTTOM_INSET,
++        );
++      };
++      const first = async () => {
++        act(() => {
++          h.setState({ width: 840, height: 900 });
++        });
++        API.setElements([]);
++        let created: { id: string; textId: string } | undefined;
++        await act(async () => {
++          created = await capability().create({ language: "typescript", code });
++        });
++        return h.elements.find((el) => el.id === created!.id)!;
++      };
++
++      it("scrolls a second window asked for to the right of the first into view", async () => {
++        const one = await first();
++        const zoom = h.state.zoom.value;
++        let created: { id: string; textId: string } | undefined;
++        await act(async () => {
++          created = await capability().create({
++            language: "typescript",
++            code,
++            x: one.x + one.width + 40,
++            y: one.y,
++            width: 620,
++          });
++        });
++        const two = h.elements.find((el) => el.id === created!.id)!;
++        expect(two.x).toBe(one.x + one.width + 40);
++        expect(two.y).toBe(one.y);
++        expect(h.state.zoom.value).toBe(zoom);
++        inSafeArea(two);
++      });
++
++      it("scrolls a window asked for under the properties palette clear of it", async () => {
++        const one = await first();
++        const zoom = h.state.zoom.value;
++        const x = -h.state.scrollX + 20 / zoom;
++        let created: { id: string; textId: string } | undefined;
++        await act(async () => {
++          created = await capability().create({
++            language: "typescript",
++            code,
++            x,
++            y: one.y + one.height + 40,
++          });
++        });
++        const two = h.elements.find((el) => el.id === created!.id)!;
++        expect(two.x).toBe(x);
++        expect(h.state.zoom.value).toBe(zoom);
++        inSafeArea(two);
++      });
++    });
++
 +    it("creates a genuine Code window as one undoable step", async () => {
 +      clearBoard();
 +      expect(capability().version).toBe(1);
@@ -2844,15 +2937,15 @@ index 000000000..aa37c5ae0
 +        placed = await capability().create({
 +          language: "rust",
 +          code,
-+          x: 120,
++          x: 240,
 +          y: 340,
-+          width: 400,
++          width: 240,
 +        });
 +      });
 +      expect(h.elements.find((el) => el.id === placed!.id)).toMatchObject({
-+        x: 120,
++        x: 240,
 +        y: 340,
-+        width: 400,
++        width: 240,
 +      });
 +      const first = insertCodeWindow();
 +      let second: { id: string; textId: string } | undefined;
