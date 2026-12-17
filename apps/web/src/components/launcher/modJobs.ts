@@ -1,4 +1,4 @@
-import type { ReviewedFailure } from "@t3tools/contracts";
+import type { ReviewedAttempt, ReviewedFailure } from "@t3tools/contracts";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { msg } from "gt-react";
@@ -7,9 +7,8 @@ import { useSyncExternalStore } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";
 
 /**
- * One job per explicit mod install batch or update. The installer lives in the desktop main
- * process and has no job id, so the web side mints one, follows the installer's status and
- * keeps this snapshot. The failure kind maps to a fixed sentence; `detail` keeps a short
+ * A chat job survives retries. Each accepted change has its own Electron attempt ID.
+ * Older hosts expose only catalog state. The failure kind maps to a fixed sentence; `detail` keeps a short
  * installer error for the agent prompt only, never the Updates list.
  */
 export type ModJobKind = "install" | "update" | "t3-update";
@@ -30,6 +29,7 @@ export type ModJobItem = {
   name: string;
   phase: ModJobPhase;
   savedForReopen?: boolean;
+  attemptId?: string | undefined;
   failure?: ModJobFailureKind | undefined;
   detail?: string | undefined;
 };
@@ -60,6 +60,7 @@ export type InstallerItem = {
   name: string;
   installed: boolean;
   reopenRequired?: boolean;
+  attempt?: ReviewedAttempt;
   phase: "idle" | ModJobPhase;
   error?: string;
   failure?: ReviewedFailure;
@@ -168,9 +169,18 @@ function newJob(
 /** Folds the installer's status into a job; returns the same object when nothing changed. */
 export function observe(job: ModJob, status: InstallerStatus, now = Date.now()): ModJob {
   if (job.status !== "running") return job;
-  const items = job.items.map((item): ModJobItem => {
-    const live = status.items.find((candidate) => candidate.id === item.id);
-    if (!live) return item;
+  const items = job.items.map((previous): ModJobItem => {
+    const live = status.items.find(
+      (candidate) =>
+        candidate.id === previous.id ||
+        (candidate.attempt?.requestedId === previous.id &&
+          candidate.attempt.operation === "update"),
+    );
+    if (!live) return previous;
+    const attempt = live.attempt;
+    if (attempt && previous.attemptId && previous.attemptId !== attempt.id)
+      return { ...previous, phase: "cancelled" };
+    const item = attempt ? { ...previous, attemptId: attempt.id, id: live.id } : previous;
     if (live.installed && live.reopenRequired && live.phase === "installed")
       return { ...item, phase: "installed", savedForReopen: true };
     if (live.phase === "failed" || (live.phase === "idle" && status.interrupted?.has(item.id))) {
@@ -283,6 +293,7 @@ function parseJob(value: unknown): ModJob | null {
       isText(item.id) &&
       isText(item.appId) &&
       isText(item.name) &&
+      (item.attemptId === undefined || isText(item.attemptId)) &&
       PHASES.includes(item.phase),
   );
   if (!items.length && job.kind !== "t3-update") return null;
@@ -397,7 +408,13 @@ export function createModJobStore(
         failure: undefined,
         items: job.items.map((item) =>
           retryable(item) && (ids.length ? ids.includes(item.id) : item.phase === "failed")
-            ? { ...item, name: displayName(item), phase: "waiting", failure: undefined }
+            ? {
+                ...item,
+                name: displayName(item),
+                phase: "waiting",
+                failure: undefined,
+                attemptId: undefined,
+              }
             : item,
         ),
         updatedAt: Date.now(),
@@ -405,9 +422,25 @@ export function createModJobStore(
       return jobs.find((job) => job.id === previous.id);
     },
     observe(status: InstallerStatus) {
+      const activated = (item: ModJobItem) =>
+        item.savedForReopen &&
+        item.attemptId &&
+        status.items.some(
+          (row) =>
+            row.id === item.id &&
+            row.attempt?.id === item.attemptId &&
+            row.attempt?.phase === "activated",
+        );
       for (const job of jobs) {
         if (job.status === "running" && job.kind !== "t3-update") {
           patch(job.id, (j) => observe(j, status));
+        } else if (job.status === "succeeded" && !job.superseded && job.items.some(activated)) {
+          patch(job.id, (j) => ({
+            ...j,
+            items: j.items.map((item) =>
+              activated(item) ? { ...item, savedForReopen: false } : item,
+            ),
+          }));
         } else if (
           !status.busy &&
           job.status === "succeeded" &&
