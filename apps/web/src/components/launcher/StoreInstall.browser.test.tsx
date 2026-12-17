@@ -524,15 +524,15 @@ it("opens the Store on Discover with its four tabs and no duplicate My Apps butt
     .not.toBeInTheDocument();
 });
 
-it("sends each Discover See all link to its full list", async () => {
+it("sends each Discover View all link to its full list", async () => {
   await using screen = await renderStore("store");
-  await screen.getByRole("button", { name: "See all mods" }).click();
+  await screen.getByRole("button", { name: "View all mods" }).click();
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))
     .toHaveAttribute("aria-selected", "true");
   await screen.getByRole("tab", { name: "Discover" }).click();
   await screen
-    .getByRole("button", { name: /^See all .* apps$/ })
+    .getByRole("button", { name: /^View all .* apps$/ })
     .first()
     .click();
   await expect
@@ -562,7 +562,7 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
     await page.viewport(1100, 700);
     await using screen = await renderStore("home", entries, open);
     const t3 = screen.getByRole("button", { name: "T3", exact: true });
-    const docs = screen.getByRole("button", { name: "Agent Native Docs", exact: true });
+    const docs = screen.getByRole("button", { name: "Agent-Native Docs", exact: true });
     source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
     await t3.click();
     await expect.element(t3).toHaveAttribute("aria-busy", "true");
@@ -987,24 +987,24 @@ it("features real workspace previews and drills into the chosen app category", a
     expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["t3", "excalidraw"]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  await screen.getByRole("button", { name: "See all Communication apps" }).click();
+  await screen.getByRole("button", { name: "View all Communication apps" }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Mail .*Framework .*GitHub stars/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail .*GitHub stars/ }))
     .toBeVisible();
-  await screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }).click();
+  await screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }).click();
   await expect
-    .element(screen.getByRole("heading", { name: "About Agent Native Mail" }))
+    .element(screen.getByRole("heading", { name: "About Agent-Native Mail" }))
     .toBeVisible();
   await expect
-    .element(screen.getByText("Communication · Fully customizable email that syncs with Gmail."))
+    .element(screen.getByText("Fully customizable email that syncs with Gmail.").first())
     .toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }))
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: /^Team Chat / })).not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "All apps", exact: true }).click();
   expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
@@ -1037,7 +1037,7 @@ it("features real workspace previews and drills into the chosen app category", a
   await page.getByRole("option", { name: "Name", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .toBeVisible();
 });
 
@@ -1052,7 +1052,7 @@ it("shows the connected service in narrow workspace search results", async () =>
   ] as const) {
     await screen.getByRole("searchbox").fill(query);
     const row = screen.getByRole("button", {
-      name: new RegExp("^Agent Native " + app + " .*" + query),
+      name: new RegExp("^Agent-Native " + app + " .*" + query),
     });
     await expect.element(row).toBeVisible();
     const subtitle = row.getByText(new RegExp(query)).element();
