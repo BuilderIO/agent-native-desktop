@@ -799,6 +799,34 @@ describe("agent_native_create_content", () => {
       }
     }),
   );
+  it.effect("tells the model a busy editor is busy, not that approval was missing", () =>
+    Effect.gen(function* () {
+      for (const [reason, busy] of [
+        ["post-busy", true],
+        ["dialog-declined", false],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              const created = yield* call("agent_native_create_content", input);
+              const updated = yield* call("agent_native_update_elements", {
+                elements: [{ id: "a", text: "Hi" }],
+              });
+              for (const result of [created, updated]) {
+                expect(result.structuredContent).toMatchObject({ applied: false });
+                const message = text(result);
+                expect(message.includes("busy")).toBe(busy);
+                expect(/approval|not confirmed|unconfirmed/i.test(message)).toBe(!busy);
+              }
+            }),
+          [],
+          undefined,
+          { paneResponse: () => ({ applied: false, reason }) },
+        );
+      }
+    }),
+  );
   it.effect(
     "requires confirmation under a restricted ceiling and never trusts a missing receipt",
     () =>
