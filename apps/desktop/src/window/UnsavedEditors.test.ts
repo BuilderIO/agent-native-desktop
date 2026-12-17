@@ -105,6 +105,8 @@ describe("quit with unsaved editors", () => {
     ["a background PdfCraft document that reports nothing", [figcraft(), craft("pdfcraft")]],
     ["a GridCraft workbook that reports nothing", [craft("gridcraft")]],
     ["a DeckCraft deck that reports nothing", [craft("deckcraft")]],
+    ["an OpenPencil design that reports nothing", [craft("openpencil")]],
+    ["a background Open Slide deck that reports nothing", [figcraft(), craft("openslide")]],
   ] as const)("warns that %s may have unsaved changes", async (_name, frames) => {
     host([...frames]);
     const cancel = choose(0);
@@ -268,6 +270,8 @@ describe("window close with unsaved editors", () => {
     ["a background photo copy", [figcraft(), copy()]],
     ["stock FigCraft that reports nothing", [figcraft(null)]],
     ["a dirty FigCraft document", [figcraft("true")]],
+    ["an OpenPencil design that reports nothing", [craft("openpencil")]],
+    ["an Open Slide deck that reports nothing", [craft("openslide")]],
   ] as const)(
     "keeps the window with %s on Cancel and closes it after Discard",
     async (_name, frames) => {
