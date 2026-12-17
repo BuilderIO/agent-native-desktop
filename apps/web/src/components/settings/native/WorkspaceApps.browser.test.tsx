@@ -954,6 +954,73 @@ it("offers Retry for a crash loop and reloads the dead pane when the app is open
   expect(appSurface(screen.container, mail).querySelector('[role="alert"]')).toBeNull();
 });
 
+it("moves keyboard focus onto Retry when the active pane's guest keeps crashing", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  Object.assign(guest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  const sidebar = document.createElement("button");
+  document.body.append(sidebar);
+  sidebar.focus();
+  try {
+    await act(async () => {
+      crashGuest(guest);
+      crashGuest(guest);
+    });
+    const retry = appSurface(screen.container, mail).querySelector<HTMLButtonElement>(
+      '[role="alert"] button',
+    )!;
+    expect(retry.textContent).toBe("Retry");
+    expect(document.activeElement).toBe(retry);
+  } finally {
+    sidebar.remove();
+  }
+});
+
+it("does not take focus for a crashed pane that is behind another app", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const calendar = entries[1]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const mailGuest = loadedGuest(screen.container, mail);
+  Object.assign(mailGuest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  await readyGuest(screen.container, calendar);
+  const sidebar = document.createElement("button");
+  document.body.append(sidebar);
+  sidebar.focus();
+  try {
+    await act(async () => {
+      crashGuest(mailGuest);
+      crashGuest(mailGuest);
+    });
+    const retry = appSurface(screen.container, mail).querySelector<HTMLButtonElement>(
+      '[role="alert"] button',
+    )!;
+    expect(retry.textContent).toBe("Retry");
+    expect(document.activeElement).toBe(sidebar);
+  } finally {
+    sidebar.remove();
+  }
+});
+
 it("keeps a painted page visible behind a progress bar across cross-document navigations and ignores stale paints", async () => {
   installBridge();
   const entry = entries[0]!;
