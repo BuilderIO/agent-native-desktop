@@ -359,6 +359,12 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
   }
 }
 
+const craftNames: Record<string, string> = {
+  wordcraft: "WordCraft",
+  deckcraft: "DeckCraft",
+  gridcraft: "GridCraft",
+};
+
 async function sceneRequest(
   input: SceneRequest,
   visible: () => boolean,
@@ -366,9 +372,9 @@ async function sceneRequest(
   summary: string,
 ) {
   const id = activeEditorChat();
-  // Documents take reads and text edits; only the drawing board also takes colors.
+  // Documents, decks and sheets take reads and text edits; only the drawing board also takes colors.
   if (
-    !(id === "excalidraw" || (id === "wordcraft" && input.operation !== "setBackground")) ||
+    !(id === "excalidraw" || (craftNames[id ?? ""] && input.operation !== "setBackground")) ||
     !visible()
   )
     return { ok: false };
@@ -377,9 +383,7 @@ async function sceneRequest(
   if (!bridge || !frame || !bridge.canvas) return { ok: false };
   if (confirm) {
     const expires = Date.now() + 50000;
-    const approved = await requestConfirmDialog(
-      (id === "wordcraft" ? "WordCraft" : "Excalidraw") + "\n" + summary,
-    );
+    const approved = await requestConfirmDialog((craftNames[id] ?? "Excalidraw") + "\n" + summary);
     if (!approved || Date.now() > expires) return { ok: false };
   }
   if (
@@ -444,7 +448,12 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const drawing = isDrawingFrame(app, url);
   if (
     !drawing &&
-    ((app !== "figcraft" && app !== "photocraft" && app !== "posthog" && app !== "wordcraft") ||
+    ((app !== "figcraft" &&
+      app !== "photocraft" &&
+      app !== "posthog" &&
+      app !== "wordcraft" &&
+      app !== "deckcraft" &&
+      app !== "gridcraft") ||
       url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;
