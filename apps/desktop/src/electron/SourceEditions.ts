@@ -675,7 +675,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       if (merged) {
         if ((await candidate.snapshot()) !== merged)
           throw new Error("The update changed during setup.");
-        saved = await candidate.build(merged, undefined, []);
+        const mods = await carryAdapted(
+          await readAdapted(state.saved && dir(state.saved)),
+          candidate,
+          merged,
+        );
+        saved = await candidate.build(merged, undefined, mods);
       }
       await candidate.assertClean(saved);
       await old.assertClean(state.saved);

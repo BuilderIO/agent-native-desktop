@@ -938,9 +938,12 @@ export function createSourceLauncher(
       reportReplay("failed");
     }
   };
+  async function checkOnOpen() {
+    await updates.onOpen(() => withLocalModWork(() => upgrade(true)));
+    refreshSidebar?.();
+  }
   const launched = (current: NodeFS.Stats, previous: NodeFS.Stats) => {
-    if (current.mtimeMs > previous.mtimeMs && shellWindow && !disposed)
-      void updates.onOpen(() => withLocalModWork(() => upgrade(true)));
+    if (current.mtimeMs > previous.mtimeMs && shellWindow && !disposed) void checkOnOpen();
   };
   const store = createSourceModStore();
   const editorFiles = createEditorModFile();
@@ -999,36 +1002,48 @@ export function createSourceLauncher(
     pendingClient = undefined;
     clearTimeout(activationTimer);
     activationTimer = undefined;
+    refreshSidebar = undefined;
     const closing = view?.dispose();
     view = undefined;
     previewing = false;
     await Promise.all([host.stop(), closing]);
     await appearance.drain();
   }
+  let refreshSidebar: (() => void) | undefined;
   let openingCustomClient = false;
   async function load(
     path?: string,
-    options: T3OpenOptions = {},
+    { preview = false, ...options }: T3OpenOptions & { preview?: boolean } = {},
     onClientFailure?: (error: unknown) => Promise<void>,
   ) {
     if (closeRequested) return;
+    refreshSidebar = undefined;
     openingCustomClient = !!path;
-    view ??= createT3View({
-      async bind(contents, guestOrigin) {
-        await appearance.bind(contents, guestOrigin);
-        if (!openingCustomClient || contents.isDestroyed()) return;
-        const available = await Promise.all([editions.status(), updates.status()]).then(
-          ([status, release]) => !!status.updatePending || !!release.available,
-          () => false,
-        );
-        if (contents.isDestroyed()) return;
-        bindSidebarUpdate(contents, guestOrigin, sidebarUpdateScript(available), () =>
-          requestT3Update(
-            () => !contents.isDestroyed() && contents.getURL().startsWith(guestOrigin + "/"),
-          ),
-        );
+    view ??= createT3View(
+      {
+        async bind(contents, guestOrigin) {
+          await appearance.bind(contents, guestOrigin);
+          if (!openingCustomClient || contents.isDestroyed()) return;
+          refreshSidebar = bindSidebarUpdate(
+            contents,
+            guestOrigin,
+            async () => {
+              const available = await Promise.all([editions.status(loaded), updates.status()]).then(
+                ([status, release]) =>
+                  !!status.updatePending || !!status.reopenRequired || !!release.available,
+                () => false,
+              );
+              return sidebarUpdateScript(available);
+            },
+            () =>
+              requestT3Update(
+                () => !contents.isDestroyed() && contents.getURL().startsWith(guestOrigin + "/"),
+              ),
+          );
+        },
       },
-    });
+      NodePath.join(root, "t3-host", "electron"),
+    );
     loaded = undefined;
     // A download or server failure happens before the client runs. Switching editions cannot fix it.
     const url = await host.open(path, options).catch(async (error: unknown) => {
@@ -1037,7 +1052,8 @@ export function createSourceLauncher(
     });
     if (closeRequested) return;
     try {
-      if (path && pendingClient?.clientDir === path) await view.load(url, path);
+      if (preview) await view.load(url, undefined, { preview: true });
+      else if (path && pendingClient?.clientDir === path) await view.load(url, path);
       else await view.load(url);
       if (closeRequested || disposed) return;
       loaded = { clientDir: path };
@@ -1482,8 +1498,11 @@ export function createSourceLauncher(
         // A failed first load may already have restored the verified predecessor.
         if (!updateError) await refreshStandalone(true);
         if (automatic && !updateError) reportReplay("succeeded");
+      } else if (current?.saved && !current.preview && !current.updatePending) {
+        // An interrupted Mac app replacement can outlive a successful source update.
+        await refreshStandalone(true);
       }
-      return true;
+      return !automatic || !updateError;
     } catch (error) {
       logT3UpdateFailure(error);
       updateError = "Could not update the saved edition.";
@@ -2759,6 +2778,7 @@ export function createSourceLauncher(
           : frequency
             ? await updates.setSchedule(frequency)
             : await updates.status();
+      if (frequency === "now") refreshSidebar?.();
       return { ...result, version: host.activeVersion?.() ?? version };
     }
     if (action === "status") return details();
@@ -2882,7 +2902,7 @@ export function createSourceLauncher(
             retryStartup: retryStartup === true,
             deferMacAgents: deferMacAgents === true,
           });
-          void updates.onOpen(() => withLocalModWork(() => upgrade(true)));
+          void checkOnOpen();
           return { version: host.activeVersion?.() ?? version };
         case "close":
           await close();
@@ -2960,7 +2980,7 @@ export function createSourceLauncher(
           if (installing?.patch !== reviewedPatch) installing = undefined;
           const candidate = await editions.preview(reviewedPatch);
           try {
-            await load(candidate);
+            await load(candidate, { preview: true });
             previewing = true;
           } catch (error) {
             await production();
@@ -3112,7 +3132,7 @@ export function createSourceLauncher(
       const blocked = () =>
         busy || updating || previewing || installer.active("t3") || host.workActive();
       try {
-        const status = await editions.status();
+        const status = await editions.status(loaded);
         if (!current()) return;
         if (blocked() || status.preview) {
           await ask("T3 is busy", "Finish your current task or changes before updating.");
@@ -3139,7 +3159,27 @@ export function createSourceLauncher(
               await ask("Update queued", "T3 (Custom) will restart when its work finishes.");
             return;
           }
-          const { available } = await updates.check();
+          if (status.reopenRequired && loaded) {
+            if (
+              (await ask(
+                "Reopen T3?",
+                "Your updated version is ready. Reopen T3 to use it with your mods.",
+                true,
+              )) &&
+              !blocked()
+            )
+              await handle({ action: "reopenT3" }, owner);
+            return;
+          }
+          const release = await updates.check().catch(() => undefined);
+          if (!release) {
+            await ask(
+              "Could not check for T3 updates",
+              "Check your connection and try again. Your current version and mods are unchanged.",
+            );
+            return;
+          }
+          const { available } = release;
           await ask(
             available ? `T3 ${available} has been released` : "T3 is up to date",
             available

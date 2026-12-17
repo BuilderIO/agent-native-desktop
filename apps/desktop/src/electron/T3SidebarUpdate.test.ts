@@ -9,7 +9,9 @@ it("mounts once beside existing sidebar controls, ignores synthetic clicks and f
       '<div data-sidebar="footer"><ul data-sidebar="menu"><li>Settings</li></ul></div>';
   };
   mount();
+  const previous = sidebarUpdate(false);
   const clicked = sidebarUpdate(true);
+  expect(await previous).toBe(false);
   const button = () =>
     document.querySelector<HTMLButtonElement>('button[aria-label="T3 update available"]');
   expect(button()).toBeTruthy();
@@ -39,7 +41,7 @@ it("routes only a current custom guest click and drops stale results after navig
     executeJavaScriptInIsolatedWorld: execute,
   } as unknown as Electron.WebContents;
   const request = vi.fn(async () => {});
-  bindSidebarUpdate(contents, origin, "fixture", request);
+  bindSidebarUpdate(contents, origin, async () => "fixture", request);
   loaded();
   await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(2));
   expect(request).toHaveBeenCalledOnce();
@@ -51,19 +53,64 @@ it("routes only a current custom guest click and drops stale results after navig
   expect(execute).toHaveBeenCalledTimes(2);
 });
 
+it("ignores an obsolete status read that finishes after a newer update", async () => {
+  let load = () => {};
+  const initial = Promise.withResolvers<string>();
+  const execute = vi.fn(async () => false);
+  const contents = {
+    on: (event: string, handler: () => void) => {
+      if (event === "did-finish-load") load = handler;
+    },
+    isDestroyed: () => false,
+    getURL: () => "t3code://app/",
+    executeJavaScriptInIsolatedWorld: execute,
+  } as unknown as Electron.WebContents;
+  const script = vi.fn(async () => "available").mockReturnValueOnce(initial.promise);
+  const refresh = bindSidebarUpdate(contents, "t3code://app", script, async () => {});
+  load();
+  refresh();
+  initial.resolve("outdated");
+  await initial.promise;
+  expect(execute).toHaveBeenCalledExactlyOnceWith(1002, [{ code: "available" }]);
+});
+
 it("serializes the installed button and requests only the fixed launcher update action", async () => {
   const launcher = "/fixture/Agent-Native.app";
   const execFile = vi.fn((_file: string, _args: string[], done: () => void) => done());
-  const bind = NodeVM.runInNewContext(standaloneUpdateScript(launcher), {
-    require: (name: string) => {
-      expect(name).toBe("node:child_process");
-      return { execFile };
+  let saved = "combined";
+  let available: string | null = "0.1.17";
+  const bind = NodeVM.runInNewContext(
+    standaloneUpdateScript(
+      launcher,
+      "/fixture/editions.json",
+      "/fixture/t3-updates.json",
+      "combined",
+      "0.1.16",
+    ),
+    {
+      require: (name: string) => {
+        if (name === "node:fs/promises")
+          return {
+            readFile: async (path: string) =>
+              JSON.stringify(
+                path === "/fixture/editions.json"
+                  ? { active: {}, saved: { id: saved } }
+                  : { pin: "0.1.16", available },
+              ),
+          };
+        expect(name).toBe("node:child_process");
+        return { execFile };
+      },
     },
-  });
+  );
   const execute = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  let focus = () => {};
   bind(
     {
-      on: (_event: string, loaded: () => void) => loaded(),
+      on: (event: string, loaded: () => void) => {
+        if (event === "focus") focus = loaded;
+        if (event === "did-finish-load") loaded();
+      },
       isDestroyed: () => false,
       getURL: () => "t3code://app/draft",
       executeJavaScriptInIsolatedWorld: execute,
@@ -78,6 +125,14 @@ it("serializes the installed button and requests only the fixed launcher update 
     ),
   );
   const script = execute.mock.calls[0]![1][0].code;
+  expect(script).toMatch(/\(true\)$/);
+  available = null;
+  focus();
+  await vi.waitFor(() => expect(execute.mock.calls.at(-1)?.[1][0].code).toMatch(/\(false\)$/));
+  saved = "new-edition";
+  focus();
+  await vi.waitFor(() => expect(execute.mock.calls.at(-1)?.[1][0].code).toMatch(/\(true\)$/));
+  expect(execFile).toHaveBeenCalledOnce();
   const ready = NodeVM.runInNewContext(script, { document, window, MutationObserver });
   window.dispatchEvent(new Event("pagehide"));
   expect(await ready).toBe(false);

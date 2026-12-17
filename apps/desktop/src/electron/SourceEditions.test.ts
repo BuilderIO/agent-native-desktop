@@ -1071,8 +1071,8 @@ it("applies, recognizes, and removes an adapted mod on a drifted T3 revision", a
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "adapt-drift-"),
   );
-  const { cwd, css, update } = await setup(root.path);
-  const newerPin = await update("body { margin: 0; }\n");
+  const { cwd, update } = await setup(root.path);
+  const newerPin = await update("body {}\n", builder + "# next build\n");
   const drifted = createSourceEditions(root.path, newerPin);
   expect((await drifted.status()).updatePending).toBe(true);
   const patch =
@@ -1105,7 +1105,11 @@ it("applies, recognizes, and removes an adapted mod on a drifted T3 revision", a
   expect(await createSourceEditions(root.path, newerPin).installedPatches([patch])).toEqual([
     patch,
   ]);
-  await drifted.applyReviewed({
+  expect(await drifted.upgrade()).toBe("updated");
+  const reopened = createSourceEditions(root.path, newerPin);
+  expect(await reopened.installedPatches([patch])).toEqual([patch]);
+  const css = NodePath.join(await reopened.prepare(), "apps/web/src/index.css");
+  await reopened.applyReviewed({
     operation: "remove",
     patches: [{ id: "t3:" + sourceModKey(target), name: target.name, patch }],
     signal: new AbortController().signal,

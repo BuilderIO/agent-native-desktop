@@ -43,6 +43,10 @@ async function exercise(failure?: "refused" | "both refused" | "already running"
   await NodeFSP.mkdir(root);
   const profile = NodePath.join(root, "profile", "userdata");
   await NodeFSP.mkdir(profile, { recursive: true });
+  const linked = NodePath.join(profile, "connection-catalog.json");
+  const threads = NodePath.join(profile, "statev2.sqlite");
+  await NodeFSP.writeFile(linked, JSON.stringify({ environments: ["local", "linked"] }));
+  await NodeFSP.writeFile(threads, "fixture thread on linked");
   const draft = NodePath.join(profile, "draft");
   const session = NodePath.join(profile, "session");
   await NodeFSP.writeFile(session, "existing session");
@@ -190,6 +194,12 @@ async function exercise(failure?: "refused" | "both refused" | "already running"
   identity = "managed";
   expect(await standaloneUpdatePending(appPath, clientDir)).toBe(true);
   await expect(update()).resolves.toMatchObject({ relaunched: true });
+  expect(mac.stage).toHaveBeenLastCalledWith(expect.objectContaining({ root, clientDir }));
+  expect(JSON.parse(await NodeFSP.readFile(linked, "utf8")).environments).toEqual([
+    "local",
+    "linked",
+  ]);
+  expect(await NodeFSP.readFile(threads, "utf8")).toBe("fixture thread on linked");
   expect(await standaloneUpdatePending(appPath, clientDir)).toBe(false);
   await update();
   expect(actions).toEqual(["quit", "open combined"]);

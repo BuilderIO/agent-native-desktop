@@ -474,7 +474,7 @@ it("routes the native Settings accelerator once inside the paired client", () =>
 const load = (root: string) =>
   NodeVM.runInNewContext(
     t3StandaloneMain.slice(
-      t3StandaloneMain.indexOf("function listenOn("),
+      t3StandaloneMain.indexOf("function loopbackPort("),
       t3StandaloneMain.indexOf("function safeExternal("),
     ) + "\nloopbackPort",
     {
@@ -505,7 +505,7 @@ it("standalone server adopts the origin an older bundle left in userData", async
   expect(await load(root)()).toBe(free);
 });
 
-it("standalone server falls back to a new port when the saved one is taken", async () => {
+it("a busy port never permanently relocates the standalone profile", async () => {
   const root = await NodeFSP.mkdtemp(NodePath.join(temp, "port-"));
   const taken = NodeNet.createServer();
   await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
@@ -514,8 +514,9 @@ it("standalone server falls back to a new port when the saved one is taken", asy
   try {
     expect(await load(root)()).not.toBe(port);
   } finally {
-    taken.close();
+    await new Promise<void>((resolve) => taken.close(() => resolve()));
   }
+  expect(await load(root)()).toBe(port);
 });
 
 it("clears the macOS traffic-light inset in fullscreen and restores it on exit", () => {
