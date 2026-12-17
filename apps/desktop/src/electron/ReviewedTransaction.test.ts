@@ -60,20 +60,25 @@ it("clears persisted pendingTree before conflict failure so post-crash recovery 
         retire: async () => {},
       },
     ),
-  ).rejects.toBeInstanceOf(ReviewedConflict);
+  ).rejects.toMatchObject({ _tag: "ReviewedConflict", modId: "t3:bad" });
 
   expect(workspaceTree).toBe("saved-tree");
   expect(diskState.pendingTree).toBeUndefined();
   expect(published).toHaveLength(1);
 });
 
-it("clears stale pendingTree when workspace already matches saved before a conflict", async () => {
+it.each([
+  ["install", "patch does not apply"],
+  ["install", "permission denied"],
+  ["update", "patch does not apply"],
+  ["update", "permission denied"],
+] as const)("clears pendingTree and classifies %s failure on %s", async (operation, msg) => {
   const workspaceTree = "saved-tree";
   let diskState: FakeState = { saved: "saved-edition", pendingTree: "older-pending-tree" };
 
   const repo = {
-    async indexed(args: string[]) {
-      if (args[0] === "apply") throw new Error("patch does not apply");
+    async indexed(args: string[], input?: string) {
+      if (args[0] === "apply" && input === "diff") throw new Error(msg);
       return "";
     },
     async tree() {
@@ -92,7 +97,7 @@ it("clears stale pendingTree when workspace already matches saved before a confl
       throw new Error("should not replace an already-clean workspace");
     },
     async patch() {
-      return "";
+      return "diff";
     },
   };
 
@@ -101,8 +106,15 @@ it("clears stale pendingTree when workspace already matches saved before a confl
       diskState,
       repo,
       {
-        operation: "install",
-        patches: [{ id: "t3:bad", name: "Conflicting mod", patch: "diff" }],
+        operation,
+        patches: [
+          {
+            id: "t3:bad",
+            name: "Conflicting mod",
+            patch: operation === "install" ? "diff" : "previous",
+            ...(operation === "update" && { replacement: { id: "t3:new", patch: "next" } }),
+          },
+        ],
         signal: new AbortController().signal,
       },
       {
@@ -114,8 +126,9 @@ it("clears stale pendingTree when workspace already matches saved before a confl
         retire: async () => {},
       },
     ),
-  ).rejects.toBeInstanceOf(ReviewedConflict);
+  ).rejects.toThrow(msg === "permission denied" ? msg : ReviewedConflict);
 
+  expect(diskState.saved).toBe("saved-edition");
   expect(diskState.pendingTree).toBeUndefined();
 });
 
