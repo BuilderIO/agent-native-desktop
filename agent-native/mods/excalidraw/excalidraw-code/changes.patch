@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 000000000..aa6bff54e
+index 000000000..2d9efeaf2
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,389 @@
+@@ -0,0 +1,398 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -160,6 +160,12 @@ index 000000000..aa6bff54e
 + * The narrow capability the host reaches for as `window.__agentNativeCodeWindow`. It builds the
 + * window with the same helper as the toolbar and inserts it as one undoable step.
 + */
++const assertMounted = (app: AppClassProperties) => {
++  if (app.unmounted) {
++    throw new Error("The editor closed before the Code window was created.");
++  }
++};
++
 +export const createAgentCodeWindow = async (
 +  app: AppClassProperties,
 +  input: AgentCodeWindowInput,
@@ -184,6 +190,7 @@ index 000000000..aa6bff54e
 +  } catch {
 +    // The window is measured again below once the element fonts load.
 +  }
++  assertMounted(app);
 +  const elements = app.scene.getElementsIncludingDeleted();
 +  const appState = app.state;
 +  const area = getCodeWindowPlacementArea(app, appState);
@@ -224,6 +231,8 @@ index 000000000..aa6bff54e
 +    y: position.y as number,
 +  });
 +  await Fonts.loadElementsFonts(created);
++  // The editor may have unmounted while the fonts loaded; never write to a stale target.
++  assertMounted(app);
 +  app.syncActionResult({
 +    elements: syncInvalidIndices([
 +      ...app.scene.getElementsIncludingDeleted(),
@@ -2215,10 +2224,10 @@ index a7570862d..e5666c022 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..10d502a77
+index 000000000..7eeedae4a
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,712 @@
+@@ -0,0 +1,736 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
@@ -2551,6 +2560,30 @@ index 000000000..10d502a77
 +      await expect(
 +        capability().create({ language: "css", code, x: Number.NaN }),
 +      ).rejects.toThrow("finite");
++    });
++
++    it("creates nothing when the editor unmounts while the code font loads", async () => {
++      clearBoard();
++      let release: () => void = () => {};
++      const fontLoad = new Promise<FontFace[]>((resolve) => {
++        release = () => resolve([]);
++      });
++      const fontsLoad = vi
++        .spyOn(document.fonts, "load")
++        .mockReturnValue(fontLoad);
++      const sync = vi.spyOn(h.app, "syncActionResult");
++      try {
++        const create = capability().create;
++        const pending = create({ language: "css", code });
++        const outcome = expect(pending).rejects.toThrow("closed");
++        unmountComponent();
++        release();
++        await outcome;
++        expect(sync).not.toHaveBeenCalled();
++      } finally {
++        sync.mockRestore();
++        fontsLoad.mockRestore();
++      }
 +    });
 +
 +    it("is gone once the editor unmounts", async () => {
@@ -2991,3 +3024,15 @@ index 207265716..24bcfef52 100644
  }
  
  interface CanvasRenderingContext2D {
+diff --git a/packages/excalidraw/types.ts b/packages/excalidraw/types.ts
+index 0562736cd..0cb0528ea 100644
+--- a/packages/excalidraw/types.ts
++++ b/packages/excalidraw/types.ts
+@@ -651,6 +651,7 @@ export type AppProps = Merge<
+ /** A subset of App class properties that we need to use elsewhere
+  * in the app, eg Manager. Factored out into a separate type to keep DRY. */
+ export type AppClassProperties = {
++  unmounted: boolean;
+   props: AppProps;
+   state: AppState;
+   interactiveCanvas: HTMLCanvasElement | null;
