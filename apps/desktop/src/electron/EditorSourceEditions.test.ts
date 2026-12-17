@@ -178,7 +178,9 @@ async function createTestHarness(basePath: string) {
       customBuild = buildCommand,
       profile = storeRoot,
       onStage?: (app: string, stage: GetStage | null, startedAt: number) => void,
-      bundledStock?: (id: string) => string | undefined,
+      bundledStock?: (
+        id: string,
+      ) => { dir: string; verifyAsset?: (name: string, data: Uint8Array) => boolean } | undefined,
     ) {
       return createEditorSourceEditions(profile, {
         ...(onStage && { onStage }),
@@ -506,6 +508,7 @@ it("uses the build shipped with the app as the original and never builds one", a
   const bundled = NodePath.join(tmp.path, "bundled");
   await NodeFSP.mkdir(bundled);
   await NodeFSP.writeFile(NodePath.join(bundled, "index.html"), "<!doctype html>shipped\n");
+  const verifyAsset = () => true;
   let builds = 0;
   const mgr = harness.makeManager(
     async (input) => {
@@ -514,7 +517,7 @@ it("uses the build shipped with the app as the original and never builds one", a
     },
     NodePath.join(tmp.path, "store"),
     undefined,
-    (id) => (id === "figcraft" ? bundled : undefined),
+    (id) => (id === "figcraft" ? { dir: bundled, verifyAsset } : undefined),
   );
   await mgr.ensureTools("figcraft", async () => true);
   await mgr.prepare("figcraft");
@@ -524,7 +527,11 @@ it("uses the build shipped with the app as the original and never builds one", a
   await mgr.ensureOriginal("figcraft");
   expect(builds).toBe(1);
   await mgr.viewOriginal("figcraft", true);
-  expect(await mgr.activeDist("figcraft")).toMatchObject({ dir: bundled, preview: false });
+  expect(await mgr.activeDist("figcraft")).toMatchObject({
+    dir: bundled,
+    preview: false,
+    verifyAsset,
+  });
   await mgr.viewOriginal("figcraft", false);
   expect((await mgr.activeDist("figcraft"))?.dir).not.toBe(bundled);
   expect(builds).toBe(1);
