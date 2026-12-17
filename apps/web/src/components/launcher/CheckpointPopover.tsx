@@ -86,17 +86,13 @@ function useOriginalEdition(appId: string, appName: string, enabled: boolean) {
     const enabled = !view.viewing;
     setView((current) => ({ ...current, busy: true }));
     try {
-      const go = await confirmEditionSwitch(id, appName, async () => {
-        if (shown.current !== id) return false;
-        const status = await source({ action: "editorStatus", id });
-        return status.canViewOriginal === true && (status.viewingOriginal === true) !== enabled;
-      });
+      const go = await confirmEditionSwitch(id, appName, enabled, () => shown.current === id);
       if (!go) {
         setView((current) => ({ ...current, busy: false }));
         void read();
         return;
       }
-      const reply = await source({ action: "editorViewOriginal", id, enabled });
+      const reply = await source({ action: "editorViewOriginal", id, enabled, ...go });
       setView({
         available: reply.canViewOriginal === true,
         viewing: reply.viewingOriginal === true,

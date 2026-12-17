@@ -519,6 +519,8 @@ export const sourceRequest = Schema.Struct({
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: the editorStatus frames key the user agreed to reload.
+  frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   macApp: Schema.optional(
     Schema.Struct({
       name: Schema.String.check(Schema.isMaxLength(120)),

@@ -327,6 +327,8 @@ type Request = {
   revision?: string;
   editionId?: string;
   enabled?: boolean;
+  /** editorViewOriginal: the editorStatus `frames.key` the user agreed to reload. */
+  frames?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
@@ -479,6 +481,8 @@ type Reply = Partial<SourceStatus> & {
   /** The unmodified build and the kept edition are both on this computer. */
   canViewOriginal?: boolean;
   viewingOriginal?: boolean;
+  /** editorStatus: every open frame of this editor, in every window. */
+  frames?: { views: number; elsewhere: number; key: string };
 };
 const bridge = (
   globalThis as typeof globalThis & {

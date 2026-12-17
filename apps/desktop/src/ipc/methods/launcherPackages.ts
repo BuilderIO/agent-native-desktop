@@ -28,7 +28,7 @@ import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
-import { reloadEditionFrames } from "../../electron/EditionFrames.ts";
+import { editionScope, reloadEditionFrames } from "../../electron/EditionFrames.ts";
 
 class LauncherPackageError extends Schema.TaggedError<LauncherPackageError>()(
   "LauncherPackageError",
@@ -341,10 +341,24 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                 "PostHog sign-in is not available right now, so nothing was downloaded. Check your connection and try again.",
               );
             }
-            const reply = await launcher.handle(
-              request,
-              event?.sender as Electron.WebContents | undefined,
-            );
+            const sender = event?.sender as Electron.WebContents | undefined;
+            const scope = () =>
+              editionScope(Electron.webContents.getAllWebContents(), request.id!, sender?.id);
+            // The user agreed to reload a set of frames. If any opened, closed or moved since,
+            // switch nothing; the menu asks again over what is open now. FigCraft and PhotoCraft
+            // keep work in the frame, so they never switch without that agreement.
+            if (
+              request.action === "editorViewOriginal" &&
+              request.id &&
+              (request.frames !== undefined ||
+                request.id === "figcraft" ||
+                request.id === "photocraft") &&
+              scope().key !== request.frames
+            )
+              return await launcher.handle({ action: "editorStatus", id: request.id }, sender);
+            const reply = await launcher.handle(request, sender);
+            if (request.action === "editorStatus" && request.id)
+              return { ...(reply as object), frames: scope() };
             if (
               request.action === "editorViewOriginal" &&
               request.id &&
