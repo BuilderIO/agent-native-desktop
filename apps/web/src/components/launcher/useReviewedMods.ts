@@ -247,17 +247,24 @@ async function request(
     if (reviewedStatus.t3Current) didReloadT3();
     if (state.busy) {
       const previous = new Map(state.items.map((item) => [item.id, item]));
+      const updated = (before: ReviewedMod | undefined, item: ReviewedMod) =>
+        !!before?.installed && item.installed && !!before.updateAvailable && !item.updateAvailable;
       noteModChanges(
-        reviewedStatus.items.filter((item) => {
-          const before = previous.get(item.id);
-          // An update keeps the mod installed but replaces its code, so the open app is stale too.
-          return (
-            !(reviewedStatus.t3Current && item.appId === "t3") &&
-            !!before &&
-            (before.installed !== item.installed ||
-              (item.installed && !!before.updateAvailable && !item.updateAvailable))
-          );
-        }),
+        reviewedStatus.items
+          .filter((item) => {
+            const before = previous.get(item.id);
+            // An update keeps the mod installed but replaces its code, so the open app is stale too.
+            return (
+              !(reviewedStatus.t3Current && item.appId === "t3") &&
+              !!before &&
+              (before.installed !== item.installed || updated(before, item))
+            );
+          })
+          .map((item) => ({
+            appId: item.appId,
+            id: item.id,
+            update: updated(previous.get(item.id), item),
+          })),
       );
     }
     const next = recover(reviewedStatus);
