@@ -1045,8 +1045,12 @@ const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
             : "unknown",
     }),
   });
-  return applied;
+  return { applied, busy: !applied && result?.reason === "post-busy" };
 });
+
+// The editor was mid-request, so nothing was shown and nobody declined: tell the model to wait
+// instead of pointing it at an approval that never happened.
+const EDITOR_BUSY = "The editor is busy right now. Wait a moment, then try again.";
 
 // A provider session can span several apps. Resolve the active user turn each
 // time, never a previously observed pane or a target supplied by the model.
@@ -1386,12 +1390,14 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_dbeaver_script: McpToolAccess.actsAsCaller(writeDBeaverScript),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied = yield* createContent({ ...input, operation: "createContent" });
+      const { applied, busy } = yield* createContent({ ...input, operation: "createContent" });
       return {
         applied,
         message: applied
           ? "Created editable content. Use Undo in the editor to revert."
-          : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
+          : busy
+            ? EDITOR_BUSY
+            : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
       };
     }),
   ),
@@ -1410,13 +1416,15 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_prepare_source: McpToolAccess.actsAsCaller(() => prepareSource()),
   agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied =
-        (yield* editCanvas({ ...input, operation: "updateElements" }))?.applied === true;
+      const result = yield* editCanvas({ ...input, operation: "updateElements" });
+      const applied = result?.applied === true;
       return {
         applied,
         message: applied
           ? "Updated the elements. Use Undo in the editor to revert."
-          : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
+          : result?.reason === "post-busy"
+            ? EDITOR_BUSY
+            : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
       };
     }),
   ),
