@@ -2415,6 +2415,44 @@ it("offers an installed earlier reviewed version an Update that replaces it in p
   expect(bundle).not.toContain("Custom V0");
 });
 
+it("updates an earlier reviewed version on a cold launch over an older bundled base", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-update-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const mgr = fixture.makeManager();
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  await mgr.applyReviewed(id, {
+    operation: "install",
+    patches: [{ id: "earlier", name: "Footer", patch: fixture.earlierPatch }],
+    signal: new AbortController().signal,
+  });
+  await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
+  const cold = fixture.makeManager();
+  const offered = (await cold.batchPatch(id))!;
+  expect(offered).toMatchObject({ installed: true, text: fixture.earlierPatch });
+  await cold.applyReviewed(id, {
+    operation: "update",
+    patches: [
+      {
+        id: offered.replacement!.id,
+        name: "Footer",
+        patch: offered.text,
+        replacement: offered.replacement!,
+      },
+    ],
+    signal: new AbortController().signal,
+  });
+  const reopened = fixture.makeManager();
+  expect(await reopened.batchPatch(id)).toMatchObject({ installed: true });
+  expect((await reopened.batchPatch(id))?.replacement).toBeUndefined();
+  expect((await reopened.status(id)).updatePending).toBeUndefined();
+  const dist = (await reopened.activeDist(id))!;
+  const bundle = await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8");
+  expect(bundle).toContain("Custom V1");
+  expect(bundle).not.toContain("Custom V0");
+});
+
 it("keeps the running edition usable until the exact agent draft builds, then permits rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "draft-apply-"));
   const fixture = await createTestHarness(tmp.path);
