@@ -7,6 +7,7 @@ import {
   type ChatTabsRequest,
   ChatTabsResult,
   AppActionReceipt,
+  CanvasCreateReason,
   EditorChartReadResult,
   type EditorBackgroundRequest,
   type EditorContentRequest,
@@ -1021,6 +1022,29 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   return asRecord(result);
 });
 
+const isCreateReason = Schema.is(CanvasCreateReason);
+
+// The model only learns whether content was created. Why it was not stays on this span, in the
+// local trace, as one bounded category.
+const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
+  input: Omit<typeof EditorContentRequest.Type, "confirm">,
+) {
+  const result = yield* editCanvas(input);
+  const applied = result?.applied === true;
+  yield* Effect.annotateCurrentSpan({
+    "canvas.create.applied": applied,
+    ...(!applied && {
+      "canvas.create.reason":
+        result?.reason === undefined
+          ? "legacy"
+          : isCreateReason(result.reason)
+            ? result.reason
+            : "unknown",
+    }),
+  });
+  return applied;
+});
+
 // A provider session can span several apps. Resolve the active user turn each
 // time, never a previously observed pane or a target supplied by the model.
 const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
@@ -1359,8 +1383,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_dbeaver_script: McpToolAccess.actsAsCaller(writeDBeaverScript),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied =
-        (yield* editCanvas({ ...input, operation: "createContent" }))?.applied === true;
+      const applied = yield* createContent({ ...input, operation: "createContent" });
       return {
         applied,
         message: applied
