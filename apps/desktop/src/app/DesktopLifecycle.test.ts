@@ -473,6 +473,79 @@ describe("DesktopLifecycle", () => {
     }),
   );
 
+  it.effect("destroys windows before a SIGTERM quit so no window close can veto it", () =>
+    Effect.gen(function* () {
+      const shutdownRequested = yield* Deferred.make<void>();
+      const allowShutdown = yield* Deferred.make<void>();
+      const quitRequested = yield* Deferred.make<void>();
+      const events: string[] = [];
+
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            new Map(),
+            Effect.sync(() => {
+              events.push("quit");
+            }).pipe(Effect.andThen(Deferred.succeed(quitRequested, undefined)), Effect.asVoid),
+            (code) =>
+              Effect.sync(() => {
+                events.push(`exit ${code}`);
+              }),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(
+          layerElectronWindow(
+            Effect.sync(() => {
+              events.push("destroy");
+            }),
+          ),
+        ),
+        Layer.provideMerge(
+          layerDesktopWindow({
+            flushMainWindowBounds: Effect.sync(() => {
+              events.push("flush");
+            }),
+          }),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "darwin",
+            isDevelopment: false,
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(DesktopShutdown.DesktopShutdown, {
+            request: Effect.sync(() => {
+              events.push("request");
+            }).pipe(Effect.andThen(Deferred.succeed(shutdownRequested, undefined)), Effect.asVoid),
+            awaitRequest: Deferred.await(shutdownRequested),
+            markComplete: Deferred.succeed(allowShutdown, undefined).pipe(Effect.asVoid),
+            awaitComplete: Deferred.await(allowShutdown),
+            isComplete: Deferred.isDone(allowShutdown),
+          }),
+        ),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const before = new Set(process.listeners("SIGTERM"));
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          const sigterm = process.listeners("SIGTERM").find((listener) => !before.has(listener));
+          assert.isDefined(sigterm);
+
+          sigterm?.("SIGTERM");
+          yield* Deferred.await(shutdownRequested);
+          yield* Deferred.succeed(allowShutdown, undefined);
+          yield* Deferred.await(quitRequested);
+
+          assert.deepEqual(events, ["flush", "destroy", "request", "quit"]);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("relaunches without the app link that launched it", () =>
     Effect.gen(function* () {
       const relaunched = yield* Deferred.make<Electron.RelaunchOptions>();
