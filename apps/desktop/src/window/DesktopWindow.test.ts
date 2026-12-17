@@ -2052,6 +2052,79 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("lets only the focused local FigCraft and Excalidraw frames copy from a click", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const answerPermission = vi.mocked(
+          fakeWindow.window.webContents.session.setPermissionRequestHandler,
+        ).mock.lastCall?.[0];
+        if (!answerPermission) {
+          return yield* Effect.die("permission request handler was not registered");
+        }
+        const scheme = new URL(fakeWindow.window.webContents.getURL()).protocol;
+        const figcraft = scheme + "//figcraft.artcraft.invalid/";
+        const excalidraw = scheme + "//excalidraw.artcraft.invalid/";
+        // The shell answers whether a click is live; nothing here reaches the OS clipboard.
+        const ask = (
+          url: string,
+          {
+            permission = "clipboard-sanitized-write",
+            clicked = true,
+            focused = true,
+            focusedUrl = url,
+          }: {
+            permission?: "clipboard-sanitized-write" | "clipboard-read";
+            clicked?: boolean;
+            focused?: boolean;
+            focusedUrl?: string;
+          } = {},
+        ) =>
+          new Promise<boolean>((resolve) => {
+            const mainFrame = { executeJavaScript: vi.fn(async () => clicked) };
+            const contents = {
+              mainFrame,
+              focusedFrame: { url: focusedUrl, parent: mainFrame },
+              getURL: fakeWindow.window.webContents.getURL,
+              isDestroyed: () => false,
+              isFocused: () => focused,
+            };
+            answerPermission(contents as unknown as Electron.WebContents, permission, resolve, {
+              isMainFrame: false,
+              requestingUrl: url,
+            } as Parameters<typeof answerPermission>[3]);
+          });
+
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft)));
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft + "?control")));
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft + "boards/1?control#layer")));
+        assert.isTrue(yield* Effect.promise(() => ask(excalidraw)));
+        for (const denied of [
+          scheme + "//figcraft.artcraft.invalid:8080/",
+          scheme + "//photocraft.artcraft.invalid/",
+          "https://figcraft.artcraft.invalid/",
+        ]) {
+          assert.isFalse(yield* Effect.promise(() => ask(denied)), denied);
+        }
+        assert.isFalse(
+          yield* Effect.promise(() => ask(figcraft, { permission: "clipboard-read" })),
+        );
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { clicked: false })));
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { focused: false })));
+        // A FigCraft frame in a background tab cannot write while another frame has focus.
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { focusedUrl: excalidraw })));
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("offers to copy the bare address when right-clicking a mailto link", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();

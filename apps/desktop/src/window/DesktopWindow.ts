@@ -1076,6 +1076,13 @@ export const make = Effect.gen(function* () {
 
     const isPackageFrame = (url: string) =>
       launcherEnabled && /\.(?:artcraft|localapp)\.invalid$/.test(URL.parse(url)?.hostname ?? "");
+    // The local FigCraft frame loads at its origin with `?control` and a remembered page.
+    const isLocalFigcraftUrl = (origin: string, url: string) => {
+      const frame = URL.parse(url);
+      return (
+        frame?.protocol === new URL(origin).protocol && frame.host === "figcraft.artcraft.invalid"
+      );
+    };
     // Links an embedded app follows to another site open in the in-app browser, so the app stays intact.
     const openInAppBrowser = (url: string) => {
       if (!window.isDestroyed() && !window.webContents.isDestroyed())
@@ -1126,7 +1133,8 @@ export const make = Effect.gen(function* () {
         if (
           launcherEnabled &&
           (permission === "clipboard-sanitized-write" || permission === "clipboard-read") &&
-          isDrawingUrl(applicationUrl, details.requestingUrl)
+          (isDrawingUrl(applicationUrl, details.requestingUrl) ||
+            isLocalFigcraftUrl(applicationUrl, details.requestingUrl))
         ) {
           if (
             permission !== "clipboard-sanitized-write" ||
