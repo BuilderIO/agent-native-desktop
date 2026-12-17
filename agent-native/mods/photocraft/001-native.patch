@@ -538,7 +538,7 @@ index fe25657..96a0bf4 100644
 +    let tree = st.doc.walk();
 +    let truncated = tree.len() > 2000;
 +    let elements = tree.into_iter().take(2000).map(|(_, depth, layer)| {
-+        let b = photocraft_compose::layer_bounds(layer, canvas);
++        let b = photocraft_ui_egui::layer_bounds(layer, canvas);
 +        serde_json::json!({"id":layer.id.0.to_string(),"name":layer.name.chars().take(96).collect::<String>(),"kind":layer.content.kind_name(),
 +          "depth":depth,"visible":layer.visible,"opacity":layer.opacity,"selected":st.selected_layers().contains(&layer.id),
 +          "x":b.x0,"y":b.y0,"width":b.width(),"height":b.height()})
@@ -876,25 +876,14 @@ index f37b554..5d1b841 100644
      /// Encode and write in one step on a worker thread, so a large save doesn't freeze the
      /// window (#2017). With background jobs on, saves use it instead of `export` and `write`.
      pub save_file: Option<SaveFileFn>,
-diff --git a/apps/photocraft-web/Cargo.toml b/apps/photocraft-web/Cargo.toml
---- a/apps/photocraft-web/Cargo.toml
-+++ b/apps/photocraft-web/Cargo.toml
-@@ -22,6 +22,7 @@
- photocraft-engine = { workspace = true }
- photocraft-io = { workspace = true }
- photocraft-codecs = { workspace = true }
-+photocraft-compose = { workspace = true }
- photocraft-doc = { workspace = true }
- photocraft-ui-egui = { workspace = true }
- photocraft-raster = { workspace = true }
-diff --git a/Cargo.lock b/Cargo.lock
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -7266,6 +7266,7 @@
-  "egui",
-  "js-sys",
-  "log",
-+ "photocraft-compose",
-  "photocraft-doc",
-  "photocraft-engine",
-  "photocraft-io",
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -27,6 +27,7 @@
+ mod brush_mode_menu;
+ pub mod canvas;
+ mod channel_titles;
++pub use photocraft_compose::layer_bounds;
+ #[cfg(not(target_arch = "wasm32"))]
+ pub mod control;
+ pub mod dialogs;
