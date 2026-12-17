@@ -916,11 +916,13 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await act(() => {
       window.dispatchEvent(new Event("launcher-mods-changed"));
     });
-    await expect.element(screen.getByText("Local build failed")).toBeVisible();
-    await button("Retry Simple Sidebar").click();
+    const sidebar = screen.getByRole("article", { name: "Simple Sidebar" });
     await expect
-      .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
+      .element(screen.getByText("Couldn’t verify the installation. Try again."))
       .toBeVisible();
+    expect(screen.container.textContent).not.toContain("Local build failed");
+    await button("Retry Simple Sidebar").click();
+    await expect.element(sidebar.getByText("Installed")).toBeVisible();
     await expect.element(button("Open T3 Code")).toBeVisible();
     await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
@@ -929,9 +931,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await tab.click();
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
-    await expect
-      .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
-      .toBeVisible();
+    await expect.element(sidebar.getByText("Installed")).toBeVisible();
     await expect.element(button("Remove Simple Sidebar")).toBeDisabled();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Undo")).not.toBeInTheDocument();

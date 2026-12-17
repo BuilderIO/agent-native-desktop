@@ -78,7 +78,7 @@ import { editorPatchIdea } from "./SourceModIdeas";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
 import { modJobGateway, resumeModJobs } from "./modJobGateway";
-import { modJobStore, type ModJob } from "./modJobs";
+import { MOD_JOB_FAILURE_TEXT, modJobStore, type ModJob } from "./modJobs";
 import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 
 export type ReviewedStatus = Pick<
@@ -115,7 +115,7 @@ function recover(status: ReviewedStatus): ReviewedStatus {
       ...item,
       phase: "failed",
       operation: "install",
-      error: message(msg("The install did not finish.")),
+      error: message(MOD_JOB_FAILURE_TEXT.unknown),
     };
   });
   return { ...status, items, canRetry };
