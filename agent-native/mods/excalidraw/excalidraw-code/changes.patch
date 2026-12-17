@@ -427,10 +427,10 @@ index cf2ef3c..d8b50a4 100644
        CONTEXT_MENU_SEPARATOR,
 diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts
 new file mode 100644
-index 0000000..75f8325
+index 0000000..5aaf602
 --- /dev/null
 +++ b/packages/excalidraw/element/codeWindow.ts
-@@ -0,0 +1,858 @@
+@@ -0,0 +1,861 @@
 +import { FONT_FAMILY, SVG_NS } from "../constants";
 +import { arrayToMap, getFontFamilyString, getFontString } from "../utils";
 +import { newElement, newTextElement } from "./newElement";
@@ -450,6 +450,9 @@ index 0000000..75f8325
 +  NonDeletedExcalidrawElement,
 +} from "./types";
 +
++// Code palettes are chosen independently of the board theme. Counter the
++// dark canvas and SVG filter without the extra saturation used for photos.
++export const CODE_WINDOW_FILTER = "invert(100%) hue-rotate(180deg)";
 +export const CODE_WINDOW_META_KEY = "codeWindow";
 +export const CODE_WINDOW_PAD_X = 20;
 +export const CODE_WINDOW_TITLEBAR_H = 38;
@@ -1379,22 +1382,41 @@ index f14b797..3aceeb7 100644
      "embeddable": "Web Embed",
      "laser": "Laser pointer",
 diff --git a/packages/excalidraw/renderer/renderElement.ts b/packages/excalidraw/renderer/renderElement.ts
-index d93469c..55c9a6f 100644
+index d93469c..feeb283 100644
 --- a/packages/excalidraw/renderer/renderElement.ts
 +++ b/packages/excalidraw/renderer/renderElement.ts
-@@ -59,6 +59,7 @@ import { LinearElementEditor } from "../element/linearElementEditor";
-
+@@ -59,6 +59,12 @@ import { LinearElementEditor } from "../element/linearElementEditor";
+ 
  import { getContainingFrame } from "../frame";
  import { ShapeCache } from "../scene/ShapeCache";
-+import { drawCodeWindowChromeCanvas, drawHighlightedCodeCanvas, getCodeWindowMeta } from "../element/codeWindow";
++import {
++  CODE_WINDOW_FILTER,
++  drawCodeWindowChromeCanvas,
++  drawHighlightedCodeCanvas,
++  getCodeWindowMeta,
++} from "../element/codeWindow";
  import { getVerticalOffset } from "../fonts";
  import { isRightAngleRads } from "@excalidraw/math";
  import { getCornerRadius } from "../shapes";
-@@ -393,6 +394,11 @@ const drawElementOnCanvas = (
+@@ -387,12 +393,25 @@ const drawElementOnCanvas = (
+   renderConfig: StaticCanvasRenderConfig,
+   appState: StaticCanvasAppState,
+ ) => {
++  const codeMeta =
++    element.type === "rectangle" || element.type === "text"
++      ? getCodeWindowMeta(element)
++      : null;
++  if (codeMeta && appState.theme === THEME.DARK) {
++    // Export draws directly into a filtered context. On screen the CSS
++    // filter runs later, after the cached element canvas is composited.
++    context.filter = renderConfig.isExporting ? "none" : CODE_WINDOW_FILTER;
++  }
+   switch (element.type) {
+     case "rectangle":
+     case "iframe":
      case "embeddable":
      case "diamond":
      case "ellipse": {
-+      const codeMeta = element.type === "rectangle" ? getCodeWindowMeta(element) : null;
 +      if (codeMeta && element.type === "rectangle") {
 +        drawCodeWindowChromeCanvas(context, element, codeMeta);
 +        break;
@@ -1402,18 +1424,17 @@ index d93469c..55c9a6f 100644
        context.lineJoin = "round";
        context.lineCap = "round";
        rc.draw(ShapeCache.get(element)!);
-@@ -504,12 +510,24 @@ const drawElementOnCanvas = (
+@@ -504,12 +523,23 @@ const drawElementOnCanvas = (
            lineHeightPx,
          );
-
+ 
 -        for (let index = 0; index < lines.length; index++) {
 -          context.fillText(
 -            lines[index],
-+        const codeTextMeta = getCodeWindowMeta(element);
-+        if (codeTextMeta) {
++        if (codeMeta) {
 +          drawHighlightedCodeCanvas(
 +            context,
-+            codeTextMeta,
++            codeMeta,
 +            lines,
              horizontalOffset,
 -            index * lineHeightPx + verticalOffset,
@@ -1432,18 +1453,23 @@ index d93469c..55c9a6f 100644
          context.restore();
          if (shouldTemporarilyAttach) {
 diff --git a/packages/excalidraw/renderer/staticSvgScene.ts b/packages/excalidraw/renderer/staticSvgScene.ts
-index b14faf7..ba6cec7 100644
+index b14faf7..35628e3 100644
 --- a/packages/excalidraw/renderer/staticSvgScene.ts
 +++ b/packages/excalidraw/renderer/staticSvgScene.ts
-@@ -30,6 +30,7 @@ import type {
+@@ -30,6 +30,12 @@ import type {
  } from "../element/types";
  import { getContainingFrame } from "../frame";
  import { ShapeCache } from "../scene/ShapeCache";
-+import { getCodeWindowMeta, renderCodeWindowChromeSvg, renderHighlightedCodeSvg } from "../element/codeWindow";
++import {
++  CODE_WINDOW_FILTER,
++  getCodeWindowMeta,
++  renderCodeWindowChromeSvg,
++  renderHighlightedCodeSvg,
++} from "../element/codeWindow";
  import type { RenderableElementsMap, SVGRenderConfig } from "../scene/types";
  import type { AppState, BinaryFiles } from "../types";
  import { getFontFamilyString, isRTL, isTestEnv } from "../utils";
-@@ -140,6 +141,29 @@ const renderElementToSvg = (
+@@ -140,6 +146,32 @@ const renderElementToSvg = (
      case "rectangle":
      case "diamond":
      case "ellipse": {
@@ -1460,6 +1486,9 @@ index b14faf7..ba6cec7 100644
 +          cy,
 +          opacity,
 +        );
++        if (renderConfig.exportWithDarkMode) {
++          node.setAttribute("filter", CODE_WINDOW_FILTER);
++        }
 +        const g = maybeWrapNodesInFrameClipPath(
 +          element,
 +          root,
@@ -1473,7 +1502,7 @@ index b14faf7..ba6cec7 100644
        const shape = ShapeCache.generateElementShape(element, null);
        const node = roughSVGDrawWithPrecision(
          rsvg,
-@@ -631,19 +655,34 @@ const renderElementToSvg = (
+@@ -631,19 +663,37 @@ const renderElementToSvg = (
              : element.textAlign === "right" || direction === "rtl"
              ? "end"
              : "start";
@@ -1492,6 +1521,9 @@ index b14faf7..ba6cec7 100644
 -          node.appendChild(text);
 +        const codeTextMeta = getCodeWindowMeta(element);
 +        if (codeTextMeta) {
++          if (renderConfig.exportWithDarkMode) {
++            node.setAttribute("filter", CODE_WINDOW_FILTER);
++          }
 +          renderHighlightedCodeSvg(
 +            svgRoot.ownerDocument!,
 +            element,
@@ -1519,5 +1551,5 @@ index b14faf7..ba6cec7 100644
 +            node.appendChild(text);
 +          }
          }
-
+ 
          const g = maybeWrapNodesInFrameClipPath(
