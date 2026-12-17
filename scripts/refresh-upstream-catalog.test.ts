@@ -168,3 +168,66 @@ it("detects cross-file drift when editorSources.ts or FigcraftTabs.ts lag behind
   expect(issues.get("figcraft")?.length).toBe(2);
   expect(issues.get("t3")?.length).toBe(1);
 });
+
+const editorSourcesFixture = (figcraftVersion: string) =>
+  [
+    "export interface RustTrunkEditorSourceSpec {",
+    '  readonly id: "figcraft" | "photocraft";',
+    "}",
+    "export const univerEditorSpec = {",
+    '  id: "univer",',
+    '  version: "1.6.3",',
+    "};",
+    "export const editorSourceSpecs = [",
+    "  {",
+    '    id: "figcraft",',
+    '    name: "FigCraft",',
+    `    version: "${figcraftVersion}",`,
+    "  },",
+    "];",
+    "",
+  ].join("\n");
+
+async function editorSourcesIssues(figcraftVersion: string) {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "pin-check-"));
+  await NodeFSP.mkdir(NodePath.join(dir.path, "agent-native/shell"), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(dir.path, "agent-native/shell/editorSources.ts"),
+    editorSourcesFixture(figcraftVersion),
+  );
+  const issues = checkPinConsistency(
+    dir.path,
+    [
+      {
+        id: "figcraft",
+        name: "FigCraft",
+        repo: "storytold/figcraft",
+        version: "0.20.0",
+        url: "https://github.com/storytold/figcraft/releases/download/v0.20.0/figcraft-web-0.20.0.zip",
+        sha256: "a".repeat(64),
+      },
+    ],
+    {
+      id: "t3",
+      repo: "pingdotgg/t3code",
+      revision: "1".repeat(40),
+      version: "0.1.16",
+      archive:
+        "https://github.com/pingdotgg/t3code/releases/download/v0.1.16/t3-0.1.16-darwin-arm64.tar.gz",
+      archiveHash: "a".repeat(64),
+      executableHash: "b".repeat(64),
+      clientHash: "c".repeat(64),
+    },
+  );
+  return issues.get("figcraft") ?? [];
+}
+
+it("reads the FigCraft source pin from its own spec, not a type union or another app's version", async () => {
+  expect(await editorSourcesIssues("0.20.0")).toEqual([]);
+});
+
+it("still reports a real FigCraft source mismatch when another app's version sits between", async () => {
+  const issues = await editorSourcesIssues("0.19.0");
+  expect(issues).toEqual(["editorSources.ts pins 0.19.0 while artcraftCatalog pins 0.20.0."]);
+  expect(issues.join(" ")).not.toContain("1.6.3");
+});

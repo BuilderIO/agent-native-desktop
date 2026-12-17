@@ -27,6 +27,7 @@ import plannotator from "./icons/hosted/plannotator.png";
 import readest from "./icons/hosted/readest.png";
 import sculta from "./icons/hosted/sculta.png";
 import solidcraft from "./icons/hosted/solidcraft.svg";
+import univer from "./icons/hosted/univer.svg";
 import skyline from "./icons/hosted/skyline.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
 import stackedit from "./icons/hosted/stackedit.svg";
@@ -69,6 +70,7 @@ const artwork = new Map([
   ["plannotator", plannotator],
   ["posthog", posthog],
   ["solidcraft", solidcraft],
+  ["univer", univer],
   ["skyline", skyline],
   ["squoosh", squoosh],
   ["stackedit", stackedit],

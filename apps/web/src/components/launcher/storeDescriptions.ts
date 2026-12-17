@@ -210,6 +210,9 @@ const descriptions: Readonly<Record<string, string>> = {
   posthog: msg(
     "PostHog shows how people use your product, with dashboards, funnels and session insights. This app builds PostHog's open-source web interface on this device and connects it to your own PostHog Cloud project, so you need a PostHog account. Customizations here change only how this window looks on this device. They never change your PostHog project, and you can turn each one off.",
   ),
+  univer: msg(
+    "Univer Sheets is an open-source spreadsheet with formulas, formatting, filters, sorting and comments. This app builds Univer's open-source sheet on this device and saves each finished edit on this Mac. Excel file import and export are not included. Mods you add, such as asking an agent about selected cells, change only this window and you can turn each one off.",
+  ),
   mailspring: msg(
     "Mailspring is an open-source email app for Mac that keeps your mail on your computer. It syncs several accounts over IMAP, shows conversations as threads and works with keyboard shortcuts. This is an unofficial build of the open-source app that Agent-Native builds on your Mac, and its source stays on your disk.",
   ),

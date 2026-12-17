@@ -28,6 +28,9 @@ export const assistantDiscussionThreadPrefix = (app: string) =>
   app === "posthog"
     ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
     : ASSISTANT_DISCUSSION_THREAD_PREFIX;
+/** Editors whose pages may start a chat with a local agent through the desktop bridge. */
+export const isEditorMentionApp = (app: string) =>
+  app === "figcraft" || app === "photocraft" || app === "posthog" || app === "univer";
 export const isPosthogDiscussionThreadId = (threadId: string) =>
   threadId.startsWith(assistantDiscussionThreadPrefix("posthog"));
 

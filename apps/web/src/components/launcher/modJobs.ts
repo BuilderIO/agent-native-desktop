@@ -415,7 +415,7 @@ export function createModJobStore(
             ),
           )
         ) {
-          // Preserve the original outcome in Recent activity, including its chat binding.
+          // Preserve the original outcome in the job history, including its chat binding.
           patch(job.id, (j) => ({ ...j, superseded: true }));
         }
       }
@@ -449,10 +449,6 @@ export function createModJobStore(
 export type ModJobStore = ReturnType<typeof createModJobStore>;
 
 export const modJobStore = createModJobStore();
-
-export function useModJobs(): readonly ModJob[] {
-  return useSyncExternalStore(modJobStore.subscribe, modJobStore.list);
-}
 
 export function useModJobForThread(environmentId: string, threadId: string) {
   return useSyncExternalStore(modJobStore.subscribe, () =>

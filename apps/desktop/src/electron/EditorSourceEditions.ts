@@ -20,6 +20,7 @@ import {
 import {
   editorSourceById,
   editorSourceSpecs,
+  isPnpmEditorSource,
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
 import { skylineProtectedPaths, skylineProtectedText } from "@agent-native/shell/skylineSource";
@@ -296,7 +297,11 @@ export function validEditorPatch(
 
 // Source maps are about two thirds of the output and only help debugging. Keep the bundle and
 // move it out of the shared workspace so the next build starts clean.
-async function finalizePosthogDist(built: string, outDir: string) {
+async function finalizePnpmDist(
+  spec: Pick<EditorSourceSpec, "id" | "name">,
+  built: string,
+  outDir: string,
+) {
   async function prune(dir: string) {
     for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
       const file = NodePath.join(dir, entry.name);
@@ -307,8 +312,8 @@ async function finalizePosthogDist(built: string, outDir: string) {
   await prune(built);
   const index = NodePath.join(built, "index.html");
   const template = await NodeFSP.readFile(index, "utf8").catch(() => "");
-  if (!template) throw new Error("PostHog build did not produce its standalone shell.");
-  await NodeFSP.writeFile(index, renderPosthogShell(template));
+  if (!template) throw new Error(`${spec.name} build did not produce its standalone shell.`);
+  if (spec.id === "posthog") await NodeFSP.writeFile(index, renderPosthogShell(template));
   await NodeFSP.rename(built, outDir);
 }
 
@@ -531,7 +536,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
         ? "`package-lock.json`"
         : spec.kind === "bun-vite"
           ? "`bun.lock`"
-          : spec.kind === "pnpm-esbuild"
+          : isPnpmEditorSource(spec)
             ? "`pnpm-lock.yaml`"
             : "`yarn.lock`";
     return [
@@ -702,7 +707,7 @@ export function createEditorSourceEditions(
       mergedEnv.PATH = ["./node_modules/.bin", mergedEnv.PATH].join(NodePath.delimiter);
     }
     // The PostHog build script shells out to bin names such as oxfmt that only its checkout provides.
-    if (spec.kind === "pnpm-esbuild" && program === "node") {
+    if (isPnpmEditorSource(spec) && program === "node") {
       mergedEnv.PATH = [
         NodePath.join(cwd, "node_modules/.bin"),
         NodePath.join(cwd, "../node_modules/.bin"),
@@ -911,7 +916,8 @@ export function createEditorSourceEditions(
           : sourceUrl;
       await run(spec, stage, "git", ["init", "--quiet"]);
       // Directories under another license are filtered out before any file is downloaded.
-      const sparse = spec.kind === "pnpm-esbuild" && sourceUrl === spec.source;
+      const sparseRules = isPnpmEditorSource(spec) ? spec.sparseRules : undefined;
+      const sparse = !!sparseRules && sourceUrl === spec.source;
       await run(spec, stage, "git", [
         "fetch",
         "--quiet",
@@ -923,7 +929,7 @@ export function createEditorSourceEditions(
         revision,
       ]);
       if (sparse) {
-        await run(spec, stage, "git", ["sparse-checkout", "set", "--no-cone", ...spec.sparseRules]);
+        await run(spec, stage, "git", ["sparse-checkout", "set", "--no-cone", ...sparseRules]);
       }
       await run(spec, stage, "git", ["checkout", "--quiet", "--detach", revision]);
     }
@@ -1069,7 +1075,7 @@ export function createEditorSourceEditions(
     }
 
     async function ensurePnpmDepsAndPrereqs(workspace: string) {
-      if (spec.kind !== "pnpm-esbuild") return;
+      if (!isPnpmEditorSource(spec)) return;
       const readyMarker = NodePath.join(workspace, ".agent-native-pnpm-ready");
       if ((await exists(readyMarker))?.isFile()) return;
       const store = NodePath.join(root, "pnpm-store");
@@ -1083,7 +1089,12 @@ export function createEditorSourceEditions(
         spec,
         workspace,
         "pnpm",
-        ["install", "--frozen-lockfile", "--ignore-scripts", "--filter", "@posthog/frontend..."],
+        [
+          "install",
+          "--frozen-lockfile",
+          "--ignore-scripts",
+          ...spec.installFilters.flatMap((filter) => ["--filter", filter]),
+        ],
         { env: pnpmEnv, timeout: 900_000 },
       );
       await using scratch = await prerequisiteTemp();
@@ -1092,9 +1103,14 @@ export function createEditorSourceEditions(
           spec,
           NodePath.join(workspace, prereq.dir),
           "pnpm",
-          prereq.filters
-            ? [...prereq.filters.flatMap((filter) => ["--filter", filter]), "build"]
-            : ["run", "build"],
+          [
+            ...(prereq.filters?.flatMap((filter) => ["--filter", filter]) ?? []),
+            ...(prereq.script
+              ? ["run", prereq.script]
+              : prereq.filters
+                ? ["build"]
+                : ["run", "build"]),
+          ],
           { env: { ...pnpmEnv, TMPDIR: scratch.path }, timeout: 900_000 },
         );
       }
@@ -1497,7 +1513,7 @@ export function createEditorSourceEditions(
                         ? { OPENCODE_CHANNEL: "prod", OPENCODE_VERSION: spec.version }
                         : {}),
                     }
-                  : spec.kind === "pnpm-esbuild"
+                  : isPnpmEditorSource(spec)
                     ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
                     : {
                         CRAFT_FONTS_DIR: fontsDir,
@@ -1635,16 +1651,19 @@ export function createEditorSourceEditions(
               ],
               { env: buildEnv, timeout: 300_000 },
             );
-          } else if (spec.kind === "pnpm-esbuild") {
+          } else if (isPnpmEditorSource(spec)) {
             await ensurePnpmDepsAndPrereqs(workspace);
             // The licensing boundary is the checkout. Refuse to build if an excluded directory appeared.
-            if ((await exists(NodePath.join(workspace, "ee"))) !== undefined) {
+            if (spec.sparseRules && (await exists(NodePath.join(workspace, "ee"))) !== undefined) {
               throw new Error(`${spec.name} source contains a directory that is not MIT licensed.`);
             }
-            const built = NodePath.join(webDir, "dist");
+            const built = NodePath.join(webDir, spec.distDir);
             await NodeFSP.rm(built, { recursive: true, force: true });
-            await run(spec, webDir, "node", ["build.mjs"], { env: buildEnv, timeout: 900_000 });
-            await finalizePosthogDist(built, outDir);
+            await run(spec, webDir, spec.build.program, [...spec.build.args], {
+              env: buildEnv,
+              timeout: 900_000,
+            });
+            await finalizePnpmDist(spec, built, outDir);
           } else if (spec.kind === "bun-vite") {
             await ensureBunDepsAndPrereqs(workspace);
             const viteCandidates = [
@@ -1805,7 +1824,7 @@ export function createEditorSourceEditions(
           await exists(NodePath.join(activeWorkspace, ".agent-native-angular-prereqs-ready"))
         )?.isFile();
       }
-      if (spec.kind === "bun-vite" || spec.kind === "pnpm-esbuild") {
+      if (spec.kind === "bun-vite" || isPnpmEditorSource(spec)) {
         const state = await read();
         const activeWorkspace = state
           ? checkout(state.active).workspace
@@ -2259,7 +2278,7 @@ export function createEditorSourceEditions(
               trackJob("preview", () => repo.build(tree, delta, resolved.mods, recovery)),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
-            stockless: spec.kind === "pnpm-esbuild" || id === "excalidraw",
+            stockless: isPnpmEditorSource(spec) || id === "excalidraw",
           });
         }
         const installed = (await read())?.saved;
@@ -2723,7 +2742,7 @@ export function createEditorSourceEditions(
         const sameRevision = state.active.revision === spec.revision;
         // A sparse checkout may be missing blobs. Otherwise the existing pin is
         // already local, and replay must also work when upstream is unavailable.
-        const local = sameRevision && spec.kind !== "pnpm-esbuild";
+        const local = sameRevision && !(isPnpmEditorSource(spec) && spec.sparseRules);
         await fetchRepo(stage, local ? old.workspace : spec.source, spec.revision);
         await writeExcludeAndGuide(stage);
         const candidate = checkout(nextRef);

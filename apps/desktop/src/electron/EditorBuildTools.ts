@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
-import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { isPnpmEditorSource, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import { createT3BuildTools } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -691,9 +691,9 @@ export function createEditorBuildTools(
     return undefined;
   }
 
-  // PostHog uses the same verified Mac tool archives as T3. Keep the editor's
+  // PostHog and Univer use the same verified Mac tool archives as T3. Keep the editor's
   // local discovery (including nvm) and let pnpm honor the checkout's packageManager pin.
-  const posthogTools = createT3BuildTools(root, env, (name) => {
+  const pnpmTools = createT3BuildTools(root, env, (name) => {
     if (name === "git") return findGit();
     if (name === "node") return findNode(26);
     return findPnpm();
@@ -886,8 +886,8 @@ export function createEditorBuildTools(
       return;
     }
 
-    if (spec.kind === "pnpm-esbuild") {
-      await posthogTools.ensure(checkout, ({ tools, downloadBytes }) => {
+    if (isPnpmEditorSource(spec)) {
+      await pnpmTools.ensure(checkout, ({ tools, downloadBytes }) => {
         if (tools.length && !canAutoInstall())
           throw new Error(`Automatic setup for ${spec.name} is unavailable on this platform.`);
         return confirm({ appId: spec.id, appName: spec.name, tools, downloadBytes, checkout });
@@ -1055,14 +1055,11 @@ export function createEditorBuildTools(
         },
       };
     }
-    if (spec.kind === "pnpm-esbuild") {
+    if (isPnpmEditorSource(spec)) {
       if (program !== "node" && program !== "pnpm") {
         throw new Error(`${program} is not used for ${spec.name}.`);
       }
-      const [node, pnpm] = await Promise.all([
-        posthogTools.find("node"),
-        posthogTools.find("pnpm"),
-      ]);
+      const [node, pnpm] = await Promise.all([pnpmTools.find("node"), pnpmTools.find("pnpm")]);
       if (!node || !pnpm) {
         throw new Error(`Retry setup to finish preparing ${spec.name}.`);
       }

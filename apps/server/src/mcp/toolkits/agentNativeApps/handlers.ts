@@ -1,6 +1,7 @@
 import {
   type AppAcquireRequest,
   type AppImportRequest,
+  type DBeaverScriptRequest,
   type AppAcquireResult,
   type ChatTabsRequest,
   ChatTabsResult,
@@ -1219,7 +1220,10 @@ export const layerImages = McpToolAccess.toLayer(AppImageToolkit, {
 });
 
 const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
-  input: typeof AppAcquireRequest.Type | typeof AppImportRequest.Type,
+  input:
+    | typeof AppAcquireRequest.Type
+    | typeof AppImportRequest.Type
+    | typeof DBeaverScriptRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
@@ -1245,6 +1249,17 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
   const status = (record?.status as typeof AppAcquireResult.Type.status) ?? "failed";
   const detail = typeof record?.detail === "string" ? record.detail : "";
   const importing = input.operation === "importGithubApp";
+  if (input.operation === "dbeaverScript") {
+    return {
+      status,
+      message:
+        status === "opened"
+          ? `Saved the script and opened it in DBeaver${detail ? ` (${detail})` : ""}. It was not run: tell the user to run it in DBeaver.`
+          : status === "unavailable"
+            ? "DBeaver is not installed here, or this chat is not visible."
+            : detail || "DBeaver could not open the script.",
+    };
+  }
   const message =
     status === "opened"
       ? importing
@@ -1306,6 +1321,9 @@ const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>
 const importGithubApp = (input: Omit<typeof AppImportRequest.Type, "operation">) =>
   launcherRequest({ ...input, operation: "importGithubApp" });
 
+const writeDBeaverScript = (input: Omit<typeof DBeaverScriptRequest.Type, "operation">) =>
+  launcherRequest({ ...input, operation: "dbeaverScript" });
+
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
@@ -1313,6 +1331,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
   agent_native_tabs: McpToolAccess.actsAsCaller(chatTabs),
   agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),
+  agent_native_dbeaver_script: McpToolAccess.actsAsCaller(writeDBeaverScript),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =

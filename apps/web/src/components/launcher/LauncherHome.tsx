@@ -4,7 +4,6 @@ import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/en
 import { SharingWaitlist } from "./SharingWaitlist";
 import { StoreActionButton } from "./StoreActionButton";
 import { AppGet, OptionalMods } from "./AppGet";
-import { ModActivity } from "./ModActivity";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import type { ShellAppEntry } from "@agent-native/shell";
@@ -87,7 +86,7 @@ import {
   restorePackage,
   preferences,
   recordLaunch,
-  posthogApp,
+  isLocalBuild,
   t3App,
   togglePin,
   useLibrary,
@@ -316,13 +315,6 @@ function Updates() {
   }
   return (
     <div className="space-y-5">
-      <p className="max-w-xl text-sm text-muted-foreground">
-        <T>
-          When you open an app, Agent-Native checks the versions approved in this catalog. Unused
-          apps stay idle. No agent credits are spent.
-        </T>
-      </p>
-      <ModActivity />
       {installed.length === 0 ? (
         <div className="rounded-xl border p-6 text-sm text-muted-foreground">
           <T>Downloaded apps will appear here. Hosted apps update on their own.</T>
@@ -526,7 +518,7 @@ function Detail({
                           ? gt("Desktop download · {version}", {
                               version: installed?.version ?? app.web!.version,
                             })
-                          : app.id === posthogApp.id || (!app.url && canOpenSourceEdition(app))
+                          : isLocalBuild(app) || (!app.url && canOpenSourceEdition(app))
                             ? gt("Built on this device")
                             : app.url
                               ? editionLabel

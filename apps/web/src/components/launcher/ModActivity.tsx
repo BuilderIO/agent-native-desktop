@@ -12,7 +12,7 @@ import { activeEditor, useLibrary } from "./library";
 import { useLocalModRefresh } from "./localModRefresh";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { currentModAppChat, openModChat } from "./modAppChat";
-import { jobSummary, modJobStore, useModJobForThread, useModJobs, type ModJob } from "./modJobs";
+import { jobSummary, modJobStore, useModJobForThread, type ModJob } from "./modJobs";
 import { askModJobAgent, attachModJobChat } from "./modJobChat";
 import { modJobGateway } from "./modJobGateway";
 
@@ -114,33 +114,6 @@ export function ModNotifications() {
     });
   }, [gt, messages, open]);
   return null;
-}
-
-export function ModActivity() {
-  const jobs = useModJobs();
-  const gt = useGT();
-  const messages = useMessages();
-  const open = useOpenJob();
-  if (!jobs.length) return null;
-  return (
-    <section className="space-y-2">
-      <h2 className="text-base font-semibold">{gt("Recent activity")}</h2>
-      <div className="divide-y divide-border">
-        {jobs.map((job) => (
-          <div key={job.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-            <span className={job.status === "failed" ? "text-destructive" : undefined}>
-              {jobSummary(job, messages)}
-            </span>
-            {(job.status === "failed" || (job.asked && job.thread)) && (
-              <Button variant="outline" size="sm" onClick={() => void open(job)}>
-                {job.status === "failed" ? gt("Open chat") : gt("See progress")}
-              </Button>
-            )}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 // A successful Get saves the edition. The open editor can still be using the previous one.
