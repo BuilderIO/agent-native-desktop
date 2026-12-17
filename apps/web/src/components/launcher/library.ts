@@ -1034,9 +1034,15 @@ export async function acquireById(id: string, action: "get" | "open") {
     return { status: "unavailable" as const };
   if (session.busy) return { status: "busy" as const };
   await acquire(app, action);
-  if (session.tabs.some((tab) => tab.app.id === app.id))
+  // A failed switch or install must not read as opened just because the app already had a tab.
+  if (!session.error && session.tabs.some((tab) => tab.app.id === app.id))
     return { status: "opened" as const, detail: app.name };
-  return { status: "failed" as const, detail: session.error };
+  return {
+    status: "failed" as const,
+    // No error and no tab means the person declined the desktop's setup prompt.
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+    detail: session.error || `Setup for ${app.name} was declined. Nothing was installed.`,
+  };
 }
 
 export async function acquire(

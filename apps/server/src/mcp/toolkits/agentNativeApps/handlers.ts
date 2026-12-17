@@ -1,6 +1,8 @@
 import {
   type AppAcquireRequest,
   type AppAcquireResult,
+  type ChatTabsRequest,
+  ChatTabsResult,
   AppActionReceipt,
   EditorChartReadResult,
   type EditorBackgroundRequest,
@@ -1128,11 +1130,47 @@ const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
   return { status, message };
 });
 
+const decodeChatTabs = Schema.decodeUnknownOption(ChatTabsResult);
+
+const chatTabs = Effect.fn("AgentNativeApps.chatTabs")(function* (
+  input: Omit<typeof ChatTabsRequest.Type, "operation">,
+) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Tabs", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (input.action !== "list" && limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Changing tabs is unavailable in plan mode.",
+    });
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: { ...input, operation: "tabs" },
+      timeoutMs: 15000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(openFailure({ name: "Tabs", url: "side chat" })));
+  const decoded = decodeChatTabs(result);
+  return Option.isSome(decoded)
+    ? decoded.value
+    : {
+        status: "unavailable" as const,
+        message: "This chat is not visible on the connected desktop.",
+        activeId: null,
+        tabs: [],
+      };
+});
+
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
+  agent_native_tabs: McpToolAccess.actsAsCaller(chatTabs),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =
