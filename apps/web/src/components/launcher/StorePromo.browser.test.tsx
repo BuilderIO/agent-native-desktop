@@ -1,4 +1,6 @@
 import "~/index.css";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import type { ReviewedMod } from "./useReviewedMods";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -42,11 +44,11 @@ function store(initialPage: "store" | "mods") {
   );
 }
 
-function pending() {
+function pending(items: ReviewedMod[] = []) {
   source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
-    if (action === "catalog") return { mods: [] };
+    if (action === "catalog") return { mods: [], base: "test", editorPatches: ["photocraft"] };
     if (action === "communityList") return { listings: [] };
-    return { apps: [], reviewedStatus: { items: [], busy: false, canRetry: false } };
+    return { apps: [], reviewedStatus: { items, busy: false, canRetry: false } };
   });
 }
 
@@ -102,6 +104,42 @@ it("leads the Mods tab with featured mod tiles that narrow the list", async () =
   await expect.element(rail.getByText("Classic UI")).toBeVisible();
   await rail.getByRole("button", { name: /Classic UI/ }).click();
   await expect.element(screen.getByRole("searchbox")).toHaveValue("classic ui");
+});
+
+it("opens the featured Darkroom install and its two photos from the Mods rail", async () => {
+  await page.viewport(1280, 800);
+  const patch = editorSourceById("photocraft")!.additionalReviewedPatches!.find(
+    (entry) => entry.name === "Darkroom Layout",
+  )!;
+  pending([
+    {
+      appId: "photocraft",
+      id: "photocraft:" + patch.sha256,
+      name: patch.name,
+      description: patch.description,
+      phase: "idle",
+      installed: false,
+      canUndo: false,
+    },
+  ]);
+  await using screen = await render(store("mods"));
+  const rail = screen.getByRole("region", { name: "Featured" });
+  const tile = rail.getByRole("button", { name: /Darkroom Layout/ });
+  await expect.element(tile).toBeVisible();
+  expect(rail.element().querySelector("article button")).toBe(tile.element());
+  await tile.click();
+  await expect.element(screen.getByRole("button", { name: "Get Darkroom Layout" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Darkroom Layout", exact: true }).click();
+  const photos = screen.getByRole("group", { name: "Screenshots" });
+  await photos.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
+  const dialog = screen.getByRole("dialog");
+  const enlarged = dialog.getByRole("img");
+  const first = enlarged.element() as HTMLImageElement;
+  await first.decode();
+  const lake = first.src;
+  await dialog.getByRole("button", { name: "Next screenshot" }).click();
+  await expect.poll(() => (enlarged.element() as HTMLImageElement).src).not.toBe(lake);
+  await (enlarged.element() as HTMLImageElement).decode();
 });
 
 it("shows featured mods beside apps on Discover", async () => {

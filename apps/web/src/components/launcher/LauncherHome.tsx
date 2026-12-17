@@ -1000,8 +1000,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         });
   const modTiles =
     tab === "apps" ? [] : modPromos.map((mod) => ({ kind: "mod" as const, key: mod.key, mod }));
-  // Alternate apps and mods so Discover shows both from the first tile.
-  const promos = useShuffled(
+  // Keep the editorial lead visible on Mods while the rest of the rail rotates.
+  const lead = tab === "mods" ? modTiles.shift() : undefined;
+  const rotating = useShuffled(
     Array.from({ length: Math.max(appPromos.length, modTiles.length) }, (_, index) => [
       appPromos[index],
       modTiles[index],
@@ -1009,6 +1010,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       .flat()
       .filter((promo) => !!promo),
   );
+  const promos = lead ? [lead, ...rotating] : rotating;
   const viewMod = (search: string) => {
     setSearch(search);
     setTab("mods");
