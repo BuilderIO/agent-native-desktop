@@ -895,6 +895,50 @@ describe("bound code windows", () => {
     expect(after[1]).toMatchObject({ text: "const a = 1;" });
   });
 
+  it("renames one passage in place with a single history entry", () => {
+    const code = "function fetchUser() {\n  return db.get(id);\n}";
+    const s = setup(windowPair("a", code));
+    expect(
+      s.ask({
+        type: "updateElements",
+        elements: [{ id: "text-a", find: "fetchUser", text: "fetchProfile" }],
+      }),
+    ).toMatchObject({ ok: true });
+    expect(s.updateScene).toHaveBeenCalledOnce();
+    expect(s.get()[1]).toMatchObject({
+      text: "function fetchProfile() {\n  return db.get(id);\n}",
+      originalText: "function fetchProfile() {\n  return db.get(id);\n}",
+    });
+  });
+
+  it("refuses a find that is missing or repeated and leaves the text alone", () => {
+    const code = "fetchUser(); fetchUser();";
+    const s = setup(windowPair("a", code));
+    for (const find of ["nope", "fetchUser"]) {
+      expect(
+        s.ask({
+          type: "updateElements",
+          elements: [{ id: "text-a", find, text: "fetchProfile" }],
+        }),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      s.ask({ type: "updateElements", elements: [{ id: "text-a", find: "fetchUser" }] }),
+    ).toMatchObject({
+      ok: false,
+    });
+    expect(s.updateScene).not.toHaveBeenCalled();
+    expect(s.get()[1]).toMatchObject({ text: code });
+  });
+
+  it("still replaces the whole text when no find is given", () => {
+    const s = setup(windowPair("a", "const a = 1;"));
+    expect(
+      s.ask({ type: "updateElements", elements: [{ id: "text-a", text: "const z = 9;" }] }),
+    ).toMatchObject({ ok: true });
+    expect(s.get()[1]).toMatchObject({ text: "const z = 9;" });
+  });
+
   it("never overwrites text longer than a read can return", () => {
     const long = `${"x".repeat(10_000)}UNIQUE_SUFFIX`;
     const s = setup(windowPair("a", long));
