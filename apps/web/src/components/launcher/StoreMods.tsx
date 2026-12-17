@@ -488,7 +488,7 @@ function SourceList({
     </>
   );
 }
-export function WorkspaceModAction({
+function WorkspaceModAction({
   mod,
   mods,
   onRemove,
