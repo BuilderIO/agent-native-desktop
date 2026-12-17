@@ -1603,11 +1603,45 @@ describe("a created card whose text runs past its edge", () => {
     expect(out[0]!.width).toBeGreaterThanOrEqual(12 + token.length * 16 * 0.6);
   });
 
-  it("leaves a card alone when widening would run into a neighbour", () => {
-    const next = card(215, "#b2f2bb");
-    const out = batchFixture([]).paste([card(0, "#a5d8ff"), request, next]);
-    expect(out[0]!.width).toBe(205);
+  it("reflows whole words inside the card when a neighbour blocks widening", () => {
+    const next = { ...card(215, "#b2f2bb"), height: 60 };
+    const short = { ...lines(215, "Response\nOK"), height: 40 };
+    const board = batchFixture([]);
+    const out = board.paste([card(0, "#a5d8ff"), request, next, short]);
+    const text = out[1]!.text as string;
+    expect(text.split(/\s+/)).toEqual((request.text as string).split(/\s+/));
+    for (const line of text.split("\n")) expect(line.length * 16 * 0.6).toBeLessThanOrEqual(181);
+    expect(text.split("\n")[0]).toBe("Request");
+    expect(out[1]).toMatchObject({ x: request.x, y: request.y, fontSize: 16, containerId: null });
+    expect(out[0]).toMatchObject({ x: 0, y: 300, width: 205 });
+    expect(out[0]!.height).toBeGreaterThanOrEqual(text.split("\n").length * 16 * 1.25 + 12 + 8);
     expect(out[2]).toEqual({ ...next, customData: undefined });
+    expect(out[3]).toEqual({ ...short, customData: undefined });
+    expect(board.insert).toHaveBeenCalledTimes(1);
+    expect(board.updateScene).not.toHaveBeenCalled();
+  });
+
+  it("shrinks the font for one long unbroken word rather than splitting it", () => {
+    const board = batchFixture([]);
+    const token = "abcdefghijklmnopqrstuv";
+    const out = board.paste([card(0, "#a5d8ff"), lines(0, "Key\n" + token), card(215, "#b2f2bb")]);
+    expect(out[1]).toMatchObject({ fontSize: 13, text: "Key\n" + token });
+    // A word that cannot fit even at the readable floor leaves the card exactly as sent.
+    const huge = "abcdefghijklmnopqrstuvwxyzabcdefghijklmn";
+    const same = batchFixture([]).paste([
+      card(0, "#a5d8ff"),
+      lines(0, "Key\n" + huge),
+      card(215, "#b2f2bb"),
+    ]);
+    expect(same[1]).toEqual({ ...lines(0, "Key\n" + huge), customData: undefined });
+    expect(same[0]!.width).toBe(205);
+  });
+
+  it("leaves a card untouched when its measured lines already fit", () => {
+    const fits = { ...lines(0, "A\nB"), width: 400 };
+    const out = batchFixture([]).paste([card(0, "#a5d8ff"), fits, card(215, "#b2f2bb")]);
+    expect(out[0]!.width).toBe(205);
+    expect(out[1]).toEqual({ ...fits, customData: undefined });
   });
 
   it("does not touch existing work, and never moves it", () => {
@@ -1634,6 +1668,30 @@ describe("a created card whose text runs past its edge", () => {
     expect(out[0]!.width).toBe(205);
     const manual = batchFixture([]).paste([card(0, "#a5d8ff"), request], false);
     expect(manual[0]!.width).toBe(205);
+  });
+});
+
+describe("a batch placed where the person cannot see it", () => {
+  it("frames a lone first batch on an empty board saved at 10% zoom", () => {
+    const board = batchFixture([], 0.1);
+    board.paste([{ type: "rectangle", x: 300, y: 300, width: 400, height: 200 }]);
+    expect(board.scrollToContent).toHaveBeenCalledTimes(1);
+    expect(board.scrollToContent.mock.calls[0]![1]).toMatchObject({
+      fitToViewport: true,
+      maxZoom: 1,
+    });
+  });
+
+  it("scrolls a normal-zoom batch hidden under the bottom toolbar, and leaves a visible one", () => {
+    const board = batchFixture([{ type: "rectangle", x: 0, y: 0, width: 100, height: 80 }]);
+    board.paste([{ type: "rectangle", x: 300, y: 400, width: 200, height: 100 }]);
+    expect(board.scrollToContent).not.toHaveBeenCalled();
+    board.paste([{ type: "rectangle", x: 300, y: 720, width: 200, height: 60 }]);
+    expect(board.scrollToContent).toHaveBeenCalledTimes(1);
+    expect(board.scrollToContent.mock.calls[0]![1]).toMatchObject({
+      fitToViewport: false,
+      maxZoom: 1,
+    });
   });
 });
 

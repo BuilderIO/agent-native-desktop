@@ -129,11 +129,31 @@ function installDrawing(origin: string, url: string) {
     return pen.measureText(line).width;
   };
 
-  // A card is one filled rectangle holding one multi-line text inset inside it. If a line runs
-  // past the right edge, widen the card to the longest line, whole words and all, so the text is
-  // never hidden. Anything ambiguous, bound or crowded is left exactly as sent.
+  // Greedy whole-word wrap: explicit line breaks stay, a word is never split. Null when a single
+  // word is wider than the room, so the caller can shrink the font instead.
+  function wrapWords(source: string, item: SceneElement, max: number) {
+    const lines: string[] = [];
+    for (const paragraph of source.split("\n")) {
+      let current = "";
+      for (const word of paragraph.split(" ")) {
+        if (measure(word, item) > max) return null;
+        const joined = current ? current + " " + word : word;
+        if (current && measure(joined, item) > max) {
+          lines.push(current);
+          current = word;
+        } else current = joined;
+      }
+      lines.push(current);
+    }
+    return lines;
+  }
+
+  // A card is one filled rectangle holding one multi-line text inset inside it. If a measured line
+  // runs past the right edge, widen the card; if a neighbour is in the way, reflow the text on word
+  // boundaries inside the card instead, shrinking the font only for a word that cannot fit. The
+  // surroundings never move. Anything ambiguous, bound or crowded is left exactly as sent.
   function fitCardText(batch: SceneElement[], scene: SceneElement[]) {
-    const widened = new Map<SceneElement, SceneElement>();
+    const changed = new Map<SceneElement, SceneElement>();
     const filled = batch.filter(
       (e) => e.type === "rectangle" && e.backgroundColor && e.backgroundColor !== "transparent",
     );
@@ -148,17 +168,44 @@ function installDrawing(origin: string, url: string) {
       const card = cards[0];
       if (!card || cards.length > 1 || card.boundElements?.length) continue;
       if (batch.some((e) => e !== text && e.type === "text" && inside(e, card))) continue;
+      const inset = Math.max(text.x - card.x, 8);
       const longest = Math.max(...source.split("\n").map((line) => measure(line, text)));
-      const right = text.x + Math.max(longest, text.width) + Math.max(text.x - card.x, 8);
-      if (right <= card.x + card.width) continue;
-      const grown = bounds({ ...card, width: right - card.x });
+      if (text.x + longest + inset <= card.x + card.width) continue;
+      const free = (box: Box, was: Box) =>
+        ![...batch, ...scene].some(
+          (e) => e !== card && e !== text && overlaps(box, bounds(e)) && !overlaps(was, bounds(e)),
+        );
       const was = bounds(card);
-      const blocked = [...batch, ...scene].some(
-        (e) => e !== card && e !== text && overlaps(grown, bounds(e)) && !overlaps(was, bounds(e)),
-      );
-      if (!blocked) widened.set(card, { ...card, width: right - card.x });
+      const wider = { ...card, width: text.x + longest + inset - card.x };
+      if (free(bounds(wider), was)) {
+        changed.set(card, wider);
+        continue;
+      }
+      if (text.textAlign && text.textAlign !== "left") continue;
+      const inner = card.width - (text.x - card.x) - inset;
+      const start = text.fontSize ?? 20;
+      for (let size = start; size >= Math.max(12, Math.round(start * 0.6)); size--) {
+        const sized = { ...text, fontSize: size };
+        const lines = wrapWords(source, sized, inner);
+        if (!lines) continue;
+        const height = lines.length * size * (text.lineHeight ?? 1.25);
+        const need = text.y + height + 8 - (card.y + card.height);
+        const taller = need > 0 ? { ...card, height: card.height + need } : card;
+        if (need > 0 && !free(bounds(taller), was)) break;
+        const joined = lines.join("\n");
+        changed.set(text, {
+          ...text,
+          fontSize: size,
+          text: joined,
+          originalText: joined,
+          width: Math.max(...lines.map((line) => measure(line, sized)), 1),
+          height,
+        });
+        if (taller !== card) changed.set(card, taller);
+        break;
+      }
     }
-    return batch.map((e) => widened.get(e) ?? e);
+    return batch.map((e) => changed.get(e) ?? e);
   }
 
   type Placement = NonNullable<typeof EditorContent.Type.placement>;
@@ -706,6 +753,36 @@ function installDrawing(origin: string, url: string) {
       const tag = crypto.randomUUID();
       batchTag = tag;
       readScene = () => editor.scene.getNonDeletedElements();
+      // The batch lands at scene coordinates, which can be off screen or under the bottom toolbar.
+      // Bring it into view at the person's zoom, zooming out only to fit, and back in on a board
+      // saved zoomed far out (up to 100%).
+      const toolbar = 96;
+      const reveal = (known: Set<string>) => {
+        const added = editor.scene.getNonDeletedElements().filter((e) => !known.has(e.id));
+        const { width, height } = editor.state;
+        if (!added.length || !width || !height || typeof editor.scrollToContent !== "function")
+          return;
+        const view = editor.state;
+        const box = batchBounds(added);
+        const left = -view.scrollX;
+        const top = -view.scrollY;
+        const room = Math.max(height - toolbar, 1);
+        const inside =
+          box.left >= left &&
+          box.top >= top &&
+          box.right <= left + width / view.zoom.value &&
+          box.bottom <= top + room / view.zoom.value;
+        const tiny = view.zoom.value < 0.5;
+        if (inside && !tiny) return;
+        editor.scrollToContent(added, {
+          fitToViewport:
+            tiny ||
+            (box.right - box.left) * view.zoom.value > width * 0.9 ||
+            (box.bottom - box.top) * view.zoom.value > room * 0.9,
+          viewportZoomFactor: 0.85,
+          maxZoom: tiny ? 1 : view.zoom.value,
+        });
+      };
       editor.addElementsFromPasteOrLibrary = (options) => {
         const first = options.elements[0];
         const marker = first?.customData?.drawingBatch;
@@ -752,7 +829,11 @@ function installDrawing(origin: string, url: string) {
             );
           };
         } else {
-          if (!existing.length) return insert.call(editor, { ...options, elements });
+          if (!existing.length) {
+            const lone = insert.call(editor, { ...options, elements });
+            reveal(new Set());
+            return lone;
+          }
           let ceiling = Infinity;
           let collides = false;
           for (const item of existing) {
@@ -772,32 +853,7 @@ function installDrawing(origin: string, url: string) {
             clientY: (y + scrollY) * zoom.value + offsetTop,
           },
         });
-        // The batch lands at scene coordinates, which can be off screen. Bring it into view,
-        // zooming out only when it cannot fit at the person's own zoom.
-        const added = editor.scene.getNonDeletedElements().filter((e) => !known.has(e.id));
-        const { width, height } = editor.state;
-        if (added.length && width && height && typeof editor.scrollToContent === "function") {
-          const box = batchBounds(added);
-          const view = editor.state;
-          const left = -view.scrollX;
-          const top = -view.scrollY;
-          const inside =
-            box.left >= left &&
-            box.top >= top &&
-            box.right <= left + width / view.zoom.value &&
-            box.bottom <= top + height / view.zoom.value;
-          // A board saved zoomed far out is unreadable: let the fit zoom back in, up to 100%.
-          const tiny = view.zoom.value < 0.5;
-          if (!inside || tiny)
-            editor.scrollToContent(added, {
-              fitToViewport:
-                tiny ||
-                (box.right - box.left) * view.zoom.value > width * 0.9 ||
-                (box.bottom - box.top) * view.zoom.value > height * 0.9,
-              viewportZoomFactor: 0.85,
-              maxZoom: tiny ? 1 : view.zoom.value,
-            });
-        }
+        reveal(known);
         return placed;
       };
     }
