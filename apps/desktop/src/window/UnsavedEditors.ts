@@ -1,12 +1,17 @@
 import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "electron";
 
 /**
- * Editors such as PhotoCraft, FigCraft and a PhotoCraft copy run as frames inside the host window, so
- * Electron's guest beforeunload veto never sees them. A frame reports its documents through
- * `data-unsaved-changes` ("true" or "false"). Stock FigCraft, PhotoCraft and its copies report nothing, so an
- * open one, active or in the background, is treated as possibly unsaved rather than as clean.
+ * Editor frames sit inside the host window, so Electron's guest beforeunload never sees them.
+ * They report `data-unsaved-changes`; frames that report nothing, or whose "false" the guest did
+ * not confirm just now, count as possibly unsaved.
  */
-const EDITOR_FRAMES_SCRIPT = `Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null }))`;
+const EDITOR_FRAMES_SCRIPT = `(async () => {
+  const pending = [];
+  window.dispatchEvent(new CustomEvent("agent-native:flush-editors", { detail: { pending } }));
+  const synced = (await Promise.all(pending)).every(Boolean);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { synced, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null })) };
+})()`;
 const QUERY_TIMEOUT_MS = 1_000;
 
 type EditorProtection = { readonly title: string; readonly known: boolean };
@@ -18,13 +23,16 @@ function reportsNothing(id: string) {
 
 /** Null when the page's answer cannot be read; a clean page answers with an empty list. */
 function protectedEditors(reply: unknown): EditorProtection[] | null {
-  if (!Array.isArray(reply)) return null;
+  if (!reply || typeof reply !== "object") return null;
+  const { synced, frames } = reply as Record<string, unknown>;
+  if (typeof synced !== "boolean" || !Array.isArray(frames)) return null;
   const found: EditorProtection[] = [];
-  for (const frame of reply) {
+  for (const frame of frames) {
     if (!frame || typeof frame !== "object") return null;
     const { id, title, unsaved } = frame as Record<string, unknown>;
     const name = typeof title === "string" ? title : "";
     if (unsaved === "true") found.push({ title: name, known: true });
+    else if (unsaved === "false" && !synced) found.push({ title: name, known: false });
     else if (unsaved === null && typeof id === "string" && reportsNothing(id))
       found.push({ title: name, known: false });
   }

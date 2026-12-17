@@ -57,3 +57,40 @@ it("accepts only the mounted editor and drops the unified strip on invalid state
   reply([doc]);
   expect(publish).toHaveBeenLastCalledWith(null);
 });
+
+it("asks the guest for its current documents and reports whether it answered", async () => {
+  vi.useFakeTimers();
+  try {
+    const origin = "t3code://figcraft.artcraft.invalid";
+    const host = new EventTarget() as Window;
+    const postMessage = vi.fn();
+    const guest = { postMessage, focus: vi.fn() } as unknown as Window;
+    const publish = vi.fn<Parameters<typeof connectFigcraft>[3]>();
+    const disconnect = connectFigcraft(host, guest, origin, publish, vi.fn(), vi.fn());
+    const channel = "figcraft:tabs";
+    const reply = (dirty: boolean) =>
+      host.dispatchEvent(
+        Object.assign(new Event("message"), {
+          source: guest,
+          origin,
+          data: { channel, documents: [{ id: 1, active: true, dirty, name: "Drawing" }] },
+        }),
+      );
+    reply(false);
+    const session = publish.mock.lastCall![0]!;
+    postMessage.mockClear();
+
+    const answered = session.sync();
+    expect(postMessage).toHaveBeenCalledWith({ channel, action: "sync" }, origin);
+    reply(true);
+    expect(await answered).toBe(true);
+    expect(publish.mock.lastCall![0]!.documents[0]!.dirty).toBe(true);
+
+    const silent = session.sync();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await silent).toBe(false);
+    disconnect();
+  } finally {
+    vi.useRealTimers();
+  }
+});

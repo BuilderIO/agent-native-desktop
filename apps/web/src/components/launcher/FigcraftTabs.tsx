@@ -24,7 +24,10 @@ type Command = { action: "new" } | { action: "switch" | "close" | "duplicate"; i
 type FigcraftSession = {
   documents: FigcraftDocument[];
   send: (command: Command) => void;
+  /** Asks the guest for its current documents; false when it does not answer in time. */
+  sync: () => Promise<boolean>;
 };
+const SYNC_TIMEOUT_MS = 400;
 
 function readDocuments(value: unknown): FigcraftDocument[] | null {
   if (!Array.isArray(value)) return null;
@@ -62,6 +65,22 @@ export function connectFigcraft(
     if (command.action === "switch" || command.action === "new") guest.focus();
     guest.postMessage({ channel, ...command }, origin);
   }
+  const waiting = new Set<() => void>();
+  function sync() {
+    return new Promise<boolean>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        waiting.delete(done);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        waiting.delete(done);
+        resolve(false);
+      }, SYNC_TIMEOUT_MS);
+      waiting.add(done);
+      send({ action: "sync" });
+    });
+  }
   function receive(event: MessageEvent) {
     if (event.origin !== origin || event.source !== guest || event.data?.channel !== channel)
       return;
@@ -71,7 +90,8 @@ export function connectFigcraft(
       return;
     }
     const documents = readDocuments(event.data.documents);
-    publish(documents ? { documents, send } : null);
+    publish(documents ? { documents, send, sync } : null);
+    if (documents) for (const done of waiting) done();
     if (documents && event.data.declined === true) {
       guest.focus();
       declined();
@@ -98,6 +118,18 @@ function publish(next: FigcraftSession | null) {
 }
 function snapshot() {
   return session;
+}
+
+/**
+ * The desktop asks before it quits or closes a window. A guest that has just been edited, or hidden,
+ * may not have reported yet, so it is asked for its current documents first.
+ */
+const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
+if (typeof window !== "undefined") {
+  window.addEventListener(FLUSH_EDITORS_EVENT, (event) => {
+    const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
+    if (session && Array.isArray(pending)) pending.push(session.sync());
+  });
 }
 export function useFigcraftTabs() {
   return useSyncExternalStore(subscribe, snapshot);

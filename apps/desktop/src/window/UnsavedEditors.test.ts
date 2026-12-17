@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 type Frame = { id: string; title: string; unsaved: string | null };
-type Reply = Frame[] | "reject" | "hang" | "malformed";
+type Reply = Frame[] | { synced: boolean; frames: Frame[] } | "reject" | "hang" | "malformed";
 const figcraft = (unsaved: string | null = "false"): Frame => ({
   id: "figcraft",
   title: "FigCraft",
@@ -45,7 +45,8 @@ function host(...replies: Reply[]) {
         const reply = replies[Math.min(calls++, replies.length - 1)]!;
         if (reply === "reject") return Promise.reject(new Error("busy"));
         if (reply === "hang") return new Promise<never>(() => {});
-        return Promise.resolve(reply === "malformed" ? { frames: 1 } : reply);
+        if (reply === "malformed") return Promise.resolve({ frames: 1 });
+        return Promise.resolve(Array.isArray(reply) ? { synced: true, frames: reply } : reply);
       }),
     },
     close: vi.fn(),
@@ -135,6 +136,34 @@ describe("quit with unsaved editors", () => {
     host([photocraft("true")]);
     expect(await confirmQuit()).toBe(false);
     expect(asked(box)).toMatchObject({ message: "Quit with unsaved changes?" });
+  });
+});
+
+describe("a frame that has not reported yet", () => {
+  it("prompts when a clean report could not be confirmed against the guest", async () => {
+    host({ synced: false, frames: [figcraft("false")] });
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(asked(box)).toMatchObject({
+      message: "Quit with possibly unsaved changes?",
+      detail: expect.stringContaining("FigCraft may have changes"),
+    });
+  });
+
+  it("still quits at once when the clean report was confirmed", async () => {
+    host({ synced: true, frames: [figcraft("false")] });
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(true);
+    expect(box).not.toHaveBeenCalled();
+  });
+
+  it("asks the page to refresh the editors before it reads them", async () => {
+    const window = host([figcraft("false")]);
+    choose(0);
+    await confirmQuit();
+    expect(window.webContents.executeJavaScript).toHaveBeenCalledWith(
+      expect.stringContaining("agent-native:flush-editors"),
+    );
   });
 });
 
