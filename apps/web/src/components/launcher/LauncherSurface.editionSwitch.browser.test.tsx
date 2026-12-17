@@ -89,6 +89,7 @@ import { SourceTurnStatus } from "./SourceTurnStatus";
 import { rememberSourceDraft } from "./sourceTurn";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
+import replacement from "./gallery/figcraft-3.webp";
 import {
   acquire,
   closeEditor,
@@ -586,66 +587,110 @@ it("keeps the editor chat pane resizable by keyboard within its limits and remem
   }
 });
 
-it("opens a generated listing beside source chat and refreshes after a refinement without submitting", async () => {
-  const app = editors.find((entry) => entry.id === "excalidraw")!;
-  const workspace = "/fixture/source";
-  await page.viewport(1180, 800);
-  let title = "";
-  mocks.source.mockImplementation(async (request) => {
-    if (request.action === "sourceDraft")
-      return { draftDigest: "", hasProposal: !!title, proposalStamp: title };
-    if (request.action === "modProposal")
-      return {
-        proposalDigest: "a".repeat(64),
-        modDraft: {
-          mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
-          listing: {
-            title,
-            summary: "Keep only the selected panel in view.",
-            extras: { icon: "🎯" },
-            tags: [],
-            screenshots: [first, second],
+it.each([true, false])(
+  "opens a generated listing in the same chat and refreshes on refinement (prepared=%s)",
+  async (prepared) => {
+    vi.clearAllMocks();
+    const app = editors.find((entry) => entry.id === "excalidraw")!;
+    const workspace = "/fixture/source";
+    await page.viewport(1180, 800);
+    let title = "";
+    let image = first;
+    mocks.source.mockImplementation(async (request) => {
+      if (request.action === "sourceDraft")
+        return { draftDigest: "", hasProposal: !!title, proposalStamp: title && title + image };
+      if (request.action === "modProposal")
+        return {
+          proposalDigest: (title === "Focus mode" ? "a" : image === first ? "b" : "c").repeat(64),
+          modDraft: {
+            mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
+            listing: {
+              title,
+              summary: "Keep only the selected panel in view.",
+              extras: { icon: title === "Focus mode" ? "🎯" : "🔎" },
+              tags: [],
+              screenshots: title === "Focus mode" ? [first, second] : [second, image],
+            },
           },
-        },
-      };
-    return {};
-  });
-  await acquire(app, "open");
-  setEditor(app.id, true, { source: workspace });
-  const view = (messageId: string) => (
-    <GTProvider translations={{ en: {} }} locale="en">
-      <div className="h-screen w-screen bg-background text-foreground">
-        <LauncherSurface>
-          <SourceTurnStatus
-            workspace={workspace}
-            messageId={messageId}
-            pending={false}
-            settled
-            failed={false}
-          />
-        </LauncherSurface>
-      </div>
-    </GTProvider>
-  );
-  try {
-    await rememberSourceDraft(workspace, "one");
-    title = "Focus mode";
-    await using screen = await render(view("one"));
-    await expect.element(screen.getByText("Focus mode", { exact: true })).toBeVisible();
-    await rememberSourceDraft(workspace, "two");
-    title = "Focus panel";
-    await screen.rerender(view("two"));
-    await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
-    expect(screen.getByRole("textbox").query()).toBeNull();
-    expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modSubmit" }));
-    await screen.getByRole("button", { name: "Close listing" }).click();
-    await expect
-      .element(screen.getByRole("region", { name: "Store listing" }))
-      .not.toBeInTheDocument();
-  } finally {
-    closeEditor(app.id);
-  }
-});
+        };
+      return {};
+    });
+    await acquire(app, "open");
+    setEditor(app.id, true, prepared ? null : { source: workspace });
+    const view = (messageId: string) => (
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="h-screen w-screen bg-background text-foreground">
+          <LauncherSurface>
+            <SourceTurnStatus
+              workspace={prepared ? "/fixture/chat" : workspace}
+              messageId={messageId}
+              pending={false}
+              settled
+              failed={false}
+            />
+          </LauncherSurface>
+        </div>
+      </GTProvider>
+    );
+    try {
+      async function requestListing(messageId: string) {
+        await rememberSourceDraft(
+          workspace,
+          messageId,
+          prepared ? app.id : undefined,
+          undefined,
+          undefined,
+          true,
+        );
+      }
+      await requestListing("one");
+      title = "Focus mode";
+      await using screen = await render(view("one"));
+      await expect.element(screen.getByText("Focus mode", { exact: true })).toBeVisible();
+      await requestListing("two");
+      title = "Focus panel";
+      await screen.rerender(view("two"));
+      await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
+      await expect.element(screen.getByText("🔎")).toBeVisible();
+      const reopen = screen.getByRole("button", { name: "Review mod listing" });
+      expect(reopen.query()).toBeNull();
+      await expect
+        .element(screen.getByRole("img", { name: "Focus panel screenshot 1 of 2" }).first())
+        .toHaveAttribute("src", second);
+      await requestListing("image-only");
+      image = replacement;
+      await screen.rerender(view("image-only"));
+      await expect
+        .element(screen.getByRole("img", { name: "Focus panel screenshot 2 of 2" }).first())
+        .toHaveAttribute("src", replacement);
+      expect(mocks.source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: "modSubmit" }),
+      );
+      await screen.getByRole("button", { name: "Close listing" }).click();
+      await expect
+        .element(screen.getByRole("region", { name: "Store listing" }))
+        .not.toBeInTheDocument();
+      await reopen.click();
+      await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
+      expect(reopen.query()).toBeNull();
+      expect(mocks.source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: "modSubmit" }),
+      );
+      await screen.getByRole("button", { name: "Close listing" }).click();
+      if (prepared) {
+        await rememberSourceDraft(workspace, "ordinary", app.id);
+        title = "Changed outside this request";
+        await screen.rerender(view("ordinary"));
+        await expect
+          .element(screen.getByRole("button", { name: "Review mod listing" }))
+          .toBeVisible();
+        expect(screen.getByRole("region", { name: "Store listing" }).query()).toBeNull();
+      }
+    } finally {
+      closeEditor(app.id);
+    }
+  },
+);
 
 it.each([t3App, ...editors.filter((app) => app.id === "hyperframes")])(
   "hides the $name native view for New tab and restores it on Escape",

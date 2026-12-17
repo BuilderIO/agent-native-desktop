@@ -41,7 +41,7 @@ type Props = {
 
 export function SourceTurnStatus(props: Props) {
   const gt = useGT();
-  const { active, sourceChat, styleWorkspace, sideChat } = useLibrary();
+  const { active, sourceChat, styleWorkspace, sideChat, panel, proposalWorkspace } = useLibrary();
   if (!sideChat || !active) return null;
   const prepared = preparedSourceWorkspace(props.messageId, active);
   const workspace = !styleWorkspace
@@ -60,6 +60,7 @@ export function SourceTurnStatus(props: Props) {
   return (
     <SourceResult
       key={JSON.stringify([active, props.workspace, props.messageId])}
+      listingVisible={panel === "chat" && proposalWorkspace === workspace}
       ordinaryChat={!styleWorkspace && !sourceChat}
       id={active}
       {...props}
@@ -75,8 +76,9 @@ function SourceResult({
   failed,
   completed,
   ordinaryChat,
+  listingVisible,
   turn,
-}: Props & { id: string; ordinaryChat: boolean }) {
+}: Props & { id: string; ordinaryChat: boolean; listingVisible: boolean }) {
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
@@ -100,7 +102,8 @@ function SourceResult({
               result.proposalStamp &&
               baseline.stamp !== result.proposalStamp;
             showProposal(changed ? "changed" : "existing");
-            if (changed) showModListing(workspace, messageId);
+            if (changed && !failed && (!baseline.prepared || baseline.listingRequested))
+              showModListing(workspace, messageId, baseline.prepared ? id : undefined);
           }
         }
       },
@@ -111,7 +114,7 @@ function SourceResult({
     return () => {
       current = false;
     };
-  }, [id, workspace, messageId, baseline]);
+  }, [id, workspace, messageId, baseline, failed]);
 
   const before = baseline?.digest ?? null;
   const after = check?.digest;
@@ -137,6 +140,7 @@ function SourceResult({
     turn
       ? requestedSourceEdit(turn, messageId)
       : undefined;
+  if (listingOnly && listingVisible) return null;
   const Icon = after ? FileDiffIcon : InfoIcon;
   const label =
     after === undefined
@@ -188,7 +192,7 @@ function SourceResult({
             record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
           />
         )}
-        {proposal && (
+        {proposal && !listingVisible && (
           <Button
             size="sm"
             variant="outline"

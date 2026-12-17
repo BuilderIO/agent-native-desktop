@@ -5,6 +5,7 @@ import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
+import { noteSourceSuccess } from "./sourceRecovery";
 import { noteSourceOutcome, readSourceDigest } from "./sourceTurn";
 
 // The desktop refuses a save whose checkout changed while it built, and keeps the newer change.
@@ -16,8 +17,10 @@ export async function applySourceDraft(
   workspace: string,
   reviewedPatch: string,
   owner?: string,
+  request = source,
+  onFailure?: (error: unknown) => void,
 ) {
-  const saved = await saveSourceDraft(id, workspace, reviewedPatch, owner);
+  const saved = await saveSourceDraft(id, workspace, reviewedPatch, owner, request, onFailure);
   return "changeId" in saved ? saved.changeId : undefined;
 }
 
@@ -26,9 +29,11 @@ async function saveSourceDraft(
   workspace: string,
   reviewedPatch: string,
   owner?: string,
+  request = source,
+  onFailure?: (error: unknown) => void,
 ): Promise<{ changeId: string } | { rejected: boolean; detail: string }> {
   try {
-    const reply = await source({
+    const reply = await request({
       action: id === "t3" ? "applyDraft" : "editorApplyDraft",
       id,
       workspace,
@@ -36,6 +41,7 @@ async function saveSourceDraft(
     });
     if (!reply.applied) throw new Error("The change was not applied.");
   } catch (error) {
+    onFailure?.(error);
     const detail = error instanceof Error ? error.message : String(error);
     const rejected = rejectedSave(detail);
     if (rejected) noteSourceOutcome(owner, "rejected");
@@ -50,6 +56,7 @@ async function saveSourceDraft(
   noteSourceOutcome(owner, "saved");
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
+  noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
   toastManager.add({ type: "success", title: m(msg("Saved")) });

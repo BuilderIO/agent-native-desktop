@@ -10,6 +10,7 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
 import { createEditorSourceEditions } from "./EditorSourceEditions.ts";
+import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createModHistory, readModProposal } from "./ModProposals.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
 
@@ -400,6 +401,7 @@ it("isolates a requested change from an earlier session's unrelated change", asy
   );
   expect(guide).toContain("Ask the user");
   expect(guide).toContain("Never publish");
+  expect(guide).toContain("representative screenshots using a synthetic example");
 
   await write(b!.patch, [b!]);
   const proposal = await read();
@@ -434,6 +436,51 @@ it("isolates a requested change from an earlier session's unrelated change", asy
   // Publishing from a workspace that did not write anything yields no proposal.
   await NodeFSP.rm(NodePath.join(workspace, ".agent-native-proposal"), { recursive: true });
   expect(await read()).toBeUndefined();
+});
+
+it("edits a private listing without changing the selected patch or submitting an older version", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-edit-"));
+  const { harness, first, workspace, propose, read } = await session(tmp.path);
+  await keep(first, web(workspace), webText("Unrelated change"));
+  await keep(first, menus(workspace), footer("Dark footer"));
+  const [, selected] = await history(workspace);
+  await propose(selected!.patch, [selected!]);
+  const original = (await read())!;
+  const reviewedDigest = proposalHash(original);
+  const fields = { title: "Night footer", summary: "Make the footer easier to read.", icon: "✨" };
+  const edit = (patch = fields) =>
+    readModProposal(workspace, "figcraft", harness.revision, { ...patch, reviewedDigest });
+  await expect(edit({ ...fields, icon: "text" })).rejects.toThrow(/single emoji/);
+  await expect(edit({ ...fields, summary: "user@example.net" })).rejects.toThrow(/email/);
+  expect(await read()).toEqual(original);
+  const revised = (await edit())!;
+  expect(revised).toEqual({
+    ...original,
+    listing: {
+      ...original.listing,
+      title: fields.title,
+      summary: fields.summary,
+      extras: { icon: fields.icon },
+    },
+  });
+  expect(revised.mod.patch).not.toContain("Unrelated change");
+  await expect(edit()).rejects.toThrow(/changed/);
+  expect(await read()).toEqual(revised);
+
+  const transport = vi
+    .fn()
+    .mockResolvedValue({ status: 200, json: { id: "private", status: "pending" } });
+  const review = createModReview(NodePath.join(tmp.path, "receipts"), transport);
+  await expect(review.submit(revised, reviewedDigest)).rejects.toThrow(/changed/);
+  expect(transport).not.toHaveBeenCalled();
+  await review.submit(revised, proposalHash(revised));
+  expect(transport).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ method: "POST", body: revised }),
+  );
+  await expect(review.status((await read())!)).resolves.toMatchObject({
+    id: "private",
+    status: "pending",
+  });
 });
 
 it("can still share a change when the app quits while keeping it", async () => {
@@ -706,7 +753,7 @@ it("cuts a neighbouring change in the same file against stock source", async () 
     NodePath.join(workspace, ".agent-native-mod-guide.md"),
     "utf8",
   );
-  expect(guide).toContain("apply --cached -C0");
+  expect(guide).toContain("The app replays selected edits in save order");
   const exclude = await NodeFSP.readFile(NodePath.join(workspace, ".git/info/exclude"), "utf8");
   expect(exclude).toContain(".agent-native-proposal/");
 });
@@ -844,7 +891,7 @@ it("keeps bounded private history", async () => {
 
 const builder = '#!/bin/sh\nset -eu\nmkdir "$3"\ncat src/index.css > "$3/index.html"\n';
 
-async function t3Fixture(root: string) {
+async function t3Fixture(root: string, css = "body {}\n") {
   const origin = NodePath.join(root, "upstream");
   fixture.origin = origin;
   const run = (cwd: string, ...args: string[]) =>
@@ -869,7 +916,7 @@ async function t3Fixture(root: string) {
     mode: 0o755,
   });
   await NodeFSP.writeFile(NodePath.join(web$, "vite.config.ts"), "// pinned\n");
-  await NodeFSP.writeFile(NodePath.join(web$, "src/index.css"), "body {}\n");
+  await NodeFSP.writeFile(NodePath.join(web$, "src/index.css"), css);
   await NodeFSP.writeFile(NodePath.join(web$, "src/theme.css"), ".card {}\n");
   await NodeFSP.writeFile(NodePath.join(bin, "vp"), builder, { mode: 0o755 });
   const target = NodePath.join(web$, "node_modules/vite-plus/bin");
@@ -980,6 +1027,92 @@ it("takes a half-installed T3 mod back out before the workspace is edited again"
   expect(rest).toEqual([]);
   expect(entry?.patch).toContain("index.css");
   expect(entry?.patch).not.toContain("theme.css");
+});
+
+it("selects whole hunks of a single saved edit and refuses missing or repeated sections", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-hunks-"));
+  const { first, workspace, propose: write, read } = await session(tmp.path);
+  await NodeFSP.writeFile(web(workspace), webText("Unrelated title"));
+  await keep(first, menus(workspace), footer("Only the footer"));
+  const [both] = await history(workspace);
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
+  const select = async (hunks: number[]) => {
+    await write(both!.patch, [both!], {
+      listing: { entries: [{ id: both!.id, sha256: both!.sha256, hunks }] },
+    });
+    await NodeFSP.unlink(NodePath.join(folder, "mod.json"));
+    return read();
+  };
+  const chosen = await select([2]);
+  expect(chosen?.mod.patch).toContain("Only the footer");
+  expect(chosen?.mod.patch).not.toContain("Unrelated title");
+  await expect(select([2, 2])).rejects.toThrow(/numbered sections/);
+  await expect(select([3])).rejects.toThrow(/numbered sections/);
+});
+
+it("replays selected refinements in history order at the original selector on clean stock", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-cut-"));
+  const style = (button: number, other: number, tone = "black") =>
+    [
+      ".button {",
+      `  padding: ${button}px;`,
+      "}",
+      ".other {",
+      `  padding: ${other}px;`,
+      "}",
+      "body {",
+      `  color: ${tone};`,
+      "}",
+      "",
+    ].join("\n");
+  const pin = await t3Fixture(root.path, style(12, 12));
+  const app = createSourceEditions(root.path, pin);
+  await app.ensureTools(async () => true);
+  const workspace = await app.prepare();
+  const file = "apps/web/src/index.css";
+  for (const text of [style(8, 12), style(8, 12, "red"), style(6, 12, "red"), style(6, 6, "red")]) {
+    await NodeFSP.writeFile(NodePath.join(workspace, file), text);
+    await app.preview(await app.diff());
+    await app.save();
+  }
+  const [first, , last, other] = await history(workspace);
+  const read = () => readModProposal(workspace, "t3", pin);
+  const final = first!.patch.replace("+  padding: 8px;", "+  padding: 6px;");
+  await propose(workspace, pin, guestVersion, "t3", final, [last!, first!]);
+  const selected = (await read())!;
+  expect(selected.mod.patch).not.toContain("red");
+  const clean = NodePath.join(root.path, "recipient");
+  await NodeFSP.mkdir(clean);
+  await git(clean, ["clone", "--quiet", "--local", fixture.origin, "."]);
+  NodeChildProcess.execFileSync("git", ["apply", "-"], { cwd: clean, input: selected.mod.patch });
+  expect(await NodeFSP.readFile(NodePath.join(clean, file), "utf8")).toBe(style(6, 12));
+
+  // Identical changed lines in a different selector are not interchangeable.
+  await propose(workspace, pin, guestVersion, "t3", final, [other!]);
+  await expect(read()).rejects.toThrow(/Mixed proposal|depends on another change/);
+  await propose(workspace, pin, guestVersion, "t3", final, [first!, last!]);
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
+  await NodeFSP.unlink(NodePath.join(folder, "mod.json"));
+  const generated = (await read())!;
+  expect(generated.mod.patch).toContain("+  padding: 6px;");
+  expect(generated.mod.patch).not.toContain("red");
+  const edited = (await readModProposal(workspace, "t3", pin, {
+    reviewedDigest: proposalHash(generated),
+    title: "Flat buttons",
+    summary: "Tighten button padding.",
+    icon: "🪶",
+  }))!;
+  expect(edited).toEqual(await read());
+  expect(edited.mod.patch).toBe(generated.mod.patch);
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), png(99));
+  const refreshed = (await read())!;
+  expect(refreshed.mod).toEqual(edited.mod);
+  expect(refreshed.listing.screenshots[1]).not.toEqual(edited.listing.screenshots[1]);
+  const transport = vi.fn();
+  const review = createModReview(NodePath.join(root.path, "review"), transport);
+  await expect(review.submit(refreshed, proposalHash(edited))).rejects.toThrow(/changed/);
+  expect(transport).not.toHaveBeenCalled();
+  expect(await NodeFSP.readFile(NodePath.join(workspace, file), "utf8")).toBe(style(6, 6, "red"));
 });
 
 it("isolates a saved T3 change across sessions and rejects it once stale", async () => {
