@@ -444,6 +444,8 @@ type Tab = {
   url: string;
   version: string;
   pendingMods?: ReadonlySet<string>;
+  /** Pending changes that replaced code in place. Only a reload clears them, never a later change. */
+  updatedMods?: ReadonlySet<string>;
   /** Changes this tab reloaded for whose frame has not painted yet. */
   loadingMods?: ReadonlySet<string>;
   openingJobs?: ReadonlySet<string>;
@@ -1557,7 +1559,9 @@ export async function acquire(
 }
 // A background build changes what will load next. Never reload a live document or chat.
 // Track the difference on this tab only. Undoing a change cancels its pending flag.
-export function noteModChanges(changes: readonly { appId: string; id: string }[]) {
+export function noteModChanges(
+  changes: readonly { appId: string; id: string; update?: boolean }[],
+) {
   if (!changes.length) return;
   const tabs = session.tabs.map((tab) => {
     const relevant = changes.filter(
@@ -1565,10 +1569,21 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
     );
     if (!relevant.length) return tab;
     const pendingMods = new Set(tab.pendingMods);
-    for (const { id } of relevant) {
-      if (!pendingMods.delete(id)) pendingMods.add(id);
+    const updatedMods = new Set(tab.updatedMods);
+    for (const { id, update } of relevant) {
+      // An update leaves the mod installed but changes its code, so no later change gives the
+      // frame back the code it runs. Such a change stays pending until a reload settles it.
+      if (update) {
+        pendingMods.add(id);
+        updatedMods.add(id);
+      } else if (pendingMods.has(id) && !updatedMods.has(id)) {
+        pendingMods.delete(id);
+      } else {
+        if (!pendingMods.has(id)) updatedMods.delete(id);
+        pendingMods.add(id);
+      }
     }
-    return { ...tab, pendingMods };
+    return { ...tab, pendingMods, updatedMods };
   });
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }

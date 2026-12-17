@@ -603,6 +603,7 @@ function installDrawing(origin: string, url: string) {
           link.rel = "noreferrer";
           link.target = "_self";
           navigating = true;
+          window.parent.postMessage({ channel: "excalidraw:reload-started" }, origin);
           link.click();
         } catch {
           // Storage or the scene may be unavailable. Keep the live editor.

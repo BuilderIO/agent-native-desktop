@@ -1428,6 +1428,48 @@ it("keeps a change noted after a reload pending instead of cancelling it against
   await vi.waitFor(() => expect(loaded).toBe(true));
 });
 
+async function openExcalidraw() {
+  setup();
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "excalidraw")!;
+  await library.acquire(app, "open");
+  const pending = () => [...(library.liveTab(app.id)?.pendingMods ?? [])];
+  return { library, app, pending };
+}
+
+it("keeps an updated change pending when the same mod is removed before any reload", async () => {
+  const { library, app, pending } = await openExcalidraw();
+  // Update, declined by an unsaved guest: the frame still runs the old code.
+  library.noteModChanges([{ appId: app.id, id: "code", update: true }]);
+  expect(pending()).toEqual(["code"]);
+  // Remove: the saved edition now has none, which the frame running the old code still differs from.
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual(["code"]);
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual(["code"]);
+});
+
+it("keeps a change pending when an update follows a Get the frame has not loaded", async () => {
+  const { library, app, pending } = await openExcalidraw();
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  library.noteModChanges([{ appId: app.id, id: "code", update: true }]);
+  expect(pending()).toEqual(["code"]);
+});
+
+it("still cancels a Get against its Remove, and a reload ends an update's hold", async () => {
+  const { library, app, pending } = await openExcalidraw();
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual([]);
+  library.noteModChanges([{ appId: app.id, id: "code", update: true }]);
+  library.settleTabMods(app.id, new Set(["code"]));
+  expect(pending()).toEqual([]);
+  // The reload took the update. A later Get and Remove cancel again.
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual([]);
+});
+
 it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({}));
