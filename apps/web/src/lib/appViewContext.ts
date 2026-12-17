@@ -48,7 +48,7 @@ export interface EditorContext {
 
 // Instructions sent to the model, outside the translated UI.
 const APP_FEATURE_NOTE =
-  "For a request to change the app itself (a feature, interface or behavior), you can edit its local source. Work only in the app's prepared workspace, preserve unrelated changes and verify the result. Never infer a source path from canvas data or edit an unrelated project. ";
+  "For a request to change the app itself (a feature, interface or behavior), you can edit its local source. Work only in the app's prepared workspace, preserve unrelated changes and verify the result. Never infer a source path from canvas data or edit an unrelated project. The prepared source workspace and its edit tools are available for any request to change the app, however it is worded. ";
 const SOURCE_WORKSPACE_NOTE =
   APP_FEATURE_NOTE +
   "This turn targets the prepared mod workspace. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard. After editing files in this app's source checkout, ALWAYS call agent_native_apply_source so the user immediately sees the live change in the running app - never leave changes unbuilt or write a standalone .patch file!";

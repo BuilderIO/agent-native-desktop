@@ -5,6 +5,7 @@ import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
+import { noteSourceSuccess } from "./sourceRecovery";
 import { noteSourceSaved, readSourceDigest } from "./sourceTurn";
 
 // owner is the chat message whose turn made these edits. Only it is credited with the save.
@@ -13,16 +14,19 @@ export async function applySourceDraft(
   workspace: string,
   reviewedPatch: string,
   owner?: string,
+  request = source,
+  onFailure?: (error: unknown) => void,
 ) {
   try {
-    const reply = await source({
+    const reply = await request({
       action: id === "t3" ? "applyDraft" : "editorApplyDraft",
       id,
       workspace,
       reviewedPatch,
     });
     if (!reply.applied) throw new Error("The change was not applied.");
-  } catch {
+  } catch (error) {
+    onFailure?.(error);
     toastManager.add({
       type: "error",
       title: m(
@@ -34,6 +38,7 @@ export async function applySourceDraft(
   noteSourceSaved(owner);
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
+  noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
   toastManager.add({ type: "success", title: m(msg("Saved")) });

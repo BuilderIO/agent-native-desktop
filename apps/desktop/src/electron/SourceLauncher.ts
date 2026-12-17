@@ -116,8 +116,8 @@ function conflictReply(error: unknown): { conflict: true } {
   throw error;
 }
 
-// The first file identifies a proposal. Watch its artwork and metadata without reading their contents.
-async function proposalStamp(folder: string, names: readonly string[]) {
+// Leading files identify a proposal. Watch its artwork and metadata without reading their contents.
+async function proposalStamp(folder: string, names: readonly string[], identifiers = 1) {
   const files = await Promise.all(
     names.map((name) =>
       NodeFS.promises.lstat(NodePath.join(folder, name)).then(
@@ -126,7 +126,9 @@ async function proposalStamp(folder: string, names: readonly string[]) {
       ),
     ),
   );
-  return files[0] ? NodeCrypto.hash("sha256", JSON.stringify(files)) : "";
+  return files.slice(0, identifiers).some(Boolean)
+    ? NodeCrypto.hash("sha256", JSON.stringify(files))
+    : "";
 }
 
 async function chooseFolder(
@@ -479,6 +481,13 @@ export const sourceRequest = Schema.Struct({
   ),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  listingEdit: Schema.optional(
+    Schema.Struct({
+      title: Schema.String.check(Schema.isMaxLength(80)),
+      summary: Schema.String.check(Schema.isMaxLength(500)),
+      icon: Schema.String.check(Schema.isMaxLength(16)),
+    }),
+  ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
@@ -1488,6 +1497,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      listingEdit,
       receiptId,
       checkpointId,
       teamKey,
@@ -1997,7 +2007,17 @@ export function createSourceLauncher(
       const editorBase = id === "t3" ? undefined : await editorEditions.base(id);
       const pin = id === "t3" ? base : editorBase?.specRevision;
       if (!pin) throw new Error("Open a supported version.");
-      const proposal = await readModProposal(expectedWorkspace, id, pin);
+      if (
+        listingEdit &&
+        (action !== "modProposal" || !owner || owner.isDestroyed() || !reviewedDigest)
+      )
+        throw new Error("Open the listing before editing.");
+      const proposal = await readModProposal(
+        expectedWorkspace,
+        id,
+        pin,
+        listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
+      );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
       if (action === "modProposal")
         return {
@@ -2155,12 +2175,11 @@ export function createSourceLauncher(
           ? await editions.diff(expectedWorkspace)
           : await editorEditions.diff(id, expectedWorkspace);
       const folder = NodePath.join(expectedWorkspace, modProposalFolder);
-      const stamp = await proposalStamp(folder, [
-        "mod.json",
-        "listing.json",
-        "tile-1.png",
-        "tile-2.png",
-      ]);
+      const stamp = await proposalStamp(
+        folder,
+        ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
+        2,
+      );
       return {
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
         ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),

@@ -12,9 +12,28 @@ export function sourceEditor(id: string) {
   return editorSourceById(id);
 }
 
+// Only a direct request starts a listing. While it is open, follow-ups refine that listing.
+function listingIntent(prompt: string, open: boolean) {
+  if (open) return "refine" as const;
+  const text = prompt.trim().replace(/\s+/g, " ");
+  if (
+    /^(?:please )?publish (?:this |my |a )?(?:custom )?mod(?:[.!]?$| (?:for|with|called|named) )/i.test(
+      text,
+    ) ||
+    /^(?:please )?publish (?:(?:this|that)(?: change)?|my (?:last )?change) as (?:a )?(?:custom )?mod[.!]?$/i.test(
+      text,
+    )
+  )
+    return "create" as const;
+  return undefined;
+}
+
 // A hint for eager setup. Ordinary editor turns can still request preparation.
-export function editorFeatureTarget(id: string, prompt: string) {
-  return isEditorFeatureRequest(id, prompt) ? sourceEditor(id) : undefined;
+export function editorFeatureTarget(id: string, prompt: string, listingOpen = false) {
+  const listing = listingIntent(prompt, listingOpen);
+  if (!listing && !isEditorFeatureRequest(id, prompt)) return undefined;
+  const target = sourceEditor(id);
+  return target && { id: target.id, name: target.name, listing };
 }
 
 // Match the owner of a control, not another app named as an export destination.

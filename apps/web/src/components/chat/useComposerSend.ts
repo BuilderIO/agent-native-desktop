@@ -428,11 +428,13 @@ export function useComposerSend(input: ComposerSendInput) {
     linkCheckoutPullRequest,
   } = input;
   const gt = useGT();
-  const { styleWorkspace } = useLibrary();
+  const { styleWorkspace, proposalWorkspace, proposalMessage, panel } = useLibrary();
   const sendPreparedSource = usePreparedSourceChat();
   const currentChat = useStableCallback(() => ({
     activeProject,
     activeThreadKey,
+    proposalMessage,
+    proposalWorkspace,
     runtimeMode,
     sendEnvMode,
   }));
@@ -1080,6 +1082,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const threadIdForSend = activeThread.id;
     // A reusable tool belongs in the editor checkout. Decide before collecting
     // canvas state, creating a board target or uploading any attachments.
+    const listingWorkspace = panel === "chat" && proposalMessage ? proposalWorkspace : undefined;
     const attached =
       editorId &&
       submissionIntent === "foreground" &&
@@ -1089,7 +1092,7 @@ export function useComposerSend(input: ComposerSendInput) {
       appAtomRegistry.get(localEnvironmentIdAtom) === environmentId
         ? sourceEditor(editorId)
         : undefined;
-    const feature = attached && editorFeatureTarget(attached.id, draftPrompt);
+    const feature = attached && editorFeatureTarget(attached.id, draftPrompt, !!listingWorkspace);
     if (feature) {
       if (
         editorSourceBusy(feature.id, scopeThreadRef(environmentId, threadIdForSend)) ||
@@ -1133,6 +1136,8 @@ export function useComposerSend(input: ComposerSendInput) {
         return (
           isCurrentRouteThread() &&
           chat.activeThreadKey === routeThreadKey &&
+          chat.proposalMessage === proposalMessage &&
+          chat.proposalWorkspace === proposalWorkspace &&
           scopedThreadKey(ref) === routeThreadKey &&
           editorTab?.active === "editor:" + feature.id &&
           useLauncherThreads.getState().get(routeThreadKey) === editorTab &&
@@ -1178,10 +1183,11 @@ export function useComposerSend(input: ComposerSendInput) {
             appId: feature.id,
             title: feature.name,
             prompt: draftPrompt,
+            listing: feature.listing,
           },
           current,
           sendPreparedSource,
-          activeWorkspace,
+          listingWorkspace ?? activeWorkspace,
           onPreparing,
         ),
       ).finally(() => {
