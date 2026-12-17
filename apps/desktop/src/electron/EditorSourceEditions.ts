@@ -253,7 +253,7 @@ function isEditableEditorPath(
   const base = parts.at(-1)!;
   // Telegram's API terms keep sponsored messages visible, so no edit may touch those surfaces.
   if (spec.kind === "npm-vite" && skylineProtectedPaths.test(filePath)) return false;
-  if (spec.kind === "npm-vite" && scope === "base" && spec.baseOnlyPaths.includes(filePath)) {
+  if (scope === "base" && "baseOnlyPaths" in spec && spec.baseOnlyPaths?.includes(filePath)) {
     return true;
   }
   if (spec.kind !== "rust-trunk") {
@@ -261,7 +261,8 @@ function isEditableEditorPath(
       parts.includes("build") ||
       parts.includes("dist") ||
       nodeViteBlockedBasenames.has(base) ||
-      !nodeViteAllowedExtensions.test(base)
+      (!nodeViteAllowedExtensions.test(base) &&
+        !(spec.id === "openpencil" && base.endsWith(".vue")))
     ) {
       return false;
     }
@@ -583,7 +584,9 @@ function workspaceGuide(spec: EditorSourceSpec) {
         ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
         : spec.kind === "node-angular"
           ? "You are editing real upstream TypeScript/Angular source for this app."
-          : "You are editing real upstream TypeScript/React + Vite source for this app.",
+          : spec.id === "openpencil"
+            ? "You are editing OpenPencil's TypeScript and Vue source. Desktop builds it with Vite."
+            : "You are editing real upstream TypeScript/React + Vite source for this app.",
       ...(spec.kind === "npm-vite"
         ? [
             "- Telegram's API terms require sponsored messages to stay visible. Never hide, remove, filter or restyle them, and never touch files or code that mention them.",
@@ -593,7 +596,8 @@ function workspaceGuide(spec: EditorSourceSpec) {
       `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       modEditingGuide(
-        ".ts, .tsx, .js, .jsx, .mjs, .cjs, .css, .scss, .html, .json, .svg, .txt or .md",
+        (spec.id === "openpencil" ? ".vue, " : "") +
+          ".ts, .tsx, .js, .jsx, .mjs, .cjs, .css, .scss, .html, .json, .svg, .txt or .md",
       ),
       "",
       proposal,
@@ -635,7 +639,7 @@ export function createEditorSourceEditions(
   const loggedFallbacks = new Set<string>();
   // appManager is created per request. Share the in-flight scan and its verified file
   // digests across PostHog's chunk requests, never the 364 MiB of asset contents.
-  let posthogAssets: { key: string; ready: Promise<VerifyAsset> } | undefined;
+  const verifiedAssets = new Map<string, { key: string; ready: Promise<VerifyAsset> }>();
   const setupAllowed = new Set<string>();
   const activeJobs = new Map<
     string,
@@ -1249,7 +1253,9 @@ export function createEditorSourceEditions(
           ? "rollup.config.js"
           : spec.kind === "node-angular" || spec.kind === "pnpm-esbuild"
             ? "src/index.html"
-            : "index.html",
+            : spec.id === "openslide"
+              ? "open-slide.config.ts"
+              : "index.html",
       );
       const index = NodePath.join(workspace, ".git", indexName);
       const basePatchCache = NodePath.join(workspace, ".agent-native-base-patches");
@@ -1337,7 +1343,7 @@ export function createEditorSourceEditions(
         await indexed(["read-tree", ref.revision]);
         const addPaths = [
           ...spec.editableRoots,
-          ...(spec.kind === "npm-vite" ? spec.baseOnlyPaths : []),
+          ...("baseOnlyPaths" in spec ? (spec.baseOnlyPaths ?? []) : []),
         ];
         await indexed(["add", "--all", "--", ...addPaths]);
         return tree();
@@ -1665,6 +1671,7 @@ export function createEditorSourceEditions(
                       HYPERFRAMES_SKIP_SKILLS: "1",
                       HYPERFRAMES_NO_TELEMETRY: "1",
                       DO_NOT_TRACK: "1",
+                      ...(spec.id === "openpencil" ? { VITE_OPENPENCIL_CLOUD: "off" } : {}),
                       // The release build's channel picks its icons and update behavior.
                       ...(spec.id === "opencode"
                         ? { OPENCODE_CHANNEL: "prod", OPENCODE_VERSION: spec.version }
@@ -1845,13 +1852,19 @@ export function createEditorSourceEditions(
             // OpenCode's service worker plugin globs a fixed ./dist, so it builds there and the
             // result moves into place. HyperFrames accepts --outDir directly.
             const inPlace = spec.id === "opencode";
+            // OpenPencil resolves its workspaces through Bun's source exports.
+            const nativeConfig = spec.id === "openpencil";
             await run(
               spec,
               webDir,
-              "node",
-              inPlace
-                ? [viteBin, "build", "--emptyOutDir"]
-                : [viteBin, "build", "--outDir", outDir, "--emptyOutDir"],
+              nativeConfig ? "bun" : "node",
+              [
+                viteBin,
+                "build",
+                ...(nativeConfig ? ["--configLoader", "native"] : []),
+                ...(inPlace ? [] : ["--outDir", outDir]),
+                "--emptyOutDir",
+              ],
               {
                 env: buildEnv,
                 timeout: 300_000,
@@ -2278,7 +2291,7 @@ export function createEditorSourceEditions(
             next = value;
           },
           build: (tree, delta) => trackJob("preview", () => isolated.build(tree, delta, mods)),
-          stockless: id === "excalidraw",
+          stockless: id === "excalidraw" || id === "openpencil",
           retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
         },
       );
@@ -2569,7 +2582,7 @@ export function createEditorSourceEditions(
               ),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
-            stockless: isPnpmEditorSource(spec) || id === "excalidraw",
+            stockless: isPnpmEditorSource(spec) || id === "excalidraw" || id === "openpencil",
           }).catch(async (error: unknown) => {
             // An agent edit that lands during the live build leaves the mod in the draft
             // beside the edit. Build the mod once more in a private checkout instead.
@@ -3360,7 +3373,7 @@ export function createEditorSourceEditions(
       edition: Edition,
       fallback = false,
     ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
-      if (id !== "posthog") {
+      if (id !== "posthog" && id !== "openpencil" && id !== "openslide") {
         if (!fallback) {
           await verify(edition);
           return {};
@@ -3375,22 +3388,24 @@ export function createEditorSourceEditions(
         };
       }
       const key = edition.id + ":" + edition.digest;
-      if (posthogAssets?.key !== key) {
+      const cached = verifiedAssets.get(id);
+      if (cached?.key === key) return { verifyAsset: await cached.ready };
+      {
         const files = new Map<string, string>();
         const ready: Promise<VerifyAsset> = verify(edition, files).then((): VerifyAsset => {
           return (name, data) => {
             const expected = files.get(NodePath.join("dist", name));
             if (expected && NodeCrypto.hash("sha256", data) === expected) return true;
-            if (posthogAssets?.ready === ready) posthogAssets = undefined;
+            if (verifiedAssets.get(id)?.ready === ready) verifiedAssets.delete(id);
             return false;
           };
         });
-        posthogAssets = { key, ready };
+        verifiedAssets.set(id, { key, ready });
         void ready.catch(() => {
-          if (posthogAssets?.ready === ready) posthogAssets = undefined;
+          if (verifiedAssets.get(id)?.ready === ready) verifiedAssets.delete(id);
         });
+        return { verifyAsset: await ready };
       }
-      return { verifyAsset: await posthogAssets.ready };
     }
 
     function hasOriginal(state: State) {

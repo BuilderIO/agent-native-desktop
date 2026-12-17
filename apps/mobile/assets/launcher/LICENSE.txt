@@ -170,3 +170,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 syncthing.png
 Original Agent Native artwork (a folder with exchange arrows). It is not the Syncthing logo.
+
+openpencil.png
+The official OpenPencil application icon (MIT, Copyright (c) 2026 Danila Poyarkov and OpenPencil contributors),
+resized to 256 pixels from https://openpencil.dev/brand/app-icon-1024.png without other changes.
+See "Store screenshots and app icons" in the desktop credits for full provenance and notices.
+
+openslide.png
+The official Open Slide application icon (MIT, Copyright (c) 2026 Yiwei Ho),
+resized to 256 pixels from apps/web/public/open-slide.png at commit 94bd950352398dff9066ef6962dc7b26428fdf9b without other changes.
+See "Store screenshots and app icons" in the desktop credits for full provenance and notices.
