@@ -12,6 +12,7 @@ export function privateAppDrafts(
   transport?: CommunityTransport,
 ) {
   const approvals = new Map<string, string>();
+  const submitting = new Set<string>();
   async function snapshot(id: string, listing: CommunityDraft) {
     if (listing.repo) return { digest: NodeCrypto.hash("sha256", JSON.stringify(listing)) };
     await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "app-draft-"));
@@ -40,6 +41,9 @@ export function privateAppDrafts(
   return {
     snapshot,
     async submit(id: string, listing: CommunityDraft, expected: string) {
+      if (submitting.has(id)) throw new Error("This app is already being submitted.");
+      submitting.add(id);
+      using _submission = { [Symbol.dispose]: () => submitting.delete(id) };
       const { digest, body } = await snapshot(id, listing);
       if (!body || digest !== expected)
         throw new Error("Your app changed. Review the current listing first.");
