@@ -71,6 +71,7 @@ import {
 import { isMeetingRecordingAppUrl } from "../native/MeetingPageRecording.ts";
 import { isClipsAppUrl } from "../native/DisplayCaptureIntent.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import { isOAuthCompleteLink } from "../preview/BrowserSession.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
@@ -97,6 +98,28 @@ class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyE
 // Match --workspace-topbar-height in apps/web/src/index.css; native macOS buttons stay 14 points at any zoom.
 const MACOS_WORKSPACE_TOPBAR_HEIGHT = 46;
 const MACOS_WINDOW_BUTTON_RADIUS = 7;
+
+/**
+ * Where an app's sign-in callback page goes when it hands off to the legacy desktop link, which
+ * Desktop never opens: back to the app's own root, as reopening it would. Only a callback page on
+ * the app's own origin qualifies, and the link's token and state are never used.
+ */
+export function oauthCompleteReturnUrl(
+  link: string,
+  pageUrl: string,
+  appOrigin: string | undefined,
+): string | undefined {
+  if (appOrigin === undefined || !isOAuthCompleteLink(link)) return undefined;
+  try {
+    const page = new URL(pageUrl);
+    const callback = page.pathname.indexOf("/_agent-native/");
+    if (page.origin !== appOrigin || page.username || page.password || callback < 0)
+      return undefined;
+    return page.origin + (page.pathname.slice(0, callback) || "/");
+  } catch {
+    return undefined;
+  }
+}
 
 function parseMailtoAddress(rawUrl: string): Option.Option<string> {
   let url: URL;
@@ -877,6 +900,16 @@ export const make = Effect.gen(function* () {
           );
         });
         contents.on("will-navigate", (event, url) => {
+          const back = oauthCompleteReturnUrl(
+            url,
+            contents.getURL(),
+            appAuthOrigin(contents.session),
+          );
+          if (back !== undefined) {
+            event.preventDefault();
+            contents.loadURL(back).catch(() => undefined);
+            return;
+          }
           ElectronShell.handleAgentShareNavigation(
             url,
             () => event.preventDefault(),
@@ -1017,6 +1050,14 @@ export const make = Effect.gen(function* () {
                 child.on("close", (event) => {
                   event.preventDefault();
                   close();
+                });
+                // A finished sign-in returns to the app that opened this window.
+                child.webContents.on("will-navigate", (event, url) => {
+                  const page = child.webContents.getURL();
+                  if (!valid() || !oauthCompleteReturnUrl(url, page, expectedOrigin)) return;
+                  event.preventDefault();
+                  close();
+                  contents.reload();
                 });
                 child.webContents.on(
                   "did-fail-load",

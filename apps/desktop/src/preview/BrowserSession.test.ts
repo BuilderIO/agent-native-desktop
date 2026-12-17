@@ -2448,3 +2448,20 @@ describe("BrowserSession", () => {
   );
 });
 // @effect-diagnostics globalDate:off - Test intent expiry is based on wall-clock time.
+
+describe("isOAuthCompleteLink", () => {
+  it("matches only the desktop sign-in return link", () => {
+    assert.isTrue(
+      BrowserSession.isOAuthCompleteLink("agentnative://oauth-complete?token=t&state=s"),
+    );
+    assert.isTrue(BrowserSession.isOAuthCompleteLink("agentnative-nightly://oauth-complete"));
+    for (const url of [
+      "agentnative://open?token=t",
+      "agentnative-app://oauth-complete",
+      "https://oauth-complete/?token=t",
+      "claude://oauth-complete",
+      "not a url",
+    ])
+      assert.isFalse(BrowserSession.isOAuthCompleteLink(url));
+  });
+});
