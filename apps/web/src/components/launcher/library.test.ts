@@ -1267,3 +1267,35 @@ it("counts a reloaded change as loaded only after its frame paints, never in a c
     untrack();
   }
 });
+
+it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
+  const { saved, ensure } = setup();
+  const source = vi.fn(async () => ({}));
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source });
+  const library = await import("./library");
+  const jspaint = library.editors.find((app) => app.id === "jspaint")!;
+  expect(jspaint.web).toBeUndefined();
+  expect(library.canImportEditor(jspaint)).toBe(false);
+  expect(library.opensWebsite(jspaint)).toBe(true);
+  expect(library.canGet(jspaint)).toBe(false);
+  // Other GitHub listings keep the import.
+  expect(library.canImportEditor(library.editors.find((app) => app.id === "mermaid")!)).toBe(true);
+
+  await library.acquire(jspaint, "storeOpen");
+  expect(library.activeEditor()).toBe("jspaint");
+  expect(saved().installed.jspaint.version).toBe("web");
+  expect(source).not.toHaveBeenCalled();
+  expect(ensure).not.toHaveBeenCalled();
+  library.closeEditor("jspaint");
+
+  const pinned = {
+    ...jspaint,
+    web: { version: "1.1.0", url: "https://example.invalid/jspaint.zip", sha256: "0".repeat(64) },
+  };
+  expect(library.opensWebsite(pinned)).toBe(false);
+  expect(library.canImportEditor(pinned)).toBe(false);
+  expect(library.canGet(pinned)).toBe(true);
+  await library.acquire(pinned, "get");
+  expect(ensure).toHaveBeenCalledWith("jspaint", "weekly");
+  expect(source).not.toHaveBeenCalled();
+});

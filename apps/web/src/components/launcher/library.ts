@@ -11,6 +11,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
+import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -285,7 +286,12 @@ const githubEditors = new Set([
   "graphviz",
 ]);
 export function canImportEditor(app: ArtcraftApp) {
-  return hasSource && githubEditors.has(app.id) && !canGet(app);
+  return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
+}
+// JS Paint opens its website until its package is published. It must work with no AI
+// connection, so it never goes through the GitHub import.
+export function opensWebsite(app: ArtcraftApp) {
+  return app.id === jspaintSource.id && !app.web && !!app.url;
 }
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
 type Library = { installed: Record<string, Install>; recent: string[]; pins: string[] };
