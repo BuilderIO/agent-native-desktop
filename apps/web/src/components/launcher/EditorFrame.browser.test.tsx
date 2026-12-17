@@ -133,3 +133,30 @@ it("counts a reloaded editor as painted only once its delayed hydration shows co
   expect(shown[0]).toBe("Hydrated editor");
   URL.revokeObjectURL(url);
 });
+
+it("pushes the current appearance again when the editor reloads itself in place", async () => {
+  const url = location.origin + "/__editor-reload__/";
+  await using screen = await render(
+    <EditorFrame
+      editorId="deckcraft"
+      name="DeckCraft"
+      url={url}
+      unified={false}
+      appearance="dark"
+      visible
+    />,
+  );
+  const frame = screen.container.querySelector("iframe")!;
+  const themes: string[][] = [];
+  frame.addEventListener("load", () => {
+    const received: string[] = [];
+    themes.push(received);
+    frame.contentWindow!.addEventListener("message", (event) => {
+      if (event.data?.channel === "artcraft:appearance") received.push(event.data.theme);
+    });
+  });
+  await vi.waitFor(() => expect(themes).toEqual([["dark"]]), { timeout: 5000 });
+  // Reload App replaces the guest document at the same address without touching the iframe.
+  frame.contentWindow!.location.replace(frame.src);
+  await vi.waitFor(() => expect(themes).toEqual([["dark"], ["dark"]]), { timeout: 5000 });
+});
