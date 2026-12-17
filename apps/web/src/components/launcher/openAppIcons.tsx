@@ -11,6 +11,7 @@ import jspaint from "./icons/hosted/jspaint.svg";
 import mailspring from "./icons/hosted/mailspring.svg";
 import marimo from "./icons/hosted/marimo.png";
 import memos from "./icons/hosted/memos.png";
+import openclaw from "./icons/hosted/openclaw.png";
 import syncthing from "./icons/hosted/syncthing.png";
 import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
@@ -54,6 +55,7 @@ const artwork = new Map([
   ["mermaid", mermaid],
   ["notecraft", notecraft],
   ["memos", memos],
+  ["openclaw", openclaw],
   ["syncthing", syncthing],
   ["opencode", opencode],
   ["opencut", opencut],

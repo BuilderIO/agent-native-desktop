@@ -16,14 +16,29 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly blobUrls?: boolean;
+  readonly allowedReadOrigins?: readonly string[];
 }
 
 export function createLocalTab(origin: string, preload?: string, guest?: LocalGuest) {
   if (localAppOrigin(origin) !== origin) throw new Error("Expected a loopback origin.");
   const socketOrigin = origin.replace("http:", "ws:");
+  const readOrigins = new Set(guest?.allowedReadOrigins ?? []);
   return isolatedView(
     (url) => localAppOrigin(url) === origin,
-    (url) => url.origin === origin || url.origin === socketOrigin || url.protocol === "data:",
+    (url, method) => {
+      if (url.protocol === "blob:") return guest?.blobUrls !== false && url.origin === origin;
+      if (url.origin === origin || url.origin === socketOrigin || url.protocol === "data:")
+        return true;
+      return (
+        readOrigins.size > 0 &&
+        (method === "GET" || method === "HEAD") &&
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        readOrigins.has(url.origin)
+      );
+    },
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),

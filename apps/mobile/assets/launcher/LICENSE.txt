@@ -117,6 +117,10 @@ memos.png
 The unmodified Memos application icon (MIT). See "Store screenshots and app icons" in
 the desktop credits for the source and notice.
 
+openclaw.png
+The unmodified OpenClaw application icon (MIT). See "Store screenshots and app icons" in
+the desktop credits for the source and notice.
+
 artcraft.png, jspaint.png, notecraft.png and solidcraft.png
 Rasterized from the corresponding desktop launcher artwork in
 apps/web/src/components/launcher/icons/hosted/ for mobile display.

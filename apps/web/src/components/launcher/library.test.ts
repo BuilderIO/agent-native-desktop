@@ -736,7 +736,7 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
   expect(ensure).not.toHaveBeenCalled();
 });
 
-it.each(["memos", "syncthing"])(
+it.each(["memos", "syncthing", "openclaw"])(
   "keeps Get hidden for local web app %s until it can be edited, and still opens and removes it",
   async (id) => {
     setup();
