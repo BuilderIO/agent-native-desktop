@@ -24,6 +24,7 @@ export interface EditorDownloadWebContentsLike {
 export interface EditorDownloadItemLike {
   getURL: () => string;
   getMimeType?: () => string;
+  cancel: () => void;
   once: (event: "done", listener: (_event: unknown, state: EditorDownloadState) => void) => unknown;
 }
 
@@ -44,6 +45,12 @@ export interface EditorDownloadSessionLike {
       webContents: EditorDownloadWebContentsLike,
     ) => void,
   ) => unknown;
+}
+
+export interface EditorDownloadWindowLike {
+  isFocusable: () => boolean;
+  isVisible: () => boolean;
+  isMinimized: () => boolean;
 }
 
 const ARTCRAFT_HOST_SUFFIX = ".artcraft.invalid";
@@ -98,12 +105,11 @@ export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDe
  */
 export function attachEditorDownloadBridge(
   session: Electron.Session | EditorDownloadSessionLike,
-): () => void {
-  const handleWillDownload = (
-    _event: unknown,
-    item: EditorDownloadItemLike,
+  windowFor: (
     webContents: EditorDownloadWebContentsLike,
-  ) => {
+  ) => EditorDownloadWindowLike | null | undefined,
+): () => void {
+  const forward = (item: EditorDownloadItemLike, webContents: EditorDownloadWebContentsLike) => {
     const url = item.getURL();
     if (!url.startsWith("blob:") || webContents.isDestroyed?.()) return;
 
@@ -152,6 +158,19 @@ export function attachEditorDownloadBridge(
         });
       }
     });
+  };
+
+  const handleWillDownload = (
+    _event: unknown,
+    item: EditorDownloadItemLike,
+    webContents: EditorDownloadWebContentsLike,
+  ) => {
+    forward(item, webContents);
+    // Electron attaches its Save As sheet to the owning window, and AppKit orders a hidden
+    // window on screen to show it. A window kept out of sight cancels instead.
+    const owner = webContents.isDestroyed?.() ? undefined : windowFor(webContents);
+    if (owner && (!owner.isFocusable() || (!owner.isVisible() && !owner.isMinimized())))
+      item.cancel();
   };
 
   const typedSession = session as EditorDownloadSessionLike;
