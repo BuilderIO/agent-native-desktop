@@ -109,3 +109,27 @@ it("moves a website tab to the saved local edition without pending mods", async 
     expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "2", true),
   );
 });
+
+it("asks again while the host is still building and then reloads the saved edition", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  const saved = { editionUrl: url, saved: true, activeVersion: "3" };
+  mocks.busy.mockReset().mockReturnValue(false);
+  mocks.updated.mockReset();
+  mocks.status
+    .mockReset()
+    .mockResolvedValueOnce({ ...saved, building: true })
+    .mockResolvedValue(saved);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible pending={new Set(["code"])} />
+    </GTProvider>,
+  );
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
+  expect(mocks.status.mock.calls.length).toBeGreaterThan(1);
+});
