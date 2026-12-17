@@ -61,6 +61,7 @@ const desktop = vi.hoisted(() => ({
   stop: vi.fn(async () => {}),
   load: vi.fn(async (_url: string, _expectedClient?: string) => {}),
   bounds: vi.fn(),
+  capture: vi.fn((_owner: unknown): unknown => undefined),
   dispose: vi.fn(),
   popOut: vi.fn(),
   shortcut: vi.fn<(stillEnabled: () => boolean) => void>(),
@@ -480,6 +481,21 @@ it("builds AppFlowy from the pinned source with no edits, but never without a re
   );
 });
 
+it("answers a picture of the T3 view for a menu over it, without moving the view", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  const owner = windowOwner() as unknown as Electron.WebContents;
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  desktop.capture.mockReturnValue({
+    capturePage: async () => ({ isEmpty: () => false, toDataURL: () => png }),
+  });
+  expect(await app.handle({ action: "bounds", still: true }, owner)).toEqual({ still: png });
+  expect(desktop.capture).toHaveBeenCalledWith(owner);
+  expect(desktop.bounds).not.toHaveBeenCalled();
+  // Off screen there is nothing to show.
+  desktop.capture.mockReturnValue(undefined);
+  expect(await app.handle({ action: "bounds", still: true }, owner)).toEqual({});
+});
 it("returns T3 to the launcher without restarting the host or replacing the guest", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });

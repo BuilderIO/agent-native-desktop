@@ -588,6 +588,8 @@ export const sourceRequest = Schema.Struct({
   nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   windowWidth: Schema.optional(Schema.Finite),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
+  // bounds: answer a picture of the placed app view instead of moving it.
+  still: Schema.optional(Schema.Literal(true)),
   rect: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -1595,6 +1597,20 @@ export function createSourceLauncher(
       .catch(() => {});
   }
 
+  // A shell menu or dialog cannot draw over a native app view, so the view steps aside for it.
+  // The renderer shows this picture in its place, so the app does not blank out.
+  async function pictureOf(contents: Electron.WebContents | undefined) {
+    if (!contents) return undefined;
+    const picture = await Promise.race([
+      contents.capturePage(),
+      new Promise<undefined>((resolve) => {
+        // @effect-diagnostics-next-line globalTimers:off -- Bounds one capture; a stalled guest gives way.
+        setTimeout(resolve, 500);
+      }),
+    ]).catch(() => undefined);
+    return picture && !picture.isEmpty() ? picture.toDataURL() : undefined;
+  }
+
   async function dispatch(
     {
       action,
@@ -1604,6 +1620,7 @@ export function createSourceLauncher(
       slug,
       ids,
       rect,
+      still,
       theme,
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
@@ -2623,8 +2640,10 @@ export function createSourceLauncher(
           if (!chosen) return { cancelled: true };
         }
         return tab.open(owner);
-      } else if (action === "bounds" && owner) tab.bounds(owner, rect ?? null);
-      else throw new Error("Invalid app tab request.");
+      } else if (action === "bounds" && owner) {
+        if (still) return { still: await pictureOf(tab.capture(owner)) };
+        tab.bounds(owner, rect ?? null);
+      } else throw new Error("Invalid app tab request.");
       return {};
     }
     if (
@@ -2638,6 +2657,7 @@ export function createSourceLauncher(
     }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
+      if (still) return { still: owner && (await pictureOf(view?.capture(owner))) };
       if (owner) view?.bounds(owner, rect ?? null, theme);
       return {};
     }
