@@ -1,5 +1,5 @@
-import { expect, it, vi } from "vite-plus/test";
-import { editionScope, reloadEditionFrames } from "./EditionFrames.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { editionScope, reloadEditionFrames, switchEdition } from "./EditionFrames.ts";
 
 let tokens = 0;
 const frame = (url: string) => ({ url, frameToken: `t${++tokens}`, reload: vi.fn(() => true) });
@@ -72,4 +72,108 @@ it("changes its key whenever a frame opens, closes, navigates or is replaced", (
   expect(key(window(1, photo, frame("t3code://figcraft.artcraft.invalid/")), window(2, copy))).toBe(
     before,
   );
+});
+
+describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
+  // A launcher whose switch waits on `release`, like a queued job or a slow read of the install.
+  function launcher(showing: boolean) {
+    const state = { showing, release: () => {} };
+    const handle = vi.fn(async (enabled: boolean, commit: (flip: () => void) => void) => {
+      await new Promise<void>((resolve) => (state.release = resolve));
+      commit(() => (state.showing = enabled));
+      return { viewingOriginal: state.showing };
+    });
+    return { state, handle };
+  }
+  const page = () => frame(`t3code://${id}.artcraft.invalid/file/1`);
+  const reloads = (windows: ReturnType<typeof window>[]) =>
+    windows
+      .flatMap((item) => item.mainFrame.framesInSubtree)
+      .filter((f) => f.reload.mock.calls.length);
+
+  it.each([
+    [
+      "a dirty view opens in another window",
+      (windows: ReturnType<typeof window>[]) => windows.push(window(2, page())),
+    ],
+    [
+      "the view is replaced at the same address",
+      (windows: ReturnType<typeof window>[]) => (windows[0] = window(1, page())),
+    ],
+  ])("flips and reloads nothing when %s while the switch waits", async (_, drift) => {
+    for (const enabled of [true, false]) {
+      const windows = [window(1, page())];
+      const { state, handle } = launcher(!enabled);
+      const agreed = editionScope(windows, id).key;
+      const status = vi.fn(async () => ({ fresh: editionScope(windows, id).key }));
+      const switched = switchEdition(
+        { id, enabled, frames: agreed },
+        () => windows,
+        handle,
+        status,
+      );
+      await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+      drift(windows);
+      const before = [...windows];
+      state.release();
+      expect(await switched).toEqual({ fresh: editionScope(windows, id).key });
+      expect(state.showing).toBe(!enabled);
+      expect(reloads(before)).toEqual([]);
+      expect(handle).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("flips and reloads the agreed views when nothing changed", async () => {
+    for (const enabled of [true, false]) {
+      const windows = [window(1, page()), window(2, page())];
+      const { state, handle } = launcher(!enabled);
+      const status = vi.fn(async () => ({}));
+      const switched = switchEdition(
+        { id, enabled, frames: editionScope(windows, id).key },
+        () => windows,
+        handle,
+        status,
+      );
+      await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+      state.release();
+      expect(await switched).toEqual({ viewingOriginal: enabled });
+      expect(reloads(windows)).toHaveLength(2);
+      expect(status).not.toHaveBeenCalled();
+    }
+  });
+
+  it("never switches without an agreement", async () => {
+    const windows = [window(1, page())];
+    const { state, handle } = launcher(false);
+    const switched = switchEdition(
+      { id, enabled: true },
+      () => windows,
+      handle,
+      async () => "status",
+    );
+    await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+    state.release();
+    expect(await switched).toBe("status");
+    expect(state.showing).toBe(false);
+    expect(reloads(windows)).toEqual([]);
+  });
+
+  it("switches back when a view refuses to reload", async () => {
+    const stuck = { ...page(), reload: vi.fn(() => false) };
+    const windows = [window(1, stuck)];
+    const { state, handle } = launcher(false);
+    const switched = switchEdition(
+      { id, enabled: true, frames: editionScope(windows, id).key },
+      () => windows,
+      handle,
+      async () => "status",
+    );
+    await vi.waitFor(() => expect(handle).toHaveBeenCalledTimes(1));
+    state.release();
+    await vi.waitFor(() => expect(handle).toHaveBeenCalledTimes(2));
+    state.release();
+    await expect(switched).rejects.toThrow("Could not switch versions.");
+    expect(state.showing).toBe(false);
+    expect(stuck.reload).toHaveBeenCalledTimes(2);
+  });
 });

@@ -28,7 +28,7 @@ import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
-import { editionScope, reloadEditionFrames } from "../../electron/EditionFrames.ts";
+import { editionScope, switchEdition } from "../../electron/EditionFrames.ts";
 
 class LauncherPackageError extends Schema.TaggedError<LauncherPackageError>()(
   "LauncherPackageError",
@@ -344,31 +344,24 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
             const sender = event?.sender as Electron.WebContents | undefined;
             const scope = () =>
               editionScope(Electron.webContents.getAllWebContents(), request.id!, sender?.id);
-            // The user agreed to reload a set of frames. If any opened, closed or moved since,
-            // switch nothing; the menu asks again over what is open now. FigCraft and PhotoCraft
-            // keep work in the frame, so they never switch without that agreement.
-            if (
-              request.action === "editorViewOriginal" &&
-              request.id &&
-              (request.frames !== undefined ||
-                request.id === "figcraft" ||
-                request.id === "photocraft") &&
-              scope().key !== request.frames
-            )
-              return await launcher.handle({ action: "editorStatus", id: request.id }, sender);
+            // The user agreed to reload a set of frames. If any opened, closed or moved by the time
+            // the version flips, switch nothing; the menu asks again over what is open now.
+            if (request.action === "editorViewOriginal" && request.id)
+              return await switchEdition(
+                { ...request, id: request.id },
+                () => Electron.webContents.getAllWebContents(),
+                (enabled, commit) => launcher.handle({ ...request, enabled }, sender, commit),
+                async () => ({
+                  ...((await launcher.handle(
+                    { action: "editorStatus", id: request.id },
+                    sender,
+                  )) as object),
+                  frames: scope(),
+                }),
+              );
             const reply = await launcher.handle(request, sender);
             if (request.action === "editorStatus" && request.id)
               return { ...(reply as object), frames: scope() };
-            if (
-              request.action === "editorViewOriginal" &&
-              request.id &&
-              !reloadEditionFrames(Electron.webContents.getAllWebContents(), request.id)
-            ) {
-              // Put the open page and the selection back in step before reporting the failure.
-              await launcher.handle({ ...request, enabled: request.enabled !== true });
-              reloadEditionFrames(Electron.webContents.getAllWebContents(), request.id);
-              throw new Error("Could not switch versions.");
-            }
             return reply;
           }),
       }),

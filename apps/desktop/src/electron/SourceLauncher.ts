@@ -1459,7 +1459,12 @@ export function createSourceLauncher(
         (id === "t3" ? busy === "applyDraft" || updating : editorEditions.building(id)),
     };
   }
-  function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+  // `commit` decides, inside the serialized work, whether a version switch still applies.
+  function handle(
+    request: typeof sourceRequest.Type,
+    owner?: Electron.WebContents,
+    commit?: (flip: () => void) => void,
+  ) {
     if (request.action === "productionBuild") {
       const { id, command } = request;
       if (
@@ -1530,7 +1535,7 @@ export function createSourceLauncher(
       case "nativeExternalStatus":
         return dispatch(request, owner);
       default:
-        return withLocalModWork(() => dispatch(request, owner));
+        return withLocalModWork(() => dispatch(request, owner, undefined, commit));
     }
   }
   // The mode lives for the app session; AGENT_NATIVE_NATIVE_WINDOW_MODE sets the starting value.
@@ -1605,6 +1610,7 @@ export function createSourceLauncher(
     }: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
     target?: typeof pendingClient,
+    commit?: (flip: () => void) => void,
   ) {
     if (disposed) throw new Error("Launcher closed.");
     // Only the initiating window and request should show progress, and only after consent.
@@ -2467,7 +2473,7 @@ export function createSourceLauncher(
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
         case "editorViewOriginal":
-          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true));
+          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true, commit));
         case "editorCheckpoints":
           return await editorEditions.checkpoints(id);
         case "editorCheckpointSave":

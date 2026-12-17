@@ -51,3 +51,41 @@ export function editionScope(contents: ReadonlyArray<Contents>, id: string, here
       .digest("hex"),
   };
 }
+
+type Commit = (flip: () => void) => void;
+
+/**
+ * Switches `id` and reloads its frames. `handle` must call `commit` with the flip at the moment it
+ * would flip. Agreed or guarded switches flip only if the frames match `frames` right then;
+ * otherwise nothing flips or reloads and `status` answers, so the menu asks again.
+ */
+export async function switchEdition(
+  request: {
+    readonly id: string;
+    readonly enabled?: boolean | undefined;
+    readonly frames?: string | undefined;
+  },
+  contents: () => ReadonlyArray<Contents>,
+  handle: (enabled: boolean, commit: Commit) => Promise<unknown>,
+  status: () => Promise<unknown>,
+) {
+  const { id, frames } = request;
+  const enabled = request.enabled === true;
+  const guarded = frames !== undefined || id === "figcraft" || id === "photocraft";
+  let reloaded = undefined as boolean | undefined;
+  const reply = await handle(enabled, (flip) => {
+    if (guarded && editionScope(contents(), id).key !== frames) return;
+    flip();
+    reloaded = reloadEditionFrames(contents(), id);
+  });
+  if (reloaded === undefined) return await status();
+  if (!reloaded) {
+    // Put the open page and the selection back in step before reporting the failure.
+    await handle(!enabled, (flip) => {
+      flip();
+      reloadEditionFrames(contents(), id);
+    });
+    throw new Error("Could not switch versions.");
+  }
+  return reply;
+}

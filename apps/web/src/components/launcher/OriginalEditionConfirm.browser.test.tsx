@@ -41,10 +41,16 @@ vi.hoisted(() => {
     }),
   });
 });
-const figcraft = vi.hoisted(() => ({ saved: false }));
+const figcraft = vi.hoisted(() => ({
+  saved: false,
+  vouched: undefined as (() => void) | undefined,
+}));
 vi.mock("./FigcraftTabs", async (original) => ({
   ...(await original<typeof import("./FigcraftTabs")>()),
-  figcraftSaved: async () => figcraft.saved,
+  figcraftSaved: async () => {
+    figcraft.vouched?.();
+    return figcraft.saved;
+  },
 }));
 
 const app = (id: string) => editors.find((editor) => editor.id === id)!;
@@ -94,6 +100,7 @@ function fresh(): Disposable {
       bridge.hold = undefined;
       bridge.source.mockClear();
       figcraft.saved = false;
+      figcraft.vouched = undefined;
     },
   };
 }
@@ -359,3 +366,33 @@ it("leaves the edition when a view in another window closes during the last stat
   await expect.element(item("View original")).toBeVisible();
   await userEvent.keyboard("{Escape}");
 });
+
+it.each([
+  ["View original", false],
+  ["Back to my version", true],
+])(
+  "asks for FigCraft when an edit lands during the last status read: %s",
+  async (from, viewing) => {
+    using _state = fresh();
+    await acquire({ ...figma, url: "about:blank" }, "open");
+    bridge.viewing.figcraft = viewing;
+    figcraft.saved = true;
+    await using _ = await render(<Menu current={figma} />);
+    let read: ReturnType<typeof holdStatus> | undefined;
+    figcraft.vouched = () => {
+      figcraft.vouched = undefined;
+      read = holdStatus();
+    };
+    await choose(from);
+    await expect.poll(() => read).toBeDefined();
+    await read!.pending();
+    // The drawing changes after FigCraft vouched for it, while the last read is in flight.
+    figcraft.saved = false;
+    read!.release();
+    await asked();
+    await userEvent.keyboard("{Escape}");
+    await settled();
+    expect(switches()).toHaveLength(0);
+    expect(bridge.viewing.figcraft).toBe(viewing);
+  },
+);

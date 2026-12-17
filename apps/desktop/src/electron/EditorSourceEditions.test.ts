@@ -486,8 +486,15 @@ it("keeps the original available when the native patch update fails", async () =
   await expect(mgr.upgrade("figcraft", true)).rejects.toThrow("build failed");
   kept.failBuilds(false);
   await mgr.ensureOriginal("figcraft");
+  // A switch whose open views changed while it waited keeps the version shown.
+  const skip = () => {};
+  expect(await mgr.viewOriginal("figcraft", true, skip)).not.toMatchObject({
+    viewingOriginal: true,
+  });
+  expect(await kept.shown(mgr)).toEqual(serving);
   expect(await mgr.viewOriginal("figcraft", true)).toMatchObject({ viewingOriginal: true });
   expect((await kept.shown(mgr)).js).toContain("Edit copy in PhotoCraft");
+  expect(await mgr.viewOriginal("figcraft", false, skip)).toMatchObject({ viewingOriginal: true });
   await mgr.viewOriginal("figcraft", false);
   expect(await kept.shown(mgr)).toEqual(serving);
 });
