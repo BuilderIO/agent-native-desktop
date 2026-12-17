@@ -1,4 +1,6 @@
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import { ReviewedProgress } from "./ReviewedProgress";
+import { Elapsed, useGetStage, type GetStage } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
 import { requestConnectAi } from "~/lib/connectAi";
@@ -55,14 +57,24 @@ export function useReviewedError(item: ReviewedMod) {
  * The first Get of an app downloads its source and tools. This line replaces the card's own
  * description while that runs, so the card never changes size. Null for every other state.
  */
-export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
+export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>, stage?: GetStage) {
   const installing = item.operation === undefined || item.operation === "install";
   const running = item.phase === "preparing" || item.phase === "building" || !!item.submitting;
   if (!running || !item.setupGB || item.installed || !installing) return undefined;
-  return gt("Downloading source and tools (first time only)");
+  // The host names what it is doing. Without a report, the installer's own phase decides.
+  const building = stage === "building" || (!stage && item.phase === "building");
+  const rust = editorSourceById(item.appId)?.kind === "rust-trunk";
+  if (stage === "installing") return gt("Installing tools (first time only)");
+  if (building)
+    return rust
+      ? gt("Building (first time only). This can take a few minutes.")
+      : gt("Building (first time only)");
+  return rust
+    ? gt("Downloading source and tools. First build can take a few minutes.")
+    : gt("Downloading source and tools (first time only)");
 }
 export function useFirstSetupNote(item: ReviewedMod) {
-  return firstSetupNote(item, useGT());
+  return firstSetupNote(item, useGT(), useGetStage(item.appId)?.stage);
 }
 
 interface ModActionState {
@@ -117,7 +129,7 @@ export function useReviewedAction(
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
-  if (action.pending) return <PendingAction action={action} name={item.name} />;
+  if (action.pending) return <PendingAction action={action} name={item.name} appId={item.appId} />;
   if (!action.run) return <span>{action.label}</span>;
   return (
     <>
@@ -146,14 +158,24 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
   );
 }
 
-function PendingAction({ action, name }: { action: ModActionState; name: string }) {
+function PendingAction({
+  action,
+  name,
+  appId,
+}: {
+  action: ModActionState;
+  name: string;
+  appId: string;
+}) {
   const router = useRouter();
   const gt = useGT();
+  const startedAt = useGetStage(appId)?.startedAt;
   const chat = action.chat;
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs font-medium">
       {action.queued && action.label}
       <ReviewedProgress label={action.label} name={name} onCancel={action.cancel} />
+      {!action.queued && <Elapsed startedAt={startedAt} />}
       {chat && (
         <InlineButton onClick={() => void openModChat(router, chat)}>
           {gt("See progress")}
