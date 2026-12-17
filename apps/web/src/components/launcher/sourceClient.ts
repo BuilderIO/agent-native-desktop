@@ -366,6 +366,8 @@ type Request = {
   listing?: TeamListing;
   theme?: "dark" | "light" | null;
   rect?: { x: number; y: number; width: number; height: number } | null;
+  /** bounds: answer a picture of the placed app view instead of moving it. */
+  still?: true;
 };
 export type AppListing = {
   name: string;
@@ -399,6 +401,8 @@ export type ReviewReceipt = {
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {
+  /** bounds with `still`: the app view as a PNG data URL, when it is on screen. */
+  still?: string;
   paused?: boolean;
   cancelled?: boolean;
   hasProposal?: boolean;
