@@ -159,6 +159,8 @@ export const syncthing: LocalWebManifest = {
     files: () => ({ "syncthing/config.xml": privateConfig }),
     ready: "/rest/noauth/health",
   },
+  promptHint:
+    "Syncthing's page is a Bootstrap 3 and AngularJS app. The top bar is nav.navbar, folders and devices are panels in the main columns, and this device is a panel in the side column. Class names change between releases, so prefer tags, roles, aria labels and attributes. Change how the page looks and reads only. Never call the app's REST endpoints with anything but GET, and never add, edit or remove folders or devices or change a network setting.",
   mods: [
     {
       id: "sync-summary",
