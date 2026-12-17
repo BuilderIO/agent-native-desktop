@@ -16,6 +16,7 @@ import {
 import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
+import { framePaintScript } from "@t3tools/shared/framePaint";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import {
@@ -1067,6 +1068,7 @@ export function createLauncherPackages(
         else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =
           editorStylesScript(origin) +
+          framePaintScript(origin) +
           theme +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (app ? photoImportScript(url, app, origin) : "");
