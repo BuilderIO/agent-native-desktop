@@ -15143,5 +15143,12 @@
   "c69e15a88f7079e4": "Synköversikt",
   "a425697a20004974": "Visar hur många mappar som är uppdaterade, arbetar eller behöver uppmärksamhet.",
   "5d95bf102ef30498": "Synkhjälp",
-  "c9797f925ae8387f": "Lägger till en knapp som kopierar en kort synkstatus åt en assistent, utan mappnamn, sökvägar eller enhets-ID."
+  "c9797f925ae8387f": "Lägger till en knapp som kopierar en kort synkstatus åt en assistent, utan mappnamn, sökvägar eller enhets-ID.",
+  "2e7b2c9e42226824": "Det gick inte att skicka detta till assistenten. Försök igen.",
+  "d993480ffb55e632": "Granska vad som skickas. Inget skickas förrän du trycker på Skicka.",
+  "28dca834d1378976": "Aktivera en lokal assistent för att skicka detta.",
+  "dbe090b4ef47f1ca": "Meddelande till assistenten",
+  "bb081b4501ebd5a7": "Skicka",
+  "ab2447ab16fe647c": "Sammanfatta den här texten",
+  "ad99fa1e6daa3386": "Hitta åtgärder i den här texten"
 }

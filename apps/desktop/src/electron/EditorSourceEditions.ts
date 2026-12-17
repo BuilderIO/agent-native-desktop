@@ -174,7 +174,9 @@ export interface EditorSourceEditionsOptions {
   readonly onStage?: (app: string, stage: GetStage | null, startedAt: number) => void;
   readonly basePatchesDir?: (id: string) => string | undefined;
   /** The unmodified build shipped inside the app, for editors that have one. */
-  readonly bundledStock?: (id: string) => string | undefined;
+  readonly bundledStock?: (
+    id: string,
+  ) => { readonly dir: string; readonly verifyAsset?: VerifyAsset } | undefined;
   readonly skylineIdentityReady?: () => boolean;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
   readonly env?: NodeJS.ProcessEnv;
@@ -3155,7 +3157,13 @@ export function createEditorSourceEditions(
       }
       const bundled = options.bundledStock?.(id);
       return bundled
-        ? { dir: bundled, id: "default", preview: false, version: spec.version }
+        ? {
+            dir: bundled.dir,
+            id: "default",
+            preview: false,
+            version: spec.version,
+            ...(bundled.verifyAsset ? { verifyAsset: bundled.verifyAsset } : {}),
+          }
         : undefined;
     }
 

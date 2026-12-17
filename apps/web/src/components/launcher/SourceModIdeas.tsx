@@ -70,13 +70,13 @@ const ideas = new Map(
       },
       {
         name: msg("Darkroom Layout"),
-        patchSha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+        patchSha256: "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
         patchSummary: msg(
           "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
         ),
         icon: ApertureIcon,
         instructions:
-          "Add a Darkroom workspace and open on it once: Layers, Channels and Paths in a sidebar at the start edge, the tools in a column at the end edge with Properties beside them, and the canvas between. Pair it with a graphite Darkroom theme. Keep every tool, panel, shortcut and Window › Workspace choice working, so Essentials is one click away.",
+          "Add a floating Darkroom workspace and open on it once: fill the canvas edge to edge beneath a compact single-row dark header, a thin translucent info bar, floating rounded translucent Layers and Color Adjustments cards, and a separate narrow single-column tool rail at the far right, with restrained pink accents. Keep every real tool, adjustment layer, undo step, shortcut, and workspace switch working so Essentials is one click away.",
       },
       {
         name: msg("Masked adjustment"),

@@ -128,6 +128,20 @@ export interface NpmViteEditorSourceSpec {
   readonly baseOnlyPaths: readonly string[];
 }
 
+// Apps whose production build release CI publishes as stock. Get checks for it before
+// anything else, including when optional extensions make Get open the app first.
+export const releaseStockApps: ReadonlySet<string> = new Set([
+  "squoosh",
+  "super-productivity",
+  "posthog",
+]);
+
+export interface EditorStockPin {
+  readonly url: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
@@ -137,6 +151,9 @@ export type EditorSourceSpec = (
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
 ) & {
+  // A production build of the pinned source, published by release CI and fetched on Get.
+  // Set only once the archive is published at url; until then Get builds from source.
+  readonly stock?: EditorStockPin;
   readonly reviewedPatchSha256?: string;
   readonly additionalReviewedPatches?: readonly {
     readonly name: string;
@@ -250,8 +267,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       {
         name: "Darkroom Layout",
         description:
-          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
-        sha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+          "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+        sha256: "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
       },
     ],
     canvasId: "photocraft_canvas",
