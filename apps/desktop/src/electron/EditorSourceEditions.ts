@@ -646,6 +646,7 @@ export function createEditorSourceEditions(
   const buildSignals = new Map<string, AbortSignal>();
   const buildGuards = new Set<AbortController>();
   let buildsStopped = false;
+  const sweptOriginals = new Set<string>();
   const freeSpace = (dir: string) =>
     options.freeBytes
       ? options.freeBytes()
@@ -1605,7 +1606,11 @@ export function createEditorSourceEditions(
                     ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
                     : {
                         CRAFT_FONTS_DIR: fontsDir,
-                        CARGO_TARGET_DIR: paths.targetDir,
+                        // Cargo names a checkout's crates the same wherever it sits, so the original's
+                        // private checkout compiles into its own target, never the user's.
+                        CARGO_TARGET_DIR: ref.id.startsWith("original-")
+                          ? NodePath.join(workspace, "target")
+                          : paths.targetDir,
                         CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
                           "-Ctarget-feature=+simd128 -Zlocation-detail=none",
                         // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
@@ -1954,7 +1959,7 @@ export function createEditorSourceEditions(
     ): Promise<T> {
       if (buildsStopped) throw new Error("Desktop closed during the build.");
       const startedAt = now();
-      const cold = action === "prepare" ? true : await isColdBuild();
+      const cold = action === "prepare" || action === "original" ? true : await isColdBuild();
       const shown = action !== "original";
       if (action !== "original") activeJobs.set(id, { action, startedAt, cold });
       const untrack = shown ? trackLocalModWork(() => true) : () => {};
@@ -1991,7 +1996,9 @@ export function createEditorSourceEditions(
         const result = await work().catch(async (error: unknown) => {
           if (!(guard.signal.reason instanceof BuildDiskSpaceError)) throw error;
           // The Cargo cache is the build's own scratch output and is what grows during a build.
-          await NodeFSP.rm(paths.targetDir, { recursive: true, force: true });
+          // The original's own cache goes with its private checkout.
+          if (action !== "original")
+            await NodeFSP.rm(paths.targetDir, { recursive: true, force: true });
           throw guard.signal.reason;
         });
         if (action !== "prepare" && shown) {
@@ -3306,6 +3313,15 @@ export function createEditorSourceEditions(
     // Most editors build from their workspace, which holds the user's edits. Build the
     // original once from a private checkout at the base tree instead.
     async function ensureOriginal() {
+      // Quitting or a crash mid-build leaves the private checkout behind. A launch's first call
+      // runs before any original build of this launch, so none of them is in use.
+      if (!sweptOriginals.has(id)) {
+        sweptOriginals.add(id);
+        for (const name of await NodeFSP.readdir(paths.appDir).catch(() => [])) {
+          if (/^original-[a-zA-Z0-9]{6}$/.test(name))
+            await NodeFSP.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
+        }
+      }
       const state = await read();
       if (!state?.saved || state.stock || state.preview || state.pendingTree) return false;
       if (options.bundledStock?.(id)) return false;
