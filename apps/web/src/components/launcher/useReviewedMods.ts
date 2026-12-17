@@ -246,14 +246,18 @@ async function request(
     // T3 can activate each saved edition before the rest of the queue settles.
     if (reviewedStatus.t3Current) didReloadT3();
     if (state.busy) {
-      const previous = new Map(state.items.map((item) => [item.id, item.installed]));
+      const previous = new Map(state.items.map((item) => [item.id, item]));
       noteModChanges(
-        reviewedStatus.items.filter(
-          (item) =>
+        reviewedStatus.items.filter((item) => {
+          const before = previous.get(item.id);
+          // An update keeps the mod installed but replaces its code, so the open app is stale too.
+          return (
             !(reviewedStatus.t3Current && item.appId === "t3") &&
-            previous.has(item.id) &&
-            previous.get(item.id) !== item.installed,
-        ),
+            !!before &&
+            (before.installed !== item.installed ||
+              (item.installed && !!before.updateAvailable && !item.updateAvailable))
+          );
+        }),
       );
     }
     const next = recover(reviewedStatus);
