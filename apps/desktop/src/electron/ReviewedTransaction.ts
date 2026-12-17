@@ -165,8 +165,18 @@ export async function commitReviewed<
       candidate = await ops.build(after, delta);
       await ops.verify(candidate);
     }
-    if ((await repo.snapshot()) !== after)
-      throw new Error("The draft changed during installation.");
+    const observed = await repo.snapshot();
+    if (observed !== after) {
+      // An agent edit can land in the draft while this build runs. Keep it when the
+      // reviewed change is still fully present: commit the change and leave the newer
+      // edit as the draft. Anything else is user work to review.
+      await repo.indexed(["read-tree", observed]);
+      await repo
+        .indexed(["apply", "--cached", "--reverse", "--check", "-"], delta)
+        .catch((cause) => {
+          throw new Error("The draft changed during installation.", { cause });
+        });
+    }
     signal.throwIfAborted();
     change.beforePublish?.();
     await ops.publish(pending, {
