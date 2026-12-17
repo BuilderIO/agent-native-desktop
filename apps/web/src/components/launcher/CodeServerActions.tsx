@@ -83,43 +83,51 @@ export function CodeServerActions({
     });
   }, [visible, hasAssistants]);
 
-  async function switchFolder() {
+  function switchFolder() {
     if (switching) return;
     setSwitching(true);
-    try {
-      const reply = await source({ action: "codeServerPickProject" });
-      if (!reply.cancelled && reply.path) {
-        setProject(reply.path);
-        onReload();
-      }
-    } catch {
-      // Cancelled or rejected selection leaves the active project untouched.
-    } finally {
-      setSwitching(false);
-    }
+    void source({ action: "codeServerPickProject" })
+      .then(
+        (reply) => {
+          if (!reply.cancelled && reply.path) {
+            setProject(reply.path);
+            onReload();
+          }
+        },
+        () => {
+          // Cancelled or rejected selection leaves the active project untouched.
+        },
+      )
+      .finally(() => {
+        setSwitching(false);
+      });
   }
 
-  async function submitQuestion() {
+  function submitQuestion() {
     if (!chosenAssistant || !question.trim() || sending) return;
     setSending(true);
     setError("");
-    try {
-      const ok = await deliverCodeServerMention(
-        chosenAssistant,
-        question,
-        project ? { projectPath: project } : undefined,
-      );
-      if (!ok) {
-        setError(gt("Could not send this question to the assistant. Try again."));
-        return;
-      }
-      setQuestion("");
-      setAskOpen(false);
-    } catch {
-      setError(gt("Could not send this question to the assistant. Try again."));
-    } finally {
-      setSending(false);
-    }
+    void deliverCodeServerMention(
+      chosenAssistant,
+      question,
+      project ? { projectPath: project } : undefined,
+    )
+      .then(
+        (ok) => {
+          if (!ok) {
+            setError(gt("Could not send this question to the assistant. Try again."));
+            return;
+          }
+          setQuestion("");
+          setAskOpen(false);
+        },
+        () => {
+          setError(gt("Could not send this question to the assistant. Try again."));
+        },
+      )
+      .finally(() => {
+        setSending(false);
+      });
   }
 
   if (!visible || !actionsHost) return null;
@@ -134,7 +142,7 @@ export function CodeServerActions({
             variant="ghost"
             disabled={switching}
             title={project ?? gt("Choose a project folder")}
-            onClick={() => void switchFolder()}
+            onClick={switchFolder}
           >
             <FolderOpenIcon className="size-4" />
             {folderLabel ? gt("Folder: {name}", { name: folderLabel }) : gt("Switch folder")}
@@ -210,7 +218,7 @@ export function CodeServerActions({
             <Button
               size="sm"
               disabled={sending || !question.trim() || !chosenAssistant}
-              onClick={() => void submitQuestion()}
+              onClick={submitQuestion}
             >
               {sending ? gt("Sending…") : gt("Ask")}
             </Button>
