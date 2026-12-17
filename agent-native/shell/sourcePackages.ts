@@ -55,7 +55,7 @@ export const sourcePackages = {
   },
   "excalidraw-code": {
     manifest: excalidrawCode,
-    patchId: "cb5475e0c2f40feef38ea340f9322a87546da89171df51c3721c44c4b3a0ee84",
+    patchId: "bb3d7338cd3e1b4b4f7be533424388bac334e0e4efbfbf8054b5be29569337fd",
   },
   "excalidraw-dark": {
     manifest: excalidrawDark,

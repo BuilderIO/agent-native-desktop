@@ -316,14 +316,14 @@ index cd9120f..5367656 100644
 
        <DropdownMenu open={isExtraToolsMenuOpen}>
 diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
-index cf2ef3c..d8b50a4 100644
+index cf2ef3c..c5a44e5 100644
 --- a/packages/excalidraw/components/App.tsx
 +++ b/packages/excalidraw/components/App.tsx
 @@ -1,5 +1,6 @@
  import React, { useContext } from "react";
  import { flushSync } from "react-dom";
-+import { CODE_WINDOW_META_KEY, getCodeWindowMeta, getCodeWindowMinHeight, getCodeWindowPadding } from "../element/codeWindow";
-
++import { CODE_WINDOW_META_KEY, getCodeWindowMeta, getCodeWindowMinHeight, getCodeWindowPadding, reflowCodeEdits } from "../element/codeWindow";
+ 
  import type { RoughCanvas } from "roughjs/bin/canvas";
  import rough from "roughjs/bin/rough";
 @@ -31,6 +32,7 @@ import {
@@ -334,9 +334,23 @@ index cf2ef3c..d8b50a4 100644
    actionLink,
    actionToggleElementLock,
    actionToggleLinearEditor,
-@@ -4850,25 +4852,64 @@ class App extends React.Component<AppProps, AppState> {
+@@ -3900,7 +3902,12 @@ class App extends React.Component<AppProps, AppState> {
+        */
+       captureUpdate?: SceneData["captureUpdate"];
+     }) => {
+-      const nextElements = syncInvalidIndices(sceneData.elements ?? []);
++      const elements = sceneData.elements ?? [];
++      const nextElements = syncInvalidIndices(
++        sceneData.captureUpdate === CaptureUpdateAction.IMMEDIATELY
++          ? reflowCodeEdits(elements, this.scene.getElementsMapIncludingDeleted())
++          : elements,
++      );
+ 
+       if (
+         sceneData.captureUpdate &&
+@@ -4850,25 +4857,64 @@ class App extends React.Component<AppProps, AppState> {
      const elementsMap = this.scene.getElementsMapIncludingDeleted();
-
+ 
      const updateElement = (nextOriginalText: string, isDeleted: boolean) => {
 -      this.scene.replaceAllElements([
 -        // Not sure why we include deleted elements as well hence using deleted elements map
@@ -415,9 +429,9 @@ index cf2ef3c..d8b50a4 100644
 +        this.scene.replaceAllElements(mapped);
 +      }
      };
-
+ 
      textWysiwyg({
-@@ -10897,6 +10938,7 @@ class App extends React.Component<AppProps, AppState> {
+@@ -10897,6 +10943,7 @@ class App extends React.Component<AppProps, AppState> {
        actionBindText,
        actionWrapTextInContainer,
        actionUngroup,
@@ -427,10 +441,10 @@ index cf2ef3c..d8b50a4 100644
        CONTEXT_MENU_SEPARATOR,
 diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts
 new file mode 100644
-index 0000000..5aaf602
+index 0000000..742f1af
 --- /dev/null
 +++ b/packages/excalidraw/element/codeWindow.ts
-@@ -0,0 +1,861 @@
+@@ -0,0 +1,893 @@
 +import { FONT_FAMILY, SVG_NS } from "../constants";
 +import { arrayToMap, getFontFamilyString, getFontString } from "../utils";
 +import { newElement, newTextElement } from "./newElement";
@@ -439,10 +453,12 @@ index 0000000..5aaf602
 +import {
 +  computeBoundTextPosition,
 +  getBoundTextElementId,
++  redrawTextBoundingBox,
 +} from "./textElement";
 +import { measureText } from "./textMeasurements";
 +import { wrapText } from "./textWrapping";
 +import type {
++  ElementsMap,
 +  ExcalidrawElement,
 +  ExcalidrawRectangleElement,
 +  ExcalidrawTextElement,
@@ -1195,6 +1211,36 @@ index 0000000..5aaf602
 +  return { elements: [rect, text], containerId: rect.id, textId: text.id };
 +};
 +
++// Desktop text edits carry ordinary label geometry. Reflow the changed pair
++// before history capture, without mutating the previous scene or caller data.
++export const reflowCodeEdits = (
++  elements: readonly ExcalidrawElement[],
++  current: Readonly<ElementsMap>,
++) => {
++  let next: ElementsMap | undefined;
++  for (const element of elements) {
++    if (!isTextElement(element) || !element.containerId || !getCodeWindowMeta(element)) {
++      continue;
++    }
++    const previous = current.get(element.id);
++    if (!previous || !isTextElement(previous) || previous.originalText === element.originalText) {
++      continue;
++    }
++    next ??= arrayToMap(elements);
++    const box = next.get(element.containerId);
++    if (!box || box.type !== "rectangle" || getBoundTextElementId(box) !== element.id ||
++        !getCodeWindowMeta(box)) {
++      continue;
++    }
++    const panel = { ...box };
++    const text = { ...element };
++    redrawTextBoundingBox(text, panel, next, false);
++    next.set(panel.id, panel);
++    next.set(text.id, text);
++  }
++  return next ? Array.from(next.values()) : elements;
++};
++
 +export const updateCodeWindowElements = (
 +  elements: readonly ExcalidrawElement[],
 +  containerId: string,
@@ -1293,35 +1339,54 @@ index 0000000..5aaf602
 +  return elements.map((el) => (el.id === updatedRectBase.id ? updatedRectBase : el));
 +};
 diff --git a/packages/excalidraw/element/textElement.ts b/packages/excalidraw/element/textElement.ts
-index de948d9..ebbee9c 100644
+index de948d9..7183cda 100644
 --- a/packages/excalidraw/element/textElement.ts
 +++ b/packages/excalidraw/element/textElement.ts
-@@ -29,6 +29,7 @@ import {
+@@ -29,6 +29,17 @@ import {
  } from "./containerCache";
  import type { ExtractSetType } from "../utility-types";
  import { measureText } from "./textMeasurements";
 +import { getCodeWindowMeta, getCodeWindowMinHeight, getCodeWindowPadding } from "./codeWindow";
-
++
++export const getBoundTextContainerHeight = (
++  container: ExcalidrawElement,
++  textHeight: number,
++) => {
++  const meta = getCodeWindowMeta(container);
++  return meta
++    ? getCodeWindowMinHeight(meta, textHeight)
++    : computeContainerDimensionForBoundText(textHeight, container.type);
++};
+ 
  export const redrawTextBoundingBox = (
    textElement: ExcalidrawTextElement,
-@@ -79,10 +80,10 @@ export const redrawTextBoundingBox = (
+@@ -79,10 +90,7 @@ export const redrawTextBoundingBox = (
      const maxContainerWidth = getBoundTextMaxWidth(container, textElement);
-
+ 
      if (!isArrowElement(container) && metrics.height > maxContainerHeight) {
 -      const nextHeight = computeContainerDimensionForBoundText(
 -        metrics.height,
 -        container.type,
 -      );
-+      const codeMeta = getCodeWindowMeta(container);
-+      const nextHeight = codeMeta
-+        ? getCodeWindowMinHeight(codeMeta, metrics.height)
-+        : computeContainerDimensionForBoundText(metrics.height, container.type);
++      const nextHeight = getBoundTextContainerHeight(container, metrics.height);
        mutateElement(container, { height: nextHeight }, informMutation);
        updateOriginalContainerCache(container.id, nextHeight);
      }
-@@ -347,6 +348,14 @@ export const getContainerCenter = (
+@@ -195,10 +203,7 @@ export const handleBindTextResize = (
+     }
+     // increase height in case text element height exceeds
+     if (nextHeight > maxHeight) {
+-      containerHeight = computeContainerDimensionForBoundText(
+-        nextHeight,
+-        container.type,
+-      );
++      containerHeight = getBoundTextContainerHeight(container, nextHeight);
+ 
+       const diff = containerHeight - container.height;
+       // fix the y coord when resizing from ne/nw/n
+@@ -347,6 +352,14 @@ export const getContainerCenter = (
  };
-
+ 
  export const getContainerCoords = (container: NonDeletedExcalidrawElement) => {
 +  const codeMeta = getCodeWindowMeta(container);
 +  if (codeMeta) {
@@ -1333,8 +1398,8 @@ index de948d9..ebbee9c 100644
 +  }
    let offsetX = BOUND_TEXT_PADDING;
    let offsetY = BOUND_TEXT_PADDING;
-
-@@ -475,6 +484,11 @@ export const getBoundTextMaxWidth = (
+ 
+@@ -475,6 +488,11 @@ export const getBoundTextMaxWidth = (
      // Math.round(width / 2) - https://github.com/excalidraw/excalidraw/pull/6265
      return Math.round(width / 2) - BOUND_TEXT_PADDING * 2;
    }
@@ -1345,19 +1410,19 @@ index de948d9..ebbee9c 100644
 +  }
    return width - BOUND_TEXT_PADDING * 2;
  };
-
-@@ -501,6 +515,11 @@ export const getBoundTextMaxHeight = (
+ 
+@@ -501,6 +519,11 @@ export const getBoundTextMaxHeight = (
      // Math.round(height / 2) - https://github.com/excalidraw/excalidraw/pull/6265
      return Math.round(height / 2) - BOUND_TEXT_PADDING * 2;
    }
 +  const codeMeta = getCodeWindowMeta(container);
 +  if (codeMeta) {
 +    const pad = getCodeWindowPadding(codeMeta);
-+    return Math.max(40, height - pad.top - pad.bottom);
++    return Math.max(0, height - pad.top - pad.bottom);
 +  }
    return height - BOUND_TEXT_PADDING * 2;
  };
-
+ 
 diff --git a/packages/excalidraw/locales/en.json b/packages/excalidraw/locales/en.json
 index f14b797..3aceeb7 100644
 --- a/packages/excalidraw/locales/en.json
@@ -1553,3 +1618,172 @@ index b14faf7..35628e3 100644
          }
  
          const g = maybeWrapNodesInFrameClipPath(
+diff --git a/packages/excalidraw/element/textWysiwyg.tsx b/packages/excalidraw/element/textWysiwyg.tsx
+index a757086..e5666c0 100644
+--- a/packages/excalidraw/element/textWysiwyg.tsx
++++ b/packages/excalidraw/element/textWysiwyg.tsx
+@@ -27,10 +27,11 @@ import {
+   redrawTextBoundingBox,
+   getBoundTextMaxHeight,
+   getBoundTextMaxWidth,
+-  computeContainerDimensionForBoundText,
++  getBoundTextContainerHeight,
+   computeBoundTextPosition,
+   getBoundTextElement,
+ } from "./textElement";
++import { getCodeWindowMeta } from "./codeWindow";
+ import { wrapText } from "./textWrapping";
+ import {
+   actionDecreaseFontSize,
+@@ -187,10 +188,7 @@ export const textWysiwyg = ({
+ 
+         // autogrow container height if text exceeds
+         if (!isArrowElement(container) && height > maxHeight) {
+-          const targetContainerHeight = computeContainerDimensionForBoundText(
+-            height,
+-            container.type,
+-          );
++          const targetContainerHeight = getBoundTextContainerHeight(container, height);
+ 
+           mutateElement(container, { height: targetContainerHeight });
+           return;
+@@ -201,10 +199,7 @@ export const textWysiwyg = ({
+           container.height > originalContainerData.height &&
+           height < maxHeight
+         ) {
+-          const targetContainerHeight = computeContainerDimensionForBoundText(
+-            height,
+-            container.type,
+-          );
++          const targetContainerHeight = getBoundTextContainerHeight(container, height);
+           mutateElement(container, { height: targetContainerHeight });
+         } else {
+           const { y } = computeBoundTextPosition(
+@@ -268,7 +263,7 @@ export const textWysiwyg = ({
+         verticalAlign,
+         color: updatedTextElement.strokeColor,
+         opacity: updatedTextElement.opacity / 100,
+-        filter: "var(--theme-filter)",
++        filter: getCodeWindowMeta(updatedTextElement) ? "none" : "var(--theme-filter)",
+         maxHeight: `${editorMaxHeight}px`,
+       });
+       editable.scrollTop = 0;
+diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
+new file mode 100644
+index 0000000..67d9f44
+--- /dev/null
++++ b/packages/excalidraw/tests/codeWindow.test.tsx
+@@ -0,0 +1,82 @@
++import React from "react";
++import { Excalidraw } from "../index";
++import { KEYS } from "../keys";
++import { CaptureUpdateAction } from "../store";
++import { createCodeWindowElements } from "../element/codeWindow";
++import { mutateElement, newElementWith } from "../element/mutateElement";
++import { handleBindTextResize } from "../element/textElement";
++import { API } from "./helpers/api";
++import { Keyboard } from "./helpers/ui";
++import { getTextEditor } from "./queries/dom";
++import { act, render, unmountComponent } from "./test-utils";
++
++unmountComponent();
++
++describe("Code window", () => {
++  const { h } = window;
++  beforeEach(async () => {
++    await render(<Excalidraw theme="dark" handleKeyboardGlobally />);
++    API.setElements(createCodeWindowElements({ x: 50, y: 50 }).elements);
++  });
++
++  it("keeps renamed code below the title and traffic lights through resize", () => {
++    const [box, text] = h.elements;
++    if (text.type !== "text") throw new Error("Missing code");
++    const code = text.originalText.replace("fetchUser", "fetchProfile");
++    // The desktop editor command supplies ordinary bound-label coordinates.
++    act(() => {
++      h.app.updateScene({
++        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
++        elements: [
++          box,
++          newElementWith(text, {
++            x: box.x + 5,
++            y: box.y + 5,
++            text: code,
++            originalText: code,
++          }),
++        ],
++      });
++    });
++    const check = () => {
++      const [panel, label] = h.elements;
++      expect(label).toMatchObject({
++        containerId: panel.id,
++        originalText: code,
++      });
++      expect(panel.boundElements).toContainEqual({
++        type: "text",
++        id: label.id,
++      });
++      expect(label.x - panel.x).toBe(20);
++      expect(label.y - panel.y).toBe(52);
++      expect(label.y + label.height + 20).toBeLessThanOrEqual(
++        panel.y + panel.height,
++      );
++    };
++    check();
++    for (const [width, height] of [
++      [320, 130],
++      [320, 430],
++      [790, 420],
++      [790, 128],
++    ]) {
++      act(() => {
++        const map = h.app.scene.getNonDeletedElementsMap();
++        const panel = map.get(box.id)!;
++        mutateElement(panel, { width, height });
++        handleBindTextResize(panel, map, "se");
++      });
++      check();
++    }
++  });
++
++  it("keeps light editor text on the dark code panel without a second inversion", async () => {
++    API.setSelectedElements([h.elements[1]]);
++    Keyboard.keyPress(KEYS.ENTER);
++    const editor = await getTextEditor(".excalidraw-wysiwyg");
++    expect(editor.style.filter).toBe("none");
++    expect(editor.style.color).toBe("rgb(205, 214, 244)");
++    expect(h.elements[0].backgroundColor).toBe("#14161f");
++  });
++});
+diff --git a/packages/excalidraw/element/textWysiwyg.test.tsx b/packages/excalidraw/element/textWysiwyg.test.tsx
+index 0842e30..d02da5e 100644
+--- a/packages/excalidraw/element/textWysiwyg.test.tsx
++++ b/packages/excalidraw/element/textWysiwyg.test.tsx
+@@ -886,7 +886,7 @@ describe("textWysiwyg", () => {
+ 
+       expect(text.fontFamily).toEqual(FONT_FAMILY.Excalifont);
+ 
+-      fireEvent.click(screen.getByTitle(/code/i));
++      fireEvent.click(screen.getByTitle("Code"));
+ 
+       expect(
+         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
+@@ -1274,7 +1274,7 @@ describe("textWysiwyg", () => {
+       mouse.select(rectangle);
+       Keyboard.keyPress(KEYS.ENTER);
+ 
+-      fireEvent.click(screen.getByTitle(/code/i));
++      fireEvent.click(screen.getByTitle("Code"));
+ 
+       expect(
+         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
+@@ -1302,7 +1302,7 @@ describe("textWysiwyg", () => {
+       mouse.select(rectangle);
+       Keyboard.keyPress(KEYS.ENTER);
+ 
+-      fireEvent.click(screen.getByTitle(/code/i));
++      fireEvent.click(screen.getByTitle("Code"));
+       expect(
+         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
+       ).toEqual(FONT_FAMILY["Comic Shanns"]);
