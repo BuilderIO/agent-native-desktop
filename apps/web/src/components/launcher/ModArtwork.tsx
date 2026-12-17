@@ -55,6 +55,7 @@ const summaries = new Map([
   ["agent-inbox", msg("Find chats that need a response.")],
   ["figcraft-classic", msg("Dock the tools in a top bar, like classic Figma.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
+  ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["squoosh-batch", msg("Compress several images and save each JPEG.")],
@@ -149,6 +150,7 @@ export function modSummary(id: string, resolve: MessageResolver = m) {
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
   ["photocraft-comments", ["photocraft-comments", 0]],
+  ["photocraft-darkroom", ["photocraft-darkroom", 0, 1]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],
   ["mail-split-pane", ["mail-2", 2]],
   ["mail-compose-dock", ["mail-compose-dock", 1]],

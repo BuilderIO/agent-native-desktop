@@ -10,6 +10,7 @@ const captures = [
   "photocraft-comments",
   "figcraft-classic",
   "photocraft-history",
+  "photocraft-darkroom",
   "hyperframes-narration",
   "excalidraw-code",
   "pdfcraft-ocr",
@@ -39,7 +40,7 @@ export function modScreenshots(id: string): readonly string[] {
   }
   if (!supported.has(id)) return [];
   const images = galleryImages(id) ?? [];
-  if (id === "browser-element-picker") return images;
+  if (id === "browser-element-picker" || id === "photocraft-darkroom") return images;
   return images.slice(-1);
 }
 
