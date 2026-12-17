@@ -7,7 +7,7 @@ import { readThreadShells } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { launchTab } from "./appThread";
-import { closeEditor, restoreEditorTab } from "./library";
+import { acquire, closeEditor, editors, restoreEditorTab } from "./library";
 
 /**
  * Close and reopen an editor to apply its mods, then return to the chat it was already in.
@@ -28,8 +28,12 @@ export async function reopenEditor(id: string, name: string, router: AnyRouter) 
       })
     : null;
   closeEditor(id);
-  // With no chat to return to, leave the chat hidden so Home starts this editor's first one.
-  void restoreEditorTab(id, !!match);
+  const app = editors.find((entry) => entry.id === id);
+  // With no chat to return to, open it as an ordinary Open: no side chat, so Home starts its
+  // first chat. A restore always shows the side chat, which keeps Home from starting one.
+  if (match) void restoreEditorTab(id, true);
+  else if (app) void acquire(app, "open");
+  else void restoreEditorTab(id, false);
   if (!match) return;
   // A saved strip with no live entry must come back whole before this tab is activated.
   const saved = readThreadLayout(match.key);
