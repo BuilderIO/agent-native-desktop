@@ -3,6 +3,12 @@ import { catalogEditor } from "./EditorThemeGuest.ts";
 type Editor = {
   execute(command: string, args: object): Promise<unknown>;
   request(method: string, args: object): Promise<unknown>;
+  uiInspect?(): Promise<{
+    home?: unknown;
+    presenting?: unknown;
+    viewOnly?: unknown;
+    presentTabs?: unknown;
+  }>;
 };
 
 // Serialized into the offline guest. On each host flush the frame answers whether its
@@ -17,6 +23,20 @@ function installDirty(origin: string, id: string) {
       ? list.some((item: { dirty: boolean }) => item.dirty)
       : undefined;
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
+    // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
+    // for editing with exactly one active tab.
+    figcraft: async (api) => {
+      if (!api.uiInspect || document.getElementById("figcraft_stopped")) return undefined;
+      const [tabs, ui] = await Promise.all([api.execute("doc.list", {}), api.uiInspect()]);
+      const editing =
+        ui.home === false &&
+        ui.presenting === false &&
+        !ui.viewOnly &&
+        Array.isArray(ui.presentTabs) &&
+        ui.presentTabs.length === 0;
+      const active = Array.isArray(tabs) && tabs.filter((tab) => tab?.active === true).length === 1;
+      return editing && active ? any(tabs) : undefined;
+    },
     deckcraft: async (api) => ((await api.execute("file.info", {})) as { dirty?: unknown }).dirty,
     gridcraft: async (api) => any(await api.request("window.list", {})),
     wordcraft: async (api) =>
@@ -46,7 +66,7 @@ export function editorDirtyScript(
   origin: string,
 ): string {
   const editor = catalogEditor(url, app, origin);
-  if (editor?.id !== "wordcraft" && editor?.id !== "deckcraft" && editor?.id !== "gridcraft")
+  if (!editor || !["wordcraft", "deckcraft", "gridcraft", "figcraft"].includes(editor.id))
     return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
