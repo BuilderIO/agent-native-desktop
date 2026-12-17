@@ -4,9 +4,11 @@ import { hasSelectionChip } from "~/lib/selectedItem";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { randomUUID } from "~/lib/utils";
 import * as Equal from "effect/Equal";
+import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import {
+  CanvasCreateReason,
   type EditorChartReadResult,
   type EditorBackgroundRequest,
   type EditorContentRequest,
@@ -43,8 +45,11 @@ type SceneRequest =
   | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
   | Omit<typeof EditorBackgroundRequest.Type, "confirm">
   | typeof EditorSceneReadRequest.Type;
+type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
+// A guest reply is untrusted: only a listed reason passes, anything else is "unknown".
+const isCreateReason = Schema.is(CanvasCreateReason);
 type Editor = {
-  send: (input: SelectionEdit | Creation) => Promise<boolean>;
+  send: (input: SelectionEdit | Creation) => Promise<Sent>;
   scene: (input: SceneRequest) => Promise<{ ok: boolean; data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
@@ -183,10 +188,12 @@ export async function createVisibleContent(
   threadId: string,
   environment: string,
   visible: () => boolean,
-) {
+): Promise<{ applied: boolean; reason?: CanvasCreateReason }> {
+  const refused = (reason: CanvasCreateReason) => ({ applied: false, reason });
   const id = activeEditorChat();
   const bridge = id && editors.get(id);
-  if (!bridge || !bridge.canvas || !bridge.grant) return false;
+  if (!bridge) return refused("frame-hidden");
+  if (!bridge.canvas || !bridge.grant) return refused("grant-revoked");
   if (
     id !== "excalidraw" &&
     (input.placement ||
@@ -198,38 +205,53 @@ export async function createVisibleContent(
           element.type === "codeWindow",
       ))
   )
-    return false;
+    return refused("input-refused");
   // Don't ask for approval of a window this board cannot build.
-  if (input.elements.some((e) => e.type === "codeWindow") && !bridge.codeWindow) return false;
+  if (input.elements.some((e) => e.type === "codeWindow") && !bridge.codeWindow)
+    return refused("input-refused");
   const groups = groupFrames(input.elements);
-  if (groups.length && (id !== "figcraft" || input.elements[0]?.type !== "frame")) return false;
+  if (groups.length && (id !== "figcraft" || input.elements[0]?.type !== "frame"))
+    return refused("input-refused");
   const { grant, canvas } = bridge;
   const images = input.elements.flatMap((e) => (e.imageRef === undefined ? [] : [e.imageRef]));
   if (images.length) {
     const refs = grant.imageSelection?.metadata.imageRefs;
-    if (!groups.length || typeof refs !== "string") return false;
+    if (!groups.length || typeof refs !== "string") return refused("input-refused");
     const allowed = refs.split(",").map((pair) => pair.split("=")[1]);
-    if (images.some((ref) => !allowed.includes(ref))) return false;
+    if (images.some((ref) => !allowed.includes(ref))) return refused("input-refused");
   }
-  const live = () =>
-    visible() &&
-    id === activeEditorChat() &&
-    bridge === editors.get(id) &&
-    bridge.environment === environment &&
-    environment === readPrimaryEnvironmentId() &&
-    bridge.canvas === canvas &&
-    grant === bridge.grant &&
-    grant.threadId === threadId &&
-    grant.target === input.target &&
-    grant.expires > Date.now() &&
-    (!images.length || grant.imageSelection === currentAppSelection(grant.capture.key)) &&
-    grant.capture === visibleEditorFrame(grant.capture.key);
-  if (grant.confirming || !live()) return false;
+  // The same checks as a single liveness test, named by the first one that fails.
+  const liveFailure = (): CanvasCreateReason | undefined => {
+    if (
+      !visible() ||
+      id !== activeEditorChat() ||
+      bridge !== editors.get(id) ||
+      bridge.environment !== environment ||
+      environment !== readPrimaryEnvironmentId()
+    )
+      return "frame-hidden";
+    if (
+      bridge.canvas !== canvas ||
+      grant !== bridge.grant ||
+      grant.threadId !== threadId ||
+      grant.target !== input.target
+    )
+      return "grant-revoked";
+    if (!(grant.expires > Date.now())) return "grant-expired";
+    if (images.length && grant.imageSelection !== currentAppSelection(grant.capture.key))
+      return "capture-changed";
+    const frame = visibleEditorFrame(grant.capture.key);
+    if (grant.capture !== frame) return frame ? "capture-changed" : "frame-hidden";
+    return undefined;
+  };
+  if (grant.confirming) return refused("dialog-busy");
+  const stale = liveFailure();
+  if (stale) return refused(stale);
   // A correction can repeat entire screens alongside missing or edited ones.
   // Review only what will be added. An all-replay request leaves the grant usable.
   const previous = bridge.lastFrames?.threadId === threadId ? bridge.lastFrames.groups : [];
   const additions = groups.filter((group) => !previous.some((old) => Equal.equals(old, group)));
-  if (groups.length && !additions.length) return false;
+  if (groups.length && !additions.length) return refused("input-refused");
   const elements = additions.length ? additions.flat() : input.elements;
   if (input.confirm) {
     grant.confirming = true;
@@ -246,17 +268,22 @@ export async function createVisibleContent(
       .join(" · ");
     const summary = id === "excalidraw" && !labels.trim() ? drawingSummary(elements) : labels;
     const approved = await requestConfirmDialog(message + "\n" + summary.slice(0, 180));
-    if (!approved || Date.now() > expires || !live()) {
+    const failure = !approved
+      ? "dialog-declined"
+      : Date.now() > expires
+        ? "grant-expired"
+        : liveFailure();
+    if (failure) {
       if (bridge.grant === grant) bridge.grant = undefined;
-      return false;
+      return refused(failure);
     }
   }
   bridge.grant = undefined;
-  const applied = await bridge.send({ ...input, elements, target: canvas });
-  if (applied && groups.length && bridge.canvas === canvas) {
+  const sent = await bridge.send({ ...input, elements, target: canvas });
+  if (sent.ok && groups.length && bridge.canvas === canvas) {
     bridge.lastFrames = { threadId, groups, awaitingCanvas: true };
   }
-  return applied;
+  return sent.ok ? { applied: true } : sent.reason ? refused(sent.reason) : { applied: false };
 }
 
 // A mention on a chart lets the chat it opens read that chart back, only while the same chart
@@ -370,7 +397,7 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
       item !== currentAppSelection(item.key)
     )
       return false;
-    const applied = await send(input);
+    const applied = (await send(input)).ok;
     if (applied) markStoreStep("selection-applied");
     return applied;
   } finally {
@@ -581,35 +608,35 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       pendingCharts.delete(message.deliveryId);
     }
   }
-  let inFlight: { id: string; finish: (ok: boolean, data?: unknown) => void } | undefined;
+  type Finish = (ok: boolean, data?: unknown, reason?: CanvasCreateReason) => void;
+  let inFlight: { id: string; finish: Finish } | undefined;
   const post = (payload: Record<string, unknown>) =>
-    new Promise<{ ok: boolean; data?: unknown }>((resolve) => {
-      if (inFlight || lifetime.signal.aborted || environment !== readPrimaryEnvironmentId()) {
-        resolve({ ok: false });
-        return;
-      }
+    new Promise<Sent & { data?: unknown }>((resolve) => {
+      if (inFlight) return resolve({ ok: false, reason: "post-busy" });
+      if (lifetime.signal.aborted || environment !== readPrimaryEnvironmentId())
+        return resolve({ ok: false, reason: "frame-hidden" });
       const requestId = randomUUID();
-      const timeout = setTimeout(() => inFlight?.finish(false), 5000);
+      const timeout = setTimeout(() => inFlight?.finish(false, undefined, "post-timeout"), 5000);
       inFlight = {
         id: requestId,
-        finish(ok, data) {
+        finish(ok, data, reason) {
           clearTimeout(timeout);
           inFlight = undefined;
-          resolve({ ok, data });
+          resolve({ ok, data, ...(!ok && reason && { reason }) });
         },
       };
       port.postMessage({ ...payload, id: requestId, expires: Date.now() + 4000 }, []);
     });
-  const edit = async (input: SelectionEdit | Creation) =>
-    (
-      await post({
-        type: input.operation,
-        target: input.target,
-        ...(input.operation === "createContent"
-          ? { elements: input.elements, ...(input.placement && { placement: input.placement }) }
-          : { name: input.name, opacity: input.opacity, fill: input.fill }),
-      })
-    ).ok;
+  const edit = async (input: SelectionEdit | Creation): Promise<Sent> => {
+    const { ok, reason } = await post({
+      type: input.operation,
+      target: input.target,
+      ...(input.operation === "createContent"
+        ? { elements: input.elements, ...(input.placement && { placement: input.placement }) }
+        : { name: input.name, opacity: input.opacity, fill: input.fill }),
+    });
+    return reason ? { ok, reason } : { ok };
+  };
   // Scene reads and updates address the board by the target the guest last announced, so a stale
   // or replaced scene is refused by the guest itself.
   const scene = (input: SceneRequest) =>
@@ -642,7 +669,15 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       }
     }
     if (data?.type === "editResult" && inFlight && data.id === inFlight.id)
-      inFlight.finish(data.ok === true, data.data);
+      inFlight.finish(
+        data.ok === true,
+        data.data,
+        data.reason === undefined
+          ? undefined
+          : isCreateReason(data.reason)
+            ? data.reason
+            : "unknown",
+      );
     if (drawing) {
       if (data?.type === "selection") {
         publishAppSelection(key, id, name, data.item);
@@ -781,7 +816,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     stopMod?.();
     stop?.();
     port.close();
-    inFlight?.finish(false);
+    inFlight?.finish(false, undefined, "frame-hidden");
     if (editors.get(id) !== bridge) return;
     editors.delete(id);
     publishAppSelection(key, id, name, null);

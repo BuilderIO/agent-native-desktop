@@ -19,6 +19,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
@@ -701,6 +702,56 @@ describe("agent_native_create_content", () => {
       { type: "text", x: 0, y: 0, width: 140, height: 32, color: "#202122", text: "Plan" },
     ],
   };
+  it.effect.each([
+    { response: { applied: true }, attributes: { "canvas.create.applied": true } },
+    {
+      response: { applied: false, reason: "grant-revoked" },
+      attributes: { "canvas.create.applied": false, "canvas.create.reason": "grant-revoked" },
+    },
+    {
+      response: { applied: false, reason: "#element-7" },
+      attributes: { "canvas.create.applied": false, "canvas.create.reason": "unknown" },
+    },
+    {
+      response: { applied: false },
+      attributes: { "canvas.create.applied": false, "canvas.create.reason": "legacy" },
+    },
+  ])(
+    "traces the create outcome $attributes without changing the result",
+    ({ response, attributes }) => {
+      const spans: Array<Tracer.NativeSpan> = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      return run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_create_content", input).pipe(
+              Effect.withTracer(tracer),
+            );
+            expect(Object.keys(result.structuredContent ?? {}).toSorted()).toEqual([
+              "applied",
+              "message",
+            ]);
+            expect(result.structuredContent).toMatchObject({ applied: response.applied });
+            const create = spans.find((span) => span.name === "AgentNativeApps.createContent");
+            expect(
+              Object.fromEntries(
+                [...(create?.attributes ?? [])].filter(([key]) => key.startsWith("canvas.create.")),
+              ),
+            ).toEqual(attributes);
+          }),
+        [],
+        undefined,
+        { paneResponse: () => response },
+      );
+    },
+  );
   it.effect("refuses a plan-mode write even with preview access", () =>
     run(
       ["preview"],

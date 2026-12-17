@@ -159,14 +159,12 @@ export function WorkspaceAppAutomation({
             if (input.operation === "captureVisibleApp") {
               response = await captureVisibleApp(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "createContent") {
-              response = {
-                applied: await createVisibleContent(
-                  input,
-                  request.threadId,
-                  environmentId,
-                  () => !disposed && isVisible(request.threadId),
-                ),
-              };
+              response = await createVisibleContent(
+                input,
+                request.threadId,
+                environmentId,
+                () => !disposed && isVisible(request.threadId),
+              );
             } else if (input.operation === "gitContext") {
               // Bound to the shared diff's conversation, not to the visible thread: the server only
               // asks for the conversation it bound to the calling discussion.
