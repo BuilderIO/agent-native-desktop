@@ -943,3 +943,79 @@ it("keeps the Code OSS pane when a second folder is picked while the first resta
     closeEditor("code-server");
   }
 });
+
+it("keeps the Code OSS pane when a bounds update fails with App is closed during a restart", async () => {
+  vi.clearAllMocks();
+  const codeServer = editors.find((app) => app.id === "code-server")!;
+  let live = false;
+  let hold = false;
+  const opens: Array<() => void> = [];
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "codeServerStatus") return {};
+    if (request.action === "codeServerPickProject") {
+      return { cancelled: false, path: "/work/project" };
+    }
+    if (request.id !== "code-server") return {};
+    if (request.action === "close") {
+      live = false;
+      return {};
+    }
+    if (request.action === "open") {
+      if (hold) {
+        await new Promise<void>((resolve) => opens.push(resolve));
+      }
+      live = true;
+      return { version: "4.150.0" };
+    }
+    if (request.action === "bounds") {
+      // Mirrors the host: a closed app refuses placement.
+      if (!live && request.rect) throw new Error("App is closed.");
+      return {};
+    }
+    return {};
+  });
+  await acquire(codeServer, "open");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  const folder = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+  try {
+    await expect.element(folder()).toBeVisible();
+    await vi.waitFor(() => expect(live).toBe(true));
+    hold = true;
+    await folder().click();
+    await vi.waitFor(() => expect(opens).toHaveLength(1));
+    // A toast, menu or dialog opens and closes during the restart, so the shell re-places the view.
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    overlay.textContent = "overlay";
+    document.body.append(overlay);
+    await vi.waitFor(() =>
+      expect(
+        mocks.source.mock.calls.some(
+          ([request]) => request.action === "bounds" && request.rect === null,
+        ),
+      ).toBe(true),
+    );
+    overlay.remove();
+    await vi.waitFor(() =>
+      expect(
+        mocks.source.mock.calls.filter(([request]) => request.action === "bounds" && request.rect)
+          .length,
+      ).toBeGreaterThan(0),
+    );
+    hold = false;
+    opens[0]!();
+    await vi.waitFor(() => expect(live).toBe(true));
+    // The failed placement did not stop the app, so the folder controls are still there.
+    await expect.element(folder()).toBeVisible();
+  } finally {
+    closeEditor("code-server");
+  }
+});
