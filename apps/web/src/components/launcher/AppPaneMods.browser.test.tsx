@@ -16,10 +16,11 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
-import { editors, setPickerOpen, useLibrary } from "./library";
+import { editors, setPickerOpen, t3App, useLibrary } from "./library";
 import { tabKey } from "./useLauncherTabOrder";
 
 const bridge = vi.hoisted(() => ({
+  app: undefined as { readonly id: string } | undefined,
   selected: null as ShellAppEntry | null,
   guests: [] as ShellAppEntry[],
   source: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@agent-native/shell", async (original) => ({
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
   hasSource: true,
+  hasT3Shortcut: true,
   source: bridge.source,
 }));
 vi.mock("./modJobGateway", () => ({
@@ -71,14 +73,15 @@ vi.mock("./library", async (original) => {
   const lib = await original<typeof import("./library")>();
   return {
     ...lib,
-    activeEditor: () => editor.id,
+    activeEditor: () => (bridge.app ?? editor).id,
     useLibrary() {
       const state = lib.useLibrary();
+      const app = (bridge.app as typeof editor | undefined) ?? editor;
       return {
         ...state,
-        active: editor.id,
-        tabs: [{ app: editor, url: editor.url, version: "1" }],
-        library: { installed: { excalidraw: {} }, pins: [], recent: [] },
+        active: app.id,
+        tabs: [{ app, url: app.url, version: "1" }],
+        library: { installed: { [app.id]: {} }, pins: [], recent: [] },
       };
     },
   };
@@ -241,6 +244,53 @@ it("updates an open editor picker on reorder and never skips a tool to recommend
   await expect.element(button("Split Reading Pane")).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(button("New tab")).toHaveFocus();
+});
+
+it("puts T3's one ... menu after Mods, with Open Mac app once installed", async () => {
+  bridge.selected = null;
+  bridge.guests = [];
+  bridge.app = t3App;
+  bridge.source
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === "standaloneStatus" ? { enabled: true, updatePending: false } : {},
+    );
+  setPickerOpen(false);
+  try {
+    useLauncherThreads.setState(
+      new Map([
+        [scopedThreadKey(threadRef), { tabs: [tabKey(t3App)], active: tabKey(t3App), chat: true }],
+      ]),
+      true,
+    );
+    await using _ = await render(<Pane />);
+    const mods = button("Mods");
+    const more = button("Mac app options");
+    await expect.element(more).toBeVisible();
+    expect(page.getByRole("button", { name: "More", exact: true }).elements()).toHaveLength(0);
+    expect(
+      mods.element().compareDocumentPosition(more.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await more.click();
+    await expect.element(page.getByRole("menuitem", { name: "Open Mac app" })).toBeVisible();
+  } finally {
+    bridge.app = undefined;
+  }
+});
+
+it("puts Excalidraw's one ... menu after Mods", async () => {
+  bridge.selected = null;
+  bridge.guests = [];
+  bridge.source.mockReset().mockImplementation(async () => ({}));
+  setPickerOpen(false);
+  order(tabKey(editor));
+  await using _ = await render(<Pane />);
+  const more = button("Drawing options");
+  await expect.element(more).toBeVisible();
+  expect(
+    button("Mods").element().compareDocumentPosition(more.element()) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });
 
 it("switches between the original and the user's version from the ... menu without rebuilding", async () => {

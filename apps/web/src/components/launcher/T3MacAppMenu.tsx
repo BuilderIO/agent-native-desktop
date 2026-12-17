@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { DownloadIcon, EllipsisIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { AppWindowIcon, DownloadIcon, EllipsisIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -14,12 +14,13 @@ import { hasT3Shortcut, source } from "./sourceClient";
 type Action = "install" | "update" | "remove";
 
 /**
- * The `...` menu beside the window layout menu: install, refresh or remove the standalone
- * T3 (Custom) Mac app. Do not fold these into the layout menu; they are not layouts.
+ * T3's `...` menu after Mods: install, open, update or remove the standalone T3 (Custom)
+ * Mac app, beside History. Do not fold these into the layout menu; they are not layouts.
  */
 export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlot | null }) {
   const gt = useGT();
   const [installed, setInstalled] = useState(false);
+  const [outdated, setOutdated] = useState(false);
   const [onDesktop, setOnDesktop] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!hasT3Shortcut && !history) return null;
@@ -31,6 +32,7 @@ export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlo
       source({ action: "desktopShortcut" }).catch(() => null),
     ]);
     setInstalled(app?.enabled === true);
+    setOutdated(app?.updatePending === true);
     setOnDesktop(shortcut?.enabled === true);
   }
 
@@ -47,7 +49,7 @@ export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlo
     } catch (cause) {
       const failures = {
         install: gt("Could not install the Mac app"),
-        update: gt("Could not update the Mac app"),
+        update: outdated ? gt("Could not update the Mac app") : gt("Could not open the Mac app"),
         remove: gt("Could not remove from Desktop"),
       };
       const message = formatLauncherError(cause, "");
@@ -95,9 +97,14 @@ export function T3MacAppMenu({ history = null }: { readonly history?: HistorySlo
         {hasT3Shortcut && (
           <>
             {installed ? (
+              // Opening syncs the installed app first, so one item covers both.
               <MenuItem onClick={() => void run("update")}>
-                <RefreshCwIcon className="text-muted-foreground" />
-                {gt("Update Mac app")}
+                {outdated ? (
+                  <RefreshCwIcon className="text-muted-foreground" />
+                ) : (
+                  <AppWindowIcon className="text-muted-foreground" />
+                )}
+                {outdated ? gt("Update Mac app") : gt("Open Mac app")}
               </MenuItem>
             ) : (
               <MenuItem onClick={() => void run("install")}>

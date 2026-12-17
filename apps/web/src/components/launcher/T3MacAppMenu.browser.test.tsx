@@ -18,11 +18,11 @@ vi.mock("./sourceClient", () => ({
   source: mocks.call,
 }));
 
-function setup(status: { installed: boolean; onDesktop: boolean }) {
+function setup(status: { installed: boolean; onDesktop: boolean; updatePending?: boolean }) {
   vi.clearAllMocks();
   mocks.call.mockImplementation(async ({ action }) =>
     action === "standaloneStatus"
-      ? { enabled: status.installed }
+      ? { enabled: status.installed, updatePending: status.updatePending === true }
       : action === "desktopShortcut"
         ? { enabled: status.onDesktop }
         : {},
@@ -47,10 +47,20 @@ it("keeps the Mac app ... menu beside the Window layout menu and offers Install"
   await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneInstall" }));
 });
 
-it("offers Update Mac app and Remove from Desktop once installed", async () => {
+it("offers Open Mac app and Remove from Desktop once installed and current", async () => {
   await using _view = await setup({ installed: true, onDesktop: true });
   await page.getByRole("button", { name: "Mac app options" }).click();
+  await expect.element(item("Open Mac app")).toBeVisible();
+  await expect.element(item("Update Mac app")).not.toBeInTheDocument();
+  await item("Open Mac app").click();
+  await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen" }));
+});
+
+it("offers Update Mac app once the installed app is behind", async () => {
+  await using _view = await setup({ installed: true, onDesktop: true, updatePending: true });
+  await page.getByRole("button", { name: "Mac app options" }).click();
   await expect.element(item("Update Mac app")).toBeVisible();
+  await expect.element(item("Open Mac app")).not.toBeInTheDocument();
   await expect.element(item("Remove from Desktop")).toBeVisible();
   await expect.element(item("Install as Mac app")).not.toBeInTheDocument();
 });
