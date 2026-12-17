@@ -73,10 +73,12 @@ export function LauncherLanding() {
 
   const open = async (entry: ShellAppEntry) => {
     try {
-      if (isElectron) await openWorkspaceApp(entry, "fullPage", { persist: false });
-      else await ensureLocalApi().shell.openExternal(entry.url);
+      if (isElectron) return !!(await openWorkspaceApp(entry, "fullPage", { persist: false }));
+      await ensureLocalApi().shell.openExternal(entry.url);
+      return true;
     } catch {
       reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(entry) }));
+      return false;
     }
   };
 

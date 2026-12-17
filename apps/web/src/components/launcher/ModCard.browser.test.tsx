@@ -1,13 +1,16 @@
+import { workspaceAppArtwork } from "@agent-native/shell";
 import { descriptionFor } from "./storeDescriptions";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { page, userEvent } from "vite-plus/test/browser";
 import german from "../../i18n/translations/de.json";
+import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
+import { refreshTheme } from "~/hooks/useTheme";
 import { CommentPreview } from "./CommentPreview";
 import { modImages } from "./ModArtwork";
 import { ModCard } from "./ModCard";
-import { galleryImages } from "./StoreGallery";
+import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import thread from "./mod-promo/photocraft-comments-2.webp";
 import "~/index.css";
 
@@ -140,17 +143,24 @@ it.each([390, 640])(
 );
 
 it.each([
-  ["calendar-focus-blocks", "Focus Blocks", "Block focus time"],
-  ["mail-split-pane", "Split Reading Pane", "Read mail beside your inbox."],
+  ["calendar-focus-blocks", "Focus Blocks", "Block focus time", "calendar-2"],
+  ["mail-split-pane", "Split Reading Pane", "Read mail beside your inbox.", "mail-2"],
 ])(
   "keeps the %s landscape lead and localized heading consistent through navigation",
-  async (id, name, pitch) => {
+  async (id, name, pitch, appId) => {
     await page.viewport(800, 680);
     const get = vi.fn();
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <div style={{ width: 720 }}>
-          <ModCard name={name} promoId={id} summary={pitch} onGet={get} installed={false} />
+          <ModCard
+            name={name}
+            appId={appId}
+            promoId={id}
+            summary={pitch}
+            onGet={get}
+            installed={false}
+          />
         </div>
       </GTProvider>,
     );
@@ -159,9 +169,11 @@ it.each([
     await image.decode();
     await expect.element(screen.getByText(pitch)).toBeVisible();
     await page.screenshot({ element: card, path: `test-results/tile-${id}.png` });
+    const appIcon = card.querySelector<HTMLImageElement>("[aria-hidden] img");
+    expect(appIcon?.getAttribute("src")).toBe(workspaceAppArtwork(appId));
     await screen.getByRole("button", { name, exact: true }).click();
     const group = screen.getByRole("group", { name: "Screenshots" }).element();
-    const frames = group.querySelectorAll("img");
+    const frames = group.querySelectorAll<HTMLImageElement>('img:not([alt=""])');
     expect(frames).toHaveLength(2);
     expect(frames[0]!.src).toBe(image.src);
     expect(screen.getByText(pitch).elements()).toHaveLength(1);
@@ -175,13 +187,20 @@ it.each([320, 980])(
   "retains the full Picker conversation on the tile, strip and enlarged view at %i px",
   async (width) => {
     await page.viewport(width + 40, 900);
+    const theme = width === 320 ? "dark" : "light";
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    onTestFinished(() => refreshTheme());
     const id = "browser-element-picker";
     const name = "Browser Element Picker";
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
-        <div style={{ width }}>
+        <div
+          className={width === 320 ? "dark bg-background text-foreground" : ""}
+          style={{ width }}
+        >
           <ModCard
             name={name}
+            appId="t3"
             promoId={id}
             summary="Point at an element."
             installed={false}
@@ -197,9 +216,25 @@ it.each([320, 980])(
     expect(lead.naturalWidth / lead.naturalHeight).toBeCloseTo(1.6, 2);
     expect(getComputedStyle(lead).objectFit).toBe("contain");
     expect(lead.style.transform).toBe("scale(1)");
+    const card = screen.getByRole("article").element();
+    const cover = card.getBoundingClientRect();
+    const leadFrame = lead.parentElement!.getBoundingClientRect();
+    const badge = card.querySelector<HTMLImageElement>("[aria-hidden] img")!;
+    await badge.decode();
+    const icon = badge.getBoundingClientRect();
+    expect(icon.bottom).toBeLessThanOrEqual(cover.bottom);
+    expect(leadFrame.left - icon.left).toBeGreaterThan(0);
+    expect(leadFrame.left - icon.left).toBeCloseTo(icon.bottom - leadFrame.bottom, 0);
+    expect(icon.height / leadFrame.height).toBeCloseTo(0.15);
+    await page.screenshot({ element: card, path: `test-results/picker-${width}.png` });
     await screen.getByRole("button", { name, exact: true }).click();
     const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();
     expect(frames).toHaveLength(2);
+    await Promise.all(frames.map((button) => button.querySelector("img")!.decode()));
+    await page.screenshot({
+      element: screen.getByRole("article").element(),
+      path: `test-results/detail-${width}.png`,
+    });
     const title = screen
       .getByRole("heading", { name, exact: true })
       .element()
@@ -214,6 +249,7 @@ it.each([320, 980])(
     for (const frame of frames) {
       const rect = frame.getBoundingClientRect();
       const img = frame.querySelector("img")!;
+      expect(frame.querySelector<HTMLImageElement>("[aria-hidden] img")?.src).toBe(badge.src);
       await img.decode();
       expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
       expect(rect.width / rect.height).toBeCloseTo(img.naturalWidth / img.naturalHeight, 2);
@@ -232,3 +268,74 @@ it.each([320, 980])(
     await userEvent.keyboard("{Escape}");
   },
 );
+
+it("stacks sidebar screenshots and reveals the remaining frame without changing the zoom order", async () => {
+  const images = galleryImages("mail-2")!;
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div style={{ width: 268 }}>
+        <ScreenshotGallery images={images} name="Mail" stacked />
+      </div>
+    </GTProvider>,
+  );
+  const frames = screen.getByRole("button", { name: /^Enlarge / });
+  expect(frames.elements()).toHaveLength(2);
+  await Promise.all(frames.elements().map((frame) => frame.querySelector("img")!.decode()));
+  const [first, second] = frames.elements();
+  expect(second!.getBoundingClientRect().top).toBeGreaterThan(
+    first!.getBoundingClientRect().bottom,
+  );
+  await screen.getByRole("button", { name: "Show more" }).click();
+  expect(frames.elements()).toHaveLength(3);
+  await screen.getByRole("button", { name: /Enlarge .*3 of 3/ }).click();
+  await expect
+    .element(page.getByRole("dialog").getByRole("img"))
+    .toHaveAttribute("src", images[2]!);
+  await userEvent.keyboard("{Escape}");
+});
+
+it("keeps installed mods compact and puts sidebar actions below the title", async () => {
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  onTestFinished(() => refreshTheme());
+  const name = "Split Reading Pane";
+  const view = (width: number) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="dark bg-background text-foreground" style={{ width }}>
+        <ModCard
+          name={name}
+          summary="Read mail beside your inbox."
+          appId="mail-2"
+          promoId="mail-split-pane"
+          sidebar
+          installed
+          onGet={vi.fn()}
+          onRemove={vi.fn()}
+        />
+      </div>
+    </GTProvider>
+  );
+  await page.viewport(600, 950);
+  await using screen = await render(view(268));
+  const row = screen.getByRole("article").element();
+  await page.screenshot({ element: row, path: "test-results/narrow.png" });
+  expect(row.hasAttribute("data-mod-card")).toBe(false);
+  expect(row.scrollWidth).toBeLessThanOrEqual(268);
+  await screen.getByRole("button", { name, exact: true }).click();
+  for (const width of [268, 512]) {
+    await screen.rerender(view(width));
+    const title = screen.getByRole("heading", { name, exact: true }).element();
+    const manage = screen.getByRole("button", { name: "Manage " + name }).element();
+    expect(manage.getBoundingClientRect().top).toBeGreaterThan(
+      title.getBoundingClientRect().bottom,
+    );
+    const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();
+    await Promise.all(frames.map((button) => button.querySelector("img")!.decode()));
+    expect(frames[1]!.getBoundingClientRect().top).toBeGreaterThan(
+      frames[0]!.getBoundingClientRect().bottom,
+    );
+    await page.screenshot({
+      element: screen.getByRole("article").element(),
+      path: `test-results/sidebar-${width}.png`,
+    });
+  }
+});

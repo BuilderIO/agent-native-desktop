@@ -9,10 +9,8 @@ import { guestCrops } from "./StoreModArt";
 import { ModArtwork } from "./ModArtwork";
 import corners from "./icons/mods/corners.svg";
 import scrollbar from "./icons/mods/scrollbar.svg";
-import before from "./previews/compact-before.jpg";
-import after from "./previews/compact-after.jpg";
 import { summaryFor } from "./storeDescriptions";
-import { ModComparison } from "./ModComparison";
+import { ModScreenshot } from "./ModScreenshot";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
@@ -84,7 +82,7 @@ export function T3ModComparison({ name }: { name: string }) {
   const gt = useGT();
   return (
     <div className="space-y-2">
-      <ModComparison name={name} before={before} after={after} viewBox="0 108 510 408" />
+      <ModScreenshot name={name} id="rows" />
       <p className="text-xs text-muted-foreground">
         {gt("The single-line layout hides project and computer names.")}
       </p>
@@ -240,8 +238,11 @@ export function T3ModCard({
       summary={summary}
       icon={<T3ModArtwork kind={kind} />}
       onDetail={onDetail}
+      appId="t3"
       promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
-      compact={!featured}
+      compact={
+        !featured || installed || !!current?.installed || !!reopen || !!action?.pending || !!pending
+      }
       action={
         opening ??
         (item && reviewed ? (

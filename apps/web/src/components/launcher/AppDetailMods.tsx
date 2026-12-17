@@ -182,7 +182,9 @@ export function ReviewedCard({
       onDetailChange={onDetailChange}
       name={name}
       summary={listing.summary}
+      appId={item.appId}
       promoId={listing.promoId}
+      compact={item.installed || !!working || !!item.reopenRequired}
       action={controls}
       setupNote={setupNote}
       error={error}
@@ -220,6 +222,7 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
       <ModCard
         name={name}
         summary={summary}
+        appId={app.id}
         promoId={app.id + ":" + id}
         installed={!!installed && !installed.mods.includes(id)}
         disabled={!installed}

@@ -135,7 +135,6 @@
   letter-spacing: -0.04em;
   font-size: clamp(18px, 5.6cqw, 34px);
   line-height: 1.12;
-  overflow-wrap: anywhere;
 }
 .coverPitch {
   margin-top: 0.55em;
@@ -192,7 +191,7 @@
   transform: translate(-30%, 30%);
   height: 15%;
   aspect-ratio: 1;
-  background: white;
+  background: var(--card);
   border-radius: 24%;
   box-shadow: 0 2px 6px #0003;
 }
@@ -206,8 +205,8 @@
     padding: 16px 16px 0;
     min-height: 0;
   }
-  .feature .coverName {
-    padding-inline-end: 4rem;
+  .cover:has(.action) .coverName {
+    margin-inline-end: 4rem;
   }
   .screen,
   [data-mod] .screen {
@@ -235,49 +234,6 @@
     padding: 0 9px;
   }
 }
-.modCover {
-  display: flex;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  flex-direction: column;
-  text-align: left;
-  align-items: start;
-  justify-content: center;
-  width: 100%;
-  border-radius: 15px;
-  min-height: 206px;
-  border: 1px solid var(--border);
-  padding: 24px 59% 24px 5%;
-}
-.modScreen {
-  position: absolute;
-  width: 60%;
-  left: 44%;
-  top: 19%;
-}
-.modCover[data-mod="inbox"] .modScreen {
-  width: 65%;
-  top: auto;
-  bottom: 10%;
-}
-.modCover:hover .modScreen {
-  transform: translateY(-3px);
-}
-@container (width < 380px) {
-  .modCover {
-    padding: 16px 18px 0;
-    min-height: 0;
-  }
-  .modScreen,
-  .modCover[data-mod="inbox"] .modScreen {
-    position: relative;
-    inset: auto;
-    width: 94%;
-    margin: 16px 0 -4px;
-  }
-}
-
 .orcaIcon {
   background: linear-gradient(135deg, #4085fc, #0b152b);
 }
@@ -325,7 +281,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  min-height: clamp(206px, 44cqw, 265px);
+  /* Half-width 16:10 frame plus the app icon overhang on wide cards. */
+  min-height: max(clamp(206px, 44cqw, 265px), 35cqw + 16px);
   width: 100%;
   padding-block: 4.5%;
   padding-inline: 5% calc(54% + clamp(16px, 4cqw, 26px));
@@ -337,7 +294,7 @@
   margin-bottom: 10px;
 }
 .modFeature > button {
-  max-width: 100%;
+  width: 100%;
   line-height: 1.1;
 }
 .modFeature .coverName {
@@ -346,7 +303,7 @@
   font-size: clamp(18px, 4.17cqw, 30px);
 }
 .modFeature .coverPitch {
-  overflow-wrap: anywhere;
+  width: 100%;
 }
 .modActions {
   position: relative;
@@ -392,9 +349,6 @@
   .modFeature {
     min-height: 0;
     padding: 16px 16px 0;
-  }
-  .modFeature > button {
-    max-width: 100%;
   }
   .modActions {
     margin-top: 0;

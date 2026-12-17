@@ -1,3 +1,4 @@
+import { StoreTitle } from "./StoreTitle";
 import { useGT, useMessages } from "gt-react";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -5,8 +6,10 @@ import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
 import { modLink } from "./storeLinks";
 import { ModAction, ModListing } from "./ModListing";
+import { ModDetailOpen } from "./ModManageMenu";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { ModArtwork, modDescription, modImages, modSummary } from "./ModArtwork";
+import { modAppBadge } from "./StoreArt";
 import { ScreenshotGallery, StoreScreenshot } from "./StoreGallery";
 import styles from "./launcher-art.module.css";
 
@@ -31,7 +34,9 @@ type ModCardProps = {
   screenshotName?: string | undefined;
   icon?: ReactNode;
   compact?: boolean;
+  sidebar?: boolean;
   installedStatus?: ReactNode;
+  appId?: string;
   promoId?: string | undefined;
   detailOnly?: boolean;
   error?: string | undefined;
@@ -69,6 +74,7 @@ export function ModCard(props: ModCardProps) {
   });
   const { name, summary, children, error, onDetail, promoId } = props;
   const images = promoId ? modImages(promoId) : [];
+  const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
   const pitch = promoId ? modSummary(promoId, resolve) : undefined;
   const icon = promoId ? (
     <ModArtwork id={promoId} small={!detail && !props.detailOnly} />
@@ -148,14 +154,33 @@ export function ModCard(props: ModCardProps) {
         )}
         <div className="flex flex-wrap items-center gap-3">
           {icon}
-          <h3 className="min-w-0 flex-1 text-lg font-semibold tracking-tight wrap-anywhere">
-            {name}
+          <h3 className="min-w-0 flex-1 text-lg font-semibold tracking-tight">
+            <StoreTitle>{name}</StoreTitle>
           </h3>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:w-full">{action}</div>
+          <div
+            className={
+              props.sidebar
+                ? "flex w-full flex-wrap items-center gap-2"
+                : "flex min-w-0 flex-wrap items-center gap-2 @max-md:w-full"
+            }
+          >
+            <ModDetailOpen
+              value={props.appId && !props.sidebar ? store?.modTarget(props.appId) : null}
+            >
+              {action}
+            </ModDetailOpen>
+          </div>
         </div>
         {message}
         {images.length > 0 && (
-          <ScreenshotGallery name={props.screenshotName ?? name} images={images} heading={pitch} />
+          <ScreenshotGallery
+            key={promoId}
+            name={props.screenshotName ?? name}
+            images={images}
+            heading={pitch}
+            stacked={props.sidebar}
+            badge={badge}
+          />
         )}
         {!images.length && props.fallbackGallery}
         <div className="grid">
@@ -179,7 +204,13 @@ export function ModCard(props: ModCardProps) {
     );
     return detail && host ? createPortal(body, host) : body;
   }
-  if (promoId && images[0] && !props.compact && !props.installedStatus) {
+  if (
+    promoId &&
+    images[0] &&
+    !props.compact &&
+    !props.installedStatus &&
+    !("installed" in props && (props.installed || props.pending))
+  ) {
     return (
       <article
         aria-label={name}
@@ -196,13 +227,13 @@ export function ModCard(props: ModCardProps) {
               onClick={showDetails}
               className="cursor-pointer text-start outline-none after:absolute after:inset-0 after:z-10 after:rounded-2xl focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-current"
             >
-              <span className={styles.coverName}>{name}</span>
+              <StoreTitle className={styles.coverName}>{name}</StoreTitle>
             </button>
             <span data-mod-summary="" className={styles.coverPitch}>
-              {props.setupNote ?? (pitch || summary)}
+              <StoreTitle>{props.setupNote ?? (pitch || summary)}</StoreTitle>
             </span>
             <div className={styles.modActions}>{action}</div>
-            <StoreScreenshot src={images[0]} modId={promoId} alt="" />
+            <StoreScreenshot src={images[0]} modId={promoId} alt="" badge={badge} />
           </div>
         </div>
         {message}

@@ -1,6 +1,13 @@
 import { T, useGT } from "gt-react";
 import { ChevronLeftIcon, ShareIcon } from "lucide-react";
-import { createContext, useContext, useEffect, type Ref, type RefObject } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { Button } from "../ui/button";
@@ -8,6 +15,7 @@ import { toastManager } from "../ui/toast";
 import { collectionLink, modLink } from "./storeLinks";
 
 export const StoreShare = createContext<{
+  modTarget: (appId: string) => ReactNode;
   copy: (link: string) => void;
   mod: string | undefined;
   clearMod: () => void;

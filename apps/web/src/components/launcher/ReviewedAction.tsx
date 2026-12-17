@@ -254,6 +254,7 @@ export function ReviewedAction({
       {(item.installed || singleUndo) && !action.pending && !action.adapt && !action.connectAI ? (
         <ModManageMenu
           name={item.name}
+          installed={item.installed}
           disabled={disabled}
           items={[
             ...(singleUndo
