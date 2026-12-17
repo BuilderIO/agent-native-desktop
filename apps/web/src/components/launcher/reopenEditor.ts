@@ -11,27 +11,43 @@ import { msg } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
 import { figcraftSaved } from "./FigcraftTabs";
-import { acquire, closeEditor, editors, liveTab, restoreEditorTab } from "./library";
+import { acquire, closeEditor, editors, liveTab, restoreEditorTab, tabGeneration } from "./library";
 
 /**
- * Close and reopen an editor to apply its mods, then return to the chat it was already in.
- * Reopening from the Store alone would land on Home, which starts a new thread.
- * Unless the editor reports every document saved, ask first, as closing its tab does.
- * A photo copy holds its only image in memory, so it never reopens.
+ * Reopen an editor to apply its mods and return to its chat; a photo copy never reopens.
+ * Ask first unless the editor reports every document saved.
+ * `required` names the reviewed change needing the reopen ("" for none), read again after asking.
  */
-export async function reopenEditor(id: string, name: string, router: AnyRouter, required = false) {
-  if (id.startsWith("photo-copy-") || !liveTab(id)) return;
+export async function reopenEditor(
+  id: string,
+  name: string,
+  router: AnyRouter,
+  required: () => string = () => "",
+) {
+  const tab = liveTab(id);
+  if (id.startsWith("photo-copy-") || !tab) return;
+  const opened = tabGeneration(id);
+  const reason = required();
+  const mods = tab.pendingMods;
+  if (!reason && !mods?.size) return;
   if (
-    !(id === "figcraft" && figcraftSaved()) &&
+    !(id === "figcraft" && (await figcraftSaved())) &&
     !(await requestConfirmDialog(
       m(msg("Reopen {name}? Save your work first. Unsaved changes may be lost."), { name }),
       { variant: "destructive" },
     ))
   )
     return;
-  // The change may have been undone, or the tab closed, while the dialog was open.
-  const tab = liveTab(id);
-  if (!tab || !(required || tab.pendingMods?.size)) return;
+  // While the dialog was open the change may have been undone or changed, or the tab closed or
+  // reopened: what was confirmed no longer applies.
+  const current = liveTab(id);
+  if (
+    !current ||
+    tabGeneration(id) !== opened ||
+    current.pendingMods !== mods ||
+    required() !== reason
+  )
+    return;
   const environmentId = readPrimaryEnvironmentId();
   const match = environmentId
     ? resolveAppShortcutThread({

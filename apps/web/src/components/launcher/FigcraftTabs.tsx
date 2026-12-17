@@ -425,7 +425,12 @@ export function EditorFrame({
   );
 }
 
-// True only when FigCraft itself reports open documents and none has unsaved changes.
-export function figcraftSaved() {
-  return !!session?.documents.length && session.documents.every((doc) => !doc.dirty);
+/**
+ * True only when FigCraft has just answered a sync and reports open documents with none unsaved.
+ * No answer in time means the state is unknown, so this is false.
+ */
+export async function figcraftSaved(read = snapshot) {
+  if (!(await read()?.sync())) return false;
+  const documents = read()?.documents;
+  return !!documents?.length && documents.every((doc) => !doc.dirty);
 }

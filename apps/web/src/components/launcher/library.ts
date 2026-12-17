@@ -802,7 +802,13 @@ export function clearError() {
 // Closing the tab is immediate, but disposal of the guest view is asynchronous.
 // A rapid Open must finish that disposal before entering the host again.
 let closingT3: Promise<void> | undefined;
+// Counts closes per app, so a tab reopened under the same id is never taken for the one before it.
+const closes = new Map<string, number>();
+export function tabGeneration(id: string) {
+  return closes.get(id) ?? 0;
+}
 export function closeEditor(id: string, error = "") {
+  closes.set(id, tabGeneration(id) + 1);
   if (isAppTab(id)) void source({ action: "close", id }).catch(() => {});
   if (id === t3App.id && !closingT3) {
     closingT3 = source({ action: "close" })

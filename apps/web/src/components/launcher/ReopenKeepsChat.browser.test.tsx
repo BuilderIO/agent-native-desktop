@@ -39,6 +39,9 @@ import {
   setEditor,
 } from "./library";
 import { reopenEditor } from "./reopenEditor";
+import { GTProvider } from "gt-react";
+import { ModReopenNotice } from "./ModReopenNotice";
+import type { ReviewedMod } from "./useReviewedMods";
 
 vi.mock(
   "../../../../../packages/client-runtime/src/connection/driver.ts",
@@ -73,6 +76,11 @@ vi.mock("./sourceClient", async (original) => ({
   hasSource: true,
   source: vi.fn(async () => ({})),
 }));
+// Passes through, so a test can await the Reopen the notice started.
+vi.mock("./reopenEditor", async (original) => {
+  const actual = await original<typeof import("./reopenEditor")>();
+  return { ...actual, reopenEditor: vi.fn(actual.reopenEditor) };
+});
 vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", {
     ensure: async (id: string) => ({
@@ -85,7 +93,7 @@ vi.hoisted(() => {
 const figcraft = vi.hoisted(() => ({ saved: false }));
 vi.mock("./FigcraftTabs", async (original) => ({
   ...(await original<typeof import("./FigcraftTabs")>()),
-  figcraftSaved: () => figcraft.saved,
+  figcraftSaved: async () => figcraft.saved,
   EditorFrame: ({ editorId }: { editorId: string }) => <div data-guest={editorId} />,
 }));
 
@@ -120,7 +128,7 @@ it("returns to the editor's own chat after Reopen from the Store", async () => {
     await router.navigate({ to: "/$environmentId/$threadId", params: ref });
     // The user opens the Store, then reopens the drawing from its notice.
     await router.navigate({ to: "/", search: {} });
-    const reopened = reopenEditor(board.id, board.name, router, true);
+    const reopened = reopenEditor(board.id, board.name, router, () => "required");
     await answer(true);
     await reopened;
     await vi.waitFor(() => expect(router.state.location.pathname).toContain(ref.threadId));
@@ -148,7 +156,7 @@ it("starts the editor's first chat after Reopen when it has none yet", async () 
     await using _app = await render(<AppRoot router={router} />, { router: false });
     await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
     await acquire({ ...board, url: "about:blank" }, "open");
-    const reopened = reopenEditor(board.id, board.name, router, true);
+    const reopened = reopenEditor(board.id, board.name, router, () => "required");
     await answer(true);
     await reopened;
     await vi.waitFor(() =>
@@ -186,7 +194,7 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
     });
     useLauncherThreads.setState(new Map(), true);
     await acquire({ ...board, url: "about:blank" }, "open");
-    const reopened = reopenEditor(board.id, board.name, router, true);
+    const reopened = reopenEditor(board.id, board.name, router, () => "required");
     await answer(true);
     await reopened;
     await vi.waitFor(() => expect(router.state.location.pathname).toContain(ref.threadId));
@@ -272,7 +280,7 @@ it("reopens PhotoCraft without closing an open photo copy", async () => {
     await acquire({ ...photo, url: "about:blank" }, "open");
     noteModChanges([{ appId: "photocraft", id: "alignment-grid" }]);
     expect(liveTab(copy)?.pendingMods?.size).toBe(1);
-    await reopenEditor(copy, "PhotoCraft", router, true);
+    await reopenEditor(copy, "PhotoCraft", router, () => "required");
     expect(readConfirmDialogState().status).toBe("idle");
     expect(liveTab(copy)?.photo).toBe(file);
     const reopened = reopenEditor("photocraft", "PhotoCraft", router);
@@ -303,5 +311,81 @@ it("reopens without asking when the editor reports every document saved", async 
     await vi.waitFor(() => expect(activeEditor()).toBe("figcraft"));
   } finally {
     cleanup("figcraft");
+  }
+});
+
+// The Store's notice for a reviewed change that needs PhotoCraft reopened, with no edit in the tab.
+const reviewed = (reopenRequired: boolean): ReviewedMod => ({
+  id: "photocraft:grid",
+  appId: "photocraft",
+  name: "Grid",
+  description: "",
+  installed: true,
+  phase: "installed",
+  canUndo: true,
+  reopenRequired,
+});
+const notice = (item: ReviewedMod) => (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <ModReopenNotice appId="photocraft" items={[item]} />
+  </GTProvider>
+);
+
+// A Reopen confirmed for a change that was undone while the dialog was open must not close the tab.
+it("keeps the tab when the change is undone while Reopen is being confirmed", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  try {
+    const { app } = await mount();
+    await using _app = app;
+    await acquire({ ...photo, url: "about:blank" }, "open");
+    const live = liveTab("photocraft");
+    await using screen = await render(notice(reviewed(true)));
+    await screen.getByRole("button", { name: "Reopen" }).click();
+    await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("confirming"));
+    await screen.rerender(notice(reviewed(false)));
+    await answer(true);
+    await vi.mocked(reopenEditor).mock.results.at(-1)?.value;
+    expect(liveTab("photocraft")).toBe(live);
+  } finally {
+    cleanup("photocraft");
+  }
+});
+
+// The tab the user confirmed for is gone; a new one under the same id was never asked about.
+it("keeps a tab reopened under the same id while Reopen was being confirmed", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  try {
+    const { app } = await mount();
+    await using _app = app;
+    await acquire({ ...photo, url: "about:blank" }, "open");
+    await using screen = await render(notice(reviewed(true)));
+    await screen.getByRole("button", { name: "Reopen" }).click();
+    await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("confirming"));
+    closeEditor("photocraft");
+    await acquire({ ...photo, url: "about:blank" }, "open");
+    const replacement = liveTab("photocraft");
+    expect(replacement).toBeDefined();
+    await answer(true);
+    await vi.mocked(reopenEditor).mock.results.at(-1)?.value;
+    expect(liveTab("photocraft")).toBe(replacement);
+  } finally {
+    cleanup("photocraft");
+  }
+});
+
+it("reopens for a reviewed change that is still pending after the confirmation", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  try {
+    const { app } = await mount();
+    await using _app = app;
+    await acquire({ ...photo, url: "about:blank" }, "open");
+    const live = liveTab("photocraft");
+    await using screen = await render(notice(reviewed(true)));
+    await screen.getByRole("button", { name: "Reopen" }).click();
+    await answer(true);
+    await vi.waitFor(() => expect(liveTab("photocraft")).toBeDefined());
+    await vi.waitFor(() => expect(liveTab("photocraft")).not.toBe(live));
+  } finally {
+    cleanup("photocraft");
   }
 });
