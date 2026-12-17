@@ -9,7 +9,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { StrictMode } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { act, render, stubGlobal } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
@@ -76,7 +76,7 @@ const listing = {
 };
 function setup(
   model: string | null = "claude-sonnet-5-5",
-  withChatGpt = false,
+  additional: "chatgpt" | { work: "ready" | "empty" | "legacy" } | null = null,
   provider = { instanceId: "claude", driver: "claudeAgent", displayName: "Claude" },
 ) {
   source.mockReset().mockImplementation(async ({ action }) => {
@@ -98,9 +98,10 @@ function setup(
     slashCommands: [],
     skills: [],
   };
+  const work = additional && additional !== "chatgpt" ? additional.work : null;
   const config = {
     providers: [
-      ...(withChatGpt
+      ...(additional === "chatgpt"
         ? [
             {
               ...account,
@@ -112,10 +113,25 @@ function setup(
           ]
         : []),
       ...(model ? [account] : []),
+      ...(work
+        ? [
+            {
+              ...account,
+              instanceId: "claude-work",
+              displayName: "Claude Work",
+              auth: { ...account.auth, profileId: "work" },
+              models:
+                work === "empty"
+                  ? []
+                  : account.models.map((entry) => ({ ...entry, isLegacy: work === "legacy" })),
+            },
+          ]
+        : []),
     ],
     settings: {
       providerInstances: {
         [account.instanceId]: { driver: account.driver, enabled: true, config: {} },
+        ...(work ? { "claude-work": { driver: account.driver, enabled: true, config: {} } } : {}),
       },
       projectSettingsOverrides: {},
     },
@@ -269,7 +285,7 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
     await url.fill(repo);
     await dialog.getByRole("button", { name: "Connect AI" }).click();
     expect(readConnectAi()).not.toBeNull();
-    const start = setup("claude-opus-5-5", true);
+    const start = setup("claude-opus-5-5", "chatgpt");
     await act(async () => completeConnectAi("claude"));
     await expect.element(url).toHaveValue(repo);
     await dialog.getByRole("button", { name: "Import", exact: true }).click();
@@ -288,6 +304,54 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
     selectLauncherPage("home");
   }
 });
+
+it.each(["ready", "empty", "legacy"] as const)(
+  "keeps the second Claude account from Connect AI with %s models",
+  async (work) => {
+    setup(null);
+    await using screen = await render(<Store />);
+    try {
+      await screen.getByRole("button", { name: "Import", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+      const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+      const submit = dialog.getByRole("button", { name: "Import", exact: true });
+      const instanceId = ProviderInstanceId.make("claude-work");
+      const model = "claude-opus-5-5";
+      await url.fill("example/studio");
+      await dialog.getByRole("button", { name: "Connect AI" }).click();
+      const request = readConnectAi();
+      const initial = setup(model, { work });
+      const selection = work === "ready" ? { instanceId, model } : null;
+      await act(() => completeConnectAi("claude", selection, request, instanceId));
+
+      if (selection) {
+        await expect.element(dialog.getByText("Claude Work", { exact: true })).toBeVisible();
+      }
+      // The chosen account either disappeared or has no usable models. The first is still ready.
+      const unavailable = selection ? setup(model) : initial;
+      await url.fill("example/studio.git");
+      await expect.element(submit).toBeDisabled();
+      await userEvent.keyboard("{Enter}");
+      expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+      expect(unavailable).not.toHaveBeenCalled();
+
+      const start = setup(model, { work: "ready" });
+      await url.fill("example/studio");
+      await expect.element(submit).toBeEnabled();
+      await submit.click();
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      expect(start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({ modelSelection: { instanceId, model } }),
+        }),
+      );
+    } finally {
+      closeConnectAi();
+      closeEditor("local:studio");
+      selectLauncherPage("home");
+    }
+  },
+);
 
 it.each(["My Apps", "Store"])(
   "imports from %s through the shared GitHub dialog",
@@ -787,7 +851,7 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
 });
 
 it("gets a catalog repository with a connected Builder.io account without asking for a URL", async () => {
-  const start = setup("builder/test-model", false, {
+  const start = setup("builder/test-model", null, {
     instanceId: "builder",
     driver: "pi",
     displayName: "Builder.io",
