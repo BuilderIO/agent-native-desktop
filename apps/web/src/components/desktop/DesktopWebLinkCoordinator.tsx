@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { readAppShortcutLink } from "@t3tools/shared/appShortcutLink";
+import { readAppShortcutLink, readEditorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { readDesktopOnboardingResume } from "@t3tools/shared/labsDesktopOnboarding";
 import { readStoreLink } from "@t3tools/shared/storeLink";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
@@ -30,7 +30,7 @@ import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
-import { requestStoreDetail } from "../launcher/library";
+import { acquireById, requestStoreDetail } from "../launcher/library";
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
@@ -237,7 +237,17 @@ export function DesktopWebLinkCoordinator() {
     }
     const shortcutApp = readAppShortcutLink(url);
     if (shortcutApp !== null) {
-      if (!openWorkspaceAppLink(shortcutApp)) reportFailure(shortcutApp);
+      const editor = readEditorShortcutHref(shortcutApp);
+      if (editor !== null) {
+        await navigateToLauncher();
+        const result = await acquireById(editor, "open");
+        if (
+          result.status === "unavailable" ||
+          result.status === "busy" ||
+          result.status === "failed"
+        )
+          reportFailure(editor, "detail" in result ? result.detail : editor);
+      } else if (!openWorkspaceAppLink(shortcutApp)) reportFailure(shortcutApp);
       return;
     }
     const pairingUrl = readPairingAppLink(url);
