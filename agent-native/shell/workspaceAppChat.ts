@@ -254,8 +254,15 @@ export function attachWorkspaceAppChatBridge(
   const currentPath = () => {
     try {
       const url = new URL(guest.getURL());
-      if (url.origin === origin && (url.pathname === mount || url.pathname.startsWith(mount + "/")))
-        return url.pathname;
+      if (
+        url.origin === origin &&
+        (url.pathname === mount || url.pathname.startsWith(mount + "/"))
+      ) {
+        url.searchParams.delete("zoom");
+        url.searchParams.delete("agentSidebar");
+        url.searchParams.sort();
+        return url.href;
+      }
     } catch {
       // Electron has no address while the webview is attaching.
     }

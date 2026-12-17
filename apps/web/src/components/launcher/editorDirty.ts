@@ -1,21 +1,32 @@
 import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 
-const CHANNEL = "photocraft:dirty";
 const TIMEOUT_MS = 400;
 let syncCount = 0;
 
-/** The editor ids whose frames report document state: PhotoCraft and its `photo-copy-*` session copies. */
-export const isPhotocraftEditor = (editorId: string) =>
-  editorId === "photocraft" || editorId.startsWith("photo-copy-");
+/**
+ * The channel an editor frame answers on: PhotoCraft and its `photo-copy-*` session copies, or the
+ * Crafts the host injects a reader into. FigCraft answers here only with its original tabs, since the
+ * unified tab strip already reports its documents.
+ */
+export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
+  if (editorId === "photocraft" || editorId.startsWith("photo-copy-")) return "photocraft:dirty";
+  if (
+    ["wordcraft", "gridcraft", "deckcraft"].includes(editorId) ||
+    (editorId === "figcraft" && !unifiedTabs)
+  )
+    return "agent-native:dirty";
+  return undefined;
+}
 
 /**
- * Asks a PhotoCraft frame for unsaved work on each editor flush. Only a reply echoing the request id
+ * Asks an editor frame for unsaved work on each editor flush. Only a reply echoing the request id
  * counts. Anything else, including silence, removes `data-unsaved-changes` so the frame stays protected.
  */
-export function connectPhotocraftDirty(
+export function connectEditorDirty(
   host: Window,
   frame: HTMLIFrameElement,
   origin: string,
+  channel: string,
 ): () => void {
   const waiting = new Map<number, (dirty: boolean) => void>();
   const onMessage = (event: MessageEvent) => {
@@ -23,7 +34,7 @@ export function connectPhotocraftDirty(
     if (
       event.source !== frame.contentWindow ||
       event.origin !== origin ||
-      data?.channel !== CHANNEL ||
+      data?.channel !== channel ||
       typeof data.syncId !== "number" ||
       typeof data.dirty !== "boolean"
     )
@@ -43,7 +54,7 @@ export function connectPhotocraftDirty(
       };
       const timer = setTimeout(() => settle(undefined), TIMEOUT_MS);
       waiting.set(syncId, settle);
-      if (guest) guest.postMessage({ channel: CHANNEL, syncId }, origin);
+      if (guest) guest.postMessage({ channel, syncId }, origin);
       else settle(undefined);
     });
   const onFlush = (event: Event) => {

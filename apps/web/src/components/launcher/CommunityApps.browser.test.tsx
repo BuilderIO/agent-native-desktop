@@ -6,14 +6,20 @@ import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { act, render } from "../../../test/render";
+import { StrictMode } from "react";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts";
+import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
+import { act, render, stubGlobal } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
-import { AppPublishing, GitHubGet, AppListingPane } from "./CommunityApps";
+import { AppPublishing, GitHubGet, AppListingPane, ChatGitHubImport } from "./CommunityApps";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarProvider } from "../ui/sidebar";
 import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
+import { completeConnectAi, readConnectAi, closeConnectAi } from "~/lib/connectAi";
 import { useAdaptationHost } from "./useAdaptationHost";
 import {
   activeEditor,
@@ -43,6 +49,20 @@ vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useNavigate: () => nav,
 }));
+const broker = vi.hoisted(() => ({ requests: undefined as unknown, respond: vi.fn() }));
+vi.mock("~/state/preview", () => ({
+  previewEnvironment: {
+    workspaceAppRequests: () => broker.requests,
+    workspaceAppRespond: "respond",
+  },
+}));
+vi.mock("@t3tools/client-runtime/state/runtime", async (original) => ({
+  ...(await original<typeof import("@t3tools/client-runtime/state/runtime")>()),
+  runAtomCommand: async (_: unknown, command: unknown, payload: unknown) => {
+    if (command === "respond") broker.respond(payload);
+    return { _tag: "Success", value: undefined };
+  },
+}));
 const listing = {
   name: "Studio",
   description: "Sketch layouts, refine typography and export your designs locally.",
@@ -54,7 +74,11 @@ const listing = {
   id: "studio",
   stars: 123,
 };
-function setup() {
+function setup(
+  model: string | null = "claude-sonnet-5-5",
+  withChatGpt = false,
+  provider = { instanceId: "claude", driver: "claudeAgent", displayName: "Claude" },
+) {
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "communityList") return { listings: [listing] };
     if (action === "communityPreview") return { listing, proposalDigest: "b".repeat(64) };
@@ -65,21 +89,34 @@ function setup() {
     return { apps: [] };
   });
   const account = {
-    instanceId: "claude",
-    driver: "claudeAgent",
-    displayName: "Claude",
+    ...provider,
     enabled: true,
     installed: true,
     status: "ready",
     auth: { status: "authenticated", profileId: "test" },
-    models: [{ slug: "claude-sonnet-5-5", name: "Sonnet", isCustom: false, capabilities: null }],
+    models: [{ slug: model, name: provider.displayName, isCustom: false, capabilities: null }],
     slashCommands: [],
     skills: [],
   };
   const config = {
-    providers: [account],
+    providers: [
+      ...(withChatGpt
+        ? [
+            {
+              ...account,
+              instanceId: "codex",
+              driver: "codex",
+              displayName: "ChatGPT",
+              models: [{ slug: "gpt-6.3-astra", name: "GPT", isCustom: false, capabilities: null }],
+            },
+          ]
+        : []),
+      ...(model ? [account] : []),
+    ],
     settings: {
-      providerInstances: { claude: { driver: account.driver, enabled: true, config: {} } },
+      providerInstances: {
+        [account.instanceId]: { driver: account.driver, enabled: true, config: {} },
+      },
       projectSettingsOverrides: {},
     },
   };
@@ -111,6 +148,147 @@ function Store() {
     </GTProvider>
   );
 }
+it("only opens the latest chat import when two requests name the same repository", async () => {
+  using _bridge = stubGlobal("desktopBridge", {});
+  const start = setup();
+  nav.mockClear();
+  broker.respond.mockClear();
+  const request = (requestId: string, repo = listing.repo) =>
+    AsyncResult.success({
+      type: "request",
+      connectionId: "connection",
+      request: { requestId, threadId: "chat", input: { operation: "importGithubApp", repo } },
+    });
+  const requests = Atom.make(request("invalid", "example/.."));
+  broker.requests = requests;
+  const registry = AtomRegistry.make();
+  const first = Promise.withResolvers<unknown>();
+  const second = Promise.withResolvers<unknown>();
+  source.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  await using _screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <GTProvider translations={{ en: {} }} locale="en">
+        <StrictMode>
+          <WorkspaceAppAutomation
+            environmentId={EnvironmentId.make("local")}
+            visibleThreadId="chat"
+          />
+        </StrictMode>
+      </GTProvider>
+    </RegistryContext.Provider>,
+  );
+  try {
+    await vi.waitFor(() => expect(broker.respond).toHaveBeenCalledOnce());
+    expect(source).not.toHaveBeenCalled();
+    await act(() => registry.set(requests, request("first")));
+    await vi.waitFor(() => expect(source).toHaveBeenCalledOnce());
+    await act(() => registry.set(requests, request("second")));
+    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(2));
+    await act(async () => first.resolve({ id: "old", workspace: "/old", prompt: "Old" }));
+    expect(start).not.toHaveBeenCalled();
+    expect(nav).not.toHaveBeenCalled();
+    await act(async () => second.resolve({ id: "studio", workspace: "/new", prompt: "New" }));
+    await vi.waitFor(() => expect(activeEditor()).toBe("local:studio"));
+    expect(start).toHaveBeenCalledOnce();
+    expect(nav).toHaveBeenCalledOnce();
+    expect(
+      broker.respond.mock.calls.map(([reply]) => [
+        reply.input.requestId,
+        reply.input.result.status,
+      ]),
+    ).toEqual([
+      ["invalid", "failed"],
+      ["first", "failed"],
+      ["second", "opened"],
+    ]);
+  } finally {
+    closeEditor("local:studio");
+    selectLauncherPage("home");
+  }
+});
+
+it("offers a GitHub import for an unmatched app and keeps a pasted repository URL", async () => {
+  setup("claude-opus-5-5");
+  await page.viewport(1120, 740);
+  await using screen = await render(<Store />);
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  await search.fill("ardour");
+  await expect.element(screen.getByText("No apps found.")).toBeVisible();
+  const action = screen.getByRole("button", { name: "Import from GitHub" });
+  await expect.element(action).toBeVisible();
+  await action.click();
+  const url = page.getByRole("textbox", { name: "GitHub repository URL" });
+  await expect.element(url).toHaveValue("");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  const repo = "https://github.com/Ardour/ardour.git";
+  await search.fill(repo);
+  await page.viewport(470, 700);
+  await expect.element(action).toBeVisible();
+  await action.click();
+  await expect.element(url).toHaveValue(repo);
+  await expect
+    .element(page.getByRole("dialog").getByRole("button", { name: "Import", exact: true }))
+    .toBeEnabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await search.fill("Excalidraw");
+  await expect.element(action).not.toBeInTheDocument();
+});
+
+it("keeps the URL and shows a missing model instead of looping after Continue", async () => {
+  setup(null);
+  await using screen = await render(<Store />);
+  try {
+    await screen.getByRole("button", { name: "Import", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+    const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+    await url.fill("Ardour/ardour");
+    await dialog.getByRole("button", { name: "Connect AI" }).click();
+    await act(async () => completeConnectAi("claude"));
+    await expect.element(url).toHaveValue("Ardour/ardour");
+    await expect
+      .element(dialog.getByRole("status"))
+      .toHaveTextContent("No models are available for this provider.");
+    await expect
+      .element(dialog.getByRole("button", { name: "Connect AI" }))
+      .not.toBeInTheDocument();
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+  } finally {
+    closeConnectAi();
+  }
+});
+
+it("continues GitHub import with a newly connected Claude without requiring Sonnet", async () => {
+  setup(null);
+  await using screen = await render(<Store />);
+  try {
+    await screen.getByRole("button", { name: "Import", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+    const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+    const repo = "https://github.com/Ardour/ardour.git";
+    await url.fill(repo);
+    await dialog.getByRole("button", { name: "Connect AI" }).click();
+    expect(readConnectAi()).not.toBeNull();
+    const start = setup("claude-opus-5-5", true);
+    await act(async () => completeConnectAi("claude"));
+    await expect.element(url).toHaveValue(repo);
+    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "Ardour/ardour" });
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          modelSelection: { instanceId: "claude", model: "claude-opus-5-5" },
+        }),
+      }),
+    );
+  } finally {
+    closeConnectAi();
+    closeEditor("local:studio");
+    selectLauncherPage("home");
+  }
+});
+
 it.each(["My Apps", "Store"])(
   "imports from %s through the shared GitHub dialog",
   async (destination) => {
@@ -166,7 +344,14 @@ it.each(["My Apps", "Store"])(
       await url.fill("https://github.com.example.org/owner/app");
       const submit = dialog.getByRole("button", { name: "Import", exact: true });
       await expect.element(submit).toBeDisabled();
+      const alert = dialog.getByRole("alert");
+      await expect.element(alert).toHaveClass("text-destructive");
+      await expect
+        .element(alert)
+        .toHaveTextContent("Enter a GitHub repository URL like https://github.com/owner/repo.");
+      await expect.element(url).toHaveAttribute("aria-invalid", "true");
       await url.fill("https://github.com/example/studio");
+      await expect.element(alert).not.toBeInTheDocument();
       await expect.element(submit).toBeEnabled();
       if (destination === "Store") await submit.click();
       else await userEvent.keyboard("{Enter}");
@@ -251,7 +436,7 @@ it("installs the reviewed revision from Community", async () => {
   await using screen = await render(<Store />);
   try {
     const section = screen.getByRole("region", { name: "Community apps" });
-    await section.getByRole("button", { name: "Get", exact: true }).click();
+    await section.getByRole("button", { name: "Get Studio", exact: true }).click();
     await page.getByRole("button", { name: "Import", exact: true }).click();
     await vi.waitFor(() =>
       expect(source).toHaveBeenCalledWith({
@@ -264,6 +449,77 @@ it("installs the reviewed revision from Community", async () => {
     closeEditor("local:studio");
   }
 });
+it("offers generation for a missing listing and distinguishes a malformed listing on refresh", async () => {
+  setup();
+  const prefix = "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: ";
+  source
+    .mockRejectedValueOnce(new Error(prefix + "Add listing.json (at most 16 KiB)."))
+    .mockRejectedValueOnce(new Error(prefix + "listing.json must be valid JSON."))
+    .mockResolvedValueOnce({});
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppListingPane id="studio" close={vi.fn()} />
+    </GTProvider>,
+  );
+  const generate = screen.getByRole("button", { name: "Generate Store listing" });
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Ask your agent to prepare a Store listing.");
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  await generate.click();
+  await expect.element(page.getByRole("dialog", { name: "Generate Store listing" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  const refresh = screen.getByRole("button", { name: "Refresh" });
+  await refresh.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("listing.json must be valid JSON.");
+  await refresh.click();
+  await expect.element(generate).toBeEnabled();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it.each([
+  "This project appears to require a native desktop app. Use the project's installer or choose a repository that builds a static web app.",
+  "GitHub couldn't find this revision. Check the commit or default branch and try again.",
+])("keeps the import recovery step in the dialog and chat for %s", async (detail) => {
+  const start = setup();
+  const onSettled = vi.fn();
+  source.mockRejectedValueOnce(
+    new Error("Error invoking remote method 'desktop:launcher-source': Error: " + detail),
+  );
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ChatGitHubImport
+        signal={new AbortController().signal}
+        repo="example/studio"
+        onSettled={onSettled}
+        close={vi.fn()}
+      />
+    </GTProvider>,
+  );
+  await expect.element(page.getByRole("alert")).toHaveTextContent(detail);
+  expect(onSettled).toHaveBeenCalledWith({ status: "failed", detail });
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("reports a provider-neutral connection prompt for a chat import without an account", async () => {
+  setup(null);
+  const onSettled = vi.fn();
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ChatGitHubImport
+        signal={new AbortController().signal}
+        repo="example/studio"
+        onSettled={onSettled}
+        close={vi.fn()}
+      />
+    </GTProvider>,
+  );
+  await expect.element(page.getByRole("status")).toHaveTextContent("Connect AI to continue");
+  expect(onSettled).toHaveBeenCalledWith({ status: "failed", detail: "Connect AI to continue" });
+});
+
 it("submits only on explicit confirmation and shows pending review", async () => {
   setup();
   await using screen = await render(
@@ -276,8 +532,16 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   const submit = page.getByRole("button", { name: "Publish draft" });
   await expect.element(submit).toBeEnabled();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
+  source.mockRejectedValueOnce(
+    new Error(
+      "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: Try again later.",
+    ),
+  );
+  await submit.click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Try again later.");
   await submit.click();
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
 });
 
 it("keeps a submitted draft visible without Submit while its status cannot be read", async () => {
@@ -463,7 +727,13 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   const withdraw = screen.getByRole("button", { name: "Withdraw" });
   await expect.element(screen.getByText("Published")).toBeVisible();
   await withdraw.click();
-  await expect.element(page.getByText(/GitHub repository will stay public/)).toBeVisible();
+  await expect
+    .element(
+      page
+        .getByRole("alertdialog", { name: "Withdraw this mod from the Store?" })
+        .getByText(/GitHub repository will stay public/),
+    )
+    .toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   expect(source).toHaveBeenCalledTimes(1);
   await withdraw.click();
@@ -477,6 +747,15 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Publish draft" }).click();
   await expect.element(screen.getByText("Submitted for review")).toBeVisible();
+  await withdraw.click();
+  await expect
+    .element(page.getByRole("alertdialog", { name: "Withdraw this mod from review?" }))
+    .toBeVisible();
+  source.mockRejectedValueOnce(
+    new Error("Error invoking remote method 'desktop:launcher-source': Error: Review unavailable."),
+  );
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Review unavailable.");
   await expect.element(withdraw).toBeEnabled();
 });
 
@@ -507,20 +786,31 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ action: "communityPublish" }));
 });
 
-it("gets a catalog repository with the connected agent without asking for a URL", async () => {
-  const start = setup();
+it("gets a catalog repository with a connected Builder.io account without asking for a URL", async () => {
+  const start = setup("builder/test-model", false, {
+    instanceId: "builder",
+    driver: "pi",
+    displayName: "Builder.io",
+  });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <GitHubGet repo="example/studio" name="Studio" />
     </GTProvider>,
   );
   try {
-    await screen.getByRole("button", { name: "Get", exact: true }).click();
+    await screen.getByRole("button", { name: "Get Studio", exact: true }).click();
     await expect.element(page.getByText("example/studio", { exact: true })).toBeVisible();
     expect(page.getByRole("textbox").query()).toBeNull();
-    await expect.element(page.getByText("Claude", { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText("Builder.io", { exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "Import", exact: true }).click();
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          modelSelection: { instanceId: "builder", model: "builder/test-model" },
+        }),
+      }),
+    );
     expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" });
   } finally {
     closeEditor("local:studio");
@@ -546,7 +836,7 @@ it.each([
       .first()
       .click();
     await expect.element(screen.getByText("Hosted app")).not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "Get", exact: true }).click();
+    await screen.getByRole("button", { name: `Get ${name}`, exact: true }).click();
     await expect.element(page.getByText(repo, { exact: true })).toBeVisible();
     expect(page.getByRole("textbox", { name: "GitHub repository URL" }).query()).toBeNull();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
@@ -635,7 +925,9 @@ it("keeps failed Community search retryable and shows the empty state only for n
   offline = false;
   await screen.getByRole("button", { name: "Retry", exact: true }).click();
   const region = screen.getByRole("region", { name: "Community apps" });
-  await expect.element(region.getByRole("button", { name: "Get", exact: true })).toBeVisible();
+  await expect
+    .element(region.getByRole("button", { name: "Get Studio", exact: true }))
+    .toBeVisible();
   await expect.element(empty).not.toBeInTheDocument();
   await expect.element(search).toHaveValue("example/studio");
   await search.fill("nonexistent-app-999");
@@ -690,6 +982,7 @@ it("offers Get only for eligible Community mods and ignores a late result after 
     </GTProvider>,
   );
   await expect.element(get).toHaveLength(1);
+  await expect.element(get).toHaveAttribute("data-store-action", "get");
   await get.click();
   expect(source).toHaveBeenCalledWith({
     action: "editorStageCommunity",

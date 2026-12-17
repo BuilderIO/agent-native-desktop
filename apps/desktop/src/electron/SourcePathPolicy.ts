@@ -1,0 +1,103 @@
+import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { skylineProtectedPaths } from "@agent-native/shell/skylineSource";
+
+const t3FilePattern =
+  /^apps\/web\/src\/(?:[\w@+-][\w.@+-]*\/)*[\w@+-][\w.@+-]*\.(?:tsx?|css|json|md)$/;
+
+const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
+const rustBlockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
+const nodeViteAllowedExtensions = /\.(?:ts|tsx|js|jsx|mjs|cjs|css|scss|html|json|svg|txt|md)$/;
+const nodeViteBlockedBasenames = new Set([
+  "package.json",
+  "yarn.lock",
+  "bun.lock",
+  "bunfig.toml",
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "rollup.config.js",
+  "rollup.config.ts",
+  "vite.config.ts",
+  "vite.config.mts",
+  "vite.config.js",
+  "tsconfig.json",
+  "tsconfig.base.json",
+  "tsconfig.build.json",
+  "tsconfig.check.json",
+  ".npmrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+]);
+
+type NativePolicy = {
+  readonly kind: "dart" | "maven" | "git";
+  readonly editableRoots: readonly string[];
+};
+
+export function validSourcePath(path: string): boolean {
+  return (
+    !!path &&
+    !path.includes("\0") &&
+    !path.includes("\\") &&
+    !path.split("/").some((part) => !part || part === "." || part === "..")
+  );
+}
+
+export function sourcePathAllowed(
+  policy: EditorSourceSpec | NativePolicy | "t3",
+  path: string,
+  scope: "base" | "mod" = "mod",
+): boolean {
+  if (!validSourcePath(path)) return false;
+  const parts = path.split("/");
+  const name = parts.at(-1)!;
+  if (policy === "t3") {
+    return (
+      t3FilePattern.test(path) &&
+      !parts.includes("node_modules") &&
+      name !== "package.json" &&
+      !path.startsWith("apps/web/src/branding.logic.")
+    );
+  }
+  const inRoots = policy.editableRoots.some((root) => path.startsWith(root));
+  switch (policy.kind) {
+    case "dart":
+      return (
+        inRoots &&
+        !path.includes("..") &&
+        name.endsWith(".dart") &&
+        !/\.(?:g|freezed|gen)\.dart$/.test(name) &&
+        !parts.includes("generated")
+      );
+    case "maven":
+      return (
+        inRoots &&
+        !path.includes("..") &&
+        !parts.includes(".mvn") &&
+        name !== "pom.xml" &&
+        name !== "build.properties" &&
+        name !== ".gitignore"
+      );
+    case "git":
+      return inRoots && !path.includes("..");
+  }
+  if (parts.some((part) => part.startsWith(".") || part === "node_modules" || part === "target"))
+    return false;
+  // Telegram requires the sponsored surfaces to stay visible, even in a bundled patch.
+  if (policy.kind === "npm-vite" && skylineProtectedPaths.test(path)) return false;
+  if ("baseOnlyPaths" in policy && policy.baseOnlyPaths?.includes(path)) return scope === "base";
+  if (policy.kind === "rust-trunk") {
+    return (
+      !rustBlockedBasenames.has(name) &&
+      rustAllowedExtensions.test(name) &&
+      (path.startsWith(policy.webDir + "/") || /^crates\/[\w-]+\/src\//.test(path))
+    );
+  }
+  return (
+    inRoots &&
+    !parts.includes("build") &&
+    !parts.includes("dist") &&
+    !nodeViteBlockedBasenames.has(name) &&
+    (nodeViteAllowedExtensions.test(name) ||
+      ("extraExtensions" in policy && !!policy.extraExtensions?.some((ext) => name.endsWith(ext))))
+  );
+}

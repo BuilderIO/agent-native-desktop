@@ -26,6 +26,7 @@ import {
   editorForSend,
   createVisibleContent as createVisibleContentResult,
   readVisibleScene,
+  setVisibleBackground,
   updateVisibleScene,
   grantSelectedChartRead,
   readSelectedChart,
@@ -384,6 +385,84 @@ it("offers local agents in a PhotoCraft copy opened from FigCraft before PhotoCr
   }
 });
 
+it.each(["openpencil", "openslide"])(
+  "routes a %s comment to Claude and replies to that comment only",
+  async (id) => {
+    const deliver = vi.fn(
+      async (
+        _app: string,
+        _key: string,
+        message: Parameters<
+          Parameters<typeof registerWorkspaceAppAssistantMentions>[0]["deliver"]
+        >[2],
+      ) => {
+        message.response?.send("Increase the contrast.");
+        return true;
+      },
+    );
+    const stop = registerWorkspaceAppAssistantMentions({
+      environmentId: EnvironmentId.make("local"),
+      editorsOnly: true,
+      assistants: [],
+      editorRecipients: [
+        {
+          name: "Claude",
+          handle: "editor-claude",
+          editorProvider: ProviderInstanceId.make("claudeAgent"),
+        },
+      ],
+      deliver,
+    });
+    let port!: MessagePort;
+    const received: unknown[] = [];
+    const guest = {
+      postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+        port = ports[0]!;
+        port.onmessage = ({ data }) => received.push(data);
+      },
+    } as unknown as Window;
+    const origin = location.protocol + "//" + id + ".artcraft.invalid/";
+    expect(attachEditorBridge(guest, id, id, origin + "untrusted")).toBeUndefined();
+    const detach = attachEditorBridge(guest, id, id, origin)!;
+    const mention = {
+      handle: "editor-claude",
+      prompt: "Improve the heading",
+      source: "board:7:comment-2",
+      deliveryId: "comment-2",
+    };
+    try {
+      setEditor(id);
+      await vi.waitFor(() =>
+        expect(received).toContainEqual({
+          type: "assistants",
+          assistants: [{ name: "Claude", handle: "editor-claude" }],
+        }),
+      );
+      port.postMessage({ type: "mention", id: 1, mention });
+      await vi.waitFor(() =>
+        expect(received).toContainEqual({
+          type: "reply",
+          deliveryId: "comment-2",
+          text: "Increase the contrast.",
+        }),
+      );
+      setEditor(null);
+      port.postMessage({ type: "mention", id: 2, mention: { ...mention, deliveryId: "hidden" } });
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(
+        id,
+        "editor:" + id,
+        expect.objectContaining({ editorProvider: "claudeAgent", prompt: mention.prompt }),
+      );
+    } finally {
+      detach();
+      stop();
+      setEditor(null);
+      port.close();
+    }
+  },
+);
+
 it("scopes a PostHog mention to the selected insight and rejects mismatches", async () => {
   const deliver = vi.fn(async () => true);
   const stop = registerWorkspaceAppAssistantMentions({
@@ -689,6 +768,18 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       port = ports[0];
       port.onmessage = ({ data }) => {
         if (data.type === "assistants" && app !== "excalidraw") return;
+        if (data.type === "readElements") {
+          port?.postMessage(
+            {
+              type: "editResult",
+              id: data.id,
+              ok: true,
+              data: { available: true, elements: [{ id }] },
+            },
+            [],
+          );
+          return;
+        }
         sent.push(data);
         port?.postMessage({ type: "editResult", id: data.id, ok: true }, []);
       };
@@ -773,6 +864,15 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       }
       port!.postMessage({ type: "canvas", target }, []);
       await vi.waitFor(() => expect(payload()).toHaveProperty("createTarget"));
+      if (app !== "excalidraw") {
+        expect(await readVisibleScene(visible)).toEqual({ available: true, elements: [{ id }] });
+        expect(
+          await setVisibleBackground(
+            { operation: "setBackground", color: "#ffffff", confirm: false },
+            visible,
+          ),
+        ).toBe(false);
+      }
       const initial = payload();
       expect(initial).toMatchObject({
         note: expect.stringContaining("agent_native_create_content"),
@@ -1437,7 +1537,7 @@ describe("a create target across a mid-turn reload", () => {
     board = [arrow, codeWindow];
     const first = mount();
     setEditor("excalidraw", true);
-    first.port!.postMessage({ type: "canvas", target }, []);
+    first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
     return { first, token: await prepare("thread") };
   };
   const cleanup = () => {
@@ -1458,14 +1558,14 @@ describe("a create target across a mid-turn reload", () => {
     const { first, token } = await sendPrompt();
     first.stop();
     const second = mount();
-    second.port!.postMessage({ type: "canvas", target: other }, []);
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
     await vi.waitFor(async () => expect(await create(token)).toEqual({ applied: true }));
     expect(sent).toHaveLength(1);
     expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
     // A later reload cannot bring the spent target back.
     second.stop();
     const third = mount();
-    third.port!.postMessage({ type: "canvas", target }, []);
+    third.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
     third.port!.postMessage({
       type: "selection",
       item: { id: "third", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
@@ -1479,7 +1579,7 @@ describe("a create target across a mid-turn reload", () => {
     const { first, token } = await sendPrompt();
     first.stop();
     const second = mount();
-    second.port!.postMessage({ type: "canvas", target: other }, []);
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
     await settle(second, "m1");
     expect(await create(token, "other-thread")).toEqual({
       applied: false,
@@ -1492,7 +1592,7 @@ describe("a create target across a mid-turn reload", () => {
     const { first, token } = await sendPrompt();
     first.stop();
     const second = mount(location.protocol + "//excalidraw.artcraft.invalid");
-    second.port!.postMessage({ type: "canvas", target: other }, []);
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
     await settle(second, "m2");
     expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
     expect(sent).toEqual([]);
@@ -1505,7 +1605,7 @@ describe("a create target across a mid-turn reload", () => {
     vi.setSystemTime(new Date("2030-01-01T00:00:16Z"));
     try {
       const second = mount();
-      second.port!.postMessage({ type: "canvas", target: other }, []);
+      second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
       await settle(second, "m3");
       expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
     } finally {
@@ -1523,7 +1623,7 @@ describe("a create target across a mid-turn reload", () => {
     vi.setSystemTime(new Date("2030-01-01T00:05:01Z"));
     try {
       const second = mount();
-      second.port!.postMessage({ type: "canvas", target: other }, []);
+      second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
       await settle(second, "m4");
       expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
     } finally {
@@ -1560,7 +1660,7 @@ describe("a create target across a mid-turn reload", () => {
       board = [arrow, codeWindow];
       const first = mount();
       setEditor("excalidraw", true);
-      first.port!.postMessage({ type: "canvas", target }, []);
+      first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
       return { first, token: await prepare("toolbar") };
     })();
     vi.setSystemTime(new Date(newer));
@@ -1568,7 +1668,7 @@ describe("a create target across a mid-turn reload", () => {
     vi.setSystemTime(new Date(remount));
     toolbar.first.stop();
     const second = mount();
-    second.port!.postMessage({ type: "canvas", target: other }, []);
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
     await settle(second, "remounted");
     return { toolbar: toolbar.token, http };
   };
@@ -1611,7 +1711,7 @@ describe("a create target across a mid-turn reload", () => {
     const { first, token } = await sendPrompt();
     first.stop();
     const second = mount();
-    second.port!.postMessage({ type: "canvas", target: other }, []);
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
     await settle(second, "sequential");
     expect(await create(token)).toEqual({ applied: true });
     expect(board).toEqual([arrow, codeWindow, expect.objectContaining({ type: "ellipse" })]);
@@ -1636,7 +1736,7 @@ describe("a create target across a mid-turn reload", () => {
       available: false,
       reason: "not-visible",
     });
-    first.port!.postMessage({ type: "canvas", target }, []);
+    first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
     await settle(first, "announced");
     // A board with nothing on it answers, and says so.
     expect(await readVisibleScene(visible)).toEqual({ available: true, elements: [] });
@@ -1652,12 +1752,42 @@ describe("a create target across a mid-turn reload", () => {
     });
   });
 
-  scenario("revokes the carried target when the reloaded board changes again", async () => {
+  scenario("does not move to a different board with the same origin", async () => {
+    const { first, token } = await sendPrompt();
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "3:9f9f" }, []);
+    await settle(second, "swapped");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
+
+  scenario("does not move when the reloaded guest names no fingerprint", async () => {
     const { first, token } = await sendPrompt();
     first.stop();
     const second = mount();
     second.port!.postMessage({ type: "canvas", target: other }, []);
-    second.port!.postMessage({ type: "canvas", target }, []);
+    await settle(second, "unnamed");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
+
+  scenario("keeps waiting through a guest that has no board yet", async () => {
+    const { first, token } = await sendPrompt();
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: null }, []);
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
+    await settle(second, "late");
+    expect(await create(token)).toEqual({ applied: true });
+  });
+
+  scenario("revokes the carried target when the reloaded board changes again", async () => {
+    const { first, token } = await sendPrompt();
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
+    second.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
     second.port!.postMessage({
       type: "selection",
       item: { id: "after", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },

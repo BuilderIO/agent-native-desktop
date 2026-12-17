@@ -119,9 +119,18 @@ export function WorkspaceAppAutomation({
   visibleThreadId: string | null;
 }) {
   const [githubImport, setGithubImport] = useState<{
+    requestId: string;
+    environmentId: EnvironmentId;
+    threadId: string;
+    cancelIfPending: () => void;
+    signal: AbortSignal;
     repo: string;
     settle: (result: { status: "opened" | "failed"; detail?: string }) => void;
   } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Stop a pending desktop request when its originating chat is no longer visible.
+  useEffect(() => {
+    if (githubImport && githubImport.threadId !== visibleThreadId) githubImport.cancelIfPending();
+  }, [githubImport, visibleThreadId]);
   const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
   const registry = useContext(RegistryContext);
   const router = useRouter();
@@ -136,6 +145,7 @@ export function WorkspaceAppAutomation({
     const clientId = `workspace-pane-${randomUUID()}`;
     const atom = previewEnvironment.workspaceAppRequests({ environmentId, input: { clientId } });
     let disposed = false;
+    let cancelImport: (() => void) | undefined;
     const handled = new Set<string>();
     const unsubscribe = registry.subscribe(
       atom,
@@ -264,10 +274,27 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "importGithubApp") {
               response = isVisible(request.threadId)
                 ? await new Promise((settle) => {
-                    // A second request replaces the dialog; the first reports it as not finished.
-                    setGithubImport((current) => {
-                      current?.settle({ status: "failed" });
-                      return { repo: input.repo, settle };
+                    cancelImport?.();
+                    const controller = new AbortController();
+                    let opened = false;
+                    const cancel = () => {
+                      controller.abort();
+                      settle({ status: "failed" });
+                    };
+                    cancelImport = cancel;
+                    setGithubImport({
+                      requestId: request.requestId,
+                      environmentId,
+                      threadId: request.threadId,
+                      repo: input.repo,
+                      signal: controller.signal,
+                      cancelIfPending() {
+                        if (!opened) cancel();
+                      },
+                      settle(result) {
+                        if (result.status === "opened") opened = true;
+                        settle(result);
+                      },
                     });
                   })
                 : { status: "unavailable" };
@@ -396,6 +423,7 @@ export function WorkspaceAppAutomation({
     const stopSync = onWorkspaceAppGuestReady(sync);
     return () => {
       disposed = true;
+      cancelImport?.();
       unsubscribe();
       stopSync();
       sync.dispose();
@@ -403,12 +431,16 @@ export function WorkspaceAppAutomation({
       stopPreferences();
     };
   }, [registry, environmentId]);
-  return githubImport ? (
+  return githubImport &&
+    githubImport.environmentId === environmentId &&
+    githubImport.threadId === visibleThreadId &&
+    !githubImport.signal.aborted ? (
     <ChatGitHubImport
-      key={githubImport.repo}
+      key={githubImport.requestId}
+      signal={githubImport.signal}
       repo={githubImport.repo}
       onSettled={githubImport.settle}
-      close={() => setGithubImport(null)}
+      close={() => setGithubImport((current) => (current === githubImport ? null : current))}
     />
   ) : null;
 }

@@ -101,6 +101,76 @@ describe("desktop client analytics", () => {
     });
   });
 
+  it("keeps custom error names and rejection tags out of queued and immediate reports", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    const error = new Error("private message");
+    error.name = "PrivateCustomerNote";
+    trackDesktopError("window_error", error);
+    trackDesktopError("unhandled_rejection", { _tag: "PrivateCustomerNote" }, undefined, ENV_ID);
+    expect(sent.map((input) => input.properties?.errorName)).toEqual(["Error", "unknown_error"]);
+    expect(JSON.stringify(sent)).not.toContain("Private");
+  });
+
+  it("keeps workspace slugs, encoded profiles and local app identifiers out of events", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackScreenView("/_chat/", "private-project");
+    trackDesktopEvent("desktop.app.chat_sent", { appId: "private-project" }, ENV_ID);
+    trackDesktopEvent("desktop.app.opened", { appId: "anapp-4-beta-15-private-project" }, ENV_ID);
+    trackDesktopEvent(
+      "desktop.app.pinned",
+      { appId: "local:private-project", pinned: true },
+      ENV_ID,
+    );
+    trackDesktopEvent("desktop.app.chat_sent", { appId: "calendar" }, ENV_ID);
+    expect(sent.map((input) => input.properties?.appId)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "calendar",
+    ]);
+    expect(JSON.stringify(sent)).not.toContain("private-project");
+  });
+
+  it("keeps reviewed install metadata but drops untrusted job fields", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    const modId = "excalidraw:" + "a".repeat(64);
+    const valid = { appId: "excalidraw", modKind: "reviewed", modId };
+    trackDesktopEvent("desktop.mod.install_started", valid, ENV_ID);
+    const restored = {
+      appId: "private-project",
+      modId: "private-project:private-notes",
+      modKind: "reviewed",
+      detail: "private error",
+      errorCategory: "private error",
+      outcome: "failed",
+    };
+    trackDesktopEvent("desktop.mod.install_finished", restored, ENV_ID);
+    expect(sent.map((input) => input.properties)).toEqual([
+      valid,
+      { modKind: "reviewed", outcome: "failed" },
+    ]);
+  });
+
+  it("only sends the product plan for a provider choice", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    const choice = { plan: "chatgpt", alreadyConnected: true, email: "private@example.invalid" };
+    trackDesktopEvent("onboarding.plan_selected", choice, ENV_ID);
+    trackDesktopEvent("onboarding.plan_connected", { plan: "private-account" }, ENV_ID);
+    expect(sent).toEqual([
+      {
+        event: "onboarding.plan_selected",
+        properties: { plan: "chatgpt", alreadyConnected: true },
+      },
+      { event: "onboarding.plan_connected" },
+    ]);
+  });
+
   it("turns a route id into a template that carries no ids", () => {
     expect(routeTemplate("/_chat/settings/providers")).toBe("/settings/providers");
     expect(routeTemplate("/_chat/$environmentId/$threadId")).toBe("/:environmentId/:threadId");

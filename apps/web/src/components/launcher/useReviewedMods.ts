@@ -1,5 +1,5 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ReviewedFailure, ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useAdaptationHost } from "./useAdaptationHost";
 import {
@@ -34,6 +34,7 @@ export type ReviewedMod = {
   disabledReason?: string;
   canUndo: boolean;
   phase: "idle" | "waiting" | "preparing" | "building" | "installed" | "failed" | "cancelled";
+  failure?: ReviewedFailure;
   error?: string;
   // Set on an app's undoable mods when its last change could not be undone.
   undoError?: string;
@@ -76,7 +77,7 @@ import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 export type ReviewedStatus = Pick<
   ReviewedMods,
   "items" | "busy" | "canRetry" | "error" | "loading"
-> & { t3Current?: boolean };
+> & { t3Current?: boolean; hostRecovery?: boolean };
 type Command =
   | "reviewedList"
   | "reviewedInstall"
@@ -85,8 +86,7 @@ type Command =
   | "reviewedUndo"
   | "reviewedRetry"
   | "reviewedCancel";
-// A desktop restart drops installer tasks. Only offer a new install for the same
-// reviewed ID, and only until a live task or a committed result supersedes it.
+// Only older hosts need recovery from renderer history. A new host owns all retry decisions.
 const interrupted = new Set<string>();
 for (const job of modJobStore.list().toReversed()) {
   for (const item of job.items) {
@@ -100,6 +100,7 @@ for (const job of modJobStore.list().toReversed()) {
   }
 }
 function recover(status: ReviewedStatus): ReviewedStatus {
+  if (status.hostRecovery) interrupted.clear();
   if (!interrupted.size) return status;
   let canRetry = status.canRetry;
   const items = status.items.map((item): ReviewedMod => {
@@ -324,11 +325,13 @@ async function request(
     }
     const stale = isMutation ? mutationToken < appliedMutation : token !== sequence;
     if (stale) return;
-    if (job) {
+    // The Get queue settles rejected submissions as cancelled or failed with a classified reason.
+    // Its completion handler reports that outcome once the job matches the card.
+    if (job && !queuedJob) {
       const jobsBefore = modJobStore.list();
       modJobStore.patch(job.id, (j) => ({ ...j, status: "failed", failure: "unknown" }));
       trackFinishedModJobs(jobsBefore, modJobStore.list());
-    } else if (action !== "reviewedList") {
+    } else if (!queuedJob && action !== "reviewedList") {
       trackDesktopEvent("desktop.mod.action", {
         ...(ids[0] ? { modId: ids[0] } : {}),
         modKind: "reviewed",

@@ -21,6 +21,7 @@ describe("buildRuntimeInstructions", () => {
     assert.include(instructions, "Writes refresh the pane's data in place, with no reload");
     assert.include(instructions, "in the same view mode");
     assert.include(instructions, "No approvals when the setting is on");
+    assert.include(instructions, "store_find_apps");
     assert.include(instructions, "suggest:{label,prompt}");
     assert.notInclude(instructions, "Drafts in compose, events on their day, tasks in detail.");
     assert.notInclude(instructions, "Never use list-events/other APIs for reads");

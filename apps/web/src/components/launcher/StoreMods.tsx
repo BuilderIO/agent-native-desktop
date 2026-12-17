@@ -710,15 +710,7 @@ export function BuiltInMods({
           )}
         </p>
       ) : null}
-      {mods.error &&
-      !(
-        mods.error === "sign-in-required" &&
-        !mods.activity?.length &&
-        !mods.errorDuringSave &&
-        store &&
-        showSource &&
-        active === "all"
-      ) ? (
+      {mods.error ? (
         <div
           role="status"
           className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"

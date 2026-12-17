@@ -221,7 +221,6 @@ const focus = new Map<string, Focus>([
   ["content-promise-checklist", [1.6, 50, 15]],
   ["merge-review-draft-tray", [1.8, 100, 0]],
   ["opencode-review", [1, 100, 0]],
-  ["figcraft:alignment-grid", [1.5, 15, 45]],
   ["mailspring:keyboard-palette", [2, 50, 50]],
   ["figcraft:original-tabs", [2, 0, 0]],
   ["inbox", [2.4, 50, 50]],

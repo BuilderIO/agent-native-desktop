@@ -156,7 +156,7 @@ function SourceSection({
                     ))
                   )
                     return;
-                  await dbeaverSourceDiscard();
+                  await dbeaverSourceDiscard(patch || undefined);
                   setPatch("");
                   await refresh();
                 })

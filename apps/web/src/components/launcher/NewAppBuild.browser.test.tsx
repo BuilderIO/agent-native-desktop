@@ -4,6 +4,7 @@ import { useRouter } from "@tanstack/react-router";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { expect, it, vi } from "vite-plus/test";
 import {
+  dispatchedCommands,
   ENVIRONMENT_ID,
   PROJECT_ID,
   launchFakeThread,
@@ -101,7 +102,8 @@ it("starts a new app with just chat, opens the first working preview and respect
   await expect.element(editor).toHaveTextContent("Build a reading list");
   const store = useComposerDraftStore.getState();
   const ref = { environmentId: ENVIRONMENT_ID, threadId: store.getDraftSession(draft)!.threadId };
-  const finish = (n: number) => launchFakeThread(threadWithHistory(ref.threadId, n));
+  const finish = (n: number) =>
+    launchFakeThread({ ...threadWithHistory(ref.threadId, n), title: "New app" });
   preview.mockRejectedValueOnce(new Error("Missing index"));
   await act(async () => {
     store.markDraftThreadPromoting(draft, ref);
@@ -135,7 +137,7 @@ it("starts a new app with just chat, opens the first working preview and respect
   await options.click();
   await expect.element(item("Keep in My Apps")).toBeEnabled();
   expect(item("Preview").query()).toBeNull();
-  expect(item("Publish to App Store").query()).toBeNull();
+  expect(item("Publish to Store").query()).toBeNull();
   await userEvent.keyboard("{Escape}");
   await close.click();
   await vi.waitFor(() => expect(close.query()).toBeNull());
@@ -159,18 +161,37 @@ it("starts a new app with just chat, opens the first working preview and respect
       "Saved reading list",
     ),
   );
+  await expect.element(page.getByText("Saved to My Apps")).toBeVisible();
+  expect(page.getByText("Enjoying Agent-Native?")).not.toBeInTheDocument();
+  const rename = await vi.waitFor(() => {
+    const command = dispatchedCommands().find(
+      (entry) =>
+        entry.type === "thread.metadata.update" && entry.threadId === ref.threadId && entry.title,
+    );
+    if (command?.type !== "thread.metadata.update" || !command.title)
+      throw new Error("Missing title");
+    return command.title;
+  });
+  await act(() => {
+    launchFakeThread({ ...threadWithHistory(ref.threadId, 3), title: rename });
+  });
+  await vi.waitFor(() =>
+    expect(
+      app.container.querySelector(`[data-sidebar-row="${scopedThreadKey(ref)}"]`)?.textContent,
+    ).toContain("Reading list"),
+  );
   for (const width of [1280, 840]) {
     await page.viewport(width, 800);
     await checkStrip();
     await options.click();
-    await expect.element(item("Publish to App Store")).toBeEnabled();
+    await expect.element(item("Publish to Store")).toBeEnabled();
     await expect.element(item("Hide chat")).toBeEnabled();
     expect(item("Preview").query()).toBeNull();
     expect(item("Save changes").query()).toBeNull();
     await userEvent.keyboard("{Escape}");
   }
   await options.click();
-  await item("Publish to App Store").click();
+  await item("Publish to Store").click();
   await button("Close listing").click();
   await checkStrip();
 

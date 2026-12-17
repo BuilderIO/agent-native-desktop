@@ -1,12 +1,17 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
+import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { modJobStore } from "./modJobs";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
 
 const mocks = vi.hoisted(() => ({
+  acquireForMod: vi.fn(async () => true),
   activeEditor: vi.fn((): string | null => null),
+  consumePrerequisiteError: vi.fn((): string | undefined => undefined),
+  syncInstalledSourceApp: vi.fn(async () => {}),
   currentModAppChat: vi.fn(
     (): { ref: { environmentId: EnvironmentId; threadId: ThreadId } } | null => null,
   ),
@@ -17,11 +22,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./library", () => ({
-  acquireForMod: vi.fn(async () => true),
+  acquireForMod: mocks.acquireForMod,
   activeEditor: mocks.activeEditor,
+  consumePrerequisiteError: mocks.consumePrerequisiteError,
   editors: [{ id: "figcraft" }, { id: "t3" }],
   noteModChanges: vi.fn(),
   pendingAppSetup: () => undefined,
+  syncInstalledSourceApp: mocks.syncInstalledSourceApp,
 }));
 vi.mock("./modAppChat", () => ({
   currentModAppChat: mocks.currentModAppChat,
@@ -95,6 +102,7 @@ it("runs the deterministic installer first and escalates a conflict in its own c
   };
   status = { busy: false, canRetry: false, items: [conflicted] };
   const installConflict = vi.fn(async () => {
+    showThreadTab("local:chat-1", "workspace:calendar", true);
     status = {
       busy: false,
       canRetry: true,
@@ -117,6 +125,8 @@ it("runs the deterministic installer first and escalates a conflict in its own c
     expect(observeGets(status).items[0]?.adaptationChat).toEqual(created);
   });
   vi.stubGlobal("window", new EventTarget());
+  threadSelection.current = "local:chat-1";
+  showThreadTab("local:chat-1", "editor:figcraft", true);
   try {
     await enqueueGet({
       item: conflicted,
@@ -129,9 +139,16 @@ it("runs the deterministic installer first and escalates a conflict in its own c
       latest: () => status.items[0],
     });
   } finally {
+    threadSelection.current = null;
     vi.unstubAllGlobals();
   }
 
+  expect(chatTabsFor(useChatSidebarTabs.getState().groups, "local:recovery")).toEqual([
+    "local:chat-1",
+    "local:recovery",
+  ]);
+  expect(useLauncherThreads.getState().get("local:recovery")?.active).toBe("editor:figcraft");
+  expect(useLauncherThreads.getState().get("local:chat-1")?.active).toBe("workspace:calendar");
   expect(installConflict).toHaveBeenCalledTimes(1);
   expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
   expect(mocks.openModChat).not.toHaveBeenCalled();
@@ -360,4 +377,26 @@ it("does not reject an unsubmitted Get on a stale idle poll, and isolates submis
   await doneFirst;
   const succeededJob = modJobStore.list().find((j) => j.items.some((i) => i.id === first.id));
   expect(succeededJob?.status).toBe("succeeded");
+  expect(mocks.syncInstalledSourceApp).toHaveBeenCalledWith("figcraft");
+
+  // Prerequisite failures read the error directly from ./library without a separate state module.
+  mocks.acquireForMod.mockResolvedValueOnce(false);
+  mocks.consumePrerequisiteError.mockReturnValueOnce("Could not download FigCraft");
+  const blocked: ReviewedMod = {
+    ...first,
+    id: "figcraft:blocked",
+    name: "Blocked mod",
+  };
+  await enqueueGet({
+    item: blocked,
+    router,
+    host,
+    catalog: [blocked],
+    install: async () => {},
+    refresh: async () => {},
+    latest: () => blocked,
+  });
+  const blockedJob = modJobStore.list().find((j) => j.items.some((i) => i.id === blocked.id));
+  expect(blockedJob?.status).toBe("failed");
+  expect(blockedJob?.detail).toContain("Could not download FigCraft");
 });

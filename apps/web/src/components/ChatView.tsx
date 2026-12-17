@@ -1,5 +1,4 @@
 import { ModChatStatus } from "./launcher/ModActivity";
-import { AppSelectionChip } from "./chat/AppSelectionChip";
 import { IS_AGENT_NATIVE } from "../branding";
 import { trackDesktopEvent } from "../lib/analytics";
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
@@ -1294,6 +1293,19 @@ export default function ChatView(props: ChatViewProps) {
     launcherChat && environmentId === primaryEnvironment?.environmentId && activeLatestRun
       ? serverProjection?.runs.findLast((run) => run.id === activeLatestRun.runId)
       : undefined;
+  const sourceRunMessageIds = sourceRun
+    ? [
+        sourceRun.userMessageId,
+        ...(serverProjection?.messages
+          .filter(
+            (message) =>
+              message.runId === sourceRun.id &&
+              message.role === "user" &&
+              message.id !== sourceRun.userMessageId,
+          )
+          .map((message) => message.id) ?? []),
+      ]
+    : undefined;
   const activeThreadEnvironmentId = activeThread?.environmentId;
   const activeThreadProjectId = activeThread?.projectId;
   const activeProjectRef =
@@ -4302,6 +4314,7 @@ export default function ChatView(props: ChatViewProps) {
                             <SourceTurnStatus
                               workspace={activeProjectCwd}
                               messageId={sourceRun.userMessageId}
+                              messageIds={sourceRunMessageIds}
                               turn={
                                 runtimeMode === "auto" && serverProjection
                                   ? { environmentId, run: sourceRun, projection: serverProjection }
@@ -4338,19 +4351,6 @@ export default function ChatView(props: ChatViewProps) {
                           aria-busy={queuedRunEdit.isSaving}
                         >
                           <div className="relative z-10">
-                            {!embedded &&
-                            composerMounted &&
-                            !queuedRunEdit.isEditing &&
-                            !activePendingApproval &&
-                            !activePendingUserInput &&
-                            (launcherChat || (workspaceAppMode === "panel" && workspaceApp)) ? (
-                              <AppSelectionChip
-                                key={`selection:${routeThreadKey}`}
-                                scope={routeThreadKey}
-                                launcher={launcherChat}
-                                workspaceKey={workspaceApp ? shellAppKey(workspaceApp) : null}
-                              />
-                            ) : null}
                             {showProviderSubagentBar ? (
                               <ProviderSubagentBar
                                 provider={selectedProviderEntry ?? null}
@@ -4448,6 +4448,19 @@ export default function ChatView(props: ChatViewProps) {
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
                                     : composerBannerItems
                                 }
+                                appSelectionScope={
+                                  !embedded &&
+                                  !queuedRunEdit.isEditing &&
+                                  !activePendingApproval &&
+                                  !activePendingUserInput &&
+                                  (launcherChat || (workspaceAppMode === "panel" && workspaceApp))
+                                    ? routeThreadKey
+                                    : null
+                                }
+                                appSelectionWorkspaceKey={
+                                  workspaceApp ? shellAppKey(workspaceApp) : null
+                                }
+                                appSelectionLauncher={launcherChat}
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}

@@ -8,7 +8,7 @@ const origin = "t3code://wordcraft.artcraft.invalid";
 const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)!.web!;
 const release = releaseOf("wordcraft");
 
-function frame(paragraphs: string[]) {
+function frame(paragraphs: string[], store = (text: string) => text) {
   const blocks = paragraphs.map((text) => ({ text }));
   let selected = "";
   const undo: string[][] = [];
@@ -33,7 +33,7 @@ function frame(paragraphs: string[]) {
       } else if (command === "text.insert") {
         undo.push(blocks.map((block) => block.text));
         const at = blocks.findIndex((block) => block.text.includes(selected));
-        blocks[at]!.text = text(at).replace(selected, () => args.text!);
+        blocks[at]!.text = text(at).replace(selected, () => store(args.text!));
       } else if (command === "edit.undo") {
         const previous = undo.pop()!;
         blocks.forEach((block, index) => (block.text = previous[index]!));
@@ -48,6 +48,13 @@ function mount(app: string, engine: object) {
   const parent = {};
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
   Object.assign(win, { parent, [app]: engine });
+  // A test Event is never trusted, so keep the person's input listeners to call directly.
+  const people: ((event: { isTrusted: boolean }) => void)[] = [];
+  const listen = win.addEventListener.bind(win);
+  win.addEventListener = (type: string, listener: never, options?: never) => {
+    if (type === "pointerdown" || type === "keydown") people.push(listener);
+    else listen(type, listener, options);
+  };
   const doc = Object.assign(new EventTarget(), {
     documentElement: {},
     getElementById: () => null,
@@ -88,7 +95,8 @@ function mount(app: string, engine: object) {
     await port.onmessage!({ data: { id: "r", target, expires: Number.MAX_SAFE_INTEGER, ...data } });
     return sent.slice(before).find((message) => message.type === "editResult")!;
   };
-  return { request };
+  const userInput = () => people.forEach((listener) => listener({ isTrusted: true }));
+  return { request, userInput };
 }
 
 it("changes only the named time and leaves the rest of the document untouched", async () => {
@@ -255,4 +263,153 @@ it("serves the other Craft apps' scripts only to their own frames", () => {
   expect(editorAgentScript(url("gridcraft"), releaseOf("gridcraft"), origin)).not.toBe("");
   expect(editorAgentScript(url("gridcraft"), releaseOf("deckcraft"), origin)).toBe("");
   expect(editorAgentScript(url("photocraft"), releaseOf("photocraft"), origin)).toBe("");
+});
+
+// A two-sheet workbook whose cell.set and edit.undo share one history, as the real engine's do.
+function workbook(options: { usedRange?: string; onSet?: (cell: string) => void } = {}) {
+  const sheets = [
+    {
+      name: "Q1",
+      cells: { A1: "Pears", B1: "14", A2: "Limes", B2: "23" } as Record<string, string>,
+    },
+    { name: "Q2", cells: { A1: "Figs", B1: "7" } as Record<string, string> },
+  ];
+  const state = { active: 0, selection: "B3", gets: 0, normalize: (input: string) => input };
+  const history: string[] = [];
+  const set = (cell: string, input: string) => {
+    history.push(JSON.stringify(sheets.map((sheet) => sheet.cells)));
+    sheets[state.active]!.cells[cell] = input;
+  };
+  const harness = mount("gridcraft", {
+    docInspect: async () => ({
+      activeSheet: state.active,
+      selection: state.selection,
+      sheets: sheets.map((sheet) => ({
+        name: sheet.name,
+        usedRange: options.usedRange ?? "A1:B2",
+      })),
+    }),
+    request: async (_: string, args: { cell: string }) => {
+      state.gets += 1;
+      return { input: sheets[state.active]!.cells[args.cell] ?? "" };
+    },
+    execute: async (command: string, args: { cell?: string; input?: string }) => {
+      if (command === "cell.set") {
+        options.onSet?.(args.cell!);
+        set(args.cell!, state.normalize(args.input!));
+      } else if (command === "edit.undo") {
+        const previous = JSON.parse(history.pop()!) as Record<string, string>[];
+        previous.forEach((cells, index) => (sheets[index]!.cells = cells));
+      }
+    },
+  });
+  return { ...harness, sheets, state, set };
+}
+
+it("keeps a sheet's selection, lists an empty selected cell and says when a read was cut short", async () => {
+  const book = workbook();
+  const read = await book.request({ type: "readElements" });
+  expect(read.data).toMatchObject({ selection: "B3", truncated: false });
+  expect(read.data.elements).toContainEqual(expect.objectContaining({ id: "B3", text: "" }));
+  const sparse = workbook({ usedRange: "A1:ZZ100000" });
+  const wide = await sparse.request({ type: "readElements" });
+  expect(wide.ok).toBe(true);
+  expect(wide.data.truncated).toBe(true);
+  expect(sparse.state.gets).toBeLessThanOrEqual(20_001);
+});
+
+it("refuses a write to another sheet than the one read, however the sheet changed", async () => {
+  for (const switchSheet of [
+    (book: ReturnType<typeof workbook>) => void (book.state.active = 1),
+    (book: ReturnType<typeof workbook>) => {
+      book.userInput();
+      book.state.active = 1;
+    },
+  ]) {
+    const book = workbook();
+    await book.request({ type: "readElements" });
+    switchSheet(book);
+    const write = await book.request({
+      type: "updateElements",
+      elements: [{ id: "B3", text: "=SUM(B1:B2)" }],
+    });
+    expect(write.ok).toBe(false);
+    expect(book.sheets.map((sheet) => sheet.cells.B3)).toEqual([undefined, undefined]);
+    book.state.active = 0;
+    const again = await book.request({
+      type: "updateElements",
+      elements: [{ id: "B3", text: "=SUM(B1:B2)" }],
+    });
+    expect(again.ok).toBe(true);
+    expect(book.sheets[0]!.cells.B3).toBe("=SUM(B1:B2)");
+  }
+});
+
+it("refuses to overwrite a cell that changed since it was read", async () => {
+  const book = workbook();
+  await book.request({ type: "readElements" });
+  book.set("B3", "typed by the person");
+  const write = await book.request({ type: "updateElements", elements: [{ id: "B3", text: "5" }] });
+  expect(write.ok).toBe(false);
+  expect(book.sheets[0]!.cells.B3).toBe("typed by the person");
+});
+
+it("undoes a write whose read-back failed, so a retry applies once", async () => {
+  const book = workbook();
+  await book.request({ type: "readElements" });
+  book.state.normalize = (input) => input.toUpperCase();
+  const failed = await book.request({
+    type: "updateElements",
+    elements: [
+      { id: "B3", text: "28" },
+      { id: "C3", text: "=sum(b1:b2)" },
+    ],
+  });
+  expect(failed.ok).toBe(false);
+  expect(book.sheets[0]!.cells).toEqual({ A1: "Pears", B1: "14", A2: "Limes", B2: "23" });
+  const retry = await book.request({
+    type: "updateElements",
+    elements: [
+      { id: "B3", text: "28" },
+      { id: "C3", text: "=SUM(B1:B2)" },
+    ],
+  });
+  expect(retry.ok).toBe(true);
+  expect(book.sheets[0]!.cells).toMatchObject({ B3: "28", C3: "=SUM(B1:B2)" });
+});
+
+it("rolls back only the agent's own write when the person edits another cell mid-batch", async () => {
+  let book: ReturnType<typeof workbook>;
+  book = workbook({
+    onSet: (cell) => {
+      if (cell !== "C3") return;
+      book.userInput();
+      book.set("A1", "Apples");
+    },
+  });
+  await book.request({ type: "readElements" });
+  book.state.normalize = (input) => (input === "oops" ? "OOPS" : input);
+  const result = await book.request({
+    type: "updateElements",
+    elements: [
+      { id: "B3", text: "28" },
+      { id: "C3", text: "oops" },
+    ],
+  });
+  expect(result.ok).toBe(false);
+  expect(book.sheets[0]!.cells.A1).toBe("Apples");
+  expect(book.sheets[0]!.cells.B3 ?? "").toBe("");
+  expect(book.sheets[0]!.cells.C3 ?? "").toBe("");
+});
+
+it("undoes a document edit whose read-back failed instead of leaving it applied", async () => {
+  const doc = frame(["Trip plan", "Departure 8:15 AM sharp."], (text) =>
+    text.replace("teh", "the"),
+  );
+  const result = await doc.request({
+    type: "updateElements",
+    elements: [{ id: "b1", find: "8:15 AM", text: "teh 9:30 AM" }],
+  });
+  expect(result.ok).toBe(false);
+  expect(doc.blocks.map((block) => block.text)).toEqual(["Trip plan", "Departure 8:15 AM sharp."]);
 });

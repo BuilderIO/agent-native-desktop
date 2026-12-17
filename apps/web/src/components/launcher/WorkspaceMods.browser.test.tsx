@@ -299,7 +299,7 @@ it("filters the Mod Store by required app and restores all features", async () =
     </GTProvider>,
   );
   await expect.element(screen.getByText("Meeting Follow-ups")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Review draft tray")).toBeVisible();
+  await expect.element(screen.getByText("Review draft tray")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Assistant Mentions")).toBeVisible();

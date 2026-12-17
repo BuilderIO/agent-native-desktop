@@ -1005,6 +1005,37 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("passes a sheet's selected cell and a cut-short read through to the agent", () =>
+    Effect.gen(function* () {
+      for (const [paneResult, expected] of [
+        [
+          { truncated: true, selection: "B3", elements: [{ id: "B3", type: "cell", text: "" }] },
+          { available: true, truncated: true, selection: "B3", elements: [{ id: "B3", text: "" }] },
+        ],
+        [
+          { truncated: false, selection: "", elements: [] },
+          { available: true, elements: [] },
+        ],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              const read = yield* call("agent_native_read_elements", {});
+              expect(read.structuredContent).toMatchObject(expected);
+              if (!("truncated" in expected)) {
+                expect(read.structuredContent).not.toHaveProperty("truncated");
+                expect(read.structuredContent).not.toHaveProperty("selection");
+              }
+            }),
+          [],
+          undefined,
+          { paneResponse: () => paneResult },
+        );
+      }
+    }),
+  );
+
   it.effect("routes Get and Open to the launcher's own acquire and reports its result", () =>
     run(
       ["preview"],
@@ -1106,6 +1137,30 @@ describe("agent_native_app_open", () => {
         ),
       ),
     ),
+  );
+
+  it.effect(
+    "searches live Store apps and mods via store_find_apps without touching hidden apps",
+    () =>
+      run([], (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("store_find_apps", { query: "edit a PSD" });
+          expect(result.isError).not.toBe(true);
+          const content = result.structuredContent as {
+            apps: ReadonlyArray<{ id: string; name: string; mods: readonly string[] }>;
+          };
+          expect(content.apps[0]?.id).toBe("photocraft");
+          expect(content.apps[0]?.mods.join()).toContain("Darkroom Layout");
+
+          const all = yield* call("store_find_apps", {});
+          const allIds = (
+            all.structuredContent as { apps: ReadonlyArray<{ id: string }> }
+          ).apps.map((app) => app.id);
+          expect(allIds).not.toContain("merge-2");
+          expect(allIds).not.toContain("content-2");
+          expect(allIds).not.toContain("t3");
+        }),
+      ),
   );
 
   it.effect("reopens a Recent item by description through the launcher and relays choices", () =>

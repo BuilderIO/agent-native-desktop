@@ -32,6 +32,58 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("It is an unofficial build that Super Productivity's authors do not make or endorse."),
     ],
   ],
+  openpencil: [
+    [
+      msg("Interface and vector design"),
+      msg(
+        "Open, edit and save .fig, .pen and .sketch files with frames, layers, auto layout and CSS Grid.",
+      ),
+      msg(
+        "Build reusable components, variants and design token variables with live light and dark themes.",
+      ),
+    ],
+    [
+      msg("Specs, code and AI"),
+      msg(
+        "Inspect selections, export Tailwind JSX or Storybook stories, and lint naming, layout and accessibility.",
+      ),
+      msg("Pin questions to the canvas and revisit replies next to the design."),
+    ],
+    [
+      msg("Local and open source"),
+      msg(
+        "Agent-Native builds the pinned MIT-licensed OpenPencil source on this Mac with no account required.",
+      ),
+      msg(
+        "Turn on @Claude in comments as an optional reversible mod. This is an unofficial build not endorsed by OpenPencil's authors.",
+      ),
+    ],
+  ],
+  openslide: [
+    [
+      msg("Slides built for coding agents"),
+      msg(
+        "Edit the React source for each slide, from the first headline to a custom interactive chart.",
+      ),
+      msg("Pin a comment to a slide and tag @Claude to ask for a rewrite."),
+    ],
+    [
+      msg("Visual editing and presenting"),
+      msg(
+        "Drag, resize and edit text directly on the canvas with alignment guides, themes and step-by-step reveals.",
+      ),
+      msg(
+        "Run fullscreen Present mode with a presenter view showing the next slide, speaker notes and a live timer.",
+      ),
+    ],
+    [
+      msg("Local source and mods"),
+      msg("Make a custom theme for the whole deck or change a single slide."),
+      msg(
+        "Agent-Native builds the pinned MIT-licensed Open Slide source locally. This is an unofficial build not endorsed by Open Slide's authors.",
+      ),
+    ],
+  ],
   pixelorama: [
     [
       msg("Pixel tools"),
@@ -1351,6 +1403,12 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
   scrollbar: [
     msg("Try dragging the handle in a long conversation."),
     msg("The width applies across views that use {appName}’s shared scrollbar style."),
+  ],
+  "openpencil-comments": [
+    msg(
+      "Type @Claude in a canvas comment to send the thread and selected frame to your local agent.",
+    ),
+    msg("Review every reply in this workspace and turn the mod off at any time."),
   ],
 };
 

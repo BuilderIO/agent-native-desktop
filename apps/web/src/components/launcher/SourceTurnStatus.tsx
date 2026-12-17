@@ -7,7 +7,13 @@ import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { preparedSourceWorkspace, sourceBaseline, sourceOutcome } from "./sourceTurn";
+import {
+  preparedSourceWorkspace,
+  resolveSourceTurnMessageId,
+  runUserMessageIds,
+  sourceBaseline,
+  sourceOutcome,
+} from "./sourceTurn";
 import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
 
 type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
@@ -20,9 +26,14 @@ function autoTurn(turn: SourceTurn | undefined, messageId: string) {
   if (!turn) return false;
   const { run, projection } = turn;
   const attempts = projection.attempts.filter((attempt) => attempt.runId === run.id);
+  const belongsToRun =
+    run.userMessageId === messageId ||
+    (projection.messages ?? []).some(
+      (message) => message.id === messageId && message.runId === run.id && message.role === "user",
+    );
   return (
     projection.thread.runtimeMode === "auto" &&
-    run.userMessageId === messageId &&
+    belongsToRun &&
     run.status === "completed" &&
     attempts.length > 0 &&
     attempts.every((attempt) => attempt.startedModes?.runtimeMode === "auto")
@@ -33,6 +44,7 @@ type Props = {
   turn?: SourceTurn | undefined;
   workspace: string;
   messageId: string;
+  messageIds?: readonly string[] | undefined;
   pending: boolean;
   settled: boolean;
   completed?: boolean;
@@ -43,7 +55,18 @@ export function SourceTurnStatus(props: Props) {
   const gt = useGT();
   const { active, sourceChat, styleWorkspace, sideChat, panel, proposalWorkspace } = useLibrary();
   if (!sideChat || !active) return null;
-  const prepared = preparedSourceWorkspace(props.messageId, active);
+  const candidates =
+    props.messageIds ??
+    (props.turn
+      ? runUserMessageIds(props.turn.run, props.turn.projection.messages)
+      : [props.messageId]);
+  const messageId = resolveSourceTurnMessageId(
+    candidates,
+    props.messageId,
+    active,
+    styleWorkspace && sourceChat ? styleWorkspace : null,
+  );
+  const prepared = preparedSourceWorkspace(messageId, active);
   const workspace = !styleWorkspace
     ? prepared
     : sourceChat && (styleWorkspace === props.workspace || styleWorkspace === prepared)
@@ -59,11 +82,12 @@ export function SourceTurnStatus(props: Props) {
   if (!props.settled) return null;
   return (
     <SourceResult
-      key={JSON.stringify([active, props.workspace, props.messageId])}
+      key={JSON.stringify([active, props.workspace, messageId])}
       listingVisible={panel === "chat" && proposalWorkspace === workspace}
       ordinaryChat={!styleWorkspace && !sourceChat}
       id={active}
       {...props}
+      messageId={messageId}
       workspace={workspace}
     />
   );

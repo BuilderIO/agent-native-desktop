@@ -8,8 +8,7 @@ import { expect, it } from "vite-plus/test";
 import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
-import { createEditorModFile } from "./EditorModFile.ts";
-import { createSourceModStore } from "./SourceModStore.ts";
+import { createEditorModFile, createSourceModStore } from "./SourceModStore.ts";
 import { reviewedRevision, reviewedRevisions, reviewedT3Mods } from "./ReviewedT3Mods.ts";
 import { sourceModKey, formatModPackageMarkdown } from "./SourceModPackage.ts";
 

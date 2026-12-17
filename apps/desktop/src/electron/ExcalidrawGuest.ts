@@ -19,7 +19,12 @@ function installDrawing(origin: string, url: string) {
     // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
     target = available() ? crypto.randomUUID() : null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
-    port?.postMessage({ type: "canvas", target, codeWindow: !!codeWindowApi() });
+    // Which elements the board holds, so a reload of the same drawing can be told from another.
+    const ids = target && readScene ? readScene().map((item) => item.id) : undefined;
+    let hash = 0;
+    for (const char of ids?.join(",") ?? "") hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
+    const fingerprint = ids && ids.length + ":" + (hash >>> 0).toString(16);
+    port?.postMessage({ type: "canvas", target, codeWindow: !!codeWindowApi(), fingerprint });
     syncSelection();
   };
 
@@ -100,6 +105,107 @@ function installDrawing(origin: string, url: string) {
     const rx = (right - cx) * cos + (bottom - cy) * sin;
     const ry = (right - cx) * sin + (bottom - cy) * cos;
     return { left: cx - rx, right: cx + rx, top: cy - ry, bottom: cy + ry };
+  }
+
+  const fonts: Record<number, string> = {
+    1: "Virgil",
+    2: "Helvetica",
+    3: "Cascadia",
+    5: "Excalifont",
+    6: "Nunito",
+    7: "Lilita One",
+    8: "Comic Shanns",
+    9: "Liberation Sans",
+  };
+  let pen: { font: string; measureText(text: string): { width: number } } | null | undefined;
+  const measure = (line: string, item: SceneElement) => {
+    const size = item.fontSize ?? 20;
+    pen ??=
+      typeof document.createElement === "function"
+        ? document.createElement("canvas").getContext?.("2d")
+        : null;
+    if (!pen) return line.length * size * 0.6;
+    pen.font = `${size}px "${fonts[item.fontFamily ?? 5] ?? "Excalifont"}", Xiaolai, "Segoe UI Emoji", sans-serif`;
+    return pen.measureText(line).width;
+  };
+
+  // Greedy whole-word wrap: explicit line breaks stay, a word is never split. Null when a single
+  // word is wider than the room, so the caller can shrink the font instead.
+  function wrapWords(source: string, item: SceneElement, max: number) {
+    const lines: string[] = [];
+    for (const paragraph of source.split("\n")) {
+      let current = "";
+      for (const word of paragraph.split(" ")) {
+        if (measure(word, item) > max) return null;
+        const joined = current ? current + " " + word : word;
+        if (current && measure(joined, item) > max) {
+          lines.push(current);
+          current = word;
+        } else current = joined;
+      }
+      lines.push(current);
+    }
+    return lines;
+  }
+
+  // A card is one filled rectangle holding one multi-line text inset inside it. If a measured line
+  // runs past the right edge, widen the card; if a neighbour is in the way, reflow the text on word
+  // boundaries inside the card instead, shrinking the font only for a word that cannot fit. The
+  // surroundings never move. Anything ambiguous, bound or crowded is left exactly as sent.
+  function fitCardText(batch: SceneElement[], scene: SceneElement[]) {
+    const changed = new Map<SceneElement, SceneElement>();
+    const filled = batch.filter(
+      (e) => e.type === "rectangle" && e.backgroundColor && e.backgroundColor !== "transparent",
+    );
+    const inside = (e: SceneElement, card: SceneElement) =>
+      e.x >= card.x && e.x < card.x + card.width && e.y >= card.y && e.y < card.y + card.height;
+    for (const text of batch) {
+      const source = text.originalText ?? text.text ?? "";
+      if (text.type !== "text" || text.containerId || !source.includes("\n")) continue;
+      const cards = filled.filter(
+        (card) => inside(text, card) && text.y + text.height <= card.y + card.height,
+      );
+      const card = cards[0];
+      if (!card || cards.length > 1 || card.boundElements?.length) continue;
+      if (batch.some((e) => e !== text && e.type === "text" && inside(e, card))) continue;
+      const inset = Math.max(text.x - card.x, 8);
+      const longest = Math.max(...source.split("\n").map((line) => measure(line, text)));
+      if (text.x + longest + inset <= card.x + card.width) continue;
+      const free = (box: Box, was: Box) =>
+        ![...batch, ...scene].some(
+          (e) => e !== card && e !== text && overlaps(box, bounds(e)) && !overlaps(was, bounds(e)),
+        );
+      const was = bounds(card);
+      const wider = { ...card, width: text.x + longest + inset - card.x };
+      if (free(bounds(wider), was)) {
+        changed.set(card, wider);
+        continue;
+      }
+      if (text.textAlign && text.textAlign !== "left") continue;
+      const inner = card.width - (text.x - card.x) - inset;
+      const start = text.fontSize ?? 20;
+      for (let size = start; size >= Math.max(12, Math.round(start * 0.6)); size--) {
+        const sized = { ...text, fontSize: size };
+        const lines = wrapWords(source, sized, inner);
+        if (!lines) continue;
+        const height = lines.length * size * (text.lineHeight ?? 1.25);
+        const need = text.y + height + 8 - (card.y + card.height);
+        const taller = need > 0 ? { ...card, height: card.height + need } : card;
+        if (need > 0 && !free(bounds(taller), was)) continue;
+        const joined = lines.join("\n");
+        changed.set(text, {
+          ...text,
+          fontSize: size,
+          text: joined,
+          originalText: joined,
+          width: Math.max(...lines.map((line) => measure(line, sized)), 1),
+          height,
+        });
+        if (taller !== card) changed.set(card, taller);
+        break;
+      }
+    }
+    return batch.map((e) => changed.get(e) ?? e);
   }
 
   type Placement = NonNullable<typeof EditorContent.Type.placement>;
@@ -228,7 +334,13 @@ function installDrawing(origin: string, url: string) {
         offsetLeft: number;
         offsetTop: number;
         viewBackgroundColor?: string;
+        width?: number;
+        height?: number;
       };
+      scrollToContent?(
+        target: SceneElement[],
+        options: { fitToViewport?: boolean; viewportZoomFactor?: number; maxZoom?: number },
+      ): void;
       scene: {
         getSelectedElements(state: unknown): Position[];
         getNonDeletedElements(): SceneElement[];
@@ -272,27 +384,6 @@ function installDrawing(origin: string, url: string) {
       // Rewritten text gets the layout a native edit gives it: measured in the editor's font,
       // wrapped to its shape, which grows to fit (Excalidraw 0.18 bound-text geometry).
       const pad = 5;
-      const fonts: Record<number, string> = {
-        1: "Virgil",
-        2: "Helvetica",
-        3: "Cascadia",
-        5: "Excalifont",
-        6: "Nunito",
-        7: "Lilita One",
-        8: "Comic Shanns",
-        9: "Liberation Sans",
-      };
-      let pen: { font: string; measureText(text: string): { width: number } } | null | undefined;
-      const measure = (line: string, item: SceneElement) => {
-        const size = item.fontSize ?? 20;
-        pen ??=
-          typeof document.createElement === "function"
-            ? document.createElement("canvas").getContext?.("2d")
-            : null;
-        if (!pen) return line.length * size * 0.6;
-        pen.font = `${size}px "${fonts[item.fontFamily ?? 5] ?? "Excalifont"}", Xiaolai, "Segoe UI Emoji", sans-serif`;
-        return pen.measureText(line).width;
-      };
       const wrap = (text: string, item: SceneElement, max: number) =>
         text.split("\n").flatMap((line) => {
           const lines: string[] = [];
@@ -662,6 +753,36 @@ function installDrawing(origin: string, url: string) {
       const tag = crypto.randomUUID();
       batchTag = tag;
       readScene = () => editor.scene.getNonDeletedElements();
+      // The batch lands at scene coordinates, which can be off screen or under the bottom toolbar.
+      // Bring it into view at the person's zoom, zooming out only to fit, and back in on a board
+      // saved zoomed far out (up to 100%).
+      const toolbar = 96;
+      const reveal = (known: Set<string>) => {
+        const added = editor.scene.getNonDeletedElements().filter((e) => !known.has(e.id));
+        const { width, height } = editor.state;
+        if (!added.length || !width || !height || typeof editor.scrollToContent !== "function")
+          return;
+        const view = editor.state;
+        const box = batchBounds(added);
+        const left = -view.scrollX;
+        const top = -view.scrollY;
+        const room = Math.max(height - toolbar, 1);
+        const inside =
+          box.left >= left &&
+          box.top >= top &&
+          box.right <= left + width / view.zoom.value &&
+          box.bottom <= top + room / view.zoom.value;
+        const tiny = view.zoom.value < 0.5;
+        if (inside && !tiny) return;
+        editor.scrollToContent(added, {
+          fitToViewport:
+            tiny ||
+            (box.right - box.left) * view.zoom.value > width * 0.9 ||
+            (box.bottom - box.top) * view.zoom.value > room * 0.9,
+          viewportZoomFactor: 0.85,
+          maxZoom: tiny ? 1 : view.zoom.value,
+        });
+      };
       editor.addElementsFromPasteOrLibrary = (options) => {
         const first = options.elements[0];
         const marker = first?.customData?.drawingBatch;
@@ -673,10 +794,13 @@ function installDrawing(origin: string, url: string) {
           return insert.call(editor, options);
         const request = marker === tag ? undefined : pending;
         if (marker !== tag && (marker !== request?.tag || request.verify || !available())) return;
-        const elements = [{ ...first, customData: undefined }, ...options.elements.slice(1)].map(
-          restoreBoundPoints,
-        );
         const existing = editor.scene.getNonDeletedElements();
+        const elements = fitCardText(
+          [{ ...first, customData: undefined }, ...options.elements.slice(1)].map(
+            restoreBoundPoints,
+          ),
+          existing,
+        );
         const batch = batchBounds(elements);
         const { left, right, top, bottom } = batch;
         let x = (left + right) / 2;
@@ -705,7 +829,11 @@ function installDrawing(origin: string, url: string) {
             );
           };
         } else {
-          if (!existing.length) return insert.call(editor, { ...options, elements });
+          if (!existing.length) {
+            const lone = insert.call(editor, { ...options, elements });
+            reveal(new Set());
+            return lone;
+          }
           let ceiling = Infinity;
           let collides = false;
           for (const item of existing) {
@@ -716,7 +844,8 @@ function installDrawing(origin: string, url: string) {
           if (collides) y += ceiling - bottom - 32;
         }
         const { zoom, scrollX, scrollY, offsetLeft, offsetTop } = editor.state;
-        return insert.call(editor, {
+        const known = new Set(existing.map((e) => e.id));
+        const placed = insert.call(editor, {
           ...options,
           elements,
           position: {
@@ -724,6 +853,8 @@ function installDrawing(origin: string, url: string) {
             clientY: (y + scrollY) * zoom.value + offsetTop,
           },
         });
+        reveal(known);
+        return placed;
       };
     }
     // On Mac both bracket actions match Cmd+Option and the editor cancels

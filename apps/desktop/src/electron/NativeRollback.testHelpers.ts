@@ -67,3 +67,36 @@ export async function checkNativeRollback(
   expect((await source.edition())?.appPath).toBe(previous);
   expect((await source.status()).commit).toBe(originalCommit);
 }
+
+export async function checkNativeDiscard(
+  source: {
+    diff(): Promise<string>;
+    preview(patch: string): Promise<{ readonly editionId: string }>;
+    discard(reviewedPatch?: string): Promise<void>;
+    status(): Promise<{ changed: boolean; previewReady: boolean }>;
+    previewEdition(): Promise<{ appPath: string } | null>;
+  },
+  trackedFile: string,
+  untrackedFile: string,
+  draftContent: string,
+  untrackedContent: string,
+) {
+  const original = await NodeFSP.readFile(trackedFile, "utf8");
+  await NodeFSP.writeFile(trackedFile, draftContent);
+  const patch = await source.diff();
+  await source.preview(patch);
+  // Adding an unseen file after review must block a reviewed discard without losing work.
+  await NodeFSP.writeFile(untrackedFile, untrackedContent);
+  await expect(source.discard(patch)).rejects.toThrow(/moved after review/);
+  expect(await NodeFSP.readFile(trackedFile, "utf8")).toBe(draftContent);
+  expect(await NodeFSP.readFile(untrackedFile, "utf8")).toBe(untrackedContent);
+  expect(await source.previewEdition()).not.toBeNull();
+
+  // Re-reviewing with the latest patch succeeds and removes both tracked and untracked drafts.
+  const latestPatch = await source.diff();
+  await source.discard(latestPatch);
+  expect(await NodeFSP.readFile(trackedFile, "utf8")).toBe(original);
+  await expect(NodeFSP.stat(untrackedFile)).rejects.toThrow();
+  expect(await source.status()).toMatchObject({ changed: false, previewReady: false });
+  expect(await source.previewEdition()).toBeNull();
+}

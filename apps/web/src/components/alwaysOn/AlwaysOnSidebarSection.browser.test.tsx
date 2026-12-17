@@ -1,3 +1,4 @@
+import "~/index.css";
 import { EnvironmentId, ThreadId, type AlwaysOnBot } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -13,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   state: null as unknown,
   openBot: vi.fn(),
-  createAssistant: vi.fn(),
+  upsertBot: vi.fn(),
+  enabled: true,
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -23,12 +25,13 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 vi.mock("../../state/alwaysOn", () => ({
   useAlwaysOn: () => ({
     environmentId: EnvironmentId.make("local"),
-    enabled: true,
+    enabled: mocks.enabled,
     state: mocks.state,
     error: null,
   }),
   useAlwaysOnCommands: () => ({
     feedAction: vi.fn(),
+    upsertBot: mocks.upsertBot,
   }),
   unreadCountForBot: () => 0,
 }));
@@ -36,7 +39,21 @@ vi.mock("../../branding", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../branding")>()),
   IS_AGENT_NATIVE: true,
 }));
-vi.mock("./useCreateAssistant", () => ({ useCreateAssistant: () => mocks.createAssistant }));
+vi.mock("../../state/server", async (original) => {
+  const real = await original<typeof import("../../state/server")>();
+  const { Atom } = await import("effect/reactivity");
+  const allowed = Atom.make(true);
+  return {
+    ...real,
+    serverEnvironment: {
+      ...real.serverEnvironment,
+      upsertAlwaysOnBot: {
+        ...real.serverEnvironment.upsertAlwaysOnBot,
+        permissionAtom: () => allowed,
+      },
+    },
+  };
+});
 vi.mock("./useOpenAlwaysOnBot", () => ({ useOpenAlwaysOnBot: () => mocks.openBot }));
 
 const defaultBot = {
@@ -62,6 +79,7 @@ const secondaryBot = {
 } as AlwaysOnBot;
 
 function setup() {
+  mocks.enabled = true;
   mocks.state = { bots: [defaultBot], feed: [], unreadCount: 0 };
 }
 
@@ -85,8 +103,13 @@ describe("AlwaysOnSidebarSection", () => {
 
   it("keeps quick compose by Search and splits creation actions once an assistant exists", async () => {
     mocks.params = {};
+    await page.viewport(414, 736);
     mocks.state = { bots: [], feed: [], unreadCount: 0 };
-    mocks.createAssistant.mockClear().mockResolvedValue(undefined);
+    mocks.enabled = false;
+    mocks.upsertBot
+      .mockReset()
+      .mockResolvedValue({ _tag: "Success", value: { bot: secondaryBot } });
+    mocks.openBot.mockClear();
     const openChat = vi.fn();
     using stack = new DisposableStack();
     stack.defer(registerMenuAction("chat.new", openChat));
@@ -112,13 +135,22 @@ describe("AlwaysOnSidebarSection", () => {
     expect(openChat).toHaveBeenCalledTimes(2);
     await createMenu.click();
     await page.getByRole("menuitem", { name: "New assistant" }).click();
-    expect(mocks.createAssistant).toHaveBeenCalledOnce();
+    const dialog = page.getByRole("dialog", { name: "New assistant" });
+
+    expect(mocks.upsertBot).not.toHaveBeenCalled();
+    await expect.element(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(mocks.upsertBot).not.toHaveBeenCalled();
 
     await screen.unmount();
-    mocks.state = { bots: [secondaryBot], feed: [], unreadCount: 0 };
+    await page.viewport(1180, 800);
+    mocks.state = { bots: [defaultBot, secondaryBot], feed: [], unreadCount: 0 };
     await using withAssistant = await render(shell());
     const assistants = withAssistant.getByRole("region", { name: "Assistants" });
     expect(assistants).toBeVisible();
+    expect(assistants.getByText("Researcher")).toBeVisible();
+    expect(assistants.getByText("Main assistant")).not.toBeInTheDocument();
     expect(
       withAssistant.getByRole("button", { name: "Create", exact: true }),
     ).not.toBeInTheDocument();
@@ -134,7 +166,21 @@ describe("AlwaysOnSidebarSection", () => {
     await chatPlus?.click();
     await assistants.getByRole("button", { name: "New assistant" }).click();
     expect(openChat).toHaveBeenCalledTimes(3);
-    expect(mocks.createAssistant).toHaveBeenCalledTimes(2);
+    await expect.element(dialog).toBeVisible();
+    expect(mocks.upsertBot).not.toHaveBeenCalled();
+    await dialog.getByRole("textbox", { name: "Assistant name" }).fill("Alex");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(mocks.upsertBot).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "local",
+      input: expect.objectContaining({
+        name: "Alex",
+        proactive: false,
+        allowTeammateMentions: false,
+        wakes: [],
+      }),
+    });
+    expect(mocks.openBot).not.toHaveBeenCalled();
   });
 
   it("opens the selected assistant editor from its row", async () => {

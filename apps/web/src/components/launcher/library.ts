@@ -1,3 +1,4 @@
+import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
@@ -22,12 +23,6 @@ import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { isLocalWebEditable, isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import {
-  clearPrerequisiteError,
-  hasPrerequisiteError,
-  recordPrerequisiteError,
-  registerSourceAppSync,
-} from "./modPrerequisite";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
 import {
   isExternalNativeApp,
@@ -122,8 +117,41 @@ export const univerApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/dream-num/univer",
 };
+const designApps: readonly ArtcraftApp[] = [
+  {
+    id: "openpencil",
+    name: "OpenPencil",
+    get summary() {
+      return m(
+        msg("Turn Figma files into editable layouts, refine components and export React code."),
+      );
+    },
+    get category() {
+      return m(msg("Design", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/open-pencil/open-pencil",
+  },
+  {
+    id: "openslide",
+    name: "Open Slide",
+    get summary() {
+      return m(
+        msg(
+          "Build interactive decks in React, refine individual slides and present from the same project.",
+        ),
+      );
+    },
+    get category() {
+      return m(msg("Presentations", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/open-slide/open-slide",
+  },
+];
 // These apps have no packaged build. Each is built from its pinned source on this device.
-export const isLocalBuildId = (id: string) => id === posthogApp.id || id === univerApp.id;
+export const isLocalBuildId = (id: string) =>
+  id === posthogApp.id || id === univerApp.id || designApps.some((app) => app.id === id);
 export const isLocalBuild = (app: ArtcraftApp) => isLocalBuildId(app.id);
 const skylineApp: ArtcraftApp = {
   id: "skyline",
@@ -314,6 +342,7 @@ export const editors = [
   studioApp,
   plannotator,
   posthogApp,
+  ...designApps,
   ...(univerStoreEnabled ? [univerApp] : []),
   skylineApp,
   opencodeApp,
@@ -326,28 +355,6 @@ export const editors = [
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
-// Old custom surfaces can still open saved recipes. A catalog install never inherits
-// host-drawn grids, guides or device frames from the legacy overlay gallery.
-export function supportsCanvasRecipes(id: string) {
-  return !id.startsWith("photo-copy-") && !editors.some((editor) => editor.id === id);
-}
-export const designMods = [
-  {
-    id: "alignment-grid",
-    name: msg("Alignment grid"),
-    summary: msg("Check spacing against an adjustable grid."),
-  },
-  {
-    id: "layout-guides",
-    name: msg("Layout guides"),
-    summary: msg("Drag guides over the canvas to line things up."),
-  },
-  {
-    id: "device-frame",
-    name: msg("Device frame"),
-    summary: msg("Check your layout at different screen sizes."),
-  },
-] as const;
 export function isAppTab(id: string) {
   return (
     id === "hyperframes" ||
@@ -367,7 +374,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog and Univer open their release build, or build from pinned source on this device.
+  // Local editors open their release build, or build from pinned source on this device.
   if (isLocalBuild(app)) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
@@ -578,12 +585,6 @@ export function subscribeActiveEditor(listener: (id: string | null) => void) {
     previous = session.active;
     listener(previous);
   });
-}
-// Defaults apply only to a record that never existed, so a removed mod stays removed.
-// A PhotoCraft copy opened from FigCraft has no record of its own until PhotoCraft is installed.
-function defaultMods(id: string) {
-  if (id === "figcraft") return ["original-tabs", "agent-mentions"];
-  return id === "photocraft" ? ["agent-mentions"] : [];
 }
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
@@ -1146,7 +1147,7 @@ export function subscribeLauncherControl(
       previous.environmentId !== environmentId
     )
       previous = undefined;
-    const matches = !install.mods.includes("independent-theme");
+    const matches = runtimeModEnabled(runtimeMods.theme, install.mods);
     if (action !== "inspect") {
       if (!previous || command.target !== previous.target) return { status: "stale_target" };
       const next = action === "undo" ? previous.undo : command.enabled;
@@ -1182,7 +1183,7 @@ export function subscribeLauncherControl(
       status: "ok",
       target: previous.target,
       canUndo: previous.undo !== undefined,
-      matchTheme: !previous.install.mods.includes("independent-theme"),
+      matchTheme: runtimeModEnabled(runtimeMods.theme, previous.install.mods),
     };
   });
 }
@@ -1190,8 +1191,15 @@ export function subscribeLauncherControl(
 // An optional mod can be picked before its app finishes opening. Share the
 // verified setup result without waiting for dismissal of the optional screen.
 const openingForMods = new Map<string, { promise: Promise<boolean>; jobs: Set<string> }>();
+const prerequisiteErrors = new Map<string, string>();
 
-registerSourceAppSync(async (appId: string) => {
+export function consumePrerequisiteError(appId: string): string | undefined {
+  const reason = prerequisiteErrors.get(appId);
+  prerequisiteErrors.delete(appId);
+  return reason;
+}
+
+export async function syncInstalledSourceApp(appId: string): Promise<void> {
   if (session.library.installed[appId]) return;
   const app = editors.find((candidate) => candidate.id === appId);
   if (!app || !canOpenSourceEdition(app)) return;
@@ -1202,7 +1210,7 @@ registerSourceAppSync(async (appId: string) => {
     version: status.activeVersion ?? status.version ?? "web",
     checkedAt: Date.now(),
   });
-});
+}
 
 // Only the optional choices made during this acquisition belong to its first chat.
 export function pendingAppSetup(appId: string, jobId?: string) {
@@ -1235,14 +1243,14 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
     });
     return acquireForMod(app, signal);
   }
-  clearPrerequisiteError(app.id);
+  prerequisiteErrors.delete(app.id);
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
   await acquire(app, action, undefined, false, undefined, signal);
   if (signal.aborted) return false;
   if (session.library.installed[app.id]) return true;
   // Source-only apps without a published stock archive defer their first build to
   // ReviewedInstaller so mod Get runs one checksum-pinned build with no modal prompt.
-  return !app.web && !app.url && canOpenSourceEdition(app) && !hasPrerequisiteError(app.id);
+  return !app.web && !app.url && canOpenSourceEdition(app) && !prerequisiteErrors.has(app.id);
 }
 
 async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
@@ -1627,7 +1635,7 @@ export async function acquire(
     });
     if (prerequisite) {
       const reason = formatLauncherError(error, "");
-      if (reason) recordPrerequisiteError(app.id, reason);
+      if (reason) prerequisiteErrors.set(app.id, reason);
       return patch({ busy: null });
     }
     if (requestedFrom !== selection) return patch({ busy: null });

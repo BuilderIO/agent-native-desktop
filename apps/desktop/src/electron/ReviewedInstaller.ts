@@ -1,7 +1,15 @@
 import * as Schema from "effect/Schema";
 import { trackLocalModWork } from "./LocalModActivity.ts";
-import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
+import type { ReviewedFailure } from "@t3tools/contracts";
+import type { createReviewedJobStore, ReviewedJobs } from "./ReviewedJobStore.ts";
+import { reviewedBlock, ReviewedError, reviewedFailure } from "./ReviewedFailure.ts";
+import {
+  ReviewedConflict,
+  ReviewedDraftChanged,
+  type ReviewedChange,
+} from "./ReviewedTransaction.ts";
 
+const isDraftChanged = Schema.is(ReviewedDraftChanged);
 const isReviewedConflict = Schema.is(ReviewedConflict);
 
 type Operation = ReviewedChange["operation"];
@@ -18,6 +26,8 @@ type Task = {
   operation: Operation;
   phase: "waiting" | "preparing" | "building" | "cancelled" | "failed";
   error?: string;
+  failure?: ReviewedFailure;
+  replacementId?: string;
   conflicts?: string[];
 };
 type Batch = {
@@ -36,6 +46,7 @@ type Action =
   | "reviewedRetry";
 
 export function createReviewedInstaller(driver: {
+  jobs?: ReturnType<typeof createReviewedJobStore>;
   catalog(): Promise<ReviewedItem[]>;
   prepare(appId: string, signal: AbortSignal): Promise<void>;
   apply(appId: string, change: ReviewedChange): Promise<void>;
@@ -61,18 +72,55 @@ export function createReviewedInstaller(driver: {
   const settled = (operation: Operation, row: ReviewedItem | undefined) =>
     (operation === "install" || operation === "remove") &&
     row?.installed === (operation === "install");
+  let restored = false;
+  // Only an explicit retry can resume a matching install or update. A later Remove or
+  // Undo can refer to entirely different work, so never persist those operations.
+  function save() {
+    if (closed || !driver.jobs || !restored) return;
+    const rows: ReviewedJobs[number][] = [];
+    for (const [id, task] of tasks) {
+      if (
+        task.phase === "cancelled" ||
+        (task.operation !== "install" && task.operation !== "update")
+      )
+        continue;
+      rows.push({
+        id,
+        phase: task.phase,
+        ...(task.replacementId && { replacementId: task.replacementId }),
+        ...(task.failure && { failure: task.failure }),
+      });
+    }
+    return driver.jobs.save(rows);
+  }
   function refresh() {
     refreshing ??= driver
       .catalog()
-      .then((rows) => {
+      .then(async (rows) => {
         items = rows;
+        if (!restored && driver.jobs) {
+          for (const saved of await driver.jobs.read()) {
+            const row = find(saved.id);
+            if (!row || row.drift || row.installed !== !!saved.replacementId) continue;
+            if (saved.replacementId && row.replacement?.id !== saved.replacementId) continue;
+            tasks.set(saved.id, {
+              operation: saved.replacementId ? "update" : "install",
+              ...(saved.replacementId && { replacementId: saved.replacementId }),
+              phase: "failed",
+              failure: saved.failure ?? { kind: "unknown" },
+            });
+          }
+          restored = true;
+        }
         for (const [id, task] of tasks) {
           if (
-            (task.operation === "update" && !find(id)?.replacement) ||
+            !find(id) ||
+            (task.operation === "update" && find(id)?.replacement?.id !== task.replacementId) ||
             (task.phase === "failed" && settled(task.operation, find(id)))
           )
             tasks.delete(id);
         }
+        await save();
       })
       .finally(() => {
         refreshing = undefined;
@@ -82,6 +130,7 @@ export function createReviewedInstaller(driver: {
   function status() {
     return {
       reviewedStatus: {
+        ...(driver.jobs && { hostRecovery: true }),
         busy: busy(),
         canRetry: [...tasks.values()].some((t) => !pending(t)),
         items: items.map(({ patch: _patch, replacement, ...item }) => {
@@ -92,6 +141,7 @@ export function createReviewedInstaller(driver: {
             ...(task ? { operation: task.operation } : {}),
             canAdapt: !item.installed && !!(item.drift || task?.conflicts),
             phase: task?.phase ?? (item.installed ? "installed" : "idle"),
+            ...(task?.failure ? { failure: task.failure } : {}),
             ...(task?.error ? { error: task.error } : {}),
           };
         }),
@@ -109,13 +159,19 @@ export function createReviewedInstaller(driver: {
     reserved += charge;
     try {
       if ((await driver.freeBytes()) < reserved)
-        throw new Error("Not enough free space. Free space and retry this install.");
+        throw new ReviewedError(
+          "disk-space",
+          "Not enough free space. Free space and retry this install.",
+        );
       signal.throwIfAborted();
       await driver.prepare(appId, signal);
       const build = compiler.then(async () => {
         signal.throwIfAborted();
         if ((await driver.freeBytes()) < 512_000_000)
-          throw new Error("Not enough free space to build. Free space and retry.");
+          throw new ReviewedError(
+            "disk-space",
+            "Not enough free space to build. Free space and retry.",
+          );
         signal.throwIfAborted();
         if (operation === "install") {
           for (const [id, task] of tasks) {
@@ -129,9 +185,11 @@ export function createReviewedInstaller(driver: {
         }
         batch.ids.sort();
         const patches = batch.ids.map((id) => {
-          tasks.set(id, { operation, phase: "building" });
+          tasks.set(id, { ...tasks.get(id)!, phase: "building" });
           return { ...find(id)! };
         });
+        if (driver.jobs) await save();
+        signal.throwIfAborted();
         await driver.apply(appId, {
           operation,
           patches,
@@ -172,10 +230,16 @@ export function createReviewedInstaller(driver: {
         tasks.set(
           id,
           signal.aborted
-            ? { operation, phase: "waiting" }
+            ? { ...tasks.get(id)!, phase: "waiting" }
             : {
                 operation,
                 phase: "failed",
+                ...(operation === "update" && { replacementId: find(id)!.replacement!.id }),
+                failure: isReviewedConflict(error)
+                  ? { kind: "conflict" }
+                  : isDraftChanged(error)
+                    ? { kind: "draft-changed" }
+                    : reviewedFailure(error),
                 ...(operation === "install" && isReviewedConflict(error)
                   ? { conflicts: batch.ids }
                   : {}),
@@ -187,6 +251,7 @@ export function createReviewedInstaller(driver: {
       reserved -= charge;
       running.delete(appId);
       start();
+      if (driver.jobs) await save();
       settleIdle(appId);
     }
   }
@@ -245,6 +310,7 @@ export function createReviewedInstaller(driver: {
         tasks.set(id, { operation: task.operation, phase: "cancelled" });
         if (batch?.ids.includes(id)) batch.controller.abort();
       }
+      await save();
       return status();
     }
     if (refreshing) await refreshing;
@@ -279,7 +345,7 @@ export function createReviewedInstaller(driver: {
       if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
       if (operation === "update" && (!row.installed || !row.replacement))
-        throw new Error("This update is no longer available. Refresh the catalog.");
+        throw reviewedBlock("stale-revision");
       const activeBatch = running.get(row.appId);
       if (operation !== "install" && activeBatch && !activeBatch.controller.signal.aborted)
         throw new Error("Wait for this app to finish.");
@@ -292,9 +358,14 @@ export function createReviewedInstaller(driver: {
         if (prev?.phase === "failed") tasks.delete(row.id);
         continue;
       }
-      tasks.set(row.id, { operation, phase: "waiting" });
+      tasks.set(row.id, {
+        operation,
+        phase: "waiting",
+        ...(operation === "update" && { replacementId: row.replacement!.id }),
+      });
     }
     start();
+    if (driver.jobs) await save();
     return status();
   }
   return {
@@ -307,6 +378,7 @@ export function createReviewedInstaller(driver: {
     },
     clearFailure(ids: readonly string[]) {
       for (const id of ids) if (tasks.get(id)?.phase === "failed") tasks.delete(id);
+      void save();
     },
     active: (id: string) => running.has(id),
     // Resolves once no batch is running for the app, including any queued batch that follows it.
@@ -328,6 +400,7 @@ export function createReviewedInstaller(driver: {
       untrack();
       for (const batch of running.values()) batch.controller.abort();
       for (const appId of idleWaiters.keys()) settleIdle(appId);
+      return driver.jobs?.drain();
     },
   };
 }

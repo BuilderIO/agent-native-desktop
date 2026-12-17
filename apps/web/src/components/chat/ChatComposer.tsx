@@ -136,6 +136,7 @@ import {
   useRetainedContextPayloads,
 } from "./composerContextUndo";
 import { ComposerBanner } from "./ComposerBanner";
+import { AppSelectionChip } from "./AppSelectionChip";
 import { ComposerSurface } from "./ComposerSurface";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -413,6 +414,9 @@ export interface ChatComposerProps {
   isPreparingWorktree: boolean;
   canSteer: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
+  appSelectionScope?: string | null;
+  appSelectionWorkspaceKey?: string | null;
+  appSelectionLauncher?: boolean;
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
@@ -4003,6 +4007,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   onSelect={onSelectComposerItemStable}
                 />
               </DeferredComposerCommandMenuLayer>
+
+              {props.appSelectionScope ? (
+                <AppSelectionChip
+                  key={`selection:${props.appSelectionScope}`}
+                  scope={props.appSelectionScope}
+                  launcher={props.appSelectionLauncher === true}
+                  workspaceKey={props.appSelectionWorkspaceKey ?? null}
+                />
+              ) : null}
 
               {!isComposerCollapsedMobile &&
                 activeEditingQueuedAttachments !== null &&

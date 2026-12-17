@@ -7,9 +7,23 @@ export const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
 
 export type EditorProtection = { readonly title: string; readonly known: boolean };
 
-/** Editors that may hold work without telling the host: stock FigCraft, PhotoCraft and its copies. */
+const SILENT = new Set([
+  "figcraft",
+  "photocraft",
+  "wordcraft",
+  "pdfcraft",
+  "gridcraft",
+  "deckcraft",
+  "openpencil",
+  "openslide",
+]);
+
+/**
+ * Editors that may hold work without telling the host: the Craft apps, PhotoCraft's copies, and the
+ * source-built OpenPencil and Open Slide, which keep their unsaved state private.
+ */
 export function reportsNothing(id: string) {
-  return id === "figcraft" || id === "photocraft" || id.startsWith("photo-copy-");
+  return SILENT.has(id) || id.startsWith("photo-copy-");
 }
 
 /**

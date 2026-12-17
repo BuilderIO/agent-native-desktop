@@ -49,11 +49,13 @@ function editor(id: string) {
   const api = (
     win as EventTarget & {
       agentNative: {
-        comment: (name: string, doc: string, thread: string, text: string) => void;
-        response: (doc: string, thread: string) => string;
+        comment: (name: string, doc: string, thread: string, text: string, page?: string) => void;
+        response: (doc: string, thread: string, page?: string) => string;
+        suggestedColor: (doc: string, id: string) => string | undefined;
         saveDocument: (name: string, data: Uint8Array) => boolean;
         saveResult: () => string;
         selected: (raw: string) => void;
+        layers: (raw: string) => void;
         selection: (item: unknown) => void;
         takeContent: (key: string) => string | undefined;
         finishContent: (ok: boolean, key: string) => void;
@@ -65,7 +67,11 @@ function editor(id: string) {
   return {
     connect() {
       const postMessage = vi.fn();
-      const port = { postMessage, close: vi.fn(), onmessage: (_event: { data: unknown }) => {} };
+      const port = {
+        postMessage,
+        close: vi.fn(),
+        onmessage: (_event: { data: unknown }): unknown => undefined,
+      };
       win.dispatchEvent(
         Object.assign(new Event("message"), {
           source: parent,
@@ -96,6 +102,12 @@ function editor(id: string) {
         postMessage,
         request,
         api,
+        read: () => {
+          api.takeContent("false:7:1");
+          const target = postMessage.mock.calls.findLast(([m]) => m.type === "canvas")![0].target;
+          postMessage.mockClear();
+          port.onmessage({ data: { type: "readElements", id: "read", target, expires: 200 } });
+        },
         receive: (data: unknown) => port.onmessage({ data }),
       };
     },
@@ -343,6 +355,42 @@ it("shares the selected FigCraft layer's current solid fill with a pin in the sa
   expect(request).not.toHaveBeenCalled();
 });
 
+it.each(["unchanged", "edited", "deleted", "reused on another page"])(
+  "routes a late FigCraft answer after a page switch when the pin is %s",
+  async (state) => {
+    const { receive, api, postMessage, request } = editor("figcraft").connect();
+    receive({ type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] });
+    api.selection({ documentId: "7", id: "2", kind: "frame", metadata: { count: 1 } });
+    const text = "@Local Suggest a color";
+    api.comment("Local", "7", "1", text, "10");
+    const message = postMessage.mock.calls.at(-1)![0];
+    receive({ type: "result", id: message.id, ok: true });
+
+    api.selection({ documentId: "7", id: "3", kind: "frame", metadata: { count: 1 } });
+    const original = { id: 1, text: state === "edited" ? "Never mind" : text, replies: [] };
+    const current = { id: state === "reused on another page" ? 1 : 2, text, replies: [] };
+    const replies: unknown[] = [];
+    request.mockImplementation(async (_, input) => {
+      const { command, params } = input as { command: string; params: { page?: string } };
+      if (command === "comment.list") {
+        const pins = state === "unchanged" || state === "edited" ? [original] : [];
+        if (params.page === "10") return { comments: pins };
+        return { comments: params.page === "all" ? [current, ...pins] : [current] };
+      }
+      if (command === "comment.reply") replies.push(params);
+    });
+    expect(api.response("7", "1", "10")).toContain("Local");
+    expect(api.response("7", "1", "11")).toBe("");
+    const answer = "Try #123456";
+    await receive({ type: "reply", deliveryId: message.mention.deliveryId, text: answer });
+    expect(api.response("7", "1", "10")).toBe("");
+    const live = state === "unchanged";
+    expect(replies).toEqual(live ? [{ id: 1, author: "Local (assistant)", text: answer }] : []);
+    expect(api.suggestedColor("7", "2")).toBe(live ? "#123456" : undefined);
+    expect(api.suggestedColor("7", "3")).toBeUndefined();
+  },
+);
+
 it.each(editors)(
   "%s forwards only the addressed comment and writes the answer to its original thread",
   async (id) => {
@@ -367,10 +415,9 @@ it.each(editors)(
       .mockResolvedValueOnce({ comments: [{ id: 1, text, replies: [] }] })
       .mockResolvedValueOnce({});
     const reply = { type: "reply", deliveryId: message.mention.deliveryId, text: "Try violet." };
-    receive(reply);
-    receive(reply);
+    await Promise.all([receive(reply), receive(reply)]);
     if (id === "figcraft") {
-      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      expect(request).toHaveBeenCalledTimes(2);
       expect(request).toHaveBeenLastCalledWith("engine.execute", {
         document: 7,
         command: "comment.reply",
@@ -586,5 +633,90 @@ it.each(editors)("%s accepts named frame groups only on an open FigCraft canvas"
     expect(canvasMessage().sameSnapshot).toBe(true);
     api.takeContent("false:0:2:1:3"); // Undo changes the document snapshot.
     expect(canvasMessage().sameSnapshot).toBe(false);
+  }
+});
+
+it("reads every FigCraft object with its own exact size, clipped and off-screen ones included", async () => {
+  const { read, postMessage, request } = editor("figcraft").connect();
+  const node = (id: string, w: number, h: number, x: number, y: number, more: object = {}) => ({
+    id,
+    name: `Node ${id}`,
+    type: "RECTANGLE",
+    x,
+    y,
+    width: w,
+    height: h,
+    absoluteBounds: { x, y, width: w, height: h },
+    ...more,
+  });
+  request.mockResolvedValue({
+    pages: [
+      {
+        name: "Page 1",
+        children: [
+          node("1:1", 800, 600, 0, 0, {
+            type: "FRAME",
+            clip: true,
+            children: [node("1:2", 120, 80, 10, 10), node("1:3", 89, 109, 5000, 4000)],
+          }),
+        ],
+      },
+      { name: "Page 2", children: [node("2:1", 10, 20, 0, 0)] },
+    ],
+  });
+  read();
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
+  expect(request).toHaveBeenCalledWith(
+    "document.inspect",
+    expect.objectContaining({ depth: 16, allPages: true }),
+  );
+  const reply = postMessage.mock.calls.at(-1)![0];
+  expect(reply).toMatchObject({ type: "editResult", id: "read", ok: true });
+  expect(reply.data.available).toBe(true);
+  expect(reply.data.elements.map((e: { id: string }) => e.id)).toEqual([
+    "1:1",
+    "1:2",
+    "1:3",
+    "2:1",
+  ]);
+  const second = reply.data.elements.find((e: { id: string }) => e.id === "1:3");
+  expect(second).toMatchObject({
+    width: 89,
+    height: 109,
+    x: 5000,
+    y: 4000,
+    page: "Page 1",
+    depth: 1,
+  });
+  expect(reply.data.elements[0]).toMatchObject({ clip: true, width: 800, height: 600 });
+});
+
+it("fails a FigCraft read closed when the document cannot be inspected", async () => {
+  const { read, postMessage, request } = editor("figcraft").connect();
+  request.mockRejectedValue(new Error("busy"));
+  read();
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
+  expect(postMessage.mock.calls.at(-1)![0]).toMatchObject({ type: "editResult", ok: false });
+});
+
+it("accepts a PhotoCraft layer snapshot only for the active document and canvas", () => {
+  const snapshot = {
+    available: true,
+    documentId: "7",
+    elements: [
+      { id: "2", width: 240, height: 240, selected: true },
+      { id: "3", x: 5000, selected: false },
+    ],
+  };
+  for (const stale of ["document", "canvas", null]) {
+    const { api, select, read, postMessage } = editor("photocraft").connect();
+    select("7");
+    read();
+    if (stale === "document") select("8");
+    if (stale === "canvas") api.takeContent("false:7:2");
+    api.layers(JSON.stringify(snapshot));
+    expect(postMessage.mock.calls.at(-1)![0]).toMatchObject(
+      stale ? { ok: false } : { ok: true, data: snapshot },
+    );
   }
 });

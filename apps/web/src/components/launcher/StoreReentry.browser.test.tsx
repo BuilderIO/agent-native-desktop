@@ -102,7 +102,7 @@ it.each(["slow", "failed"])(
     };
     const login = screen.getByText(/Sign in to a built-in app/);
     try {
-      await expect.element(login).not.toBeInTheDocument();
+      await expect.element(login).toBeVisible();
       await expect.element(button("Get Old patch")).toBeVisible();
       await button("Get Inbox").click();
       await expect
@@ -115,7 +115,7 @@ it.each(["slow", "failed"])(
       await expect
         .element(screen.getByRole("progressbar", { name: "Installing… Inbox" }))
         .toBeVisible();
-      await expect.element(login).not.toBeInTheDocument();
+      await expect.element(login).toBeVisible();
       await expect.element(button("Get Inbox")).not.toBeInTheDocument();
       await expect.element(button("Get Old patch")).not.toBeInTheDocument();
       await filter("Squoosh");

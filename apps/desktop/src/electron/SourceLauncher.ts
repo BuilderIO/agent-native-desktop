@@ -4,6 +4,7 @@ import {
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
+import type { LauncherPackageUpgrade } from "./LauncherPackages.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { publishModRepository } from "./ModRepository.ts";
@@ -57,6 +58,7 @@ import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
+import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   editorPatchIntents,
@@ -106,8 +108,12 @@ import {
   type SourceModAppId,
   type SourceModPackage,
 } from "./SourceModPackage.ts";
-import { createEditorModFile } from "./EditorModFile.ts";
-import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
+import {
+  createEditorModFile,
+  createSourceModStore,
+  validate,
+  type SourceMod,
+} from "./SourceModStore.ts";
 import {
   standaloneAppPath,
   standaloneDataRoot,
@@ -167,13 +173,62 @@ async function chooseFolder(
   return result.canceled ? undefined : result.filePaths[0];
 }
 
-async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents) {
-  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
-    import("electron"),
-    import("../i18n/messages.ts"),
-  ]);
+// A window the user hid (Cmd+H) keeps the request waiting rather than declining it; the sheet
+// opens when the window is next shown. Closing the window or cancelling the request ends the wait.
+function waitUntilShown(parent: Electron.BrowserWindow, signal?: AbortSignal) {
+  return new Promise<boolean>((resolve) => {
+    const finish = (shown: boolean) => {
+      parent.off("show", onShow);
+      parent.off("closed", onClosed);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(shown);
+    };
+    const onShow = () => finish(!parent.isDestroyed() && parent.isFocusable());
+    const onClosed = () => finish(false);
+    const onAbort = () => finish(false);
+    parent.on("show", onShow);
+    parent.on("closed", onClosed);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
+async function showSetupDialog(
+  options: Electron.MessageBoxOptions,
+  owner?: Electron.WebContents,
+  signal?: AbortSignal,
+) {
+  const { BrowserWindow, dialog } = await import("electron");
   if (owner?.isDestroyed()) return false;
   const parent = owner && BrowserWindow.fromWebContents(owner);
+  if (parent && !parent.isDestroyed()) {
+    // A window that cannot take focus is kept out of reach on purpose, so decline: nothing is
+    // installed without the user seeing and approving this prompt.
+    if (!parent.isFocusable()) return false;
+    // A hidden window is not brought to the front for the sheet; wait until the user shows it.
+    if (!parent.isVisible() && !parent.isMinimized() && !(await waitUntilShown(parent, signal)))
+      return false;
+    // A sheet on a minimized or background window is never seen, so bring its window forward first.
+    if (parent.isMinimized()) parent.restore();
+    parent.show();
+    parent.focus();
+  }
+  if (signal?.aborted) return false;
+  const aborted = new Promise<false>((resolve) =>
+    signal?.addEventListener("abort", () => resolve(false), { once: true }),
+  );
+  const shown = (
+    parent
+      ? dialog.showMessageBox(parent, { ...options, ...(signal ? { signal } : {}) })
+      : dialog.showMessageBox(options)
+  ).then((result) => result.response === 0 && !owner?.isDestroyed());
+  // The native box can outlive the request where it does not honour the signal.
+  return Promise.race([shown, aborted]);
+}
+
+async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents, signal?: AbortSignal) {
+  const { m } = await import("../i18n/messages.ts");
+  if (owner?.isDestroyed()) return false;
   const tools = plan.tools.length
     ? m(msg("Download {tools} ({size} MB) for this app only."), {
         tools: plan.tools.join(", "),
@@ -196,19 +251,12 @@ async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents) {
     defaultId: 0,
     cancelId: 1,
   };
-  const result = await (parent
-    ? dialog.showMessageBox(parent, options)
-    : dialog.showMessageBox(options));
-  return result.response === 0 && !owner?.isDestroyed();
+  return showSetupDialog(options, owner, signal);
 }
 
-async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
-  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
-    import("electron"),
-    import("../i18n/messages.ts"),
-  ]);
+async function confirmGitDesktopSetup(owner?: Electron.WebContents, signal?: AbortSignal) {
+  const { m } = await import("../i18n/messages.ts");
   if (owner?.isDestroyed()) return false;
-  const parent = owner && BrowserWindow.fromWebContents(owner);
   const options: Electron.MessageBoxOptions = {
     type: "question",
     message: m(msg("Set up Agent Native Git?")),
@@ -229,30 +277,7 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
     defaultId: 0,
     cancelId: 1,
   };
-  const result = await (parent
-    ? dialog.showMessageBox(parent, options)
-    : dialog.showMessageBox(options));
-  return result.response === 0 && !owner?.isDestroyed();
-}
-
-// A window the user hid (Cmd+H) keeps the request waiting rather than declining it; the sheet
-// opens when the window is next shown. Closing the window or cancelling the request ends the wait.
-function waitUntilShown(parent: Electron.BrowserWindow, signal?: AbortSignal) {
-  return new Promise<boolean>((resolve) => {
-    const finish = (shown: boolean) => {
-      parent.off("show", onShow);
-      parent.off("closed", onClosed);
-      signal?.removeEventListener("abort", onAbort);
-      resolve(shown);
-    };
-    const onShow = () => finish(!parent.isDestroyed() && parent.isFocusable());
-    const onClosed = () => finish(false);
-    const onAbort = () => finish(false);
-    parent.on("show", onShow);
-    parent.on("closed", onClosed);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    if (signal?.aborted) onAbort();
-  });
+  return showSetupDialog(options, owner, signal);
 }
 
 async function confirmEditorSetup(
@@ -260,12 +285,8 @@ async function confirmEditorSetup(
   owner?: Electron.WebContents,
   signal?: AbortSignal,
 ) {
-  const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
-    import("electron"),
-    import("../i18n/messages.ts"),
-  ]);
+  const { m } = await import("../i18n/messages.ts");
   if (owner?.isDestroyed()) return false;
-  const parent = owner && BrowserWindow.fromWebContents(owner);
   const tools = plan.tools.length
     ? m(msg("Download {tools} ({size} MB) for this app only."), {
         tools: plan.tools.join(", "),
@@ -295,29 +316,7 @@ async function confirmEditorSetup(
     defaultId: 0,
     cancelId: 1,
   };
-  if (parent && !parent.isDestroyed()) {
-    // A window that cannot take focus is kept out of reach on purpose, so decline: nothing is
-    // installed without the user seeing and approving this prompt.
-    if (!parent.isFocusable()) return false;
-    // A hidden window is not brought to the front for the sheet; wait until the user shows it.
-    if (!parent.isVisible() && !parent.isMinimized() && !(await waitUntilShown(parent, signal)))
-      return false;
-    // A sheet on a minimized or background window is never seen, so bring its window forward first.
-    if (parent.isMinimized()) parent.restore();
-    parent.show();
-    parent.focus();
-  }
-  if (signal?.aborted) return false;
-  const aborted = new Promise<false>((resolve) =>
-    signal?.addEventListener("abort", () => resolve(false), { once: true }),
-  );
-  const shown = (
-    parent
-      ? dialog.showMessageBox(parent, { ...options, ...(signal ? { signal } : {}) })
-      : dialog.showMessageBox(options)
-  ).then((result) => result.response === 0 && !owner?.isDestroyed());
-  // The native box can outlive the request where it does not honour the signal.
-  return Promise.race([shown, aborted]);
+  return showSetupDialog(options, owner, signal);
 }
 
 function resolveBundledEditorDir(
@@ -370,7 +369,6 @@ export const sourceRequest = Schema.Struct({
     "reviewedAdapt",
     "reviewedApply",
     "reviewedInspect",
-    "reviewedStage",
     "reviewedDiscard",
     "reviewedList",
     "reviewedInstall",
@@ -422,7 +420,6 @@ export const sourceRequest = Schema.Struct({
     "editorInstall",
     "editorReview",
     "sourceDraft",
-    "editorStageReviewed",
     "editorApplyDraft",
     "applyDraft",
     "editorPreview",
@@ -1295,6 +1292,7 @@ export function createSourceLauncher(
     return info.bavail * info.bsize;
   }
   const installer = createReviewedInstaller({
+    jobs: createReviewedJobStore(root),
     catalog: trustedMods,
     freeBytes,
     prepare: prepareReviewed,
@@ -1654,6 +1652,7 @@ export function createSourceLauncher(
     {
       action,
       authorized,
+      background,
       requestId,
       repo,
       revision,
@@ -1757,7 +1756,6 @@ export function createSourceLauncher(
       action === "reviewedAdapt" ||
       action === "reviewedApply" ||
       action === "reviewedInspect" ||
-      action === "reviewedStage" ||
       action === "reviewedDiscard"
     ) {
       if (!owner || owner.isDestroyed() || !id || adapting.has(id))
@@ -1876,15 +1874,15 @@ export function createSourceLauncher(
             new Set(rows.filter((row) => row.appId === "t3" && row.installed).map((row) => row.id)),
           );
         }
-        if ((result.staged || result.applied) && previous) {
-          installer.clearFailure(result.applied ? [id] : selected);
+        if (result.applied && previous) {
+          installer.clearFailure([id]);
           candidates.delete(id);
           await NodeFS.promises
             .rm(previous.copy.workspace, { recursive: true, force: true })
             .catch(() => undefined);
         }
         if (result.applied) return { applied: true };
-        return { patch: result.patch, staged: result.staged, workspace: result.workspace };
+        return { patch: result.patch };
       } finally {
         adapting.delete(id);
       }
@@ -2024,7 +2022,7 @@ export function createSourceLauncher(
       const status = await gitDesktop.status();
       if (!status.installed && status.supported) {
         // The build downloads pinned source and runs its install scripts on this Mac.
-        if (!(await confirmGitDesktopSetup(owner))) return { git: status };
+        if (!(await confirmGitDesktopSetup(owner, warnings.signal))) return { git: status };
       }
       return { git: await gitDesktop.install() };
     }
@@ -2043,7 +2041,7 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         const ready = await gitSource.prepare(async () => {
-          const approved = !disposed && (await confirmGitDesktopSetup(owner));
+          const approved = !disposed && (await confirmGitDesktopSetup(owner, warnings.signal));
           cancelled = !approved || disposed;
           return !cancelled;
         });
@@ -2069,7 +2067,7 @@ export function createSourceLauncher(
       return { gitSource: await gitSource.status() };
     }
     if (action === "gitSourceDiscard") {
-      await gitSource.discard();
+      await gitSource.discard(reviewedPatch);
       return { gitSource: await gitSource.status() };
     }
     if (action === "gitSourceRollback") {
@@ -2102,7 +2100,7 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         const ready = await appflowySource.prepare(async (plan) => {
-          const approved = !disposed && (await confirmEditorSetup(plan, owner));
+          const approved = !disposed && (await confirmEditorSetup(plan, owner, warnings.signal));
           cancelled = !approved || disposed;
           return !cancelled;
         });
@@ -2124,7 +2122,7 @@ export function createSourceLauncher(
       return { appflowySource: await appflowySource.status() };
     }
     if (action === "appflowySourceDiscard") {
-      await appflowySource.discard();
+      await appflowySource.discard(reviewedPatch);
       return { appflowySource: await appflowySource.status() };
     }
     if (action === "appflowySourceRollback") {
@@ -2173,7 +2171,7 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         const ready = await dbeaverSource.prepare(async (plan) => {
-          const approved = !disposed && (await confirmEditorSetup(plan, owner));
+          const approved = !disposed && (await confirmEditorSetup(plan, owner, warnings.signal));
           cancelled = !approved || disposed;
           return !cancelled;
         });
@@ -2194,7 +2192,7 @@ export function createSourceLauncher(
       return { dbeaverSource: await dbeaverSource.status() };
     }
     if (action === "dbeaverSourceDiscard") {
-      await dbeaverSource.discard();
+      await dbeaverSource.discard(reviewedPatch);
       return { dbeaverSource: await dbeaverSource.status() };
     }
     if (action === "dbeaverSourceRollback") {
@@ -2475,8 +2473,10 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(id!, async (plan) => {
             // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
             // pinned, profile-local setup runs without asking, as a reviewed Get does.
+            // A background request is never one the person just made, so it always asks.
             if (
               authorized &&
+              !background &&
               (action === "editorInstall" || action === "editorPrepare") &&
               editorSourceById(plan.appId)
             ) {
@@ -2553,11 +2553,6 @@ export function createSourceLauncher(
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
           return withEditionUrl(await editorEditions.installBase(id!));
-        }
-        case "editorStageReviewed": {
-          const ready = await prepareEditorSource();
-          if (ready.setupIssue) return ready;
-          return { patch: await editorEditions.stageReviewed(id) };
         }
         case "editorReview": {
           if (await editorEditions.reviewNeedsTools(id)) {
@@ -2779,7 +2774,8 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         await editions.ensureTools(async (plan) => {
-          const approved = !closeRequested && !disposed && (await confirmSetup(plan, owner));
+          const approved =
+            !closeRequested && !disposed && (await confirmSetup(plan, owner, warnings.signal));
           cancelled = !approved || closeRequested || disposed;
           if (!cancelled) reportPreparing();
           return !cancelled;
@@ -3216,11 +3212,7 @@ export function createSourceLauncher(
   return {
     handle,
     serve: (request: Request) => apps.serve(request),
-    async beforeEditorUpgrade(context: {
-      readonly id: string;
-      readonly from: { readonly version: string; readonly sha256: string };
-      readonly to: { readonly version: string; readonly sha256: string };
-    }) {
+    async beforeEditorUpgrade(context: LauncherPackageUpgrade) {
       if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return;
       const current = await editorEditions.status(context.id);
@@ -3236,7 +3228,7 @@ export function createSourceLauncher(
       // Do not advance the package past an edition whose automatic replay is paused.
       if (current.saved && current.updatePending && (await builds.paused(context.id)))
         throw new Error("Resume automatic builds or update the saved edition in Mods first.");
-      await editorEditions.upgrade(context.id, true);
+      await editorEditions.upgrade(context.id, context.automatic);
     },
     async beforeEditorRollback(context: {
       readonly id: string;
@@ -3311,12 +3303,13 @@ export function createSourceLauncher(
     async dispose() {
       disposed = true;
       warnings.abort();
+      for (const pending of approvals.values()) pending.abort();
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
       clearTimeout(staleRefresh);
       editorEditions.stopBuilds();
-      installer.close();
+      await installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(
         [...candidates.values()].map(({ copy }) =>

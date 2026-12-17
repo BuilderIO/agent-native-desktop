@@ -8,8 +8,10 @@ export const emptyDiscoverIds = ["excalidraw", "photocraft", "hyperframes", "fig
 const desktopPitches = {
   memos: msg("Capture an idea now. Find it later by tag."),
   comfyui: msg("Build an image workflow one node at a time."),
+  openpencil: msg("Design screens and .fig files on a local canvas."),
   univer: msg("Turn a range of cells into a formula."),
   "code-server": msg("Edit code and run a terminal in one tab."),
+  openslide: msg("Build React slide decks with your coding agent."),
   openclaw: msg("Follow your agent from prompt to tool call."),
   ghostty: msg("Split your terminal into panes."),
   syncthing: msg("Sync folders directly between your devices."),

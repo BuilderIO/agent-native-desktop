@@ -35,6 +35,8 @@ const copy = (unsaved: string | null = null): Frame => ({
   unsaved,
 });
 
+const craft = (id: string, unsaved: string | null = null): Frame => ({ id, title: id, unsaved });
+
 /** Each query takes the next reply; the last one repeats. */
 function host(...replies: Reply[]) {
   let calls = 0;
@@ -99,6 +101,12 @@ describe("quit with unsaved editors", () => {
     ["stock FigCraft that reports nothing", [figcraft(null)]],
     ["an active photo copy", [copy()]],
     ["a background photo copy", [figcraft(), photocraft("false"), copy()]],
+    ["a WordCraft document that reports nothing", [craft("wordcraft")]],
+    ["a background PdfCraft document that reports nothing", [figcraft(), craft("pdfcraft")]],
+    ["a GridCraft workbook that reports nothing", [craft("gridcraft")]],
+    ["a DeckCraft deck that reports nothing", [craft("deckcraft")]],
+    ["an OpenPencil design that reports nothing", [craft("openpencil")]],
+    ["a background Open Slide deck that reports nothing", [figcraft(), craft("openslide")]],
   ] as const)("warns that %s may have unsaved changes", async (_name, frames) => {
     host([...frames]);
     const cancel = choose(0);
@@ -126,6 +134,16 @@ describe("quit with unsaved editors", () => {
         "FigCraft has changes that are not saved. Selection.png may also have changes",
       ),
     });
+  });
+
+  it("trusts the other crafts once they report their own state", async () => {
+    host([craft("wordcraft", "false"), craft("gridcraft", "false"), craft("deckcraft", "false")]);
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(true);
+    expect(box).not.toHaveBeenCalled();
+    host([craft("deckcraft", "true")]);
+    expect(await confirmQuit()).toBe(false);
+    expect(asked(box)).toMatchObject({ message: "Quit with unsaved changes?" });
   });
 
   it("trusts a PhotoCraft frame that starts reporting its own state", async () => {
@@ -252,6 +270,8 @@ describe("window close with unsaved editors", () => {
     ["a background photo copy", [figcraft(), copy()]],
     ["stock FigCraft that reports nothing", [figcraft(null)]],
     ["a dirty FigCraft document", [figcraft("true")]],
+    ["an OpenPencil design that reports nothing", [craft("openpencil")]],
+    ["an Open Slide deck that reports nothing", [craft("openslide")]],
   ] as const)(
     "keeps the window with %s on Cancel and closes it after Discard",
     async (_name, frames) => {

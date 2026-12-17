@@ -14,7 +14,7 @@ import {
   type AppFlowySourceExec,
 } from "./AppFlowySource.ts";
 import { APPFLOWY_EDITION_BUNDLE_ID } from "./AppFlowyApp.ts";
-import { checkNativeRollback } from "./NativeRollback.testHelpers.ts";
+import { checkNativeDiscard, checkNativeRollback } from "./NativeRollback.testHelpers.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cleanupDirs: string[] = [];
@@ -524,6 +524,13 @@ describe("AppFlowy Get", () => {
     expect((await source.edition())!.appPath).toBe(activeBefore);
     await source.discard();
 
+    await checkNativeDiscard(
+      source,
+      NodePath.join(repo, LIB, "home.dart"),
+      NodePath.join(repo, LIB, "extra.dart"),
+      "const home = 'guard';\n",
+      "const extra = 1;\n",
+    );
     await checkNativeRollback(source, base, NodePath.join(repo, LIB, "home.dart"), "AppFlowy");
   });
 });

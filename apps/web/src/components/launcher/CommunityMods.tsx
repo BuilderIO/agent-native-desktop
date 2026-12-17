@@ -1,3 +1,4 @@
+import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
 import { ScreenshotGallery } from "./StoreGallery";
 import { ReviewedProgress } from "./ReviewedProgress";
@@ -98,9 +99,8 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                   <ReviewedProgress label={gt("Preparing…")} name={m.listing.title} />
                 ) : (
                   reviewTarget(m) && (
-                    <Button
-                      size="sm-pill"
-                      variant="secondary"
+                    <StoreActionButton
+                      installed={false}
                       aria-label={gt("Get {name}", { name: m.listing.title })}
                       disabled={preparing !== null}
                       onClick={() => {
@@ -122,7 +122,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                       }}
                     >
                       {gt("Get")}
-                    </Button>
+                    </StoreActionButton>
                   )
                 )
               }

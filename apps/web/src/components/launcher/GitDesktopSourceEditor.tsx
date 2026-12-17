@@ -172,7 +172,7 @@ export function GitDesktopSourceEditor() {
                       ))
                     )
                       return;
-                    const reply = await gitSourceDiscard();
+                    const reply = await gitSourceDiscard(patch || undefined);
                     if (reply.status) setState(reply.status);
                     setPatch("");
                   })

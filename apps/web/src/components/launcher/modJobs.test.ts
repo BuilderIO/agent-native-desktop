@@ -42,6 +42,16 @@ const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
 });
 
 describe("mod jobs", () => {
+  it("uses the typed host failure even when diagnostic text suggests a different cause", () => {
+    const store = createModJobStore(memory());
+    const row = item({ id: "t3:typed" });
+    const job = store.begin([row.id], [row])!;
+    store.observe({
+      busy: false,
+      items: [{ ...row, phase: "failed", error: "fetch failed", failure: { kind: "disk-space" } }],
+    });
+    expect(store.get(job.id)?.failure).toBe("disk-space");
+  });
   it("records the saved version without announcing a live install for a stale guest", () => {
     const storage = memory();
     const store = createModJobStore(storage);

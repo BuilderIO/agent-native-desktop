@@ -126,7 +126,8 @@ export const dbeaverSourcePrepare = () => sourceStatus("dbeaverSourcePrepare");
 export const dbeaverSourcePreview = (reviewedPatch: string) =>
   sourceStatus("dbeaverSourcePreview", reviewedPatch);
 export const dbeaverSourceSave = () => sourceStatus("dbeaverSourceSave");
-export const dbeaverSourceDiscard = () => sourceStatus("dbeaverSourceDiscard");
+export const dbeaverSourceDiscard = (reviewedPatch?: string) =>
+  sourceStatus("dbeaverSourceDiscard", reviewedPatch);
 export const dbeaverSourceRollback = () => sourceStatus("dbeaverSourceRollback");
 
 export async function dbeaverSourceReview(): Promise<string> {

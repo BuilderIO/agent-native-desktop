@@ -25,7 +25,7 @@ export function StoreListingPane(props: Props) {
 }
 function Listing({ id, workspace, close, generate, refresh }: Props & { refresh: () => void }) {
   const gt = useGT();
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<Draft | null>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -45,7 +45,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         const digest = result.proposalDigest;
         if (digest && result.modDraft) setDraft({ kind: "mod", entry: result.modDraft, digest });
         else if (digest && result.listing) setDraft({ kind: "app", app: result.listing, digest });
-        else setError(gt("Ask your agent to prepare a Store listing."));
+        else setDraft(null);
         setReceipt(result.receipt);
         // Already submitted: offering Submit again could upload it twice.
         if (result.receiptError) {
@@ -54,7 +54,10 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         }
       },
       (e) => {
-        if (live) setError(e instanceof Error ? e.message : gt("Could not load the listing."));
+        if (!live) return;
+        const message = formatLauncherError(e, gt("Could not load the listing."));
+        if (!workspace && message === "Add listing.json (at most 16 KiB).") setDraft(null);
+        else setError(message);
       },
     );
     return () => {
@@ -63,7 +66,8 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   }, [id, workspace, gt]);
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved";
-  const publishMod = draft?.kind === "mod" && receipt?.status === "approved" && !receipt.repo;
+  const isMod = draft?.kind === "mod";
+  const publishMod = isMod && receipt?.status === "approved" && !receipt.repo;
   async function saveDetails(data: FormData) {
     if (busy || !workspace || draft?.kind !== "mod") return;
     setOperation("edit");
@@ -98,10 +102,16 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
     try {
       const confirmed = await requestConfirmDialog(
         receipt.repo
-          ? gt(
-              "Withdraw this mod from the Store? Your GitHub repository will stay public. Installed copies will keep working.",
-            )
-          : gt("Withdraw this mod from review? You can submit it again later."),
+          ? isMod
+            ? gt(
+                "Withdraw this mod from the Store? Your GitHub repository will stay public. Installed copies will keep working.",
+              )
+            : gt(
+                "Withdraw this app from the Store? Your GitHub repository will stay public. Installed copies will keep working.",
+              )
+          : isMod
+            ? gt("Withdraw this mod from review? You can submit it again later.")
+            : gt("Withdraw this app from review? You can submit it again later."),
         { variant: "destructive" },
       );
       if (confirmed && button.isConnected) {
@@ -116,7 +126,12 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         else setError(gt("Could not confirm withdrawal. Try again."));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : gt("Could not withdraw this mod."));
+      setError(
+        formatLauncherError(
+          e,
+          isMod ? gt("Could not withdraw this mod.") : gt("Could not withdraw this app."),
+        ),
+      );
     }
     setOperation(undefined);
   }
@@ -145,7 +160,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
       } else if (result.receipt) setReceipt(result.receipt);
       else setError(gt("Could not confirm submission. Try again."));
     } catch (e) {
-      setError(e instanceof Error ? e.message : gt("Submission failed. Try again."));
+      setError(formatLauncherError(e, gt("Submission failed. Try again.")));
     }
     setOperation(undefined);
   }
@@ -276,7 +291,11 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
               )}
             </>
           ) : !error ? (
-            <p role="status">{gt("Loading listing…")}</p>
+            <p role="status">
+              {draft === null
+                ? gt("Ask your agent to prepare a Store listing.")
+                : gt("Loading listing…")}
+            </p>
           ) : null}
           {state && (
             <div role="status" className="space-y-2 rounded-xl border p-4 text-sm">
@@ -297,7 +316,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                           ? gt("Blocked by scan")
                           : gt("Rejected")}
                 </span>
-                {draft?.kind === "mod" && (state === "pending" || state === "approved") && (
+                {isMod && (state === "pending" || state === "approved") && (
                   <Button
                     className="ml-auto"
                     size="sm"
@@ -339,7 +358,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
               {error}
             </p>
           )}
-          {!draft && error && generate}
+          {!draft && (draft === null || error) && generate}
         </div>
       </div>
       <footer className="flex max-h-[65%] shrink-0 flex-wrap items-center justify-between gap-3 overflow-y-auto border-t px-4 py-3">
@@ -382,7 +401,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
             </pre>
           </details>
         )}
-        {(error || (state && workspace)) && !createRepo && !checkLocal && (
+        {(draft === null || error || (state && workspace)) && !createRepo && !checkLocal && (
           <Button variant="outline" disabled={busy} onClick={refresh}>
             {gt("Refresh")}
           </Button>

@@ -10,7 +10,8 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import * as Yauzl from "yauzl";
 import { APPFLOWY_EDITION_BUNDLE_ID, type AppFlowyEdition } from "./AppFlowyApp.ts";
-import { createNativeRollback, type EditionState } from "./NativeRollback.ts";
+import { sourcePathAllowed } from "./SourcePathPolicy.ts";
+import { createNativeEditions, type EditionState } from "./NativeRollback.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -19,6 +20,7 @@ const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
  * work, so its corresponding source is this commit plus the reviewed patches in agent-native/mods/appflowy.
  */
 export const APPFLOWY_SOURCE = {
+  kind: "dart",
   version: "0.15.3",
   license: "AGPL-3.0",
   url: "https://github.com/AppFlowy-IO/AppFlowy.git",
@@ -141,11 +143,7 @@ export interface AppFlowySourceOptions {
 
 /** Source paths an edit may touch: Dart files under the app's lib folder, never generated or build files. */
 export function isEditableAppFlowyPath(path: string) {
-  if (path.includes("..") || path.includes("\\")) return false;
-  if (!APPFLOWY_SOURCE.editableRoots.some((root) => path.startsWith(root))) return false;
-  if (!path.endsWith(".dart")) return false;
-  const name = NodePath.posix.basename(path);
-  return !/\.(?:g|freezed|gen)\.dart$/.test(name) && !path.split("/").includes("generated");
+  return sourcePathAllowed(APPFLOWY_SOURCE, path);
 }
 
 /** The reviewed patch files in name order, or an error when the bundled set is not the reviewed one. */
@@ -231,28 +229,6 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       timeout: 600_000,
     });
     return stdout;
-  }
-
-  async function readEditions(): Promise<EditionState> {
-    try {
-      const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<EditionState>;
-      return {
-        active: typeof parsed.active === "string" ? parsed.active : null,
-        previous: typeof parsed.previous === "string" ? parsed.previous : null,
-        preview: typeof parsed.preview === "string" ? parsed.preview : null,
-        previewDigest: typeof parsed.previewDigest === "string" ? parsed.previewDigest : null,
-        commits: parsed.commits && typeof parsed.commits === "object" ? parsed.commits : {},
-      };
-    } catch {
-      return { active: null, previous: null, preview: null, previewDigest: null, commits: {} };
-    }
-  }
-
-  async function writeEditions(next: EditionState) {
-    await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
-    const temp = NodePath.join(base, `.editions-${NodeCrypto.randomUUID()}.tmp`);
-    await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", mode: 0o600 });
-    await NodeFSP.rename(temp, statePath);
   }
 
   async function checkoutReady() {
@@ -423,14 +399,17 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     return (await git(repoDir, ["diff", "--name-only", "HEAD"])).split("\n").filter(Boolean);
   }
 
-  const nativeRollback = createNativeRollback({
+  const nativeEditions = createNativeEditions({
+    base,
     editionsDir,
+    statePath,
     product: "AppFlowy",
+    commitMessage: "Saved AppFlowy edition",
     checkoutReady,
+    diff,
     git: (args) => git(repoDir, args),
-    writeEditions,
-    dropUnusedEditions,
   });
+  const { readEditions, writeEditions } = nativeEditions;
 
   async function status(): Promise<AppFlowySourceStatus> {
     const prepared = await checkoutReady();
@@ -446,7 +425,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       hasSaved: editions.active !== null,
       previewReady: editions.preview !== null,
       canRollback:
-        !changed && editions.preview === null && (await nativeRollback.targetReady(editions)),
+        !changed && editions.preview === null && (await nativeEditions.targetReady(editions)),
       editableRoots: APPFLOWY_SOURCE.editableRoots,
       missingTools: (await probeTools()).missing,
     };
@@ -735,53 +714,14 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     });
   }
 
-  async function dropUnusedEditions(editions: EditionState) {
-    const keep = new Set([editions.active, editions.previous, editions.preview].filter(Boolean));
-    const entries = await NodeFSP.readdir(editionsDir).catch(() => [] as string[]);
-    await Promise.all(
-      entries
-        .filter((entry) => !keep.has(entry))
-        .map((entry) =>
-          NodeFSP.rm(NodePath.join(editionsDir, entry), { recursive: true, force: true }),
-        ),
-    );
-  }
-
   /** Keeps the previewed build as the edition Launch uses and records its source as a local commit. */
   async function save(): Promise<void> {
-    return serialize(async () => {
-      const editions = await readEditions();
-      if (!editions.preview) throw new Error("Build a preview before saving.");
-      if (digestOf(await diff()) !== editions.previewDigest) {
-        throw new Error("The changes moved after the preview. Build the preview again.");
-      }
-      await git(repoDir, ["add", "-A"]);
-      await git(repoDir, ["commit", "-q", "--allow-empty", "-m", "Saved AppFlowy edition"]);
-      const commit = (await git(repoDir, ["rev-parse", "HEAD"])).trim();
-      const next: EditionState = {
-        active: editions.preview,
-        previous: editions.active,
-        preview: null,
-        previewDigest: null,
-        commits: { ...editions.commits, [editions.preview]: commit },
-      };
-      await writeEditions(next);
-      await dropUnusedEditions(next);
-    });
+    return serialize(() => nativeEditions.save());
   }
 
   /** Drops unsaved edits and any preview, back to the last saved edition (or the reviewed mod). */
-  async function discard(): Promise<void> {
-    return serialize(async () => {
-      const editions = await readEditions();
-      if (await checkoutReady()) {
-        await git(repoDir, ["reset", "-q", "--hard", "HEAD"]);
-        await git(repoDir, ["clean", "-q", "-fd"]);
-      }
-      const next = { ...editions, preview: null, previewDigest: null };
-      await writeEditions(next);
-      await dropUnusedEditions(next);
-    });
+  async function discard(reviewedPatch?: string): Promise<void> {
+    return serialize(() => nativeEditions.discard(reviewedPatch));
   }
 
   /**
@@ -789,7 +729,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
    * starting point and there is no edition to open until you build again. Pages are not rolled back.
    */
   async function rollback(): Promise<void> {
-    return serialize(async () => nativeRollback.rollback(await readEditions()));
+    return serialize(() => nativeEditions.rollback());
   }
 
   async function editionAt(id: string | null): Promise<AppFlowyEdition | null> {
