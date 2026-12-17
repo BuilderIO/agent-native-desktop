@@ -13,7 +13,13 @@ import { readThreadShells, waitForThreadShell } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { launcherThreadDefaults } from "./launcherThreadDefaults";
 
+const fresh = new Set<string>();
 const opening = new Map<string, Promise<ScopedThreadRef>>();
+
+/** True once, right after this app open created its chat; an existing chat is never fresh. */
+export function takeFreshAppThread(ref: ScopedThreadRef) {
+  return fresh.delete(scopedThreadKey(ref));
+}
 
 export function launchTab(key: string): LauncherTabKey | undefined {
   const app = readAppLaunch(key);
@@ -98,6 +104,7 @@ async function findOrCreate(
     rememberAppLaunch(key, { editor: editor.startsWith("photo-copy-") ? "photocraft" : editor });
   }
   if (draft) finalizePromotedDraftThreadByRef(ref);
+  fresh.add(key);
   // Acknowledgement can precede the shell stream. Keep concurrent opens joined until it catches up.
   await waitForThreadShell(ref);
   return ref;
