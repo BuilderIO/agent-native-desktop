@@ -62,7 +62,6 @@ const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
-// @effect-diagnostics-next-line extendsNativeError:off - thrown and caught inside this git workspace code, outside an Effect runtime.
 class UnsavedEditsError extends ReviewedError {
   constructor(message: string) {
     super("unsaved-edits", message);
@@ -88,7 +87,6 @@ export function setupFreeGB(spec: EditorSourceSpec) {
 const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
 
 /** A build refused or stopped to keep free disk space. The kept version and edits are untouched. */
-// @effect-diagnostics-next-line extendsNativeError:off - thrown inside build jobs and across the launcher IPC boundary as a plain Error, outside an Effect runtime.
 export class BuildDiskSpaceError extends ReviewedError {
   constructor(message: string) {
     super("disk-space", message);
