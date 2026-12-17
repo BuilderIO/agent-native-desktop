@@ -129,7 +129,7 @@ it("keeps a saved change pending until the open FigCraft tab activates it", asyn
     await screen.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
-    expect(toast.mock.calls).toEqual([[{ type: "success", title: "Saved" }]]);
+    expect(toast).not.toHaveBeenCalled();
     expect(screen.container.textContent).toContain(
       "Save your work, then close and reopen FigCraft",
     );

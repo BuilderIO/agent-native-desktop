@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./storeLink": {
+      "types": "./src/storeLink.ts",
+      "import": "./src/storeLink.ts"
+    },
     "./framePaint": {
       "types": "./src/framePaint.ts",
       "import": "./src/framePaint.ts"

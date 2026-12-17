@@ -10,7 +10,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
-import { acquire, editors } from "./library";
+import { acquire, editors, requestStoreDetail } from "./library";
 import { LauncherHome } from "./LauncherHome";
 
 const { source, scope, ensure } = vi.hoisted(() => {
@@ -275,4 +275,49 @@ it("keeps the lower Mods carousel distinct and opens its filtered results", asyn
   await userEvent.click(cards[0]!);
   await expect.element(screen.getByRole("searchbox")).not.toHaveValue("");
   await expect.element(lower).not.toBeInTheDocument();
+});
+
+it("copies the public listing by button or shortcut and leaves editable text alone", async () => {
+  directory(async () => ({ mods: [] }));
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  requestStoreDetail({ tab: "apps", app: "calendar" });
+  await using screen = await render(store(entries));
+  const share = screen.getByRole("button", { name: "Share", exact: true });
+  await share.click();
+  expect(write).toHaveBeenCalledExactlyOnceWith(
+    "https://www.agent-native.com/apps/store/calendar/",
+  );
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write).toHaveBeenCalledTimes(2);
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  const search = screen.getByRole("searchbox");
+  await search.fill("photo & art");
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write).toHaveBeenCalledTimes(2);
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write).toHaveBeenLastCalledWith(
+    "https://www.agent-native.com/apps/?tab=apps&q=photo+%26+art",
+  );
+});
+
+it("opens a linked mod without getting it and copies its URL until Back", async () => {
+  directory(async () => ({ mods: [] }));
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  ensure.mockClear();
+  requestStoreDetail({ tab: "mods", mod: "figcraft-agent-mentions" });
+  await using screen = await render(store());
+  const card = screen.getByRole("article", { name: "Agent mentions for FigCraft" });
+  await expect.element(card.getByRole("button", { name: /^(Get|Manage)/ })).toBeEnabled();
+  expect(ensure).not.toHaveBeenCalled();
+  await card.getByRole("button", { name: "Share" }).click();
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write.mock.calls).toEqual([
+    ["https://www.agent-native.com/apps/?tab=mods&mod=figcraft-agent-mentions"],
+    ["https://www.agent-native.com/apps/?tab=mods&mod=figcraft-agent-mentions"],
+  ]);
+  await card.getByRole("button", { name: "Back to mods" }).click();
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write).toHaveBeenLastCalledWith("https://www.agent-native.com/apps/?tab=mods");
 });

@@ -6,7 +6,7 @@ import {
 } from "@agent-native/shell";
 import { Dialog } from "@base-ui/react/dialog";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronLeftIcon, PuzzleIcon } from "lucide-react";
+import { PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -16,6 +16,8 @@ import { StoreGallery, galleryImages } from "./StoreGallery";
 import { GitHubStars, ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
 import { StoreCapability } from "./StoreCapability";
+import { appLink } from "./storeLinks";
+import { StoreDetailHeader } from "./StoreShare";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import { featuredPitch } from "./storeFeatured";
@@ -100,10 +102,7 @@ export function WorkspaceAppDetail({
   const subtitle = useWorkspaceSubtitle();
   return (
     <div className="@container space-y-5">
-      <Button variant="ghost" size="sm" onClick={back}>
-        <ChevronLeftIcon />
-        <T>Back</T>
-      </Button>
+      <StoreDetailHeader back={back} link={appLink(detail.catalogId)} />
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 @md:flex">
         <div className="shrink-0 [&>*]:size-20 [&>span]:rounded-2xl @lg:[&>*]:size-24">
           <AppTile app={detail} />

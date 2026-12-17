@@ -55,6 +55,8 @@ import { isCraft, mixCraft } from "./storeMix";
 import { storeCollections } from "./storeCollections";
 import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
 import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
+import { appLink, collectionLink, storeDestination } from "./storeLinks";
+import { StoreShare, StoreDetailHeader, useStoreCopy } from "./StoreShare";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
@@ -436,10 +438,7 @@ function Detail({
           : gt("Hosted app");
   return (
     <div role="region" aria-label={app.name} className="@container space-y-5">
-      <Button variant="ghost" size="sm" onClick={back}>
-        <ChevronLeftIcon />
-        <T>Back</T>
-      </Button>
+      <StoreDetailHeader back={back} link={appLink(app.id)} />
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 @md:flex">
         <div className="shrink-0 [&>*]:size-20 [&>span]:rounded-2xl @lg:[&>*]:size-24">
           <AppTile app={app} />
@@ -641,6 +640,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
   const inStore = page !== "home";
+  const [destination] = useState(() => storeDestination(requestedDetail));
+  const [mod, setMod] = useState(destination.modId);
   const [back] = useState(() =>
     page === "store" &&
     !requestedDetail &&
@@ -650,10 +651,30 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       : undefined,
   );
   const [tab, setTab] = useState<StoreTab>(
-    back?.tab ?? (page === "mods" ? "mods" : page === "updates" ? "installed" : "discover"),
+    destination.tab ??
+      back?.tab ??
+      (page === "mods" ? "mods" : page === "updates" ? "installed" : "discover"),
   );
   const [selection, setSelection] = useState<App | null>(
-    () => editors.find((app) => app.id === requestedDetail) ?? null,
+    () =>
+      editors.find(
+        (app) =>
+          app.id === destination.appId &&
+          (typeof requestedDetail === "string" ||
+            (canLaunch(app) &&
+              (canGet(app) ||
+                canImportEditor(app) ||
+                opensWebsite(app) ||
+                library.installed[app.id]))),
+      ) ??
+      entries.find(
+        (entry) =>
+          !!destination.appId &&
+          entry.catalogId === destination.appId &&
+          !hiddenFromStore(entry.catalogId) &&
+          hasWorkspaceDetail(entry),
+      ) ??
+      null,
   );
   // A link from elsewhere (the New chat Store preview) opens this app's page first.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request is consumed once the page that honors it has mounted
@@ -671,6 +692,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           (document.activeElement instanceof HTMLElement ? document.activeElement : null),
       };
     }
+    setMod(undefined);
     setSelection(app);
   }
   const detail =
@@ -698,10 +720,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const reviewed = useReviewedMods(
     hasSource && (page === "store" || (!!detail && !("appId" in detail))),
   );
-  const [search, setSearch] = useState(back?.search ?? "");
+  const [search, setSearch] = useState(destination.query ?? back?.search ?? "");
   const [sort, setSort] = useState<StoreSort>(back?.sort ?? "category");
   const appSort = sort === "category" ? "stars" : sort;
-  const [collection, setCollection] = useState<string | null>(back?.collection ?? null);
+  const [collection, setCollection] = useState<string | null>(
+    destination.collection ?? back?.collection ?? null,
+  );
+  const detailLink = detail && appLink("appId" in detail ? detail.catalogId : detail.id);
+  const copy = useStoreCopy(
+    scroller,
+    inStore && !active ? tab : null,
+    detail ? (detailLink ?? collectionLink("apps", "", null)) : undefined,
+    search,
+    collection,
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app route unmounts the Store. Restore its listing before paint.
   useLayoutEffect(() => {
     if (back && scroller.current) scroller.current.scrollTop = back.top;
@@ -1060,7 +1092,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         {cards}
       </section>
     ) : null;
-  return (
+  const content = (
     <div
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
       data-testid="launcher-home"
@@ -1096,7 +1128,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     <Input
                       type="search"
                       value={search}
-                      onChange={(e) => setSearch(e.currentTarget.value)}
+                      onChange={(e) => {
+                        setMod(undefined);
+                        setSearch(e.currentTarget.value);
+                      }}
                       placeholder={
                         inStore && tab === "mods" ? gt("Search mods") : gt("Search apps")
                       }
@@ -1117,6 +1152,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   size="sm-pill"
                   variant={tab === id ? "secondary" : "ghost-muted"}
                   onClick={() => {
+                    setMod(undefined);
                     setTab(id);
                     setCollection(null);
                   }}
@@ -1459,5 +1495,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         </div>
       </main>
     </div>
+  );
+  return (
+    <StoreShare
+      value={
+        inStore
+          ? { copy, mod, clearMod: () => setMod(undefined), filter: destination.filter }
+          : null
+      }
+    >
+      {content}
+    </StoreShare>
   );
 }

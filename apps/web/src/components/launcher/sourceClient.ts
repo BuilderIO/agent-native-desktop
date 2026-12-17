@@ -124,6 +124,8 @@ type Request = {
   command?: BuildCommand;
   /** A prerequisite Get stages the runtime without opening an app. */
   background?: boolean;
+  /** A Get, or a chat edit in Auto mode, prepares an editor's source without a setup prompt. */
+  authorized?: boolean;
   requestId?: string;
   deferMacAgents?: boolean;
   ids?: readonly string[];

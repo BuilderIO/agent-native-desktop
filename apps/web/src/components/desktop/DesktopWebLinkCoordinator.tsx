@@ -10,6 +10,7 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { readAppShortcutLink } from "@t3tools/shared/appShortcutLink";
 import { readDesktopOnboardingResume } from "@t3tools/shared/labsDesktopOnboarding";
+import { readStoreLink } from "@t3tools/shared/storeLink";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { useRouter } from "@tanstack/react-router";
@@ -28,6 +29,8 @@ import { connectPairing } from "../../connection/onboarding";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
+import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
+import { requestStoreDetail } from "../launcher/library";
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
@@ -219,7 +222,14 @@ export function DesktopWebLinkCoordinator() {
     }
   });
 
+  const navigateToLauncher = useNavigateToLauncher();
   const openLink = useEffectEvent(async (url: string) => {
+    const store = readStoreLink(url);
+    if (store) {
+      await navigateToLauncher("store");
+      requestStoreDetail(store);
+      return;
+    }
     const onboardingResume = readDesktopOnboardingResume(url);
     if (onboardingResume !== null) {
       if (!openWorkspaceAppLink(onboardingResume)) reportFailure(onboardingResume);

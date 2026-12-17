@@ -1,3 +1,4 @@
+import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
@@ -486,7 +487,7 @@ type Session = {
   modsBesideChat: boolean;
   requestedMod: SourceMod | null;
   // An app page the Store opens with, set by a link from outside the Store.
-  requestedDetail: string | null;
+  requestedDetail: string | StoreLink | null;
   requestedModDigest?: string | undefined;
   // The "+" tab: an empty right pane that offers apps. Any navigation to an app or page closes it.
   pickerOpen: boolean;
@@ -801,7 +802,7 @@ export function selectLauncherPage(page: LauncherPage) {
   patch({ page, visit: session.visit + 1, error: "", pickerOpen: false, requestedDetail: null });
 }
 // The Store opens on this app's page. Navigating to the launcher index shows it.
-export function requestStoreDetail(id: string | null) {
+export function requestStoreDetail(id: string | StoreLink | null) {
   patch({
     page: "store",
     visit: session.visit + 1,
@@ -1441,7 +1442,11 @@ export async function acquire(
     }
     if (!stockReady && action === "get" && isLocalBuild(app)) {
       // The build can reject with compiler output containing local paths.
-      const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
+      const installed = await source({
+        action: "editorInstall",
+        id: app.id,
+        authorized: true,
+      }).catch(() => {
         throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
       });
       if (installed.setupIssue === "cancelled") {
@@ -1463,7 +1468,11 @@ export async function acquire(
       sourceEditable &&
       (action === "get" || (action === "open" && !app.url))
     ) {
-      const prepared = await source({ action: "editorPrepare", id: app.id });
+      const prepared = await source({
+        action: "editorPrepare",
+        id: app.id,
+        ...(action === "get" ? { authorized: true } : {}),
+      });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
         trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });

@@ -629,7 +629,8 @@ it("shows the optional installs in the first editor chat without creating anothe
     expect(ids).toHaveLength(2);
     for (const id of ids) expect(modJobStore.get(id)?.thread).toEqual(ref);
     expect(useLauncherThreads.getState().get(scopedThreadKey(ref))?.chat).toBe(true);
-    await vi.waitFor(() => expect(app.container.textContent).toContain("Installed Palette"));
+    // The chat holds the job without announcing it.
+    expect(app.container.textContent).not.toContain("Installed Palette");
     expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
   } finally {
     closeEditor(photo.id);

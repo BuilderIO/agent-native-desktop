@@ -369,3 +369,16 @@ it("holds a launch PR link with Local environment disabled until discovery settl
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith(pullRequestView);
   expect(state.openScratchProject).not.toHaveBeenCalled();
 });
+
+it("routes a Store link to the launcher without opening a guest, conversation, or browser", async () => {
+  setup();
+  state.browserEnabled = true;
+  await using _coordinator = await mount("agentnative-app://store/app/figcraft");
+  await vi.waitFor(() =>
+    expect(state.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/", search: {}, hash: "store" }),
+  );
+  expect(state.openBrowser).not.toHaveBeenCalled();
+  expect(state.openLink).not.toHaveBeenCalled();
+  expect(state.openScratchProject).not.toHaveBeenCalled();
+  expect(state.confirm).not.toHaveBeenCalled();
+});

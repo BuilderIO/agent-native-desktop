@@ -414,7 +414,7 @@ it.each(["excalidraw", "squoosh", "super-productivity"])(
     }
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
     await library.acquire(app, "get");
-    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id });
+    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id, authorized: true });
     expect(library.activeEditor()).toBe(id);
     expect(saved().installed[id].mods).toEqual([]);
   },
