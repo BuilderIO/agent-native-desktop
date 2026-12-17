@@ -3146,6 +3146,7 @@ export function WorkspaceAppSurface({
     key: string;
     message: string;
     canRetry?: boolean;
+    crashed?: boolean;
   } | null>(null);
   const [result, setResult] = useState<{
     key: string;
@@ -3738,6 +3739,7 @@ export function WorkspaceAppSurface({
         key,
         message: `${guestDisplayName()} stopped unexpectedly.`,
         canRetry: true,
+        crashed: true,
       });
     };
     guest.addEventListener("render-process-gone", crashed);
@@ -3894,6 +3896,14 @@ export function WorkspaceAppSurface({
       guestReloaders.delete(guest);
     };
   }, [retry]);
+  // A crashed pane that is showing has nothing else to use, so Retry takes the keyboard. A pane
+  // behind another one waits until it is shown rather than taking focus from the active app.
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const focusRetry = viewError?.key === key && viewError.crashed === true && active && visible;
+  useEffect(() => {
+    // The composer, a text field and an open dialog or menu keep the keyboard, as they do for the app.
+    if (focusRetry && appFocusBlock(document) === null) retryButtonRef.current?.focus();
+  }, [focusRetry]);
   const errorMessage =
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
   // Dismissing New tab must not hand the keyboard to a guest covered by Retry.
@@ -4078,7 +4088,7 @@ export function WorkspaceAppSurface({
           >
             <p>{errorMessage}</p>
             {errorRetryable ? (
-              <button type="button" onClick={retry} className={retryButton}>
+              <button ref={retryButtonRef} type="button" onClick={retry} className={retryButton}>
                 Retry
               </button>
             ) : null}
