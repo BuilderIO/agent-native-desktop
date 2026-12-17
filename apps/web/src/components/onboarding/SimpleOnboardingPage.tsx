@@ -7,6 +7,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthProvidersManageScope,
   ProviderDriverKind,
   type EnvironmentId,
   type ProviderAuthState,
@@ -36,11 +37,14 @@ import {
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { ensureLocalApi } from "../../localApi";
+import { getOnboardingProviderState } from "../../onboarding/providerReadiness.logic";
 import {
+  claudeUpdateCanRunModel,
   currentOnboardingAuth,
   deriveOnboardingPlanSummary,
   formatInstallProgressPercent,
   resolvePreferredModelSelectionForPlan,
+  sameClaudeAccount,
   type OnboardingChoice,
   type OnboardingPlanId,
   type OnboardingPlanSummary,
@@ -53,10 +57,18 @@ import {
   providersIgnoringCheckedAtAtom,
   serverEnvironment,
 } from "../../state/server";
-import { readPreparedConnection } from "../../state/session";
+import {
+  readEnvironmentScope,
+  readPreparedConnection,
+  useEnvironmentScope,
+} from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { BuilderIO, ClaudeAI, OpenAI } from "../Icons";
+import {
+  isProviderSettingsUpdateCandidate,
+  isProviderUpdateActive,
+} from "../ProviderUpdateLaunchNotification.logic";
 import {
   formatDesktopCallbackError,
   readCodexSetupMode,
@@ -183,12 +195,13 @@ export function SimpleOnboardingPage({
 
   const summaries = (["chatgpt", "claude"] as const).map((plan) => {
     const started = startedCliPlans.get(plan);
-    return deriveOnboardingPlanSummary(
+    const summary = deriveOnboardingPlanSummary(
       plan,
       started ? providers.filter((provider) => provider.instanceId === started) : providers,
       providerInstances,
       defaultModelSelection?.instanceId,
     );
+    return started && !summary.provider ? { ...summary, instanceId: started } : summary;
   });
 
   const finishingRef = useRef(false);
@@ -339,7 +352,7 @@ export function SimpleOnboardingPage({
                     });
                     setActivePlan(null);
                   }}
-                  onConnected={() => void advanceAfterPlan(summary)}
+                  onConnected={(verified) => void advanceAfterPlan(verified ?? summary)}
                   onChooseAnother={activePlan === plan ? undefined : () => setActivePlan(null)}
                 />
               </div>
@@ -413,7 +426,9 @@ function PlanChoiceButton({
             ? summary.email
               ? gt("Connected as {email}", { email: summary.email })
               : gt("Connected")
-            : copy.subtitle}
+            : summary.status === "update"
+              ? gt("Claude Code needs an update")
+              : copy.subtitle}
         </span>
       </span>
       {connected ? (
@@ -537,7 +552,7 @@ function CliPlanConnectStep({
   readonly instanceConfig: ProviderInstanceConfig | undefined;
   readonly onBack: () => void;
   readonly onCancel: () => void;
-  readonly onConnected: () => void;
+  readonly onConnected: (verified?: OnboardingPlanSummary) => void;
   readonly onChooseAnother: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -559,6 +574,8 @@ function CliPlanConnectStep({
   const completeAuth = useAtomCommand(serverEnvironment.completeProviderAuth, commandOptions);
   const cancelAuth = useAtomCommand(serverEnvironment.cancelProviderAuth, commandOptions);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, commandOptions);
+  const updateProvider = useAtomCommand(serverEnvironment.updateProvider, commandOptions);
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
 
   const codexNeedsManagedSwitch =
     plan === "chatgpt" &&
@@ -567,7 +584,9 @@ function CliPlanConnectStep({
   const canQuerySetup = !codexNeedsManagedSwitch && provider?.setup?.canAuthenticate === true;
 
   const installQuery = useEnvironmentQuery(
-    canQuerySetup ? serverEnvironment.providerInstallState(target) : null,
+    canQuerySetup || provider?.setup?.canInstall
+      ? serverEnvironment.providerInstallState(target)
+      : null,
     messages,
   );
   const authQuery = useEnvironmentQuery(
@@ -583,8 +602,15 @@ function CliPlanConnectStep({
   const authUrl = settleAuthorizationPage(auth, auth?.flowId ?? null);
 
   const [step, setStep] = useState<
-    "preparing" | "installing" | "signing-in" | "finishing" | "error"
+    | "preparing"
+    | "installing"
+    | "updating"
+    | "checking-claude"
+    | "signing-in"
+    | "finishing"
+    | "error"
   >("preparing");
+  const [initialProvider] = useState(provider);
   const [error, setError] = useState<string | null>(null);
   const [fallbackOpen, setFallbackOpen] = useState(false);
   const [manualInput, setManualInput] = useState("");
@@ -711,7 +737,130 @@ function CliPlanConnectStep({
     }
   };
 
+  const setupFailed = (message: string) => {
+    setError(message);
+    setStep("error");
+  };
+
+  const install = async (signal: AbortSignal) => {
+    setStep("installing");
+    const started = await runCommand(
+      () => startInstall(target),
+      gt("Could not start the download. Please try again."),
+    );
+    if (!started || signal.aborted) return false;
+    const ready =
+      settleProviderInstall(started, null) ??
+      (await waitForQuerySettled({
+        registry: appAtomRegistry,
+        atom: serverEnvironment.providerInstallState(target),
+        settle: (current) => settleProviderInstall(started, current),
+        signal,
+      }));
+    if (signal.aborted) return false;
+    if (!ready) setupFailed(gt("Could not finish downloading. Please try again."));
+    return ready;
+  };
+
+  const claudeBusy =
+    step === "updating" ||
+    step === "checking-claude" ||
+    (plan === "claude" && step === "installing");
+  const managed = installation?.source === "managed";
+  const canUpdate =
+    provider &&
+    canManage &&
+    !isProviderUpdateActive(provider) &&
+    (managed
+      ? provider.setup?.canInstall
+      : isProviderSettingsUpdateCandidate(provider) && claudeUpdateCanRunModel(provider));
+  const checkingFailed = gt("Could not check Claude Code. Check your connection and try again.");
+  const updateFailed = gt("Claude Code still needs an update. Please try again.");
+  const claudePending = useRef(false);
+
+  // Only an explicit click can update an installed copy. The config stream can report
+  // ready during maintenance, before the command has actually verified the executable.
+  const prepareClaude = (action: "update" | "install" | "check") => {
+    if (claudePending.current || !provider) return;
+    const original = initialProvider ?? provider;
+    const stillSelected = () => {
+      const live = appAtomRegistry
+        .get(providersIgnoringCheckedAtAtom(environmentId))
+        .find((entry) => entry.instanceId === instanceId);
+      return live && sameClaudeAccount(original, live);
+    };
+    if (!stillSelected()) return setupFailed(checkingFailed);
+    claudePending.current = true;
+    startedRef.current = true;
+    const signal = beginOperation();
+    setError(null);
+    setStartedAuth(null);
+    const run = async () => {
+      if (action !== "check") {
+        if (
+          !readEnvironmentScope(environmentId, AuthProvidersManageScope) ||
+          (action === "update" && !canUpdate) ||
+          (action === "install" &&
+            (!provider.setup?.canInstall || installation?.source === "local"))
+        ) {
+          return setupFailed(gt("This account cannot be connected here right now."));
+        }
+        if (action === "install" || managed) {
+          if (!(await install(signal))) return;
+        } else {
+          setStep("updating");
+          const result = await runCommand(
+            () =>
+              updateProvider({ environmentId, input: { provider: provider.driver, instanceId } }),
+            updateFailed,
+          );
+          if (!result || signal.aborted) return;
+          const updated = result.providers.find((entry) => entry.instanceId === instanceId);
+          // "unchanged" also covers a partial upgrade that still trails latest.
+          const status = updated?.updateState?.status;
+          if (
+            !updated ||
+            !sameClaudeAccount(original, updated) ||
+            (status !== "succeeded" && status !== "unchanged")
+          )
+            return setupFailed(updateFailed);
+        }
+      }
+      if (signal.aborted) return;
+      if (!stillSelected()) return setupFailed(checkingFailed);
+      setStep("checking-claude");
+      const result = await runCommand(
+        () => refreshProviders({ environmentId, input: { instanceId, fresh: true } }),
+        checkingFailed,
+      );
+      if (!result || signal.aborted) return;
+      const fresh = result.providers.find((entry) => entry.instanceId === instanceId);
+      if (!fresh || !stillSelected() || !sameClaudeAccount(original, fresh)) {
+        return setupFailed(checkingFailed);
+      }
+      const state = getOnboardingProviderState(fresh);
+      if (state === "update") return setupFailed(updateFailed);
+      if (state === "signIn" && fresh.setup?.canAuthenticate) {
+        await launchSignIn(signal);
+        return;
+      }
+      if (state !== "ready" || !fresh.models.some((model) => !model.isLegacy && !model.isCustom)) {
+        return setupFailed(checkingFailed);
+      }
+      setStep("finishing");
+      onConnected(deriveOnboardingPlanSummary("claude", [fresh], {}));
+    };
+    return run().finally(() => {
+      claudePending.current = false;
+    });
+  };
+
   const startFlow = async (currentProvider: ServerProvider | undefined) => {
+    if (plan === "claude") {
+      const state = getOnboardingProviderState(currentProvider);
+      if (state === "update") return;
+      if (state !== "signIn") return prepareClaude(state === "install" ? "install" : "check");
+    }
     const signal = beginOperation();
     setError(null);
     setStartedAuth(null);
@@ -754,26 +903,7 @@ function CliPlanConnectStep({
 
     const alreadyInstalled = currentProvider.installed || installation?.installedVersion != null;
 
-    if (!alreadyInstalled) {
-      setStep("installing");
-      const startedInstall = await runCommand(
-        () => startInstall({ environmentId, input: { instanceId } }),
-        gt("Could not start the download. Please try again."),
-      );
-      if (!startedInstall || signal.aborted) return;
-      const ready = await waitForQuerySettled({
-        registry: appAtomRegistry,
-        atom: serverEnvironment.providerInstallState(target),
-        settle: (current) => settleProviderInstall(startedInstall, current),
-        signal,
-      });
-      if (signal.aborted) return;
-      if (!ready) {
-        setError(gt("Could not finish downloading. Please try again."));
-        setStep("error");
-        return;
-      }
-    }
+    if (!alreadyInstalled && !(await install(signal))) return;
 
     await launchSignIn(signal);
   };
@@ -784,7 +914,13 @@ function CliPlanConnectStep({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- begins install/sign-in once the selected plan's provider setup is available
   useEffect(() => {
-    if (summary.status === "connected" || step === "error" || startedRef.current) return;
+    if (
+      summary.status === "connected" ||
+      summary.status === "update" ||
+      step === "error" ||
+      startedRef.current
+    )
+      return;
     const ready =
       summary.status !== "checking" &&
       (codexNeedsManagedSwitch ? !managedSwitchRequested.current : canQuerySetup);
@@ -868,13 +1004,56 @@ function CliPlanConnectStep({
     setStep("error");
   };
 
-  if (summary.status === "connected") {
+  if (step === "updating" || step === "checking-claude") {
+    return (
+      <StepCardFrame plan={plan} onBack={handleCancel}>
+        <h2 role="status" className="mt-4 text-lg font-semibold text-foreground">
+          {step === "updating" ? gt("Updating...") : gt("Checking...")}
+        </h2>
+        <Spinner className="mt-4" />
+        <Button className="mt-4" size="sm" variant="ghost-muted" onClick={handleCancel}>
+          <T>Cancel</T>
+        </Button>
+      </StepCardFrame>
+    );
+  }
+
+  if (summary.status === "update" && !claudeBusy) {
+    const pending = installQuery.isPending || (provider && isProviderUpdateActive(provider));
+    return (
+      <StepCardFrame plan={plan} onBack={handleCancel}>
+        <h2 className="mt-4 text-lg font-semibold text-foreground">
+          {gt("Claude Code needs an update")}
+        </h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          {canUpdate || pending
+            ? gt("This version can’t run the current Claude models.")
+            : gt("Update Claude Code where you installed it, then check again.")}
+        </p>
+        {error ? (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <Button
+          size="lg"
+          className="mt-6 w-full"
+          disabled={pending}
+          onClick={() => void prepareClaude(canUpdate ? "update" : "check")}
+        >
+          {pending ? gt("Checking...") : canUpdate ? gt("Update and continue") : gt("Check again")}
+        </Button>
+      </StepCardFrame>
+    );
+  }
+
+  if (summary.status === "connected" && !claudeBusy && (plan !== "claude" || step !== "error")) {
     return (
       <StepCardFrame plan={plan} onBack={onBack} showBack={false}>
         <ConnectedConfirmation
           plan={plan}
           email={summary.email}
-          onStart={onConnected}
+          onStart={() => onConnected()}
           onChooseAnother={onChooseAnother}
         />
       </StepCardFrame>
@@ -905,7 +1084,7 @@ function CliPlanConnectStep({
         : gt("Downloading...");
 
   return (
-    <StepCardFrame plan={plan} onBack={onBack}>
+    <StepCardFrame plan={plan} onBack={claudeBusy ? handleCancel : onBack}>
       {effectiveStep === "preparing" || effectiveStep === "installing" ? (
         <>
           <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.settingUp}</h2>
@@ -913,10 +1092,12 @@ function CliPlanConnectStep({
             {effectiveStep === "installing" ? installLabel : gt("Getting everything ready...")}
           </p>
           <ProgressBar percent={effectiveStep === "installing" ? installPercent : null} />
-          <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner size="sm" />
-            <T>Sign-in will open automatically when ready</T>
-          </div>
+          {plan !== "claude" ? (
+            <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+              <Spinner size="sm" />
+              <T>Sign-in will open automatically when ready</T>
+            </div>
+          ) : null}
         </>
       ) : effectiveStep === "finishing" ? (
         <>
