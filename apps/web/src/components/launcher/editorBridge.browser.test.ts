@@ -764,7 +764,7 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
               { ...circle, x: 240 },
               { ...circle, type: "triangle" },
               { ...circle, type: "diamond" },
-              { ...circle, type: "sparkle" as "rectangle" },
+              { ...circle, type: "hexagon" as "rectangle" },
             ],
             "Rectangle × 1 · Circle × 1 · Triangle × 1 · Diamond × 1 · Other × 1",
           ],
