@@ -917,12 +917,37 @@ function installDrawing(origin: string, url: string) {
       bound.add(label);
     }
 
-    const textStyle = ({ text, height, color }: Item) => ({
-      text,
-      strokeColor: color,
+    // Shapes are filled with their own color, so text drawn over one must stay legible against it.
+    const luminance = (hex: string) => {
+      const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+      if (!m?.[1]) return;
+      const full = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+      const [r = 0, g = 0, b = 0] = [0, 2, 4].map((i) => {
+        const v = parseInt(full.slice(i, i + 2), 16) / 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const onFill = (text: Item, fill: string | undefined) => {
+      const ink = luminance(text.color);
+      const back = fill === undefined ? undefined : luminance(fill);
+      if (ink === undefined || back === undefined || contrast(ink, back) >= 3) return text.color;
+      return contrast(1, back) >= contrast(luminance("#1e1e1e") ?? 0, back) ? "#ffffff" : "#1e1e1e";
+    };
+    const shapeBehind = (text: Item) => {
+      const cx = text.x + text.width / 2;
+      const cy = text.y + text.height / 2;
+      return nodes.findLast(
+        (n) => cx >= n.x && cx <= n.x + n.width && cy >= n.y && cy <= n.y + n.height,
+      );
+    };
+    const textStyle = (item: Item, fill = shapeBehind(item)?.color) => ({
+      text: item.text,
+      strokeColor: onFill(item, fill),
       fontSize: Math.max(
         8,
-        Math.min(256, Math.round(height / 1.25 / (text?.split("\n").length ?? 1))),
+        Math.min(256, Math.round(item.height / 1.25 / (item.text?.split("\n").length ?? 1))),
       ),
     });
     return elements
@@ -958,7 +983,7 @@ function installDrawing(origin: string, url: string) {
           height,
           backgroundColor: color,
           fillStyle: "solid",
-          label: label && textStyle(label),
+          label: label && textStyle(label, color),
         };
       });
   }

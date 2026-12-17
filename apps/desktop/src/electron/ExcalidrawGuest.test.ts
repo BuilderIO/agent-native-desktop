@@ -345,6 +345,65 @@ it("binds only unambiguous in-batch diagram nodes and their labels in one native
   expect(node.label).toBeUndefined();
 });
 
+it("keeps created text readable on the shapes it sits over and leaves readable colors alone", () => {
+  const { send, target, setData } = drawingGuest();
+  const paste = (...items: object[]) => {
+    send(target(), Number.MAX_SAFE_INTEGER, items);
+    return JSON.parse(setData.mock.calls.at(-1)?.[1]).elements;
+  };
+  const dark = "#1e1e1e";
+  const box = (x: number, color = dark) => ({
+    type: "rectangle",
+    x,
+    y: 100,
+    width: 200,
+    height: 100,
+    color,
+  });
+  const word = (text: string, x: number, color = dark) => ({
+    type: "text",
+    text,
+    x,
+    y: 135,
+    width: 100,
+    height: 30,
+    color,
+  });
+  const row = [100, 360, 620];
+  const result = paste(
+    ...row.map((x) => box(x)),
+    ...["Plan", "Build", "Ship"].map((t, i) => word(t, row[i]! + 50)),
+  );
+  expect(result).toHaveLength(6);
+  const [first, , , text] = result;
+  expect(first).toMatchObject({ x: 100, y: 100, width: 200, height: 100, backgroundColor: dark });
+  expect(result.slice(0, 3).every((e: { label?: unknown }) => !e.label)).toBe(true);
+  expect(result.slice(3).map((e: { strokeColor: string }) => e.strokeColor)).toEqual(
+    Array(3).fill("#ffffff"),
+  );
+  expect(text).toMatchObject({ text: "Plan", x: 150, y: 135 });
+
+  const link = { type: "arrow", x: 200, y: 150, width: 100, height: 0, color: dark };
+  const labelOn = (fill: string) =>
+    paste(box(0, fill), box(300, fill), link, word("Go", 50)).find(
+      (e: { label?: unknown }) => e.label,
+    ).label.strokeColor;
+  expect(labelOn(dark)).toBe("#ffffff");
+  expect(labelOn("#fde68a")).toBe(dark);
+
+  const colors = paste(
+    box(0, "#ffffff"),
+    word("Red", 50, "#ff0000"),
+    box(400),
+    word("Gold", 450, "#fbbf24"),
+  )
+    .filter((e: { type: string }) => e.type === "text")
+    .map((e: { strokeColor: string }) => e.strokeColor);
+  expect(colors).toEqual(["#ff0000", "#fbbf24"]);
+  const [alone] = paste(word("Free", 1000));
+  expect(alone.strokeColor).toBe(dark);
+});
+
 it("connects arrows that stop short of a shape only as far as a drag would bind", () => {
   const { send, target, setData } = drawingGuest();
   const top = { type: "rectangle", x: 0, y: 0, width: 200, height: 70, color: "#abcdee" };
