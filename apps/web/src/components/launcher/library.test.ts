@@ -739,6 +739,18 @@ it("keeps Get hidden for a local web app until it can be edited, and still opens
   expect(source).toHaveBeenLastCalledWith({ action: "close", id: "memos" });
   await library.removeEditor(memos);
   expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "memos" });
+
+  const openclaw = library.editors.find((app) => app.id === "openclaw")!;
+  expect(openclaw).toBeDefined();
+  expect(library.isAppTab(openclaw.id)).toBe(true);
+  expect(library.canLaunch(openclaw)).toBe(true);
+  expect(library.canGet(openclaw)).toBe(false);
+  await library.acquire(openclaw, "open");
+  expect(source).toHaveBeenLastCalledWith({ action: "open", id: "openclaw" });
+  library.closeEditor(openclaw.id);
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: "openclaw" });
+  await library.removeEditor(openclaw);
+  expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "openclaw" });
 });
 
 it("offers Intel Mac tabs independently of the ARM-only guest and native bundles", async () => {

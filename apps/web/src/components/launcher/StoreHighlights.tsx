@@ -935,6 +935,25 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Turn on the journal shortcut in Mods to start today's note with Option J."),
     ],
   ],
+  openclaw: [
+    [
+      msg("Local agent workspace"),
+      msg("Chat with agents, inspect tool runs and manage sessions in OpenClaw's Control UI."),
+      msg("Connect your own model provider inside this copy when you are ready."),
+    ],
+    [
+      msg("Private by design"),
+      msg("Runs in its own private profile folder on this Mac without touching global config."),
+      msg("Channels, cron jobs, update checks and local discovery stay off by default."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("Turn on Prompt Preflight & Action Guard in Mods to check risky cues before sending."),
+      msg(
+        "Use Redacted Session Brief in Mods to copy a clean Markdown handoff with Option+Shift+E.",
+      ),
+    ],
+  ],
   opencode: [
     [
       msg("Coding agent"),

@@ -4710,14 +4710,6 @@
     },
     " 앱이 닫혔습니다"
   ],
-  "705cf2b2ee4e0e42": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 앱이 페이지를 벗어나 중지되었습니다"
-  ],
   "796b81c4875c4feb": [
     {
       "i": 1,
@@ -4731,6 +4723,14 @@
       "v": "v"
     },
     " 서버가 필요합니다. 사용하려면 서버를 업데이트하세요."
+  ],
+  "705cf2b2ee4e0e42": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 앱이 페이지를 벗어나 중지되었습니다"
   ],
   "5ef18e4d39b398bf": [
     {
@@ -5908,6 +5908,7 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "나만의 AI 제공업체를 연결하고 OpenCode가 로컬 프로젝트에서 작업하게 하세요.",
   "e90b89937ff730e5": "이 Mac의 비공개 노트에 메모와 생각을 빠르게 기록하세요.",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",

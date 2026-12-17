@@ -9,9 +9,10 @@ import {
 import { createLocalWebEdit } from "../LocalWebEdit.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 import { memos } from "./memos.ts";
+import { openclaw } from "./openclaw.ts";
 
 // One line per app. A manifest is all a new local web app needs.
-const localWebManifests: readonly LocalWebManifest[] = [memos];
+const localWebManifests: readonly LocalWebManifest[] = [memos, openclaw];
 
 export type LocalWebEditAction =
   | "localWebEditWorkspace"

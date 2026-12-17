@@ -165,7 +165,10 @@ it("refuses WebSocket upgrades unless the app asks for them", async () => {
       port: url.port,
       headers: { ...authed, host: url.host, connection: "Upgrade", upgrade: "websocket" },
     });
-    request.on("upgrade", () => resolve("upgraded"));
+    request.on("upgrade", (_response, reqSocket) => {
+      reqSocket.destroy();
+      resolve("upgraded");
+    });
     request.on("response", (response) => resolve(String(response.statusCode)));
     request.on("error", () => resolve("closed"));
     request.end();
@@ -199,4 +202,108 @@ it("never lets the browser keep an older copy of a page that mods change", async
   expect(modded.headers["cache-control"]).toBe("no-store");
   expect(modded.headers.etag).toBeUndefined();
   expect(modded.body).toContain("/__local-web/quick.js");
+});
+
+async function loopbackApp() {
+  const seen: Seen[] = [];
+  const server = NodeHttp.createServer((req, res) => {
+    seen.push({ path: req.url ?? "", headers: req.headers });
+    if (req.headers.authorization !== "Bearer upstream-secret") {
+      res.writeHead(401);
+      res.end("unauthorized");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end("<html><head><title>Loopback</title></head><body>ok</body></html>");
+  });
+  server.on("upgrade", (req, socket) => {
+    seen.push({ path: req.url ?? "", headers: req.headers });
+    if (req.headers.authorization !== "Bearer upstream-secret") {
+      socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+    );
+    socket.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("expected tcp port");
+  cleanups.push(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  return { port: address.port, seen };
+}
+
+it("proxies authenticated loopback upstreams while keeping origin, host, token and upgrade checks strict", async () => {
+  const upstream = await loopbackApp();
+  const started = await startLocalWebGateway({
+    upstreamPort: upstream.port,
+    token,
+    upstreamHeaders: { authorization: "Bearer upstream-secret" },
+    websockets: true,
+    mods: () => mods.slice(0, 1),
+  });
+  cleanups.push(started.close);
+
+  expect((await get(started.origin, "/")).status).toBe(403);
+  expect((await get(started.origin, "/", { ...authed, host: "evil.test" })).status).toBe(403);
+  expect((await get(started.origin, "/", { ...authed, origin: "http://evil.test" })).status).toBe(
+    403,
+  );
+  expect(
+    (await get(started.origin, "/", { ...authed, "sec-fetch-site": "cross-site" })).status,
+  ).toBe(403);
+  expect(upstream.seen).toHaveLength(0);
+
+  const ok = await get(started.origin, "/", {
+    ...authed,
+    origin: started.origin,
+    accept: "text/html",
+  });
+  expect(ok.status).toBe(200);
+  expect(ok.body).toContain('<script defer src="/__local-web/quick.js">');
+  expect(upstream.seen[0]!.headers.authorization).toBe("Bearer upstream-secret");
+  expect(upstream.seen[0]!.headers[LOCAL_WEB_TOKEN_HEADER]).toBeUndefined();
+  expect(upstream.seen[0]!.headers.origin).toBe(started.origin);
+
+  const url = new URL(started.origin);
+  const upgraded = await new Promise<string>((resolve) => {
+    const request = NodeHttp.request({
+      hostname: url.hostname,
+      port: url.port,
+      path: "/ws",
+      headers: {
+        ...authed,
+        host: url.host,
+        origin: started.origin,
+        connection: "Upgrade",
+        upgrade: "websocket",
+      },
+    });
+    request.on("upgrade", (_response, reqSocket) => {
+      reqSocket.destroy();
+      resolve("upgraded");
+    });
+    request.on("response", (response) => resolve(String(response.statusCode)));
+    request.on("error", () => resolve("closed"));
+    request.end();
+  });
+  expect(upgraded).toBe("upgraded");
+  expect(upstream.seen[1]!.headers.authorization).toBe("Bearer upstream-secret");
+  expect(upstream.seen[1]!.headers.origin).toBe(started.origin);
+});
+
+it("refuses missing, ambiguous or invalid upstream targets", async () => {
+  await expect(startLocalWebGateway({ token })).rejects.toThrow(
+    "Choose either a private socket or a loopback port.",
+  );
+  await expect(
+    startLocalWebGateway({ socket: "/tmp/a", upstreamPort: 8080, token }),
+  ).rejects.toThrow("Choose either a private socket or a loopback port.");
+  await expect(startLocalWebGateway({ upstreamPort: 0, token })).rejects.toThrow(
+    "Invalid upstream loopback port.",
+  );
 });

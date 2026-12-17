@@ -7,6 +7,7 @@ import artsvgedit from "../../../assets/launcher/svgedit.png";
 import artstackedit from "../../../assets/launcher/stackedit.png";
 import artsquoosh from "../../../assets/launcher/squoosh.png";
 import artmemos from "../../../assets/launcher/memos.png";
+import artopenclaw from "../../../assets/launcher/openclaw.png";
 import artopencode from "../../../assets/launcher/opencode.png";
 import artplannotator from "../../../assets/launcher/plannotator.png";
 import artopencut from "../../../assets/launcher/opencut.png";
@@ -98,6 +99,7 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   mermaid: artmermaid,
   opencut: artopencut,
   memos: artmemos,
+  openclaw: artopenclaw,
   opencode: artopencode,
   plannotator: artplannotator,
   squoosh: artsquoosh,

@@ -137,6 +137,18 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const openclawApp: ArtcraftApp = {
+  id: "openclaw",
+  name: "OpenClaw",
+  get summary() {
+    return m(msg("Run a private local OpenClaw agent workspace and Control UI on this Mac."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/openclaw/openclaw",
+};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -211,6 +223,7 @@ export const editors = [
   posthogApp,
   skylineApp,
   opencodeApp,
+  openclawApp,
   memosApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
