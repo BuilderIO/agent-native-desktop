@@ -179,11 +179,26 @@ diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/compon
          const selectedElements = this.scene.getSelectedElements(this.state);
          if (selectedElements.length === 1) {
            const selectedElement = selectedElements[0];
+@@ -4469,7 +4484,13 @@ class App extends React.Component<AppProps, AppState> {
+           event.stopPropagation();
+         }
+       }
+-      if (event.key === KEYS.SPACE && gesture.pointers.size === 0) {
++      if (
++        event.key === KEYS.SPACE &&
++        gesture.pointers.size === 0 &&
++        // Space on a dialog control activates it. It must not start panning behind the dialog.
++        !this.state.openDialog &&
++        !(event.target instanceof Element && event.target.closest(".Modal"))
++      ) {
+         isHoldingSpace = true;
+         setCursor(this.interactiveCanvas, CURSOR_TYPE.GRAB);
+         event.preventDefault();
 diff --git a/packages/excalidraw/tests/errorDialogKeyboard.test.tsx b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
 new file mode 100644
 --- /dev/null
 +++ b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,168 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
@@ -326,5 +341,29 @@ new file mode 100644
 +    vi.mocked(exportCanvas).mockResolvedValue(null as never);
 +    await run().catch(() => {});
 +    expect(exportCanvas).toHaveBeenCalledTimes(2);
++  });
++
++  it("lets Space activate a focused button in the Export dialog, and still pans on the board", async () => {
++    await render(<Excalidraw handleKeyboardGlobally={true} />);
++    UI.createElement("rectangle", { size: 100 });
++    act(() => {
++      h.setState({ openDialog: { name: "imageExport" } });
++    });
++    const exportDialog = await waitFor(() => {
++      const dialog = document.querySelector<HTMLElement>(".ImageExportModal");
++      expect(dialog).not.toBeNull();
++      return dialog!.closest<HTMLElement>(".Modal")!;
++    });
++    const button = exportDialog.querySelector<HTMLElement>("button")!;
++    button.focus();
++    // fireEvent returns false when the key's default action was cancelled. A cancelled Space
++    // never clicks the button.
++    expect(fireEvent.keyDown(button, { key: KEYS.SPACE })).toBe(true);
++    fireEvent.keyUp(button, { key: KEYS.SPACE });
++    act(() => {
++      h.setState({ openDialog: null });
++    });
++    expect(fireEvent.keyDown(document.body, { key: KEYS.SPACE })).toBe(false);
++    fireEvent.keyUp(document.body, { key: KEYS.SPACE });
 +  });
 +});
