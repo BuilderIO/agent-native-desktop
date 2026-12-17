@@ -22,6 +22,7 @@ class FakeDownloadItem extends NodeEvents.EventEmitter implements EditorDownload
   getURL() {
     return this.#url;
   }
+  readonly cancel = vi.fn(() => this.finish("cancelled"));
   finish(state: EditorDownloadState) {
     this.emit("done", {}, state);
   }
@@ -54,7 +55,7 @@ describe("attachEditorDownloadBridge", () => {
     "dispatches agentNative.download (%s) only to the matching FigCraft frame without path or data",
     (state) => {
       const session = new FakeSession();
-      const detach = attachEditorDownloadBridge(session);
+      const detach = attachEditorDownloadBridge(session, () => undefined);
       try {
         const shellExec = vi.fn().mockResolvedValue(undefined);
         const figExec = vi.fn().mockResolvedValue(undefined);
@@ -95,7 +96,7 @@ describe("attachEditorDownloadBridge", () => {
 
   it("routes PhotoCraft blob downloads to the matching PhotoCraft frame on dev schemes", () => {
     const session = new FakeSession();
-    const detach = attachEditorDownloadBridge(session);
+    const detach = attachEditorDownloadBridge(session, () => undefined);
     try {
       const figExec = vi.fn().mockResolvedValue(undefined);
       const photoExec = vi.fn().mockResolvedValue(undefined);
@@ -124,7 +125,7 @@ describe("attachEditorDownloadBridge", () => {
 
   it("ignores non-editor downloads and skips destroyed webContents or frames safely", () => {
     const session = new FakeSession();
-    const detach = attachEditorDownloadBridge(session);
+    const detach = attachEditorDownloadBridge(session, () => undefined);
     try {
       const activeExec = vi.fn().mockResolvedValue(undefined);
       const destroyedFrameExec = vi.fn().mockResolvedValue(undefined);
@@ -178,7 +179,7 @@ describe("attachEditorDownloadBridge", () => {
 
   it("unregisters the session listener when detached", () => {
     const session = new FakeSession();
-    const detach = attachEditorDownloadBridge(session);
+    const detach = attachEditorDownloadBridge(session, () => undefined);
     expect(session.listenerCount("will-download")).toBe(1);
     detach();
     expect(session.listenerCount("will-download")).toBe(0);
@@ -192,7 +193,7 @@ it.each([
   "reports actual image export outcomes only to the originating drawing frame %s",
   (url, mime, format) => {
     const session = new FakeSession();
-    const detach = attachEditorDownloadBridge(session);
+    const detach = attachEditorDownloadBridge(session, () => undefined);
     const frame = { url, executeJavaScript: vi.fn().mockResolvedValue(true) };
     const sibling = { url, executeJavaScript: vi.fn().mockResolvedValue(true) };
     const contents = { focusedFrame: frame, mainFrame: { framesInSubtree: [sibling, frame] } };
@@ -223,3 +224,50 @@ it.each([
     detach();
   },
 );
+
+describe("downloads from windows kept out of sight", () => {
+  const window = (state: { focusable?: boolean; visible?: boolean; minimized?: boolean }) => ({
+    isFocusable: () => state.focusable ?? true,
+    isVisible: () => state.visible ?? true,
+    isMinimized: () => state.minimized ?? false,
+  });
+  const save = (owner: ReturnType<typeof window>) => {
+    const session = new FakeSession();
+    const figExec = vi.fn().mockResolvedValue(undefined);
+    const webContents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://figcraft.artcraft.invalid/index.html", executeJavaScript: figExec },
+        ],
+      },
+    };
+    const windowFor = vi.fn(() => owner);
+    const detach = attachEditorDownloadBridge(session, windowFor);
+    const item = new FakeDownloadItem("blob:t3code://figcraft.artcraft.invalid/save-1");
+    session.emit("will-download", {}, item, webContents);
+    detach();
+    expect(windowFor).toHaveBeenCalledWith(webContents);
+    return { item, figExec };
+  };
+
+  it.each([
+    ["hidden and not minimized", window({ visible: false })],
+    ["not focusable", window({ focusable: false })],
+  ])("cancels a save from a %s window so no Save As sheet brings it on screen", (_name, owner) => {
+    const { item, figExec } = save(owner);
+    expect(item.cancel).toHaveBeenCalledOnce();
+    expect(figExec.mock.calls[0]?.[0]).toContain(`"state":"cancelled"`);
+  });
+
+  it.each([
+    ["visible", window({})],
+    ["minimized and focusable", window({ visible: false, minimized: true })],
+  ])("leaves a save from a %s window to the Save As sheet", (_name, owner) => {
+    const { item, figExec } = save(owner);
+    expect(item.cancel).not.toHaveBeenCalled();
+    expect(figExec).not.toHaveBeenCalled();
+    item.finish("completed");
+    expect(figExec.mock.calls[0]?.[0]).toContain(`"state":"completed"`);
+  });
+});
