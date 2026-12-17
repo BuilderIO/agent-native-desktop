@@ -20,7 +20,7 @@ const context = {
 
 it("pins one official release per architecture by archive and by binary", () => {
   for (const arch of ["arm64", "x64"] as const) {
-    const release = syncthing.release[arch];
+    const release = syncthing.release[arch]!;
     const name = arch === "x64" ? "amd64" : "arm64";
     expect(release.url).toBe(
       `https://github.com/syncthing/syncthing/releases/download/v2.2.0/syncthing-macos-${name}-v2.2.0.zip`,

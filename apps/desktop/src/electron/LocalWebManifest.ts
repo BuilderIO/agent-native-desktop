@@ -2,8 +2,7 @@
 // LocalWebApp.ts owns download, verification, the private profile, the private socket, the
 // token gateway and the isolated tab, so a new app adds one manifest and no new plumbing.
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
-
-type LocalWebArch = "arm64" | "x64";
+import type { LocalWebPythonPackages } from "./LocalWebPython.ts";
 
 export interface LocalWebRelease {
   readonly url: string;
@@ -54,7 +53,13 @@ export interface LocalWebManifest {
   readonly version: string;
   readonly repo: string;
   readonly license: string;
-  readonly release: Record<LocalWebArch, LocalWebRelease>;
+  // Oldest macOS version that can run the app, when an upstream dependency sets one.
+  readonly minMacOS?: number;
+  // Leave out x64 when upstream ships no Intel build.
+  readonly release: { readonly arm64: LocalWebRelease; readonly x64?: LocalWebRelease };
+  // For a Python app, `release` is the pinned interpreter and these two files are everything pip
+  // installs on top of it, by hash. The interpreter is the entry that runs.
+  readonly python?: LocalWebPythonPackages;
   readonly run: {
     // Defaults to a private Unix socket. Opt into "loopback" only when the upstream app cannot
     // listen on a Unix socket; loopback apps must authenticate upstream requests per launch.
@@ -67,6 +72,9 @@ export interface LocalWebManifest {
     // Files to seed in the profile at first setup, by simple relative path. A file that already
     // exists is never touched, so the person's edits survive every later launch.
     readonly files?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
+    // Starter files for the person to use or delete, by simple relative path. Each is written at most
+    // once per profile: a file already present counts as seeded, and a deleted one stays deleted.
+    readonly starters?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
     // The app is ready when this path answers 200 over its transport.
     readonly ready: string;
     // Optional headers for the readiness probe when `ready` requires per-launch authentication.
@@ -86,6 +94,8 @@ export interface LocalWebManifest {
     readonly allowedReadOrigins?: readonly string[];
     readonly blobUrls?: boolean;
   };
+  // A fix for the app's own page that is always added. It is not a mod: the person cannot turn it off.
+  readonly pageFix?: string;
   // Actions the host offers in the tab's context menu on a text selection. Choosing one tells the
   // shell, which shows the person what would be sent and only sends after they confirm.
   readonly assistant?: { readonly actions: readonly LocalWebAssistantAction[] };

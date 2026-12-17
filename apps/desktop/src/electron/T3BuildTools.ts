@@ -75,13 +75,12 @@ async function unpack(stage: string, name: Tool, entries: string[], signal: Abor
   await unpackPinnedTool(stage, releases[name], entries, signal);
 }
 
-export async function unpackPinnedTool(
-  stage: string,
+// Streams one public, size-capped download to `destination` and checks its SHA-256.
+export async function downloadPinned(
   spec: { title: string; url: string; bytes: number; hash: string },
-  entries: string[],
+  destination: string,
   signal: AbortSignal,
 ) {
-  const archive = NodePath.join(stage, "archive");
   // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned binaries independent of Electron sessions.
   const response = await fetch(spec.url, { credentials: "omit", signal });
   if (!response.ok || !response.body) throw new Error(`Could not download ${spec.title}.`);
@@ -95,10 +94,20 @@ export async function unpackPinnedTool(
         yield chunk;
       }
     },
-    NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
+    NodeFS.createWriteStream(destination, { flags: "wx", mode: 0o600 }),
     { signal },
   );
-  await verifyTool(archive, spec.hash, signal);
+  await verifyTool(destination, spec.hash, signal);
+}
+
+export async function unpackPinnedTool(
+  stage: string,
+  spec: { title: string; url: string; bytes: number; hash: string },
+  entries: string[],
+  signal: AbortSignal,
+) {
+  const archive = NodePath.join(stage, "archive");
+  await downloadPinned(spec, archive, signal);
   await execFile("/usr/bin/tar", ["-xf", archive, "-C", stage, ...entries], {
     env: { PATH: "/usr/bin:/bin" },
     timeout: 60_000,
