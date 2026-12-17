@@ -31,6 +31,7 @@ type Entry = {
   hostFailure?: ReviewedMod["failure"];
   native?: PromiseWithResolvers<ReviewedMod>;
   submittedToHost?: boolean;
+  attemptId?: string;
   submitted?: PromiseWithResolvers<void>;
   done: Promise<void>;
 };
@@ -104,9 +105,10 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
     const { error: _error, disabledReason: _disabled, ...available } = item;
     return available;
   }
-  const { error: _error, failure: _failure, disabledReason: _disabled, ...base } = item;
+  const { error: _error, failure: _failure, disabledReason: _disabled, attempt, ...base } = item;
   return {
     ...base,
+    ...(entry.submittedToHost && attempt && { attempt }),
     phase:
       entry.native && (item.phase === "waiting" || item.phase === "building")
         ? item.phase
@@ -125,9 +127,13 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
 }
 
 // True when the user cancelled this Get while its request was still on its way to the host.
-export function markGetSubmitted(id: string) {
+export function markGetSubmitted(id: string, attemptId?: string) {
   const entry = entries.get(id);
-  if (entry) entry.submittedToHost = true;
+  if (entry) {
+    entry.submittedToHost = true;
+    if (attemptId) entry.attemptId = attemptId;
+    notify();
+  }
   return !!entry?.native && entry.controller.signal.aborted;
 }
 
@@ -143,8 +149,22 @@ export function rejectGetSubmission(id: string, error?: string) {
 // click from this renderer, never a historical failure or a card mounting.
 export function observeGets(status: ReviewedStatus) {
   for (const entry of entries.values()) {
-    if (!entry.native) continue;
+    if (status.snapshot && !entry.submittedToHost) continue;
     const row = status.items.find((item) => item.id === entry.item.id);
+    // A retry in another window owns its own outcome and any recovery chat.
+    if (entry.attemptId && row?.attempt && entry.attemptId !== row.attempt.id) {
+      if (entry.native) {
+        entry.controller.abort();
+        entry.native.reject(new Error("The install was superseded."));
+        fail(entry);
+      }
+      if (!pending(entry)) {
+        entries.delete(entry.item.id);
+        notify();
+      }
+      continue;
+    }
+    if (!entry.native) continue;
     if (
       row &&
       (row.canAdapt ||

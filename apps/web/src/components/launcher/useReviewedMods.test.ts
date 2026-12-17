@@ -405,6 +405,7 @@ it("cancels a Get on the host when Cancel was clicked before the host had regist
   const mod = row("squoosh", "cancel-in-flight");
   const sent = Promise.withResolvers<void>();
   const registered = Promise.withResolvers<void>();
+  let sequence = 0;
   const calls: string[] = [];
   source
     .mockReset()
@@ -416,10 +417,23 @@ it("cancels a Get on the host when Cancel was clicked before the host had regist
       }
       return {
         reviewedStatus: {
+          snapshot: { sessionId: "cancel", sequence: ++sequence },
           items: [
             action === "reviewedCancel"
               ? { ...mod, phase: "cancelled", operation: "install" }
-              : { ...mod, phase: "preparing", operation: "install" },
+              : {
+                  ...mod,
+                  phase: "preparing",
+                  operation: "install",
+                  ...(action === "reviewedInstall" && {
+                    attempt: {
+                      id: "accepted",
+                      requestedId: mod.id,
+                      operation: "install",
+                      phase: "pending",
+                    },
+                  }),
+                },
           ],
           busy: action !== "reviewedCancel",
           canRetry: false,
@@ -440,7 +454,11 @@ it("cancels a Get on the host when Cancel was clicked before the host had regist
     await get;
     // The first Cancel reached a host that did not know the Get. The second one is the one that stops it.
     expect(calls).toEqual(["reviewedCancel", "reviewedCancel"]);
-    expect(source).toHaveBeenLastCalledWith({ action: "reviewedCancel", ids: [mod.id] });
+    expect(source).toHaveBeenLastCalledWith({
+      action: "reviewedCancel",
+      ids: [mod.id],
+      attemptId: "accepted",
+    });
   } finally {
     vi.unstubAllGlobals();
   }
@@ -551,6 +569,140 @@ it("marks a failed Undo on that app's mods only, keeps them installed, and clear
     fail = false;
     await snapshot().undo("squoosh");
     expect(snapshot().items.some((item) => item.undoError)).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("uses the host ordering for reversed replies and ignores late snapshots from a restarted host", async () => {
+  const mod = row("squoosh", "ordered");
+  const reply = (sessionId: string, sequence: number, installed: boolean) => ({
+    reviewedStatus: {
+      snapshot: { sessionId, sequence },
+      items: [{ ...mod, installed, phase: installed ? "installed" : "idle" }],
+      busy: false,
+      canRetry: false,
+    },
+  });
+  const pending = Promise.withResolvers<ReturnType<typeof reply>>();
+  const old = Promise.withResolvers<ReturnType<typeof reply>>();
+  source
+    .mockReset()
+    .mockResolvedValueOnce(reply("one", 1, false))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(reply("one", 2, false))
+    .mockResolvedValueOnce(reply("one", 2, false))
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce(reply("two", 1, false));
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    const first = snapshot().refresh();
+    await snapshot().refresh();
+    pending.resolve(reply("one", 3, true));
+    await first;
+    expect(snapshot().items[0]?.installed).toBe(true);
+    await snapshot().refresh();
+    expect(snapshot().items[0]?.installed).toBe(true);
+    const beforeRestart = snapshot().refresh();
+    await snapshot().refresh();
+    old.resolve(reply("one", 4, true));
+    await beforeRestart;
+    expect(snapshot().items[0]?.installed).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("preserves a newer sibling install when an older removal request rejects", async () => {
+  const removing = { ...row("squoosh", "remove"), installed: true, phase: "installed" as const };
+  const sibling = row("pdfcraft", "other-window");
+  const removal = Promise.withResolvers<never>();
+  const reply = (sequence: number) => ({
+    reviewedStatus: {
+      snapshot: { sessionId: "siblings", sequence },
+      items: [
+        removing,
+        sequence === 1 ? sibling : { ...sibling, installed: true, phase: "installed" },
+      ],
+      busy: false,
+      canRetry: false,
+    },
+  });
+  source
+    .mockReset()
+    .mockResolvedValueOnce(reply(1))
+    .mockReturnValueOnce(removal.promise)
+    .mockResolvedValueOnce(reply(2));
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    const pending = snapshot().remove(removing.id);
+    await snapshot().refresh();
+    removal.reject(new Error("connection lost"));
+    await pending;
+    expect(snapshot().items[0]).toMatchObject({
+      id: removing.id,
+      phase: "failed",
+      installed: true,
+    });
+    expect(snapshot().items[1]).toMatchObject({
+      id: sibling.id,
+      phase: "installed",
+      installed: true,
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows another window's retry without reusing this window's failed Get", async () => {
+  const mod = row("squoosh", "other-retry");
+  const attempt = { id: "first", requestedId: mod.id, operation: "install" } as const;
+  const reply = (sequence: number, item: ReviewedMod) => ({
+    reviewedStatus: {
+      snapshot: { sessionId: "retry", sequence },
+      items: [item],
+      busy: item.phase === "building",
+      canRetry: item.phase === "failed",
+    },
+  });
+  source
+    .mockReset()
+    .mockResolvedValueOnce(reply(1, mod))
+    .mockResolvedValueOnce(
+      reply(2, { ...mod, phase: "failed", attempt: { ...attempt, phase: "failed" } }),
+    )
+    .mockResolvedValueOnce(
+      reply(3, {
+        ...mod,
+        phase: "building",
+        attempt: { ...attempt, id: "other", phase: "pending" },
+      }),
+    )
+    .mockResolvedValueOnce(
+      reply(4, {
+        ...mod,
+        installed: true,
+        phase: "installed",
+        attempt: { ...attempt, id: "other", phase: "committed" },
+      }),
+    );
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().install([mod.id]);
+    expect(snapshot().items[0]?.phase).toBe("failed");
+    await snapshot().refresh();
+    expect(snapshot().items[0]).toMatchObject({ phase: "building", attempt: { id: "other" } });
+    await snapshot().refresh();
+    expect(snapshot().items[0]?.installed).toBe(true);
+    expect(
+      modJobStore.list().find((job) => job.items.some((item) => item.id === mod.id))?.status,
+    ).toBe("failed");
   } finally {
     vi.unstubAllGlobals();
   }

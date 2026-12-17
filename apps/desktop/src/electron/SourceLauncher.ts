@@ -125,8 +125,11 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
+import { reviewedCommands } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
+
+const isReviewedCommand = Schema.is(Schema.Literals(reviewedCommands));
 
 // A version that no longer fits is an answer the History list shows, not a failure.
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
@@ -355,6 +358,7 @@ export const sourceRequest = Schema.Struct({
   /** The user already authorized this source setup: a Get, or a chat edit in Auto mode. */
   authorized: Schema.optional(Schema.Boolean),
   requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
+  attemptId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
   slug: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
@@ -370,13 +374,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedApply",
     "reviewedInspect",
     "reviewedDiscard",
-    "reviewedList",
-    "reviewedInstall",
-    "reviewedUpdate",
-    "reviewedRemove",
-    "reviewedUndo",
-    "reviewedCancel",
-    "reviewedRetry",
+    ...reviewedCommands,
     "teamList",
     "teamSubmit",
     "teamInstall",
@@ -1654,6 +1652,7 @@ export function createSourceLauncher(
       authorized,
       background,
       requestId,
+      attemptId,
       repo,
       revision,
       slug,
@@ -1902,15 +1901,7 @@ export function createSourceLauncher(
         environmentId: teamEnv,
       });
     }
-    if (
-      action === "reviewedList" ||
-      action === "reviewedInstall" ||
-      action === "reviewedUpdate" ||
-      action === "reviewedRemove" ||
-      action === "reviewedUndo" ||
-      action === "reviewedCancel" ||
-      action === "reviewedRetry"
-    ) {
+    if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
       if (
         action === "reviewedInstall" ||
@@ -1925,7 +1916,7 @@ export function createSourceLauncher(
           if (appId && !gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
         }
       }
-      const { reviewedStatus } = await installer.handle(action, ids);
+      const { reviewedStatus } = await installer.handle(action, ids, attemptId);
       // Report successful activation even while a later build holds the edition lock.
       // Missing pending metadata alone cannot prove the requested client loaded.
       const t3Current =
@@ -1939,12 +1930,13 @@ export function createSourceLauncher(
         reviewedStatus: {
           ...reviewedStatus,
           ...(t3Current && { t3Current: true }),
-          ...(running && {
-            items: reviewedStatus.items.map((item) =>
-              item.appId === "t3" && running.has(item.id) !== item.installed
-                ? { ...item, reopenRequired: true }
-                : item,
-            ),
+          items: reviewedStatus.items.map((item) => {
+            if (item.appId !== "t3") return item;
+            if (running && running.has(item.id) !== item.installed)
+              return { ...item, reopenRequired: true };
+            if (t3Current && item.attempt?.phase === "committed")
+              return { ...item, attempt: { ...item.attempt, phase: "activated" as const } };
+            return item;
           }),
         },
       };
