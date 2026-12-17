@@ -1329,6 +1329,7 @@ describe("a create target across a mid-turn reload", () => {
   const sent: unknown[] = [];
   // The saved drawing outlives a reload, like the real board.
   let board: object[] = [];
+  let boards = 0;
   const mounts: { stop: () => void; port?: MessagePort | undefined }[] = [];
   const mount = (guestOrigin = origin) => {
     const frame = document.createElement("iframe");
@@ -1369,7 +1370,13 @@ describe("a create target across a mid-turn reload", () => {
         board = [...board, ...data.elements];
         port.postMessage({ type: "editResult", id: data.id, ok: true }, []);
         // A changed scene announces a new board, as the real guest does.
-        port.postMessage({ type: "canvas", target: crypto.randomUUID() }, []);
+        port.postMessage(
+          {
+            type: "canvas",
+            target: `32345678-abcd-4000-8012-${String(++boards).padStart(12, "0")}`,
+          },
+          [],
+        );
       };
     };
     const clear = registerAppCaptureTarget({
