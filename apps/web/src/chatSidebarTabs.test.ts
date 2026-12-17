@@ -1,15 +1,24 @@
 import { beforeEach, expect, it } from "vite-plus/test";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import {
   addAgentChatTab,
   addChatSidebarTab,
+  captureAgentChatOrigin,
+  chatTabRoute,
   chatTabsFor,
   closeChatSidebarTab,
+  newSideChatOptions,
   readSideChatKeys,
   useChatSidebarTabs,
 } from "./chatSidebarTabs";
-import { showThreadTab, threadSelection, useLauncherThreads } from "./launcherThreadTabs";
+import {
+  forgetThreadTab,
+  showThreadTab,
+  threadSelection,
+  useLauncherThreads,
+} from "./launcherThreadTabs";
 
 beforeEach(() => useChatSidebarTabs.setState({ groups: {}, sideChats: {} }, true));
 
@@ -26,15 +35,41 @@ it("closes a tab to its neighbour and keeps the strip reachable from any member"
   addChatSidebarTab("a", "c");
   expect(closeChatSidebarTab("a")).toBe("b");
   expect(chatTabsFor(useChatSidebarTabs.getState().groups, "c")).toEqual(["b", "c"]);
+  expect([...readSideChatKeys()]).toEqual(["c"]);
   expect(closeChatSidebarTab("c")).toBe("b");
   expect(closeChatSidebarTab("b")).toBeNull();
   expect(chatTabsFor(useChatSidebarTabs.getState().groups, "b")).toEqual(["b"]);
 });
 
+it("keeps a repeated mention out of another app's strip with an unsent draft", () => {
+  const environmentId = EnvironmentId.make("local");
+  const ref = { environmentId, threadId: ThreadId.make("unsent") };
+  const key = scopedThreadKey(ref);
+  const draftId = DraftId.make("calendar-draft");
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId({ environmentId, projectId: ProjectId.make("scratch") }, draftId, {
+    threadId: ref.threadId,
+  });
+  addChatSidebarTab("photo", "mention");
+  newSideChatOptions("calendar", environmentId).onFreshDraft(ref.threadId);
+  store.setPrompt(draftId, "Move the meeting");
+  addChatSidebarTab("calendar", "mention");
+  addChatSidebarTab("mention", "photo");
+  const { groups } = useChatSidebarTabs.getState();
+  expect(chatTabsFor(groups, key)).toEqual(["calendar", key]);
+  expect(chatTabsFor(groups, "mention")).toEqual(["photo", "mention"]);
+  expect(readSideChatKeys().has("photo")).toBe(false);
+  expect(closeChatSidebarTab("calendar")).toBe(key);
+  expect(readSideChatKeys().has(key)).toBe(false);
+  expect(chatTabRoute(ref)).toEqual({ to: "/draft/$draftId", params: { draftId } });
+  expect(store.getComposerDraft(draftId)?.prompt).toBe("Move the meeting");
+  store.clearDraftThread(draftId);
+});
+
 it("opens an agent run as a side chat beside the active app with the same open apps", () => {
   const ref = (id: string) => ({
-    environmentId: "env" as EnvironmentId,
-    threadId: id as ThreadId,
+    environmentId: EnvironmentId.make("env"),
+    threadId: ThreadId.make(id),
   });
   const from = scopedThreadKey(ref("main"));
   const run = scopedThreadKey(ref("mod"));
@@ -48,4 +83,10 @@ it("opens an agent run as a side chat beside the active app with the same open a
     active: "editor:code",
     chat: true,
   });
+  const origin = captureAgentChatOrigin("code");
+  forgetThreadTab(from, "editor:code");
+  addAgentChatTab(ref("late"), origin);
+  expect(useLauncherThreads.getState().has(scopedThreadKey(ref("late")))).toBe(false);
+  expect(readSideChatKeys().has(scopedThreadKey(ref("late")))).toBe(false);
+  threadSelection.current = null;
 });

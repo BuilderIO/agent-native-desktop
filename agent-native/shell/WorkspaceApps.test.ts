@@ -156,6 +156,18 @@ describe("workspace app first-paint readiness", () => {
 });
 
 describe("workspace selection close protection", () => {
+  it("keeps Back and Forward out of chat history while the selected guest is attaching", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[1]!, "panel");
+    vi.stubGlobal("HTMLElement", EventTarget);
+    vi.stubGlobal("document", { activeElement: null, querySelectorAll: () => [] });
+    expect(app.navigateWorkspaceAppHistory("back")).toBe(true);
+    expect(app.navigateWorkspaceAppHistory("forward")).toBe(true);
+    app.hideWorkspaceApp();
+    expect(app.navigateWorkspaceAppHistory("back")).toBe(false);
+    expect(app.navigateWorkspaceAppHistory("forward")).toBe(false);
+  });
+
   it("preserves browser-only close and switch behavior", async () => {
     const app = await setup();
     await app.openWorkspaceApp(app.entries[0]!);
