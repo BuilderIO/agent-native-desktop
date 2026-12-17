@@ -10,7 +10,12 @@ import { helpScript, privateConfig, summaryScript, syncthing } from "./syncthing
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
 
-const context = { socket: "/tmp/anw-x/s", profile: "/profile", secret: "secret" };
+const context = {
+  socket: "/tmp/anw-x/s",
+  profile: "/profile",
+  runtime: "/runtime",
+  secret: "secret",
+};
 
 it("pins one official release per architecture by archive and by binary", () => {
   for (const arch of ["arm64", "x64"] as const) {
