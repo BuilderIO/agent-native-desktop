@@ -865,6 +865,22 @@ describe("agent_native_create_content", () => {
       }
     }),
   );
+  it.effect("tells the model to wait when the person is typing in the label it updates", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_update_elements", {
+            elements: [{ id: "a", text: "Hi" }],
+          });
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toMatch(/typing in that label.*read the elements again/i);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason: "guest-label-editing" }) },
+    ),
+  );
   it.effect(
     "requires confirmation under a restricted ceiling and never trusts a missing receipt",
     () =>

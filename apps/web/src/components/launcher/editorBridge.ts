@@ -50,7 +50,7 @@ type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
 const isCreateReason = Schema.is(CanvasCreateReason);
 type Editor = {
   send: (input: SelectionEdit | Creation) => Promise<Sent>;
-  scene: (input: SceneRequest) => Promise<{ ok: boolean; data?: unknown }>;
+  scene: (input: SceneRequest) => Promise<Sent & { data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
   codeWindow?: boolean;
@@ -449,13 +449,17 @@ export async function updateVisibleScene(
 ) {
   const { confirm, ...request } = input;
   const count = request.elements.length;
-  const { ok } = await sceneRequest(
+  const sent: Sent = await sceneRequest(
     request,
     visible,
     confirm,
     count === 1 ? "Update 1 element" : "Update " + count + " elements",
   );
-  return ok;
+  return sent.ok
+    ? { applied: true }
+    : sent.reason
+      ? { applied: false, reason: sent.reason }
+      : { applied: false };
 }
 
 export async function setVisibleBackground(
