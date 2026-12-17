@@ -5,7 +5,8 @@ import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { localWebEnv, seedProfileFiles } from "../LocalWebApp.ts";
+import { createLocalWebApp, localWebEnv, seedProfileFiles } from "../LocalWebApp.ts";
+import { createLocalWebApps } from "./index.ts";
 import { helpScript, privateConfig, summaryScript, syncthing } from "./syncthing.ts";
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
@@ -228,5 +229,52 @@ it("seeds the private config once, owner-only, and never overwrites the person's
     expect(await NodeFSP.readFile(file, "utf8")).toContain("<relaysEnabled>true</relaysEnabled>");
   } finally {
     await NodeFSP.rm(profile, { recursive: true, force: true });
+  }
+});
+
+it("changes the page with styles only: a script is refused when published and ignored at launch", async () => {
+  expect(syncthing.stylesOnly).toBe(true);
+  expect(syncthing.promptHint).toContain("mod.css only");
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "syncthing-styles-"));
+  try {
+    const apps = createLocalWebApps((id) => NodePath.join(root, id));
+    const step = (action: string, workspace?: string, reviewedPatch?: string) =>
+      apps.edit(action, "syncthing", { workspace, reviewedPatch }) as Promise<{
+        workspace?: string;
+        patch?: string;
+        applied?: boolean;
+      }>;
+    const { workspace = "" } = await step("localWebEditWorkspace");
+    expect(await NodeFSP.readFile(NodePath.join(workspace, "AGENTS.md"), "utf8")).toContain(
+      "mod.css only",
+    );
+
+    await NodeFSP.writeFile(NodePath.join(workspace, "mod.js"), "document.title = 'x'");
+    const scripted = (await step("editorReview", workspace)).patch ?? "";
+    await expect(step("editorApplyDraft", workspace, scripted)).rejects.toThrow(
+      "style changes only",
+    );
+    await expect(
+      NodeFSP.stat(NodePath.join(root, "syncthing", "custom", "mod.js")),
+    ).rejects.toThrow();
+    await NodeFSP.rm(NodePath.join(workspace, "mod.js"));
+
+    await NodeFSP.writeFile(NodePath.join(workspace, "mod.css"), "nav.navbar{background:#222}");
+    const { patch = "" } = await step("editorReview", workspace);
+    expect(await step("editorApplyDraft", workspace, patch)).toEqual({ applied: true });
+    const slot = NodePath.join(root, "syncthing", "custom");
+    expect(await NodeFSP.readFile(NodePath.join(slot, "mod.css"), "utf8")).toBe(
+      "nav.navbar{background:#222}",
+    );
+
+    await NodeFSP.rm(NodePath.join(slot, "mod.css"));
+    await NodeFSP.writeFile(NodePath.join(slot, "mod.js"), "alert(1)");
+    const base = NodePath.join(root, "syncthing");
+    const ids = async (manifest: typeof syncthing) =>
+      (await createLocalWebApp(base, manifest).mods()).map((mod) => mod.id);
+    expect(await ids({ ...syncthing, stylesOnly: false })).toContain("custom");
+    expect(await ids(syncthing)).not.toContain("custom");
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
   }
 });

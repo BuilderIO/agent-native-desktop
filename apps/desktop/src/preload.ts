@@ -12,7 +12,7 @@ import type {
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
@@ -126,6 +126,26 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       };
       ipcRenderer.on(IpcChannels.LAUNCHER_TAB_STOPPED_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_TAB_STOPPED_CHANNEL, handler);
+    },
+    onLocalWebSelection: (
+      listener: (event: { id: LocalWebId; action: string; selection: string }) => void,
+    ) => {
+      const handler = (_event: Electron.IpcRendererEvent, event: unknown) => {
+        if (typeof event !== "object" || event === null) return;
+        const { id, action, selection } = event as Record<string, unknown>;
+        if (
+          isLocalWebId(id) &&
+          typeof action === "string" &&
+          /^[a-z0-9-]{1,40}$/.test(action) &&
+          typeof selection === "string" &&
+          selection.length > 0 &&
+          selection.length <= 8_000
+        )
+          listener({ id, action, selection });
+      };
+      ipcRenderer.on(IpcChannels.LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, handler);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, handler);
     },
     onT3Update: (listener: (phase: "running" | "succeeded" | "failed") => void) => {
       const handler = (_event: Electron.IpcRendererEvent, phase: unknown) => {

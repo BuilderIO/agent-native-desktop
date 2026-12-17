@@ -1,0 +1,47 @@
+name: JS Paint package
+
+# Packs JS Paint's pinned upstream commit into the web zip the Store installs and proves it
+# through the app's package installer. This only builds: publishing the zip and pinning its
+# url and sha256 in agent-native/shell/jspaintSource.ts is a separate release step.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/jspaint-package.yml
+      - apps/desktop/scripts/build-jspaint-package.ts
+      - agent-native/shell/jspaintSource.ts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop...
+
+      - name: Build and prove the package
+        run: node apps/desktop/scripts/build-jspaint-package.ts "$RUNNER_TEMP/jspaint"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jspaint-package
+          path: ${{ runner.temp }}/jspaint
+          if-no-files-found: error
+          retention-days: 14

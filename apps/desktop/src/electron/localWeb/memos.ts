@@ -27,25 +27,51 @@ export const journalScript = `(() => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  // Typed through the browser's editing commands, so the editor keeps its own state and undo.
-  const append = (field, today) => {
-    if (!field.contains(document.activeElement)) field.focus();
-    if (field.textContent.includes(today)) return;
+  // Text outside code blocks: a tag written inside code is plain code to Memos, not a tag.
+  const prose = (field) => {
+    const copy = field.cloneNode(true);
+    copy.querySelectorAll("pre, .mbe-code-bar").forEach((node) => node.remove());
+    return copy.textContent;
+  };
+  const inCode = (node) => Boolean(node && (node.nodeType === 1 ? node : node.parentElement)?.closest("pre"));
+  const toEnd = (field) => {
     let end = field;
     while (end.lastElementChild && end.lastElementChild.tagName !== "BR") end = end.lastElementChild;
     const selection = getSelection();
     selection.selectAllChildren(end);
     selection.collapseToEnd();
-    // The editor learns about a moved caret on the next selection change, so type after it has.
-    setTimeout(() => {
-      if (!field.isConnected || field.textContent.includes(today)) return;
-      // Type only where the caret still sits, collapsed inside this same editor.
-      const caret = getSelection();
-      if (!caret.rangeCount || !caret.isCollapsed || !field.contains(caret.anchorNode)) return;
-      if (!field.contains(document.activeElement)) return;
-      const gap = /\\S$/.test(field.textContent) ? " " : "";
-      document.execCommand("insertText", false, gap + today + " ");
-    }, 30);
+  };
+  // The editor learns about a moved caret on the next selection change, so act after it has.
+  const later = (action) => setTimeout(action, 30);
+  const caretIn = (field) => {
+    const caret = getSelection();
+    const inside = caret.rangeCount && caret.isCollapsed && field.contains(caret.anchorNode) && field.contains(document.activeElement);
+    return inside ? caret : null;
+  };
+  const insert = (field, today) => {
+    const caret = caretIn(field);
+    if (!field.isConnected || !caret || inCode(caret.anchorNode) || prose(field).includes(today)) return;
+    const node = caret.anchorNode.nodeType === 1 ? caret.anchorNode : caret.anchorNode.parentElement;
+    const gap = /\\S$/.test((node.closest(".mbe-block") ?? field).textContent) ? " " : "";
+    document.execCommand("insertText", false, gap + today + " ");
+  };
+  // Typed through the browser's editing commands, so the editor keeps its own state and undo.
+  const append = (field, today) => {
+    if (!field.contains(document.activeElement)) field.focus();
+    if (prose(field).includes(today)) return;
+    toEnd(field);
+    later(() => {
+      const caret = caretIn(field);
+      if (!caret) return;
+      if (!inCode(caret.anchorNode)) return insert(field, today);
+      // A note ending in a code block gets its own paragraph, as Down at the block's end makes, so the code stays as written.
+      const code = (caret.anchorNode.nodeType === 1 ? caret.anchorNode : caret.anchorNode.parentElement).closest("pre");
+      code.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", bubbles: true, cancelable: true }));
+      later(() => {
+        toEnd(field);
+        later(() => insert(field, today));
+      });
+    });
   };
   document.addEventListener("keydown", (event) => {
     if (event.code !== "KeyJ" || !event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -111,6 +137,12 @@ export const memos: LocalWebManifest = {
     ],
     folders: ["data", "config"],
     ready: "/healthz",
+  },
+  assistant: {
+    actions: [
+      { id: "summarize", label: "Summarize with assistant" },
+      { id: "action-items", label: "Find action items with assistant" },
+    ],
   },
   promptHint:
     "Memos is a note app. Notes are cards in a feed with a composer on top and a sidebar of search, tags and filters. Class names change between releases, so prefer tags, roles, aria labels and attributes. Notes are Markdown text and tags start with #.",

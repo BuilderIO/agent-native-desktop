@@ -67,6 +67,7 @@ import {
   onStoreOpen,
   canGet,
   canImportEditor,
+  opensWebsite,
   canLaunch,
   canOpenSourceEdition,
   clearError,
@@ -164,7 +165,7 @@ function hasInstalledMod(app: ArtcraftApp, reviewed: ReviewedMods) {
 function hasAction(app: ArtcraftApp, installed: boolean, reviewed: ReviewedMods) {
   return installed || hasInstalledMod(app, reviewed)
     ? canLaunch(app)
-    : canGet(app) || canImportEditor(app);
+    : canGet(app) || canImportEditor(app) || opensWebsite(app);
 }
 function AppAction({
   app,
@@ -180,12 +181,13 @@ function AppAction({
   const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
-  const action = open ? gt("Open") : gt("Get");
+  const website = opensWebsite(app);
+  const action = open || website ? gt("Open") : gt("Get");
   return (
     <AppGet
       app={app}
       reviewed={reviewed}
-      installed={open}
+      installed={open || website}
       actionLabel={action}
       busyAppId={busy}
       prominent={prominent}
@@ -719,11 +721,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }, [page, primaryEnvironment, entries, tab, sort, search, collection, origin, scroller]);
   // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
   const listed = editors.filter(
-    (app) => canGet(app) || (canImportEditor(app) && !library.installed[app.id]),
+    (app) =>
+      canGet(app) || opensWebsite(app) || (canImportEditor(app) && !library.installed[app.id]),
   );
   const savedSites = editors.filter(
     (app) =>
       !canGet(app) &&
+      !opensWebsite(app) &&
       (!inStore || !isNativeApp(app)) &&
       library.installed[app.id] &&
       canLaunch(app),

@@ -310,7 +310,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
           request.action === "communityList" ||
           request.action === "catalog" ||
           request.action === "reviewedList" ||
-          ((request.action === "editorStatus" || request.action === "editorPrepare") &&
+          (["editorStatus", "editorStock", "editorPrepare"].includes(request.action) &&
             request.id === "excalidraw"),
       ),
     ).toBe(true);
@@ -1263,6 +1263,36 @@ it("opens the app menu with a right click and closes the running editor on unins
       .not.toBeInTheDocument();
     expect(activeEditor()).toBeNull();
     expect(installedIds()).not.toContain(app.id);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("offers JS Paint as a website Open that needs no AI connection or GitHub import", async () => {
+  const app = editors.find((editor) => editor.id === "jspaint")!;
+  source.mockClear();
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const open = screen.getByRole("button", { name: "Open JS Paint", exact: true }).first();
+    await expect.element(open).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Get JS Paint", exact: true }))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByText(/Connect ChatGPT or Claude/)).not.toBeInTheDocument();
+    await open.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(
+      source.mock.calls.every(([request]) =>
+        ["localList", "communityList", "catalog", "reviewedList"].includes(request.action),
+      ),
+    ).toBe(true);
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
