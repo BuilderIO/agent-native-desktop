@@ -42,9 +42,11 @@ function subscribe(listener: () => void) {
 export function ExcalidrawEditionMenu({
   history = null,
   children,
+  onOpen,
 }: {
   readonly children?: ReactNode;
   readonly history?: HistorySlot | null;
+  readonly onOpen?: () => void;
 }) {
   const gt = useGT();
   const current = useSyncExternalStore(
@@ -55,7 +57,13 @@ export function ExcalidrawEditionMenu({
   if (!current && !history && !children) return null;
   const label = gt("Drawing options");
   return (
-    <Menu onOpenChange={(open) => open && history?.onOpen?.()}>
+    <Menu
+      onOpenChange={(open) => {
+        if (!open) return;
+        onOpen?.();
+        history?.onOpen?.();
+      }}
+    >
       <Tooltip>
         <TooltipTrigger
           render={

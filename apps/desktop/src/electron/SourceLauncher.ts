@@ -1491,6 +1491,12 @@ export function createSourceLauncher(
       updating = false;
     }
   }
+  // A stock app, or one rolled back to stock, has nothing saved to republish.
+  async function rebuildable(id: string) {
+    return id === "t3"
+      ? !!(await editions.status()).saved
+      : !!(await editorEditions.status(id)).rebuildable;
+  }
   async function productionBuild(
     id: string,
     command: NonNullable<typeof sourceRequest.Type.command>,
@@ -1498,7 +1504,7 @@ export function createSourceLauncher(
   ) {
     if (command === "pause" || command === "resume") {
       await builds.setPaused(id, command === "pause");
-    } else if (command === "rebuild") {
+    } else if (command === "rebuild" && (await rebuildable(id))) {
       await builds.rebuild(id, () =>
         withLocalModWork(async () => {
           if (installer.active(id)) throw new Error("Finish installing mods before rebuilding.");
@@ -1509,12 +1515,9 @@ export function createSourceLauncher(
       );
     }
     const status = await builds.status(id);
-    // A stock app has nothing saved to rebuild, so the menu hides the build actions.
-    const rebuildable =
-      id === "t3" ? !!(await editions.status()).saved : (await editorEditions.status(id)).saved;
     return {
       ...status,
-      rebuildable,
+      rebuildable: await rebuildable(id),
       building:
         status.building ||
         installer.active(id) ||
