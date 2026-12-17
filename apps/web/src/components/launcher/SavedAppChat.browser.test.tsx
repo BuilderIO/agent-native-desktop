@@ -10,6 +10,7 @@ import {
 } from "../../../test/fakeEnvironment";
 import { act } from "../../../test/render";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { removeLocalStorageItem } from "~/hooks/useLocalStorage";
 import { page } from "vite-plus/test/browser";
 import { rememberThreadLayout } from "~/appChatStore";
 import { waitForThreadShell } from "~/state/entities";
@@ -53,6 +54,8 @@ vi.mock(import("./useSourceChat"), async (original) => ({
 }));
 
 it("restores a saved app's chat and unsent attachment from Recent with the sidebar open or closed", async () => {
+  // Recent needs the main sidebar open, independently of the app chat sidebar.
+  removeLocalStorageItem("chat_thread_sidebar_open");
   const savedThread = threadWithHistory("saved-reading-list", 3);
   const ref = { environmentId: ENVIRONMENT_ID, threadId: savedThread.id };
   // A cold return has only the persisted layout, without a mounted editor or build draft.
