@@ -287,18 +287,23 @@ it.each(["excalidraw", "squoosh", "super-productivity"])(
       {},
       { workspace: "/workspace/" + id },
     ];
-    const source = vi.fn(async ({ action }: { action: string }) =>
-      action === "editorPrepare"
-        ? replies.shift()!
-        : {
-            prepared: true,
-            version: "1.0.0",
-            saved: false,
-            ...(id === "super-productivity"
-              ? { editionUrl: `t3code://${id}.artcraft.invalid/` }
-              : {}),
-          },
-    );
+    // No release build ships here, so the local edition exists only after setup.
+    let ready = false;
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "editorPrepare") {
+        const reply = replies.shift()!;
+        ready ||= "workspace" in reply;
+        return reply;
+      }
+      return {
+        prepared: true,
+        version: "1.0.0",
+        saved: false,
+        ...(id === "super-productivity" && ready
+          ? { editionUrl: `t3code://${id}.artcraft.invalid/` }
+          : {}),
+      };
+    });
     vi.stubGlobal("launcherPackages", { source });
     const library = await import("./library");
     const app = library.editors.find((entry) => entry.id === id)!;

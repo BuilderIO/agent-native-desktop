@@ -1134,11 +1134,11 @@ export async function acquire(
     const sourceEditable = canOpenSourceEdition(app);
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
-    const stockReady =
-      sourceEditable &&
-      !modId &&
-      (action === "get" || action === "open") &&
-      !!(await source({ action: "editorStatus", id: app.id }).catch(() => null))?.editionUrl;
+    const stockStatus =
+      sourceEditable && !modId && (action === "get" || (action === "open" && !app.url))
+        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        : null;
+    const stockReady = !!stockStatus?.editionUrl;
     if (!stockReady && action === "get" && app.id === posthogApp.id) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
@@ -1180,9 +1180,12 @@ export async function acquire(
     // is open, before there is a tab to notify, so choose the edition at Open.
     const hostedEditor = sourceEditable && !!app.url;
     if (beforeOpen && hostedEditor) await waitForChoice();
+    // A mod can finish while a hosted editor's picker is open, so read the status again.
     const managedSourceEdition =
       action !== "check" && sourceEditable
-        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        ? stockReady && !(beforeOpen && hostedEditor)
+          ? stockStatus
+          : await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
     if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
       throw new Error(m(msg("Could not open this app. Try again.")));
