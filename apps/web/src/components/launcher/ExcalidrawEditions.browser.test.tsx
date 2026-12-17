@@ -8,7 +8,12 @@ const mocks = vi.hoisted(() => ({
   updated: vi.fn(),
   settled: vi.fn(),
   busy: vi.fn(),
+  empty: vi.fn(),
+  copy: vi.fn(),
+  confirm: vi.fn(),
 }));
+
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
 
 vi.mock("./library", () => ({ setTabEdition: mocks.updated, settleTabMods: mocks.settled }));
 vi.mock("./sourceClient", () => ({ source: mocks.status }));
@@ -18,7 +23,8 @@ vi.mock("./reviewedGetQueue", () => ({
 }));
 vi.mock("./drawingPreview", async (original) => ({
   ...(await original<typeof import("./drawingPreview")>()),
-  drawingIsEmpty: async () => true,
+  drawingIsEmpty: (...args: unknown[]) => mocks.empty(...args) ?? true,
+  copyWebsiteDrawing: (...args: unknown[]) => mocks.copy(...args),
 }));
 vi.mock("./FigcraftTabs", () => ({
   // Keep a real WindowProxy without loading the editor over the network.
@@ -26,6 +32,52 @@ vi.mock("./FigcraftTabs", () => ({
     <iframe sandbox="allow-same-origin" title="Excalidraw" src={url} srcDoc="<main>local</main>" />
   ),
 }));
+
+async function handOff(copied: unknown) {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  mocks.busy.mockReset().mockReturnValue(false);
+  mocks.updated.mockReset();
+  mocks.confirm.mockReset();
+  mocks.empty.mockReset().mockResolvedValue("occupied");
+  mocks.copy.mockReset().mockResolvedValue(copied);
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "2" });
+  const screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url="https://excalidraw.com/" edition={0} visible />
+    </GTProvider>,
+  );
+  const frame = () =>
+    [...screen.container.querySelectorAll("iframe")].find((item) => item.src === url);
+  await vi.waitFor(() => expect(frame()?.contentDocument?.body.textContent).toBe("local"));
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      origin,
+      source: frame()!.contentWindow,
+      data: { channel: "excalidraw:preview-ready" },
+    }),
+  );
+  await vi.waitFor(() => expect(mocks.copy).toHaveBeenCalled());
+  return { screen, url };
+}
+
+it("copies the website drawing into the empty local board and switches with no prompt", async () => {
+  const { screen, url } = await handOff(true);
+  await using _screen = screen;
+  await vi.waitFor(() =>
+    expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "2", true),
+  );
+  expect(mocks.copy.mock.calls[0]![2]).toBeUndefined();
+  expect(mocks.confirm).not.toHaveBeenCalled();
+});
+
+it("keeps the website visible and replaces nothing when the local board has work", async () => {
+  const { screen } = await handOff("occupied");
+  await using _screen = screen;
+  await vi.waitFor(() => expect(mocks.copy).toHaveBeenCalledTimes(1));
+  expect(mocks.updated).not.toHaveBeenCalled();
+  expect(mocks.confirm).not.toHaveBeenCalled();
+});
 
 it("refreshes an occupied local editor once after Get and waits for the new guest", async () => {
   const origin = location.protocol + "//excalidraw.artcraft.invalid";
@@ -96,6 +148,7 @@ it("moves a website tab to the saved local edition without pending mods", async 
   const url = origin + "/";
   mocks.busy.mockReset().mockReturnValue(false);
   mocks.updated.mockReset();
+  mocks.empty.mockReset();
   mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "2" });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">

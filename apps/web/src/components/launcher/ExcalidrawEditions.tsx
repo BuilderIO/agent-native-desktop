@@ -134,7 +134,7 @@ export function ExcalidrawEditions({
       const empty = await drawingIsEmpty(from);
       if (!valid()) return;
       if (empty === "occupied") {
-        if ((await copyWebsiteDrawing(from, to, confirmCopy, valid)) !== true) return;
+        if ((await copyWebsiteDrawing(from, to, undefined, valid)) !== true) return;
       } else if (empty !== true) return;
       if (valid()) setTabEdition("excalidraw", staged.url, staged.version, true);
     })().catch(() => {
@@ -143,7 +143,7 @@ export function ExcalidrawEditions({
     return () => {
       current = false;
     };
-  }, [visible, ready, staged, confirmCopy]);
+  }, [visible, ready, staged]);
 
   async function copy() {
     const from = website.current?.querySelector("iframe");

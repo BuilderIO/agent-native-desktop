@@ -22,7 +22,7 @@ function exchange(frame: HTMLIFrameElement, origin: string, request: object) {
 export async function copyWebsiteDrawing(
   website: HTMLIFrameElement,
   preview: HTMLIFrameElement,
-  confirm: () => Promise<boolean> | undefined,
+  confirm: (() => Promise<boolean> | undefined) | undefined,
   isCurrent: () => boolean = () => true,
 ) {
   const local = window.location.protocol + "//excalidraw.artcraft.invalid";
@@ -36,7 +36,9 @@ export async function copyWebsiteDrawing(
   const check = () => exchange(preview, local, { action: "empty" });
   const initial = await check();
   if (initial !== true) return initial === "occupied" ? "occupied" : false;
-  if (!current() || !(await confirm()) || !current()) return;
+  // No confirm: the automatic hand-off to the local edition, where the board is verified empty
+  // right here and again before the insert, so nothing can be replaced.
+  if (!current() || (confirm && !(await confirm())) || !current()) return;
   const empty = await check();
   if (!current() || empty !== true) return empty === "occupied" ? "occupied" : false;
   const drawing = await exchange(website, "https://excalidraw.com", { action: "read" });
