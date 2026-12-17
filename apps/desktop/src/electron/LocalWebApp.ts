@@ -65,7 +65,7 @@ async function install(
   const tool = inside(folder, release.entry);
   try {
     await verifyTool(tool, release.entrySha256, signal);
-    return tool;
+    return { tool, folder };
   } catch {
     // Missing or damaged: fetch the pinned release again.
   }
@@ -96,7 +96,7 @@ async function install(
     await NodeFSP.rm(stage, { recursive: true, force: true });
     throw error;
   }
-  return tool;
+  return { tool, folder };
 }
 
 // The profile replaces the user's home for this app. Nothing is read from or written to
@@ -154,10 +154,25 @@ export async function privateSocketDirectory() {
   return { folder, socket };
 }
 
-function ping(socket: string, path: string, signal: AbortSignal) {
+type UpstreamTarget = { readonly socket: string } | { readonly port: number };
+
+function ping(
+  target: UpstreamTarget,
+  path: string,
+  headers: Readonly<Record<string, string>> | undefined,
+  signal: AbortSignal,
+) {
   return new Promise<boolean>((resolve) => {
     const request = NodeHttp.request(
-      { socketPath: socket, path, method: "GET", signal },
+      {
+        ...("socket" in target
+          ? { socketPath: target.socket }
+          : { hostname: "127.0.0.1", port: target.port }),
+        path,
+        method: "GET",
+        ...(headers ? { headers } : {}),
+        signal,
+      },
       (response) => {
         response.resume();
         resolve(response.statusCode === 200);
@@ -167,6 +182,25 @@ function ping(socket: string, path: string, signal: AbortSignal) {
     request.on("error", () => resolve(false));
     request.end();
   });
+}
+
+// Loopback TCP listens on a shared host namespace, so the manifest must supply per-launch
+// upstream authentication that varies with the random launch secret.
+function loopbackAuthHeaders(
+  manifest: LocalWebManifest,
+  context: LocalWebLaunchContext,
+): Readonly<Record<string, string>> {
+  const resolve = (ctx: LocalWebLaunchContext) =>
+    manifest.run.readyHeaders?.(ctx) ?? manifest.run.upstreamHeaders?.(ctx) ?? {};
+  const entries = Object.entries(resolve(context)).filter(([, value]) => value.trim().length > 0);
+  if (entries.length === 0) {
+    throw new Error("Loopback local web apps must authenticate upstream requests.");
+  }
+  const probe = resolve({ ...context, secret: `${context.secret}-probe` });
+  if (!entries.some(([key, value]) => probe[key] !== value)) {
+    throw new Error("Loopback local web apps must use a per-launch upstream secret.");
+  }
+  return Object.fromEntries(entries);
 }
 
 const CUSTOM_LIMIT = 256 * 1024;
@@ -248,7 +282,7 @@ export function createLocalWebApp(
     ...(manifest.assistant ? { actions: manifest.assistant.actions } : {}),
     start: async (signal) => {
       const root = await directory(base);
-      const tool = await install(
+      const { tool, folder: runtime } = await install(
         manifest,
         root,
         AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
@@ -261,79 +295,102 @@ export function createLocalWebApp(
           ...(manifest.run.folders ?? []).map((folder) => inside(profile, folder)),
         ].map(directory),
       );
-      const sockets = await privateSocketDirectory();
       const project = await options?.project?.();
-      const context: LocalWebLaunchContext = {
-        socket: sockets.socket,
-        profile,
-        secret: NodeCrypto.randomBytes(32).toString("base64url"),
-        ...(project ? { project } : {}),
-      };
-      try {
-        await seedProfileFiles(profile, manifest.run.files?.(context) ?? {});
-      } catch (error) {
-        await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
-        throw error;
-      }
-      // The app never prints through us: its output could carry the launch secret.
-      const serverProcess = spawnLocalWebProcess(tool, [...manifest.run.args(context)], {
-        cwd: profile,
-        env: { ...env, ...manifest.run.env?.(context) },
-      });
-      let gatewayClose: (() => Promise<void>) | undefined;
-      async function stop() {
-        const closeGateway = gatewayClose;
-        gatewayClose = undefined;
-        await stopLocalWebRuntime({
-          name: manifest.name,
-          ...(closeGateway ? { closeGateway } : {}),
-          stopProcess: serverProcess.stop,
-          removeSockets: () => NodeFSP.rm(sockets.folder, { recursive: true, force: true }),
-        });
-      }
-      try {
-        const ready = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-        for (;;) {
-          ready.throwIfAborted();
-          if (serverProcess.hasExited()) throw new Error("exited");
-          if (await ping(sockets.socket, manifest.run.ready, ready)) break;
-          // @effect-diagnostics-next-line globalTimers:off -- Poll the starting child until it answers.
-          await new Promise((resolve) => setTimeout(resolve, 150));
-        }
-        // A mod change closes and reopens the tab, so the choice is read once per launch.
-        const catalog = await modsFor(root, manifest);
-        const enabled = await readEnabled(root, catalog);
-        const token = NodeCrypto.randomBytes(32).toString("base64url");
-        const storage = await directory(NodePath.join(root, "web"));
-        const gateway = await bindAppGateway(root, (port) =>
-          startLocalWebGateway({
-            socket: sockets.socket,
-            token,
-            port,
-            upstreamHeaders: manifest.run.upstreamHeaders?.(context) ?? {},
-            websockets: manifest.run.websockets === true,
-            hiddenCookies: manifest.run.hiddenCookies ?? [],
-            mods: () => catalog.filter((mod) => enabled.has(mod.id)),
-          }),
-        );
-        gatewayClose = gateway.close;
+      const loopback = manifest.run.transport === "loopback";
+      const attempts = loopback ? 3 : 1;
+      for (let attempt = 0; attempt < attempts; attempt++) {
         signal.throwIfAborted();
-        return {
-          origin: gateway.origin,
-          url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
-          version: manifest.version,
-          exited: serverProcess.exited,
-          guest: {
-            storage,
-            headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
-            ...manifest.guest,
-          },
-          stop,
+        const sockets = loopback ? undefined : await privateSocketDirectory();
+        const port = loopback ? NodeCrypto.randomInt(49152, 65500) : undefined;
+        const context: LocalWebLaunchContext = {
+          socket: sockets?.socket ?? "",
+          ...(port !== undefined ? { port } : {}),
+          profile,
+          runtime,
+          secret: NodeCrypto.randomBytes(32).toString("base64url"),
+          ...(project ? { project } : {}),
         };
-      } catch (error) {
-        await stop();
-        throw error;
+        const readyHeaders = loopback
+          ? loopbackAuthHeaders(manifest, context)
+          : manifest.run.readyHeaders?.(context);
+        try {
+          await seedProfileFiles(profile, manifest.run.files?.(context) ?? {});
+        } catch (error) {
+          if (sockets) await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
+          throw error;
+        }
+        // The app never prints through us: its output could carry the launch secret.
+        const serverProcess = spawnLocalWebProcess(tool, [...manifest.run.args(context)], {
+          cwd: profile,
+          env: { ...env, ...manifest.run.env?.(context) },
+        });
+        let gatewayClose: (() => Promise<void>) | undefined;
+        async function stop() {
+          const closeGateway = gatewayClose;
+          gatewayClose = undefined;
+          await stopLocalWebRuntime({
+            name: manifest.name,
+            ...(closeGateway ? { closeGateway } : {}),
+            stopProcess: serverProcess.stop,
+            removeSockets: async () => {
+              if (sockets) await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
+            },
+          });
+        }
+        try {
+          const target: UpstreamTarget = loopback ? { port: port! } : { socket: sockets!.socket };
+          const ready = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+          for (;;) {
+            ready.throwIfAborted();
+            if (serverProcess.hasExited()) throw new Error("exited");
+            if (await ping(target, manifest.run.ready, readyHeaders, ready)) break;
+            // @effect-diagnostics-next-line globalTimers:off -- Poll the starting child until it answers.
+            await new Promise((resolve) => setTimeout(resolve, 150));
+          }
+          // A mod change closes and reopens the tab, so the choice is read once per launch.
+          const catalog = await modsFor(root, manifest);
+          const enabled = await readEnabled(root, catalog);
+          const token = NodeCrypto.randomBytes(32).toString("base64url");
+          const storage = await directory(NodePath.join(root, "web"));
+          const gateway = await bindAppGateway(root, (gwPort) =>
+            startLocalWebGateway({
+              ...(loopback ? { upstreamPort: port! } : { socket: sockets!.socket }),
+              token,
+              port: gwPort,
+              upstreamHeaders: manifest.run.upstreamHeaders?.(context) ?? {},
+              websockets: manifest.run.websockets === true,
+              hiddenCookies: manifest.run.hiddenCookies ?? [],
+              mods: () => catalog.filter((mod) => enabled.has(mod.id)),
+            }),
+          );
+          gatewayClose = gateway.close;
+          signal.throwIfAborted();
+          return {
+            origin: gateway.origin,
+            url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
+            version: manifest.version,
+            exited: serverProcess.exited,
+            guest: {
+              storage,
+              headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
+              blobUrls: manifest.guest?.blobUrls === true,
+              ...(manifest.guest?.allowedReadOrigins?.length
+                ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }
+                : {}),
+            },
+            stop,
+          };
+        } catch (error) {
+          await stop();
+          if (
+            attempt === attempts - 1 ||
+            signal.aborted ||
+            !(error instanceof Error && error.message === "exited")
+          )
+            throw error;
+        }
       }
+      throw new Error(`Could not start ${manifest.name}.`);
     },
     remove: () => NodeFSP.rm(NodePath.join(base, "runtime"), { recursive: true, force: true }),
   });

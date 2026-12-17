@@ -40,6 +40,7 @@ const collections = [
       "code-server",
       "merge-2",
       "opencode",
+      "openclaw",
       "t3",
       "drawdb",
       "plannotator",

@@ -151,6 +151,15 @@ const desktopTools = [
     source: "https://github.com/coder/code-server",
   },
   {
+    id: "openclaw",
+    name: "OpenClaw",
+    category: "Developer tools",
+    get summary() {
+      return m(msg("Run a private local OpenClaw agent workspace and Control UI on this Mac."));
+    },
+    source: "https://github.com/openclaw/openclaw",
+  },
+  {
     id: "syncthing",
     name: "Syncthing",
     category: "Productivity",

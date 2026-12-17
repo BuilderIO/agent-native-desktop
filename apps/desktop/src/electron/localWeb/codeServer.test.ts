@@ -50,6 +50,7 @@ describe("codeServer manifest", () => {
     const context = {
       socket: "/tmp/anw-1234/s",
       profile: "/private/profile/code-server",
+      runtime: "/private/runtime/code-server",
       secret: "per-launch-secret-1",
       project: "/Users/example/Projects/my-app",
     };
@@ -100,6 +101,7 @@ describe("codeServer manifest", () => {
       codeServer.run.startPath?.({
         socket: context.socket,
         profile: context.profile,
+        runtime: context.runtime,
         secret: context.secret,
       }),
     ).toBe("/");

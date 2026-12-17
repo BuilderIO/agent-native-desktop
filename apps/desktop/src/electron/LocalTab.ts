@@ -16,8 +16,8 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly allowedReadOrigins?: readonly string[];
   readonly blobUrls?: boolean;
+  readonly allowedReadOrigins?: readonly string[];
 }
 
 export function createLocalTab(origin: string, preload?: string, guest?: LocalGuest) {
@@ -31,26 +31,24 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
         : [];
     }),
   );
-  const allowBlob = guest?.blobUrls === true;
   return isolatedView(
     (url) => localAppOrigin(url) === origin,
     (url, method) => {
       if (url.protocol === "data:") return true;
-      if (url.protocol === "blob:") return allowBlob && url.origin === origin;
+      if (url.protocol === "blob:") return guest?.blobUrls !== false && url.origin === origin;
       if (
         (url.protocol === "http:" && url.origin === origin) ||
         (url.protocol === "ws:" && url.origin === socketOrigin)
       )
         return true;
-      if (
+      return (
+        readOrigins.size > 0 &&
         (method === "GET" || method === "HEAD") &&
         url.protocol === "https:" &&
         !url.username &&
         !url.password &&
         readOrigins.has(url.origin)
-      )
-        return true;
-      return false;
+      );
     },
     preload,
     guest && {

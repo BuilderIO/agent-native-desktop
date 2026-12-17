@@ -135,22 +135,43 @@ it("limits a guest with storage to its own origin", () => {
   };
   expect(cancelled(origin + "/api/session")).toBe(false);
   expect(cancelled("ws://127.0.0.1:34567/api/pty/p/connect")).toBe(false);
+  expect(cancelled("blob:https://evil.example/550e8400-e29b-41d4-a716-446655440000")).toBe(true);
   expect(cancelled("http://127.0.0.1:34568/")).toBe(true);
   expect(cancelled("https://example.com/")).toBe(true);
   expect(cancelled("https://open-vsx.org/api/foo")).toBe(true);
-  expect(cancelled(`blob:${origin}/worker-1`)).toBe(true);
   expect(cancelled("http://127.0.0.1:34568/", "mainFrame")).toBe(true);
 });
 
-it("permits opt-in same-origin blob URLs and HTTPS read origins without leaking host tokens or navigation", async () => {
-  const codeGuest = {
-    storage: "/profile/code-server/web",
-    headers: { "x-launch": "token-code" },
-    allowedReadOrigins: ["https://open-vsx.org", "http://insecure.example"],
+it("blocks same-origin blob URLs when a guest opts out and allows them when opted in", () => {
+  createLocalTab(origin, undefined, { ...guest, blobUrls: false });
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  const guard = session.webRequest.onBeforeRequest.mock.calls.at(-1)![0] as (
+    details: { url: string; method: string; resourceType: string },
+    answer: (response: { cancel: boolean }) => void,
+  ) => void;
+  let cancel: boolean | undefined;
+  guard(
+    {
+      url: `blob:${origin}/550e8400-e29b-41d4-a716-446655440000`,
+      method: "GET",
+      resourceType: "xhr",
+    },
+    (response) => (cancel = response.cancel),
+  );
+  expect(cancel).toBe(true);
+});
+
+it("allows opt-in same-origin blob URLs and read-only origins without leaking launch headers", async () => {
+  createLocalTab(origin, undefined, {
+    ...guest,
     blobUrls: true,
-  };
-  createLocalTab(origin, undefined, codeGuest);
-  const session = electron.sessions.get(codeGuest.storage) as FakeSession;
+    allowedReadOrigins: [
+      "https://cdn.example.com",
+      "https://open-vsx.org",
+      "http://insecure.example",
+    ],
+  });
+  const session = electron.sessions.get(guest.storage) as FakeSession;
   const guard = session.webRequest.onBeforeRequest.mock.calls.at(-1)![0] as (
     details: { url: string; method: string; resourceType: string },
     answer: (response: { cancel: boolean }) => void,
@@ -160,24 +181,18 @@ it("permits opt-in same-origin blob URLs and HTTPS read origins without leaking 
     guard({ url, method, resourceType }, (response) => (cancel = response.cancel));
     return cancel;
   };
-  expect(cancelled(`blob:${origin}/worker-1`)).toBe(false);
-  expect(cancelled("blob:https://evil.example/worker-1")).toBe(true);
+  expect(cancelled(`blob:${origin}/550e8400-e29b-41d4-a716-446655440000`)).toBe(false);
+  expect(cancelled("blob:https://evil.example/550e8400-e29b-41d4-a716-446655440000")).toBe(true);
+  expect(cancelled("blob:null/550e8400-e29b-41d4-a716-446655440000")).toBe(true);
+  expect(cancelled("https://cdn.example.com/asset.png", "GET")).toBe(false);
+  expect(cancelled("https://cdn.example.com/asset.png", "HEAD")).toBe(false);
+  expect(cancelled("https://cdn.example.com/asset.png", "POST")).toBe(true);
+  expect(cancelled("https://cdn.example.com/asset.png", "GET", "mainFrame")).toBe(true);
+  expect(cancelled("https://user:pass@cdn.example.com/asset.png", "GET")).toBe(true);
   expect(cancelled("https://open-vsx.org/vscode/asset/foo/icon.png", "GET", "image")).toBe(false);
-  expect(cancelled("https://open-vsx.org/vscode/asset/foo/icon.png", "HEAD", "xhr")).toBe(false);
   expect(cancelled("https://open-vsx.org/vscode/gallery", "POST", "xhr")).toBe(true);
-  expect(cancelled("https://open-vsx.org/", "GET", "mainFrame")).toBe(true);
-  expect(cancelled("https://user:pass@open-vsx.org/icon.png", "GET", "image")).toBe(true);
   expect(cancelled("http://insecure.example/icon.png", "GET", "image")).toBe(true);
   expect(cancelled("https://marketplace.visualstudio.com/items", "GET", "xhr")).toBe(true);
-
-  const listener = session.webRequest.onBeforeSendHeaders.mock.calls.at(-1)![0] as (
-    details: { url: string; requestHeaders: Record<string, string> },
-    answer: (response: { requestHeaders: Record<string, string> }) => void,
-  ) => void;
-  const sentToOpenVsx = await new Promise<Record<string, string>>((resolve) =>
-    listener({ url: "https://open-vsx.org/icon.png", requestHeaders: {} }, (res) =>
-      resolve(res.requestHeaders),
-    ),
-  );
-  expect(sentToOpenVsx).toEqual({});
+  expect(await headersFor("https://cdn.example.com/asset.png")).toEqual({});
+  expect(await headersFor("https://open-vsx.org/icon.png")).toEqual({});
 });

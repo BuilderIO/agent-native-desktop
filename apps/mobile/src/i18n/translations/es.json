@@ -5923,7 +5923,8 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "Conecta tu propio proveedor de IA y deja que OpenCode trabaje en un proyecto local.",
   "e90b89937ff730e5": "Captura notas y ideas rápidas en un cuaderno privado en este Mac.",
-  "da76cda382942f30": "Edita un proyecto local en Code OSS con extensiones de Open VSX y un perfil privado.",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  "9ba40da98bb747b6": "Mantén las carpetas sincronizadas con tus otros dispositivos, en privado y solo cuando decidas conectar uno.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",
@@ -6319,5 +6320,5 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Llamadas a herramientas en el chat",
   "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
-  "9ba40da98bb747b6": "Mantén las carpetas sincronizadas con tus otros dispositivos, en privado y solo cuando decidas conectar uno."
+  "da76cda382942f30": "Edita un proyecto local en Code OSS con extensiones de Open VSX y un perfil privado."
 }

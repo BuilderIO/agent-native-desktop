@@ -5929,7 +5929,8 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "Anslut din egen AI-leverantör och låt OpenCode arbeta med ett lokalt projekt.",
   "e90b89937ff730e5": "Fånga snabba anteckningar och tankar i ett privat block på den här Macen.",
-  "da76cda382942f30": "Redigera ett lokalt projekt i Code OSS med Open VSX-tillägg och en privat profil.",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  "9ba40da98bb747b6": "Håll mappar synkade med dina andra enheter, privat och bara när du väljer att ansluta en.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",
@@ -6325,5 +6326,5 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Verktygsanrop i chatten",
   "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "9ba40da98bb747b6": "Håll mappar synkade med dina andra enheter, privat och bara när du väljer att ansluta en."
+  "da76cda382942f30": "Redigera ett lokalt projekt i Code OSS med Open VSX-tillägg och en privat profil."
 }

@@ -171,7 +171,13 @@ async function main() {
     );
 
     const secret = NodeCrypto.randomBytes(32).toString("base64url");
-    const context = { socket: socketPath, profile, secret, project: validatedProject };
+    const context = {
+      socket: socketPath,
+      profile,
+      runtime: runtimeRoot,
+      secret,
+      project: validatedProject,
+    };
     const token = NodeCrypto.randomBytes(32).toString("base64url");
     let activeMods: readonly LocalWebMod[] = [];
 
@@ -181,6 +187,7 @@ async function main() {
       const currentContext = {
         socket: currentSocketPath,
         profile,
+        runtime: runtimeRoot,
         secret,
         project: validatedProject,
       };

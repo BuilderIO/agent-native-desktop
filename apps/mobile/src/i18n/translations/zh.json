@@ -5911,7 +5911,8 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "连接你自己的 AI 提供商，让 OpenCode 在本地项目中工作。",
   "e90b89937ff730e5": "在这台 Mac 上的私人笔记本里快速记录笔记和想法。",
-  "da76cda382942f30": "使用 Open VSX 扩展和独立配置，在 Code OSS 中编辑本地项目。",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  "9ba40da98bb747b6": "让文件夹与你的其他设备保持同步，私密进行，只有在你选择连接设备时才会启用。",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",
@@ -6308,5 +6309,5 @@
   "3328503592789bed": "专注模式",
   "856812e7e1fc445e": "聊天中的工具调用",
   "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
-  "9ba40da98bb747b6": "让文件夹与你的其他设备保持同步，私密进行，只有在你选择连接设备时才会启用。"
+  "da76cda382942f30": "使用 Open VSX 扩展和独立配置，在 Code OSS 中编辑本地项目。"
 }
