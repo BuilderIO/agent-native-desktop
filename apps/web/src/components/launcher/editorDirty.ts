@@ -3,10 +3,17 @@ import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 const TIMEOUT_MS = 400;
 let syncCount = 0;
 
-/** The channel an editor frame answers on: PhotoCraft and its `photo-copy-*` session copies, or the Crafts the host injects a reader into. */
-export function dirtyChannel(editorId: string) {
+/**
+ * The channel an editor frame answers on: PhotoCraft and its `photo-copy-*` session copies, or the
+ * Crafts the host injects a reader into. FigCraft answers here only with its original tabs, since the
+ * unified tab strip already reports its documents.
+ */
+export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
   if (editorId === "photocraft" || editorId.startsWith("photo-copy-")) return "photocraft:dirty";
-  if (editorId === "wordcraft" || editorId === "gridcraft" || editorId === "deckcraft")
+  if (
+    ["wordcraft", "gridcraft", "deckcraft"].includes(editorId) ||
+    (editorId === "figcraft" && !unifiedTabs)
+  )
     return "agent-native:dirty";
   return undefined;
 }
