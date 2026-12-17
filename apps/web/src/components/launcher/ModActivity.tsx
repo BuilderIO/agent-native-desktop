@@ -9,19 +9,25 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { subscribeToT3Update } from "./sourceClient";
 import { activeEditor } from "./library";
-import { currentModAppChat, openModChat } from "./modAppChat";
+import { openModChat } from "./modAppChat";
 import { jobSummary, modJobStore, useModJobForThread, type ModJob } from "./modJobs";
 import { askModJobAgent, attachModJobChat } from "./modJobChat";
 import { modJobGateway } from "./modJobGateway";
 
 export function beginReplay() {
   const job = modJobStore.beginT3Update();
-  const current = currentModAppChat("t3");
-  if (current && !job.thread) {
-    modJobStore.patch(job.id, (value) => ({ ...value, thread: current.ref, chat: "ready" }));
-  } else {
-    void attachModJobChat(modJobStore, job.id, modJobGateway);
-  }
+  void attachModJobChat(modJobStore, job.id, modJobGateway);
+}
+
+const AGENT_FIXABLE: ReadonlySet<string> = new Set([
+  "conflict",
+  "irreversible",
+  "edits-conflict",
+  "unknown",
+]);
+
+function warrantsRecovery(job: ModJob) {
+  return job.status === "failed" && !job.asked && AGENT_FIXABLE.has(job.failure ?? "unknown");
 }
 
 // Toast and activity can race one another while the local workspace is starting.
@@ -69,6 +75,7 @@ function useOpenJob() {
 
 export function ModNotifications() {
   const failureToasts = useRef(new Map<string, string>());
+  const recovering = useRef(new Set<string>());
   const open = useOpenJob();
   const gt = useGT();
   const messages = useMessages();
@@ -108,6 +115,17 @@ export function ModNotifications() {
           },
         });
         failures.set(job.id, toastId);
+        if (!warrantsRecovery(job) || recovering.current.has(job.id)) continue;
+        recovering.current.add(job.id);
+        void askModJobAgent(
+          modJobStore,
+          job.id,
+          gt("What went wrong and how can we fix it?"),
+          modJobGateway,
+        ).then(
+          () => open(job),
+          () => {},
+        );
       }
     });
   }, [gt, messages, open]);
