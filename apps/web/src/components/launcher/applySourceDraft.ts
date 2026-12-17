@@ -41,10 +41,11 @@ async function saveSourceDraft(
     });
     if (!reply.applied) throw new Error("The change was not applied.");
   } catch (error) {
-    onFailure?.(error);
     const detail = error instanceof Error ? error.message : String(error);
     const rejected = rejectedSave(detail);
+    // A lost race kept the newer change: it is no build failure to recover from.
     if (rejected) noteSourceOutcome(owner, "rejected");
+    else onFailure?.(error);
     toastManager.add({
       type: "error",
       title: rejected
