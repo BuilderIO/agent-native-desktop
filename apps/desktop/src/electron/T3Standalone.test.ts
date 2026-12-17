@@ -208,7 +208,7 @@ it.runIf(darwin)(
       (await execFile("/usr/bin/plutil", ["-convert", "json", "-o", "-", `${contents}/Info.plist`]))
         .stdout,
     ) as Record<string, unknown>;
-    expect(plist["CFBundleIdentifier"]).toBe("com.agentnative.t3standalone");
+    expect(plist["CFBundleIdentifier"]).toBe(t3StandaloneBundleId());
     expect(plist["CFBundleExecutable"]).toBe("T3 Test");
     expect(plist["CFBundleIconFile"]).toBe("T3");
     expect(plist["CFBundleURLTypes"]).toBeUndefined();
