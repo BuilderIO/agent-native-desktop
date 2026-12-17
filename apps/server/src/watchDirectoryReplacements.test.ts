@@ -1,8 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
@@ -224,5 +226,10 @@ it.effect.each([
       assert.isDefined(targetParent);
       targetParent("rename", path.basename(target));
       yield* Queue.take(acquisitions);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(
+      // This test mocks `node:fs` `watch`; on darwin the fork polls via `darwinWatchBackend`.
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, Layer.succeed(HostProcess.Platform, "linux")),
+      ),
+    ),
 );
