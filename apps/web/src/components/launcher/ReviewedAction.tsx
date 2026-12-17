@@ -57,9 +57,9 @@ export function useFirstSetupNote(item: ReviewedMod, action: { pending?: boolean
   const installing = item.operation === undefined || item.operation === "install";
   if (!action.pending || !item.setupGB || item.installed || !installing) return undefined;
   return (
-    <p role="status" className="text-xs text-muted-foreground">
+    <span role="status" className="text-xs font-normal text-muted-foreground">
       {gt("Downloading source and tools (first time only)")}
-    </p>
+    </span>
   );
 }
 
