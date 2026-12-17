@@ -1410,6 +1410,24 @@ it("counts a reloaded change as loaded only after its frame paints, never in a c
   }
 });
 
+it("keeps a change noted after a reload pending instead of cancelling it against the one that reload held", async () => {
+  setup();
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "excalidraw")!;
+  await library.acquire(app, "open");
+  // Remove: the frame reloads onto the saved edition, which already holds that change.
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  library.settleTabMods(app.id, new Set(["code"]));
+  // Get: the same mod returns. It differs from the frame again, and is not an undo of the Remove.
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  let loaded: boolean | undefined;
+  void library.waitForModLoaded("code", 15_000).then((value) => (loaded = value));
+  await Promise.resolve();
+  expect(loaded).toBeUndefined();
+  library.setTabEdition(app.id, "t3code://excalidraw.artcraft.invalid/", undefined, true);
+  await vi.waitFor(() => expect(loaded).toBe(true));
+});
+
 it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({}));

@@ -4,7 +4,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { toastManager } from "../ui/toast";
 import { source } from "./sourceClient";
-import { setTabEdition } from "./library";
+import { setTabEdition, settleTabMods } from "./library";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { copyWebsiteDrawing, drawingIsEmpty, reloadSavedDrawing } from "./drawingPreview";
 import { publishExcalidrawEditionControls } from "./excalidrawEditionControls";
@@ -81,9 +81,17 @@ export function ExcalidrawEditions({
             retry = window.setTimeout(check, 1000);
             return;
           }
-          reloadSavedDrawing(frame, signal, () => {
-            if (!hasPendingGets("excalidraw")) setTabEdition("excalidraw", expected, version, true);
-          });
+          const reloaded = pending ?? new Set<string>();
+          reloadSavedDrawing(
+            frame,
+            signal,
+            () => {
+              if (!hasPendingGets("excalidraw"))
+                setTabEdition("excalidraw", expected, version, true, reloaded);
+            },
+            // The frame now shows the saved edition even if a later Get cancels this wait.
+            () => settleTabMods("excalidraw", reloaded),
+          );
         })
         .catch(() => {
           /* keep the original and the reopen action */

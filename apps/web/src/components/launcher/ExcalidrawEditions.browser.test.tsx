@@ -6,10 +6,11 @@ import { ExcalidrawEditions } from "./ExcalidrawEditions";
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   updated: vi.fn(),
+  settled: vi.fn(),
   busy: vi.fn(),
 }));
 
-vi.mock("./library", () => ({ setTabEdition: mocks.updated }));
+vi.mock("./library", () => ({ setTabEdition: mocks.updated, settleTabMods: mocks.settled }));
 vi.mock("./sourceClient", () => ({ source: mocks.status }));
 vi.mock("./reviewedGetQueue", () => ({
   subscribeToGets: () => () => {},
@@ -81,7 +82,13 @@ it("refreshes an occupied local editor once after Get and waits for the new gues
   expect(mocks.updated).not.toHaveBeenCalled();
   ready(guest);
   ready(guest);
-  expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "0.18.1", true);
+  expect(mocks.updated).toHaveBeenCalledExactlyOnceWith(
+    "excalidraw",
+    url,
+    "0.18.1",
+    true,
+    expect.any(Set),
+  );
 });
 
 it("moves a website tab to the saved local edition without pending mods", async () => {
@@ -132,4 +139,35 @@ it("asks again while the host is still building and then reloads the saved editi
     expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
   );
   expect(mocks.status.mock.calls.length).toBeGreaterThan(1);
+});
+
+it("counts a reloaded frame's changes as loaded even when a quick Get cancels the wait", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  mocks.busy.mockReset().mockReturnValue(false);
+  mocks.updated.mockReset();
+  mocks.settled.mockReset();
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "3" });
+  const pending = new Set(["code"]);
+  const view = (changes = pending) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible pending={changes} />
+    </GTProvider>
+  );
+  mocks.busy.mockReturnValue(true);
+  await using screen = await render(view(new Set(["code", "dark"])));
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  mocks.busy.mockReturnValue(false);
+  await screen.rerender(view(new Set(["code", "dark"])));
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
+  // The frame loads the saved edition, then the next Get starts before it reports ready.
+  frame.dispatchEvent(new Event("load"));
+  expect(mocks.settled).toHaveBeenCalledExactlyOnceWith("excalidraw", new Set(["code", "dark"]));
+  mocks.busy.mockReturnValue(true);
+  await screen.rerender(view(new Set(["code", "dark"])));
+  expect(mocks.updated).not.toHaveBeenCalled();
 });

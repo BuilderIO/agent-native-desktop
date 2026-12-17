@@ -1623,8 +1623,30 @@ export function didReloadT3(expected?: ReadonlySet<string>) {
     setTabEdition(t3App.id, tab.url);
 }
 
-/** `painted`: the caller already saw the new frame on screen, as a staged swap does. */
-export function setTabEdition(id: string, url: string, version?: string, painted = false) {
+/**
+ * A frame reloaded onto the saved edition, which already holds `loaded`. Those changes are no
+ * longer pending, but a change noted since then still is: it is not in the loaded edition.
+ */
+export function settleTabMods(id: string, loaded: ReadonlySet<string>) {
+  const tabs = session.tabs.map((tab) => {
+    if (tab.app.id !== id || !tab.pendingMods?.size) return tab;
+    const pendingMods = new Set([...tab.pendingMods].filter((mod) => !loaded.has(mod)));
+    return pendingMods.size === tab.pendingMods.size ? tab : { ...tab, pendingMods };
+  });
+  if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
+}
+
+/**
+ * `painted`: the caller already saw the new frame on screen, as a staged swap does.
+ * `loaded`: only these pending changes were in the frame, so a newer one stays pending.
+ */
+export function setTabEdition(
+  id: string,
+  url: string,
+  version?: string,
+  painted = false,
+  loaded?: ReadonlySet<string>,
+) {
   const current = session.tabs.find((tab) => tab.app.id === id);
   if (!current) return;
   const nextVersion = version ?? current.version;
@@ -1636,7 +1658,15 @@ export function setTabEdition(id: string, url: string, version?: string, painted
   patch({
     tabs: session.tabs.map((tab) =>
       tab.app.id === id
-        ? { ...tab, url, version: nextVersion, pendingMods: new Set<string>(), loadingMods }
+        ? {
+            ...tab,
+            url,
+            version: nextVersion,
+            pendingMods: loaded
+              ? new Set([...(tab.pendingMods ?? [])].filter((mod) => !loaded.has(mod)))
+              : new Set<string>(),
+            loadingMods,
+          }
         : tab,
     ),
     ...(installed && installed.version !== nextVersion
