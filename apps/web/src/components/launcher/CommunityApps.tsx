@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
@@ -26,6 +26,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { canGet, editors, setEditor, startLocalApp } from "./library";
 import { source, type AppListing, type CommunityListing } from "./sourceClient";
+import { formatLauncherError } from "./launcherError";
 import { choices, startSourceAgent } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { requestConnectAi } from "~/lib/connectAi";
@@ -118,6 +119,7 @@ function AgentSetup({
       : "");
   const selected =
     options.find((o) => o.selection.instanceId === account) ?? (!account ? options[0] : undefined);
+  const urlHint = useId();
   const [url, setUrl] = useState(initialUrl ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -125,6 +127,7 @@ function AgentSetup({
   const catalog = task.action === "githubImport" ? task.catalog : undefined;
   const repo = app?.repo ?? catalog?.repo ?? githubRepo(url);
   const valid = task.action !== "githubImport" || validRepo(repo);
+  const invalidUrl = !!url && !valid;
   // Only a plain repository import can use a managed installer. Never change a pinned community revision.
   const managed =
     showInstaller && task.action === "githubImport" && !app && !catalog && valid
@@ -188,12 +191,11 @@ function AgentSetup({
       else setEditor("local:" + id, true);
       close();
     } catch (e) {
-      fail(e instanceof Error ? e.message : gt("Could not start the agent."));
+      fail(formatLauncherError(e, gt("Could not start the agent.")));
     }
   }
   const autoStart = useEffectEvent(() => {
-    if (!selected)
-      onSettled?.({ status: "failed", detail: gt("Connect ChatGPT or Claude to continue.") });
+    if (!selected) onSettled?.({ status: "failed", detail: gt("Connect AI to continue") });
     else void run();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A chat request starts the import once when its dialog mounts, as the Import button would.
@@ -230,6 +232,8 @@ function AgentSetup({
             <div className="space-y-2">
               <Input
                 aria-label={gt("GitHub repository URL")}
+                aria-invalid={invalidUrl}
+                aria-describedby={urlHint}
                 placeholder="https://github.com/owner/repo"
                 value={url}
                 disabled={busy}
@@ -241,13 +245,19 @@ function AgentSetup({
                   }
                 }}
               />
-              <p className="text-xs text-muted-foreground">
-                {url && !valid
-                  ? gt("Enter a GitHub repository URL.")
-                  : gt(
-                      "Public repos work without signing in. Private repos use your GitHub connection.",
-                    )}
-              </p>
+              {invalidUrl ? (
+                <p id={urlHint} role="alert" className="text-xs text-destructive">
+                  {gt("Enter a GitHub repository URL like {example}.", {
+                    example: "https://github.com/owner/repo",
+                  })}
+                </p>
+              ) : (
+                <p id={urlHint} className="text-xs text-muted-foreground">
+                  {gt(
+                    "Public repos work without signing in. Private repos use your GitHub connection.",
+                  )}
+                </p>
+              )}
             </div>
           ) : null}
           {managed ? (
@@ -280,7 +290,7 @@ function AgentSetup({
             <p className="text-sm" role="status">
               {plan
                 ? gt("No models are available for this provider.")
-                : gt("Connect ChatGPT or Claude to continue.")}
+                : gt("Connect AI to continue")}
             </p>
           )}
           {error && (
@@ -380,10 +390,16 @@ export function GitHubImport({
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
+  const name = app?.name ?? catalog?.name;
   return (
     <>
-      {app || catalog ? (
-        <StoreActionButton installed={false} disabled={disabled} onClick={() => setOpen(true)}>
+      {name ? (
+        <StoreActionButton
+          installed={false}
+          disabled={disabled}
+          aria-label={gt("Get {name}", { name })}
+          onClick={() => setOpen(true)}
+        >
           {gt("Get")}
         </StoreActionButton>
       ) : (
@@ -475,11 +491,7 @@ export function AppListingPane({ id, close }: { id: string; close: () => void })
       <StoreListingPane
         id={id}
         close={close}
-        generate={
-          <Button variant="outline" onClick={() => setGenerate(true)}>
-            {gt("Generate with agent")}
-          </Button>
-        }
+        generate={<Button onClick={() => setGenerate(true)}>{gt("Generate Store listing")}</Button>}
       />
       {generate && (
         <AgentSetup task={{ action: "communityGenerate", id }} close={() => setGenerate(false)} />
@@ -532,7 +544,7 @@ export function AppPublishing({
           {!status?.isPrivate && (
             <MenuItem disabled={disabled} onClick={onPublish}>
               <UploadIcon />
-              {gt("Publish to App Store")}
+              {gt("Publish to Store")}
             </MenuItem>
           )}
         </>,
