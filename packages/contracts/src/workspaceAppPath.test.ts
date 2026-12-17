@@ -11,6 +11,12 @@ describe("workspace app paths", () => {
   it("accepts a rendered router canonical thread URL without accepting a different thread", () => {
     expect(
       workspaceAppLocationMatches(
+        "https://example.com/mail-2/thread/a?account=alpha",
+        "https://example.com/mail-2/home?thread=a&account=beta",
+      ),
+    ).toBe(false);
+    expect(
+      workspaceAppLocationMatches(
         "https://example.com/mail-2/thread/a",
         "https://example.com/mail-2/home?thread=a&account=me",
       ),

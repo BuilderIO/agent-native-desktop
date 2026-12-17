@@ -221,6 +221,16 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
     await confirm({ message: "one", submitMessageId: "one", submit: false });
     navigate("/tasks?zoom=2");
     expect(selection).toEqual({ id: "first" });
+    navigate("/tasks?account=alpha&dashboard=quiet");
+    expect(selection).toBeNull();
+    select("chart");
+    await confirm({ message: "chart", submitMessageId: "chart", submit: false });
+    navigate("/tasks?dashboard=quiet&account=alpha&zoom=3");
+    expect(selection).toEqual({ id: "chart" });
+    navigate("/tasks?dashboard=dense&account=alpha");
+    expect(selection).toBeNull();
+    select("dense-chart");
+    await confirm({ message: "dense", submitMessageId: "dense", submit: false });
     const started = deferred();
     const resume = deferred();
     pane.executeJavaScript = async (code) => {
@@ -234,15 +244,20 @@ it("relays only the pane's own submitChat to the composer and confirms delivery"
     select("late");
     await started.promise;
     select("queued");
-    navigate("/tasks/other");
+    navigate("/tasks?dashboard=dense&account=beta");
     expect(selection).toBeNull();
-    navigate("/tasks");
+    navigate("/tasks?dashboard=dense&account=alpha");
     resume.resolve();
     await confirm({ message: "two", submitMessageId: "two", submit: false });
     expect(selection).toBeNull();
     select("second");
     await confirm({ message: "three", submitMessageId: "three", submit: false });
     expect(selection).toEqual({ id: "second" });
+    navigate("/tasks/other");
+    expect(selection).toBeNull();
+    select("third");
+    await confirm({ message: "four", submitMessageId: "four", submit: false });
+    expect(selection).toEqual({ id: "third" });
     navigate("/tasks-other");
     expect(selection).toBeNull();
   } finally {
