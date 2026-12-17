@@ -117,10 +117,12 @@ async function replaceEdition(dir: string, edition: Edition) {
   }
 }
 
+// The page loads mod.js as a classic script, so check it with that grammar. A function body would
+// accept a top-level return that the page then refuses.
 function checkScript(edition: Edition) {
   if (edition.js === null) return;
   try {
-    NodeVM.compileFunction(edition.js, [], { filename: FILES.js });
+    void new NodeVM.Script(edition.js, { filename: FILES.js });
   } catch (error) {
     throw new Error(
       `${FILES.js} has a syntax error: ${error instanceof Error ? error.message : "invalid script"}.`,
@@ -294,14 +296,32 @@ export function createLocalWebEdit(options: LocalWebEditOptions) {
           await replaceEdition(path.previous, before);
           await replaceEdition(path.saved, edition);
         } catch (error) {
-          await (hadPrevious
-            ? replaceEdition(path.previous, previous)
-            : NodeFSP.rm(path.previous, { recursive: true, force: true }));
-          await (hadSaved
-            ? replaceEdition(path.saved, before)
-            : NodeFSP.rm(path.saved, { recursive: true, force: true }));
-          await publish(before).catch(() => undefined);
-          throw error;
+          // The live app goes back first and needs nothing from the store, so a store that
+          // cannot be written never leaves the rejected edit running.
+          const failed: string[] = [];
+          const attempt = async (what: string, work: () => Promise<unknown>) => {
+            try {
+              await work();
+            } catch {
+              failed.push(what);
+            }
+          };
+          await attempt("the app", () => publish(before));
+          await attempt("the previous version", () =>
+            hadPrevious
+              ? replaceEdition(path.previous, previous)
+              : NodeFSP.rm(path.previous, { recursive: true, force: true }),
+          );
+          await attempt("the saved version", () =>
+            hadSaved
+              ? replaceEdition(path.saved, before)
+              : NodeFSP.rm(path.saved, { recursive: true, force: true }),
+          );
+          if (failed.length === 0) throw error;
+          throw new Error(
+            `${error instanceof Error ? error.message : "The change was not applied."} The earlier version could not be restored for: ${failed.join(", ")}.`,
+            { cause: error },
+          );
         }
         return status();
       }),

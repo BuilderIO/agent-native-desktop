@@ -123,6 +123,42 @@ it("keeps the earlier live and saved versions when an apply fails", async () => 
   expect(await read(slot, "mod.css")).toBe("a{}");
 });
 
+it("refuses a script the page cannot load, such as a top-level return or an import", async () => {
+  await using root = await temp();
+  const { edit, slot, read, write } = await setup(root.path);
+  for (const script of ["if (true) return;", 'import x from "./x.js";', "await 1;"]) {
+    await write("mod.js", script);
+    await expect(edit.apply(await edit.diff())).rejects.toThrow("syntax error");
+  }
+  expect(await read(slot, "mod.js")).toBeNull();
+  await write("mod.js", "(() => { return; })();");
+  await edit.apply(await edit.diff());
+  expect(await read(slot, "mod.js")).toBe("(() => { return; })();");
+});
+
+it("puts the live app back first and says so when the store cannot be restored", async () => {
+  await using root = await temp();
+  const { edit, slot, calls, read, write, apply } = await setup(root.path);
+  await write("mod.css", "a{}");
+  await apply();
+  await write("mod.css", "b{}");
+  await write("mod.js", "(() => {})();");
+  const store = join(root.path, "edit");
+  await NodeFSP.chmod(store, 0o500);
+  try {
+    await expect(apply()).rejects.toThrow(
+      "could not be restored for: the previous version, the saved version",
+    );
+    expect(await read(slot, "mod.css")).toBe("a{}");
+    expect(await read(slot, "mod.js")).toBeNull();
+    expect(calls.at(-1)).toBe("on");
+  } finally {
+    await NodeFSP.chmod(store, 0o700);
+  }
+  expect(await edit.status()).toMatchObject({ changed: true, hasSaved: true, canUndo: true });
+  expect(await read(join(store, "saved"), "mod.css")).toBe("a{}");
+});
+
 it("refuses to apply edits that changed after they were reviewed, and to undo over unsaved edits", async () => {
   await using root = await temp();
   const { edit, write, apply } = await setup(root.path);
