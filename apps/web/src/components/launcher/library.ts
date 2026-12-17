@@ -604,6 +604,13 @@ export function activeEditor() {
 export function liveTab(id: string) {
   return session.tabs.find((tab) => tab.app.id === id);
 }
+/** The open tabs, hidden ones included, whose frames reload when `appId` switches edition. */
+export function editionTabs(appId: string) {
+  return session.tabs.filter(
+    (tab) =>
+      tab.app.id === appId || (appId === "photocraft" && tab.app.id.startsWith("photo-copy-")),
+  );
+}
 export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }

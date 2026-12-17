@@ -537,6 +537,18 @@ export const sourceRequest = Schema.Struct({
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: the editorStatus frames key the user agreed to reload.
+  frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+  // editorViewOriginal: the user confirmed losing unsaved work in those frames.
+  consented: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: names one switch, so a later `cancel` can drop it before it happens.
+  switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  // editorViewOriginal: epoch ms from which the switch must not happen; its views thaw after.
+  expiresAt: Schema.optional(Schema.Finite),
+  // editorViewOriginal: drop the switch `switchId` instead of switching.
+  cancel: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: hold the views in other windows for `switchId` instead of switching.
+  hold: Schema.optional(Schema.Boolean),
   macApp: Schema.optional(
     Schema.Struct({
       name: Schema.String.check(Schema.isMaxLength(120)),
@@ -1477,7 +1489,12 @@ export function createSourceLauncher(
         (id === "t3" ? busy === "applyDraft" || updating : editorEditions.building(id)),
     };
   }
-  function handle(request: typeof sourceRequest.Type, owner?: Electron.WebContents) {
+  // `commit` decides, inside the serialized work, whether a version switch still applies.
+  function handle(
+    request: typeof sourceRequest.Type,
+    owner?: Electron.WebContents,
+    commit?: (flip: () => void) => void | Promise<void>,
+  ) {
     if (request.action === "productionBuild") {
       const { id, command } = request;
       if (
@@ -1553,7 +1570,7 @@ export function createSourceLauncher(
       case "nativeExternalStatus":
         return dispatch(request, owner);
       default:
-        return withLocalModWork(() => dispatch(request, owner));
+        return withLocalModWork(() => dispatch(request, owner, undefined, commit));
     }
   }
   // The mode lives for the app session; AGENT_NATIVE_NATIVE_WINDOW_MODE sets the starting value.
@@ -1628,6 +1645,7 @@ export function createSourceLauncher(
     }: typeof sourceRequest.Type,
     owner?: Electron.WebContents,
     target?: typeof pendingClient,
+    commit?: (flip: () => void) => void | Promise<void>,
   ) {
     if (disposed) throw new Error("Launcher closed.");
     // Only the initiating window and request should show progress, and only after consent.
@@ -2495,7 +2513,7 @@ export function createSourceLauncher(
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
         case "editorViewOriginal":
-          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true));
+          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true, commit));
         case "editorCheckpoints":
           return await editorEditions.checkpoints(id);
         case "editorCheckpointSave":
