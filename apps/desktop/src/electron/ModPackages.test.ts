@@ -99,3 +99,18 @@ it("does not turn a submitted folder into a reviewed mod or bypass allowed file 
   await expect(store.importFile()).rejects.toThrow();
   expect(store.list().map((row) => row.name)).toEqual(["New Chat in Last Project"]);
 });
+
+it("allows hash-named earlier patches without changing the package digest and rejects other files", () => {
+  using tmp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "previous-"));
+  const dir = NodePath.join(tmp.path, "excalidraw/excalidraw-code");
+  NodeFS.cpSync(NodePath.join(root, "excalidraw/excalidraw-code"), dir, { recursive: true });
+  const digest = readModPackage(dir).digest;
+  expect(digest).toBe(pins["excalidraw/excalidraw-code"]);
+  const previous = NodePath.join(dir, "previous");
+  const [name] = NodeFS.readdirSync(previous);
+  NodeFS.writeFileSync(NodePath.join(previous, "extra.patch"), "x");
+  expect(() => readModPackage(dir)).toThrow("previous patch");
+  NodeFS.rmSync(NodePath.join(previous, "extra.patch"));
+  NodeFS.appendFileSync(NodePath.join(previous, name!), "\n");
+  expect(() => readModPackage(dir)).toThrow("previous patch digest");
+});
