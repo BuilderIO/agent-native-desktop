@@ -57,12 +57,16 @@ function EmbeddedModeMenu() {
       value={mode}
       onChange={(next) => {
         if (next === mode) return;
+        const action = next === "separate" ? "pop" : "dock";
         void Promise.resolve()
-          .then(() => source({ action: next === "separate" ? "pop" : "dock" }))
+          .then(() => source({ action }))
           .catch((cause) =>
             toastManager.add({
               type: "error",
-              title: gt("Could not change the window."),
+              title:
+                action === "pop"
+                  ? gt("Could not open a separate window")
+                  : gt("Could not change the window."),
               description: formatLauncherError(cause, ""),
             }),
           );
