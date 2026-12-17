@@ -4104,6 +4104,7 @@ it("catches a sudden drop right after a sample at the next check, then builds on
   let armed = false;
   let dropAfter: number | undefined;
   let stopped: boolean | undefined;
+  let atAbort: number | undefined;
   const fixture = await savedFigcraft(
     tmp.path,
     {
@@ -4127,6 +4128,8 @@ it("catches a sudden drop right after a sample at the next check, then builds on
       // The first sample of this build has passed; the next one sees the drop.
       dropAfter = checks;
       await untilAborted(input.signal);
+      // Samples taken while the stopped build tears down don't count.
+      atAbort = checks;
       stopped = input.signal?.aborted;
     },
   );
@@ -4138,7 +4141,7 @@ it("catches a sudden drop right after a sample at the next check, then builds on
   );
   expect(stopped).toBe(true);
   // Stopped one check after the drop, with the floor's headroom still free.
-  expect(checks).toBe(dropAfter! + 1);
+  expect(atAbort).toBe(dropAfter! + 1);
   expect(free).toBeGreaterThan(BUILD_DISK_FLOOR - GiB);
   expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
   expect(await fixture.editions()).toEqual(fixture.before);
