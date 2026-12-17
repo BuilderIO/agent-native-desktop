@@ -1,6 +1,6 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { useRouter } from "@tanstack/react-router";
 import { didReloadT3, t3App, useLibrary } from "./library";
@@ -23,30 +23,46 @@ export function ModReopenNotice({
   const { tabs } = useLibrary();
   const refreshing = useLocalModRefresh();
   const isT3 = appId === t3App.id;
-  const pending =
-    reopenRequired || items?.some((item) => item.appId === appId && item.reopenRequired);
-  const stale = tabs.find(
-    (tab) =>
-      (tab.app.id === appId || (appId === "photocraft" && tab.photo)) &&
-      (pending || tab.pendingMods?.size),
-  );
+  // Names the reviewed change that needs a reopen, so one undone or replaced meanwhile is noticed.
+  const required = reopenRequired
+    ? "required"
+    : (items ?? [])
+        .filter((item) => item.appId === appId && item.reopenRequired)
+        .map((item) => item.id)
+        .join("\n");
+  const latest = useRef(required);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets an open Reopen confirmation read the current change, and none once this notice is gone
+  useLayoutEffect(() => {
+    latest.current = required;
+    return () => {
+      latest.current = "";
+    };
+  });
+  const pending = !!required;
+  const needs = (tab: (typeof tabs)[number]) => pending || !!tab.pendingMods?.size;
+  // Reopen only the tab this notice names. A photo copy keeps its only image in memory, so it
+  // gets the reminder without a Reopen that would discard it.
+  const stale =
+    tabs.find((tab) => tab.app.id === appId && needs(tab)) ??
+    (appId === "photocraft" ? tabs.find((tab) => tab.photo && needs(tab)) : undefined);
   if (!stale || (refreshing && stale.pendingMods === refreshing)) return null;
   if (isT3) return <ReopenT3 />;
   const id = stale.app.id;
+  const name = stale.photo ? "PhotoCraft" : stale.app.name;
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
       <p role="status" className="min-w-32 flex-1">
-        {gt("Save your work, then close and reopen {app} to apply mod changes.", {
-          app: stale.photo ? "PhotoCraft" : stale.app.name,
-        })}
+        {gt("Save your work, then close and reopen {app} to apply mod changes.", { app: name })}
       </p>
-      <Button
-        size="sm"
-        variant="secondary"
-        onClick={() => void reopenEditor(id, stale.photo ? "PhotoCraft" : stale.app.name, router)}
-      >
-        {gt("Reopen")}
-      </Button>
+      {!stale.photo && (
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => void reopenEditor(id, name, router, () => latest.current)}
+        >
+          {gt("Reopen")}
+        </Button>
+      )}
     </div>
   );
 }

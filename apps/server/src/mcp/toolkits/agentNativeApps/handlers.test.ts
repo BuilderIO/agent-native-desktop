@@ -1136,6 +1136,7 @@ describe("agent_native_app_open", () => {
               const result = yield* call("agent_native_apply_source", {});
               expect(result.structuredContent).toMatchObject({ applied: true, loaded: false });
               expect(text(result)).toContain("saved, not done");
+              expect(text(result)).toContain("Reopen");
               expect(text(result)).not.toMatch(/reloaded|Review|Keep|Build preview/);
               expect(invocations).toHaveLength(1);
             }),
