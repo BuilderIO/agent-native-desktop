@@ -8,7 +8,8 @@ export const LOCAL_WEB_TOKEN_HEADER = "x-agent-native-launch";
 const LOCAL_WEB_MOD_PREFIX = "/__local-web/";
 
 export interface LocalWebGatewayOptions {
-  readonly socket: string;
+  readonly socket?: string;
+  readonly upstreamPort?: number;
   // Authorizes every request and socket. The host adds it outside the page, so no other local process can reach the app.
   readonly token: string;
   readonly port?: number;
@@ -50,6 +51,19 @@ export async function startLocalWebGateway(
   options: LocalWebGatewayOptions,
 ): Promise<LocalWebGateway> {
   if (!options.token) throw new Error("Invalid gateway token.");
+  const hasSocket = typeof options.socket === "string" && options.socket.length > 0;
+  const hasPort = options.upstreamPort !== undefined;
+  if (hasSocket === hasPort) throw new Error("Choose either a private socket or a loopback port.");
+  if (
+    hasPort &&
+    (!Number.isInteger(options.upstreamPort) ||
+      options.upstreamPort! < 1 ||
+      options.upstreamPort! > 65535)
+  )
+    throw new Error("Invalid upstream loopback port.");
+  const upstreamTarget = hasSocket
+    ? { socketPath: options.socket! }
+    : { hostname: "127.0.0.1", port: options.upstreamPort! };
   const token = NodeCrypto.createHash("sha256").update(options.token).digest();
   const sockets = new Set<NodeNet.Socket>();
   const extra = options.upstreamHeaders ?? {};
@@ -139,7 +153,7 @@ export async function startLocalWebGateway(
         delete headersOut[name];
     const request = NodeHttp.request(
       {
-        socketPath: options.socket,
+        ...upstreamTarget,
         method: req.method,
         path: req.url,
         headers: headersOut,
@@ -211,7 +225,7 @@ export async function startLocalWebGateway(
       return;
     }
     const request = NodeHttp.request({
-      socketPath: options.socket,
+      ...upstreamTarget,
       method: req.method,
       path: req.url,
       headers: upstreamHeaders(req.headers, false),

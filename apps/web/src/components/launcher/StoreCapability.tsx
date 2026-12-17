@@ -88,9 +88,15 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
       case "local":
-        return gt(
-          "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
-        );
+        if ("id" in app && app.id === "openclaw")
+          return gt(
+            "OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.",
+          );
+        if ("id" in app && app.id === "memos")
+          return gt(
+            "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
+          );
+        return gt("Runs locally in a private folder on this Mac.");
       case "git":
         return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":

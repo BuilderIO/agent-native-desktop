@@ -85,7 +85,12 @@ const start = (app = createLocalWebApp(base, manifest)) =>
       start(signal: AbortSignal): Promise<{
         origin: string;
         url: string;
-        guest: { storage: string; headers: Record<string, string> };
+        guest: {
+          storage: string;
+          headers: Record<string, string>;
+          blobUrls?: boolean;
+          allowedReadOrigins?: readonly string[];
+        };
         stop(): Promise<void>;
       }>;
     }
@@ -292,4 +297,98 @@ it("seeds profile files once, keeps the person's edits, and never follows a link
   } finally {
     await NodeFSP.rm(profile, { recursive: true, force: true });
   }
+});
+
+const loopbackScript = `#!${process.execPath}
+const http = require("node:http");
+const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+const expected = "Bearer " + process.env.UPSTREAM_SECRET;
+http.createServer((req, res) => {
+  if (req.headers.authorization !== expected) {
+    res.writeHead(401);
+    res.end("unauthorized");
+    return;
+  }
+  if (req.url === "/ready") {
+    res.writeHead(200);
+    res.end("ok");
+    return;
+  }
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end("<html><head></head><body>" + JSON.stringify({ runtime: process.env.APP_RUNTIME, auth: req.headers.authorization }) + "</body></html>");
+}).listen(port, "127.0.0.1");
+process.on("SIGTERM", () => process.exit(0));
+`;
+const loopbackDigest = NodeCrypto.createHash("sha256").update(loopbackScript).digest("hex");
+const loopbackRelease = {
+  ...release,
+  entrySha256: loopbackDigest,
+};
+
+it("starts opt-in loopback apps with context.runtime and per-launch upstream auth", async () => {
+  vi.mocked(unpackPinnedTool).mockImplementation(async (stage) => {
+    await NodeFSP.writeFile(NodePath.join(stage, "archive"), "archive");
+    await NodeFSP.writeFile(NodePath.join(stage, "app"), loopbackScript);
+  });
+  const loopbackManifest: LocalWebManifest = {
+    ...manifest,
+    id: "openclaw",
+    release: { arm64: loopbackRelease, x64: loopbackRelease },
+    run: {
+      transport: "loopback",
+      args: ({ port }) => ["--port", String(port)],
+      env: ({ secret, runtime }) => ({ UPSTREAM_SECRET: secret, APP_RUNTIME: runtime }),
+      ready: "/ready",
+      readyHeaders: ({ secret }) => ({ authorization: `Bearer ${secret}` }),
+      upstreamHeaders: ({ secret }) => ({ authorization: `Bearer ${secret}` }),
+      websockets: true,
+    },
+    guest: {
+      blobUrls: true,
+      allowedReadOrigins: ["https://cdn.example.com"],
+    },
+  };
+  const server = await start(createLocalWebApp(base, loopbackManifest));
+  expect(server.guest.blobUrls).toBe(true);
+  expect(server.guest.allowedReadOrigins).toEqual(["https://cdn.example.com"]);
+  const body = JSON.parse(/<body>(.*)<\/body>/.exec(await page(server))![1]!) as {
+    runtime: string;
+    auth: string;
+  };
+  expect(body.runtime).toBe(NodePath.join(await NodeFSP.realpath(base), "runtime", "1.2.3"));
+  expect(body.auth).toMatch(/^Bearer [\w-]+$/);
+  expect((await fetch(server.url)).status).toBe(403);
+  await server.stop();
+  await expect(fetch(server.url, { headers: server.guest.headers })).rejects.toThrow();
+});
+
+it("refuses opt-in loopback apps without per-launch upstream authentication", async () => {
+  vi.mocked(unpackPinnedTool).mockImplementation(async (stage) => {
+    await NodeFSP.writeFile(NodePath.join(stage, "archive"), "archive");
+    await NodeFSP.writeFile(NodePath.join(stage, "app"), loopbackScript);
+  });
+  const unauthed: LocalWebManifest = {
+    ...manifest,
+    id: "openclaw",
+    release: { arm64: loopbackRelease, x64: loopbackRelease },
+    run: {
+      transport: "loopback",
+      args: ({ port }) => ["--port", String(port)],
+      ready: "/ready",
+    },
+  };
+  await expect(start(createLocalWebApp(base, unauthed))).rejects.toThrow(
+    "Loopback local web apps must authenticate upstream requests.",
+  );
+
+  const staticHeader: LocalWebManifest = {
+    ...unauthed,
+    run: {
+      ...unauthed.run,
+      upstreamHeaders: () => ({ authorization: "Bearer static-not-per-launch" }),
+    },
+  };
+  await expect(start(createLocalWebApp(base, staticHeader))).rejects.toThrow(
+    "Loopback local web apps must use a per-launch upstream secret.",
+  );
 });

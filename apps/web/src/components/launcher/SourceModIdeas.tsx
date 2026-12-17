@@ -72,7 +72,7 @@ const ideas = new Map(
         name: msg("Darkroom Layout"),
         patchSha256: "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
         patchSummary: msg(
-          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
+          "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         ),
         icon: ApertureIcon,
         instructions:

@@ -41,6 +41,7 @@ const collections = [
       "zed",
       "ghostty",
       "opencode",
+      "openclaw",
       "t3",
       "drawdb",
       "plannotator",
