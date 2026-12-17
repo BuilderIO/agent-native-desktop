@@ -19,6 +19,7 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { readDesktopOnboardingResume } from "@t3tools/shared/labsDesktopOnboarding";
 import { appShortcutLink, readAppShortcutArgument } from "@t3tools/shared/appShortcutLink";
+import { readStoreLink } from "@t3tools/shared/storeLink";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink } from "@t3tools/shared/remote";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -251,7 +252,8 @@ export const make = Effect.gen(function* () {
         }
         if (
           !value ||
-          (readDesktopOnboardingResume(value) === null &&
+          (readStoreLink(value) === null &&
+            readDesktopOnboardingResume(value) === null &&
             promptLinkAppPath(value) === null &&
             readPairingAppLink(value) === null)
         ) {

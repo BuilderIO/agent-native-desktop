@@ -6,12 +6,20 @@ import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg
 import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, useModUninstall } from "../mods/ModsPage";
 import { FeaturedRail } from "./FeaturedRail";
+import { StoreShare } from "./StoreShare";
 import { ModCard, ModCollection } from "./ModCard";
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
 import { sidebarListing } from "./SidebarModCard";
 import { ModScreenshot } from "./ModScreenshot";
 import { RefreshCwIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ReviewedProgress } from "./ReviewedProgress";
@@ -585,7 +593,8 @@ export function BuiltInMods({
   const uninstall = useModUninstall(mods.change);
   const blocked = !mods.ready || !mods.resolved || mods.checking || !!mods.error;
   const disabled = blocked || mods.saving;
-  const [filter, setFilter] = useState("all");
+  const sharing = useContext(StoreShare);
+  const [filter, setFilter] = useState(sharing?.filter ?? "all");
   const available = discoverMods("all").filter(
     (item) =>
       (!store || !modHiddenFromStore(item)) &&
@@ -747,9 +756,15 @@ export function BuiltInMods({
   if (!store)
     return catalog.length || catalogId ? <ModCollection>{workspace}</ModCollection> : null;
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-2">
-        <Select value={active} onValueChange={(value) => value && setFilter(value)}>
+    <div className="space-y-6" data-store-filter={active}>
+      <div className="flex items-center justify-between gap-2 group-has-[[data-store-mod]]/store-mods:hidden">
+        <Select
+          value={active}
+          onValueChange={(value) => {
+            sharing?.clearMod();
+            if (value) setFilter(value);
+          }}
+        >
           <SelectTrigger aria-label={gt("Filter by app")} size="sm" variant="ghost">
             <SelectValue>
               {active === "all" ? (
@@ -817,8 +832,8 @@ export function StoreMods({
   readonly children?: ((active: string) => ReactNode) | undefined;
 }) {
   return (
-    <div className="space-y-6">
-      {header}
+    <div className="group/store-mods space-y-6">
+      {header && <div className="group-has-[[data-store-mod]]/store-mods:hidden">{header}</div>}
       <BuiltInMods store morePromos={morePromos} onManage={onManage} query={query}>
         {children}
       </BuiltInMods>

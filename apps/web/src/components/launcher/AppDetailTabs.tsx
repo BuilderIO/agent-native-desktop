@@ -1,6 +1,7 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useGT } from "gt-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
+import { StoreShare } from "./StoreShare";
 
 const tabStyle =
   "inline-flex min-h-10 items-center rounded-lg px-5 text-sm font-semibold text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-background data-active:text-foreground data-active:shadow-sm";
@@ -15,8 +16,13 @@ export function AppDetailTabs({
   mods: ReactNode;
 }) {
   const gt = useGT();
+  const store = useContext(StoreShare);
   return (
-    <Tabs.Root defaultValue="overview" className="space-y-5">
+    <Tabs.Root
+      defaultValue={store?.mod ? "mods" : "overview"}
+      onValueChange={() => store?.clearMod()}
+      className="space-y-5"
+    >
       <Tabs.List
         aria-label={name}
         activateOnFocus

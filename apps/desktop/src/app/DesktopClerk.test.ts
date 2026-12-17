@@ -286,6 +286,8 @@ describe("DesktopClerk", () => {
     createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
     const listeners = new Map<string, (...args: unknown[]) => void>();
     const received: string[] = [];
+    const app = "agentnative-app://store/app/excalidraw";
+    const mod = "agentnative-app://store/mod/mail-priority-inbox";
     const first = "t3code://new?prompt=first";
     const second = "t3code://threads/env-1/thread-1";
     const later = "t3code://new?prompt=later";
@@ -307,13 +309,15 @@ describe("DesktopClerk", () => {
       listeners.get("second-instance")?.({}, ["t3", second]);
       listeners.get("open-url")?.({ preventDefault: () => undefined }, launchPair);
       listeners.get("open-url")?.({ preventDefault: () => undefined }, onboarding);
+      listeners.get("open-url")?.({ preventDefault: () => undefined }, app);
       assert.deepEqual(received, []);
 
       yield* clerk.configure;
+      listeners.get("second-instance")!({}, ["t3", mod]);
       listeners.get("second-instance")!({}, ["t3", later]);
       yield* Effect.promise(() => delivered.promise);
 
-      assert.deepEqual(received, [launchPair, onboarding, first, second, later]);
+      assert.deepEqual(received, [launchPair, onboarding, app, first, second, mod, later]);
     }).pipe(
       Effect.scoped,
       Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
