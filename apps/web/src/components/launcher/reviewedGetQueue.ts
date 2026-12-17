@@ -116,9 +116,11 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
   };
 }
 
+// True when the user cancelled this Get while its request was still on its way to the host.
 export function markGetSubmitted(id: string) {
   const entry = entries.get(id);
   if (entry) entry.submittedToHost = true;
+  return !!entry?.native && entry.controller.signal.aborted;
 }
 
 export function rejectGetSubmission(id: string, error?: string) {

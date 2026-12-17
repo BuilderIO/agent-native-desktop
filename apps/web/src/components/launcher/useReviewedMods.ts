@@ -241,9 +241,16 @@ async function request(
     update({ ...state, items, busy: true });
   }
   try {
-    const { reviewedStatus } = await source({ action: restart ? "reviewedInstall" : action, ids });
+    const reply = await source({ action: restart ? "reviewedInstall" : action, ids });
+    let { reviewedStatus } = reply;
     if (action === "reviewedInstall") {
-      for (const id of ids) markGetSubmitted(id);
+      // A Cancel clicked while this request was still on its way found nothing to cancel on the
+      // host. Now that the host has the Get, cancel it there.
+      const cancelled = ids.filter((id) => markGetSubmitted(id));
+      if (cancelled.length)
+        reviewedStatus =
+          (await source({ action: "reviewedCancel", ids: cancelled })).reviewedStatus ??
+          reviewedStatus;
     }
     const stale = isMutation ? mutationToken < appliedMutation : token !== sequence;
     if (stale) {
@@ -314,12 +321,30 @@ async function request(
       });
     }
     const keepPolling = wasBusy && (action !== "reviewedList" || ++pollFailures < 5);
+    // Only a failed catalog load says the list is unavailable. A single mod's failed change must
+    // leave its siblings usable, so it is shown on that mod's own card.
+    const failure = String(error);
+    const operation = {
+      reviewedInstall: "install",
+      reviewedRetry: "install",
+      reviewedUpdate: "update",
+      reviewedRemove: "remove",
+      reviewedUndo: "undo",
+    } as const;
+    const failedOperation = operation[action as keyof typeof operation];
     update({
       ...state,
-      items: previousItems,
+      items:
+        action === "reviewedList" || !failedOperation
+          ? previousItems
+          : previousItems.map((item) =>
+              ids.includes(item.id)
+                ? { ...item, phase: "failed", operation: failedOperation, error: failure }
+                : item,
+            ),
       loading: false,
       busy: keepPolling,
-      error: String(error),
+      ...(action === "reviewedList" ? { error: failure } : {}),
     });
     if (!keepPolling) observeGets({ ...state, busy: false });
     if (keepPolling) {

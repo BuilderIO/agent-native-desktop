@@ -337,3 +337,115 @@ it("keeps an in-flight reviewedInstall authoritative across a concurrent idle po
     vi.unstubAllGlobals();
   }
 });
+
+const row = (appId: string, name: string): ReviewedMod => ({
+  id: `${appId}:${name}`,
+  appId,
+  name,
+  description: name,
+  phase: "idle",
+  installed: false,
+  canUndo: false,
+});
+
+it("keeps sibling cards usable when one mod's change throws, and reserves the list error for a failed load", async () => {
+  const [first, second] = [row("squoosh", "sibling-first"), row("pdfcraft", "sibling-second")];
+  let listFails = false;
+  source
+    .mockReset()
+    .mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+      if (action === "reviewedInstall" && ids?.[0] === first!.id) throw new Error("ipc closed");
+      if (action === "reviewedList" && listFails) throw new Error("catalog unavailable");
+      return { reviewedStatus: { items: [first, second], busy: false, canRetry: false } };
+    });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().install([first!.id]);
+    expect(snapshot().error).toBeUndefined();
+    expect(snapshot().items.find((item) => item.id === first!.id)?.phase).toBe("failed");
+    expect(snapshot().items.find((item) => item.id === second!.id)).toMatchObject({
+      phase: "idle",
+      installed: false,
+    });
+    expect(snapshot().loading).toBeFalsy();
+    listFails = true;
+    await snapshot().refresh();
+    expect(snapshot().error).toContain("catalog unavailable");
+    listFails = false;
+    await snapshot().refresh();
+    expect(snapshot().error).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("cancels a Get on the host when Cancel was clicked before the host had registered it", async () => {
+  const mod = row("squoosh", "cancel-in-flight");
+  const sent = Promise.withResolvers<void>();
+  const registered = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  source
+    .mockReset()
+    .mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+      calls.push(action);
+      if (action === "reviewedInstall") {
+        sent.resolve();
+        await registered.promise;
+      }
+      return {
+        reviewedStatus: {
+          items: [
+            action === "reviewedCancel"
+              ? { ...mod, phase: "cancelled", operation: "install" }
+              : { ...mod, phase: "preparing", operation: "install" },
+          ],
+          busy: action !== "reviewedCancel",
+          canRetry: false,
+          ...(ids ? {} : {}),
+        },
+      };
+    });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    const get = snapshot().install([mod.id]);
+    await sent.promise;
+    calls.length = 0;
+    await snapshot().cancel(mod.id);
+    expect(calls).toEqual(["reviewedCancel"]);
+    registered.resolve();
+    await get;
+    // The first Cancel reached a host that did not know the Get. The second one is the one that stops it.
+    expect(calls).toEqual(["reviewedCancel", "reviewedCancel"]);
+    expect(source).toHaveBeenLastCalledWith({ action: "reviewedCancel", ids: [mod.id] });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not cancel a Get that nobody cancelled", async () => {
+  const mod = row("squoosh", "no-cancel");
+  const calls: string[] = [];
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
+    calls.push(action);
+    return {
+      reviewedStatus: {
+        items: [{ ...mod, installed: action === "reviewedInstall", phase: "idle" }],
+        busy: false,
+        canRetry: false,
+      },
+    };
+  });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().install([mod.id]);
+    expect(calls).not.toContain("reviewedCancel");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
