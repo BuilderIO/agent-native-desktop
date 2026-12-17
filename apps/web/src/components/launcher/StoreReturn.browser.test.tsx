@@ -209,14 +209,12 @@ it.each([370, 1280])(
       row.compareDocumentPosition(loading.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
-    const calendar = shelf.getByRole("button", { name: /^Agent Native Calendar/ });
+    const calendar = shelf.getByRole("button", { name: /^Agent-Native Calendar/ });
     await expect.element(calendar).toBeVisible();
     await expect
       .element(calendar.getByText("Fully customizable calendar that syncs with Google Calendar."))
       .toBeVisible();
-    expect(
-      calendar.getByText("Framework", { exact: true }).element().getBoundingClientRect().width,
-    ).toBeGreaterThan(1);
+    expect(calendar.element().textContent).not.toContain("Framework");
     expect(calendar.element().textContent).toContain("GitHub stars");
     const top = row.getBoundingClientRect().top;
     pending.resolve({ mods: [] });
@@ -224,17 +222,16 @@ it.each([370, 1280])(
     expect(shelf.element().getBoundingClientRect().top).toBe(top);
     await calendar.click();
     await expect
-      .element(screen.getByRole("heading", { name: "Agent Native Calendar", exact: true }))
+      .element(screen.getByRole("heading", { name: "Agent-Native Calendar", exact: true }))
       .toBeVisible();
     const open = screen
-      .getByRole("button", { name: "Open Agent Native Calendar", exact: true })
+      .getByRole("button", { name: "Open Agent-Native Calendar", exact: true })
       .element();
     const heading = screen
-      .getByRole("heading", { name: "Agent Native Calendar", exact: true })
+      .getByRole("heading", { name: "Agent-Native Calendar", exact: true })
       .element();
-    expect(open.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom).toBe(
-      width === 370,
-    );
+    // Every detail page puts its primary action under the title.
+    expect(open.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom).toBe(true);
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await expect.element(calendar).toHaveFocus();
 
