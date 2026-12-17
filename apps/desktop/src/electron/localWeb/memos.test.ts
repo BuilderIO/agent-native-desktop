@@ -4,7 +4,12 @@ import { expect, it } from "vite-plus/test";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { journalScript, largerTextStyle, memos } from "./memos.ts";
 
-const context = { socket: "/tmp/anw-x/s", profile: "/profile", secret: "secret" };
+const context = {
+  socket: "/tmp/anw-x/s",
+  profile: "/profile",
+  runtime: "/runtime",
+  secret: "secret",
+};
 
 it("pins one official release per architecture by archive and by binary", () => {
   for (const arch of ["arm64", "x64"] as const) {

@@ -139,6 +139,18 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const openclawApp: ArtcraftApp = {
+  id: "openclaw",
+  name: "OpenClaw",
+  get summary() {
+    return m(msg("Run a private local OpenClaw agent workspace and Control UI on this Mac."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/openclaw/openclaw",
+};
 const syncthingApp: ArtcraftApp = {
   id: "syncthing",
   name: "Syncthing",
@@ -229,6 +241,7 @@ export const editors = [
   posthogApp,
   skylineApp,
   opencodeApp,
+  openclawApp,
   memosApp,
   syncthingApp,
   ...openApps,

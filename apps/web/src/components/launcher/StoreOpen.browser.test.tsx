@@ -148,8 +148,6 @@ it.each([
   async (appId, name, offersMods) => {
     await page.viewport(1024, 520);
     const app = editors.find((entry) => entry.id === appId)!;
-    await removeEditor(app);
-    selectLauncherPage("store");
     source.mockImplementation(async ({ id, action }) => {
       if (id === appId && action === "open") return { version: "0.10.42" };
       if (action === "editorPrepare") return { workspace: `/workspace/${appId}` };
@@ -175,6 +173,8 @@ it.each([
         reviewedStatus: { items, busy: false, canRetry: false },
       };
     });
+    await removeEditor(app);
+    selectLauncherPage("store");
     try {
       await using screen = await render(
         <GTProvider translations={{ en: {} }} locale="en">
