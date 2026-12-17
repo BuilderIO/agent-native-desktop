@@ -113,20 +113,35 @@ export async function closeWorkspaceGuests(owner?: BrowserWindow): Promise<boole
   return !hasWorkspaceGuests(owner);
 }
 
-export function protectWorkspaceWindowClose(window: BrowserWindow): void {
+/**
+ * `confirmDiscard` runs first when a window closes by itself: it resolves false when the person
+ * keeps a window with unsaved editor changes open. A quit asks before it destroys windows.
+ */
+export function protectWorkspaceWindowClose(
+  window: BrowserWindow,
+  confirmDiscard?: (window: BrowserWindow) => Promise<boolean>,
+): void {
   let checking = false;
+  let released = false;
   window.on("close", (event) => {
-    if (!hasWorkspaceGuests(window)) return;
+    if (released) return;
+    if (!confirmDiscard && !hasWorkspaceGuests(window)) return;
     event.preventDefault();
     if (checking) return;
     checking = true;
-    void closeWorkspaceGuests(window)
-      .then((closed) => {
+    void (async () => {
+      try {
+        if (confirmDiscard && !(await confirmDiscard(window))) return;
+        if (hasWorkspaceGuests(window) && !(await closeWorkspaceGuests(window))) return;
+        if (window.isDestroyed()) return;
+        released = true;
+        window.close();
+      } catch {
+        // Keep the window open; the person can try again.
+      } finally {
         checking = false;
-        if (closed && !window.isDestroyed()) window.close();
-      })
-      .catch(() => {
-        checking = false;
-      });
+        released = false;
+      }
+    })();
   });
 }

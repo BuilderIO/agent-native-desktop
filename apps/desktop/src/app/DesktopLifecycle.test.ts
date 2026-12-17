@@ -23,6 +23,7 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { registerWorkspaceGuest } from "../window/WorkspaceAppClose.ts";
 import { setQuitConfirmation } from "./QuitConfirmation.ts";
+import { setUnsavedEditorsDeps, watchUnsavedEditors } from "../window/UnsavedEditors.ts";
 
 function layerElectronApp(
   appListeners: Map<string, (...args: readonly unknown[]) => void>,
@@ -275,6 +276,71 @@ describe("DesktopLifecycle", () => {
 
           quit();
           yield* Effect.promise(() => Promise.resolve());
+          yield* Effect.yieldNow;
+          assert.equal(asked, 2);
+          assert.isTrue(yield* Ref.get(state.quitting));
+          assert.include(events, "destroy");
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+  it.effect("asks before quitting with unsaved editor changes and keeps the window on Cancel", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const events: string[] = [];
+      const answers: boolean[] = [false, true];
+      let asked = 0;
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(layerElectronApp(listeners)),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow(Effect.sync(() => events.push("destroy")))),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "darwin",
+            isDevelopment: false,
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const dirtyWindow = Object.assign(new NodeEvents.EventEmitter(), {
+            isDestroyed: () => false,
+            webContents: { executeJavaScript: () => Promise.resolve(["Selection.png"]) },
+          });
+          yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              setUnsavedEditorsDeps({
+                showMessageBox: () => {
+                  asked++;
+                  return Promise.resolve({
+                    response: answers.shift()! ? 1 : 0,
+                    checkboxChecked: false,
+                  });
+                },
+              });
+              return watchUnsavedEditors(dirtyWindow as unknown as Electron.BrowserWindow);
+            }),
+            (release) =>
+              Effect.sync(() => {
+                release();
+                setUnsavedEditorsDeps(undefined);
+              }),
+          );
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          const state = yield* DesktopState.DesktopState;
+          const quit = () =>
+            listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
+
+          quit();
+          for (let turn = 0; turn < 20; turn++) yield* Effect.promise(() => Promise.resolve());
+          assert.deepEqual(events, ["prevent"]);
+          assert.isFalse(yield* Ref.get(state.quitting));
+
+          quit();
+          for (let turn = 0; turn < 20; turn++) yield* Effect.promise(() => Promise.resolve());
           yield* Effect.yieldNow;
           assert.equal(asked, 2);
           assert.isTrue(yield* Ref.get(state.quitting));

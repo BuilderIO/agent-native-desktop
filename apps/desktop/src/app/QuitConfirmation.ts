@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect";
 
+import { confirmUnsavedEditorsQuit } from "../window/UnsavedEditors.ts";
+
 type ForcedQuitSource = "update" | "system";
 
 type QuitOwner = {
@@ -21,8 +23,12 @@ export function setQuitConfirmation(next: QuitOwner): () => void {
   };
 }
 
+/** Asks the owner first, then whether any open editor still has unsaved changes. */
 export function confirmQuit(): Promise<boolean> | null {
-  return owner ? owner.confirm() : null;
+  const asking = owner ? owner.confirm() : null;
+  const unsaved = confirmUnsavedEditorsQuit();
+  if (!unsaved) return asking;
+  return (async () => ((asking ? await asking : true) ? unsaved : false))();
 }
 
 export function holdQuit(): Promise<void> | null {
