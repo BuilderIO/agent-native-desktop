@@ -3819,3 +3819,69 @@ it("builds no original once Desktop closes during a pending native patch update"
   for (let turn = 0; turn < 50; turn++) await Promise.resolve();
   expect(kept.events).toEqual(["update automatic"]);
 });
+
+describe("source setup for a chat in Auto mode", () => {
+  async function launcher() {
+    const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-auto-"));
+    const { editorOpts } = await squooshTestSource({ path: tmp });
+    const app = createSourceLauncher(
+      NodePath.join(tmp, "progress"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      editorOpts,
+    );
+    const { BrowserWindow } = await import("electron");
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue({
+      isDestroyed: () => false,
+      isFocusable: () => true,
+      isVisible: () => true,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+    } as unknown as Electron.BrowserWindow);
+    desktop.showMessageBox.mockClear();
+    desktop.showMessageBox.mockImplementation(async () => ({ response: 1 }));
+    return {
+      app,
+      owner: windowOwner(),
+      dispose: async () => {
+        vi.mocked(BrowserWindow.fromWebContents).mockReset();
+        desktop.showMessageBox.mockReset();
+        await app.dispose();
+        await NodeFSP.rm(tmp, { recursive: true, force: true });
+      },
+    };
+  }
+
+  it("sets up a built-in editor without a prompt", async () => {
+    const { app, owner, dispose } = await launcher();
+    try {
+      const reply = await app.handle({ action: "editorPrepare", id: "squoosh", auto: true }, owner);
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+      expect(reply).not.toHaveProperty("setupIssue");
+      expect(reply).toHaveProperty("workspace", expect.any(String));
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each([
+    { name: "a prepare outside Auto mode", request: { action: "editorPrepare" as const } },
+    { name: "a Store Get", request: { action: "editorInstall" as const, auto: true } },
+  ])("still asks for $name", async ({ request }) => {
+    const { app, owner, dispose } = await launcher();
+    try {
+      const reply = await app.handle({ ...request, id: "squoosh" }, owner);
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      expect(reply).toMatchObject({ setupIssue: "cancelled" });
+    } finally {
+      await dispose();
+    }
+  });
+});

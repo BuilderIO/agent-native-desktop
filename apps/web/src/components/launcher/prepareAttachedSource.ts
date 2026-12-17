@@ -101,7 +101,14 @@ export async function prepareAttachedSource(
   }
   preparing.add(appId);
   try {
-    const prepared = await prepareEditorSource(appId, current, checkout ?? undefined);
+    // current() holds only in Auto or Full access, so setup runs without a prompt.
+    const prepared = await prepareEditorSource(
+      appId,
+      current,
+      checkout ?? undefined,
+      undefined,
+      true,
+    );
     if (typeof prepared === "string") {
       const result = { reason: prepared };
       decisions.set(appId, { message: messageId, run: runId, thread: key, result });
