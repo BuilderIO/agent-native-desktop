@@ -48,6 +48,7 @@ type Editor = {
   scene: (input: SceneRequest) => Promise<{ ok: boolean; data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
+  codeWindow?: boolean;
   lastFrames?:
     | { threadId: string; groups: Creation["elements"][]; awaitingCanvas: boolean }
     | undefined;
@@ -166,6 +167,9 @@ function drawingSummary(elements: Creation["elements"]) {
       case "triangle":
         shape = m(msg("Triangle", { $context: "drawing shape" }));
         break;
+      case "codeWindow":
+        shape = m(msg("Code window", { $context: "drawing shape" }));
+        break;
       default:
         shape = m(msg("Other", { $context: "drawing shape" }));
     }
@@ -188,10 +192,15 @@ export async function createVisibleContent(
     (input.placement ||
       input.elements.some(
         (element) =>
-          element.type === "arrow" || element.type === "diamond" || element.type === "triangle",
+          element.type === "arrow" ||
+          element.type === "diamond" ||
+          element.type === "triangle" ||
+          element.type === "codeWindow",
       ))
   )
     return false;
+  // Don't ask for approval of a window this board cannot build.
+  if (input.elements.some((e) => e.type === "codeWindow") && !bridge.codeWindow) return false;
   const groups = groupFrames(input.elements);
   if (groups.length && (id !== "figcraft" || input.elements[0]?.type !== "frame")) return false;
   const { grant, canvas } = bridge;
@@ -618,6 +627,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   port.onmessage = ({ data }) => {
     if (data?.type === "canvas") {
       bridge.grant = undefined;
+      bridge.codeWindow = data.codeWindow === true;
       bridge.canvas =
         typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target)
           ? data.target

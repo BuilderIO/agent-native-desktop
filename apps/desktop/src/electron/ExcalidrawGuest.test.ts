@@ -1095,3 +1095,66 @@ it("lays out rewritten text the way a native edit does", () => {
   const read = port.postMessage.mock.calls.at(-1)?.[0].data.elements;
   expect(read[1]).toMatchObject({ text: "First line of the agent update\nThird", textLength: 36 });
 });
+
+describe("native code windows", () => {
+  const windowElement = {
+    type: "codeWindow",
+    x: 40,
+    y: 60,
+    width: 420,
+    height: 1,
+    color: "#000000",
+    codeWindow: { language: "rust", title: "main.rs", code: "fn main() {}" },
+  };
+  const setup = () => {
+    const guest = drawingGuest({ getNonDeletedElements: () => [] });
+    guest.canvas.addEventListener("paste", (event) => event.preventDefault());
+    const results = () =>
+      guest.port.postMessage.mock.calls.filter(([m]) => m.type === "editResult").map(([m]) => m.ok);
+    return { ...guest, results };
+  };
+  const capability = (win: object, create: unknown) =>
+    Object.assign(win, { __agentNativeCodeWindow: { version: 1, create } });
+
+  it("calls the v10 capability with the exact arguments and reports success", async () => {
+    const { win, send, target, port, results } = setup();
+    const create = vi.fn(async () => ({ id: "rect", textId: "text" }));
+    capability(win, create);
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    await vi.waitFor(() => expect(results()).toEqual([true]));
+    expect(create).toHaveBeenCalledExactlyOnceWith({
+      language: "rust",
+      title: "main.rs",
+      code: "fn main() {}",
+      x: 40,
+      y: 60,
+      width: 420,
+    });
+    expect(port.postMessage.mock.calls.findLast(([m]) => m.type === "canvas")?.[0]).toMatchObject({
+      codeWindow: true,
+    });
+  });
+
+  it("refuses honestly without the capability and creates no plain shapes", () => {
+    const { send, target, setData, results, port } = setup();
+    expect(port.postMessage.mock.calls.findLast(([m]) => m.type === "canvas")?.[0].codeWindow).toBe(
+      false,
+    );
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    expect(results()).toEqual([false]);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("treats a failed or older capability as not applied and keeps normal shapes working", async () => {
+    const { win, send, target, setData, results } = setup();
+    capability(win, vi.fn().mockRejectedValue(new Error("nope")));
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    await vi.waitFor(() => expect(results()).toEqual([false]));
+    expect(setData).not.toHaveBeenCalled();
+    Object.assign(win, { __agentNativeCodeWindow: { version: 2, create: vi.fn() } });
+    send(target(), Number.MAX_SAFE_INTEGER, [windowElement]);
+    expect(results()).toEqual([false, false]);
+    send(target());
+    expect(setData).toHaveBeenCalledTimes(1);
+  });
+});
