@@ -14,7 +14,7 @@ import { useRef } from "react";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { readThreadShell, waitForThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -31,6 +31,9 @@ export type SideChatMessage = Pick<
  * composer's settings, and shows the tab. It resolves false when the side chat did not
  * start, or another one is still starting.
  */
+const activeSurfaceIdOf = (threadRef: ScopedThreadRef) =>
+  selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef).activeSurfaceId;
+
 export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly readSettings: () => {
@@ -57,6 +60,7 @@ export function useSideChat(input: {
     input.onError(thrownErrorMessage(error, m) ?? fallback);
   };
   const start = async (threadRef: ScopedThreadRef, message: SideChatMessage | undefined) => {
+    const activeAtStart = activeSurfaceIdOf(threadRef);
     const { runtimeMode, modelSelection } = input.readSettings();
     const targetThreadId = newThreadId();
     const fork = await forkSideChat({
@@ -120,7 +124,10 @@ export function useSideChat(input: {
     } else if (modelSelection !== undefined) {
       useComposerDraftStore.getState().setModelSelection(targetRef, modelSelection);
     }
-    useRightPanelStore.getState().openThread(threadRef, targetThreadId);
+    // A person who switched tabs while this was starting keeps the tab they chose.
+    useRightPanelStore.getState().openThread(threadRef, targetThreadId, {
+      activate: activeSurfaceIdOf(threadRef) === activeAtStart,
+    });
     return true;
   };
   const open = async (message?: SideChatMessage) => {

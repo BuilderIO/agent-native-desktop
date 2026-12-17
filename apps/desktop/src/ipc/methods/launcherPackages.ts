@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Locates the state directory beside the launcher cache.
+import { jspaintRelease, jspaintSource } from "@agent-native/shell/jspaintSource";
 import * as NodePath from "node:path";
 import { readPosthogClientIds } from "../../electron/PosthogShell.ts";
 import { createPosthogAuth } from "../../electron/PosthogAuth.ts";
@@ -27,6 +28,7 @@ import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
+import { reloadEditionFrames } from "../../electron/EditionFrames.ts";
 
 class LauncherPackageError extends Schema.TaggedError<LauncherPackageError>()(
   "LauncherPackageError",
@@ -130,6 +132,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   const catalog = [
     ...artcraftCatalog,
     ...(skylineRelease ? [{ id: skylineSource.id, web: skylineRelease }] : []),
+    ...(jspaintRelease ? [{ id: jspaintSource.id, web: jspaintRelease }] : []),
   ];
   // PostHog sign-in runs here, in the main process. The page it draws never receives a token.
   const hostContext = yield* Effect.context<never>();
@@ -338,7 +341,21 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                 "PostHog sign-in is not available right now, so nothing was downloaded. Check your connection and try again.",
               );
             }
-            return launcher.handle(request, event?.sender as Electron.WebContents | undefined);
+            const reply = await launcher.handle(
+              request,
+              event?.sender as Electron.WebContents | undefined,
+            );
+            if (
+              request.action === "editorViewOriginal" &&
+              request.id &&
+              !reloadEditionFrames(Electron.webContents.getAllWebContents(), request.id)
+            ) {
+              // Put the open page and the selection back in step before reporting the failure.
+              await launcher.handle({ ...request, enabled: request.enabled !== true });
+              reloadEditionFrames(Electron.webContents.getAllWebContents(), request.id);
+              throw new Error("Could not switch versions.");
+            }
+            return reply;
           }),
       }),
     );

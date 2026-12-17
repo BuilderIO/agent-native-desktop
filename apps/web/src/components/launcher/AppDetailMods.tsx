@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { AgentMentionsMod } from "./AgentMentionsMod";
 import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -10,7 +11,11 @@ import { ModCard, ModCollection } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { GitDesktopDetailMods } from "./GitDesktopMods";
 import { MailspringDetailMods } from "./MailspringSurface";
+import { LocalWebDetailMods } from "./LocalWebMods";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { DBeaverDetailMods } from "./DBeaverSurface";
+import { NativeExternalDetailMods } from "./NativeExternalMods";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
 import { artworkForDigest, artworkRank } from "./T3ModCard";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
@@ -39,7 +44,7 @@ function FullCatalog() {
   return (
     <details onToggle={(e) => setExpanded(e.currentTarget.open)} className="border-t pt-4">
       <summary className="cursor-pointer text-sm font-medium">
-        {gt("Browse all T3 patches")}
+        {gt("Browse all {appName} patches", { appName: T3_APP_NAME })}
       </summary>
       {expanded && (
         <div className="pt-4">
@@ -221,7 +226,10 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     );
   }
 
+  if (isLocalWebId(app.id) && canLaunch(app)) return <LocalWebDetailMods appId={app.id} />;
   if (isNativeApp(app) && canLaunch(app)) {
+    if (isExternalNativeApp(app))
+      return <NativeExternalDetailMods key={app.id} appId={app.id} appName={app.name} />;
     if (isGitDesktopApp(app)) return <GitDesktopDetailMods />;
     if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "appflowy" ? <AppFlowyDetailMods /> : <DBeaverDetailMods />;
@@ -231,6 +239,12 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
       <>
         {photo && <CommentPreview />}
         <AgentMentionsMod appId={app.id} />
+        {fig &&
+          preference(
+            "original-tabs",
+            gt("Use Agent-Native tabs"),
+            gt("Open each file in a tab at the top of the launcher."),
+          )}
       </>
     ) : null;
   if (!reviewed && !included && !theme)
@@ -244,22 +258,15 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
       ) : (
         included
       )}
-      {(fig || theme) && (
+      {theme && (
         <section>
           <h2 className="text-lg font-semibold tracking-tight">{gt("On by default")}</h2>
           <div className="mt-3 grid gap-4 @2xl:grid-cols-2">
-            {fig &&
-              preference(
-                "original-tabs",
-                gt("Use Agent Native tabs"),
-                gt("Open each file in a tab at the top of the launcher."),
-              )}
-            {theme &&
-              preference(
-                "independent-theme",
-                gt("Match launcher theme"),
-                gt("Follow the launcher’s light or dark appearance."),
-              )}
+            {preference(
+              "independent-theme",
+              gt("Match launcher theme"),
+              gt("Follow the launcher’s light or dark appearance."),
+            )}
           </div>
         </section>
       )}

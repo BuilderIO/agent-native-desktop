@@ -7,10 +7,10 @@ import {
   useLauncherThreads,
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
-import { workspaceAppName } from "./appNames";
-import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
+import { workspaceAppName } from "@agent-native/shell/appNames";
+import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
-import { T3MacAppMenu } from "./T3MacAppMenu";
+import { hasT3Shortcut } from "./sourceClient";
 import {
   closeWorkspaceAppTab,
   hideWorkspaceApp,
@@ -141,7 +141,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
     if ("appId" in app) {
       setEditor(null);
       void openWorkspaceApp(app, follow ? "panel" : "fullPage", { persist: false }).catch(() =>
-        reportWorkspaceAppError(gt("Could not open {name}.", { name: app.displayName })),
+        reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(app) })),
       );
     } else {
       hideWorkspaceApp();
@@ -291,7 +291,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
       >
         <AppTile app={app} small />
-        <span className="max-w-36 truncate">{name}</span>
+        <span className="max-w-52 truncate">{name}</span>
         {doc?.dirty && (
           <span
             aria-label={gt("Unsaved changes")}
@@ -390,11 +390,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       >
         {(history) => (
           <>
-            {current?.id === "excalidraw" && !pickerOpen && (
-              <ExcalidrawEditionMenu history={history} />
-            )}
             {current && <WindowModeMenu appId={current.id} />}
-            {current?.id === "t3" && <T3MacAppMenu history={history} />}
             {selected && !pickerOpen && (
               <WorkspaceAppNavButtons key={`nav-${selectedKey}`} app={selected} />
             )}
@@ -417,9 +413,15 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
                 <TooltipPopup>{gt("Mods")}</TooltipPopup>
               </Tooltip>
             )}
-            {history && (selected || (current?.id !== "excalidraw" && current?.id !== "t3")) && (
-              <AppMoreMenu slot={history} />
+            {current && (current.id === "t3" || !pickerOpen) && (
+              <ManagedAppMenu
+                key={current.id}
+                appId={current.id}
+                showMacActions={current.id === "t3" && hasT3Shortcut}
+                history={history}
+              />
             )}
+            {history && !current && <AppMoreMenu slot={history} />}
           </>
         )}
       </AppHistory>

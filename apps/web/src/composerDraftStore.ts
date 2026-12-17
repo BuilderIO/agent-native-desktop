@@ -253,9 +253,15 @@ const composerPersistStorage: PersistStorage<ComposerPersistState> = {
 };
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("beforeunload", () => {
-    composerDebouncedStorage.flush();
-  });
+  const flushDrafts = () => composerDebouncedStorage.flush();
+  window.addEventListener("beforeunload", flushDrafts);
+  // A relaunch or window close does not always fire beforeunload; the debounce must never hold text.
+  window.addEventListener("pagehide", flushDrafts);
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushDrafts();
+    });
+  }
 }
 
 export const PersistedComposerImageAttachment = Schema.Struct({
@@ -1694,7 +1700,7 @@ function resolveComposerThreadId(
   );
 }
 
-function getComposerDraftState(
+export function getComposerDraftState(
   state: Pick<ComposerDraftStoreState, "draftsByThreadKey" | "draftThreadsByThreadKey">,
   target: ComposerThreadTarget,
 ): ComposerThreadDraftState | null {

@@ -2,7 +2,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { fakeTimers, render } from "../../../test/render";
 import type { SourceBuild } from "./applySourceDraft";
-import { setEditor } from "./library";
+import { setEditor, showModListing } from "./library";
 import type { SourceTurn } from "./requestedSourceEdit";
 import { rememberSourceDraft, sourceBaseline } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
@@ -160,7 +160,8 @@ it("does not hold a send behind a long build or attribute a late baseline to the
   await capture;
   locked.resolve({ draftDigest: "too late" });
   await locked.promise;
-  expect(sourceBaseline("locked", "figcraft", workspace)).toBeNull();
+  // The turn stays as the chat's latest with an unknown baseline, so an earlier clean turn never decides for it.
+  expect(sourceBaseline("locked", "figcraft", workspace)).toMatchObject({ digest: null });
 });
 
 it("keeps source changes visible with a new or existing Store listing", async () => {
@@ -173,6 +174,8 @@ it("keeps source changes visible with a new or existing Store listing", async ()
   await expect
     .element(screen.getByText("Source changes detected. Review before building."))
     .toBeVisible();
+  expect(screen.getByRole("button", { name: "Review mod listing" }).query()).toBeNull();
+  showModListing(workspace);
   await expect.element(screen.getByRole("button", { name: "Review mod listing" })).toBeVisible();
 
   source.mockResolvedValue(earlier);
@@ -236,8 +239,8 @@ it.each(["t3", "excalidraw"])(
     await rememberSourceDraft(workspace, "edit");
     await using screen = await render(view("edit", finished("edit")));
     await expect.element(screen.getByText("Building preview…")).toBeVisible();
-    expect(build).toHaveBeenCalledWith(id, workspace, "edited");
-    done.resolve({ applied: true, changeId: "change" });
+    expect(build).toHaveBeenCalledWith(id, workspace, "edited", "edit");
+    done.resolve({ applied: true, changeId: "change", owner: "edit" });
     await expect.element(screen.getByText("Installed")).toBeVisible();
     await screen.rerender(view("other", finished("other")));
     await screen.rerender(view("edit", finished("edit")));
@@ -265,7 +268,7 @@ it("keeps Review without building for board-only, approval-required and unknown-
   expect(build).not.toHaveBeenCalled();
 });
 
-it("keeps building and then shows Installed for a follow-up sent before the first build saves", async () => {
+it("credits only the saving turn when a follow-up joins the first turn's build", async () => {
   using _editor = open();
   const done = Promise.withResolvers<SourceBuild>();
   build.mockReturnValue(done.promise);
@@ -279,7 +282,11 @@ it("keeps building and then shows Installed for a follow-up sent before the firs
   await screen.rerender(view("follow", finished("follow")));
   await expect.poll(() => build.mock.calls.length).toBe(2);
   await expect.element(screen.getByText("Building preview…")).toBeVisible();
-  done.resolve({ applied: true, changeId: "change" });
-  await expect.element(screen.getByText("Installed")).toBeVisible();
+  done.resolve({ applied: true, changeId: "change", owner: "first" });
+  // The follow-up saved nothing of its own, so it gets no receipt for the first turn's save.
+  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  expect(screen.getByText(/Installed|Saved/).query()).toBeNull();
   expect(screen.getByText("Earlier edits remain", { exact: false }).query()).toBeNull();
+  await screen.rerender(view("first", finished("first")));
+  await expect.element(screen.getByText("Installed")).toBeVisible();
 });

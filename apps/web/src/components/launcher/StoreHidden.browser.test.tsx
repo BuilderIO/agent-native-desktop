@@ -43,7 +43,7 @@ it.each([
     expect(container.textContent).not.toMatch(new RegExp(`(^|[^\\w])${name}([^\\w]|$)`));
 
   await using store = await render_("store");
-  const mail = store.getByRole("button", { name: /^Agent Native Mail(?! View app)/ });
+  const mail = store.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ });
   // Mail is a real workspace app that stays in the Store.
   await expect.element(store.getByRole("tab", { name: "Discover" })).toBeVisible();
   absent(store.container);
@@ -63,6 +63,6 @@ it.each([
 it.each(["Team Chat", "Tasks"])("still lists %s in My Apps", async (name) => {
   await using home = await render_("home");
   await expect
-    .element(home.getByRole("button", { name: new RegExp(`^${name}`) }).first())
+    .element(home.getByRole("button", { name: `Agent-Native ${name}`, exact: true }).first())
     .toBeVisible();
 });

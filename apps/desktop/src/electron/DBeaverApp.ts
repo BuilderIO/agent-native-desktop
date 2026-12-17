@@ -9,6 +9,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import { readModPackage, type ModPackage } from "../../../../agent-native/modPackage.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -24,14 +25,58 @@ export const DBEAVER_RELEASE = {
   ],
 } as const;
 
-/** The reviewed Agent Native bundle built from native/dbeaver-assistant (`build.ts --check` proves it). */
+/** The reviewed Agent Native bundle built from agent-native/mods/dbeaver/dbeaver-assistant (`native/dbeaver-assistant/build.ts --check` proves it). */
 export const DBEAVER_ASSISTANT = {
   id: "com.agentnative.dbeaver.assistant",
   version: "1.1.0",
   jarSha256: "80cae38db7ae78cce359cb9b5263c6714127e3adeadb10bb005be28bae71085f",
+  packageId: "dbeaver-assistant",
+  packageDigest: "cc8ca69e5b3a4945f84bbec8064fde5e9729e96ac97bb613588475e7bfe66494",
 } as const;
 
+export function readDBeaverAssistantPackage(
+  packageDir: string,
+  expectedDigest: string | undefined = DBEAVER_ASSISTANT.packageDigest,
+): ModPackage {
+  const pkg = readModPackage(packageDir);
+  if (
+    pkg.manifest.app !== "dbeaver" ||
+    pkg.manifest.id !== DBEAVER_ASSISTANT.packageId ||
+    pkg.manifest.kind !== "compiled" ||
+    pkg.manifest.defaultOn
+  ) {
+    throw new Error("The DBeaver assistant package identity is invalid.");
+  }
+  if (pkg.manifest.base !== DBEAVER_RELEASE.sha256) {
+    throw new Error("The DBeaver assistant package does not match the pinned DBeaver release.");
+  }
+  if (
+    pkg.manifest.metadata?.bundleId !== DBEAVER_ASSISTANT.id ||
+    pkg.manifest.metadata?.bundleVersion !== DBEAVER_ASSISTANT.version ||
+    pkg.manifest.metadata?.jarSha256 !== DBEAVER_ASSISTANT.jarSha256
+  ) {
+    throw new Error("The DBeaver assistant package metadata does not match the reviewed bundle.");
+  }
+  if (expectedDigest !== undefined && pkg.digest !== expectedDigest) {
+    throw new Error("The DBeaver assistant package does not match its reviewed checksum.");
+  }
+  return pkg;
+}
+
 /** The only actions the desktop forwards to the plugin. */
+const MAX_SCRIPT_CHARS = 200_000;
+
+/** A safe script file name: letters, digits, dot, dash, underscore and spaces, never hidden. */
+function scriptFileStem(name: unknown): string {
+  const cleaned =
+    (typeof name === "string" ? name : "")
+      .replace(/\.sql$/i, "")
+      .replace(/[^A-Za-z0-9._ -]+/g, "-")
+      .replace(/^[.\s-]+|[\s]+$/g, "")
+      .slice(0, 60) || "";
+  return cleaned || "Script";
+}
+
 const BRIDGE_ACTIONS = new Set(["sync_assistants", "claim_pending_mentions", "post_thread_reply"]);
 
 const maxDownloadBytes = 200 * 1024 * 1024;
@@ -95,6 +140,8 @@ export interface DBeaverRunner {
   readonly systemSearchPaths: readonly string[];
   /** Reads the bundled, reviewed assistant jar. */
   readonly readAssistantJar: () => Promise<Buffer>;
+  /** The bundled unified mod package directory (`agent-native/mods/dbeaver/dbeaver-assistant`). */
+  readonly assistantPackageDir?: (() => string | undefined) | undefined;
   /** A kept source build, when the user has one. */
   readonly edition?: (() => Promise<DBeaverEdition | null>) | undefined;
   /** A built but unsaved source edition, for a trial launch before Keep. */
@@ -122,8 +169,9 @@ export function defaultDBeaverRunner(
   readAssistantJar: DBeaverRunner["readAssistantJar"],
   edition?: DBeaverRunner["edition"],
   previewEdition?: DBeaverRunner["previewEdition"],
+  assistantPackageDir?: DBeaverRunner["assistantPackageDir"],
 ): DBeaverRunner {
-  return { ...defaultRunner, readAssistantJar, edition, previewEdition };
+  return { ...defaultRunner, readAssistantJar, assistantPackageDir, edition, previewEdition };
 }
 
 function parsePlistValue(plist: string, key: string): string | null {
@@ -538,6 +586,20 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
    * modified, so its Developer ID signature stays valid and DBeaver's own data folder is not read.
    */
   async function prepareProfile(appPath: string, withAssistant: boolean) {
+    let verifiedJar: { readonly bytes: Buffer; readonly digest: string } | null = null;
+    if (withAssistant) {
+      if (runner.assistantPackageDir) {
+        const pkgDir = runner.assistantPackageDir();
+        if (!pkgDir) throw new Error("The DBeaver assistant package is missing from this build.");
+        readDBeaverAssistantPackage(pkgDir);
+      }
+      const jar = await runner.readAssistantJar();
+      const digest = NodeCrypto.createHash("sha256").update(jar).digest("hex");
+      if (digest !== DBEAVER_ASSISTANT.jarSha256) {
+        throw new Error("The bundled DBeaver assistant did not match its reviewed version.");
+      }
+      verifiedJar = { bytes: jar, digest };
+    }
     const installConfig = NodePath.join(appPath, "Contents", "Eclipse", "configuration");
     const bundlesDir = NodePath.join(configDir, "org.eclipse.equinox.simpleconfigurator");
     await NodeFSP.rm(configDir, { recursive: true, force: true });
@@ -551,15 +613,10 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       NodePath.join(installConfig, "org.eclipse.equinox.simpleconfigurator", "bundles.info"),
       "utf8",
     );
-    if (withAssistant) {
-      const jar = await runner.readAssistantJar();
-      const digest = NodeCrypto.createHash("sha256").update(jar).digest("hex");
-      if (digest !== DBEAVER_ASSISTANT.jarSha256) {
-        throw new Error("The bundled DBeaver assistant did not match its reviewed version.");
-      }
+    if (verifiedJar) {
       await NodeFSP.mkdir(pluginDir, { recursive: true, mode: 0o700 });
-      const jarPath = NodePath.join(pluginDir, `assistant-${digest.slice(0, 12)}.jar`);
-      await NodeFSP.writeFile(jarPath, jar, { mode: 0o600 });
+      const jarPath = NodePath.join(pluginDir, `assistant-${verifiedJar.digest.slice(0, 12)}.jar`);
+      await NodeFSP.writeFile(jarPath, verifiedJar.bytes, { mode: 0o600 });
       if (!bundles.endsWith("\n")) bundles += "\n";
       bundles += `${DBEAVER_ASSISTANT.id},${DBEAVER_ASSISTANT.version},${fileUrlForBundles(jarPath)},4,true\n`;
     }
@@ -665,11 +722,51 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     });
   }
 
+  /**
+   * Saves SQL as a script in the managed workspace and opens it in DBeaver through the macOS
+   * open-document event, so chat can write a script without screen control. Never runs SQL.
+   */
+  async function writeScript(params?: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const sql = params?.sql;
+    if (typeof sql !== "string" || !sql.trim() || sql.length > MAX_SCRIPT_CHARS) {
+      throw new Error("Give the SQL to write (up to 200,000 characters).");
+    }
+    const stem = scriptFileStem(params?.name);
+    const started = await launch();
+    if (!started.appPath) throw new Error("Install DBeaver before writing a script.");
+    const dir = NodePath.join(workspaceDir, "General", "Scripts");
+    await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+    let file = "";
+    for (let n = 1; n < 100 && !file; n++) {
+      const candidate = NodePath.join(dir, n === 1 ? `${stem}.sql` : `${stem}-${n}.sql`);
+      try {
+        // "wx" never overwrites a script the user already has; O_NOFOLLOW refuses a planted link.
+        const handle = await NodeFSP.open(
+          candidate,
+          NodeFS.constants.O_WRONLY |
+            NodeFS.constants.O_CREAT |
+            NodeFS.constants.O_EXCL |
+            NodeFS.constants.O_NOFOLLOW,
+          0o600,
+        );
+        await handle.writeFile(sql.endsWith("\n") ? sql : `${sql}\n`);
+        await handle.close();
+        file = candidate;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+    }
+    if (!file) throw new Error("Too many scripts share that name. Choose another name.");
+    await runner.execFile("/usr/bin/open", ["-a", started.appPath, file]);
+    return { ok: true, file: NodePath.basename(file), path: file };
+  }
+
   async function action(
     name: string,
     params?: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    if (name === "writeScript") return writeScript(params);
     if (!BRIDGE_ACTIONS.has(name)) throw new Error("That DBeaver action is not available.");
     if (!(await readState()).assistantEnabled)
       throw new Error("The DBeaver assistant is turned off.");

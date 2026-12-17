@@ -17,6 +17,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
+import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
@@ -53,8 +54,11 @@ import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
+import { LocalWebAskDialog } from "./LocalWebAskDialog";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
+import { LocalWebEditMenu } from "./LocalWebEditMenu";
+import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
@@ -193,7 +197,7 @@ function AppTab({
   name,
   visible,
 }: {
-  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode";
+  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode" | LocalWebId;
   name: string;
   visible: boolean;
 }) {
@@ -206,7 +210,9 @@ function AppTab({
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
         : id === "opencode"
           ? gt("OpenCode stopped. Reopen it to continue.")
-          : gt("Could not open this app. Try again."),
+          : isLocalWebId(id)
+            ? gt("{name} stopped. Reopen it to continue.", { name })
+            : gt("Could not open this app. Try again."),
     ),
   );
   const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
@@ -230,7 +236,9 @@ function AppTab({
       appName: name,
       kind: "app-tab",
       routeKind:
-        id === "hyperframes" || id === "plannotator" || id === "opencode" ? "local" : "hosted",
+        id === "hyperframes" || id === "plannotator" || id === "opencode" || isLocalWebId(id)
+          ? "local"
+          : "hosted",
       token: `${id}:open`,
     });
   }, [visible, id, name, feedback, closedReason]);
@@ -250,6 +258,7 @@ function AppTab({
 }
 
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
+  useLocalWebEditableProject();
   const {
     tabs,
     active,
@@ -275,7 +284,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
   const reloadEdition = async (id: string) => {
-    if (id === "hyperframes" || id === "opencode") {
+    if (id === "hyperframes" || id === "opencode" || isLocalWebId(id)) {
       try {
         await source({ action: "close", id });
         const reply = await source({ action: "open", id });
@@ -285,7 +294,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           id,
           id === "opencode"
             ? gt("OpenCode stopped. Reopen it to continue.")
-            : gt("HyperFrames stopped. Reopen it to continue editing."),
+            : isLocalWebId(id)
+              ? gt("{name} stopped. Reopen it to continue.", {
+                  name: tabs.find((entry) => entry.app.id === id)?.app.name ?? "",
+                })
+              : gt("HyperFrames stopped. Reopen it to continue editing."),
         );
         return;
       }
@@ -407,6 +420,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]"
     >
       {enabled && <ModNotifications />}
+      {enabled && <LocalWebAskDialog />}
       <LauncherChatPane split={show && split} hidden={show && chatHidden}>
         <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
           {children}
@@ -438,7 +452,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 )}
               >
                 {pendingMods?.size ? (
-                  <ReviewedActivation appId={app.id} pending={pendingMods} />
+                  <ReviewedActivation
+                    appId={app.id}
+                    pending={pendingMods}
+                    onReload={() => void reloadEdition(app.id)}
+                  />
                 ) : null}
                 {isLocalApp(app) ? (
                   <LocalAppEditor
@@ -460,12 +478,23 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     <DBeaverSurface visible={show && !listing && active === app.id} />
                   )
                 ) : isAppTab(app.id) ? (
-                  <AppTab
-                    key={editions[app.id] ?? 0}
-                    id={app.id}
-                    name={app.name}
-                    visible={show && !listing && !pickerOpen && active === app.id}
-                  />
+                  <>
+                    {isLocalWebId(app.id) ? (
+                      <LocalWebEditMenu
+                        appId={app.id}
+                        name={app.name}
+                        actionsHost={localAppActions}
+                        visible={show && !listing && !pickerOpen && active === app.id}
+                        reload={() => reloadEdition(app.id)}
+                      />
+                    ) : null}
+                    <AppTab
+                      key={editions[app.id] ?? 0}
+                      id={app.id}
+                      name={app.name}
+                      visible={show && !listing && !pickerOpen && active === app.id}
+                    />
+                  </>
                 ) : app.id === "excalidraw" ? (
                   <ExcalidrawEditions
                     pending={pendingMods}
@@ -523,7 +552,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                       appId={app.id}
                       name={app.name}
                       version={version}
-                      visible={show && active === app.id && drawer}
+                      visible={show && active === app.id}
+                      drawer={drawer}
                       pendingSwitch={
                         pendingSwitches[app.id]?.urlAtDecision === url
                           ? pendingSwitches[app.id]

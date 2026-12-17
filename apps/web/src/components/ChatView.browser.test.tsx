@@ -549,6 +549,16 @@ it.each(["text", "image"] as const)(
     expect(sent()).toHaveLength(0);
     if (kind === "text") await expect.element(editor).toHaveTextContent("unfinished note");
     else await expect.element(page.getByRole("img", { name: "unsent.png" })).toBeVisible();
+    await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    if (kind === "image") {
+      // The thumbnail appears before compression finishes. Stash needs the prepared image.
+      const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+      await vi.waitFor(() => {
+        expect(useComposerDraftStore.getState().getComposerDraft(ref)?.images).toMatchObject([
+          { name: "unsent.png" },
+        ]);
+      });
+    }
     await userEvent.click(editor);
     await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
     await vi.waitFor(() => {

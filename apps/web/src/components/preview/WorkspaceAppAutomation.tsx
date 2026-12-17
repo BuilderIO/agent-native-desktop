@@ -31,8 +31,19 @@ import { captureVisibleApp } from "./captureVisibleApp";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { reopenRecentApp } from "../launcher/reopenRecent";
-import { acquireById, visibleChatEditor, visibleSourceWorkspace } from "../launcher/library";
-import { latestSourceDigest, preparedSourceCheckout } from "../launcher/sourceTurn";
+import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
+import {
+  acquireById,
+  visibleChatEditor,
+  visibleSourceWorkspace,
+  waitForModLoaded,
+} from "../launcher/library";
+import {
+  latestSourceTurn,
+  preparedSourceCheckout,
+  settledSourceTurns,
+} from "../launcher/sourceTurn";
+import { writeDBeaverScript } from "../launcher/dbeaverClient";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -44,9 +55,13 @@ import {
 } from "../launcher/editorBridge";
 import {
   AppAcquireRequest,
-  AppImportRequest,
   AppRecentRequest,
+  ChatTabsRequest,
+  AppImportRequest,
+  DBeaverScriptRequest,
   EditorApplySourceRequest,
+  EditorPrepareSourceRequest,
+  ThreadId,
   EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
@@ -57,6 +72,8 @@ import {
   WorkspaceAppPaneInput,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { runChatTabAction } from "../chat/chatTabControl";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
@@ -68,8 +85,10 @@ import { previewEnvironment } from "~/state/preview";
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
-    AppImportRequest,
     AppRecentRequest,
+    ChatTabsRequest,
+    AppImportRequest,
+    DBeaverScriptRequest,
     EditorContentRequest,
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
@@ -78,6 +97,7 @@ const decodeInput = Schema.decodeUnknownSync(
     GitContextRequest,
     EditorChartReadRequest,
     EditorApplySourceRequest,
+    EditorPrepareSourceRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
       app: Schema.String,
@@ -151,19 +171,51 @@ export function WorkspaceAppAutomation({
               // Bound to the shared diff's conversation, not to the visible thread: the server only
               // asks for the conversation it bound to the calling discussion.
               response = await readSharedGit(input.conversationId);
+            } else if (input.operation === "prepareSource") {
+              response = await prepareAttachedSource(
+                { environmentId, threadId: ThreadId.make(request.threadId) },
+                input,
+                () => !disposed && isVisible(request.threadId),
+              );
             } else if (input.operation === "applySource") {
-              // Builds the visible side chat's checkout (its mod workspace, or the checkout this
-              // chat's first turn prepared) only when the turn started clean; earlier unsaved
-              // edits fall back to Review.
-              const id = visibleThread ? visibleChatEditor() : null;
+              // Builds the visible side chat's checkout only when this chat's latest turn started
+              // clean; earlier unsaved edits fall back to Review. The owner is read again after
+              // waiting, so a closed or switched chat never builds, and a build another turn
+              // started reports no changes of its own.
+              const owner = () => {
+                const app = !disposed && isVisible(request.threadId) ? visibleChatEditor() : null;
+                const checkout =
+                  app &&
+                  (visibleSourceWorkspace() ?? preparedSourceCheckout(app, request.threadId));
+                return app && checkout ? { app, checkout } : null;
+              };
+              const before = visibleThread ? owner() : null;
+              if (before) await settledSourceTurns(before.app, before.checkout, request.threadId);
+              const after = before && owner();
+              const id = after?.app === before?.app ? (after?.app ?? null) : null;
               const workspace =
-                id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
+                after?.checkout === before?.checkout ? (after?.checkout ?? null) : null;
+              const turn =
+                id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
+              const built =
+                id && workspace && turn?.digest === ""
+                  ? await buildSourceEdits(id, workspace, undefined, turn.messageId)
+                  : null;
               response =
                 !id || !workspace
                   ? { applied: false, reason: "failed" }
-                  : latestSourceDigest(id, workspace) === ""
-                    ? await buildSourceEdits(id, workspace)
-                    : { applied: false, reason: "changed" };
+                  : !built
+                    ? { applied: false, reason: "changed" }
+                    : built.applied
+                      ? built.owner === turn?.messageId
+                        ? {
+                            applied: true,
+                            // Saved is not loaded: report whether the open app reloaded the new
+                            // build, so the agent checks the screen before claiming success.
+                            loaded: await waitForModLoaded(built.changeId, 15_000),
+                          }
+                        : { applied: false, reason: "clean" }
+                      : built;
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
@@ -196,6 +248,23 @@ export function WorkspaceAppAutomation({
                 isVisible(request.threadId) && environmentId
                   ? await reopenRecentApp(input, environmentId, openThread)
                   : { status: "unavailable" };
+            } else if (input.operation === "dbeaverScript") {
+              response = isVisible(request.threadId)
+                ? await writeDBeaverScript(input.sql, input.name)
+                : { status: "unavailable" };
+            } else if (input.operation === "tabs") {
+              response = isVisible(request.threadId)
+                ? await runChatTabAction(
+                    scopedThreadKey(scopeThreadRef(environmentId, request.threadId as ThreadId)),
+                    input,
+                  )
+                : {
+                    status: "unavailable",
+                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                    message: "This chat is not visible.",
+                    activeId: null,
+                    tabs: [],
+                  };
             } else if (input.operation === "importGithubApp") {
               response = isVisible(request.threadId)
                 ? await new Promise((settle) => {

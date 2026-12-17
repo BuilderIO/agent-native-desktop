@@ -5,6 +5,7 @@ import {
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
+import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
@@ -17,6 +18,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
+import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import {
@@ -29,7 +31,10 @@ import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { appFlowyTools } from "./AppFlowyTools.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
-import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
+import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import sourcePins from "../../../../agent-native/mods/source-lock.json" with { type: "json" };
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
+import { createDBeaverApp, defaultDBeaverRunner, DBEAVER_ASSISTANT } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import { createNativeSelectedTextReader } from "./NativeSelectedText.ts";
@@ -39,6 +44,11 @@ import {
   type NativeWindowMode,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
+import {
+  createNativeExternalApps,
+  defaultNativeExternalRunner,
+  isNativeExternalAppId,
+} from "./NativeExternalApp.ts";
 import { createEditorBuildTools } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
@@ -116,8 +126,8 @@ function conflictReply(error: unknown): { conflict: true } {
   throw error;
 }
 
-// The first file identifies a proposal. Watch its artwork and metadata without reading their contents.
-async function proposalStamp(folder: string, names: readonly string[]) {
+// Leading files identify a proposal. Watch its artwork and metadata without reading their contents.
+async function proposalStamp(folder: string, names: readonly string[], identifiers = 1) {
   const files = await Promise.all(
     names.map((name) =>
       NodeFS.promises.lstat(NodePath.join(folder, name)).then(
@@ -126,7 +136,9 @@ async function proposalStamp(folder: string, names: readonly string[]) {
       ),
     ),
   );
-  return files[0] ? NodeCrypto.hash("sha256", JSON.stringify(files)) : "";
+  return files.slice(0, identifiers).some(Boolean)
+    ? NodeCrypto.hash("sha256", JSON.stringify(files))
+    : "";
 }
 
 async function chooseFolder(
@@ -275,6 +287,16 @@ function resolveBundledEditorDir(
   });
 }
 
+// A release stock build (see EditorStock.ts) when one ships for this app. null means a
+// stock.json for another release: serve nothing rather than unchecked files.
+function bundledStock(id: string): (BundledStock & { readonly id: string }) | null | undefined {
+  const dir = resolveBundledEditorDir("editor-defaults", id);
+  const spec = editorSourceById(id);
+  if (!dir || !spec) return undefined;
+  const stock = readBundledStock(dir, spec);
+  return stock && { ...stock, id: "default" };
+}
+
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
   background: Schema.optional(Schema.Boolean),
@@ -339,6 +361,7 @@ export const sourceRequest = Schema.Struct({
     "styleDiscard",
     "styleEnable",
     "editorStatus",
+    "editorStock",
     "editorPrepare",
     "editorInstall",
     "editorReview",
@@ -353,6 +376,7 @@ export const sourceRequest = Schema.Struct({
     "editorCheckpoints",
     "editorCheckpointSave",
     "editorCheckpointRestore",
+    "editorViewOriginal",
     "editorUpgrade",
     "editorShare",
     "editorExport",
@@ -398,6 +422,11 @@ export const sourceRequest = Schema.Struct({
     "studioRemove",
     "reviewRemove",
     "opencodeRemove",
+    "localWebMods",
+    "localWebSetMod",
+    "localWebRemove",
+    "localWebEditWorkspace",
+    "localWebEditStatus",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -453,6 +482,13 @@ export const sourceRequest = Schema.Struct({
     "dbeaverSourceSave",
     "dbeaverSourceDiscard",
     "dbeaverSourceRollback",
+    "nativeExternalStatus",
+    "nativeExternalInstall",
+    "nativeExternalLaunch",
+    "nativeExternalSetMod",
+    "nativeExternalPrepareEdit",
+    "nativeExternalRollbackEdit",
+    "nativeExternalRemove",
     "captureView",
   ]),
   captureKind: Schema.optional(
@@ -466,6 +502,7 @@ export const sourceRequest = Schema.Struct({
   reviewedPatch: Schema.optional(text),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  modId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
@@ -478,6 +515,13 @@ export const sourceRequest = Schema.Struct({
   ),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  listingEdit: Schema.optional(
+    Schema.Struct({
+      title: Schema.String.check(Schema.isMaxLength(80)),
+      summary: Schema.String.check(Schema.isMaxLength(500)),
+      icon: Schema.String.check(Schema.isMaxLength(16)),
+    }),
+  ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
@@ -643,12 +687,24 @@ export function createSourceLauncher(
       },
       dbeaverSource.edition,
       dbeaverSource.previewEdition,
+      () => {
+        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
+        return dir ? NodePath.join(dir, DBEAVER_ASSISTANT.packageId) : undefined;
+      },
     ),
   );
   const mailspring = createMailspringApp(
     root,
     t3Supported,
     defaultMailspringRunner(() => resolveBundledEditorDir("editor-mods", "mailspring")),
+  );
+  const nativeExternalApps = createNativeExternalApps(
+    NodePath.join(root, "native-apps"),
+    t3Supported,
+    defaultNativeExternalRunner((appId, stage) => {
+      // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the download.
+      reportGetStage(appId, stage, Date.now());
+    }),
   );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
@@ -682,8 +738,21 @@ export function createSourceLauncher(
       })
       .finally(() => warned.delete(name));
   }
+  const stockDownloads = createStockDownloads(NodePath.join(root, "editor-stock"));
+  // The pinned release stock fetched on Get, else a build shipped inside the app.
+  function releaseStock(id: string) {
+    const spec = editorSourceById(id);
+    const fetched = spec && stockDownloads.resolve(spec);
+    return fetched ? { ...fetched, id: "stock" } : bundledStock(id);
+  }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    bundledStock: (id) => {
+      const stock = releaseStock(id);
+      if (stock !== undefined) return stock ?? undefined;
+      const dir = resolveBundledEditorDir("editor-defaults", id);
+      return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? { dir } : undefined;
+    },
     onFallback: reportFallback,
     onStage: reportGetStage,
     ...editorEditionsOptions,
@@ -696,6 +765,7 @@ export function createSourceLauncher(
     onFallback: () => reportFallback("OpenCode"),
     activeFrontendDist: () => editorEditions.activeDist("opencode"),
   });
+  const localWeb = createLocalWebApps((id) => NodePath.join(root, id));
   const tabs = new Map([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -705,6 +775,7 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
@@ -718,6 +789,7 @@ export function createSourceLauncher(
     ["hyperframes", installStudioRuntime],
     ["opencode", installOpenCodeRuntime],
     ["plannotator", installPlannotatorRuntime],
+    ...localWeb.installs,
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
@@ -1409,6 +1481,7 @@ export function createSourceLauncher(
       case "status":
       case "bounds":
       case "catalog":
+      case "localWebMods":
       case "sourceDraft":
       case "editorStatus":
       case "styleStatus":
@@ -1429,6 +1502,7 @@ export function createSourceLauncher(
       case "mailspringStatus":
       case "dbeaverStatus":
       case "dbeaverSourceStatus":
+      case "nativeExternalStatus":
         return dispatch(request, owner);
       default:
         return withLocalModWork(() => dispatch(request, owner));
@@ -1476,6 +1550,7 @@ export function createSourceLauncher(
       reviewedUrl,
       frequency,
       id,
+      modId,
       version: release,
       workspace: expectedWorkspace,
       enabled,
@@ -1483,6 +1558,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      listingEdit,
       receiptId,
       checkpointId,
       teamKey,
@@ -1632,8 +1708,25 @@ export function createSourceLauncher(
               app === "t3"
                 ? reviewed?.find((m) => m.base === base && m.patch === row.patch)
                 : undefined;
+            const editor = spec && packageForPatch(spec.id, NodeCrypto.hash("sha256", row.patch));
+            const dir =
+              spec && editor && resolveBundledEditorDir("editor-mods", editorModsName(spec.id));
+            let guide: string | undefined;
+            if (dir && editor && editor.manifest.base === spec?.revision) {
+              const pkg = readModPackage(NodePath.join(dir, editor.id));
+              const pins: Record<string, string> = sourcePins;
+              if (
+                pkg.digest !== pins[editor.manifest.app + "/" + editor.id] ||
+                pkg.patch !== row.patch
+              )
+                throw new Error(
+                  "The mod package changed. Reinstall the reviewed version before adapting it.",
+                );
+              guide = pkg.readme;
+            }
             return {
               ...packaged,
+              ...(guide ? { context: guide } : {}),
               version: 1,
               app,
               base: spec?.revision ?? base,
@@ -1737,6 +1830,8 @@ export function createSourceLauncher(
           "checkpointRestore",
           "studioRemove",
           "opencodeRemove",
+          "localWebSetMod",
+          "localWebRemove",
         ].includes(action))
     )
       throw new Error("A mod is being installed for this app.");
@@ -1964,6 +2059,47 @@ export function createSourceLauncher(
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
     }
+    if (
+      action === "nativeExternalStatus" ||
+      action === "nativeExternalInstall" ||
+      action === "nativeExternalLaunch" ||
+      action === "nativeExternalSetMod" ||
+      action === "nativeExternalPrepareEdit" ||
+      action === "nativeExternalRollbackEdit" ||
+      action === "nativeExternalRemove"
+    ) {
+      if (!id || !isNativeExternalAppId(id)) throw new Error("Choose a supported native app.");
+      if (action === "nativeExternalStatus") {
+        return { nativeExternal: await nativeExternalApps.status(id) };
+      }
+      if (action === "nativeExternalInstall") {
+        if (owner && !owner.isDestroyed()) requesters.set(id, owner);
+        try {
+          return { nativeExternal: await nativeExternalApps.install(id) };
+        } finally {
+          requesters.delete(id);
+        }
+      }
+      if (action === "nativeExternalLaunch") {
+        return { nativeExternal: await nativeExternalApps.launch(id) };
+      }
+      if (action === "nativeExternalSetMod") {
+        if (!slug) throw new Error("Choose a mod to update.");
+        return { nativeExternal: await nativeExternalApps.setMod(id, slug, enabled === true) };
+      }
+      if (action === "nativeExternalPrepareEdit") {
+        const session = await nativeExternalApps.prepareEdit(id);
+        return {
+          nativeExternal: session.status,
+          workspace: session.workspace,
+          prompt: session.prompt,
+        };
+      }
+      if (action === "nativeExternalRollbackEdit") {
+        return { nativeExternal: await nativeExternalApps.rollbackEdit(id) };
+      }
+      return { nativeExternal: await nativeExternalApps.remove(id) };
+    }
     if (action === "modWithdraw") {
       if (!owner || owner.isDestroyed() || !reviewedDigest || !receiptId)
         throw new Error("Review the current submission before withdrawing.");
@@ -1992,7 +2128,17 @@ export function createSourceLauncher(
       const editorBase = id === "t3" ? undefined : await editorEditions.base(id);
       const pin = id === "t3" ? base : editorBase?.specRevision;
       if (!pin) throw new Error("Open a supported version.");
-      const proposal = await readModProposal(expectedWorkspace, id, pin);
+      if (
+        listingEdit &&
+        (action !== "modProposal" || !owner || owner.isDestroyed() || !reviewedDigest)
+      )
+        throw new Error("Open the listing before editing.");
+      const proposal = await readModProposal(
+        expectedWorkspace,
+        id,
+        pin,
+        listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
+      );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
       if (action === "modProposal")
         return {
@@ -2140,6 +2286,8 @@ export function createSourceLauncher(
       }
       return styles.status(id, release);
     }
+    if (isLocalWebEditAction(id, action))
+      return localWeb.edit(action, id, { workspace: expectedWorkspace, reviewedPatch });
     // A passive turn check must never enter Review's tool setup or approval flow.
     // The supplied path is only a guard against a stale chat, never a checkout to open.
     if (action === "sourceDraft") {
@@ -2150,12 +2298,11 @@ export function createSourceLauncher(
           ? await editions.diff(expectedWorkspace)
           : await editorEditions.diff(id, expectedWorkspace);
       const folder = NodePath.join(expectedWorkspace, modProposalFolder);
-      const stamp = await proposalStamp(folder, [
-        "mod.json",
-        "listing.json",
-        "tile-1.png",
-        "tile-2.png",
-      ]);
+      const stamp = await proposalStamp(
+        folder,
+        ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
+        2,
+      );
       return {
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
         ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
@@ -2213,7 +2360,7 @@ export function createSourceLauncher(
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (id === "hyperframes" || id === "opencode") return reply;
-        const active = await editorEditions.activeDist(id!);
+        const active = (await editorEditions.activeDist(id!)) ?? releaseStock(id!);
         return {
           ...reply,
           ...(active ? { editionUrl: `${editionScheme}//${id}.artcraft.invalid/` } : {}),
@@ -2221,7 +2368,15 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus":
+          void editorEditions.ensureOriginal(id!).catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
+        case "editorStock": {
+          // Fetches the release build pinned for this app. A kept edition stays in use.
+          const spec = editorSourceById(id!);
+          if (spec?.stock && !(await editorEditions.activeDist(id!)))
+            await stockDownloads.ensure(spec);
+          return withEditionUrl(await editorEditions.status(id));
+        }
         case "editorPrepare":
           return prepareEditorSource();
         case "editorInstall": {
@@ -2274,6 +2429,8 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorViewOriginal":
+          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true));
         case "editorCheckpoints":
           return await editorEditions.checkpoints(id);
         case "editorCheckpointSave":
@@ -2361,6 +2518,8 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+      return localWeb.handle(action, id, modId, enabled);
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") await tab.close();
@@ -2829,6 +2988,22 @@ export function createSourceLauncher(
       checkingUpdate = false;
     }
   }
+  // Rebuild kept editions made against an older bundled native patch, once per launch, so
+  // they get the guest fixes this release ships. The update replays the user's edits and
+  // mods onto the new base. A failure leaves the last good edition serving, and Mods keeps
+  // offering the update.
+  async function refreshStaleEditions() {
+    for (const { id } of editorSourceSpecs) {
+      if (disposed) return;
+      if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) continue;
+      if (installer.active(id) || (await builds.paused(id))) continue;
+      if (!(await editorEditions.nativeBaseChanged(id).catch(() => false))) continue;
+      await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
+    }
+  }
+  // @effect-diagnostics-next-line globalTimers:off -- The launcher owns this one-shot timer and clears it on disposal.
+  const staleRefresh = setTimeout(() => void refreshStaleEditions(), 30_000);
+  staleRefresh.unref();
   const unsubscribe = listenForT3Shortcut(openWindow, (enabled) => {
     void requestT3Update(enabled).catch(() => {});
   });
@@ -2914,6 +3089,8 @@ export function createSourceLauncher(
       if (packageVersion && spec && packageVersion !== spec.version) {
         return undefined;
       }
+      const stock = releaseStock(id);
+      if (stock !== undefined) return stock ?? undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
         return { dir: fallback, id: "default" };
@@ -2931,6 +3108,7 @@ export function createSourceLauncher(
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
+      clearTimeout(staleRefresh);
       installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(

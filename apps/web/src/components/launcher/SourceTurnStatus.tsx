@@ -7,7 +7,7 @@ import { FileDiffIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { preparedSourceWorkspace, sourceBaseline, sourceSavedSince } from "./sourceTurn";
+import { preparedSourceWorkspace, sourceBaseline, sourceOutcome } from "./sourceTurn";
 import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
 
 type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
@@ -41,7 +41,7 @@ type Props = {
 
 export function SourceTurnStatus(props: Props) {
   const gt = useGT();
-  const { active, sourceChat, styleWorkspace, sideChat } = useLibrary();
+  const { active, sourceChat, styleWorkspace, sideChat, panel, proposalWorkspace } = useLibrary();
   if (!sideChat || !active) return null;
   const prepared = preparedSourceWorkspace(props.messageId, active);
   const workspace = !styleWorkspace
@@ -60,6 +60,7 @@ export function SourceTurnStatus(props: Props) {
   return (
     <SourceResult
       key={JSON.stringify([active, props.workspace, props.messageId])}
+      listingVisible={panel === "chat" && proposalWorkspace === workspace}
       ordinaryChat={!styleWorkspace && !sourceChat}
       id={active}
       {...props}
@@ -75,8 +76,9 @@ function SourceResult({
   failed,
   completed,
   ordinaryChat,
+  listingVisible,
   turn,
-}: Props & { id: string; ordinaryChat: boolean }) {
+}: Props & { id: string; ordinaryChat: boolean; listingVisible: boolean }) {
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
@@ -100,7 +102,8 @@ function SourceResult({
               result.proposalStamp &&
               baseline.stamp !== result.proposalStamp;
             showProposal(changed ? "changed" : "existing");
-            if (changed) showModListing(workspace, messageId);
+            if (changed && !failed && (!baseline.prepared || baseline.listingRequested))
+              showModListing(workspace, messageId, baseline.prepared ? id : undefined);
           }
         }
       },
@@ -111,7 +114,7 @@ function SourceResult({
     return () => {
       current = false;
     };
-  }, [id, workspace, messageId, baseline]);
+  }, [id, workspace, messageId, baseline, failed]);
 
   const before = baseline?.digest ?? null;
   const after = check?.digest;
@@ -137,6 +140,7 @@ function SourceResult({
     turn
       ? requestedSourceEdit(turn, messageId)
       : undefined;
+  if (listingOnly && listingVisible) return null;
   const Icon = after ? FileDiffIcon : InfoIcon;
   const label =
     after === undefined
@@ -145,11 +149,15 @@ function SourceResult({
         ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
           gt("Could not check source changes."))
         : !after
-          ? completed && !failed && baseline && sourceSavedSince(id, workspace, baseline.at)
+          ? completed && !failed && baseline && sourceOutcome(messageId) === "saved"
             ? gt("Saved")
-            : before
-              ? gt("Earlier edits were cleared. No source changes remain.")
-              : gt("No source changes found.")
+            : sourceOutcome(messageId) === "rejected"
+              ? gt(
+                  "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.",
+                )
+              : before
+                ? gt("Earlier edits were cleared. No source changes remain.")
+                : gt("No source changes found.")
           : before === null
             ? gt("Source edits available for review.")
             : before === after
@@ -171,6 +179,7 @@ function SourceResult({
             workspace={workspace}
             digest={after}
             baseline={build}
+            owner={messageId}
             record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
           />
         )}
@@ -179,10 +188,11 @@ function SourceResult({
             id={id}
             workspace={workspace}
             digest={after}
+            owner={messageId}
             record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
           />
         )}
-        {proposal && (
+        {proposal && !listingVisible && (
           <Button
             size="sm"
             variant="outline"
@@ -203,12 +213,14 @@ function AutoBuild({
   workspace,
   digest,
   baseline,
+  owner,
   record,
 }: {
   id: string;
   workspace: string;
   digest: string;
   baseline: Baseline;
+  owner: string;
   record: Parameters<typeof SourceDraftReview>[0]["record"];
 }) {
   const gt = useGT();
@@ -218,7 +230,7 @@ function AutoBuild({
     let current = true;
     let build = builds.get(baseline);
     if (!build) {
-      build = buildSourceEdits(id, workspace, digest);
+      build = buildSourceEdits(id, workspace, digest, owner);
       builds.set(baseline, build);
     }
     void build.then((next) => {
@@ -227,9 +239,28 @@ function AutoBuild({
     return () => {
       current = false;
     };
-  }, [id, workspace, digest, baseline]);
+  }, [id, workspace, digest, baseline, owner]);
   if (!result) return <span>{gt("Building preview…")}</span>;
-  if (result.applied) return <SavedDraft id={id} changeId={result.changeId} />;
-  if (result.reason === "clean") return <span>{gt("No source changes found.")}</span>;
-  return <SourceDraftReview id={id} workspace={workspace} digest={digest} record={record} />;
+  // A turn that joined another turn's build saved nothing of its own.
+  if (result.applied && result.owner === owner)
+    return <SavedDraft id={id} changeId={result.changeId} />;
+  if (!result.applied && result.reason === "rejected")
+    return (
+      <span>
+        {gt(
+          "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.",
+        )}
+      </span>
+    );
+  if (result.applied || result.reason === "clean")
+    return <span>{gt("No source changes found.")}</span>;
+  return (
+    <SourceDraftReview
+      id={id}
+      workspace={workspace}
+      digest={digest}
+      owner={owner}
+      record={record}
+    />
+  );
 }

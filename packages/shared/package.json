@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./framePaint": {
+      "types": "./src/framePaint.ts",
+      "import": "./src/framePaint.ts"
+    },
     "./buildVersion": {
       "types": "./src/buildVersion.ts",
       "import": "./src/buildVersion.ts"
@@ -10,6 +14,10 @@
     "./appActionApproval": {
       "types": "./src/appActionApproval.ts",
       "import": "./src/appActionApproval.ts"
+    },
+    "./localWebApps": {
+      "types": "./src/localWebApps.ts",
+      "import": "./src/localWebApps.ts"
     },
     "./png": {
       "types": "./src/png.ts",

@@ -5,14 +5,33 @@ import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
-import { noteSourceSaved, readSourceDigest } from "./sourceTurn";
+import { noteSourceSuccess } from "./sourceRecovery";
+import { noteSourceOutcome, readSourceDigest } from "./sourceTurn";
 
+// The desktop refuses a save whose checkout changed while it built, and keeps the newer change.
+const rejectedSave = (detail: string) => detail.includes("The draft changed during the build.");
+
+// owner is the chat message whose turn made these edits. Only it is credited with the save.
 export async function applySourceDraft(
   id: string,
   workspace: string,
   reviewedPatch: string,
+  owner?: string,
   request = source,
+  onFailure?: (error: unknown) => void,
 ) {
+  const saved = await saveSourceDraft(id, workspace, reviewedPatch, owner, request, onFailure);
+  return "changeId" in saved ? saved.changeId : undefined;
+}
+
+async function saveSourceDraft(
+  id: string,
+  workspace: string,
+  reviewedPatch: string,
+  owner?: string,
+  request = source,
+  onFailure?: (error: unknown) => void,
+): Promise<{ changeId: string } | { rejected: boolean; detail: string }> {
   try {
     const reply = await request({
       action: id === "t3" ? "applyDraft" : "editorApplyDraft",
@@ -21,22 +40,28 @@ export async function applySourceDraft(
       reviewedPatch,
     });
     if (!reply.applied) throw new Error("The change was not applied.");
-  } catch {
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    const rejected = rejectedSave(detail);
+    // A lost race kept the newer change: it is no build failure to recover from.
+    if (rejected) noteSourceOutcome(owner, "rejected");
+    else onFailure?.(error);
     toastManager.add({
       type: "error",
-      title: m(
-        msg("Could not build this preview. Check your changes with your agent and try again."),
-      ),
+      title: rejected
+        ? m(msg("Not saved: the source changed while this edit was building."))
+        : m(msg("Could not build this preview. Check your changes with your agent and try again.")),
     });
-    return;
+    return { rejected, detail };
   }
-  noteSourceSaved(id, workspace);
+  noteSourceOutcome(owner, "saved");
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
+  noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
   toastManager.add({ type: "success", title: m(msg("Saved")) });
-  return changeId;
+  return { changeId };
 }
 
 // The patch must still hash to the digest that was checked.
@@ -52,8 +77,11 @@ export async function readReview(id: string, workspace: string, digest: string) 
 }
 
 export type SourceBuild =
-  | { applied: true; changeId: string }
-  | { applied: false; reason: "clean" | "changed" | "failed" };
+  // owner is the turn whose build saved. A caller that joined another turn's build is not it.
+  | { applied: true; changeId: string; owner: string | undefined }
+  | { applied: false; reason: "clean" | "changed" | "rejected" }
+  // detail is the build's error, for the agent to fix.
+  | { applied: false; reason: "failed"; detail?: string };
 
 type Running = { digest: Promise<string | null | undefined>; run: Promise<SourceBuild> };
 const building = new Map<string, Running>();
@@ -69,6 +97,7 @@ export async function buildSourceEdits(
   id: string,
   workspace: string,
   expected?: string,
+  owner?: string,
 ): Promise<SourceBuild> {
   const key = JSON.stringify([id, workspace]);
   for (let running = building.get(key); running; running = building.get(key)) {
@@ -85,8 +114,11 @@ export async function buildSourceEdits(
       return { applied: false, reason: "changed" };
     const patch = await readReview(id, workspace, current).catch(() => undefined);
     if (!patch) return { applied: false, reason: "changed" };
-    const changeId = await applySourceDraft(id, workspace, patch);
-    return changeId ? { applied: true, changeId } : { applied: false, reason: "failed" };
+    const saved = await saveSourceDraft(id, workspace, patch, owner);
+    if ("changeId" in saved) return { applied: true, changeId: saved.changeId, owner };
+    return saved.rejected
+      ? { applied: false, reason: "rejected" }
+      : { applied: false, reason: "failed", detail: saved.detail };
   })().finally(() => building.delete(key));
   building.set(key, { digest, run });
   return run;

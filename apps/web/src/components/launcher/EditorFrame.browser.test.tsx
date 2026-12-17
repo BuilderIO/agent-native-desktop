@@ -1,6 +1,20 @@
-import { expect, it } from "vite-plus/test";
+import { framePaintScript } from "@t3tools/shared/framePaint";
+import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { EditorFrame } from "./FigcraftTabs";
+
+const shown = vi.hoisted(() => [] as string[]);
+vi.mock("./library", async (importOriginal) => {
+  const library = await importOriginal<typeof import("./library")>();
+  return {
+    ...library,
+    noteFramePainted: vi.fn((appId: string, url: string) => {
+      const frame = document.querySelector<HTMLIFrameElement>("iframe[data-launcher-app-frame]");
+      shown.push(frame?.contentDocument?.getElementById("root")?.textContent ?? "");
+      library.noteFramePainted(appId, url);
+    }),
+  };
+});
 
 it("releases keyboard focus when an editor hides and keeps its document mounted", async () => {
   const editor = (visible: boolean) => (
@@ -49,4 +63,67 @@ it("grants write only to the two Excalidraw frame sources without enabling popup
     expect(frame.allow).toBe(allowed ? "clipboard-write 'src'" : "");
     expect(frame.sandbox.contains("allow-popups")).toBe(false);
   }
+});
+
+it("reopens a rebuilt edition at the page its guest last reported", async () => {
+  const guest = location.protocol + "//posthog.artcraft.invalid";
+  const editor = (url: string) => (
+    <EditorFrame
+      editorId="posthog"
+      name="PostHog"
+      url={url}
+      unified={false}
+      appearance="dark"
+      visible
+    />
+  );
+  const report = (frame: HTMLIFrameElement, route: string, origin = guest) =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { channel: "artcraft:route", route },
+        origin,
+        source: frame.contentWindow,
+      }),
+    );
+  {
+    await using screen = await render(editor(guest + "/"));
+    const frame = screen.container.querySelector("iframe")!;
+    expect(frame.getAttribute("src")).toBe(guest + "/?control");
+    report(frame, "/project/1/dashboard/7?control&tab=a#panel");
+    report(frame, "//elsewhere.test/");
+    report(frame, "/login?next=%2F");
+    report(frame, "/project/1/ignored", "https://other.test");
+  }
+  {
+    await using screen = await render(editor(guest + "/"));
+    expect(screen.container.querySelector("iframe")!.getAttribute("src")).toBe(
+      guest + "/project/1/dashboard/7?tab=a&control#panel",
+    );
+  }
+  await using screen = await render(editor("https://us.posthog.com/"));
+  expect(screen.container.querySelector("iframe")!.getAttribute("src")).toBe(
+    "https://us.posthog.com/?control",
+  );
+});
+
+it("counts a reloaded editor as painted only once its delayed hydration shows content", async () => {
+  const page =
+    '<!doctype html><body><main id="root"></main><script>setTimeout(() => {' +
+    'document.getElementById("root").textContent = "Hydrated editor";}, 400);</script>' +
+    framePaintScript(location.origin) +
+    "</body>";
+  const url = URL.createObjectURL(new Blob([page], { type: "text/html" }));
+  await using _screen = await render(
+    <EditorFrame
+      editorId="filmcraft"
+      name="FilmCraft"
+      url={url}
+      unified={false}
+      appearance={undefined}
+      visible
+    />,
+  );
+  await vi.waitFor(() => expect(shown).toHaveLength(1), { timeout: 5000 });
+  expect(shown[0]).toBe("Hydrated editor");
+  URL.revokeObjectURL(url);
 });

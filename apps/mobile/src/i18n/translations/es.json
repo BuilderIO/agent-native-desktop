@@ -4712,15 +4712,6 @@
       "v": "v"
     }
   ],
-  "705cf2b2ee4e0e42": [
-    "La app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " salió de su página y se detuvo"
-  ],
   "796b81c4875c4feb": [
     "La app ",
     {
@@ -4735,6 +4726,15 @@
       "v": "v"
     },
     " más reciente en este entorno. Actualiza el servidor para usarla."
+  ],
+  "705cf2b2ee4e0e42": [
+    "La app ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " salió de su página y se detuvo"
   ],
   "5ef18e4d39b398bf": [
     "No se puede cargar la app ",
@@ -5852,7 +5852,7 @@
   "f657fcb1256762ad": "View {name} source",
   "c448440b143b07b4": "No se pudieron guardar los cambios.",
   "548d148df287416a": "Añadidas desde la tienda",
-  "ece79621283dc5ca": "T3’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
+  "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
   "0b3a4245d2b963f4": "Apps creativas",
   "9b3aebca35cb95d3": "Pulsa Obtener para añadir una app web a Mis apps. Se requiere conexión a Internet.",
   "4bbd2b8d9dc7a52e": "On desktop",
@@ -5900,7 +5900,7 @@
   "02ede98c50356d0a": "Create a mod",
   "affdceccd2fc32af": "Requires {app}",
   "1e1fdd845b2880b1": "Open the photo panel in {app} to choose a picture. Getting the app adds it to My Apps.",
-  "8c663f8f0e2807b2": "On your Mac, open T3 in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
+  "e25781141b9250a8": "On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
   "b2f8db83e77690a6": "In Agent-Native on your Mac, open Mod Store and choose {app} to review or manage this feature.",
   "e5a57c11398328d9": "Start from scratch",
   "3186991f9d512c96": "Help me make a mod. Ask which app I want to change and what it should do. Show a preview before applying any changes.",
@@ -5922,6 +5922,9 @@
   "fcc9f3b4635936b1": "Edit a video on a timeline and preview it locally.",
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "Conecta tu propio proveedor de IA y deja que OpenCode trabaje en un proyecto local.",
+  "e90b89937ff730e5": "Captura notas y ideas rápidas en un cuaderno privado en este Mac.",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  "9ba40da98bb747b6": "Mantén las carpetas sincronizadas con tus otros dispositivos, en privado y solo cuando decidas conectar uno.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",

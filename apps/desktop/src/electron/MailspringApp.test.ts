@@ -15,9 +15,11 @@ import {
 import {
   createMailspringApp,
   MAILSPRING_RELEASE,
+  readMailspringKeyboardModPackage,
   type MailspringRelease,
   type MailspringRunner,
 } from "./MailspringApp.ts";
+import { readModPackage } from "../../../../agent-native/modPackage.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cleanup: string[] = [];
@@ -81,12 +83,55 @@ async function makeFixture() {
   );
   const patch = (await git(work, "diff")) + "\n";
 
-  const mods = await tempDir("ms-mods");
+  const modsRoot = await tempDir("ms-mods");
+  const mods = NodePath.join(modsRoot, "mailspring");
+  await NodeFSP.mkdir(mods, { recursive: true });
   await NodeFSP.writeFile(NodePath.join(mods, "001-standalone.patch"), patch);
   const pkg = NodePath.join(mods, "keyboard-triage");
-  await NodeFSP.mkdir(NodePath.join(pkg, "lib"), { recursive: true });
-  await NodeFSP.writeFile(NodePath.join(pkg, "package.json"), '{"name":"keyboard-triage"}');
-  await NodeFSP.writeFile(NodePath.join(pkg, "lib", "main.js"), "exports.activate = () => {};\n");
+  await NodeFSP.mkdir(NodePath.join(pkg, "assets"), { recursive: true });
+  const iconSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>\n';
+  await NodeFSP.writeFile(NodePath.join(pkg, "assets", "icon.svg"), iconSvg);
+  await NodeFSP.writeFile(
+    NodePath.join(pkg, "mod.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      id: "keyboard-triage",
+      app: "mailspring",
+      title: "Keyboard palette",
+      summary: "Find mail commands from your keyboard.",
+      description: "Press Cmd+Shift+P to run mail commands.",
+      base: commit,
+      version: 1,
+      defaultOn: false,
+      icon: "assets/icon.svg",
+      promoTile: "assets/icon.svg",
+      screenshots: ["assets/icon.svg"],
+      author: "Agent Native",
+      kind: "extension",
+      metadata: { packageVersion: "1.0.0" },
+    }),
+  );
+  await NodeFSP.writeFile(NodePath.join(pkg, "README.md"), "# Keyboard palette\n\nFixture.\n");
+  await NodeFSP.writeFile(
+    NodePath.join(pkg, "changes.patch"),
+    [
+      "diff --git a/lib/main.js b/lib/main.js",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/lib/main.js",
+      "@@ -0,0 +1,1 @@",
+      "+exports.activate = () => {};",
+      "diff --git a/package.json b/package.json",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/package.json",
+      "@@ -0,0 +1,1 @@",
+      '+{"name":"keyboard-triage"}',
+      "",
+    ].join("\n"),
+  );
+  const pkgInfo = readModPackage(pkg);
 
   const release: MailspringRelease = {
     version: "9.9.9",
@@ -99,6 +144,7 @@ async function makeFixture() {
     syncBinarySha256: sha(ENGINE),
     basePatchSha256: sha(patch),
     supersededPatchSha256: [],
+    modPackageDigest: pkgInfo.digest,
   };
   return { upstream, mods, release, patch };
 }
@@ -158,10 +204,28 @@ const REVIEWED_PATCH = NodePath.join(
   import.meta.dirname,
   "../../../../agent-native/mods/mailspring/001-standalone.patch",
 );
+const REVIEWED_KEYBOARD_MOD = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/mailspring/keyboard-triage",
+);
 
 describe("the reviewed Mailspring patch", () => {
   it("matches the checksum the launcher pins", async () => {
     expect(sha(await NodeFSP.readFile(REVIEWED_PATCH))).toBe(MAILSPRING_RELEASE.basePatchSha256);
+  });
+
+  it("validates the reviewed keyboard-triage unified mod package and matches its pinned digest", () => {
+    const pkg = readMailspringKeyboardModPackage(REVIEWED_KEYBOARD_MOD, MAILSPRING_RELEASE);
+    expect(pkg.manifest).toMatchObject({
+      schemaVersion: 1,
+      id: "keyboard-triage",
+      app: "mailspring",
+      base: MAILSPRING_RELEASE.commit,
+      defaultOn: false,
+      kind: "extension",
+    });
+    expect(pkg.digest).toBe(MAILSPRING_RELEASE.modPackageDigest);
+    expect(pkg.manifest.screenshots.length).toBeGreaterThanOrEqual(1);
   });
 
   it("keeps test emails, login items, link handlers and crash uploads off", async () => {
@@ -285,7 +349,7 @@ describe("MailspringApp", () => {
     expect((await app.status()).installed).toBe(false);
   });
 
-  it("turns the keyboard mod on and off by adding and removing one package", async () => {
+  it("turns the keyboard mod on and off by materializing and removing one package", async () => {
     const { mods, release } = await makeFixture();
     const root = await tempDir("ms-root");
     const { runner } = await makeRunner(mods);
@@ -294,10 +358,69 @@ describe("MailspringApp", () => {
 
     const target = NodePath.join(app.profileDir, "packages", "keyboard-triage", "lib", "main.js");
     expect((await app.status()).modEnabled).toBe(false);
+    expect((await app.status()).modVersion).toBe("1.0.0");
     expect((await app.setMod(true)).modEnabled).toBe(true);
-    await expect(NodeFSP.stat(target)).resolves.toBeTruthy();
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("exports.activate = () => {};\n");
     expect((await app.setMod(false)).modEnabled).toBe(false);
     await expect(NodeFSP.stat(target)).rejects.toThrow();
+  });
+
+  it("materializes all six extension files from the real keyboard-triage package", async () => {
+    const { release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const realModsDir = NodePath.dirname(REVIEWED_KEYBOARD_MOD);
+    const { runner } = await makeRunner(realModsDir);
+    const app = createMailspringApp(root, true, runner, {
+      ...release,
+      commit: MAILSPRING_RELEASE.commit,
+      modPackageDigest: MAILSPRING_RELEASE.modPackageDigest,
+    });
+
+    expect((await app.setMod(true)).modEnabled).toBe(true);
+    const installedDir = NodePath.join(app.profileDir, "packages", "keyboard-triage");
+    for (const rel of [
+      "package.json",
+      "keymaps/keyboard-triage.json",
+      "lib/commands.js",
+      "lib/main.js",
+      "lib/palette.js",
+      "styles/keyboard-triage.less",
+    ]) {
+      await expect(NodeFSP.stat(NodePath.join(installedDir, rel))).resolves.toBeTruthy();
+    }
+    const pkgJson = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(installedDir, "package.json"), "utf8"),
+    ) as { name: string; version: string };
+    expect(pkgJson.name).toBe("keyboard-triage");
+    expect(pkgJson.version).toBe("1.0.0");
+    await expect(NodeFSP.stat(NodePath.join(installedDir, "mod.json"))).rejects.toThrow();
+    await expect(NodeFSP.stat(NodePath.join(installedDir, "changes.patch"))).rejects.toThrow();
+  });
+
+  it("refuses a tampered or mismatched keyboard mod package without touching an installed copy", async () => {
+    const { mods, release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(root, true, runner, release);
+    await app.install();
+    await app.setMod(true);
+    const target = NodePath.join(app.profileDir, "packages", "keyboard-triage", "lib", "main.js");
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("exports.activate = () => {};\n");
+
+    const badDigest = createMailspringApp(root, true, runner, {
+      ...release,
+      modPackageDigest: "0".repeat(64),
+    });
+    await expect(badDigest.setMod(true)).rejects.toThrow(/reviewed checksum/);
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("exports.activate = () => {};\n");
+
+    const wrongBase = createMailspringApp(root, true, runner, {
+      ...release,
+      commit: "b".repeat(40),
+      modPackageDigest: undefined,
+    });
+    await expect(wrongBase.setMod(true)).rejects.toThrow(/pinned Mailspring commit/);
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("exports.activate = () => {};\n");
   });
 
   it("launches Electron against the private profile and flags a restart for later changes", async () => {

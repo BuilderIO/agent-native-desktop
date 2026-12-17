@@ -1,3 +1,4 @@
+import { workspaceAppName } from "./appNames";
 import { IconPin, IconSettings } from "@tabler/icons-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -108,7 +109,7 @@ export function AppsLauncher({
                 entry.workspaceId === LABS_WORKSPACE_ID
                   ? (labels.builtInApps ?? entry.workspaceName)
                   : entry.workspaceName;
-              return `${entry.displayName} ${workspaceName}`
+              return `${workspaceAppName(entry)} ${entry.displayName} ${workspaceName}`
                 .toLocaleLowerCase()
                 .includes(normalizedQuery);
             })
@@ -175,7 +176,7 @@ export function AppsLauncher({
                             id={nameId}
                             className="truncate text-[13px] font-[550] text-foreground"
                           >
-                            {entry.displayName}
+                            {workspaceAppName(entry)}
                           </span>
                           {entry.description ? (
                             <span

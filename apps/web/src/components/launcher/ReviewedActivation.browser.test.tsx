@@ -22,8 +22,12 @@ vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: host.tabs }),
   t3App: { id: "t3" },
   didReloadT3: vi.fn(),
-  closeEditor: host.close,
-  restoreEditorTab: host.restore,
+}));
+vi.mock("./reopenEditor", () => ({
+  reopenEditor: async (id: string) => {
+    host.close(id);
+    host.restore(id, true);
+  },
 }));
 vi.mock("./sourceClient", () => ({ source: host.source }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
@@ -138,4 +142,18 @@ it("reopens an app with unsaved mod changes from the notice", async () => {
   await screen.getByRole("button", { name: "Reopen" }).click();
   expect(host.close).toHaveBeenCalledWith("excalidraw");
   expect(host.restore).toHaveBeenCalledWith("excalidraw", true);
+});
+
+it("reloads PostHog once on its saved build after an automatic save", async () => {
+  const reload = vi.fn();
+  const pending = new Set(["posthog:buttons"]);
+  host.busy = true;
+  const posthog = () => <ReviewedActivation appId="posthog" pending={pending} onReload={reload} />;
+  await using screen = await render(posthog());
+  expect(reload).not.toHaveBeenCalled();
+  host.busy = false;
+  await screen.rerender(posthog());
+  await screen.rerender(posthog());
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(host.source).not.toHaveBeenCalledWith({ action: "reopenT3" });
 });

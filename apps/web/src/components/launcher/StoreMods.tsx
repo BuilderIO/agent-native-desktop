@@ -1,3 +1,4 @@
+import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { workspaceAppArtwork } from "@agent-native/shell";
@@ -310,11 +311,13 @@ function SourceList({
             size="sm"
             variant="ghost-muted"
             disabled={loading || syncing || !!busy}
-            aria-label={gt("Refresh T3 mods")}
+            aria-label={gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
             onClick={() => refresh()}
           >
             <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
-            <span className="hidden @lg:inline">{gt("Refresh T3 mods")}</span>
+            <span className="hidden @lg:inline">
+              {gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
+            </span>
           </Button>
         </div>
         {!embedded && !offline && !failed && (
@@ -333,7 +336,7 @@ function SourceList({
         ) : null}
         {failed && (
           <p role="status" className="text-sm text-muted-foreground">
-            <T>Could not load T3 mods. Refresh to try again.</T>
+            {gt("Could not load {appName} mods. Refresh to try again.", { appName: T3_APP_NAME })}
           </p>
         )}
         {catalog && (
@@ -488,7 +491,7 @@ function SourceList({
     </>
   );
 }
-export function WorkspaceModAction({
+function WorkspaceModAction({
   mod,
   mods,
   onRemove,
@@ -570,10 +573,11 @@ export function BuiltInMods({
       (!store || !modHiddenFromStore(item)) &&
       (!item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id))),
   );
+  const appName = (item: StarterModOption) => firstPartyAppName(item.appCatalogId, m(item.appName));
   const apps = new Map(
     available
       .filter((item) => !store || !hiddenFromStore(item.appCatalogId))
-      .map((item) => [item.appCatalogId, m(item.appName)]),
+      .map((item) => [item.appCatalogId, appName(item)]),
   );
   const sourceState = useSourceCatalog(store && hasMacTools);
   const sourceApps = new Map<string, (typeof editors)[number]>();
@@ -596,7 +600,7 @@ export function BuiltInMods({
   }
   const active = catalogId ?? (apps.has(filter) ? filter : "all");
   const catalog = discoverMods(active, available).filter((item) =>
-    [m(item.title), m(item.appName), m(item.tagline)].join(" ").toLowerCase().includes(query),
+    [m(item.title), appName(item), m(item.tagline)].join(" ").toLowerCase().includes(query),
   );
   function appIcon(id: string, className: string) {
     if (id === "t3") return <AppTile app={t3App} small />;
@@ -612,6 +616,57 @@ export function BuiltInMods({
       <T>Manage installed mods</T>
     </Button>
   );
+  // The Store lists mods under the app they change. Apps without their own artwork share one group.
+  const grouped = store && active === "all" && catalog.length > 0;
+  const groups = grouped
+    ? [
+        ...catalog
+          .reduce((byApp, mod) => {
+            const id = workspaceAppArtwork(mod.appCatalogId) ? mod.appCatalogId : "other";
+            byApp.set(id, [...(byApp.get(id) ?? []), mod]);
+            return byApp;
+          }, new Map<string, (typeof catalog)[number][]>())
+          .entries(),
+      ].sort(([a], [b]) => (a === "other" ? 1 : b === "other" ? -1 : 0))
+    : [];
+  const modCard = (mod: (typeof catalog)[number]) => {
+    const status = modStatus(mods.state, mod.id);
+    const name = m(mod.title);
+    return (
+      <ModCard
+        key={mod.id}
+        promoId={mod.id}
+        compact={active === "all"}
+        fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
+        name={name}
+        summary={
+          catalogId || grouped
+            ? m(mod.tagline)
+            : gt("{app} · {tagline}", { app: m(mod.appName), tagline: m(mod.tagline) })
+        }
+        installedStatus={
+          sidebar &&
+          status === "installed" &&
+          !mods.activity?.some((entry) => entry.id === mod.id && entry.phase !== "done") && (
+            <InstalledMod />
+          )
+        }
+        action={<WorkspaceModAction mod={mod} mods={mods} onRemove={() => void uninstall(mod)} />}
+      >
+        <ModInformation mod={mod} />
+        {status !== "available" && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() => void uninstall(mod)}
+          >
+            <T>Uninstall</T>
+          </Button>
+        )}
+      </ModCard>
+    );
+  };
   const workspace = (
     <section className="space-y-4">
       {!store && onManage ? (
@@ -656,48 +711,19 @@ export function BuiltInMods({
           </Button>
         </div>
       ) : null}
-      <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-        {catalog.map((mod) => {
-          const status = modStatus(mods.state, mod.id);
-          const name = m(mod.title);
-          return (
-            <ModCard
-              key={mod.id}
-              promoId={mod.id}
-              compact={active === "all"}
-              fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
-              name={name}
-              summary={
-                catalogId
-                  ? m(mod.tagline)
-                  : gt("{app} · {tagline}", { app: m(mod.appName), tagline: m(mod.tagline) })
-              }
-              installedStatus={
-                sidebar &&
-                status === "installed" &&
-                !mods.activity?.some((entry) => entry.id === mod.id && entry.phase !== "done") && (
-                  <InstalledMod />
-                )
-              }
-              action={
-                <WorkspaceModAction mod={mod} mods={mods} onRemove={() => void uninstall(mod)} />
-              }
-            >
-              <ModInformation mod={mod} />
-              {status !== "available" && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={disabled}
-                  onClick={() => void uninstall(mod)}
-                >
-                  <T>Uninstall</T>
-                </Button>
-              )}
-            </ModCard>
-          );
-        })}
-      </div>
+      {grouped ? (
+        groups.map(([id, mods]) => (
+          <div key={id} className="space-y-1">
+            <h3 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+              {id === "other" ? null : appIcon(id, "size-5 rounded-md")}
+              {id === "other" ? gt("Other apps") : apps.get(id)}
+            </h3>
+            <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">{mods.map(modCard)}</div>
+          </div>
+        ))
+      ) : (
+        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">{catalog.map(modCard)}</div>
+      )}
     </section>
   );
   if (!store)

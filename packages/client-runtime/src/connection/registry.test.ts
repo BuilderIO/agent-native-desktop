@@ -1595,6 +1595,31 @@ describe("EnvironmentRegistry", () => {
     }),
   );
 
+  it.effect("keeps an environment's unsent drafts when a platform poll drops it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([]);
+
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.reconcilePlatform([new PrimaryConnectionRegistration({ target: TARGET })]);
+        yield* awaitConnectionState(
+          registry,
+          TARGET.environmentId,
+          (state) => state.phase === "connected",
+        );
+
+        yield* registry.reconcilePlatform([]);
+
+        expect((yield* SubscriptionRef.get(registry.entries)).has(TARGET.environmentId)).toBe(
+          false,
+        );
+        expect(yield* Ref.get(harness.cacheClears)).toEqual([TARGET.environmentId]);
+        // A poll that omits the environment is not the user removing it; their unsent text stays.
+        expect(yield* Ref.get(harness.ownedDataClears)).toEqual([]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("applies overlapping platform snapshots in order", () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();

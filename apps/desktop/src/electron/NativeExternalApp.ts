@@ -1,0 +1,2714 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Native desktop app verification and isolated launch run inside Electron main.
+// @effect-diagnostics globalDate:off -- Imperative Electron install and launch record timestamps.
+// @effect-diagnostics globalTimers:off -- Launch startup liveness check uses a short bounded grace timer.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeStreamPromises from "node:stream/promises";
+import * as NodeUtil from "node:util";
+
+const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
+
+export type NativeExternalAppId = "zed" | "ghostty";
+
+export interface NativeExternalModSpec {
+  readonly id: string;
+  readonly name: string;
+  readonly summary: string;
+}
+
+export interface NativeExternalAppStatus {
+  readonly id: NativeExternalAppId;
+  readonly supported: boolean;
+  readonly installed: boolean;
+  readonly source: "managed" | "system" | null;
+  readonly appPath: string | null;
+  readonly version: string | null;
+  readonly pinnedVersion: string;
+  readonly verified: boolean;
+  readonly teamId: string | null;
+  readonly running: boolean;
+  readonly profileDir: string;
+  readonly editableWorkspace: string;
+  readonly canRollbackEdit: boolean;
+  readonly enabledMods: readonly string[];
+  readonly mods: ReadonlyArray<NativeExternalModSpec & { readonly enabled: boolean }>;
+}
+
+export interface NativeExternalEditSession {
+  readonly status: NativeExternalAppStatus;
+  readonly workspace: string;
+  readonly prompt: string;
+}
+
+interface ManagedJsonKeyRecord {
+  readonly value: unknown;
+  readonly hadPrevious: boolean;
+  readonly previous?: unknown;
+}
+
+interface ManagedJsonParentRecord {
+  readonly existed: boolean;
+  readonly wasNonRecord: boolean;
+  readonly previous?: unknown;
+}
+
+interface StoredState {
+  enabledMods: string[];
+  managedKeys?: Record<string, ManagedJsonKeyRecord> | undefined;
+  managedParents?: Record<string, ManagedJsonParentRecord> | undefined;
+  managedTasks?: Record<string, unknown> | undefined;
+  tasksFileCreated?: boolean | undefined;
+  canRollbackEdit?: boolean | undefined;
+  installedAt?: number | undefined;
+  source?: "managed" | "system" | undefined;
+  version?: string | undefined;
+}
+
+interface ProfileCleanupResult {
+  readonly state: StoredState;
+  readonly errors: readonly string[];
+}
+
+export interface NativeExternalManifest {
+  readonly id: NativeExternalAppId;
+  readonly name: string;
+  readonly version: string;
+  /** Minimum version required to support isolated profile launch flags (e.g. Zed --user-data-dir). */
+  readonly minCompatibleVersion: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly maxDownloadBytes: number;
+  readonly urls: readonly string[];
+  readonly bundleName: string;
+  readonly executableName: string;
+  readonly bundleId: string;
+  readonly teamId: string;
+  readonly license: string;
+  readonly sourceUrl: string;
+  readonly systemAppNames: readonly string[];
+  readonly mods: readonly NativeExternalModSpec[];
+  readonly editableRelativeDir: string;
+  readonly editableFiles: readonly string[];
+  readonly editableDirs?: readonly string[] | undefined;
+  readonly validateEditableFile?: ((file: string, content: string) => void) | undefined;
+  readonly editPrompt: (workspaceDir: string) => string;
+  readonly syncProfile: (
+    profileDir: string,
+    enabledMods: ReadonlySet<string>,
+    state: StoredState,
+  ) => Promise<StoredState>;
+  readonly cleanupProfile?: (
+    profileDir: string,
+    state: StoredState,
+  ) => Promise<ProfileCleanupResult>;
+  readonly buildLaunch: (
+    profileDir: string,
+    baseEnv: NodeJS.ProcessEnv,
+  ) => { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv };
+}
+
+export interface NativeExternalSpawnedProcess {
+  readonly pid?: number | undefined;
+  readonly exitCode?: number | null | undefined;
+  readonly signalCode?: NodeJS.Signals | null | undefined;
+  readonly once?: (event: "exit" | "error", listener: (...args: unknown[]) => void) => unknown;
+  readonly off?: (event: "exit" | "error", listener: (...args: unknown[]) => void) => unknown;
+}
+
+export interface NativeExternalRunner {
+  readonly execFile: (
+    file: string,
+    args: readonly string[],
+  ) => Promise<{ readonly stdout: string; readonly stderr: string }>;
+  readonly spawn: (
+    file: string,
+    args: readonly string[],
+    env: NodeJS.ProcessEnv,
+  ) => NativeExternalSpawnedProcess;
+  readonly fetchImpl: typeof fetch;
+  readonly systemSearchPaths?:
+    | Partial<Readonly<Record<NativeExternalAppId, readonly string[]>>>
+    | undefined;
+  readonly onStage?: ((id: NativeExternalAppId, stage: "downloading" | null) => void) | undefined;
+  readonly startupCheckMs?: number | undefined;
+}
+
+const defaultRunner: NativeExternalRunner = {
+  execFile: (file, args) =>
+    execFileAsync(file, [...args], { maxBuffer: 4 * 1024 * 1024, timeout: 120_000 }),
+  spawn: (file, args, env) => {
+    const child = NodeChildProcess.spawn(file, [...args], { detached: true, stdio: "ignore", env });
+    child.unref();
+    return child;
+  },
+  fetchImpl: fetch,
+};
+
+export function defaultNativeExternalRunner(
+  onStage?: NativeExternalRunner["onStage"],
+): NativeExternalRunner {
+  return { ...defaultRunner, onStage };
+}
+
+const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  "quiet-defaults": {
+    "telemetry.diagnostics": false,
+    "telemetry.metrics": false,
+    autosave: "on_focus_change",
+    format_on_save: "on",
+    "minimap.show": "never",
+    "tabs.git_status": true,
+    "tabs.file_icons": true,
+  },
+};
+
+const ZED_AGENT_TASKS_PREFIX = "Agent Native: ";
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function buildRuntimeResolverPrelude(): readonly string[] {
+  const pinnedRuntime = shellSingleQuote(process.execPath);
+  return [
+    "#!/bin/sh",
+    "set -eu",
+    "resolve_runtime() {",
+    "  for candidate in \\",
+    '    "${AGENT_NATIVE_NODE_BIN:-}" \\',
+    `    ${pinnedRuntime} \\`,
+    '    "$(command -v node 2>/dev/null || true)" \\',
+    '    "/opt/homebrew/bin/node" \\',
+    '    "/usr/local/bin/node" \\',
+    '    "/Applications/Agent Native.app/Contents/MacOS/Agent Native"',
+    "  do",
+    '    if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ]; then',
+    '      printf "%s\\n" "$candidate"',
+    "      return 0",
+    "    fi",
+    "  done",
+    "  return 1",
+    "}",
+    "runtime=$(resolve_runtime) || {",
+    '  printf "%s\\n" "Agent Native handoff helper could not find a Node or Electron runtime." >&2',
+    "  exit 1",
+    "}",
+    "export ELECTRON_RUN_AS_NODE=1",
+  ];
+}
+
+function zedHandoffScriptPath(profileDir: string): string {
+  return NodePath.join(profileDir, "bin", "an-zed-handoff.sh");
+}
+
+function buildZedHandoffScript(): string {
+  const js = [
+    'const fs = require("node:fs");',
+    'const path = require("node:path");',
+    "const args = process.argv.slice(1);",
+    'if (args[0] === "--") args.shift();',
+    "const [scriptPath, kind, worktree, file, row, selection] = args;",
+    "const profileDir = path.dirname(path.dirname(fs.realpathSync(scriptPath)));",
+    'const out = path.join(profileDir, "assistant-requests.jsonl");',
+    "fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });",
+    'const rec = { app: "zed", kind: kind ?? "selection", worktree: worktree ?? "", file: file ?? "", row: row ?? "", selection: selection ?? "", createdAt: new Date().toISOString() };',
+    'fs.appendFileSync(out, JSON.stringify(rec) + "\\n", { mode: 0o600 });',
+    'console.log("Saved Agent Native assistant handoff for " + (rec.file || rec.worktree || "workspace") + " -> " + out);',
+  ].join(" ");
+  return [
+    ...buildRuntimeResolverPrelude(),
+    'kind="${1:-selection}"',
+    'file="${ZED_FILE:-}"',
+    'row="${ZED_ROW:-}"',
+    'worktree="${ZED_WORKTREE_ROOT:-}"',
+    'selection="${ZED_SELECTED_TEXT:-}"',
+    `exec "$runtime" -e '${js}' -- "$0" "$kind" "$worktree" "$file" "$row" "$selection"`,
+    "",
+  ].join("\n");
+}
+
+function zedAgentTasks(profileDir: string) {
+  const helper = zedHandoffScriptPath(profileDir);
+  return [
+    {
+      label: `${ZED_AGENT_TASKS_PREFIX}Ask assistant about selection`,
+      command: "/bin/sh",
+      args: [helper, "selection"],
+      cwd: "$ZED_WORKTREE_ROOT",
+      use_new_terminal: false,
+      allow_concurrent_runs: true,
+      reveal: "always",
+    },
+    {
+      label: `${ZED_AGENT_TASKS_PREFIX}Ask assistant about file`,
+      command: "/bin/sh",
+      args: [helper, "file"],
+      cwd: "$ZED_WORKTREE_ROOT",
+      use_new_terminal: false,
+      allow_concurrent_runs: true,
+      reveal: "always",
+    },
+    {
+      label: `${ZED_AGENT_TASKS_PREFIX}Git status`,
+      command: "git",
+      args: ["status", "-sb"],
+      cwd: "$ZED_WORKTREE_ROOT",
+      use_new_terminal: false,
+      allow_concurrent_runs: true,
+      reveal: "always",
+    },
+  ] as const;
+}
+
+function ghosttyHandoffScriptPath(profileDir: string): string {
+  return NodePath.join(profileDir, "bin", "an-ghostty-handoff.sh");
+}
+
+function buildGhosttyHandoffScript(): string {
+  const js = [
+    'const fs = require("node:fs");',
+    'const path = require("node:path");',
+    'const tty = require("node:tty");',
+    "const args = process.argv.slice(1);",
+    'if (args[0] === "--") args.shift();',
+    "const scriptPath = args[0];",
+    'const note = args[1] ?? "";',
+    "const profileDir = path.dirname(path.dirname(fs.realpathSync(scriptPath)));",
+    'const out = path.join(profileDir, "assistant-requests.jsonl");',
+    "const MAX = 16000;",
+    "async function readTail() {",
+    '  if (tty.isatty(0)) return "";',
+    '  let buf = "";',
+    '  process.stdin.setEncoding("utf8");',
+    "  for await (const chunk of process.stdin) {",
+    "    buf += chunk;",
+    "    if (buf.length > MAX * 2) buf = buf.slice(-MAX);",
+    "  }",
+    "  return buf.slice(-MAX);",
+    "}",
+    "readTail().then((excerpt) => {",
+    "  fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });",
+    '  const rec = { app: "ghostty", cwd: process.cwd(), note, excerpt, createdAt: new Date().toISOString() };',
+    '  fs.appendFileSync(out, JSON.stringify(rec) + "\\n", { mode: 0o600 });',
+    '  console.log("Saved Agent Native terminal handoff (" + rec.excerpt.length + " chars) -> " + out);',
+    "}, (err) => {",
+    "  console.error(err instanceof Error ? err.message : String(err));",
+    "  process.exit(1);",
+    "});",
+  ].join(" ");
+  return [
+    ...buildRuntimeResolverPrelude(),
+    'note="${1:-}"',
+    `exec "$runtime" -e '${js}' -- "$0" "$note"`,
+    "",
+  ].join("\n");
+}
+
+function ghosttyModLines(profileDir: string, modId: string): readonly string[] | undefined {
+  if (modId === "assistant-handoff") {
+    return [
+      "# Assistant scrollback & screen handoff (Agent Native mod)",
+      "keybind = super+shift+a=write_scrollback_file:copy",
+      "keybind = super+alt+a=write_screen_file:copy",
+      `env = AGENT_NATIVE_GHOSTTY_HANDOFF=${ghosttyHandoffScriptPath(profileDir)}`,
+    ];
+  }
+  if (modId === "macos-comfort") {
+    return [
+      "# macOS comfort & quick terminal defaults (Agent Native mod)",
+      "macos-option-as-alt = true",
+      "copy-on-select = clipboard",
+      "window-padding-x = 14",
+      "window-padding-y = 12",
+      "background-opacity = 0.96",
+      "keybind = global:ctrl+grave_accent=toggle_quick_terminal",
+      "quick-terminal-position = top",
+      "quick-terminal-autohide = true",
+      "shell-integration-features = cursor,sudo,title",
+    ];
+  }
+  return undefined;
+}
+
+interface JsoncToken {
+  readonly kind: "punct" | "string" | "atom";
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+interface JsoncPropNode {
+  readonly key: string;
+  readonly keyStart: number;
+  readonly valueStart: number;
+  readonly valueEnd: number;
+  readonly trailingCommaIndex: number | null;
+  readonly obj?: JsoncObjectNode | undefined;
+}
+
+interface JsoncObjectNode {
+  readonly start: number;
+  readonly end: number;
+  readonly props: readonly JsoncPropNode[];
+}
+
+function tokenizeJsonc(raw: string): readonly JsoncToken[] {
+  const tokens: JsoncToken[] = [];
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i]!;
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+      i++;
+      continue;
+    }
+    if (ch === "/" && raw[i + 1] === "/") {
+      i += 2;
+      while (i < raw.length && raw[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && raw[i + 1] === "*") {
+      i += 2;
+      while (i < raw.length - 1 && !(raw[i] === "*" && raw[i + 1] === "/")) i++;
+      if (i >= raw.length - 1) return [];
+      i += 2;
+      continue;
+    }
+    if (ch === '"') {
+      const start = i++;
+      let escaped = false;
+      while (i < raw.length) {
+        const c = raw[i++]!;
+        if (escaped) escaped = false;
+        else if (c === "\\") escaped = true;
+        else if (c === '"') break;
+      }
+      tokens.push({ kind: "string", value: raw.slice(start, i), start, end: i });
+      continue;
+    }
+    if (ch === "{" || ch === "}" || ch === "[" || ch === "]" || ch === ":" || ch === ",") {
+      tokens.push({ kind: "punct", value: ch, start: i, end: i + 1 });
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < raw.length && !/[\s{}[\]:,"/]/.test(raw[i]!)) i++;
+    if (i === start) return [];
+    tokens.push({ kind: "atom", value: raw.slice(start, i), start, end: i });
+  }
+  return tokens;
+}
+
+function parseJsoncObjectTree(raw: string): JsoncObjectNode | null {
+  const tokens = tokenizeJsonc(raw);
+  let pos = 0;
+
+  function skipValue(): { start: number; end: number; obj?: JsoncObjectNode } | null {
+    const tok = tokens[pos];
+    if (!tok) return null;
+    if (tok.kind === "punct" && tok.value === "{") {
+      const obj = parseObject();
+      return obj ? { start: obj.start, end: obj.end, obj } : null;
+    }
+    if (tok.kind === "punct" && tok.value === "[") {
+      const start = tok.start;
+      pos++;
+      while (pos < tokens.length) {
+        if (tokens[pos]!.kind === "punct" && tokens[pos]!.value === "]") {
+          const end = tokens[pos]!.end;
+          pos++;
+          return { start, end };
+        }
+        if (!skipValue()) return null;
+        if (tokens[pos]?.kind === "punct" && tokens[pos]!.value === ",") pos++;
+      }
+      return null;
+    }
+    if (tok.kind === "string" || tok.kind === "atom") {
+      pos++;
+      return { start: tok.start, end: tok.end };
+    }
+    return null;
+  }
+
+  function parseObject(): JsoncObjectNode | null {
+    const open = tokens[pos];
+    if (!open || open.kind !== "punct" || open.value !== "{") return null;
+    pos++;
+    const props: JsoncPropNode[] = [];
+    while (pos < tokens.length) {
+      const cur = tokens[pos]!;
+      if (cur.kind === "punct" && cur.value === "}") {
+        pos++;
+        return { start: open.start, end: cur.end, props };
+      }
+      if (cur.kind !== "string") return null;
+      const key = JSON.parse(cur.value) as string;
+      const keyStart = cur.start;
+      pos++;
+      const colon = tokens[pos];
+      if (!colon || colon.kind !== "punct" || colon.value !== ":") return null;
+      pos++;
+      const val = skipValue();
+      if (!val) return null;
+      let trailingCommaIndex: number | null = null;
+      if (tokens[pos]?.kind === "punct" && tokens[pos]!.value === ",") {
+        trailingCommaIndex = tokens[pos]!.start;
+        pos++;
+      }
+      props.push({
+        key,
+        keyStart,
+        valueStart: val.start,
+        valueEnd: val.end,
+        trailingCommaIndex,
+        obj: val.obj,
+      });
+    }
+    return null;
+  }
+
+  const root = parseObject();
+  return root && pos === tokens.length ? root : null;
+}
+
+function lineIndentAt(raw: string, index: number): string {
+  const lineStart = raw.lastIndexOf("\n", index - 1) + 1;
+  const prefix = raw.slice(lineStart, index);
+  const match = /^([ \t]*)/.exec(prefix);
+  return match?.[1] ?? "";
+}
+
+function formatIndentedJsonValue(value: unknown, baseIndent: string): string {
+  const formatted = JSON.stringify(value, null, 2);
+  if (!formatted.includes("\n")) return formatted;
+  return formatted
+    .split("\n")
+    .map((line, idx) => (idx === 0 ? line : `${baseIndent}${line}`))
+    .join("\n");
+}
+
+function buildNestedObject(parts: readonly string[], value: unknown): unknown {
+  let acc: unknown = value;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    acc = { [parts[i]!]: acc };
+  }
+  return acc;
+}
+
+function findObjectAtPath(
+  root: JsoncObjectNode,
+  parts: readonly string[],
+): { readonly parent: JsoncObjectNode; readonly prop: JsoncPropNode | undefined } | null {
+  let current: JsoncObjectNode = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const match = current.props.find((p) => p.key === parts[i]);
+    if (!match?.obj) return null;
+    current = match.obj;
+  }
+  const leafKey = parts[parts.length - 1]!;
+  return { parent: current, prop: current.props.find((p) => p.key === leafKey) };
+}
+
+function setJsoncPath(raw: string, dotPath: string, value: unknown): string {
+  const root = parseJsoncObjectTree(raw);
+  if (!root) {
+    throw new Error("Could not parse Zed's isolated settings.json as a JSONC object.");
+  }
+  const parts = dotPath.split(".");
+  let current: JsoncObjectNode = root;
+  let depth = 0;
+  while (depth < parts.length - 1) {
+    const match = current.props.find((p) => p.key === parts[depth]);
+    if (!match) {
+      // Insert nested object at this level.
+      const nestedValue = buildNestedObject(parts.slice(depth + 1), value);
+      return insertJsoncProperty(raw, current, parts[depth]!, nestedValue);
+    }
+    if (!match.obj) {
+      const nestedValue = buildNestedObject(parts.slice(depth + 1), value);
+      const indent = lineIndentAt(raw, match.keyStart);
+      return (
+        raw.slice(0, match.valueStart) +
+        formatIndentedJsonValue(nestedValue, indent) +
+        raw.slice(match.valueEnd)
+      );
+    }
+    current = match.obj;
+    depth++;
+  }
+
+  const leafKey = parts[parts.length - 1]!;
+  const existing = current.props.find((p) => p.key === leafKey);
+  if (existing) {
+    const indent = lineIndentAt(raw, existing.keyStart);
+    return (
+      raw.slice(0, existing.valueStart) +
+      formatIndentedJsonValue(value, indent) +
+      raw.slice(existing.valueEnd)
+    );
+  }
+  return insertJsoncProperty(raw, current, leafKey, value);
+}
+
+function insertJsoncProperty(
+  raw: string,
+  obj: JsoncObjectNode,
+  key: string,
+  value: unknown,
+): string {
+  const closeIndex = obj.end - 1;
+  const parentIndent = lineIndentAt(raw, obj.start);
+  const lastProp = obj.props[obj.props.length - 1];
+  const propIndent = lastProp ? lineIndentAt(raw, lastProp.keyStart) : `${parentIndent}  `;
+  const rendered = `${propIndent}${JSON.stringify(key)}: ${formatIndentedJsonValue(value, propIndent)}`;
+
+  if (!lastProp) {
+    const inner = raw.slice(obj.start + 1, closeIndex);
+    if (inner.trim().length === 0) {
+      return `${raw.slice(0, obj.start + 1)}\n${rendered}\n${parentIndent}${raw.slice(closeIndex)}`;
+    }
+    const needsLeadingNewline = !inner.endsWith("\n");
+    return (
+      raw.slice(0, closeIndex) +
+      (needsLeadingNewline ? "\n" : "") +
+      `${rendered}\n${parentIndent}` +
+      raw.slice(closeIndex)
+    );
+  }
+
+  let updated = raw;
+  let adjustedClose = closeIndex;
+  if (lastProp.trailingCommaIndex === null) {
+    updated = `${updated.slice(0, lastProp.valueEnd)},${updated.slice(lastProp.valueEnd)}`;
+    adjustedClose += 1;
+  }
+  const beforeCloseLineStart = updated.lastIndexOf("\n", adjustedClose - 1) + 1;
+  const prefixBeforeBrace = updated.slice(beforeCloseLineStart, adjustedClose);
+  const insertAt = /^[ \t]*$/.test(prefixBeforeBrace) ? beforeCloseLineStart : adjustedClose;
+  const needsLeadingNewline = insertAt > 0 && updated[insertAt - 1] !== "\n";
+  const trailing = insertAt === beforeCloseLineStart ? "\n" : `\n${parentIndent}`;
+  return (
+    updated.slice(0, insertAt) +
+    (needsLeadingNewline ? "\n" : "") +
+    rendered +
+    trailing +
+    updated.slice(insertAt)
+  );
+}
+
+interface JsoncArrayItemNode {
+  readonly start: number;
+  readonly end: number;
+  readonly trailingCommaIndex: number | null;
+}
+
+interface JsoncArrayNode {
+  readonly start: number;
+  readonly end: number;
+  readonly items: readonly JsoncArrayItemNode[];
+}
+
+function parseJsoncArrayTree(raw: string): JsoncArrayNode | null {
+  const tokens = tokenizeJsonc(raw);
+  let pos = 0;
+
+  function skipValue(): { start: number; end: number } | null {
+    const tok = tokens[pos];
+    if (!tok) return null;
+    if (tok.kind === "punct" && tok.value === "{") {
+      const start = tok.start;
+      pos++;
+      while (pos < tokens.length) {
+        if (tokens[pos]!.kind === "punct" && tokens[pos]!.value === "}") {
+          const end = tokens[pos]!.end;
+          pos++;
+          return { start, end };
+        }
+        if (tokens[pos]!.kind !== "string") return null;
+        pos++;
+        if (tokens[pos]?.kind !== "punct" || tokens[pos]!.value !== ":") return null;
+        pos++;
+        if (!skipValue()) return null;
+        if (tokens[pos]?.kind === "punct" && tokens[pos]!.value === ",") pos++;
+      }
+      return null;
+    }
+    if (tok.kind === "punct" && tok.value === "[") {
+      const start = tok.start;
+      pos++;
+      while (pos < tokens.length) {
+        if (tokens[pos]!.kind === "punct" && tokens[pos]!.value === "]") {
+          const end = tokens[pos]!.end;
+          pos++;
+          return { start, end };
+        }
+        if (!skipValue()) return null;
+        if (tokens[pos]?.kind === "punct" && tokens[pos]!.value === ",") pos++;
+      }
+      return null;
+    }
+    if (tok.kind === "string" || tok.kind === "atom") {
+      pos++;
+      return { start: tok.start, end: tok.end };
+    }
+    return null;
+  }
+
+  const open = tokens[pos];
+  if (!open || open.kind !== "punct" || open.value !== "[") return null;
+  pos++;
+  const items: JsoncArrayItemNode[] = [];
+  while (pos < tokens.length) {
+    const cur = tokens[pos]!;
+    if (cur.kind === "punct" && cur.value === "]") {
+      pos++;
+      return pos === tokens.length ? { start: open.start, end: cur.end, items } : null;
+    }
+    const val = skipValue();
+    if (!val) return null;
+    let trailingCommaIndex: number | null = null;
+    if (tokens[pos]?.kind === "punct" && tokens[pos]!.value === ",") {
+      trailingCommaIndex = tokens[pos]!.start;
+      pos++;
+    }
+    items.push({ start: val.start, end: val.end, trailingCommaIndex });
+  }
+  return null;
+}
+
+function insertJsoncArrayItem(raw: string, arr: JsoncArrayNode, value: unknown): string {
+  const closeIndex = arr.end - 1;
+  const parentIndent = lineIndentAt(raw, arr.start);
+  const lastItem = arr.items[arr.items.length - 1];
+  const itemIndent = lastItem ? lineIndentAt(raw, lastItem.start) : `${parentIndent}  `;
+  const rendered = `${itemIndent}${formatIndentedJsonValue(value, itemIndent)}`;
+
+  if (!lastItem) {
+    const inner = raw.slice(arr.start + 1, closeIndex);
+    if (inner.trim().length === 0) {
+      return `${raw.slice(0, arr.start + 1)}\n${rendered}\n${parentIndent}${raw.slice(closeIndex)}`;
+    }
+    const needsLeadingNewline = !inner.endsWith("\n");
+    return (
+      raw.slice(0, closeIndex) +
+      (needsLeadingNewline ? "\n" : "") +
+      `${rendered}\n${parentIndent}` +
+      raw.slice(closeIndex)
+    );
+  }
+
+  let updated = raw;
+  let adjustedClose = closeIndex;
+  if (lastItem.trailingCommaIndex === null) {
+    updated = `${updated.slice(0, lastItem.end)},${updated.slice(lastItem.end)}`;
+    adjustedClose += 1;
+  }
+  const beforeCloseLineStart = updated.lastIndexOf("\n", adjustedClose - 1) + 1;
+  const prefixBeforeBracket = updated.slice(beforeCloseLineStart, adjustedClose);
+  const insertAt = /^[ \t]*$/.test(prefixBeforeBracket) ? beforeCloseLineStart : adjustedClose;
+  const needsLeadingNewline = insertAt > 0 && updated[insertAt - 1] !== "\n";
+  const trailing = insertAt === beforeCloseLineStart ? "\n" : `\n${parentIndent}`;
+  return (
+    updated.slice(0, insertAt) +
+    (needsLeadingNewline ? "\n" : "") +
+    rendered +
+    trailing +
+    updated.slice(insertAt)
+  );
+}
+
+function removeJsoncArrayItem(raw: string, arr: JsoncArrayNode, item: JsoncArrayItemNode): string {
+  const index = arr.items.indexOf(item);
+  const prev = index > 0 ? arr.items[index - 1] : undefined;
+  const isLast = index === arr.items.length - 1;
+
+  let start = item.start;
+  const lineStart = raw.lastIndexOf("\n", start - 1) + 1;
+  if (/^[ \t]*$/.test(raw.slice(lineStart, start))) {
+    start = lineStart;
+  }
+
+  let end = item.trailingCommaIndex !== null ? item.trailingCommaIndex + 1 : item.end;
+  const nextNewline = raw.indexOf("\n", end);
+  if (nextNewline !== -1 && /^[ \t]*$/.test(raw.slice(end, nextNewline))) {
+    end = nextNewline + 1;
+  }
+
+  let result = raw.slice(0, start) + raw.slice(end);
+  if (isLast && prev && prev.trailingCommaIndex !== null && item.trailingCommaIndex === null) {
+    result = result.slice(0, prev.trailingCommaIndex) + result.slice(prev.trailingCommaIndex + 1);
+  }
+  return result;
+}
+
+function hasJsoncComments(raw: string): boolean {
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "/" && (raw[i + 1] === "/" || raw[i + 1] === "*")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function deleteJsoncPath(
+  raw: string,
+  dotPath: string,
+  shouldPruneEmptyParent: (parentPath: string) => boolean,
+): { readonly text: string; readonly keptEmptyParent?: string | undefined } {
+  const parts = dotPath.split(".");
+  let next = raw;
+  let keptEmptyParent: string | undefined;
+  for (let len = parts.length; len >= 1; len--) {
+    const root = parseJsoncObjectTree(next);
+    if (!root) break;
+    const subParts = parts.slice(0, len);
+    const found = findObjectAtPath(root, subParts);
+    if (!found?.prop) break;
+    if (len < parts.length) {
+      const parentPath = subParts.join(".");
+      // Keep emptied parent objects that already existed before mods or still contain comments.
+      const obj = found.prop.obj;
+      if (!obj || obj.props.length > 0) break;
+      const inner = next.slice(obj.start + 1, obj.end - 1);
+      if (!shouldPruneEmptyParent(parentPath) || inner.trim().length > 0) {
+        keptEmptyParent = parentPath;
+        break;
+      }
+    }
+    next = removeJsoncProperty(next, found.parent, found.prop);
+  }
+  return { text: next, keptEmptyParent };
+}
+
+function removeJsoncProperty(raw: string, obj: JsoncObjectNode, prop: JsoncPropNode): string {
+  const index = obj.props.indexOf(prop);
+  const prev = index > 0 ? obj.props[index - 1] : undefined;
+  const isLast = index === obj.props.length - 1;
+
+  let start = prop.keyStart;
+  const lineStart = raw.lastIndexOf("\n", start - 1) + 1;
+  if (/^[ \t]*$/.test(raw.slice(lineStart, start))) {
+    start = lineStart;
+  }
+
+  let end = prop.trailingCommaIndex !== null ? prop.trailingCommaIndex + 1 : prop.valueEnd;
+  const nextNewline = raw.indexOf("\n", end);
+  if (nextNewline !== -1 && /^[ \t]*$/.test(raw.slice(end, nextNewline))) {
+    end = nextNewline + 1;
+  }
+
+  let result = raw.slice(0, start) + raw.slice(end);
+  if (isLast && prev && prev.trailingCommaIndex !== null && prop.trailingCommaIndex === null) {
+    result = result.slice(0, prev.trailingCommaIndex) + result.slice(prev.trailingCommaIndex + 1);
+  }
+  return result;
+}
+
+function stripJsoncCommentsAndTrailingCommas(raw: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    const next = raw[i + 1];
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      while (i < raw.length && raw[i] !== "\n") i++;
+      if (i < raw.length) out += "\n";
+      continue;
+    }
+    if (ch === "}" || ch === "]") {
+      // Strings end in a quote, so a comma at the end of `out` is always structural here.
+      out = out.replace(/,\s*$/, "");
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < raw.length - 1 && !(raw[i] === "*" && raw[i + 1] === "/")) i++;
+      if (i >= raw.length - 1) {
+        throw new SyntaxError("Unterminated block comment");
+      }
+      i++;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function findDuplicateJsoncObjectKey(raw: string): string | null {
+  const tokens = tokenizeJsonc(raw);
+  let pos = 0;
+
+  function scanValue(): string | null {
+    const tok = tokens[pos];
+    if (!tok) return null;
+    if (tok.kind === "punct" && tok.value === "{") {
+      pos++;
+      const seen = new Set<string>();
+      while (pos < tokens.length) {
+        const cur = tokens[pos]!;
+        if (cur.kind === "punct" && cur.value === "}") {
+          pos++;
+          return null;
+        }
+        if (cur.kind !== "string") return null;
+        const key = JSON.parse(cur.value) as string;
+        if (seen.has(key)) return key;
+        seen.add(key);
+        pos++;
+        if (tokens[pos]?.kind !== "punct" || tokens[pos]!.value !== ":") return null;
+        pos++;
+        const nestedDup = scanValue();
+        if (nestedDup !== null) return nestedDup;
+        if (tokens[pos]?.kind === "punct" && tokens[pos]!.value === ",") pos++;
+      }
+      return null;
+    }
+    if (tok.kind === "punct" && tok.value === "[") {
+      pos++;
+      while (pos < tokens.length) {
+        if (tokens[pos]!.kind === "punct" && tokens[pos]!.value === "]") {
+          pos++;
+          return null;
+        }
+        const nestedDup = scanValue();
+        if (nestedDup !== null) return nestedDup;
+        if (tokens[pos]?.kind === "punct" && tokens[pos]!.value === ",") pos++;
+      }
+      return null;
+    }
+    pos++;
+    return null;
+  }
+
+  return scanValue();
+}
+
+function taskReferencesHelper(entry: unknown, helperPath: string): boolean {
+  if (!isPlainRecord(entry)) return false;
+  if (typeof entry.command === "string" && entry.command.includes(helperPath)) return true;
+  if (Array.isArray(entry.args)) {
+    return entry.args.some((arg) => typeof arg === "string" && arg.includes(helperPath));
+  }
+  return false;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getNestedValue(
+  root: Record<string, unknown>,
+  dotPath: string,
+): { readonly exists: boolean; readonly value: unknown } {
+  const parts = dotPath.split(".");
+  let cursor: unknown = root;
+  for (let i = 0; i < parts.length; i++) {
+    if (!isPlainRecord(cursor)) return { exists: false, value: undefined };
+    const key = parts[i]!;
+    if (!Object.hasOwn(cursor, key)) return { exists: false, value: undefined };
+    cursor = cursor[key];
+  }
+  return { exists: true, value: cursor };
+}
+
+function setNestedValue(root: Record<string, unknown>, dotPath: string, value: unknown): void {
+  const parts = dotPath.split(".");
+  let cursor: Record<string, unknown> = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const key = parts[i]!;
+    const existing = cursor[key];
+    if (!isPlainRecord(existing)) {
+      cursor[key] = {};
+    }
+    cursor = cursor[key] as Record<string, unknown>;
+  }
+  cursor[parts[parts.length - 1]!] = value;
+}
+
+function deleteNestedValue(
+  root: Record<string, unknown>,
+  dotPath: string,
+  shouldPruneEmptyParent: (parentPath: string) => boolean = () => true,
+): void {
+  const parts = dotPath.split(".");
+  const trail: Array<{ obj: Record<string, unknown>; key: string; path: string }> = [];
+  let cursor: unknown = root;
+  for (let i = 0; i < parts.length; i++) {
+    if (!isPlainRecord(cursor)) return;
+    const key = parts[i]!;
+    if (!Object.hasOwn(cursor, key)) return;
+    trail.push({ obj: cursor, key, path: parts.slice(0, i + 1).join(".") });
+    cursor = cursor[key];
+  }
+  const leaf = trail.pop();
+  if (!leaf) return;
+  delete leaf.obj[leaf.key];
+  while (trail.length > 0) {
+    const parent = trail.pop()!;
+    const candidate = parent.obj[parent.key];
+    if (
+      isPlainRecord(candidate) &&
+      Object.keys(candidate).length === 0 &&
+      shouldPruneEmptyParent(parent.path)
+    ) {
+      delete parent.obj[parent.key];
+    } else {
+      break;
+    }
+  }
+}
+
+function parentPathsOf(dotPath: string): readonly string[] {
+  const parts = dotPath.split(".");
+  const parents: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    parents.push(parts.slice(0, i).join("."));
+  }
+  return parents;
+}
+
+async function atomicWriteFile(filePath: string, content: string, mode = 0o600): Promise<void> {
+  const dir = NodePath.dirname(filePath);
+  await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+  const temp = NodePath.join(dir, `.${NodePath.basename(filePath)}-${NodeCrypto.randomUUID()}.tmp`);
+  try {
+    await NodeFSP.writeFile(temp, content, { flag: "wx", mode });
+    await NodeFSP.rename(temp, filePath);
+  } catch (error) {
+    await NodeFSP.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function writeFileIfChanged(filePath: string, content: string, mode = 0o600): Promise<void> {
+  const existing = await NodeFSP.readFile(filePath, "utf8").catch(() => undefined);
+  if (existing === content) return;
+  await atomicWriteFile(filePath, content, mode);
+}
+
+function validateZedEditableFile(file: string, content: string): void {
+  const trimmed = content.trim();
+  if (!trimmed) return;
+  let stripped: string;
+  try {
+    stripped = stripJsoncCommentsAndTrailingCommas(trimmed).trim();
+  } catch (error) {
+    throw new Error(
+      `Zed's isolated ${file} contains invalid JSON. Fix the file before continuing.`,
+      { cause: error },
+    );
+  }
+  if (!stripped) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripped) as unknown;
+  } catch (error) {
+    throw new Error(
+      `Zed's isolated ${file} contains invalid JSON. Fix the file before continuing.`,
+      { cause: error },
+    );
+  }
+  const duplicateKey = findDuplicateJsoncObjectKey(trimmed);
+  if (duplicateKey !== null) {
+    throw new Error(
+      `Zed's isolated ${file} contains duplicate key ${JSON.stringify(duplicateKey)}. Fix the file before continuing.`,
+    );
+  }
+  if (file === "settings.json" && !isPlainRecord(parsed)) {
+    throw new Error("Zed's isolated settings.json must have a JSON object at the top level.");
+  }
+  if ((file === "tasks.json" || file === "keymap.json") && !Array.isArray(parsed)) {
+    throw new Error(`Zed's isolated ${file} must have a JSON array at the top level.`);
+  }
+}
+
+async function syncZedTasksFile(
+  profileDir: string,
+  configDir: string,
+  enabled: boolean,
+  state: StoredState,
+): Promise<{
+  readonly managedTasks?: Record<string, unknown> | undefined;
+  readonly tasksFileCreated?: boolean | undefined;
+}> {
+  const tasksPath = NodePath.join(configDir, "tasks.json");
+  const helperPath = zedHandoffScriptPath(profileDir);
+  const prevManagedTasks: Record<string, unknown> = { ...state.managedTasks };
+  const hadTrackedTasks = Object.keys(prevManagedTasks).length > 0;
+  let rawContent: string | undefined;
+  let existing: unknown[] = [];
+  let existed = false;
+  let commentOnly = false;
+  try {
+    const raw = await NodeFSP.readFile(tasksPath, "utf8");
+    rawContent = raw;
+    existed = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+      throw new Error("Could not read Zed's isolated tasks.json.", { cause: error });
+    }
+  }
+
+  // Skip touching tasks.json when agent-tasks is off and no managed entries are present.
+  if (
+    !enabled &&
+    (!existed || (!hadTrackedTasks && !rawContent?.includes(ZED_AGENT_TASKS_PREFIX)))
+  ) {
+    await NodeFSP.rm(helperPath, { force: true }).catch(() => {});
+    return { managedTasks: undefined, tasksFileCreated: undefined };
+  }
+
+  if (existed && rawContent !== undefined) {
+    const trimmed = rawContent.trim();
+    if (trimmed) {
+      let stripped: string;
+      try {
+        stripped = stripJsoncCommentsAndTrailingCommas(trimmed).trim();
+      } catch (error) {
+        throw new Error(
+          "Could not update Zed's isolated tasks.json because it contains invalid JSON. Fix the file before changing mods.",
+          { cause: error },
+        );
+      }
+      if (!stripped) {
+        commentOnly = true;
+      } else {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(stripped) as unknown;
+        } catch (error) {
+          throw new Error(
+            "Could not update Zed's isolated tasks.json because it contains invalid JSON. Fix the file before changing mods.",
+            { cause: error },
+          );
+        }
+        const duplicateKey = findDuplicateJsoncObjectKey(trimmed);
+        if (duplicateKey !== null) {
+          throw new Error(
+            `Could not update Zed's isolated tasks.json because it contains duplicate key ${JSON.stringify(duplicateKey)}. Fix the file before changing mods.`,
+          );
+        }
+        if (!Array.isArray(parsed)) {
+          throw new Error(
+            "Could not update Zed's isolated tasks.json because its top-level value is not a JSON array.",
+          );
+        }
+        existing = parsed;
+      }
+    }
+  }
+
+  const desiredList = zedAgentTasks(profileDir);
+
+  if (enabled) {
+    await writeFileIfChanged(helperPath, buildZedHandoffScript(), 0o700);
+    const tasksFileCreated = state.tasksFileCreated ?? !existed;
+    const nextManagedTasks: Record<string, unknown> = {};
+    const labelsToRemove = new Set<string>();
+    const tasksToInsert: Array<(typeof desiredList)[number]> = [];
+
+    for (const desiredTask of desiredList) {
+      const existingEntry = existing.find(
+        (entry) => isPlainRecord(entry) && entry.label === desiredTask.label,
+      );
+      if (existingEntry === undefined) {
+        if (Object.hasOwn(prevManagedTasks, desiredTask.label)) {
+          // User explicitly deleted this managed task while agent-tasks stayed on; preserve deletion until re-enable.
+          nextManagedTasks[desiredTask.label] = prevManagedTasks[desiredTask.label];
+        } else {
+          tasksToInsert.push(desiredTask);
+          nextManagedTasks[desiredTask.label] = desiredTask;
+        }
+      } else if (NodeUtil.isDeepStrictEqual(existingEntry, desiredTask)) {
+        nextManagedTasks[desiredTask.label] = desiredTask;
+      } else if (
+        Object.hasOwn(prevManagedTasks, desiredTask.label) &&
+        NodeUtil.isDeepStrictEqual(existingEntry, prevManagedTasks[desiredTask.label])
+      ) {
+        labelsToRemove.add(desiredTask.label);
+        tasksToInsert.push(desiredTask);
+        nextManagedTasks[desiredTask.label] = desiredTask;
+      } else if (Object.hasOwn(prevManagedTasks, desiredTask.label)) {
+        // User edited a previously managed task; preserve their edits and keep original metadata.
+        nextManagedTasks[desiredTask.label] = prevManagedTasks[desiredTask.label];
+      }
+    }
+
+    if (existed && labelsToRemove.size === 0 && tasksToInsert.length === 0) {
+      return {
+        managedTasks: Object.keys(nextManagedTasks).length > 0 ? nextManagedTasks : undefined,
+        tasksFileCreated,
+      };
+    }
+
+    const expectedNext = [
+      ...existing.filter(
+        (entry) =>
+          !(
+            isPlainRecord(entry) &&
+            typeof entry.label === "string" &&
+            labelsToRemove.has(entry.label) &&
+            NodeUtil.isDeepStrictEqual(entry, prevManagedTasks[entry.label])
+          ),
+      ),
+      ...tasksToInsert,
+    ];
+
+    let nextRaw =
+      rawContent && rawContent.trim()
+        ? commentOnly
+          ? `${rawContent.replace(/\s*$/, "")}\n[]\n`
+          : rawContent
+        : "[]\n";
+    if (labelsToRemove.size > 0) {
+      while (true) {
+        const arr = parseJsoncArrayTree(nextRaw);
+        if (!arr) {
+          throw new Error("Could not parse Zed's isolated tasks.json as a JSONC array.");
+        }
+        let removeIndex = -1;
+        for (let i = arr.items.length - 1; i >= 0; i--) {
+          const item = arr.items[i]!;
+          const parsedItem = JSON.parse(
+            stripJsoncCommentsAndTrailingCommas(nextRaw.slice(item.start, item.end)),
+          ) as unknown;
+          if (
+            isPlainRecord(parsedItem) &&
+            typeof parsedItem.label === "string" &&
+            labelsToRemove.has(parsedItem.label) &&
+            NodeUtil.isDeepStrictEqual(parsedItem, prevManagedTasks[parsedItem.label])
+          ) {
+            removeIndex = i;
+            break;
+          }
+        }
+        if (removeIndex === -1) break;
+        nextRaw = removeJsoncArrayItem(nextRaw, arr, arr.items[removeIndex]!);
+      }
+    }
+    for (const task of tasksToInsert) {
+      const arr = parseJsoncArrayTree(nextRaw);
+      if (!arr) {
+        throw new Error("Could not parse Zed's isolated tasks.json as a JSONC array.");
+      }
+      nextRaw = insertJsoncArrayItem(nextRaw, arr, task);
+    }
+
+    const verified = JSON.parse(stripJsoncCommentsAndTrailingCommas(nextRaw)) as unknown;
+    if (!Array.isArray(verified) || !NodeUtil.isDeepStrictEqual(verified, expectedNext)) {
+      throw new Error("Could not safely update Zed's isolated tasks.json.");
+    }
+    await atomicWriteFile(tasksPath, nextRaw.endsWith("\n") ? nextRaw : `${nextRaw}\n`);
+    return {
+      managedTasks: Object.keys(nextManagedTasks).length > 0 ? nextManagedTasks : undefined,
+      tasksFileCreated,
+    };
+  }
+
+  // Disabling agent-tasks: remove only unmodified managed tasks, preserving user-edited/custom tasks.
+  const isRemovableManagedTask = (entry: unknown): boolean => {
+    if (!isPlainRecord(entry) || typeof entry.label !== "string") return false;
+    if (hadTrackedTasks) {
+      return (
+        Object.hasOwn(prevManagedTasks, entry.label) &&
+        NodeUtil.isDeepStrictEqual(entry, prevManagedTasks[entry.label])
+      );
+    }
+    return desiredList.some((task) => NodeUtil.isDeepStrictEqual(entry, task));
+  };
+
+  const preserved = existing.filter((entry) => !isRemovableManagedTask(entry));
+  const removedAny = preserved.length !== existing.length;
+  const helperStillReferenced = preserved.some((entry) => taskReferencesHelper(entry, helperPath));
+  if (!helperStillReferenced) {
+    await NodeFSP.rm(helperPath, { force: true }).catch(() => {});
+  }
+
+  if (!removedAny) {
+    return { managedTasks: undefined, tasksFileCreated: undefined };
+  }
+
+  let nextRaw =
+    rawContent && rawContent.trim()
+      ? commentOnly
+        ? `${rawContent.replace(/\s*$/, "")}\n[]\n`
+        : rawContent
+      : "[]\n";
+  while (true) {
+    const arr = parseJsoncArrayTree(nextRaw);
+    if (!arr) {
+      throw new Error("Could not parse Zed's isolated tasks.json as a JSONC array.");
+    }
+    let removeIndex = -1;
+    for (let i = arr.items.length - 1; i >= 0; i--) {
+      const item = arr.items[i]!;
+      const parsedItem = JSON.parse(
+        stripJsoncCommentsAndTrailingCommas(nextRaw.slice(item.start, item.end)),
+      ) as unknown;
+      if (isRemovableManagedTask(parsedItem)) {
+        removeIndex = i;
+        break;
+      }
+    }
+    if (removeIndex === -1) break;
+    nextRaw = removeJsoncArrayItem(nextRaw, arr, arr.items[removeIndex]!);
+  }
+
+  if (preserved.length === 0 && state.tasksFileCreated === true && !hasJsoncComments(nextRaw)) {
+    await NodeFSP.rm(tasksPath, { force: true }).catch(() => {});
+    return { managedTasks: undefined, tasksFileCreated: undefined };
+  }
+
+  const verified = JSON.parse(stripJsoncCommentsAndTrailingCommas(nextRaw)) as unknown;
+  if (!Array.isArray(verified) || !NodeUtil.isDeepStrictEqual(verified, preserved)) {
+    throw new Error("Could not safely update Zed's isolated tasks.json.");
+  }
+  await atomicWriteFile(tasksPath, nextRaw.endsWith("\n") ? nextRaw : `${nextRaw}\n`);
+  return { managedTasks: undefined, tasksFileCreated: undefined };
+}
+
+async function syncZedSettingsFile(
+  configDir: string,
+  enabledMods: ReadonlySet<string>,
+  state: StoredState,
+  onSettingsValidated?: () => Promise<void>,
+): Promise<StoredState> {
+  const settingsPath = NodePath.join(configDir, "settings.json");
+  await NodeFSP.mkdir(configDir, { recursive: true, mode: 0o700 });
+  await ensureFileIfMissing(settingsPath, "{}\n");
+
+  const desired = new Map<string, unknown>();
+  for (const modId of enabledMods) {
+    const patch = ZED_MOD_PATCHES[modId];
+    if (!patch) continue;
+    for (const [key, value] of Object.entries(patch)) {
+      desired.set(key, value);
+    }
+  }
+
+  const prevManaged: Record<string, ManagedJsonKeyRecord> = { ...state.managedKeys };
+  const prevParents: Record<string, ManagedJsonParentRecord> = { ...state.managedParents };
+  const hadManagedKeys = Object.keys(prevManaged).length > 0;
+  if (desired.size === 0 && !hadManagedKeys) {
+    if (onSettingsValidated) await onSettingsValidated();
+    return { ...state, managedKeys: undefined, managedParents: undefined };
+  }
+
+  let settingsRaw = "{}\n";
+  let settings: Record<string, unknown> = {};
+  try {
+    const raw = await NodeFSP.readFile(settingsPath, "utf8");
+    const trimmed = raw.trim();
+    if (trimmed) {
+      const stripped = stripJsoncCommentsAndTrailingCommas(trimmed).trim();
+      if (!stripped) {
+        // Comment-only settings.json: keep comments intact when appending object keys.
+        settingsRaw = `${raw.replace(/\s*$/, "")}\n{}\n`;
+      } else {
+        const parsed = JSON.parse(stripped) as unknown;
+        const duplicateKey = findDuplicateJsoncObjectKey(trimmed);
+        if (duplicateKey !== null) {
+          throw new Error(
+            `Could not update Zed's isolated settings.json because it contains duplicate key ${JSON.stringify(duplicateKey)}. Fix the file before changing mods.`,
+          );
+        }
+        if (!isPlainRecord(parsed)) {
+          throw new Error(
+            "Could not update Zed's isolated settings.json because its top-level value is not a JSON object.",
+          );
+        }
+        settingsRaw = raw;
+        settings = parsed;
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+      if (error instanceof Error && error.message.includes("duplicate key")) throw error;
+      throw new Error(
+        "Could not update Zed's isolated settings.json because it contains invalid JSON. Fix the file before changing mods.",
+        { cause: error },
+      );
+    }
+  }
+
+  if (onSettingsValidated) await onSettingsValidated();
+
+  const nextManaged: Record<string, ManagedJsonKeyRecord> = {};
+  const trackedParents: Record<string, ManagedJsonParentRecord> = { ...prevParents };
+  const ops: Array<
+    | { readonly kind: "set"; readonly key: string; readonly value: unknown }
+    | { readonly kind: "delete"; readonly key: string }
+  > = [];
+
+  // Record original parent container state before applying dotted keys (e.g. minimap:false, telemetry:null, tabs:{}).
+  for (const key of desired.keys()) {
+    for (const parentPath of parentPathsOf(key)) {
+      if (Object.hasOwn(trackedParents, parentPath)) continue;
+      const parentCurrent = getNestedValue(settings, parentPath);
+      if (!parentCurrent.exists) {
+        trackedParents[parentPath] = { existed: false, wasNonRecord: false };
+      } else if (!isPlainRecord(parentCurrent.value)) {
+        trackedParents[parentPath] = {
+          existed: true,
+          wasNonRecord: true,
+          previous: parentCurrent.value,
+        };
+      } else {
+        trackedParents[parentPath] = { existed: true, wasNonRecord: false };
+      }
+    }
+  }
+
+  const shouldPruneEmptyParent = (parentPath: string): boolean => {
+    const parentRecord = trackedParents[parentPath];
+    if (!parentRecord) return true;
+    return !parentRecord.existed;
+  };
+
+  // Revert managed keys whose mod is no longer enabled, preserving any manual user override.
+  const touchedParents = new Set<string>();
+  for (const [key, record] of Object.entries(prevManaged)) {
+    if (desired.has(key)) continue;
+    const current = getNestedValue(settings, key);
+    if (current.exists && NodeUtil.isDeepStrictEqual(current.value, record.value)) {
+      if (record.hadPrevious) {
+        setNestedValue(settings, key, record.previous);
+        ops.push({ kind: "set", key, value: record.previous });
+      } else {
+        deleteNestedValue(settings, key, shouldPruneEmptyParent);
+        ops.push({ kind: "delete", key });
+        for (const parentPath of parentPathsOf(key)) {
+          touchedParents.add(parentPath);
+        }
+      }
+    }
+  }
+
+  // Restore non-record parents (e.g. minimap:false, telemetry:null) if all their managed keys reverted cleanly.
+  const activeDesiredParents = new Set<string>();
+  for (const key of desired.keys()) {
+    for (const parentPath of parentPathsOf(key)) activeDesiredParents.add(parentPath);
+  }
+  const sortedTouchedParents = [...touchedParents].sort(
+    (a, b) => b.split(".").length - a.split(".").length,
+  );
+  for (const parentPath of sortedTouchedParents) {
+    if (activeDesiredParents.has(parentPath)) continue;
+    const parentRecord = trackedParents[parentPath];
+    if (!parentRecord?.wasNonRecord) continue;
+    const currentParent = getNestedValue(settings, parentPath);
+    if (
+      currentParent.exists &&
+      isPlainRecord(currentParent.value) &&
+      Object.keys(currentParent.value).length === 0
+    ) {
+      setNestedValue(settings, parentPath, parentRecord.previous);
+      ops.push({ kind: "set", key: parentPath, value: parentRecord.previous });
+    }
+  }
+
+  // Apply enabled mod keys while recording the user's prior value so disabling is reversible.
+  for (const [key, value] of desired) {
+    const existingRecord = prevManaged[key];
+    const current = getNestedValue(settings, key);
+    if (existingRecord) {
+      if (current.exists && NodeUtil.isDeepStrictEqual(current.value, value)) {
+        nextManaged[key] = existingRecord;
+        continue;
+      }
+      if (current.exists && NodeUtil.isDeepStrictEqual(current.value, existingRecord.value)) {
+        setNestedValue(settings, key, value);
+        ops.push({ kind: "set", key, value });
+        nextManaged[key] = { ...existingRecord, value };
+      } else {
+        // User edited this key directly; preserve their setting and keep prior rollback metadata.
+        nextManaged[key] = existingRecord;
+      }
+    } else {
+      setNestedValue(settings, key, value);
+      ops.push({ kind: "set", key, value });
+      nextManaged[key] = current.exists
+        ? { value, hadPrevious: true, previous: current.value }
+        : { value, hadPrevious: false };
+    }
+  }
+
+  if (ops.length > 0) {
+    let nextRaw = settingsRaw;
+    for (const op of ops) {
+      if (op.kind === "set") {
+        nextRaw = setJsoncPath(nextRaw, op.key, op.value);
+      } else {
+        const deleted = deleteJsoncPath(nextRaw, op.key, shouldPruneEmptyParent);
+        nextRaw = deleted.text;
+        if (deleted.keptEmptyParent && !getNestedValue(settings, deleted.keptEmptyParent).exists) {
+          setNestedValue(settings, deleted.keptEmptyParent, {});
+        }
+      }
+    }
+    const verified = JSON.parse(stripJsoncCommentsAndTrailingCommas(nextRaw)) as unknown;
+    if (!isPlainRecord(verified) || !NodeUtil.isDeepStrictEqual(verified, settings)) {
+      throw new Error("Could not safely update Zed's isolated settings.json.");
+    }
+    await atomicWriteFile(settingsPath, nextRaw.endsWith("\n") ? nextRaw : `${nextRaw}\n`);
+  }
+
+  const nextManagedParents: Record<string, ManagedJsonParentRecord> = {};
+  for (const key of Object.keys(nextManaged)) {
+    for (const parentPath of parentPathsOf(key)) {
+      const record = trackedParents[parentPath];
+      if (record) nextManagedParents[parentPath] = record;
+    }
+  }
+
+  return {
+    ...state,
+    managedKeys: Object.keys(nextManaged).length > 0 ? nextManaged : undefined,
+    managedParents: Object.keys(nextManagedParents).length > 0 ? nextManagedParents : undefined,
+  };
+}
+
+async function syncZedProfile(
+  profileDir: string,
+  enabledMods: ReadonlySet<string>,
+  state: StoredState,
+): Promise<StoredState> {
+  const configDir = NodePath.join(profileDir, "config");
+  let taskMeta: {
+    readonly managedTasks?: Record<string, unknown> | undefined;
+    readonly tasksFileCreated?: boolean | undefined;
+  } = { managedTasks: state.managedTasks, tasksFileCreated: state.tasksFileCreated };
+  const nextSettingsState = await syncZedSettingsFile(configDir, enabledMods, state, async () => {
+    taskMeta = await syncZedTasksFile(profileDir, configDir, enabledMods.has("agent-tasks"), state);
+  });
+  return {
+    ...nextSettingsState,
+    managedTasks: taskMeta.managedTasks,
+    tasksFileCreated: taskMeta.tasksFileCreated,
+  };
+}
+
+async function cleanupZedProfile(
+  profileDir: string,
+  state: StoredState,
+): Promise<ProfileCleanupResult> {
+  const configDir = NodePath.join(profileDir, "config");
+  const errors: string[] = [];
+  const remainingMods = new Set<string>();
+  let remainingManagedKeys = state.managedKeys;
+  let remainingManagedParents = state.managedParents;
+  let remainingManagedTasks = state.managedTasks;
+  let remainingTasksFileCreated = state.tasksFileCreated;
+
+  // Clean up tasks.json + helper independently so invalid settings.json does not leave tasks behind.
+  try {
+    const cleanedTasks = await syncZedTasksFile(profileDir, configDir, false, state);
+    remainingManagedTasks = cleanedTasks.managedTasks;
+    remainingTasksFileCreated = cleanedTasks.tasksFileCreated;
+  } catch (error) {
+    remainingMods.add("agent-tasks");
+    errors.push(error instanceof Error ? error.message : "Could not clean up Zed tasks.json.");
+  }
+
+  try {
+    const cleaned = await syncZedSettingsFile(configDir, new Set(), state);
+    remainingManagedKeys = cleaned.managedKeys;
+    remainingManagedParents = cleaned.managedParents;
+  } catch (error) {
+    if (state.enabledMods.includes("quiet-defaults") || state.managedKeys) {
+      remainingMods.add("quiet-defaults");
+    }
+    errors.push(error instanceof Error ? error.message : "Could not clean up Zed settings.json.");
+  }
+
+  return {
+    state: {
+      enabledMods: [...remainingMods],
+      managedKeys:
+        remainingManagedKeys && Object.keys(remainingManagedKeys).length > 0
+          ? remainingManagedKeys
+          : undefined,
+      managedParents:
+        remainingManagedParents && Object.keys(remainingManagedParents).length > 0
+          ? remainingManagedParents
+          : undefined,
+      managedTasks:
+        remainingManagedTasks && Object.keys(remainingManagedTasks).length > 0
+          ? remainingManagedTasks
+          : undefined,
+      tasksFileCreated: remainingTasksFileCreated,
+    },
+    errors,
+  };
+}
+
+async function ensureFileIfMissing(filePath: string, content: string): Promise<void> {
+  await NodeFSP.mkdir(NodePath.dirname(filePath), { recursive: true, mode: 0o700 });
+  try {
+    const handle = await NodeFSP.open(
+      filePath,
+      NodeFS.constants.O_WRONLY |
+        NodeFS.constants.O_CREAT |
+        NodeFS.constants.O_EXCL |
+        NodeFS.constants.O_NOFOLLOW,
+      0o600,
+    );
+    try {
+      await handle.writeFile(content, "utf8");
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw error;
+  }
+}
+
+async function syncGhosttyProfile(
+  profileDir: string,
+  enabledMods: ReadonlySet<string>,
+  state: StoredState,
+): Promise<StoredState> {
+  // Ghostty checks $XDG_CONFIG_HOME/ghostty/config.ghostty before deciding whether to create a
+  // default template in ~/Library/Application Support/com.mitchellh.ghostty. Pre-creating the XDG
+  // marker keeps personal Ghostty directories untouched even when --config-default-files=false.
+  const xdgConfigFile = NodePath.join(profileDir, "xdg", "ghostty", "config.ghostty");
+  const userConfigPath = NodePath.join(profileDir, "user.ghostty");
+  const modsConfigPath = NodePath.join(profileDir, "mods.ghostty");
+  const entryConfigPath = NodePath.join(profileDir, "config.ghostty");
+
+  await Promise.all([
+    NodeFSP.mkdir(NodePath.join(profileDir, "data"), { recursive: true, mode: 0o700 }),
+    NodeFSP.mkdir(NodePath.join(profileDir, "state"), { recursive: true, mode: 0o700 }),
+    NodeFSP.mkdir(NodePath.join(profileDir, "cache"), { recursive: true, mode: 0o700 }),
+    ensureFileIfMissing(
+      xdgConfigFile,
+      "# Managed isolation marker for Agent Native Ghostty profile.\n",
+    ),
+    ensureFileIfMissing(
+      userConfigPath,
+      "# Personal overrides for your isolated Agent Native Ghostty profile.\n",
+    ),
+  ]);
+
+  const helperPath = ghosttyHandoffScriptPath(profileDir);
+  if (enabledMods.has("assistant-handoff")) {
+    await writeFileIfChanged(helperPath, buildGhosttyHandoffScript(), 0o700);
+  } else {
+    await NodeFSP.rm(helperPath, { force: true }).catch(() => {});
+  }
+
+  const sections: string[] = [];
+  for (const modId of enabledMods) {
+    const lines = ghosttyModLines(profileDir, modId);
+    if (lines?.length) sections.push(lines.join("\n"));
+  }
+  if (sections.length > 0) {
+    await writeFileIfChanged(
+      modsConfigPath,
+      `# Managed by Agent Native. Turn mods off in the Store to revert.\n\n${sections.join("\n\n")}\n`,
+    );
+  } else {
+    await NodeFSP.rm(modsConfigPath, { force: true }).catch(() => {});
+  }
+
+  await writeFileIfChanged(
+    entryConfigPath,
+    [
+      "# Managed by Agent Native. Put personal settings in user.ghostty.",
+      "config-file = ?mods.ghostty",
+      "config-file = ?user.ghostty",
+      "",
+    ].join("\n"),
+  );
+
+  return state;
+}
+
+export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
+  Record<NativeExternalAppId, NativeExternalManifest>
+> = {
+  zed: {
+    id: "zed",
+    name: "Zed",
+    version: "1.33.0",
+    minCompatibleVersion: "1.33.0",
+    sha256: "5d80497d046a802b9b9f418a35a3ff6ff31ccb691bcbba4328a8f0168e626938",
+    bytes: 96_082_832,
+    maxDownloadBytes: 180 * 1024 * 1024,
+    urls: ["https://github.com/zed-industries/zed/releases/download/v1.33.0/Zed-aarch64.dmg"],
+    bundleName: "Zed.app",
+    executableName: "zed",
+    bundleId: "dev.zed.Zed",
+    teamId: "MQ55VZLNZQ",
+    license: "GPL-3.0-or-later / Apache-2.0",
+    sourceUrl: "https://github.com/zed-industries/zed",
+    systemAppNames: ["Zed.app"],
+    editableRelativeDir: "config",
+    editableFiles: ["settings.json", "keymap.json", "tasks.json"],
+    editableDirs: ["themes"],
+    validateEditableFile: validateZedEditableFile,
+    editPrompt: (workspaceDir) =>
+      `Zed · Isolated profile customization\n\nEdit only files inside this isolated Agent Native Zed profile (${workspaceDir}): settings.json, keymap.json, tasks.json or themes/. Never touch ~/.config/zed, ~/Library/Application Support/Zed or global system settings. Keep changes valid JSON and easy to revert.`,
+    mods: [
+      {
+        id: "agent-tasks",
+        name: "Assistant handoff & Git tasks",
+        summary:
+          "Adds Agent Native selection/file handoff and Git status tasks to Zed's task runner inside your isolated profile.",
+      },
+      {
+        id: "quiet-defaults",
+        name: "Focused editor defaults",
+        summary:
+          "Disables telemetry, hides the minimap and enables autosave, format on save and Git status on tabs in your isolated Zed profile.",
+      },
+    ],
+    syncProfile: syncZedProfile,
+    cleanupProfile: cleanupZedProfile,
+    buildLaunch: (profileDir, baseEnv) => ({
+      args: ["--user-data-dir", profileDir],
+      env: { ...baseEnv },
+    }),
+  },
+  ghostty: {
+    id: "ghostty",
+    name: "Ghostty",
+    version: "1.4.0",
+    minCompatibleVersion: "1.4.0",
+    sha256: "3a02075dbd24318d778426af41dee5507d53ecc4578ede96912ec9ce6d18d3e8",
+    bytes: 34_084_491,
+    maxDownloadBytes: 100 * 1024 * 1024,
+    urls: ["https://release.files.ghostty.org/1.4.0/Ghostty.dmg"],
+    bundleName: "Ghostty.app",
+    executableName: "ghostty",
+    bundleId: "com.mitchellh.ghostty",
+    teamId: "24VZTF6M5V",
+    license: "MIT",
+    sourceUrl: "https://github.com/ghostty-org/ghostty",
+    systemAppNames: ["Ghostty.app"],
+    editableRelativeDir: ".",
+    editableFiles: ["user.ghostty"],
+    editPrompt: (workspaceDir) =>
+      `Ghostty · Isolated config customization\n\nEdit user.ghostty inside this isolated Agent Native Ghostty profile (${workspaceDir}). Do not edit config.ghostty or mods.ghostty (managed by Store toggles), and never touch ~/.config/ghostty or ~/Library/Application Support/com.mitchellh.ghostty. Use valid Ghostty 1.4 key=value syntax.`,
+    mods: [
+      {
+        id: "assistant-handoff",
+        name: "Assistant scrollback & screen handoff",
+        summary:
+          "Binds Cmd+Shift+A (scrollback) and Cmd+Option+A (screen) to capture terminal output for an assistant and installs an isolated handoff helper.",
+      },
+      {
+        id: "macos-comfort",
+        name: "macOS comfort & quick terminal",
+        summary:
+          "Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` quick drop-down terminal in your isolated Ghostty config.",
+      },
+    ],
+    syncProfile: syncGhosttyProfile,
+    buildLaunch: (profileDir, baseEnv) => ({
+      args: [
+        "--config-default-files=false",
+        `--config-file=${NodePath.join(profileDir, "config.ghostty")}`,
+      ],
+      env: {
+        ...baseEnv,
+        XDG_CONFIG_HOME: NodePath.join(profileDir, "xdg"),
+        XDG_DATA_HOME: NodePath.join(profileDir, "data"),
+        XDG_STATE_HOME: NodePath.join(profileDir, "state"),
+        XDG_CACHE_HOME: NodePath.join(profileDir, "cache"),
+      },
+    }),
+  },
+};
+
+export function isNativeExternalAppId(id: string): id is NativeExternalAppId {
+  return Object.hasOwn(NATIVE_EXTERNAL_APP_MANIFESTS, id);
+}
+
+function parsePlistValue(plist: string, key: string): string | null {
+  const match = new RegExp(`<key>${key}<\\/key>\\s*<string>([^<]+)<\\/string>`).exec(plist);
+  return match?.[1]?.trim() ?? null;
+}
+
+async function readAppMetadata(appPath: string, executableName: string) {
+  const execPath = NodePath.join(appPath, "Contents", "MacOS", executableName);
+  const plistPath = NodePath.join(appPath, "Contents", "Info.plist");
+  const [execStat, plist] = await Promise.all([
+    NodeFSP.stat(execPath).catch(() => undefined),
+    NodeFSP.readFile(plistPath, "utf8").catch(() => undefined),
+  ]);
+  if (!execStat?.isFile() || !plist) return null;
+  return {
+    execPath,
+    bundleId: parsePlistValue(plist, "CFBundleIdentifier"),
+    version: parsePlistValue(plist, "CFBundleShortVersionString"),
+    mtimeMs: execStat.mtimeMs,
+  };
+}
+
+async function verifyCodeSignature(
+  appPath: string,
+  manifest: NativeExternalManifest,
+  runner: NativeExternalRunner,
+) {
+  try {
+    const detail = await runner.execFile("/usr/bin/codesign", ["-dv", "--verbose=2", appPath]);
+    const combined = `${detail.stdout}\n${detail.stderr}`;
+    const id = /^Identifier=(.+)$/m.exec(combined)?.[1]?.trim() ?? null;
+    const teamId = /^TeamIdentifier=(.+)$/m.exec(combined)?.[1]?.trim() ?? null;
+    if (id !== manifest.bundleId || teamId !== manifest.teamId) {
+      return { verified: false, teamId };
+    }
+    await runner.execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
+    return { verified: true, teamId };
+  } catch {
+    return { verified: false, teamId: null };
+  }
+}
+
+async function sha256File(filePath: string) {
+  const hash = NodeCrypto.createHash("sha256");
+  await NodeStreamPromises.pipeline(NodeFS.createReadStream(filePath), hash);
+  return hash.digest("hex");
+}
+
+function parseSemver(version: string | null): {
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+  readonly prerelease: boolean;
+} | null {
+  if (!version) return null;
+  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?/.exec(version.trim());
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: match[3] ? Number(match[3]) : 0,
+    prerelease: Boolean(match[4]),
+  };
+}
+
+function isVersionAtLeast(actual: string | null, minimum: string): boolean {
+  const a = parseSemver(actual);
+  const b = parseSemver(minimum);
+  if (!a || !b) return false;
+  if (a.major !== b.major) return a.major > b.major;
+  if (a.minor !== b.minor) return a.minor > b.minor;
+  if (a.patch !== b.patch) return a.patch > b.patch;
+  return !a.prerelease || b.prerelease;
+}
+
+type StartupOutcome =
+  | { readonly kind: "alive" }
+  | {
+      readonly kind: "exited";
+      readonly code: number | null;
+      readonly signal: NodeJS.Signals | null;
+    }
+  | { readonly kind: "error"; readonly error: unknown };
+
+async function observeStartupOutcome(
+  child: NativeExternalSpawnedProcess,
+  graceMs: number,
+): Promise<StartupOutcome> {
+  if (
+    (child.exitCode !== undefined && child.exitCode !== null) ||
+    (child.signalCode !== undefined && child.signalCode !== null)
+  ) {
+    return {
+      kind: "exited",
+      code: child.exitCode ?? null,
+      signal: child.signalCode ?? null,
+    };
+  }
+  if (!child.once) {
+    return child.pid && isProcessAlive(child.pid)
+      ? { kind: "alive" }
+      : { kind: "exited", code: null, signal: null };
+  }
+
+  return new Promise<StartupOutcome>((resolve) => {
+    let settled = false;
+    const finish = (outcome: StartupOutcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.off?.("exit", onExit);
+      child.off?.("error", onError);
+      resolve(outcome);
+    };
+    const onExit = (code: unknown, signal: unknown) => {
+      finish({
+        kind: "exited",
+        code: typeof code === "number" ? code : null,
+        signal: typeof signal === "string" ? (signal as NodeJS.Signals) : null,
+      });
+    };
+    const onError = (error: unknown) => {
+      finish({ kind: "error", error });
+    };
+    child.once?.("exit", onExit);
+    child.once?.("error", onError);
+    const timer = setTimeout(() => {
+      if (
+        (child.exitCode !== undefined && child.exitCode !== null) ||
+        (child.signalCode !== undefined && child.signalCode !== null)
+      ) {
+        finish({
+          kind: "exited",
+          code: child.exitCode ?? null,
+          signal: child.signalCode ?? null,
+        });
+        return;
+      }
+      finish(
+        child.pid && isProcessAlive(child.pid)
+          ? { kind: "alive" }
+          : { kind: "exited", code: null, signal: null },
+      );
+    }, graceMs);
+    timer.unref?.();
+  });
+}
+
+function isProcessAlive(pid: number) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function inspectDirectoryRoot(dirPath: string, label: string): Promise<"dir" | "missing"> {
+  let stat: NodeFS.Stats;
+  try {
+    stat = await NodeFSP.lstat(dirPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return "missing";
+    throw new Error(`Could not inspect ${label} directory.`, { cause: error });
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Error(`${label} must be a real directory, not a file or symlink.`);
+  }
+  return "dir";
+}
+
+function defaultSystemSearchPaths(manifest: NativeExternalManifest): readonly string[] {
+  const paths: string[] = [];
+  for (const name of manifest.systemAppNames) {
+    paths.push(NodePath.join("/Applications", name));
+    paths.push(NodePath.join(NodeOS.homedir(), "Applications", name));
+  }
+  return paths;
+}
+
+function createSingleNativeExternalApp(
+  manifest: NativeExternalManifest,
+  appRoot: string,
+  supported: boolean,
+  runner: NativeExternalRunner,
+) {
+  const base = NodePath.resolve(appRoot);
+  const managedAppPath = NodePath.join(base, manifest.bundleName);
+  const statePath = NodePath.join(base, "state.json");
+  const profileDir = NodePath.join(base, "profile");
+  const editableWorkspace = NodePath.resolve(profileDir, manifest.editableRelativeDir);
+  const backupDir = NodePath.join(base, "edit-backup");
+  const backupManifestPath = NodePath.join(backupDir, "manifest.json");
+  const runtimeDir = NodePath.join(base, "runtime");
+  const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
+  const validModIds = new Set(manifest.mods.map((mod) => mod.id));
+  const systemSearchPaths =
+    runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest);
+  const signatureCache = new Map<
+    string,
+    { mtimeMs: number; verified: boolean; teamId: string | null }
+  >();
+  let busy: Promise<unknown> | null = null;
+
+  async function serialize<T>(work: () => Promise<T>): Promise<T> {
+    const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
+    busy = task;
+    try {
+      return await task;
+    } finally {
+      if (busy === task) busy = null;
+    }
+  }
+
+  async function readState(): Promise<StoredState> {
+    try {
+      const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
+      const enabledMods = Array.isArray(parsed.enabledMods)
+        ? parsed.enabledMods.filter(
+            (item): item is string => typeof item === "string" && validModIds.has(item),
+          )
+        : [];
+      return {
+        enabledMods: [...new Set(enabledMods)],
+        managedKeys: isPlainRecord(parsed.managedKeys)
+          ? (parsed.managedKeys as Record<string, ManagedJsonKeyRecord>)
+          : undefined,
+        managedParents: isPlainRecord(parsed.managedParents)
+          ? (parsed.managedParents as Record<string, ManagedJsonParentRecord>)
+          : undefined,
+        managedTasks: isPlainRecord(parsed.managedTasks)
+          ? (parsed.managedTasks as Record<string, unknown>)
+          : undefined,
+        tasksFileCreated:
+          typeof parsed.tasksFileCreated === "boolean" ? parsed.tasksFileCreated : undefined,
+        canRollbackEdit: parsed.canRollbackEdit === true,
+        installedAt: typeof parsed.installedAt === "number" ? parsed.installedAt : undefined,
+        source:
+          parsed.source === "managed" || parsed.source === "system" ? parsed.source : undefined,
+        version: typeof parsed.version === "string" ? parsed.version : undefined,
+      };
+    } catch {
+      return { enabledMods: [] };
+    }
+  }
+
+  async function writeState(next: StoredState) {
+    await atomicWriteFile(statePath, JSON.stringify(next));
+  }
+
+  async function verifyCached(appPath: string, mtimeMs: number) {
+    const cached = signatureCache.get(appPath);
+    if (cached && cached.mtimeMs === mtimeMs) return cached;
+    const result = await verifyCodeSignature(appPath, manifest, runner);
+    const entry = { mtimeMs, ...result };
+    signatureCache.set(appPath, entry);
+    return entry;
+  }
+
+  async function detectInstall() {
+    const candidates: Array<{ source: "managed" | "system"; path: string }> = [
+      { source: "managed", path: managedAppPath },
+      ...systemSearchPaths.map((path) => ({ source: "system" as const, path })),
+    ];
+    for (const candidate of candidates) {
+      const meta = await readAppMetadata(candidate.path, manifest.executableName);
+      if (!meta || meta.bundleId !== manifest.bundleId) continue;
+      if (!isVersionAtLeast(meta.version, manifest.minCompatibleVersion)) continue;
+      const sig = await verifyCached(candidate.path, meta.mtimeMs);
+      if (sig.verified) {
+        return {
+          source: candidate.source,
+          appPath: candidate.path,
+          execPath: meta.execPath,
+          version: meta.version,
+          verified: true,
+          teamId: sig.teamId,
+        };
+      }
+    }
+    return null;
+  }
+
+  async function readRunningLaunch(): Promise<{
+    readonly pid: number;
+    readonly source: "managed" | "system";
+    readonly appPath: string;
+  } | null> {
+    try {
+      const parsed = JSON.parse(await NodeFSP.readFile(launchedFilePath, "utf8")) as {
+        pid?: unknown;
+        source?: unknown;
+        appPath?: unknown;
+      };
+      if (
+        typeof parsed.pid !== "number" ||
+        typeof parsed.appPath !== "string" ||
+        (parsed.source !== "managed" && parsed.source !== "system")
+      ) {
+        return null;
+      }
+      if (!isProcessAlive(parsed.pid)) {
+        await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
+        return null;
+      }
+      const { stdout } = await runner.execFile("/bin/ps", [
+        "-p",
+        String(parsed.pid),
+        "-o",
+        "stat=,command=",
+      ]);
+      const line = stdout.trim();
+      if (!line) {
+        await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
+        return null;
+      }
+      const firstSpace = line.search(/\s/);
+      const firstToken = firstSpace === -1 ? line : line.slice(0, firstSpace);
+      if (/^[DRSTUWZ][+<>LNls]*$/.test(firstToken) && firstToken.startsWith("Z")) {
+        await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
+        return null;
+      }
+      if (!line.includes(profileDir)) return null;
+      return { pid: parsed.pid, source: parsed.source, appPath: parsed.appPath };
+    } catch {
+      return null;
+    }
+  }
+
+  async function hasBackup(): Promise<boolean> {
+    return NodeFSP.stat(backupManifestPath).then(
+      (stat) => stat.isFile(),
+      () => false,
+    );
+  }
+
+  async function statusImpl(): Promise<NativeExternalAppStatus> {
+    const [state, detected, running, backupExists] = await Promise.all([
+      readState(),
+      supported ? detectInstall() : Promise.resolve(null),
+      supported ? readRunningLaunch() : Promise.resolve(null),
+      hasBackup(),
+    ]);
+    const enabledSet = new Set(state.enabledMods);
+    return {
+      id: manifest.id,
+      supported,
+      installed: Boolean(detected),
+      source: detected?.source ?? null,
+      appPath: detected?.appPath ?? null,
+      version: detected?.version ?? null,
+      pinnedVersion: manifest.version,
+      verified: detected?.verified ?? false,
+      teamId: detected?.teamId ?? null,
+      running: Boolean(running),
+      profileDir,
+      editableWorkspace,
+      canRollbackEdit: Boolean(state.canRollbackEdit && backupExists),
+      enabledMods: state.enabledMods,
+      mods: manifest.mods.map((mod) => ({ ...mod, enabled: enabledSet.has(mod.id) })),
+    };
+  }
+
+  async function downloadVerifiedDmg(tempDmgPath: string) {
+    let lastError: unknown;
+    runner.onStage?.(manifest.id, "downloading");
+    try {
+      for (const url of manifest.urls) {
+        try {
+          await NodeFSP.rm(tempDmgPath, { force: true }).catch(() => {});
+          const response = await runner.fetchImpl(url, {
+            credentials: "omit",
+            signal: AbortSignal.timeout(300_000),
+          });
+          if (!response.ok || !response.body) {
+            throw new Error(`${manifest.name} download returned HTTP ${response.status}`);
+          }
+          let downloaded = 0;
+          await NodeStreamPromises.pipeline(
+            response.body,
+            async function* (stream) {
+              for await (const chunk of stream) {
+                downloaded += chunk.byteLength;
+                if (downloaded > manifest.maxDownloadBytes) {
+                  throw new Error(`${manifest.name} installer exceeds size limit.`);
+                }
+                yield chunk;
+              }
+            },
+            NodeFS.createWriteStream(tempDmgPath, { flags: "wx", mode: 0o600 }),
+          );
+          const digest = await sha256File(tempDmgPath);
+          if (digest !== manifest.sha256) {
+            throw new Error(
+              `${manifest.name} SHA-256 mismatch (expected ${manifest.sha256}, got ${digest}).`,
+            );
+          }
+          return;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError instanceof Error
+        ? lastError
+        : new Error(`Could not download verified ${manifest.name} installer.`);
+    } finally {
+      runner.onStage?.(manifest.id, null);
+    }
+  }
+
+  async function install(): Promise<NativeExternalAppStatus> {
+    if (!supported) {
+      throw new Error(`${manifest.name} desktop installation requires an Apple silicon Mac.`);
+    }
+    return serialize(async () => {
+      const state = await readState();
+      const existing = await detectInstall();
+      if (existing) {
+        const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        await writeState({
+          ...synced,
+          source: existing.source,
+          version: existing.version ?? manifest.version,
+          installedAt: state.installedAt ?? Date.now(),
+        });
+        return statusImpl();
+      }
+
+      await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+      const workDir = await NodeFSP.mkdtemp(NodePath.join(base, ".install-"));
+      const dmgPath = NodePath.join(workDir, `${manifest.id}-${manifest.version}.dmg`);
+      const mountPoint = NodePath.join(workDir, "mount");
+      const stagedApp = NodePath.join(workDir, manifest.bundleName);
+      let mounted = false;
+      try {
+        await downloadVerifiedDmg(dmgPath);
+        await NodeFSP.mkdir(mountPoint, { recursive: true, mode: 0o700 });
+        await runner.execFile("/usr/bin/hdiutil", [
+          "attach",
+          "-nobrowse",
+          "-readonly",
+          "-mountpoint",
+          mountPoint,
+          dmgPath,
+        ]);
+        mounted = true;
+        await runner.execFile("/usr/bin/ditto", [
+          NodePath.join(mountPoint, manifest.bundleName),
+          stagedApp,
+        ]);
+        await runner.execFile("/usr/bin/hdiutil", ["detach", mountPoint]);
+        mounted = false;
+
+        const sig = await verifyCodeSignature(stagedApp, manifest, runner);
+        if (!sig.verified) {
+          throw new Error(`Downloaded ${manifest.name} failed Apple Developer ID verification.`);
+        }
+
+        const backup = `${managedAppPath}.prev-${NodeCrypto.randomUUID()}`;
+        const hadPrev = await NodeFSP.stat(managedAppPath).then(
+          () => true,
+          () => false,
+        );
+        if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
+        try {
+          await NodeFSP.rename(stagedApp, managedAppPath);
+        } catch (error) {
+          if (hadPrev) await NodeFSP.rename(backup, managedAppPath).catch(() => {});
+          throw error;
+        }
+        if (hadPrev) await NodeFSP.rm(backup, { recursive: true, force: true }).catch(() => {});
+
+        signatureCache.delete(managedAppPath);
+        const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        await writeState({
+          ...synced,
+          source: "managed",
+          version: manifest.version,
+          installedAt: Date.now(),
+        });
+        return statusImpl();
+      } finally {
+        if (mounted) {
+          await runner
+            .execFile("/usr/bin/hdiutil", ["detach", mountPoint, "-force"])
+            .catch(() => {});
+        }
+        await NodeFSP.rm(workDir, { recursive: true, force: true }).catch(() => {});
+      }
+    });
+  }
+
+  async function setMod(modId: string, enabled: boolean): Promise<NativeExternalAppStatus> {
+    if (!supported) {
+      throw new Error(`${manifest.name} mods require an Apple silicon Mac.`);
+    }
+    if (!validModIds.has(modId)) {
+      throw new Error(`Unknown ${manifest.name} mod.`);
+    }
+    return serialize(async () => {
+      const state = await readState();
+      const nextMods = enabled
+        ? [...new Set([...state.enabledMods, modId])]
+        : state.enabledMods.filter((id) => id !== modId);
+      const synced = await manifest.syncProfile(profileDir, new Set(nextMods), {
+        ...state,
+        enabledMods: nextMods,
+      });
+      await writeState({ ...synced, enabledMods: nextMods });
+      return statusImpl();
+    });
+  }
+
+  async function prepareEdit(): Promise<NativeExternalEditSession> {
+    if (!supported) {
+      throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
+    }
+    return serialize(async () => {
+      const state = await readState();
+      // Validate all existing editable snapshots and directory roots before any mutation.
+      const preflightFiles: Array<{ readonly file: string; readonly content: string | undefined }> =
+        [];
+      for (const file of manifest.editableFiles) {
+        const src = NodePath.join(editableWorkspace, file);
+        const content = await NodeFSP.readFile(src, "utf8").catch((error) => {
+          if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return undefined;
+          throw error;
+        });
+        if (content !== undefined) {
+          manifest.validateEditableFile?.(file, content);
+        }
+        preflightFiles.push({ file, content });
+      }
+      for (const name of manifest.editableDirs ?? []) {
+        const src = NodePath.join(editableWorkspace, name);
+        await inspectDirectoryRoot(src, `${manifest.name} ${name}`);
+      }
+
+      const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+      await NodeFSP.mkdir(editableWorkspace, { recursive: true, mode: 0o700 });
+      const dirKinds: Array<{ readonly name: string; readonly kind: "dir" | "missing" }> = [];
+      for (const name of manifest.editableDirs ?? []) {
+        const src = NodePath.join(editableWorkspace, name);
+        dirKinds.push({ name, kind: await inspectDirectoryRoot(src, `${manifest.name} ${name}`) });
+      }
+
+      const fileSnapshots: Array<{ readonly file: string; readonly content: string | undefined }> =
+        [];
+      for (const { file } of preflightFiles) {
+        const src = NodePath.join(editableWorkspace, file);
+        const content = await NodeFSP.readFile(src, "utf8").catch((error) => {
+          if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return undefined;
+          throw error;
+        });
+        if (content !== undefined) {
+          manifest.validateEditableFile?.(file, content);
+        }
+        fileSnapshots.push({ file, content });
+      }
+
+      const stagedBackup = NodePath.join(base, `.edit-backup-${NodeCrypto.randomUUID()}`);
+      await NodeFSP.mkdir(stagedBackup, { recursive: true, mode: 0o700 });
+      try {
+        const entries: Array<{ readonly file: string; readonly existed: boolean }> = [];
+        for (const { file, content } of fileSnapshots) {
+          if (content !== undefined) {
+            await atomicWriteFile(NodePath.join(stagedBackup, file), content);
+            entries.push({ file, existed: true });
+          } else {
+            entries.push({ file, existed: false });
+          }
+        }
+        const directories: Array<{ readonly name: string; readonly existed: boolean }> = [];
+        for (const { name, kind } of dirKinds) {
+          if (kind === "dir") {
+            const src = NodePath.join(editableWorkspace, name);
+            await NodeFSP.cp(src, NodePath.join(stagedBackup, name), {
+              recursive: true,
+              verbatimSymlinks: true,
+            });
+          }
+          directories.push({ name, existed: kind === "dir" });
+        }
+        await atomicWriteFile(
+          NodePath.join(stagedBackup, "manifest.json"),
+          JSON.stringify({
+            files: entries,
+            directories,
+            managedKeys: synced.managedKeys,
+            managedParents: synced.managedParents,
+            managedTasks: synced.managedTasks,
+            tasksFileCreated: synced.tasksFileCreated,
+          }),
+        );
+        const prevBackupDir = `${backupDir}.prev-${NodeCrypto.randomUUID()}`;
+        const hadPrevBackup = await NodeFSP.lstat(backupDir).then(
+          () => true,
+          (error) => {
+            if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return false;
+            throw error;
+          },
+        );
+        if (hadPrevBackup) await NodeFSP.rename(backupDir, prevBackupDir);
+        try {
+          await NodeFSP.rename(stagedBackup, backupDir);
+        } catch (error) {
+          if (hadPrevBackup) await NodeFSP.rename(prevBackupDir, backupDir).catch(() => {});
+          throw error;
+        }
+        if (hadPrevBackup) {
+          await NodeFSP.rm(prevBackupDir, { recursive: true, force: true }).catch(() => {});
+        }
+      } catch (error) {
+        await NodeFSP.rm(stagedBackup, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
+      await writeState({ ...synced, canRollbackEdit: true });
+
+      return {
+        status: await statusImpl(),
+        workspace: editableWorkspace,
+        prompt: manifest.editPrompt(editableWorkspace),
+      };
+    });
+  }
+
+  async function rollbackEdit(): Promise<NativeExternalAppStatus> {
+    if (!supported) {
+      throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
+    }
+    return serialize(async () => {
+      const raw = await NodeFSP.readFile(backupManifestPath, "utf8").catch(() => undefined);
+      if (!raw) throw new Error(`No saved ${manifest.name} snapshot to restore.`);
+      const parsed = JSON.parse(raw) as {
+        files?: ReadonlyArray<{ readonly file: string; readonly existed: boolean }>;
+        directories?: ReadonlyArray<{ readonly name: string; readonly existed: boolean }>;
+        managedKeys?: Record<string, ManagedJsonKeyRecord>;
+        managedParents?: Record<string, ManagedJsonParentRecord>;
+        managedTasks?: Record<string, unknown>;
+        tasksFileCreated?: boolean;
+      };
+      const files = Array.isArray(parsed.files) ? parsed.files : [];
+      const fileRestores: Array<{
+        readonly target: string;
+        readonly content: string | null;
+      }> = [];
+      for (const entry of files) {
+        if (!manifest.editableFiles.includes(entry.file)) continue;
+        const target = NodePath.join(editableWorkspace, entry.file);
+        if (entry.existed) {
+          const saved = await NodeFSP.readFile(NodePath.join(backupDir, entry.file), "utf8");
+          manifest.validateEditableFile?.(entry.file, saved);
+          fileRestores.push({ target, content: saved });
+        } else {
+          fileRestores.push({ target, content: null });
+        }
+      }
+
+      // Validate and stage all editable directory backups before modifying live files or directories.
+      const dirRestores: Array<{
+        readonly target: string;
+        readonly targetKind: "dir" | "missing";
+        readonly staged: string | null;
+      }> = [];
+      try {
+        for (const entry of parsed.directories ?? []) {
+          if (!manifest.editableDirs?.includes(entry.name)) continue;
+          const target = NodePath.join(editableWorkspace, entry.name);
+          const targetKind = await inspectDirectoryRoot(target, `${manifest.name} ${entry.name}`);
+          if (entry.existed) {
+            const backupSrc = NodePath.join(backupDir, entry.name);
+            const backupKind = await inspectDirectoryRoot(
+              backupSrc,
+              `${manifest.name} backup ${entry.name}`,
+            );
+            if (backupKind !== "dir") {
+              throw new Error(`Saved ${manifest.name} ${entry.name} backup is missing.`);
+            }
+            const staged = NodePath.join(
+              editableWorkspace,
+              `.${entry.name}.restore-${NodeCrypto.randomUUID()}`,
+            );
+            try {
+              await NodeFSP.cp(backupSrc, staged, { recursive: true, verbatimSymlinks: true });
+            } catch (error) {
+              await NodeFSP.rm(staged, { recursive: true, force: true }).catch(() => {});
+              throw error;
+            }
+            dirRestores.push({ target, targetKind, staged });
+          } else {
+            dirRestores.push({ target, targetKind, staged: null });
+          }
+        }
+      } catch (error) {
+        for (const item of dirRestores) {
+          if (item.staged) {
+            await NodeFSP.rm(item.staged, { recursive: true, force: true }).catch(() => {});
+          }
+        }
+        throw error;
+      }
+
+      // Snapshot pre-rollback live files so a failed restore or sync reverts cleanly without losing live data or backup.
+      const prevLiveFiles: Array<{ readonly target: string; readonly content: string | null }> = [];
+      for (const file of manifest.editableFiles) {
+        const target = NodePath.join(editableWorkspace, file);
+        const content = await NodeFSP.readFile(target, "utf8").catch((error) => {
+          if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return null;
+          throw error;
+        });
+        prevLiveFiles.push({ target, content });
+      }
+
+      const swappedDirs: Array<{
+        readonly target: string;
+        readonly prevBackup: string | null;
+        readonly replaced: boolean;
+      }> = [];
+      try {
+        for (const item of fileRestores) {
+          if (item.content !== null) {
+            await atomicWriteFile(item.target, item.content);
+          } else {
+            await NodeFSP.rm(item.target, { force: true }).catch(() => {});
+          }
+        }
+        for (const item of dirRestores) {
+          if (item.staged) {
+            const prevBackup =
+              item.targetKind === "dir" ? `${item.target}.prev-${NodeCrypto.randomUUID()}` : null;
+            if (prevBackup) {
+              await NodeFSP.rename(item.target, prevBackup);
+            }
+            swappedDirs.push({ target: item.target, prevBackup, replaced: false });
+            await NodeFSP.rename(item.staged, item.target);
+            swappedDirs[swappedDirs.length - 1] = {
+              target: item.target,
+              prevBackup,
+              replaced: true,
+            };
+          } else if (item.targetKind === "dir") {
+            const prevBackup = `${item.target}.prev-${NodeCrypto.randomUUID()}`;
+            await NodeFSP.rename(item.target, prevBackup);
+            swappedDirs.push({ target: item.target, prevBackup, replaced: false });
+          }
+        }
+        const state = await readState();
+        const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), {
+          ...state,
+          managedKeys: parsed.managedKeys,
+          managedParents: parsed.managedParents,
+          managedTasks: parsed.managedTasks,
+          tasksFileCreated: parsed.tasksFileCreated,
+          canRollbackEdit: false,
+        });
+        await writeState({ ...synced, canRollbackEdit: false });
+      } catch (error) {
+        for (const live of prevLiveFiles) {
+          if (live.content !== null) {
+            await atomicWriteFile(live.target, live.content).catch(() => {});
+          } else {
+            await NodeFSP.rm(live.target, { force: true }).catch(() => {});
+          }
+        }
+        for (const dir of [...swappedDirs].reverse()) {
+          if (dir.replaced) {
+            await NodeFSP.rm(dir.target, { recursive: true, force: true }).catch(() => {});
+          }
+          if (dir.prevBackup) {
+            await NodeFSP.rename(dir.prevBackup, dir.target).catch(() => {});
+          }
+        }
+        for (const item of dirRestores) {
+          if (item.staged) {
+            await NodeFSP.rm(item.staged, { recursive: true, force: true }).catch(() => {});
+          }
+        }
+        throw error;
+      }
+
+      for (const dir of swappedDirs) {
+        if (dir.prevBackup) {
+          await NodeFSP.rm(dir.prevBackup, { recursive: true, force: true }).catch(() => {});
+        }
+      }
+      // Delete backup only after restore, syncProfile and state save all succeed.
+      await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
+      return statusImpl();
+    });
+  }
+
+  async function launch(): Promise<NativeExternalAppStatus> {
+    if (!supported) {
+      throw new Error(`${manifest.name} requires an Apple silicon Mac.`);
+    }
+    return serialize(async () => {
+      const detected = await detectInstall();
+      if (!detected) {
+        throw new Error(`Install ${manifest.name} before opening it.`);
+      }
+      const state = await readState();
+      const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+      if (synced !== state) {
+        await writeState(synced);
+      }
+
+      // Only activate an already-running managed bundle with `open -a`; never call `open -a` on a
+      // system bundle because macOS would focus a personal instance outside the isolated profile.
+      const running = await readRunningLaunch();
+      if (running && running.source === "managed" && running.appPath === detected.appPath) {
+        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        return statusImpl();
+      }
+
+      await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
+      await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+
+      const { args, env } = manifest.buildLaunch(profileDir, process.env);
+      const child = runner.spawn(detected.execPath, args, env);
+      const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
+      if (startup.kind === "error") {
+        await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
+        throw new Error(
+          `Could not launch ${manifest.name}: ${
+            startup.error instanceof Error ? startup.error.message : String(startup.error)
+          }`,
+          { cause: startup.error },
+        );
+      }
+      if (startup.kind === "exited") {
+        await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
+        if (startup.code !== 0 || startup.signal !== null) {
+          const reason =
+            startup.signal !== null
+              ? `signal ${startup.signal}`
+              : `code ${startup.code ?? "unknown"}`;
+          throw new Error(
+            `${manifest.name} exited immediately (${reason}) while starting its isolated profile.`,
+          );
+        }
+        return statusImpl();
+      }
+      if (child.pid) {
+        await atomicWriteFile(
+          launchedFilePath,
+          JSON.stringify({
+            pid: child.pid,
+            source: detected.source,
+            appPath: detected.appPath,
+          }),
+        );
+      }
+      return statusImpl();
+    });
+  }
+
+  async function remove(): Promise<NativeExternalAppStatus> {
+    return serialize(async () => {
+      const state = await readState();
+      let cleanupErrors: readonly string[] = [];
+      let remainingState: StoredState = { enabledMods: [] };
+      if (
+        state.enabledMods.length > 0 ||
+        state.managedKeys ||
+        state.managedParents ||
+        state.managedTasks
+      ) {
+        if (manifest.cleanupProfile) {
+          const result = await manifest.cleanupProfile(profileDir, state);
+          remainingState = result.state;
+          cleanupErrors = result.errors;
+        } else {
+          try {
+            await manifest.syncProfile(profileDir, new Set(), { ...state, enabledMods: [] });
+          } catch (error) {
+            remainingState = {
+              enabledMods: state.enabledMods,
+              managedKeys: state.managedKeys,
+              managedParents: state.managedParents,
+              managedTasks: state.managedTasks,
+              tasksFileCreated: state.tasksFileCreated,
+            };
+            cleanupErrors = [
+              error instanceof Error
+                ? error.message
+                : `Could not clean up ${manifest.name} profile settings.`,
+            ];
+          }
+        }
+      }
+      // Preserve profileDir so user workspaces, extensions and personal overrides survive removal.
+      await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
+      await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
+      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
+      signatureCache.clear();
+      if (cleanupErrors.length > 0) {
+        // Persist recoverable state so a follow-up remove finishes reverting once invalid files are fixed.
+        await writeState(remainingState);
+        throw new Error(
+          `Removed ${manifest.name}, but could not revert all isolated profile mods: ${cleanupErrors.join(" ")} Fix the file and remove again to finish cleanup.`,
+        );
+      }
+      await NodeFSP.rm(statePath, { force: true }).catch(() => {});
+      return statusImpl();
+    });
+  }
+
+  return {
+    status: statusImpl,
+    install,
+    launch,
+    setMod,
+    prepareEdit,
+    rollbackEdit,
+    remove,
+    profileDir,
+  };
+}
+
+export function createNativeExternalApps(
+  root: string,
+  supported: boolean,
+  runner: NativeExternalRunner = defaultRunner,
+  manifests: Readonly<
+    Record<NativeExternalAppId, NativeExternalManifest>
+  > = NATIVE_EXTERNAL_APP_MANIFESTS,
+) {
+  const apps = new Map<NativeExternalAppId, ReturnType<typeof createSingleNativeExternalApp>>();
+  for (const manifest of Object.values(manifests)) {
+    apps.set(
+      manifest.id,
+      createSingleNativeExternalApp(manifest, NodePath.join(root, manifest.id), supported, runner),
+    );
+  }
+
+  function resolve(id: string) {
+    if (!isNativeExternalAppId(id)) {
+      throw new Error(`Unsupported native app: ${id}`);
+    }
+    return apps.get(id)!;
+  }
+
+  return {
+    status: (id: NativeExternalAppId) => resolve(id).status(),
+    install: (id: NativeExternalAppId) => resolve(id).install(),
+    launch: (id: NativeExternalAppId) => resolve(id).launch(),
+    setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>
+      resolve(id).setMod(modId, enabled),
+    prepareEdit: (id: NativeExternalAppId) => resolve(id).prepareEdit(),
+    rollbackEdit: (id: NativeExternalAppId) => resolve(id).rollbackEdit(),
+    remove: (id: NativeExternalAppId) => resolve(id).remove(),
+    profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
+  };
+}

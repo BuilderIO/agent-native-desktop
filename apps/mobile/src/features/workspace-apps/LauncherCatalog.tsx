@@ -118,7 +118,7 @@ export function LauncherCatalog(props: {
           <View className="flex-1 gap-1">
             <Text className="text-base font-t3-bold text-foreground">T3 Code</Text>
             <Text className="text-sm text-foreground-muted">
-              <T>T3’s web app. Connect separately. Agent-Native is independent of T3 Tools.</T>
+              <T>T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.</T>
             </Text>
           </View>
           <Button

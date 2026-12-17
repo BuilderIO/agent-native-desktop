@@ -83,6 +83,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.doUnmock("electron");
+  vi.doUnmock("node:child_process");
+  vi.doUnmock("./T3Native.ts");
   vi.doUnmock("@clerk/electron/preload");
 });
 
@@ -557,3 +559,122 @@ it.runIf(process.platform === "darwin")(
     expect((await NodeFSP.lstat(applet)).isDirectory()).toBe(true);
   },
 );
+
+it("keeps installed and updated Mac copies and their data in the active profile", async () => {
+  await using account = await tempHome();
+  await using profile = await tempHome();
+  const app = await installed(account.path, [], NodePath.join(profile.path, "package"));
+  vi.stubEnv("AGENT_NATIVE_PROFILE_ROOT", profile.path);
+  vi.stubEnv("T3CODE_HOME", NodePath.join(profile.path, "state"));
+  const { owner } = mainWindow();
+  app.registerT3ShortcutWindow(owner);
+  expect(app.supportsT3Shortcut()).toBe(true);
+  expect(app.launcherHome()).toBeUndefined();
+  expect(() => app.standaloneAppPath()).toThrow();
+  app.setT3ShortcutPreference(owner, true);
+  const root = await NodeFSP.realpath(profile.path);
+  const target = app.standaloneAppPath();
+  expect(target).toBe(NodePath.join(root, "Applications", "T3 (Custom).app"));
+  expect(app.standaloneDataRoot()).toBe(NodePath.join(root, "T3 (Custom)"));
+  const platform = await import("@t3tools/shared/HostProcess");
+  vi.spyOn(platform.Platform, "defaultValue").mockReturnValue("darwin");
+  const exec = vi.fn(async (file: string, args: string[]) => ({
+    stdout: file === "/usr/bin/plutil" ? await NodeFSP.readFile(args.at(-1)!, "utf8") : "",
+  }));
+  vi.doMock("node:child_process", () => ({
+    execFile: Object.assign(() => {}, { [NodeUtil.promisify.custom]: exec }),
+  }));
+  vi.doMock("./T3Native.ts", () => ({
+    nativeBuild: "2",
+    async stageNativeT3({
+      stage,
+      isolatedId,
+      clientDir,
+    }: {
+      stage: string;
+      isolatedId: string;
+      clientDir: string;
+    }) {
+      expect(isolatedId).toMatch(/^com\.agentnative\.t3standalone\.qa/);
+      const bundle = NodePath.join(stage, "new.app");
+      await NodeFSP.mkdir(NodePath.join(bundle, "Contents", "Frameworks"), { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(bundle, "Contents", "Info.plist"),
+        JSON.stringify({
+          CFBundleIdentifier: isolatedId,
+          T3StandaloneBuild: "0.1.16",
+          T3NativeDesktop: "2",
+          T3Edition: NodePath.basename(NodePath.dirname(clientDir)),
+          T3SidebarUpdate: false,
+        }),
+      );
+      return bundle;
+    },
+  }));
+  const {
+    buildT3Standalone,
+    readT3StandaloneConfig,
+    writeT3StandaloneConfig,
+    standaloneUpdatePending,
+  } = await import("./T3Standalone.ts");
+  const data = app.standaloneDataRoot()!;
+  const saved = NodePath.join(data, "profile", "existing.json");
+  await NodeFSP.mkdir(NodePath.dirname(saved), { recursive: true });
+  const previous = JSON.stringify({
+    threads: ["synthetic"],
+    draft: "unsent",
+    settings: { theme: "dark" },
+  });
+  await NodeFSP.writeFile(saved, previous);
+  for (const edition of ["original", "custom"]) {
+    const clientDir = NodePath.join(root, "editions", edition, "dist");
+    await NodeFSP.mkdir(clientDir, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(clientDir, "index.html"), edition);
+    if (edition === "custom") expect(await standaloneUpdatePending(target, clientDir)).toBe(true);
+    await buildT3Standalone({
+      appPath: app.standaloneAppPath(),
+      root: data,
+      electronApp: NodePath.join(root, "Agent-Native.app"),
+      runtimeDir: NodePath.join(root, "runtime"),
+      editionsRoot: NodePath.join(root, "editions"),
+      native: { clientDir },
+    });
+    await writeT3StandaloneConfig(data, { clientDir });
+    expect(await readT3StandaloneConfig(data)).toEqual({ clientDir });
+    expect(await NodeFSP.readFile(saved, "utf8")).toBe(previous);
+    expect(await standaloneUpdatePending(target, clientDir)).toBe(false);
+    expect(
+      await NodeFSP.readFile(NodePath.join(target, "Contents", "Info.plist"), "utf8"),
+    ).toContain(edition);
+  }
+  expect(exec.mock.calls.some(([file]) => file.endsWith("lsregister"))).toBe(false);
+  expect(await NodeFSP.readdir(account.path)).toEqual([]);
+});
+
+it("keeps the installed account destination when there is no isolated profile", async () => {
+  await using account = await tempHome();
+  const app = await installed(account.path);
+  const { owner } = mainWindow();
+  app.registerT3ShortcutWindow(owner);
+  app.setT3ShortcutPreference(owner, true);
+  expect(app.standaloneAppPath()).toBe(
+    NodePath.join(account.path, "Applications", "T3 (Custom).app"),
+  );
+  expect(app.standaloneDataRoot()).toBe(
+    NodePath.join(account.path, "Library/Application Support/T3 (Custom)"),
+  );
+});
+
+it("rejects an unrelated state directory and redirected profile destinations", async () => {
+  await using account = await tempHome();
+  await using profile = await tempHome();
+  const app = await installed(account.path);
+  vi.stubEnv("AGENT_NATIVE_PROFILE_ROOT", profile.path);
+  vi.stubEnv("T3CODE_HOME", NodePath.join(account.path, "state"));
+  expect(app.supportsT3Shortcut()).toBe(false);
+  vi.stubEnv("T3CODE_HOME", NodePath.join(profile.path, "state"));
+  await NodeFSP.symlink(account.path, NodePath.join(profile.path, "Applications"), "dir");
+  expect(app.supportsT3Shortcut()).toBe(false);
+  expect(app.standaloneDataRoot()).toBeUndefined();
+  expect(await NodeFSP.readdir(account.path)).toEqual([]);
+});

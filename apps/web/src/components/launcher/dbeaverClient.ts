@@ -74,7 +74,7 @@ export const dbeaverLaunchPreview = () => status("dbeaverLaunchPreview");
 export const dbeaverSetAssistant = (enabled: boolean) => status("dbeaverSetAssistant", enabled);
 
 export async function dbeaverAction(
-  name: "sync_assistants" | "claim_pending_mentions" | "post_thread_reply",
+  name: "sync_assistants" | "claim_pending_mentions" | "post_thread_reply" | "writeScript",
   params?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const reply = await source({
@@ -83,6 +83,24 @@ export async function dbeaverAction(
     ...(params ? { dbeaverParams: params } : {}),
   });
   return reply.dbeaverResult ?? {};
+}
+
+/** Chat's out-of-box SQL path: saves the script in DBeaver's workspace and opens it, no screen control. */
+export async function writeDBeaverScript(
+  sql: string,
+  name?: string,
+): Promise<{ status: "opened" | "unavailable" | "failed"; detail?: string }> {
+  try {
+    const current = await dbeaverStatus();
+    if (!current.supported || !current.installed) return { status: "unavailable" };
+    const result = await dbeaverAction("writeScript", { sql, ...(name ? { name } : {}) });
+    return {
+      status: "opened",
+      ...(typeof result.file === "string" ? { detail: result.file } : {}),
+    };
+  } catch (error) {
+    return { status: "failed", ...(error instanceof Error ? { detail: error.message } : {}) };
+  }
 }
 
 async function sourceStatus(

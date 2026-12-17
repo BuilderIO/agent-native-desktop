@@ -6,6 +6,9 @@ import artt3 from "../../../assets/launcher/t3.png";
 import artsvgedit from "../../../assets/launcher/svgedit.png";
 import artstackedit from "../../../assets/launcher/stackedit.png";
 import artsquoosh from "../../../assets/launcher/squoosh.png";
+import artmemos from "../../../assets/launcher/memos.png";
+import artopenclaw from "../../../assets/launcher/openclaw.png";
+import artsyncthing from "../../../assets/launcher/syncthing.png";
 import artopencode from "../../../assets/launcher/opencode.png";
 import artplannotator from "../../../assets/launcher/plannotator.png";
 import artopencut from "../../../assets/launcher/opencut.png";
@@ -28,6 +31,8 @@ import artbrain from "../../../assets/launcher/brain.png";
 import artappflowy from "../../../assets/launcher/appflowy.png";
 import artblender from "../../../assets/launcher/blender.png";
 import artdbeaver from "../../../assets/launcher/dbeaver.png";
+import artghostty from "../../../assets/launcher/ghostty.png";
+import artzed from "../../../assets/launcher/zed.png";
 import artanalytics from "../../../assets/launcher/analytics.png";
 import anicraft from "../../../assets/launcher/anicraft.png";
 import cadcraft from "../../../assets/launcher/cadcraft.png";
@@ -86,6 +91,8 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   blender: artblender,
   appflowy: artappflowy,
   dbeaver: artdbeaver,
+  zed: artzed,
+  ghostty: artghostty,
   decks: artdecks,
   dictation: artdictation,
   docs: artdocs,
@@ -96,6 +103,9 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   meetings: artmeetings,
   mermaid: artmermaid,
   opencut: artopencut,
+  memos: artmemos,
+  openclaw: artopenclaw,
+  syncthing: artsyncthing,
   opencode: artopencode,
   plannotator: artplannotator,
   squoosh: artsquoosh,

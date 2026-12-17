@@ -54,7 +54,7 @@ import { featuredMods } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
 import { storeCollections } from "./storeCollections";
-import { workspaceAppName } from "./appNames";
+import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
 import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
@@ -67,6 +67,7 @@ import {
   onStoreOpen,
   canGet,
   canImportEditor,
+  opensWebsite,
   canLaunch,
   canOpenSourceEdition,
   clearError,
@@ -94,6 +95,7 @@ import {
 
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
+import { nativeExternalListing } from "./nativeExternalClient";
 const publisher = "ArtCraft";
 
 type Props = {
@@ -163,23 +165,33 @@ function hasInstalledMod(app: ArtcraftApp, reviewed: ReviewedMods) {
 function hasAction(app: ArtcraftApp, installed: boolean, reviewed: ReviewedMods) {
   return installed || hasInstalledMod(app, reviewed)
     ? canLaunch(app)
-    : canGet(app) || canImportEditor(app);
+    : canGet(app) || canImportEditor(app) || opensWebsite(app);
 }
 function AppAction({
   app,
   reviewed,
+  prominent = false,
 }: {
   readonly app: ArtcraftApp;
   readonly reviewed: ReviewedMods;
+  readonly prominent?: boolean;
 }) {
   const { library, busy } = useLibrary();
   const gt = useGT();
   const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
-  const action = open ? gt("Open") : gt("Get");
+  const website = opensWebsite(app);
+  const action = open || website ? gt("Open") : gt("Get");
   return (
-    <AppGet app={app} reviewed={reviewed} installed={open} actionLabel={action} busyAppId={busy} />
+    <AppGet
+      app={app}
+      reviewed={reviewed}
+      installed={open || website}
+      actionLabel={action}
+      busyAppId={busy}
+      prominent={prominent}
+    />
   );
 }
 function PackageRestore({ app }: { app: ArtcraftApp }) {
@@ -306,7 +318,7 @@ function Updates() {
     <div className="space-y-5">
       <p className="max-w-xl text-sm text-muted-foreground">
         <T>
-          When you open an app, Agent Native checks the versions approved in this catalog. Unused
+          When you open an app, Agent-Native checks the versions approved in this catalog. Unused
           apps stay idle. No agent credits are spent.
         </T>
       </p>
@@ -446,7 +458,7 @@ function Detail({
           </div>
           {hasAction(app, !!installed, reviewed) ? (
             <div className="@md:mt-3">
-              <AppAction app={app} reviewed={reviewed} />
+              <AppAction app={app} reviewed={reviewed} prominent />
             </div>
           ) : null}
         </div>
@@ -478,35 +490,38 @@ function Detail({
             {sourceApp
               ? canLaunch(app)
                 ? gt("Local app")
-                : gt("Requires Agent Native on an Apple silicon Mac")
+                : gt("Requires Agent-Native on an Apple silicon Mac")
               : app.id === "plannotator"
                 ? canLaunch(app)
                   ? gt("50 MB download")
-                  : gt("Requires Agent Native on an Apple silicon Mac")
+                  : gt("Requires Agent-Native on an Apple silicon Mac")
                 : app.id === "opencode"
                   ? canLaunch(app)
                     ? gt("118 MB download")
-                    : gt("Requires Agent Native on an Apple silicon Mac")
+                    : gt("Requires Agent-Native on an Apple silicon Mac")
                   : app.id === "hyperframes"
                     ? canLaunch(app)
                       ? gt("One local project · No thumbnails")
-                      : gt("Requires Agent Native on an Apple silicon Mac")
+                      : gt("Requires Agent-Native on an Apple silicon Mac")
                     : app.id === "appflowy"
                       ? canLaunch(app)
                         ? gt("Built on this device · {version}", { version: "0.15.3" })
-                        : gt("Requires Agent Native on an Apple silicon Mac")
+                        : gt("Requires Agent-Native on an Apple silicon Mac")
                       : nativeApp
                         ? canLaunch(app)
                           ? gt("Native desktop app · {version}", {
                               version:
                                 installed?.version ??
+                                nativeExternalListing(app.id)?.version ??
                                 (isGitDesktopApp(app)
                                   ? "4.0.0"
                                   : app.id === "mailspring"
                                     ? "1.26.2"
-                                    : "5.3.1"),
+                                    : app.id === "dbeaver"
+                                      ? "26.3.0"
+                                      : "5.3.1"),
                             })
-                          : gt("Requires Agent Native on an Apple silicon Mac")
+                          : gt("Requires Agent-Native on an Apple silicon Mac")
                         : localPackage(app)
                           ? gt("Desktop download · {version}", {
                               version: installed?.version ?? app.web!.version,
@@ -516,17 +531,17 @@ function Detail({
                             : app.url
                               ? editionLabel
                               : app.web
-                                ? gt("Requires Agent Native desktop")
+                                ? gt("Requires Agent-Native desktop")
                                 : gt("Source only")}
           </span>
         </div>
         {localPackage(app) && app.id === "figcraft" ? (
           <p className="text-xs text-muted-foreground">
-            <T>Agent Native adds document tabs to FigCraft.</T>
+            <T>Agent-Native adds document tabs to FigCraft.</T>
           </p>
         ) : localPackage(app) && app.id === "photocraft" ? (
           <p className="text-xs text-muted-foreground">
-            <T>Agent Native adds image import to PhotoCraft.</T>
+            <T>Agent-Native adds image import to PhotoCraft.</T>
           </p>
         ) : null}
         <AppPreview app={app} />
@@ -559,7 +574,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, error, active, retry, requestedDetail } = useLibrary();
+  const { library, busy, choosing, error, active, retry, requestedDetail } = useLibrary();
+  // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
+  const working = busy === choosing ? null : busy;
   const appFlowyRequest = useAppFlowyInstall();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [localIssue, setLocalIssue] = useState(false);
@@ -582,6 +599,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     };
   }, [active]);
   const [creating, setCreating] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [creationError, setCreationError] = useState(false);
   const chat = useSourceChat();
   const providersByEnvironment = useEnvironmentProviders();
@@ -703,11 +721,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }, [page, primaryEnvironment, entries, tab, sort, search, collection, origin, scroller]);
   // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
   const listed = editors.filter(
-    (app) => canGet(app) || (canImportEditor(app) && !library.installed[app.id]),
+    (app) =>
+      canGet(app) || opensWebsite(app) || (canImportEditor(app) && !library.installed[app.id]),
   );
   const savedSites = editors.filter(
     (app) =>
       !canGet(app) &&
+      !opensWebsite(app) &&
       (!inStore || !isNativeApp(app)) &&
       library.installed[app.id] &&
       canLaunch(app),
@@ -718,14 +738,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   });
 
   const subtitle = useWorkspaceSubtitle();
-  const query = search.trim().toLowerCase();
+  const query = search
+    .trim()
+    .toLowerCase()
+    .replace(/^agent native /, "agent-native ");
   const match = (app: App) =>
     !query ||
     [
       label(app),
-      ...(app === t3App ? ["t3 code"] : []),
       ...("appId" in app
-        ? [app.workspaceName, app.description, subtitle(app)]
+        ? [
+            app.displayName,
+            app.catalogId === "design" ? "design" : "",
+            app.workspaceName,
+            app.description,
+            subtitle(app),
+          ]
         : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]),
     ]
       .join(" ")
@@ -792,17 +820,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           <span className="min-w-0 flex-1">
             <span className={cn("flex items-center gap-x-2", workspace && "flex-wrap")}>
               <span className="flex min-w-0 items-center gap-1">
-                <span className="truncate font-semibold tracking-tight">{label(app)}</span>
-                {workspaceDetails ? (
-                  <ChevronRightIcon
-                    aria-hidden
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                  />
-                ) : null}
+                <span className="min-w-0 text-balance line-clamp-2 font-semibold tracking-tight [overflow-wrap:anywhere]">
+                  {label(app)}
+                </span>
               </span>
               {"appId" in app ? (
                 workspace ? (
-                  <GitHubStars showFramework />
+                  <GitHubStars />
                 ) : app.description ? (
                   <span className="truncate text-xs text-muted-foreground">
                     {app.workspaceName}
@@ -815,7 +839,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <span className="line-clamp-2 text-xs text-muted-foreground">
               {"appId" in app ? subtitle(app) : isLocalApp(app) ? app.category : app.summary}
             </span>
-            <RequiresAccount app={app} />
           </span>
         </button>
         {"appId" in app || isLocalApp(app) ? (
@@ -891,34 +914,46 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         .filter(
           (app) => !picks.some((pick) => pick.app === app) || (!("appId" in app) && isHosted(app)),
         )
-        .slice(0, 3),
+        .slice(0, 8),
     }))
     .filter(({ items }) => items.length > 0);
   function discoverySection(
     { id, title: category, items }: (typeof discovery)[number],
     lead = false,
   ) {
+    const viewAll = (
+      <Button
+        variant="ghost-muted"
+        size="sm"
+        aria-label={gt("View all {category} apps", { category })}
+        onClick={() => {
+          setCollection(id);
+          setTab("apps");
+        }}
+      >
+        {gt("View all apps")}
+        <ChevronRightIcon />
+      </Button>
+    );
+    // Five or more apps scroll sideways instead of stacking down the page.
+    if (items.length >= 5)
+      return (
+        <FeaturedRail key={id} label={category} title={category} action={viewAll} autoplay={false}>
+          {items.map((app) => (
+            <div key={key(app)} className="min-w-0 snap-start">
+              {row(app)}
+            </div>
+          ))}
+        </FeaturedRail>
+      );
     return (
       <section key={id} aria-label={category} className="min-w-0">
-        <Title
-          action={
-            <Button
-              variant="ghost-muted"
-              size="sm"
-              aria-label={gt("See all {category} apps", { category })}
-              onClick={() => {
-                setCollection(id);
-                setTab("apps");
-              }}
-            >
-              {gt("See all")}
-              <ChevronRightIcon />
-            </Button>
-          }
-        >
-          {category}
-        </Title>
-        {lead ? list(items) : items.map((app) => row(app))}
+        <Title action={viewAll}>{category}</Title>
+        {lead ? (
+          list(items)
+        ) : (
+          <div className="grid gap-x-7 @2xl:grid-cols-2">{items.map((app) => row(app))}</div>
+        )}
       </section>
     );
   }
@@ -1019,7 +1054,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         tabIndex={-1}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
       >
-        <div className="mx-auto max-w-[1160px] space-y-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
+        <div className="mx-auto flex min-h-full max-w-[1160px] flex-col gap-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className={cn("font-bold", styles.title)}>
@@ -1035,13 +1070,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     <PlusIcon />
                     {creating ? gt("Creating…") : gt("Create new app")}
                   </Button>
-                ) : null}
-                {page === "home" ? (
-                  <SharingWaitlist
-                    kind="app"
-                    key={signedInEmail}
-                    signedInEmail={signedInEmail ?? ""}
-                  />
                 ) : null}
                 {hasSource && (!inStore || tab === "discover" || tab === "apps") ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
@@ -1081,6 +1109,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               ))}
             </div>
           ) : null}
+          <SharingWaitlist
+            kind="app"
+            key={signedInEmail}
+            signedInEmail={signedInEmail ?? ""}
+            open={sharing}
+            onOpenChange={setSharing}
+          />
           {creationError ? (
             <p role="alert" className="text-sm text-destructive">
               {gt("Could not start a new app. Try again.")}
@@ -1117,7 +1152,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <LauncherErrorDetails
                   summary={errorText.summary}
                   detail={errorText.detail}
-                  subject={preparing?.name ?? "T3"}
+                  subject={preparing?.name ?? t3App.name}
                 />
               </div>
             </div>
@@ -1138,7 +1173,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <T>Cancel</T>
               </Button>
             </div>
-          ) : busy && preparing?.web ? (
+          ) : working && preparing?.web ? (
             <div role="status" className={cn(noticeDock, "rounded-lg bg-muted px-4 py-2")}>
               <details>
                 <summary className="flex cursor-pointer items-center gap-2">
@@ -1147,7 +1182,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 </summary>
                 <p className="mt-2 text-xs text-muted-foreground">
                   {gt(
-                    "Agent Native checks the download against the pinned release before opening it.",
+                    "Agent-Native checks the download against the pinned release before opening it.",
                   )}
                 </p>
                 <a
@@ -1161,7 +1196,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <code className="block break-all text-xs">SHA-256 {preparing.web.sha256}</code>
               </details>
             </div>
-          ) : busy ? (
+          ) : working ? (
             <div
               role="status"
               className={
@@ -1174,7 +1209,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               }
             >
               {!busyTile && <Spinner size="md" aria-hidden />}
-              <GetProgressText app={busy} name={preparing?.name ?? busy} timer={!busyTile} />
+              <GetProgressText app={working} name={preparing?.name ?? working} timer={!busyTile} />
             </div>
           ) : null}
           {detail && "appId" in detail ? (
@@ -1194,7 +1229,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             />
           ) : null}
           {/* Keep the listing and sticky download notices in the same scroll boundary. */}
-          <div hidden={showingDetail} className="space-y-6">
+          <div hidden={showingDetail} className="flex flex-1 flex-col gap-6">
             {inStore && tab === "installed" ? (
               <Updates />
             ) : inStore && tab === "mods" ? (
@@ -1231,9 +1266,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         !isLocalApp(app) &&
                         canUninstall(app, !!library.installed[app.id]);
                       const menu = (event: ReactMouseEvent) => {
-                        if (!removable) return;
                         event.preventDefault();
-                        void showAppMenu(event, app, gt, () => open(app));
+                        void showAppMenu(event, gt, {
+                          open: () => open(app),
+                          share: () => setSharing(true),
+                          uninstall: removable ? () => uninstallApp(app, gt) : undefined,
+                        });
                       };
                       return (
                         <div key={key(app)} className="group/app relative w-full min-w-0 max-w-36">
@@ -1244,13 +1282,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                             className="flex w-full min-w-0 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                             onClick={() => open(app)}
                             onContextMenu={menu}
-                            onKeyDown={removable ? openContextMenuFromKeyboard : undefined}
+                            onKeyDown={openContextMenuFromKeyboard}
                           >
                             <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
                               <LaunchTile app={app} pending={pending} />
                             </span>
                             <span className="max-w-full truncate text-center text-sm leading-5">
-                              {label(app)}
+                              {"appId" in app
+                                ? compactAppName(label(app), app.workspaceId)
+                                : app.name}
                             </span>
                           </button>
                         </div>
@@ -1305,12 +1345,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   {hasT3 ? (
                     <div className="-mt-3 flex justify-end">
                       <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
-                        {gt("See all mods")}
+                        {gt("View all mods")}
                         <ChevronRightIcon />
                       </Button>
                     </div>
                   ) : null}
-                  <div className="grid gap-x-8 gap-y-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                  <div className="space-y-8">
                     {discovery.slice(1).map((group) => discoverySection(group))}
                   </div>
                 </StoreListings>
@@ -1392,7 +1432,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </>
             )}
             {inStore ? (
-              <footer className="pt-2 text-center text-xs text-muted-foreground">
+              <footer className="mt-auto pt-10 text-center text-xs text-muted-foreground">
                 <T>
                   All trademarks belong to their respective owners. Listings do not imply
                   affiliation or endorsement.

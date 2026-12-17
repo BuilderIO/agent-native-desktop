@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { beginReplay } from "./ModActivity";
 import { modJobStore } from "./modJobs";
 import { useEffect, useState } from "react";
@@ -7,7 +8,10 @@ import { didReloadT3 } from "./library";
 import { Button } from "../ui/button";
 import { source, type SourceStatus } from "./sourceClient";
 
-export function SourceUpdate() {
+export const GET_LATEST_EVENT = "launcher-t3-get-latest";
+
+/** `menuOnly` hides the button; the app's `...` menu requests the update instead. */
+export function SourceUpdate({ menuOnly = false }: { readonly menuOnly?: boolean }) {
   const gt = useGT();
   const [status, setStatus] = useState<Partial<SourceStatus>>({});
   const [issue, setIssue] = useState(false);
@@ -36,7 +40,9 @@ export function SourceUpdate() {
   async function update() {
     if (
       !(await requestConfirmDialog(
-        gt("Update T3 and replay your mods? This restarts the open app."),
+        gt("Update {appName} and replay your mods? This restarts the open app.", {
+          appName: T3_APP_NAME,
+        }),
       ))
     )
       return;
@@ -61,6 +67,13 @@ export function SourceUpdate() {
     }
     setBusy(false);
   }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app menu lives elsewhere in the tree and asks this updater to run.
+  useEffect(() => {
+    if (!menuOnly) return;
+    const onRequest = () => void update();
+    window.addEventListener(GET_LATEST_EVENT, onRequest);
+    return () => window.removeEventListener(GET_LATEST_EVENT, onRequest);
+  });
   if (!status.updatePending && !issue) return null;
   if (busy || status.updating)
     return (
@@ -77,9 +90,11 @@ export function SourceUpdate() {
             )
           : gt("A reviewed version is ready. Your mods will be applied to it.")}
       </p>
-      <Button size="sm" variant="outline" onClick={() => void update()}>
-        {gt("Update with mods")}
-      </Button>
+      {!menuOnly && (
+        <Button size="sm" variant="outline" onClick={() => void update()}>
+          {gt("Update with mods")}
+        </Button>
+      )}
     </div>
   );
 }

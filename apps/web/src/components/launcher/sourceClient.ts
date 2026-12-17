@@ -1,11 +1,14 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
+import type { LocalWebEditState, LocalWebModState } from "./localWebClient";
 import type { GitDesktopStatus } from "./gitDesktopClient";
 import type { GitDesktopSourceStatus } from "./gitSourceClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
+import type { NativeExternalAppStatus } from "./nativeExternalClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
 
@@ -174,6 +177,7 @@ type Request = {
     | "styleDiscard"
     | "styleEnable"
     | "editorStatus"
+    | "editorStock"
     | "editorPrepare"
     | "editorInstall"
     | "editorReview"
@@ -188,6 +192,7 @@ type Request = {
     | "editorCheckpoints"
     | "editorCheckpointSave"
     | "editorCheckpointRestore"
+    | "editorViewOriginal"
     | "editorUpgrade"
     | "editorShare"
     | "editorExport"
@@ -233,6 +238,11 @@ type Request = {
     | "studioRemove"
     | "reviewRemove"
     | "opencodeRemove"
+    | "localWebMods"
+    | "localWebSetMod"
+    | "localWebRemove"
+    | "localWebEditWorkspace"
+    | "localWebEditStatus"
     | "blenderStatus"
     | "blenderInstall"
     | "blenderLaunch"
@@ -288,6 +298,13 @@ type Request = {
     | "dbeaverSourceSave"
     | "dbeaverSourceDiscard"
     | "dbeaverSourceRollback"
+    | "nativeExternalStatus"
+    | "nativeExternalInstall"
+    | "nativeExternalLaunch"
+    | "nativeExternalSetMod"
+    | "nativeExternalPrepareEdit"
+    | "nativeExternalRollbackEdit"
+    | "nativeExternalRemove"
     | "captureView";
   captureKind?: AppViewCaptureKind;
   guestWebContentsId?: number;
@@ -298,6 +315,7 @@ type Request = {
   reviewedPatch?: string;
   reviewedUrl?: string;
   id?: string;
+  modId?: string;
   version?: string;
   repo?: string;
   slug?: string;
@@ -307,6 +325,7 @@ type Request = {
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
+  listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
   checkpointId?: string;
   blenderAction?: string;
@@ -428,6 +447,8 @@ type Reply = Partial<SourceStatus> & {
   item?: SourceMod;
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
+  localWebMods?: readonly LocalWebModState[];
+  localWebEdit?: LocalWebEditState;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
   git?: GitDesktopStatus;
@@ -442,6 +463,7 @@ type Reply = Partial<SourceStatus> & {
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
+  nativeExternal?: NativeExternalAppStatus;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";
@@ -449,6 +471,9 @@ type Reply = Partial<SourceStatus> & {
   dirty?: boolean;
   /** The chosen version no longer fits the current app. */
   conflict?: boolean;
+  /** The unmodified build and the kept edition are both on this computer. */
+  canViewOriginal?: boolean;
+  viewingOriginal?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {
@@ -457,6 +482,9 @@ const bridge = (
       t3ShortcutSupported?: boolean;
       source?: (request: Request, onPreparing?: () => void) => Promise<Reply>;
       onAppTabStopped?: (listener: (id: string, feedback?: string) => void) => () => void;
+      onLocalWebSelection?: (
+        listener: (event: { id: LocalWebId; action: string; selection: string }) => void,
+      ) => () => void;
       onT3Update?: (listener: (phase: "running" | "succeeded" | "failed") => void) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
     };
@@ -467,6 +495,11 @@ export const hasT3 = hasSource && bridge?.t3Supported !== false;
 export const hasT3Shortcut = hasT3 && bridge?.t3ShortcutSupported === true;
 export function subscribeToTabStop(listener: (id: string, feedback?: string) => void) {
   return bridge?.onAppTabStopped?.(listener);
+}
+export function onLocalWebSelection(
+  listener: (event: { id: LocalWebId; action: string; selection: string }) => void,
+) {
+  return bridge?.onLocalWebSelection?.(listener);
 }
 export function subscribeToT3Update(listener: (phase: "running" | "succeeded" | "failed") => void) {
   return bridge?.onT3Update?.(listener);

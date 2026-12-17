@@ -33,7 +33,7 @@ describe("hosted app routes", () => {
     const url = `${base}/_agent-native/open?app=mail-2&view=inbox`;
     expect(hostedAppTarget(JSON.stringify({ app: "mail-2", url }))).toMatchObject({
       app: "mail",
-      name: "Mail",
+      name: "Agent-Native Mail",
       baseUrl: base,
       url,
     });
@@ -42,7 +42,7 @@ describe("hosted app routes", () => {
     });
     expect(hostedAppTarget({ url: `${teamChatBase}/home` })).toMatchObject({
       app: "team-chat",
-      name: "Team Chat",
+      name: "Agent-Native Team Chat",
       baseUrl: teamChatBase,
       url: `${teamChatBase}/home`,
       icon: "hash",
@@ -50,7 +50,7 @@ describe("hosted app routes", () => {
     expect(phoneApps.some((app) => app.app === "team-chat")).toBe(true);
     expect(allApps.find((app) => app.app === "team-chat")).toMatchObject({
       app: "team-chat",
-      name: "Team Chat",
+      name: "Agent-Native Team Chat",
       baseUrl: teamChatBase,
       icon: "hash",
       ready: true,

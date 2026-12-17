@@ -1,6 +1,6 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { ModRowsSkeleton } from "./StoreSkeleton";
-import { usePrimaryEnvironmentId } from "~/state/environments";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../../lib/analytics";
 import { guestCrops, StoreModArt } from "./StoreModArt";
@@ -11,30 +11,26 @@ import { useGT } from "gt-react";
 import {
   ChevronRightIcon,
   CheckIcon,
-  FileUpIcon,
   PlusIcon,
-  RotateCcwIcon,
-  ShareIcon,
   MessageSquareIcon,
   LoaderCircleIcon,
-  SquareArrowOutUpRightIcon,
 } from "lucide-react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { ModIntent } from "../customApps/ModTransfer";
-import {
-  hasT3Shortcut,
-  source,
-  subscribeToT3Window,
-  type SourceMod,
-  type SourceStatus,
-  type TeamEntry,
-} from "./sourceClient";
+import { source, subscribeToT3Window, type SourceMod, type SourceStatus } from "./sourceClient";
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { formatLauncherError, isT3StartFailure, splitLauncherError } from "./launcherError";
 import { modDetails } from "./modDetails";
-import { didReloadT3, selectSourceMod, setEditor, t3App, useLibrary } from "./library";
+import {
+  didReloadT3,
+  selectSourceMod,
+  setEditor,
+  showModsDrawer,
+  t3App,
+  useLibrary,
+} from "./library";
 import { SeparateWindowCard } from "./SeparateWindowCard";
 import {
   InstalledMod,
@@ -46,10 +42,8 @@ import {
   reviewedT3Item,
 } from "./T3ModCard";
 import { EditorModStore } from "./EditorModStore";
-import { SourceUpdate } from "./SourceUpdate";
-import { SourceModIdeas } from "./SourceModIdeas";
-import { modPublish } from "./EditorModShare";
-import { TeamBrowse, TeamSourceLine } from "./TeamMods";
+import { GET_LATEST_EVENT, SourceUpdate } from "./SourceUpdate";
+import { registerAdvancedActions } from "./customModAdvanced";
 import { ModListing } from "./ModListing";
 import { useSourceChat } from "./useSourceChat";
 
@@ -63,9 +57,8 @@ export function T3Editor({
   appearance?: "dark" | "light" | null;
 }) {
   const gt = useGT();
-  const environmentId = usePrimaryEnvironmentId();
   const [separate, setSeparate] = useState(false);
-  const { requestedMod: selected, requestedModDigest, sideChat } = useLibrary();
+  const { requestedMod: selected, requestedModDigest } = useLibrary();
   const chat = useSourceChat(true);
   const [status, setStatus] = useState<Partial<SourceStatus>>({});
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof source>> | "error" | null>(null);
@@ -75,10 +68,8 @@ export function T3Editor({
   const [error, setError] = useState("");
   const [startFailure, setStartFailure] = useState({ summary: "", detail: "" });
   const [note, setNote] = useState("");
-  const [imported, setImported] = useState("");
   const [review, setReview] = useState<{ patch: string } | null>(null);
   // Who shared the team mod now under review, so its source line never reads as a file or as reviewed.
-  const [teamSource, setTeamSource] = useState<{ patch: string; by: string; revision: number }>();
   const requestedMod = status.previewing ? null : selected;
   const art = requestedMod ? modArtwork(requestedMod) : "custom";
   const intentDetails = requestedMod ? modDetails(requestedMod) : undefined;
@@ -96,7 +87,9 @@ export function T3Editor({
     catalog.installedPatches?.includes(requestedMod.patch);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe before the native view reports its initial dock state.
   useLayoutEffect(() => (visible ? subscribeToT3Window(setSeparate) : undefined), [visible]);
-  const separateCaptureReason = gt("Move T3 back to this tab to capture its screen.");
+  const separateCaptureReason = gt("Move {appName} back to this tab to capture its screen.", {
+    appName: T3_APP_NAME,
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register embedded T3 WebContentsView for explicit active-app capture.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -119,7 +112,11 @@ export function T3Editor({
       token: `t3:embedded:${status.activeVersion ?? "stock"}:${status.previewing ? "preview" : "saved"}`,
     });
   }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
-  const slot = useLocalTab(visible, () => setError(gt("Could not display T3.")), appearance);
+  const slot = useLocalTab(
+    visible,
+    () => setError(gt("Could not display {appName}.", { appName: T3_APP_NAME })),
+    appearance,
+  );
   const refresh = useStableCallback((mod: SourceMod | null = selected) => {
     setCatalog(null);
     const current = ++request.current;
@@ -162,6 +159,21 @@ export function T3Editor({
       setStatus((prev) => (prev.reopenRequired ? { ...prev, reopenRequired: false } : prev));
     };
   }, [visible, drawer, refresh]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The ... menu needs the save and review state even while the drawer, and its catalog, stay closed.
+  useEffect(() => {
+    if (!visible || drawer) return;
+    let live = true;
+    source({ action: "status" }).then(
+      (state) => {
+        // The reopen prompt belongs to the open drawer, which reads it fresh.
+        if (live) setStatus({ ...state, reopenRequired: false });
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [visible, drawer]);
   async function run(label: string, work: () => Promise<void>, failure?: string) {
     if (busy) return;
     setError("");
@@ -198,7 +210,11 @@ export function T3Editor({
   }
   function setupInterrupted(reply: Partial<SourceStatus>) {
     if (reply.setupIssue === "failed")
-      setError(gt("Could not set up T3. Check your connection and free space, then try again."));
+      setError(
+        gt("Could not set up {appName}. Check your connection and free space, then try again.", {
+          appName: T3_APP_NAME,
+        }),
+      );
     return !!reply.setupIssue;
   }
   async function checkDraft(expected = "") {
@@ -208,14 +224,14 @@ export function T3Editor({
   // Publishing never diverts to an unsaved draft: the agent is told to leave unsaved edits out.
   function edit(mod?: Pick<SourceMod, "instructions">, publish = false) {
     return run(
-      gt("Preparing T3…"),
+      gt("Preparing {appName}…", { appName: T3_APP_NAME }),
       async () => {
         if (mod && !publish && !(await checkDraft())) return;
         const reply = await source({ action: "prepare" });
         if (setupInterrupted(reply)) return;
         const { workspace } = reply;
         if (!workspace) {
-          setError(gt("Could not prepare T3. Try again."));
+          setError(gt("Could not prepare {appName}. Try again.", { appName: T3_APP_NAME }));
           return;
         }
         await chat(workspace, mod?.instructions ?? "");
@@ -242,14 +258,17 @@ export function T3Editor({
   }
   function change(action: "save" | "discard" | "rollback") {
     return run(
-      gt("Updating T3…"),
+      gt("Updating {appName}…", { appName: T3_APP_NAME }),
       async () => {
         let reviewedPatch = review?.patch ?? previewPatch;
         if (action === "discard") {
           if (
-            !(await requestConfirmDialog(gt("Discard all unsaved changes to T3?"), {
-              variant: "destructive",
-            }))
+            !(await requestConfirmDialog(
+              gt("Discard all unsaved changes to {appName}?", { appName: T3_APP_NAME }),
+              {
+                variant: "destructive",
+              },
+            ))
           )
             return;
           const reply = await source({ action: "review" });
@@ -260,7 +279,12 @@ export function T3Editor({
         }
         if (action === "rollback") {
           if (!(await checkDraft())) return;
-          if (!(await requestConfirmDialog(gt("Restore the previous version of T3?")))) return;
+          if (
+            !(await requestConfirmDialog(
+              gt("Restore the previous version of {appName}?", { appName: T3_APP_NAME }),
+            ))
+          )
+            return;
         }
         const next = await source(action === "discard" ? { action, reviewedPatch } : { action });
         setStatus(next);
@@ -289,35 +313,6 @@ export function T3Editor({
     setReview(null);
     setNote("");
     setError("");
-  }
-  async function installTeam(entry: TeamEntry) {
-    if (busy || status.updatePending) return;
-    const result = await source({
-      action: "teamInstall",
-      teamKey: entry.key,
-      ...(environmentId ? { teamEnv: environmentId } : {}),
-    });
-    if (!result.item) throw new Error("not-found");
-    trackDesktopEvent(
-      "desktop.mod.custom_action",
-      {
-        appId: entry.app || "t3",
-        modId: entry.id,
-        modKind: "team",
-        action: "team_install",
-        outcome: "succeeded",
-      },
-      environmentId,
-    );
-    request.current++;
-    setCatalog(result);
-    choose(result.item);
-    setImported(result.item.patch);
-    setTeamSource({
-      patch: result.item.patch,
-      by: entry.author.name || entry.author.email,
-      revision: entry.revision,
-    });
   }
   function build(mod?: SourceMod) {
     if (mod && (incompatible || installed || status.updatePending)) return;
@@ -363,6 +358,30 @@ export function T3Editor({
         : gt("Could not build this preview. Check your changes with your agent and try again."),
     );
   }
+  const reviewChanges = useStableCallback(() => {
+    showModsDrawer();
+    void inspect();
+  });
+  const restorePrevious = useStableCallback(() => void change("rollback"));
+  const canUpdate = !!status.updatePending && !status.previewing;
+  const canReview = !!status.prepared || !!status.previewing;
+  const canRestore = !!status.canRollback;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app's single `...` menu lives in the tab bar, so lend it these rare actions.
+  useEffect(() => {
+    if (!visible) return;
+    return registerAdvancedActions("t3", [
+      ...(canUpdate
+        ? [
+            {
+              action: "latest" as const,
+              run: () => void window.dispatchEvent(new Event(GET_LATEST_EVENT)),
+            },
+          ]
+        : []),
+      ...(canReview ? [{ action: "review" as const, run: reviewChanges }] : []),
+      ...(canRestore ? [{ action: "restore" as const, run: restorePrevious }] : []),
+    ]);
+  }, [visible, canUpdate, canReview, canRestore, reviewChanges, restorePrevious]);
   const savedBadge = status.reopenRequired ? (
     <span className="text-sm text-muted-foreground">{gt("Saved version")}</span>
   ) : (
@@ -388,9 +407,7 @@ export function T3Editor({
         <EditorModStore
           t3={{
             requested: requestedMod,
-            privateMod:
-              !!requestedMod &&
-              (imported === requestedMod.patch || teamSource?.patch === requestedMod.patch),
+            privateMod: false,
             busy: !!busy,
             reopenRequired: !!status.reopenRequired,
             review: !!review,
@@ -414,7 +431,7 @@ export function T3Editor({
                     <LauncherErrorDetails
                       summary={error}
                       detail={startFailure.summary === error ? startFailure.detail : ""}
-                      subject="T3"
+                      subject={t3App.name}
                     />
                   </div>
                 </div>
@@ -426,7 +443,11 @@ export function T3Editor({
               ) : null}
               {catalog === "error" ? (
                 <div role="alert" className="space-y-2 text-xs text-muted-foreground">
-                  <p>{gt("Could not load T3 mods. Refresh to try again.")}</p>
+                  <p>
+                    {gt("Could not load {appName} mods. Refresh to try again.", {
+                      appName: T3_APP_NAME,
+                    })}
+                  </p>
                   <Button variant="outline" size="sm" onClick={() => refresh()}>
                     {gt("Retry")}
                   </Button>
@@ -436,7 +457,7 @@ export function T3Editor({
               ) : (
                 <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
                   {status.updatePending && !status.previewing && (!review || requestedMod) ? (
-                    <SourceUpdate />
+                    <SourceUpdate menuOnly />
                   ) : null}
                   {requestedMod ? (
                     <>
@@ -446,13 +467,6 @@ export function T3Editor({
                           {requestedMod.name}
                         </h3>
                       </div>
-                      {teamSource?.patch === requestedMod.patch ? (
-                        <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
-                      ) : imported === requestedMod.patch ? (
-                        <p role="status" className="text-xs text-muted-foreground">
-                          {gt("Imported from a file. The team has not reviewed it.")}
-                        </p>
-                      ) : null}
                       {intentDetails ? (
                         <ModIntent details={intentDetails} importing={false} />
                       ) : (
@@ -467,7 +481,9 @@ export function T3Editor({
                       <ModCode patch={requestedMod.patch} />
                       {incompatible ? (
                         <p role="status" className="text-xs text-muted-foreground">
-                          {gt("This mod was made for another version of T3.")}
+                          {gt("This mod was made for another version of {appName}.", {
+                            appName: T3_APP_NAME,
+                          })}
                         </p>
                       ) : installed ? (
                         savedBadge
@@ -511,12 +527,6 @@ export function T3Editor({
                           {gt("Discard")}
                         </Button>
                       </div>
-                      {error ? (
-                        <Button variant="outline" className="w-full" onClick={() => void edit()}>
-                          <MessageSquareIcon />
-                          {gt("Edit with agent")}
-                        </Button>
-                      ) : null}
                     </>
                   ) : (
                     <>
@@ -524,13 +534,6 @@ export function T3Editor({
                         <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-1">
                             <p className="font-medium">{gt("Preview")}</p>
-                            <Button
-                              size="compact"
-                              variant="ghost-muted"
-                              onClick={() => void inspect()}
-                            >
-                              {gt("Review changes")}
-                            </Button>
                           </div>
                           <div className="flex flex-wrap gap-2">
                             <Button className="flex-1" onClick={() => void change("save")}>
@@ -548,47 +551,6 @@ export function T3Editor({
                         </div>
                       ) : (
                         <>
-                          {status.prepared ? (
-                            <Button
-                              variant={sideChat || status.preview ? "default" : "outline"}
-                              className="w-full"
-                              onClick={() => void inspect()}
-                            >
-                              {gt("Review changes")}
-                            </Button>
-                          ) : null}
-                          {status.saved ? (
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={status.updatePending}
-                                onClick={() =>
-                                  void edit({ instructions: modPublish.prompt(t3App.name) }, true)
-                                }
-                              >
-                                <ShareIcon />
-                                {gt("Share mod")}
-                              </Button>
-                              {status.canRollback ? (
-                                <Button
-                                  size="sm"
-                                  variant="ghost-muted"
-                                  onClick={() => void change("rollback")}
-                                >
-                                  <RotateCcwIcon />
-                                  {gt("Roll back")}
-                                </Button>
-                              ) : null}
-                            </div>
-                          ) : null}
-                          {!status.updatePending && (
-                            <SourceModIdeas
-                              appId="t3"
-                              appName={t3App.name}
-                              onChoose={(idea) => void edit(idea)}
-                            />
-                          )}
                           <div className="divide-y divide-border/70">
                             {orderedT3Mods(catalog.mods ?? [])
                               .filter(({ mod }) => !reviewedT3Item(mod, reviewed))
@@ -609,74 +571,17 @@ export function T3Editor({
                                 />
                               ))}
                           </div>
+                          {!catalog.mods?.length && (
+                            <p role="status" className="py-2 text-sm text-muted-foreground">
+                              {gt("No custom mods yet.")}
+                            </p>
+                          )}
                           <Button variant="outline" className="w-full" onClick={() => void edit()}>
                             <PlusIcon />
-                            {gt("Make your own mod")}
+                            {gt("Create a mod")}
                           </Button>
                         </>
                       )}
-                      <TeamBrowse
-                        appId="t3"
-                        disabled={!!busy || !!status.updatePending}
-                        refreshKey={0}
-                        onInstall={installTeam}
-                      />
-                      <details className="group/advanced border-t pt-3">
-                        <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
-                          <ChevronRightIcon className="size-3.5 group-open/advanced:rotate-90" />
-                          {gt("Advanced")}
-                        </summary>
-                        <div className="mt-2 flex flex-col items-start gap-1">
-                          {!status.previewing ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                void run(gt("Opening mod…"), async () => {
-                                  const result = await source({ action: "import" });
-                                  if (!result.item) return;
-                                  request.current++;
-                                  setCatalog(result);
-                                  choose(result.item);
-                                  setImported(result.item.patch);
-                                  setTeamSource(undefined);
-                                })
-                              }
-                            >
-                              <FileUpIcon />
-                              {gt("Import file")}
-                            </Button>
-                          ) : null}
-                          {!separate ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                void run(gt("Opening window…"), async () => {
-                                  await source({ action: "pop" });
-                                })
-                              }
-                            >
-                              <SquareArrowOutUpRightIcon />
-                              {gt("Open in separate window")}
-                            </Button>
-                          ) : null}
-                          {hasT3Shortcut ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                void run(gt("Creating shortcut…"), async () => {
-                                  const { path } = await source({ action: "shortcut" });
-                                  if (path) setNote(gt("Mac app shortcut added."));
-                                })
-                              }
-                            >
-                              {gt("Add Mac app shortcut")}
-                            </Button>
-                          ) : null}
-                        </div>
-                      </details>
                     </>
                   )}
                 </fieldset>

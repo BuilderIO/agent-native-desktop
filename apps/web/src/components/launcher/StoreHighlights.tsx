@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { msg, useMessages } from "gt-react";
 import {
   CalendarPlusIcon,
@@ -27,7 +28,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     ],
     [
       msg("Local and open source"),
-      msg("Agent Native builds the pinned MIT-licensed source locally with no account required."),
+      msg("Agent-Native builds the pinned MIT-licensed source locally with no account required."),
       msg("It is an unofficial build that Super Productivity's authors do not make or endorse."),
     ],
   ],
@@ -615,7 +616,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
     ],
     [
       msg("Open source"),
-      msg("Agent Native builds the GPL-3.0 source on your Mac, so you can edit it and revert."),
+      msg("Agent-Native builds the GPL-3.0 source on your Mac, so you can edit it and revert."),
       msg("It is an unofficial build that Mailspring's authors do not make or endorse."),
     ],
   ],
@@ -876,6 +877,64 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Roll back to the official app at any time."),
     ],
   ],
+  zed: [
+    [
+      msg("Native speed in its own window"),
+      msg(
+        "Opens the verified official Zed macOS release directly in its own native window with no wrapper screen.",
+      ),
+      msg(
+        "Launches with an isolated Agent-Native user-data folder so your personal Zed install and ~/.config/zed stay untouched.",
+      ),
+    ],
+    [
+      msg("Reversible starter mods"),
+      msg(
+        "Turn on Assistant handoff & Git tasks or Focused editor defaults inside your isolated profile and turn either off cleanly.",
+      ),
+      msg(
+        "Removing Zed from My Apps keeps your isolated profile data and leaves any personal Zed install intact.",
+      ),
+    ],
+    [
+      msg("Prompt-driven customization"),
+      msg(
+        "Open an agent chat scoped only to Zed's isolated settings, keymaps and tasks, with one-click rollback.",
+      ),
+      msg(
+        "Zed is open source (GPL-3.0 / Apache-2.0). Agent-Native distributes no modified binary and is not endorsed by Zed Industries.",
+      ),
+    ],
+  ],
+  ghostty: [
+    [
+      msg("Native macOS terminal in its own window"),
+      msg(
+        "Opens the verified official Ghostty macOS release directly in its own native window with no wrapper screen.",
+      ),
+      msg(
+        "Loads only Agent-Native's isolated Ghostty config so your personal Ghostty install and global settings stay untouched.",
+      ),
+    ],
+    [
+      msg("Reversible starter mods"),
+      msg(
+        "Turn on Assistant scrollback & screen handoff or macOS comfort & quick terminal in a separate managed config layer.",
+      ),
+      msg(
+        "Your personal overrides in user.ghostty stay preserved when mods change or when Ghostty is removed from My Apps.",
+      ),
+    ],
+    [
+      msg("Prompt-driven customization"),
+      msg(
+        "Open an agent chat scoped only to Ghostty's isolated profile config, with one-click snapshot rollback.",
+      ),
+      msg(
+        "Ghostty is MIT-licensed open source. Agent-Native distributes no modified binary and is not endorsed by the Ghostty project.",
+      ),
+    ],
+  ],
   hyperframes: [
     [
       msg("Video and motion graphics"),
@@ -890,7 +949,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Scrub through a sequence or play it back to judge the pacing."),
     ],
     [
-      msg("Working in Agent Native"),
+      msg("Working in Agent-Native"),
       msg("Open one local Studio project, edit it and preview the result."),
       msg(
         "The embedded editor has no export command. Use the full HyperFrames toolchain to render an MP4.",
@@ -911,9 +970,64 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Mods change only this window on this device. They never edit your PostHog project."),
     ],
     [
-      msg("Working in Agent Native"),
+      msg("Working in Agent-Native"),
       msg("Mention @Claude on a selected chart to ask about the numbers it shows."),
       msg("Sign in with your PostHog account. Your project data stays in PostHog Cloud."),
+    ],
+  ],
+  syncthing: [
+    [
+      msg("Your devices, no cloud"),
+      msg("Folders copy straight between your own devices, encrypted on the way."),
+      msg("Choose what to share and what each device may change."),
+    ],
+    [
+      msg("Private until you say so"),
+      msg("A new copy shares nothing, and no discovery, relay or usage report is switched on."),
+      msg("Turn each of them on from Syncthing's own settings when you want them."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("The Sync help mod copies a short status, with no names or paths, for an assistant."),
+      msg("The Sync summary mod shows how many folders are up to date at the top of the page."),
+    ],
+  ],
+  memos: [
+    [
+      msg("Quick notes"),
+      msg("Write a thought in a line or two and tag it with #topics to find it later."),
+      msg("Attach images and files, and search every note from one place."),
+    ],
+    [
+      msg("Private by design"),
+      msg("Notes live in one local database in this app's own folder on this Mac."),
+      msg("Nothing is hosted for you, so there is no server to run or pay for."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg(
+        "The first sign-up creates the owner account for this copy only. Pick any name and password.",
+      ),
+      msg("Turn on the journal shortcut in Mods to start today's note with Option J."),
+    ],
+  ],
+  openclaw: [
+    [
+      msg("Local agent workspace"),
+      msg("Chat with agents, inspect tool runs and manage sessions in OpenClaw's Control UI."),
+      msg("Connect your own model provider inside this copy when you are ready."),
+    ],
+    [
+      msg("Private by design"),
+      msg("Runs in its own private profile folder on this Mac without touching global config."),
+      msg("Channels, cron jobs, update checks and local discovery stay off by default."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("Turn on Prompt Preflight & Action Guard in Mods to check risky cues before sending."),
+      msg(
+        "Use Redacted Session Brief in Mods to copy a clean Markdown handoff with Option+Shift+E.",
+      ),
     ],
   ],
   opencode: [
@@ -932,7 +1046,7 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Keys and sessions stay in a private profile on this computer."),
     ],
     [
-      msg("Working in Agent Native"),
+      msg("Working in Agent-Native"),
       msg(
         "Runs the OpenCode release and its web interface locally. Sign-in pages that open a browser window are not supported, so use an API key.",
       ),
@@ -1152,11 +1266,11 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
   ],
   corners: [
     msg("Compare the shape of buttons and inputs in the preview."),
-    msg("The change applies wherever T3 uses its shared control radius."),
+    msg("The change applies wherever {appName} uses its shared control radius."),
   ],
   scrollbar: [
     msg("Try dragging the handle in a long conversation."),
-    msg("The width applies across views that use T3’s shared scrollbar style."),
+    msg("The width applies across views that use {appName}’s shared scrollbar style."),
   ],
 };
 
@@ -1236,7 +1350,7 @@ export function StoreHighlights({ id }: { id: string }) {
               aria-hidden="true"
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
             />
-            <span>{m(point)}</span>
+            <span>{m(point, { appName: T3_APP_NAME })}</span>
           </li>
         ))}
       </ul>

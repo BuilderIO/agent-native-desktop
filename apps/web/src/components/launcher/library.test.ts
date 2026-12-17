@@ -122,10 +122,58 @@ it("offers theme matching only for the compatible local editor and remembers opt
   await library.acquire(fig, "get");
   await library.acquire(grid, "get");
   library.toggleMod(fig.id, "independent-theme", true);
-  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   expect(saved().installed.gridcraft.mods).toEqual([]);
   library.toggleMod(fig.id, "independent-theme", false);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+});
+
+it("starts a fresh FigCraft on upstream tabs and seeds no other default", async () => {
+  const { saved } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const grid = library.editors.find((app) => app.id === "gridcraft")!;
+  await library.acquire(fig, "get", "agent-mentions");
+  await library.acquire(grid, "get");
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.gridcraft.mods).toEqual([]);
+});
+
+it.each([
+  ["a legacy empty list that already means launcher tabs", []],
+  ["an explicit upstream choice", ["original-tabs"]],
+  ["an opted-out theme", ["independent-theme"]],
+  ["local agent mentions", ["agent-mentions", "unknown-mod"]],
+])("keeps %s when FigCraft is checked again", async (_name, mods) => {
+  const { saved, ensure } = setup();
+  const record = { version: "0.0.1", checkedAt: 5, mods, schedule: "manual" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: { figcraft: record }, pins: [], recent: [] }),
+  );
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(fig, "check");
+  expect(ensure).toHaveBeenCalledWith("figcraft", "now");
+  expect(saved().installed.figcraft).toMatchObject({ version: "1", mods, schedule: "manual" });
+});
+
+it("lets FigCraft tabs be turned on and off again, and treats a removed copy as a fresh install", async () => {
+  const { saved } = setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(fig, "get");
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  library.toggleMod(fig.id, "original-tabs", false);
   expect(saved().installed.figcraft.mods).toEqual([]);
+  library.toggleMod(fig.id, "original-tabs", true);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  library.toggleMod(fig.id, "original-tabs", false);
+  library.closeEditor(fig.id);
+  await library.removeEditor(fig);
+  expect(saved().installed.figcraft).toBeUndefined();
+  await library.acquire(fig, "get");
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
 });
 
 it("restores an installed editor after restart and skips uninstalled editors", async () => {
@@ -287,18 +335,23 @@ it.each(["excalidraw", "squoosh", "super-productivity"])(
       {},
       { workspace: "/workspace/" + id },
     ];
-    const source = vi.fn(async ({ action }: { action: string }) =>
-      action === "editorPrepare"
-        ? replies.shift()!
-        : {
-            prepared: true,
-            version: "1.0.0",
-            saved: false,
-            ...(id === "super-productivity"
-              ? { editionUrl: `t3code://${id}.artcraft.invalid/` }
-              : {}),
-          },
-    );
+    // No release build ships here, so the local edition exists only after setup.
+    let ready = false;
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "editorPrepare") {
+        const reply = replies.shift()!;
+        ready ||= "workspace" in reply;
+        return reply;
+      }
+      return {
+        prepared: true,
+        version: "1.0.0",
+        saved: false,
+        ...(id === "super-productivity" && ready
+          ? { editionUrl: `t3code://${id}.artcraft.invalid/` }
+          : {}),
+      };
+    });
     vi.stubGlobal("launcherPackages", { source });
     const library = await import("./library");
     const app = library.editors.find((entry) => entry.id === id)!;
@@ -329,13 +382,13 @@ it("keeps open documents on one release until close, including manual checks and
   await library.acquire(editor, "open");
   expect(library.activeEditor()).toBe(editor.id);
   expect(ensure).toHaveBeenCalledTimes(1);
-  expect(saved().installed.figcraft.mods).toEqual(["alignment-grid"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
   library.closeEditor(editor.id);
   await library.acquire(editor, "check");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
   await library.acquire(editor, "open");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "daily");
-  expect(saved().installed.figcraft.mods).toEqual(["alignment-grid"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
   library.closeEditor(editor.id);
   await library.removeEditor(editor);
   expect(remove).toHaveBeenCalledExactlyOnceWith("figcraft");
@@ -646,7 +699,11 @@ it.each(["excalidraw", "squoosh"])(
     await opening;
     expect(library.activeEditor()).toBe(id);
     expect(saved().installed[id].version).toBe("1.0");
-    expect(source).toHaveBeenCalledExactlyOnceWith({ action: "editorStatus", id });
+    // Squoosh's Get checks for its release build first. Excalidraw has none.
+    expect(source.mock.calls).toEqual([
+      ...(id === "squoosh" ? [[{ action: "editorStock", id }]] : []),
+      [{ action: "editorStatus", id }],
+    ]);
   },
 );
 
@@ -669,6 +726,27 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
   expect(source).toHaveBeenLastCalledWith({ action: "studioRemove" });
   expect(ensure).not.toHaveBeenCalled();
 });
+
+it.each(["memos", "syncthing", "openclaw"])(
+  "keeps Get hidden for local web app %s until it can be edited, and still opens and removes it",
+  async (id) => {
+    setup();
+    const source = vi.fn(async () => ({ version: "1" }));
+    vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === id)!;
+    expect(app).toBeDefined();
+    expect(library.isAppTab(app.id)).toBe(true);
+    expect(library.canLaunch(app)).toBe(true);
+    expect(library.canGet(app)).toBe(false);
+    await library.acquire(app, "open");
+    expect(source.mock.calls).toEqual([[{ action: "open", id }]]);
+    library.closeEditor(app.id);
+    expect(source).toHaveBeenLastCalledWith({ action: "close", id });
+    await library.removeEditor(app);
+    expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id });
+  },
+);
 
 it("offers Intel Mac tabs independently of the ARM-only guest and native bundles", async () => {
   setup();
@@ -808,14 +886,14 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(edit).status).toBe("stale_target");
   expect(inspect()).toMatchObject({ matchTheme: true, canUndo: false });
   library.togglePin(app.id);
-  expect(saved().installed.figcraft.mods).toEqual([]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
   edit.target = inspect().target;
   store.mockImplementationOnce(() => {});
   expect(receive(edit)).toEqual({ status: "save_failed" });
   expect(inspect().matchTheme).toBe(true);
   edit.target = inspect().target;
   expect(receive(edit)).toMatchObject({ status: "ok", matchTheme: false, canUndo: true });
-  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   expect(receive(edit).status).toBe("stale_target");
   const after = inspect();
   expect(after.matchTheme).toBe(false);
@@ -824,10 +902,10 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(undo)).toEqual({ status: "save_failed" });
   expect(receive(undo).status).toBe("stale_target");
   expect(inspect()).toMatchObject({ matchTheme: false, canUndo: true });
-  expect(saved().installed.figcraft.mods).toEqual(["independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   undo.target = inspect().target;
   expect(receive(undo)).toMatchObject({ matchTheme: true, canUndo: false });
-  expect(saved().installed.figcraft.mods).toEqual([]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
   expect(receive(undo).status).toBe("stale_target");
   for (const change of [
     { generation: 2 },
@@ -839,7 +917,7 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   library.setEditor(null);
   library.setEditor("figcraft");
   expect(receive({ ...edit, target: old }).status).toBe("stale_target");
-  expect(saved().installed.figcraft.mods).toEqual([]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
 });
 
 it("blocks new Mailspring installs but keeps existing copies openable and removable", async () => {
@@ -1156,4 +1234,209 @@ it("publishes only a real AppFlowy edition, retries and opens it again after res
     "appflowyLaunch",
   ]);
   expect(saved().recent).toEqual([app.id]);
+});
+
+it.each([
+  ["zed", "1.33.0"],
+  ["ghostty", "1.4.0"],
+] as const)(
+  "keeps %s gated off the Store until verified while supporting direct external open and remove",
+  async (id, version) => {
+    const { saved } = setup();
+    const source = vi.fn(async (req: { action: string; id?: string }) => {
+      if (req.action === "nativeExternalRemove") {
+        return { nativeExternal: { id, installed: false, version: null, pinnedVersion: version } };
+      }
+      return {
+        nativeExternal: {
+          id,
+          supported: true,
+          installed: true,
+          version,
+          pinnedVersion: version,
+        },
+      };
+    });
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    const library = await import("./library");
+    const app = library.editors.find((item) => item.id === id)!;
+    expect(app).toBeDefined();
+    expect(library.isNativeApp(app)).toBe(true);
+    expect(library.canGet(app)).toBe(false);
+    expect(library.canLaunch(app)).toBe(true);
+
+    // Gated Get is a safe no-op until M5 verification enables the listing.
+    expect(await library.acquireById(id, "get")).toEqual({ status: "unavailable" });
+    await library.acquire(app, "get");
+    expect(source).not.toHaveBeenCalled();
+
+    // Direct Open launches the external native window without creating a wrapper tab and reports opened.
+    expect(await library.acquireById(id, "open")).toEqual({ status: "opened", detail: app.name });
+    expect(source.mock.calls).toEqual([[{ action: "nativeExternalLaunch", id }]]);
+    expect(saved().installed[id].version).toBe(version);
+    expect(saved().recent).toEqual([id]);
+    expect(library.activeEditor()).toBeNull();
+
+    await library.removeEditor(app);
+    expect(source.mock.calls.at(-1)?.[0]).toEqual({ action: "nativeExternalRemove", id });
+    expect(saved().installed[id]).toBeUndefined();
+
+    // Failed external launch reports failed with error detail (not declined).
+    source.mockRejectedValueOnce(new Error("Zed exited immediately (code 2)."));
+    expect(await library.acquireById(id, "open")).toEqual({
+      status: "failed",
+      detail: "Zed exited immediately (code 2).",
+    });
+
+    // Superseded external open reports superseded when another selection interrupts it.
+    let releaseLaunch!: () => void;
+    source.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseLaunch = () =>
+            resolve({
+              nativeExternal: {
+                id,
+                supported: true,
+                installed: true,
+                version,
+                pinnedVersion: version,
+              },
+            });
+        }),
+    );
+    const pendingOpen = library.acquireById(id, "open");
+    library.setEditor(null);
+    releaseLaunch();
+    expect(await pendingOpen).toEqual({ status: "superseded", detail: app.name });
+  },
+);
+
+it("counts a reloaded change as loaded only after its frame paints, never in a closed tab", async () => {
+  setup();
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  await library.acquire(app, "open");
+  const untrack = library.trackFramePaint(app.id);
+  try {
+    // Slow paint: the reload cleared pending, but the new frame has not reached the screen.
+    library.noteModChanges([{ appId: app.id, id: "slow" }]);
+    let loaded: boolean | undefined;
+    void library.waitForModLoaded("slow", 15_000).then((value) => (loaded = value));
+    library.setTabEdition(app.id, url);
+    await Promise.resolve();
+    expect(loaded).toBeUndefined();
+    library.noteFramePainted(app.id, "https://other.example/");
+    await Promise.resolve();
+    expect(loaded).toBeUndefined();
+    library.noteFramePainted(app.id, url);
+    await vi.waitFor(() => expect(loaded).toBe(true));
+
+    // A staged swap already showed the new frame.
+    library.noteModChanges([{ appId: app.id, id: "staged" }]);
+    const staged = library.waitForModLoaded("staged", 15_000);
+    library.setTabEdition(app.id, url, undefined, true);
+    await expect(staged).resolves.toBe(true);
+
+    // Closing the tab drops the change: nothing shows it.
+    library.noteModChanges([{ appId: app.id, id: "closed" }]);
+    const closed = library.waitForModLoaded("closed", 15_000);
+    library.setTabEdition(app.id, url);
+    library.closeEditor(app.id);
+    await expect(closed).resolves.toBe(false);
+    await expect(library.waitForModLoaded("closed", 15_000)).resolves.toBe(false);
+  } finally {
+    untrack();
+  }
+});
+
+it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
+  const { saved, ensure } = setup();
+  const source = vi.fn(async () => ({}));
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source });
+  const library = await import("./library");
+  const jspaint = library.editors.find((app) => app.id === "jspaint")!;
+  expect(jspaint.web).toBeUndefined();
+  expect(library.canImportEditor(jspaint)).toBe(false);
+  expect(library.opensWebsite(jspaint)).toBe(true);
+  expect(library.canGet(jspaint)).toBe(false);
+  // Other GitHub listings keep the import.
+  expect(library.canImportEditor(library.editors.find((app) => app.id === "mermaid")!)).toBe(true);
+
+  await library.acquire(jspaint, "storeOpen");
+  expect(library.activeEditor()).toBe("jspaint");
+  expect(saved().installed.jspaint.version).toBe("web");
+  expect(source).not.toHaveBeenCalled();
+  expect(ensure).not.toHaveBeenCalled();
+  library.closeEditor("jspaint");
+
+  const pinned = {
+    ...jspaint,
+    web: { version: "1.1.0", url: "https://example.invalid/jspaint.zip", sha256: "0".repeat(64) },
+  };
+  expect(library.opensWebsite(pinned)).toBe(false);
+  expect(library.canImportEditor(pinned)).toBe(false);
+  expect(library.canGet(pinned)).toBe(true);
+  await library.acquire(pinned, "get");
+  expect(ensure).toHaveBeenCalledWith("jspaint", "weekly");
+  expect(source).not.toHaveBeenCalled();
+});
+
+// A mod Get needs its app open first. Another app's open or status check holds the launcher
+// meanwhile; the second Get must wait its turn, not fail into Retry.
+it.each([
+  { held: "t3", mod: "excalidraw", hold: "open" },
+  { held: "excalidraw", mod: "t3", hold: "editorStatus" },
+])(
+  "acquireForMod waits for $held's open and then prepares $mod without failing",
+  async ({ held, mod, hold }) => {
+    const { ensure, saved } = setup();
+    const gate = Promise.withResolvers<void>();
+    const source = vi.fn(async (request: { action: string }) => {
+      if (request.action === hold) await gate.promise;
+      if (request.action === "editorStatus") return { editionUrl: "https://edition.invalid/" };
+      return { version: "1" };
+    });
+    vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    const library = await import("./library");
+    const app = (id: string) =>
+      id === "t3" ? library.t3App : library.editors.find((entry) => entry.id === id)!;
+    const first = library.acquire(app(held), "open");
+    const second = vi.fn();
+    const pick = library.acquireForMod(app(mod), new AbortController().signal).then(second);
+    await Promise.resolve();
+    expect(second).not.toHaveBeenCalled();
+    const sentForMod = () => source.mock.calls.filter(([request]) => request.action !== hold);
+    expect(sentForMod()).toHaveLength(0);
+    gate.resolve();
+    await first;
+    await pick;
+    expect(second).toHaveBeenCalledWith(true);
+    expect(saved().installed[mod]).toBeDefined();
+    expect(library.activeEditor()).not.toBe(mod);
+  },
+);
+
+it("acquireForMod stops waiting for another app's open when cancelled", async () => {
+  const { ensure } = setup();
+  const gate = Promise.withResolvers<void>();
+  const source = vi.fn(async () => {
+    await gate.promise;
+    return { version: "1" };
+  });
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const board = library.editors.find((entry) => entry.id === "excalidraw")!;
+  const first = library.acquire(library.t3App, "open");
+  const controller = new AbortController();
+  const pick = library.acquireForMod(board, controller.signal);
+  controller.abort();
+  await expect(pick).resolves.toBe(false);
+  expect(source).toHaveBeenCalledOnce();
+  gate.resolve();
+  await first;
+  expect(source).toHaveBeenCalledOnce();
 });

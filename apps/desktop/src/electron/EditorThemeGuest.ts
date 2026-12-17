@@ -169,22 +169,30 @@ function installTheme(origin: string, id: string) {
   }).observe(document.documentElement);
 }
 
-export function editorThemeScript(
-  url: URL,
-  app: { version: string; sha256: string },
-  origin: string,
-): string {
+/** The catalog editor a pinned, controllable offline frame belongs to; nothing for any other page. */
+export function catalogEditor(url: URL, app: { version: string; sha256: string }, origin: string) {
   const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
   const release = artcraftCatalog.find((item) => item.id === id)?.web;
   if (
-    !release?.matchTheme ||
+    !id ||
+    !release ||
     release.version !== app.version ||
     release.sha256 !== app.sha256 ||
     url.protocol !== new URL(origin).protocol ||
     (url.pathname !== "/" && url.pathname !== "/index.html") ||
     !url.searchParams.has("control")
   )
-    return "";
+    return undefined;
+  return { id, matchTheme: release.matchTheme === true };
+}
+
+export function editorThemeScript(
+  url: URL,
+  app: { version: string; sha256: string },
+  origin: string,
+): string {
+  const editor = catalogEditor(url, app, origin);
+  if (!editor?.matchTheme) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
-  return `<script>(${installTheme.toString()})(${target},${JSON.stringify(id)});</script>`;
+  return `<script>(${installTheme.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
 }

@@ -4,12 +4,16 @@ import appflowy from "./icons/hosted/appflowy.png";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
+import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
 import mailspring from "./icons/hosted/mailspring.svg";
 import marimo from "./icons/hosted/marimo.png";
+import memos from "./icons/hosted/memos.png";
+import openclaw from "./icons/hosted/openclaw.png";
+import syncthing from "./icons/hosted/syncthing.png";
 import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
 import notecraft from "./icons/hosted/notecraft.svg";
@@ -27,6 +31,7 @@ import stackedit from "./icons/hosted/stackedit.svg";
 import superproductivity from "./icons/hosted/super-productivity.png";
 import svgedit from "./icons/hosted/svgedit.svg";
 import worldmonitor from "./icons/hosted/worldmonitor.svg";
+import zed from "./icons/hosted/zed.png";
 
 // For each new listing, check redistribution terms for the build we deliver, artwork
 // permissions and trademark rules separately. Record the sources and notices in gallery/CREDITS.txt.
@@ -41,6 +46,8 @@ const artwork = new Map([
   ["agent-native-git", agentNativeGit],
   ["appflowy", appflowy],
   ["dbeaver", dbeaver],
+  ["zed", zed],
+  ["ghostty", ghostty],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],
@@ -50,6 +57,9 @@ const artwork = new Map([
   ["markmap", markmap],
   ["mermaid", mermaid],
   ["notecraft", notecraft],
+  ["memos", memos],
+  ["openclaw", openclaw],
+  ["syncthing", syncthing],
   ["opencode", opencode],
   ["opencut", opencut],
   ["plannotator", plannotator],

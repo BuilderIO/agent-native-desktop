@@ -36,6 +36,7 @@ export interface EditorContext {
   readonly name: string;
   readonly source: boolean;
   readonly modWorkspace?: boolean;
+  readonly canPrepareSource?: boolean;
   readonly restoreCreateTarget?: (
     threadId: string,
     records: readonly UnknownContextRecord[],
@@ -47,7 +48,7 @@ export interface EditorContext {
 
 // Instructions sent to the model, outside the translated UI.
 const APP_FEATURE_NOTE =
-  "For a request to change the app itself (a feature, interface or behavior), you can edit its local source. Work only in the app's prepared workspace, preserve unrelated changes and verify the result. Never infer a source path from canvas data or edit an unrelated project. ";
+  "For a request to change the app itself (a feature, interface or behavior), you can edit its local source. Work only in the app's prepared workspace, preserve unrelated changes and verify the result. Never infer a source path from canvas data or edit an unrelated project. The prepared source workspace and its edit tools are available for any request to change the app, however it is worded. ";
 const SOURCE_WORKSPACE_NOTE =
   APP_FEATURE_NOTE +
   "This turn targets the prepared mod workspace. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard. After editing files in this app's source checkout, ALWAYS call agent_native_apply_source so the user immediately sees the live change in the running app - never leave changes unbuilt or write a standalone .patch file!";
@@ -100,7 +101,14 @@ function appViewNote(
               : "It opens a new document. ") +
         "Only claim creation on applied=true. Do not use source edits, scripts or messages to draw. "
       : "";
-  const guidance = (editor ? APP_FEATURE_NOTE : "") + creation;
+  const guidance =
+    (editor?.canPrepareSource
+      ? "For requested changes to the app's UI or behavior, including follow-ups, call agent_native_prepare_source first. It prepares this Desktop app's local source. Never use Labs templates, the host theme, computer control or a host search. Edit only the returned folder, then call agent_native_apply_source. If unavailable or cancelled, stop. For questions, data and artwork use the app tools without preparing source. "
+      : editor?.canPrepareSource === false
+        ? "Source setup is unavailable for this turn. Do not search for files or change permissions. "
+        : editor
+          ? APP_FEATURE_NOTE
+          : "") + creation;
   if (!item) return guidance + (creation ? "" : NO_SELECTION_NOTE);
   if (item.metadata.editTool !== "agent_native_edit_selection" || !item.metadata.editTarget) {
     if (editor?.id === "figcraft" && createTarget && item.metadata.imageRefs)
@@ -297,6 +305,9 @@ export function appViewContextForSend(
       payload: {
         app: view.displayName,
         appId: view.appId,
+        ...(editor && editor.id === view.appId && (editor.canPrepareSource || editor.source)
+          ? { sourceEditor: editor.source ? "prepared" : "attached" }
+          : {}),
         url: view.url,
         title: view.title,
         selection: view.selection,

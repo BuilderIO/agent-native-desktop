@@ -1,6 +1,11 @@
 import * as Electron from "electron";
+import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
-import { LAUNCHER_TAB_STOPPED_CHANNEL } from "../ipc/channels.ts";
+import {
+  LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL,
+  LAUNCHER_TAB_STOPPED_CHANNEL,
+} from "../ipc/channels.ts";
+import type { LocalWebAssistantAction } from "./LocalWebManifest.ts";
 import {
   createDrawDBTab,
   drawDBUrl,
@@ -23,6 +28,13 @@ interface LocalServer {
 type TabApp =
   | {
       id: "hyperframes" | "plannotator" | "opencode";
+      start: (signal: AbortSignal) => Promise<LocalServer>;
+      remove: () => Promise<void>;
+    }
+  | {
+      id: LocalWebId;
+      name: string;
+      actions?: readonly LocalWebAssistantAction[];
       start: (signal: AbortSignal) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
@@ -111,6 +123,28 @@ export function createAppTab(app: TabApp) {
         resume({});
       });
     }
+    if ("actions" in app && app.actions?.length) {
+      // The selection comes from the host, never from the page. The shell shows it and asks first.
+      contents.on("context-menu", (_event, params) => {
+        const selection = params.selectionText.trim().slice(0, 8_000);
+        if (!selection || current !== session || session.owner.isDestroyed()) return;
+        Electron.Menu.buildFromTemplate([
+          { role: "copy" },
+          { type: "separator" },
+          ...app.actions!.map((action) => ({
+            label: action.label,
+            click: () => {
+              if (current === session && !session.owner.isDestroyed())
+                session.owner.send(LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, {
+                  id: app.id,
+                  action: action.id,
+                  selection,
+                });
+            },
+          })),
+        ]).popup();
+      });
+    }
     void server?.exited.then((result) => stopped(typeof result === "string" ? result : undefined));
     contents.once("render-process-gone", () => stopped());
     contents.once("destroyed", () => stopped());
@@ -148,15 +182,17 @@ export function createAppTab(app: TabApp) {
       } catch {
         if (current === session) await close();
         throw new Error(
-          app.id === "hyperframes"
-            ? "Could not start HyperFrames. Check your connection and try again."
-            : app.id === "plannotator"
-              ? "Could not start Plannotator. Check your connection and try again."
-              : app.id === "opencode"
-                ? "Could not start OpenCode. Check your connection and try again."
-                : app.id === "drawdb"
-                  ? "Could not open drawDB. Check your connection and try again."
-                  : "Could not open World Monitor. Check your connection and try again.",
+          "name" in app
+            ? `Could not start ${app.name}. Try again.`
+            : app.id === "hyperframes"
+              ? "Could not start HyperFrames. Check your connection and try again."
+              : app.id === "plannotator"
+                ? "Could not start Plannotator. Check your connection and try again."
+                : app.id === "opencode"
+                  ? "Could not start OpenCode. Check your connection and try again."
+                  : app.id === "drawdb"
+                    ? "Could not open drawDB. Check your connection and try again."
+                    : "Could not open World Monitor. Check your connection and try again.",
         );
       }
     },

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
   adaptedChange,
   adaptationFor,
@@ -131,6 +132,9 @@ export interface EditorSourceStatus {
   readonly rollbackUnavailableReason?: string;
   readonly preview: boolean;
   readonly previewing: boolean;
+  /** Both an unmodified build and a kept edition are on disk, so the two can be compared. */
+  readonly canViewOriginal?: boolean;
+  readonly viewingOriginal?: boolean;
   readonly building?: boolean;
   readonly buildAction?: "prepare" | "preview" | "upgrade";
   readonly buildStartedAt?: number;
@@ -168,6 +172,10 @@ export interface EditorSourceEditionsOptions {
   /** A first build moves from download to install to build; null when the job ends. */
   readonly onStage?: (app: string, stage: GetStage | null, startedAt: number) => void;
   readonly basePatchesDir?: (id: string) => string | undefined;
+  /** The unmodified build shipped inside the app, for editors that have one. */
+  readonly bundledStock?: (
+    id: string,
+  ) => { readonly dir: string; readonly verifyAsset?: VerifyAsset } | undefined;
   readonly skylineIdentityReady?: () => boolean;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
   readonly env?: NodeJS.ProcessEnv;
@@ -330,13 +338,17 @@ const repairMarker = ".agent-native-repair";
 
 async function markMissingBinding(workspace: string, file: string) {
   const modules = NodePath.join(workspace, "node_modules");
-  if (file !== NodePath.normalize(file) || !file.startsWith(modules + NodePath.sep)) return;
+  if (file !== NodePath.normalize(file)) return;
   await checkDirectory(modules);
+  // A compiler may report /private/var for a workspace opened through /var.
+  // Check the real managed directory without resolving the missing file itself.
+  const root = file.startsWith(modules + NodePath.sep) ? modules : await NodeFSP.realpath(modules);
+  if (!file.startsWith(root + NodePath.sep)) return;
   if (await exists(file)) return;
   // Yarn Classic can publish its integrity file even if an extracted cache entry lost its binding.
   // Mark just this installation. The next successful staged replacement drops the marker with it.
   await NodeFSP.writeFile(NodePath.join(modules, repairMarker), "", { flag: "wx" });
-  const relative = NodePath.relative(modules, file).split(NodePath.sep).join("/");
+  const relative = NodePath.relative(root, file).split(NodePath.sep).join("/");
   return /^(?:.*\/node_modules\/)?@rollup\/rollup-([a-z0-9-]+)\/rollup\.\1\.node$/.test(relative);
 }
 
@@ -461,11 +473,15 @@ async function loadReviewedPatch(
     !spec.additionalReviewedPatches?.some((p) => p.sha256 === digest)
   )
     return;
-  const reviewed = NodePath.join(dir, "reviewed");
+  const packaged = packageForPatch(spec.id, digest);
+  if (packaged && packaged.manifest.base !== spec.revision) return;
+  const reviewed = NodePath.join(dir, packaged?.id ?? "reviewed");
   if (!(await exists(reviewed))?.isDirectory()) return;
   const file = NodePath.join(
     reviewed,
-    (digest === spec.reviewedPatchSha256 ? spec.revision : digest) + ".patch",
+    packaged
+      ? "changes.patch"
+      : (digest === spec.reviewedPatchSha256 ? spec.revision : digest) + ".patch",
   );
   const info = await exists(file);
   if (!info?.isFile() || info.nlink !== 1 || info.size > maxPatch) return;
@@ -570,6 +586,9 @@ export function createEditorSourceEditions(
   const cargoHome = NodePath.join(root, "cargo-home");
   const fontsBase = NodePath.join(root, "fonts");
   const previewing = new Set<string>();
+  // Serves the unmodified build in place of the kept edition. Never written to disk:
+  // comparing never moves, deletes or rebuilds an edition, and a restart shows the kept one.
+  const showingOriginal = new Set<string>();
   // Status and protocol reads recreate appManager. Dismissing the warning
   // doesn't repair a build, so remember the broken selection across reads.
   const failedSelections = new Map<string, string>();
@@ -1854,7 +1873,8 @@ export function createEditorSourceEditions(
                 () => false,
               )
             : false;
-          if (!stockOk) {
+          // The Angular build reads the workspace, so it is the original only at the base tree.
+          if (!stockOk && (await repo.snapshot()) === (await repo.baseTree())) {
             const stock = await trackJob("prepare", async () =>
               repo.build(await repo.baseTree(), undefined, []),
             );
@@ -2248,6 +2268,7 @@ export function createEditorSourceEditions(
           await refresh(repo.workspace);
         }
         previewing.delete(id);
+        showingOriginal.delete(id);
       } finally {
         untrack();
       }
@@ -2511,6 +2532,7 @@ export function createEditorSourceEditions(
         } else {
           await publish(state, { ...state, preview: candidate });
           previewing.add(id);
+          showingOriginal.delete(id);
         }
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {
@@ -2534,9 +2556,13 @@ export function createEditorSourceEditions(
       try {
         await publish(state, { ...state, preview: candidate });
         previewing.add(id);
-        return await save();
+        showingOriginal.delete(id);
+        const installed = await save();
+        await cloneOriginal().catch(() => undefined);
+        return installed;
       } catch (error) {
         previewing.delete(id);
+        showingOriginal.delete(id);
         await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
         throw error;
       }
@@ -2559,6 +2585,7 @@ export function createEditorSourceEditions(
       }
       await keep(state, shown);
       previewing.delete(id);
+      showingOriginal.delete(id);
       return status();
     }
     async function keep(state: State, shown: Edition) {
@@ -2600,6 +2627,7 @@ export function createEditorSourceEditions(
       });
       await history.unstage().catch(() => undefined);
       previewing.delete(id);
+      showingOriginal.delete(id);
       return status();
     }
 
@@ -2643,6 +2671,7 @@ export function createEditorSourceEditions(
         skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
       });
       previewing.delete(id);
+      showingOriginal.delete(id);
       return status();
     }
 
@@ -2782,6 +2811,17 @@ export function createEditorSourceEditions(
         await remember(installed, nextRef, "reviewed");
         await refresh(stage);
       }
+    }
+
+    // A Desktop release can change the bundled native patch while the editor keeps its
+    // version, so the package update never runs. The kept edition then misses guest fixes.
+    async function nativeBaseChanged() {
+      const state = await read();
+      if (!state?.saved || state.preview || state.pendingTree) return false;
+      if (state.active.revision !== spec.revision || state.skipAutomatic === spec.revision)
+        return false;
+      const base = await loadBasePatches(spec, basePatchesDir(id)).catch(() => undefined);
+      return !!base && state.active.basePatchDigest !== base.digest;
     }
 
     function checkoutVersion(ref: Checkout): string | undefined {
@@ -2937,6 +2977,7 @@ export function createEditorSourceEditions(
           serial(id, async () => {
             await publish(state, nextState, { deferCleanup: true });
             previewing.delete(id);
+            showingOriginal.delete(id);
           }),
         revert: () =>
           serial(id, async () => {
@@ -2981,6 +3022,9 @@ export function createEditorSourceEditions(
         ...(rb.reason ? { rollbackUnavailableReason: rb.reason } : {}),
         preview: !!state?.preview,
         previewing: previewing.has(id) && !!state?.preview,
+        ...(state?.saved && !(previewing.has(id) && state.preview) && hasOriginal(state)
+          ? { canViewOriginal: true, ...(showingOriginal.has(id) ? { viewingOriginal: true } : {}) }
+          : {}),
         ...(job ? { building: true, buildAction: job.action, buildStartedAt: job.startedAt } : {}),
         coldBuild,
         ...(lastBuild ? { lastBuild } : {}),
@@ -3028,6 +3072,95 @@ export function createEditorSourceEditions(
       return { verifyAsset: await posthogAssets.ready };
     }
 
+    function hasOriginal(state: State) {
+      if (state.stock) return state.stock.sourceDigest !== state.saved?.sourceDigest;
+      return !!options.bundledStock?.(id);
+    }
+
+    // The first install is the unmodified build. A clone keeps it as the original
+    // after later edits replace it, without a second build or a shared directory.
+    async function cloneOriginal() {
+      const state = await read();
+      if (!state?.saved || state.stock || options.bundledStock?.(id)) return;
+      const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "edition-"));
+      const stock: Edition = { ...state.saved, id: NodePath.basename(stage) };
+      try {
+        await NodeFSP.cp(paths.dir(state.saved), stage, {
+          recursive: true,
+          mode: NodeFSP.constants.COPYFILE_FICLONE,
+        });
+        await verify(stock);
+        await publish(state, { ...state, stock });
+      } catch (error) {
+        await NodeFSP.rm(stage, { recursive: true, force: true });
+        throw error;
+      }
+    }
+
+    // Most editors build from their workspace, which holds the user's edits. Build the
+    // original once from a private checkout at the base tree instead.
+    async function ensureOriginal() {
+      const state = await read();
+      if (!state?.saved || state.stock || state.preview || state.pendingTree) return false;
+      if (options.bundledStock?.(id)) return false;
+      const repo = checkout(state.active);
+      if (!(await repo.prepared())) return false;
+      await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(paths.appDir, "original-"));
+      const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
+      await fetchRepo(temp.path, repo.workspace, state.active.revision);
+      await writeExcludeAndGuide(temp.path);
+      await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
+      const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
+      const base = await isolated.baseTree();
+      if (base !== root) await isolated.replace(root, base);
+      const stock = await isolated.build(base, undefined, []);
+      try {
+        await publish(state, { ...state, stock });
+      } catch (error) {
+        await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
+        throw error;
+      }
+      return true;
+    }
+
+    async function originalDist(state: State): Promise<EditorActiveDist | undefined> {
+      if (state.stock) {
+        const verified = await forServing(state.stock).catch(() => undefined);
+        const activeVersion = checkoutVersion(state.active);
+        if (verified)
+          return {
+            ...verified,
+            dir: paths.dist(state.stock),
+            id: state.stock.id,
+            preview: false,
+            ...(activeVersion ? { version: activeVersion } : {}),
+          };
+      }
+      const bundled = options.bundledStock?.(id);
+      return bundled
+        ? {
+            dir: bundled.dir,
+            id: "default",
+            preview: false,
+            version: spec.version,
+            ...(bundled.verifyAsset ? { verifyAsset: bundled.verifyAsset } : {}),
+          }
+        : undefined;
+    }
+
+    async function viewOriginal(original: boolean) {
+      if (!original) {
+        showingOriginal.delete(id);
+        return status();
+      }
+      const state = await read();
+      if (!state?.saved || (previewing.has(id) && state.preview) || !(await originalDist(state))) {
+        throw new Error(`The original ${spec.name} is not on this computer.`);
+      }
+      showingOriginal.add(id);
+      return status();
+    }
+
     async function activeDist(): Promise<EditorActiveDist | undefined> {
       const warn = (key: string) => {
         if (failedSelections.get(id) === key) return;
@@ -3055,6 +3188,12 @@ export function createEditorSourceEditions(
         }
         options.onFallback?.(spec.name);
         previewing.delete(id);
+        showingOriginal.delete(id);
+      }
+      if (showingOriginal.has(id) && state.saved) {
+        const original = await originalDist(state);
+        if (original) return original;
+        showingOriginal.delete(id);
       }
       const candidates: ReadonlyArray<readonly [Edition | undefined, string | undefined]> = [
         [state.saved, activeVersion],
@@ -3062,7 +3201,9 @@ export function createEditorSourceEditions(
           state.saved ? state.previous : undefined,
           state.prior ? checkoutVersion(state.prior) : activeVersion,
         ],
-        [state.stock, activeVersion],
+        // Only the Angular stock build stands in for a missing kept edition. Other stock
+        // builds exist for comparing, and those editors fall back to their website.
+        [spec.kind === "node-angular" ? state.stock : undefined, activeVersion],
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
@@ -3194,10 +3335,13 @@ export function createEditorSourceEditions(
       saveCheckpoint,
       restoreCheckpoint,
       upgrade,
+      nativeBaseChanged,
       inspectPackageStatus,
       preparePackageRollback,
       reconcilePackageRollback,
       status,
+      viewOriginal,
+      ensureOriginal,
       activeDist,
     };
   }
@@ -3206,6 +3350,8 @@ export function createEditorSourceEditions(
     registerModProposalHost(NodePath.join(root, id), () => appManager(id).proposalHost());
 
   const queues = new Map<string, Promise<unknown>>();
+  // One background attempt per app and launch. A failed build is not retried on every read.
+  const originalAttempts = new Set<string>();
   function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
     const prev = queues.get(id) ?? Promise.resolve();
     const next = prev.catch(() => undefined).then(fn);
@@ -3274,6 +3420,7 @@ export function createEditorSourceEditions(
     restoreCheckpoint: (id: string, checkpointId: string) =>
       serial(id, () => appManager(id).restoreCheckpoint(checkpointId)),
     upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
+    nativeBaseChanged: (id: string) => serial(id, () => appManager(id).nativeBaseChanged()),
     inspectPackageStatus: (
       id: string,
       context: { readonly version: string; readonly previousVersion?: string },
@@ -3287,6 +3434,18 @@ export function createEditorSourceEditions(
       context: { readonly fromVersion: string; readonly toVersion: string },
     ) => serial(id, () => appManager(id).reconcilePackageRollback(context)),
     status: (id: string) => appManager(id).status(),
+    viewOriginal: (id: string, original: boolean) =>
+      serial(id, () => appManager(id).viewOriginal(original)),
+    ensureOriginal: (id: string) => {
+      if (originalAttempts.has(id) || !resolveSpec(id)) return Promise.resolve();
+      return serial(id, async () => {
+        if (originalAttempts.has(id)) return;
+        const attempted = await appManager(id)
+          .ensureOriginal()
+          .catch(() => true);
+        if (attempted) originalAttempts.add(id);
+      });
+    },
     activeDist: (id: string) => appManager(id).activeDist(),
   };
 }

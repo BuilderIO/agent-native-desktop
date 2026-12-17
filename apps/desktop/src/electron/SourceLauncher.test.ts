@@ -1,3 +1,8 @@
+import {
+  simpleSidebar as sidebar,
+  agentInbox as inbox,
+  browserElementPicker as picker,
+} from "./PackagedT3.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
@@ -9,23 +14,21 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
 import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
-import picker from "./reviewed-t3/browser-element-picker.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
-import inbox from "./reviewed-t3/inbox.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
 import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json" };
 import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json" };
 import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json" };
-import sidebar from "./reviewed-t3/simple-sidebar.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
+import { checkBundledStock, writeStockManifest } from "./EditorStock.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
@@ -1063,6 +1066,58 @@ it("warns once and serves the verified earlier build across status, document and
   }
 });
 
+it("opens a verified release build before any source setup and refuses a mismatched one", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stock-"));
+  const id = "squoosh";
+  const dir = NodePath.join(root.path, "resources", "editor-defaults", id);
+  const files = { "index.html": "<p>stock</p>", "app.js": "stock()", "c/d e.js": "nested()" };
+  await NodeFSP.mkdir(NodePath.join(dir, "c"), { recursive: true });
+  for (const [name, text] of Object.entries(files))
+    await NodeFSP.writeFile(NodePath.join(dir, name), text);
+  const spec = editorSourceById(id)!;
+  const manifest = (version: string) => writeStockManifest(dir, { ...spec, version });
+  manifest(spec.version);
+  expect(checkBundledStock(dir, spec)).toBe(3);
+  const resources = Object.getOwnPropertyDescriptor(process, "resourcesPath");
+  Object.defineProperty(process, "resourcesPath", {
+    value: NodePath.join(root.path, "resources"),
+    configurable: true,
+  });
+  const app = createSourceLauncher(NodePath.join(root.path, "profile"));
+  const packages = createLauncherPackages(root.path, "t3code://app", [], Date.now, {
+    resolveEdition: app.editorEdition,
+  });
+  const read = (file = "") =>
+    packages.serve(new Request("t3code://" + id + ".artcraft.invalid/" + file));
+  try {
+    await expect(app.handle({ action: "editorStatus", id })).resolves.toMatchObject({
+      prepared: false,
+      saved: false,
+      editionUrl: "t3code://squoosh.artcraft.invalid/",
+    });
+    expect(await (await read()).text()).toContain("stock");
+    expect(await (await read("app.js")).text()).toBe("stock()");
+    expect(await (await read("c/d%20e.js")).text()).toBe("nested()");
+    await NodeFSP.writeFile(NodePath.join(dir, "app.js"), "tampered()");
+    expect((await read("app.js")).status).toBe(404);
+    expect((await read("stock.json")).status).toBe(404);
+    expect(() => checkBundledStock(dir, spec)).toThrow("app.js");
+    await NodeFSP.rm(NodePath.join(dir, "stock.json"));
+    manifest("0.0.0-other");
+    const status = await app.handle({ action: "editorStatus", id });
+    expect(status).not.toHaveProperty("editionUrl");
+    expect(await app.editorEdition(id)).toBeUndefined();
+    await expect(
+      NodeFSP.access(NodePath.join(root.path, "profile", "editor-source", id)),
+    ).rejects.toThrow();
+  } finally {
+    packages.close();
+    await app.dispose();
+    if (resources) Object.defineProperty(process, "resourcesPath", resources);
+    else Reflect.deleteProperty(process, "resourcesPath");
+  }
+});
+
 it("can quit while the fallback warning is open", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "quit-"));
   await damagedEdition(root.path, "excalidraw");
@@ -1186,6 +1241,11 @@ it("checks source drafts without setup, approval, or preview and never returns f
     hasProposal: true,
     proposalStamp: expect.any(String),
   });
+  await NodeFSP.rename(NodePath.join(folder, "mod.json"), NodePath.join(folder, "listing.json"));
+  const listing = await app.handle({ ...request, workspace: app.root });
+  expect(listing).toMatchObject({ hasProposal: true, proposalStamp: expect.any(String) });
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), "another tile");
+  expect(await app.handle({ ...request, workspace: app.root })).not.toEqual(listing);
   desktop.diff
     .mockResolvedValueOnce("earlier edit")
     .mockResolvedValueOnce("earlier edit")
@@ -2688,6 +2748,28 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     launcher.handle({ action: "modSubmit", id: "t3", workspace, reviewedDigest }, owner);
   try {
     const first = (await open()) as { proposalDigest: string };
+    const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
+    await expect(
+      launcher.handle({
+        action: "modProposal",
+        id: "t3",
+        workspace,
+        listingEdit,
+        reviewedDigest: first.proposalDigest,
+      }),
+    ).rejects.toThrow("Open the listing");
+    await expect(
+      launcher.handle(
+        {
+          action: "modSubmit",
+          id: "t3",
+          workspace,
+          listingEdit,
+          reviewedDigest: first.proposalDigest,
+        },
+        owner,
+      ),
+    ).rejects.toThrow("Open the listing");
     expect(calls).toEqual([]);
     await submit(first.proposalDigest);
     expect(calls).toEqual(["POST online"]);

@@ -38,7 +38,7 @@ function useAppearanceMod() {
     id: "independent-theme" as const,
     name: gt("Match launcher theme"),
     summary: gt("Follow the launcher’s light or dark appearance."),
-    defaultOn: true,
+    inverted: true,
   };
 }
 
@@ -72,15 +72,15 @@ export function EditorModStore(props: Props) {
       id,
       name: m(name),
       summary: m(summary),
-      defaultOn: false,
+      inverted: false,
     })),
     ...(app.id === "figcraft" && app.web && tab?.url.endsWith("//figcraft.artcraft.invalid/")
       ? [
           {
             id: "original-tabs" as const,
-            name: gt("Use Agent Native tabs"),
+            name: gt("Use Agent-Native tabs"),
             summary: gt("Open each file in a tab at the top of the launcher."),
-            defaultOn: true,
+            inverted: true,
           },
         ]
       : []),
@@ -112,19 +112,21 @@ export function EditorModStore(props: Props) {
   const selectedId = requested?.id ?? (t3 && currentT3Revision(selected, reviewed)?.id) ?? selected;
   const listing = listings.find(({ item }) => item.id === selectedId);
   const custom =
-    selected === "tools" || !!(t3?.requested && !requested && (!reviewed.loading || t3.privateMod));
+    selected === "tools" ||
+    !!t3?.review ||
+    !!(t3?.requested && !requested && (!reviewed.loading || t3.privateMod));
   const detail = mods.find((mod) => mod.id === selected);
   const browsing = !custom && !listing && !detail;
   const title = gt("{name} mods", { name: app.name });
-  function optionActions({ id, name, defaultOn }: (typeof mods)[number]) {
-    const installed = !!library.installed[app.id]?.mods.includes(id) !== defaultOn;
+  function optionActions({ id, name, inverted }: (typeof mods)[number]) {
+    const installed = !!library.installed[app.id]?.mods.includes(id) !== inverted;
     return {
       installedStatus: installed && <InstalledMod />,
       action: (
         <ModAction
           name={name}
           installed={installed}
-          onChange={(enable) => toggleMod(app.id, id, enable !== defaultOn)}
+          onChange={(enable) => toggleMod(app.id, id, enable !== inverted)}
         />
       ),
     };

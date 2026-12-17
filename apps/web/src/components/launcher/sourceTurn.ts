@@ -6,17 +6,29 @@ export type SourceDigest = { digest: string | null; stamp: string | undefined };
 // The outgoing message survives draft promotion. Keep only digests, never patches or replies.
 const baselines = new Map<
   string,
-  SourceDigest & { id: string; prepared: boolean; workspace: string; at: number }
+  SourceDigest & {
+    id: string;
+    prepared: boolean;
+    workspace: string;
+    thread: string | undefined;
+    at: number;
+    listingRequested: boolean;
+  }
 >();
 // Prepared checkouts stay the source target for follow-up turns in the same editor chat. Closing
 // or switching the editor ends that chat, and a recorded thread must match the caller's.
 const preparedCheckouts = new Map<string, { workspace: string; thread: string | undefined }>();
 let watching = false;
-const saved = new Map<string, number>();
-// Orders baselines and saves without relying on distinct clock readings.
+// How each turn's own build ended. A save credits only the request that made it, never another
+// turn on the same checkout that settled while it ran. A rejected save lost to a newer change.
+const outcomes = new Map<string, "saved" | "rejected">();
+// Baseline reads still waiting on the checkout lock after their turn was sent.
+const lateReads = new Map<
+  string,
+  { id: string; workspace: string; thread: string | undefined; done: Promise<void> }
+>();
+// Orders baselines without relying on distinct clock readings.
 let clock = 0;
-
-const key = (id: string, workspace: string) => JSON.stringify([id, workspace]);
 
 export async function readSourceDigest(
   id: string,
@@ -36,6 +48,7 @@ export async function rememberSourceDraft(
   preparedApp?: string,
   known?: SourceDigest,
   thread?: string,
+  listingRequested = false,
 ) {
   const editor = visibleChatEditor();
   const followUp = !preparedApp && editor ? preparedSourceCheckout(editor, thread) : null;
@@ -50,34 +63,64 @@ export async function rememberSourceDraft(
       for (const app of preparedCheckouts.keys()) if (app !== active) preparedCheckouts.delete(app);
     });
   }
-  // A long build can hold the checkout lock. Send without waiting: a late read may
-  // already include this turn's edits, so the baseline stays unknown unless the
-  // caller read it before sending.
+  // A long build of this app holds the checkout lock, so the read may wait for it. Send without
+  // waiting: a late read may already include this turn's edits, so it only counts once it finds
+  // the checkout clean, which no edit of this turn can produce. Otherwise the baseline stays unknown,
+  // and the turn still counts as the chat's latest, so an earlier clean turn never decides for it.
+  const remember = (digest: SourceDigest | null) => {
+    baselines.set(messageId, {
+      id,
+      workspace: checkout,
+      prepared,
+      listingRequested,
+      digest: digest?.digest ?? null,
+      stamp: digest?.stamp,
+      thread,
+      at,
+    });
+  };
+  const at = ++clock;
+  lateReads.delete(messageId);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const before =
-    known ??
-    (await Promise.race([
-      readSourceDigest(id, checkout),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), 1500);
-      }),
-    ]).finally(() => clearTimeout(timer)));
-  if (!before && !prepared) {
-    baselines.delete(messageId);
-    return;
+  const read = known ? Promise.resolve(known) : readSourceDigest(id, checkout);
+  const before = await Promise.race([
+    read,
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), 1500);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  remember(before ?? null);
+  if (before === undefined) {
+    const done = read.then((digest) => {
+      if (lateReads.get(messageId)?.done !== done) return;
+      lateReads.delete(messageId);
+      if (digest?.digest === "" && baselines.get(messageId)?.digest === null) remember(digest);
+    });
+    lateReads.set(messageId, { id, workspace: checkout, thread, done });
   }
-  baselines.set(messageId, {
-    id,
-    workspace: checkout,
-    prepared,
-    digest: before?.digest ?? null,
-    stamp: before?.stamp,
-    at: ++clock,
-  });
   if (baselines.size > 32) {
     const oldest = baselines.keys().next().value;
-    if (oldest) baselines.delete(oldest);
+    if (oldest) {
+      baselines.delete(oldest);
+      outcomes.delete(oldest);
+    }
   }
+}
+
+// Waits for this chat's baseline reads on this checkout that outlived the send, so a decision sees
+// their result. Reads of other apps or chats never hold it.
+export async function settledSourceTurns(id: string, workspace: string, thread?: string) {
+  await Promise.all(
+    [...lateReads.values()]
+      .filter(
+        (read) => read.id === id && read.workspace === workspace && sameThread(read.thread, thread),
+      )
+      .map((read) => read.done),
+  );
+}
+
+function sameThread(recorded: string | undefined, thread: string | undefined) {
+  return !recorded || !thread || recorded === thread;
 }
 
 export function sourceBaseline(messageId: string, id: string, workspace: string) {
@@ -95,19 +138,25 @@ export function preparedSourceCheckout(id: string, thread?: string) {
   return entry && (!entry.thread || !thread || entry.thread === thread) ? entry.workspace : null;
 }
 
-// The digest the checkout had before its most recent turn, or null when no turn recorded one.
-export function latestSourceDigest(id: string, workspace: string) {
-  let latest: { digest: string | null; at: number } | undefined;
-  for (const entry of baselines.values())
-    if (entry.id === id && entry.workspace === workspace && (!latest || entry.at > latest.at))
-      latest = entry;
-  return latest?.digest ?? null;
+// The chat's most recent turn on this checkout and the digest it started from. A recorded thread
+// must match the caller's, so another chat's turn never decides or takes credit for this build.
+export function latestSourceTurn(id: string, workspace: string, thread?: string) {
+  let latest: { messageId: string; digest: string | null; at: number } | undefined;
+  for (const [messageId, entry] of baselines)
+    if (
+      entry.id === id &&
+      entry.workspace === workspace &&
+      sameThread(entry.thread, thread) &&
+      (!latest || entry.at > latest.at)
+    )
+      latest = { messageId, digest: entry.digest, at: entry.at };
+  return latest ?? null;
 }
 
-export function noteSourceSaved(id: string, workspace: string) {
-  saved.set(key(id, workspace), ++clock);
+export function noteSourceOutcome(messageId: string | undefined, outcome: "saved" | "rejected") {
+  if (messageId && baselines.has(messageId)) outcomes.set(messageId, outcome);
 }
 
-export function sourceSavedSince(id: string, workspace: string, at: number) {
-  return (saved.get(key(id, workspace)) ?? 0) > at;
+export function sourceOutcome(messageId: string) {
+  return outcomes.get(messageId);
 }

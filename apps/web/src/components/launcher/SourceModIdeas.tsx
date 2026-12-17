@@ -1,7 +1,8 @@
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorPatchIntents } from "@agent-native/shell/editorSources";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import {
-  ArrowUpRightIcon,
+  ApertureIcon,
   AudioLinesIcon,
   BracesIcon,
   BrushIcon,
@@ -19,7 +20,6 @@ import {
   StarIcon,
   TableIcon,
 } from "lucide-react";
-import { Button } from "../ui/button";
 
 const ideas = new Map(
   Object.entries({
@@ -67,6 +67,16 @@ const ideas = new Map(
         patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions: editorPatchIntents.photocraft,
+      },
+      {
+        name: msg("Darkroom Layout"),
+        patchSha256: "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
+        patchSummary: msg(
+          "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+        ),
+        icon: ApertureIcon,
+        instructions:
+          "Add a floating Darkroom workspace and open on it once: fill the canvas edge to edge beneath a compact single-row dark header, a thin translucent info bar, floating rounded translucent Layers and Color Adjustments cards, and a separate narrow single-column tool rail at the far right, with restrained pink accents. Keep every real tool, adjustment layer, undo step, shortcut, and workspace switch working so Essentials is one click away.",
       },
       {
         name: msg("Masked adjustment"),
@@ -140,13 +150,12 @@ const ideas = new Map(
       },
       {
         name: msg("Fixed Dark Mode"),
-        patchSha256: "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
+        patchSha256: sourcePackages["excalidraw-dark"].patchId,
         patchSummary: msg(
           "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
         ),
         icon: MoonIcon,
-        instructions:
-          "Follow the host color scheme in the embedded editor. Flip the board with invert(100%) hue-rotate(180deg) so white becomes true black and images stay un-inverted. In dark mode the color picker hex input shows and accepts the displayed color. Preserve saved colors and exports.",
+        instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
         name: msg("Editable tables"),
@@ -174,24 +183,22 @@ const ideas = new Map(
       {
         name: msg("All Tasks"),
         capture: "super-productivity-alltasks" as const,
-        patchSha256: "968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
+        patchSha256: sourcePackages["super-productivity-alltasks"].patchId,
         patchSummary: msg(
           "See every task across Inbox, projects and backlog in one filterable master list.",
         ),
         icon: ListChecksIcon,
-        instructions:
-          "Add an All Tasks view in the left navigation that brings Inbox, every project and backlog tasks into one master list with Overdue, Deadlines, Today, Unscheduled and High Priority filter chips, project pills, search and one-click Plan Today.",
+        instructions: sourcePackages["super-productivity-alltasks"].manifest.metadata.intent,
       },
       {
         name: msg("Overdue Fresh Start"),
         capture: "super-productivity-freshstart" as const,
-        patchSha256: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+        patchSha256: sourcePackages["super-productivity-freshstart"].patchId,
         patchSummary: msg(
           "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
         ),
         icon: RefreshCwIcon,
-        instructions:
-          "Add a Fresh Start triage bar for overdue tasks that defaults bulk actions to soft-planned tasks only, never silently changes hard deadlines, scheduled times, reminders or repeat rules, lets me explicitly select tasks with clear counts and provides instant Undo.",
+        instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
       },
     ],
   }),
@@ -208,43 +215,4 @@ export function editorPatchIdea(appId: string, sha256?: string) {
     if ("patchSummary" in idea && !("patchSha256" in idea)) return idea;
   }
   return null;
-}
-
-export function SourceModIdeas({
-  appId,
-  appName,
-  onChoose,
-}: {
-  appId: string;
-  appName: string;
-  onChoose: (idea: { name: string; instructions: string }) => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const options = ideas.get(appId);
-  if (!options) return null;
-  return (
-    <section className="space-y-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{gt("Draft with agent")}</h3>
-      {options.map(({ name, icon: Icon, instructions }) => (
-        <Button
-          key={instructions}
-          size="compact"
-          variant="ghost"
-          className="w-full justify-start"
-          onClick={() =>
-            onChoose({
-              name: m(name),
-              // Draft rows use the first line of the prompt as their title.
-              instructions: `${m(name)} · ${appName}\n\nEdit the local app source to implement this mod. ${instructions}\n\nFollow the workspace instructions, reuse native controls and keep unrelated changes intact. Leave the diff for my review. Do not commit, publish or deploy.`,
-            })
-          }
-        >
-          <Icon />
-          <span className="ms-1 flex-1 truncate text-left">{m(name)}</span>
-          <ArrowUpRightIcon className="text-muted-foreground" />
-        </Button>
-      ))}
-    </section>
-  );
 }

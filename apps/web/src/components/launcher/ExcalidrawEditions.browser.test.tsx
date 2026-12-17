@@ -81,7 +81,7 @@ it("refreshes an occupied local editor once after Get and waits for the new gues
   expect(mocks.updated).not.toHaveBeenCalled();
   ready(guest);
   ready(guest);
-  expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "0.18.1");
+  expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "0.18.1", true);
 });
 
 it("moves a website tab to the saved local edition without pending mods", async () => {
@@ -106,6 +106,6 @@ it("moves a website tab to the saved local edition without pending mods", async 
     }),
   );
   await vi.waitFor(() =>
-    expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "2"),
+    expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "2", true),
   );
 });

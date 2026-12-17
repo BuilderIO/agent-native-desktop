@@ -1,6 +1,8 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT } from "gt-react";
 import {
   canLaunch,
@@ -24,8 +26,11 @@ function scope(app: Listing) {
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
+  if (isLocalWebId(app.id)) return "local";
   if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
+    if (app.id === "zed") return "zed";
+    if (app.id === "ghostty") return "ghostty";
     if (app.id === "dbeaver") return "sql";
     if (app.id === "appflowy") return "documents";
     return app.id === "mailspring" ? "mailspring" : "native";
@@ -73,8 +78,26 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt(
           "Mods run in a local copy. Save your file before switching from the website, then reopen it.",
         );
+      case "zed":
+        return gt(
+          "Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.",
+        );
+      case "ghostty":
+        return gt(
+          "Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
+        );
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
+      case "local":
+        if ("id" in app && app.id === "openclaw")
+          return gt(
+            "OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.",
+          );
+        if ("id" in app && app.id === "memos")
+          return gt(
+            "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
+          );
+        return gt("Runs locally in a private folder on this Mac.");
       case "git":
         return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":
@@ -93,7 +116,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "editor":
         if ("id" in app && app.id === t3App.id)
           return gt(
-            "The embedded T3 uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            "The embedded {appName} uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            { appName: T3_APP_NAME },
           );
         if ("id" in app && app.id === "opencode")
           return gt("OpenCode runs a local server and web client with a separate profile.");

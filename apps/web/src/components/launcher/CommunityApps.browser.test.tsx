@@ -304,10 +304,14 @@ it("keeps a submitted draft visible without Submit while its status cannot be re
   );
   await expect.element(screen.getByText("Keep the current panel in view.")).toBeVisible();
   await expect.element(page.getByRole("alert")).toHaveTextContent("Could not reach mod review.");
-  expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: "Publish draft" }).query()).toBeNull();
   // The disclosure stays readable: what is private, and what would be shared.
   await expect
-    .element(page.getByText("Review is private. Publishing requires a public GitHub repository."))
+    .element(
+      page.getByText(
+        "Only reviewers will receive this draft. Publishing on GitHub is a separate step.",
+      ),
+    )
     .toBeVisible();
   await page.getByText("What will be shared").click();
   expect(document.querySelector("details[open] pre")?.textContent).toContain(
@@ -345,7 +349,7 @@ it("requires review of the selected change and shows a blocked submission", asyn
   );
   await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
-  const submit = page.getByRole("button", { name: "Submit for review" });
+  const submit = page.getByRole("button", { name: "Publish draft" });
   await expect.element(submit).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
   expect(page.getByRole("button", { name: "Share with team" }).query()).toBeNull();
@@ -368,6 +372,67 @@ it("requires review of the selected change and shows a blocked submission", asyn
   await expect.element(screen.getByText("Focus mode")).not.toBeInTheDocument();
   await expect.element(screen.getByText(/Remove private content/)).not.toBeInTheDocument();
   await expect.element(submit).not.toBeInTheDocument();
+});
+
+it("saves local details, then submits exactly the updated mod once for private review", async () => {
+  const workspace = "/fixture/posthog";
+  const modDraft = {
+    mod: { app: "posthog", base: listing.revision, patch: "+ Use flat buttons" },
+    listing: {
+      title: "Simple buttons",
+      summary: "Remove the raised effect.",
+      screenshots: listing.tiles,
+      extras: { icon: "🎯" },
+    },
+  };
+  const listingEdit = { title: "Quiet buttons", summary: "Use thin outlines.", icon: "🪶" };
+  const revised = {
+    ...modDraft,
+    listing: {
+      ...modDraft.listing,
+      title: listingEdit.title,
+      summary: listingEdit.summary,
+      extras: { icon: listingEdit.icon },
+    },
+  };
+  const reviewedDigest = "b".repeat(64);
+  source
+    .mockReset()
+    .mockResolvedValueOnce({ modDraft, proposalDigest: "a".repeat(64) })
+    .mockResolvedValueOnce({ modDraft: revised, proposalDigest: reviewedDigest })
+    .mockResolvedValueOnce({ receipt: { id: "review-001", status: "pending" } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="posthog" workspace={workspace} />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Edit details" }).click();
+  const publish = screen.getByRole("button", { name: "Publish draft" });
+  expect(publish.query()).toBeNull();
+  await screen.getByRole("textbox", { name: "Name" }).fill(listingEdit.title);
+  await screen.getByRole("textbox", { name: "Icon" }).fill(listingEdit.icon);
+  await screen.getByRole("textbox", { name: "Description" }).fill(listingEdit.summary);
+  await screen.getByRole("button", { name: "Save details" }).click();
+  await expect.element(screen.getByText(listingEdit.title)).toBeVisible();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "modProposal",
+    id: "posthog",
+    workspace,
+    reviewedDigest: "a".repeat(64),
+    listingEdit,
+  });
+  await publish.click();
+  await expect.element(screen.getByText("Submitted for review")).toBeVisible();
+  expect(source).toHaveBeenCalledTimes(3);
+  expect(source).toHaveBeenLastCalledWith({
+    action: "modSubmit",
+    id: "posthog",
+    workspace,
+    reviewedDigest,
+  });
+  await expect.element(screen.getByText(/review-001/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
+  expect(publish.query()).toBeNull();
 });
 
 it("withdraws the displayed Store receipt only after confirmation and allows fresh review", async () => {
@@ -410,7 +475,7 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
     receiptId: "one",
   });
   await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Submit for review" }).click();
+  await screen.getByRole("button", { name: "Publish draft" }).click();
   await expect.element(screen.getByText("Submitted for review")).toBeVisible();
   await expect.element(withdraw).toBeEnabled();
 });
@@ -468,7 +533,7 @@ it.each([
   ["JSON Crack", "AykutSarac/jsoncrack.com"],
   ["StackEdit", "benweet/stackedit"],
   ["SVG-Edit", "SVG-Edit/svgedit"],
-  ["JS Paint", "1j01/jspaint"],
+  // JS Paint opens its website with no import: StoreInstall covers it.
   ["Graphviz Online", "dreampuf/GraphvizOnline"],
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",

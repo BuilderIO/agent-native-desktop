@@ -13,6 +13,7 @@ import {
   setAppearanceMode,
   setTheme,
 } from "~/hooks/useTheme";
+import { wcagContrast } from "culori/fn";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -101,24 +102,25 @@ it("retries the same editor after a failed first download without installing ext
     ]);
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
-    ).toEqual([]);
+    ).toEqual(["original-tabs"]);
     await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await expect
-      .element(screen.getByText("Agent Native adds document tabs to FigCraft."))
+      .element(screen.getByText("Agent-Native adds document tabs to FigCraft."))
       .toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const tabs = screen.getByRole("button", { name: "Manage Use Agent Native tabs" });
-    await expect.element(tabs).toBeEnabled();
-    await tabs.click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    const getTabs = screen.getByRole("button", { name: "Get Use Agent-Native tabs" });
+    const manageTabs = screen.getByRole("button", { name: "Manage Use Agent-Native tabs" });
+    await expect.element(getTabs).toBeEnabled();
+    await getTabs.click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
-    await expect
-      .element(screen.getByRole("button", { name: "Get Use Agent Native tabs" }))
-      .toBeEnabled();
+    await expect.element(manageTabs).toBeEnabled();
+    await manageTabs.click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await expect.element(getTabs).toBeEnabled();
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
   } finally {
@@ -161,7 +163,7 @@ it("links the unofficial T3 listing to the guest README and repository", async (
       </TooltipProvider>
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: /T3 View app/ }).click();
+  await screen.getByRole("button", { name: /T3 Code View app/ }).click();
   await expect.element(screen.getByText(/unofficial edition/)).toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "Project README" }))
@@ -227,7 +229,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
         /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
       );
     }
-    await expect.element(screen.getByRole("button", { name: "Get T3" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Get T3 Code" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
@@ -308,7 +310,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
           request.action === "communityList" ||
           request.action === "catalog" ||
           request.action === "reviewedList" ||
-          ((request.action === "editorStatus" || request.action === "editorPrepare") &&
+          (["editorStatus", "editorStock", "editorPrepare"].includes(request.action) &&
             request.id === "excalidraw"),
       ),
     ).toBe(true);
@@ -523,15 +525,15 @@ it("opens the Store on Discover with its four tabs and no duplicate My Apps butt
     .not.toBeInTheDocument();
 });
 
-it("sends each Discover See all link to its full list", async () => {
+it("sends each Discover View all link to its full list", async () => {
   await using screen = await renderStore("store");
-  await screen.getByRole("button", { name: "See all mods" }).click();
+  await screen.getByRole("button", { name: "View all mods" }).click();
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))
     .toHaveAttribute("aria-selected", "true");
   await screen.getByRole("tab", { name: "Discover" }).click();
   await screen
-    .getByRole("button", { name: /^See all .* apps$/ })
+    .getByRole("button", { name: /^View all .* apps$/ })
     .first()
     .click();
   await expect
@@ -560,8 +562,8 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
   try {
     await page.viewport(1100, 700);
     await using screen = await renderStore("home", entries, open);
-    const t3 = screen.getByRole("button", { name: "T3", exact: true });
-    const docs = screen.getByRole("button", { name: "Agent Native Docs", exact: true });
+    const t3 = screen.getByRole("button", { name: "T3 Code", exact: true });
+    const docs = screen.getByRole("button", { name: "Agent-Native Docs", exact: true });
     source.mockClear().mockReturnValueOnce(launch.promise).mockReturnValueOnce(retry.promise);
     await t3.click();
     await expect.element(t3).toHaveAttribute("aria-busy", "true");
@@ -606,7 +608,7 @@ it("keeps My Apps outside the Store tabs", async () => {
 it("keeps each Store listing free of badges and its limits on its page, on both tabs", async () => {
   await using screen = await renderStore("store");
   for (const [tab, name, scope, note] of [
-    ["Discover", /^T3 View app/, /^Run coding agents/, /native T3 Connect sign-in/],
+    ["Discover", /^T3 Code View app/, /^Run coding agents/, /native T3 Connect sign-in/],
     ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
     [
       "Discover",
@@ -655,7 +657,7 @@ it("keeps app rows stable when the local mod section is slow to load", async () 
       </GTProvider>,
     );
     const rows = screen.getByText("Creative tools", { exact: true });
-    await expect.element(screen.getByRole("button", { name: /T3 View app/ })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /T3 Code View app/ })).toBeVisible();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
     await expect.element(rows).toBeVisible();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
@@ -710,7 +712,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: /T3 View app/ }).click();
+    await screen.getByRole("button", { name: /T3 Code View app/ }).click();
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
     await expect.element(screen.getByText("No mods yet.")).not.toBeInTheDocument();
@@ -833,6 +835,9 @@ it("keeps the PhotoCraft download notice below the extension sheet and its Open 
         setTheme(mode);
       });
       await page.screenshot({ path: "test-results/photocraft-open-" + width + ".png" });
+      const get = sheet.getByRole("button", { name: "Get History wipe" });
+      const { color, backgroundColor } = getComputedStyle(get.element());
+      expect.soft(wcagContrast(color, backgroundColor), mode).toBeGreaterThanOrEqual(4.5);
       const button = open.element();
       const rect = button.getBoundingClientRect();
       expect(
@@ -862,7 +867,7 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await button(/T3 View app/).click();
+    await button(/T3 Code View app/).click();
     await screen.getByRole("tab", { name: "Overview" }).click();
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
@@ -881,7 +886,9 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
       .click();
     const image = page.getByRole("dialog").getByRole("img");
     await expect.element(image).toBeVisible();
-    expect(image.element().getAttribute("src")).toContain("photocraft-history-1");
+    expect(image.element().getAttribute("src")).toContain(
+      "photocraft-history/assets/preview-1.webp",
+    );
     await userEvent.keyboard("{Escape}");
     await button("Back to mods").click();
     await button("Back").click();
@@ -903,7 +910,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await button(/T3 View app/).click();
+    await button(/T3 Code View app/).click();
     await tab.click();
     expect(commands).toEqual([]);
     await button("Get Simple Sidebar").click();
@@ -922,7 +929,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     );
     await button("Cancel History wipe").click();
     await button("Back").click();
-    await button(/T3 View app/).click();
+    await button(/T3 Code View app/).click();
     await tab.click();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
@@ -936,11 +943,11 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect
       .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
       .toBeVisible();
-    await expect.element(button("Open T3")).toBeVisible();
-    await expect.element(button("Get T3")).not.toBeInTheDocument();
+    await expect.element(button("Open T3 Code")).toBeVisible();
+    await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
-    await expect.element(button("Open T3")).toBeVisible();
-    await button(/T3 View app/).click();
+    await expect.element(button("Open T3 Code")).toBeVisible();
+    await button(/T3 Code View app/).click();
     await tab.click();
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
@@ -983,24 +990,23 @@ it("features real workspace previews and drills into the chosen app category", a
     expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["t3", "excalidraw"]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  await screen.getByRole("button", { name: "See all Communication apps" }).click();
+  await screen.getByRole("button", { name: "View all Communication apps" }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Mail .*Framework .*GitHub stars/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail .*GitHub stars/ }))
     .toBeVisible();
-  await screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }).click();
+  await screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }).click();
   await expect
-    .element(screen.getByRole("heading", { name: "About Agent Native Mail" }))
+    .element(screen.getByRole("heading", { name: "About Agent-Native Mail" }))
     .toBeVisible();
   await expect
-    .element(screen.getByText("Communication · Fully customizable email that syncs with Gmail."))
+    .element(screen.getByText("Fully customizable email that syncs with Gmail.").first())
     .toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Mail(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }))
     .toBeVisible();
-  await expect.element(screen.getByRole("button", { name: /^Team Chat / })).not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "All apps", exact: true }).click();
   expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
@@ -1033,7 +1039,7 @@ it("features real workspace previews and drills into the chosen app category", a
   await page.getByRole("option", { name: "Name", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: /^Agent Native Calendar(?! View app)/ }))
+    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
     .toBeVisible();
 });
 
@@ -1048,7 +1054,7 @@ it("shows the connected service in narrow workspace search results", async () =>
   ] as const) {
     await screen.getByRole("searchbox").fill(query);
     const row = screen.getByRole("button", {
-      name: new RegExp("^Agent Native " + app + " .*" + query),
+      name: new RegExp("^Agent-Native " + app + " .*" + query),
     });
     await expect.element(row).toBeVisible();
     const subtitle = row.getByText(new RegExp(query)).element();
@@ -1223,6 +1229,25 @@ it("uninstalls an app from its My Apps right-click menu and keeps cancel harmles
   }
 });
 
+it("shares an app from its My Apps right-click menu instead of a header button", async () => {
+  const app = await installFigCraft();
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home");
+    await expect
+      .element(screen.getByRole("button", { name: "Share", exact: true }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Share..." }).click();
+    await expect
+      .element(page.getByRole("dialog", { name: "App sharing is coming soon" }))
+      .toBeVisible();
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
 it("opens the app menu with a right click and closes the running editor on uninstall", async () => {
   const app = await installFigCraft(true);
   try {
@@ -1237,6 +1262,36 @@ it("opens the app menu with a right click and closes the running editor on unins
       .not.toBeInTheDocument();
     expect(activeEditor()).toBeNull();
     expect(installedIds()).not.toContain(app.id);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("offers JS Paint as a website Open that needs no AI connection or GitHub import", async () => {
+  const app = editors.find((editor) => editor.id === "jspaint")!;
+  source.mockClear();
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const open = screen.getByRole("button", { name: "Open JS Paint", exact: true }).first();
+    await expect.element(open).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Get JS Paint", exact: true }))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByText(/Connect ChatGPT or Claude/)).not.toBeInTheDocument();
+    await open.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(
+      source.mock.calls.every(([request]) =>
+        ["localList", "communityList", "catalog", "reviewedList"].includes(request.action),
+      ),
+    ).toBe(true);
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
