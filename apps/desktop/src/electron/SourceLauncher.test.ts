@@ -2163,6 +2163,60 @@ it("reports source preparation only after approval and only to the requesting wi
   }
 });
 
+it("brings the window forward for setup approval and lets the card cancel a prompt that never answers", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-approval-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const { BrowserWindow } = await import("electron");
+  const parent = {
+    isDestroyed: () => false,
+    isMinimized: vi.fn(() => true),
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+  };
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+    parent as unknown as Electron.BrowserWindow,
+  );
+  desktop.showMessageBox.mockImplementationOnce(() => new Promise(() => {}));
+  try {
+    const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+    await vi.waitFor(() => expect(desktop.showMessageBox).toHaveBeenCalled());
+    expect(parent.restore).toHaveBeenCalledOnce();
+    expect(parent.show).toHaveBeenCalledOnce();
+    expect(parent.focus).toHaveBeenCalledOnce();
+    expect(desktop.showMessageBox).toHaveBeenLastCalledWith(
+      parent,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    await app.handle({ action: "cancelApproval", id: "squoosh" }, owner);
+    expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+    const stages = vi
+      .mocked(owner.send)
+      .mock.calls.filter(([name]) => name === "desktop:launcher-get-stage")
+      .map(([, update]) => update);
+    expect(stages.at(-1)).toMatchObject({ app: "squoosh", stage: null });
+    expect(await app.handle({ action: "cancelApproval", id: "squoosh" }, owner)).toEqual({
+      cancelled: false,
+    });
+  } finally {
+    await app.dispose();
+  }
+});
+
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "squoosh-public-"),

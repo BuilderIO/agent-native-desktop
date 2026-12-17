@@ -14,6 +14,7 @@ import { Spinner } from "../ui/spinner";
 import { ReviewedCard, reviewedCardsForApp } from "./AppDetailMods";
 import { AppTile } from "./StoreArt";
 import { acquire, canOpenSourceEdition, t3App } from "./library";
+import { source } from "./sourceClient";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 
 function choices(mods: ReviewedMods, app: ArtcraftApp) {
@@ -75,6 +76,11 @@ export function AppGet({
         <ReviewedProgress
           label={progress?.stage === "approval" ? gt("Waiting for approval") : gt("Preparing…")}
           name={app.name}
+          onCancel={
+            progress?.stage === "approval"
+              ? () => void source({ action: "cancelApproval", id: app.id }).catch(() => undefined)
+              : undefined
+          }
         />
       ) : (
         <StoreActionButton
