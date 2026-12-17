@@ -6,11 +6,28 @@ import { t3App } from "./library";
 import { hasT3, source } from "./sourceClient";
 import type { usePreparedSourceChat } from "./useSourceChat";
 
-// T3 has its own managed checkout outside the editor source catalog.
-export function editorFeatureTarget(id: string, prompt: string) {
-  if (!isEditorFeatureRequest(id, prompt)) return undefined;
-  if (id === t3App.id) return hasT3 ? t3App : undefined;
-  return editorSourceById(id);
+// Only a direct request starts a listing. While it is open, follow-ups refine that listing.
+function listingIntent(prompt: string, open: boolean) {
+  if (open) return "refine" as const;
+  const text = prompt.trim().replace(/\s+/g, " ");
+  if (
+    /^(?:please )?publish (?:this |my |a )?(?:custom )?mod(?:[.!]?$| (?:for|with|called|named) )/i.test(
+      text,
+    ) ||
+    /^(?:please )?publish (?:(?:this|that)(?: change)?|my (?:last )?change) as (?:a )?(?:custom )?mod[.!]?$/i.test(
+      text,
+    )
+  )
+    return "create" as const;
+  return undefined;
+}
+
+export function editorFeatureTarget(id: string, prompt: string, listingOpen = false) {
+  const listing = listingIntent(prompt, listingOpen);
+  if (!listing && !isEditorFeatureRequest(id, prompt)) return undefined;
+  // T3 has its own managed checkout outside the editor source catalog.
+  const target = id === t3App.id ? (hasT3 ? t3App : undefined) : editorSourceById(id);
+  return target && { id: target.id, name: target.name, listing };
 }
 
 // Match the owner of a control, not another app named as an export destination.

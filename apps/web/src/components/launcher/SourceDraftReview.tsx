@@ -20,6 +20,9 @@ import { ModReopenNotice } from "./ModReopenNotice";
 import { matchesRequestedEdit, type FileEdit } from "./requestedSourceEdit";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { source } from "./sourceClient";
+import { scopeError, sourceRecoveryBrief, withRecoveryBrief } from "./sourceRecovery";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useComposerDraftStore } from "~/composerDraftStore";
 
 type RecordRef = { environmentId: EnvironmentId; edit: FileEdit };
 
@@ -134,6 +137,23 @@ export function SourceDraftReview({
     }
     setBusy(false);
   }
+  // Hand the failure to the same chat as a structured brief instead of a bare error.
+  async function recover(failure: unknown) {
+    const now = await source({ action: "sourceDraft", id, workspace }).catch(() => null);
+    const brief = sourceRecoveryBrief(
+      { app: id, workspace, editDigest: digest, error: scopeError(failure, workspace) },
+      now ? (now.draftDigest ?? "") : null,
+    );
+    if (record) {
+      const store = useComposerDraftStore.getState();
+      const ref = scopeThreadRef(record.environmentId, record.edit.threadId);
+      store.setPrompt(
+        ref,
+        withRecoveryBrief(store.getComposerDraft(ref)?.prompt ?? "", brief.text),
+      );
+    }
+    setError(gt("Could not build this change. Send the prepared message to your agent to fix it."));
+  }
   async function apply() {
     const reviewed = patch || requested;
     if (!reviewed || busy) return;
@@ -159,9 +179,11 @@ export function SourceDraftReview({
         return;
       }
     }
-    const saved = await applySourceDraft(id, workspace, reviewed, owner).finally(() =>
-      setBusy(false),
-    );
+    let failure: unknown;
+    const saved = await applySourceDraft(id, workspace, reviewed, owner, undefined, (error) => {
+      failure = error;
+    }).finally(() => setBusy(false));
+    if (!saved && failure !== undefined && record) await recover(failure);
     if (saved) onSaved?.();
     setChangeId(saved);
   }

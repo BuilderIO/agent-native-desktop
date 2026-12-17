@@ -29,6 +29,8 @@ vi.mock("./sourceClient", () => ({
   hasT3Shortcut: false,
   subscribeToT3Window: vi.fn(),
   hasSource: false,
+  supportsProductionBuild: () => false,
+  productionBuild: vi.fn(),
   source: vi.fn(),
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));

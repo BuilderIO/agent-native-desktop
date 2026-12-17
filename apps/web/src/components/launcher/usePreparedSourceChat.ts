@@ -7,7 +7,7 @@ import { toastManager } from "../ui/toast";
 import { rememberSourceDraft, type SourceDigest } from "./sourceTurn";
 import { showThreadTab } from "~/launcherThreadTabs";
 import { appViewContextForSend } from "~/lib/appViewContext";
-import { activeEditor, setEditor, visibleChatEditor } from "./library";
+import { activeEditor, revealEditorChat, setEditor, visibleChatEditor } from "./library";
 import { startBoundSourceTurn, type SourceChatTarget } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 
@@ -16,6 +16,7 @@ type PreparedChat = SourceChatTarget & {
   workspace: string;
   title: string;
   prompt: string;
+  listing?: "create" | "refine" | undefined;
   isCurrent: () => boolean;
   // The caller's clean read from just before sending, so a busy checkout cannot lose it.
   baseline?: SourceDigest;
@@ -51,7 +52,13 @@ export function usePreparedSourceChat() {
       payload: {
         ...view.record.payload,
         note:
-          view.record.payload.note +
+          (request.listing
+            ? "Read .agent-native-mod-guide.md and use its saved history. Work only on the local listing. Do not build or apply source changes." +
+              (request.listing === "refine"
+                ? " Refine the current listing in .agent-native-proposal/. Preserve the selected patch and entries. Change only requested details or promo images."
+                : " Prepare a listing in .agent-native-proposal/ for just the saved change requested in this chat. Ask if the scope is ambiguous. Suggest a name, emoji and two privacy-safe promo images.") +
+              " Show only the selected change in representative screenshots with synthetic data, never a live dashboard. Do not change the app, commit, submit, upload or publish. Only the user can send this listing for private review."
+            : view.record.payload.note) +
           " Work only inside the prepared source folder " +
           JSON.stringify(workspace) +
           ". Use absolute paths. Never edit the chat's current directory.",
@@ -60,7 +67,14 @@ export function usePreparedSourceChat() {
     starting.add(key);
     const context = { version: 1 as const, records: [record], appChat: true };
     const messageId = newMessageId();
-    await rememberSourceDraft(workspace, messageId, appId, baseline, ref.threadId)
+    await rememberSourceDraft(
+      workspace,
+      messageId,
+      appId,
+      baseline,
+      ref.threadId,
+      !!request.listing,
+    )
       .then(() => {
         if (!current()) throw new Error("The active chat changed.");
         return startBoundSourceTurn(
@@ -77,7 +91,8 @@ export function usePreparedSourceChat() {
       if (current()) {
         showThreadTab(key, `editor:${appId}`, true, title);
         // Only this message targets source. Keep follow-up drawing and selection tools active.
-        if (visibleChatEditor() !== appId) setEditor(appId, true);
+        if (request.listing) revealEditorChat();
+        else if (visibleChatEditor() !== appId) setEditor(appId, true);
       }
     } catch {
       toastManager.add({

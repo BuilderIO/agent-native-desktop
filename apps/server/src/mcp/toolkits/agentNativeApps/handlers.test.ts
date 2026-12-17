@@ -386,9 +386,12 @@ it.effect(
   },
 );
 
+// A valid 1x1 PNG, as the desktop returns for a captured app.
+const appPng =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+
 describe("agent_native_screenshot", () => {
-  const data =
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+  const data = appPng;
   const screenshot = { data, width: 1, height: 1 };
 
   it.effect("returns only the current thread's app image with no pixels in text or metadata", () =>
@@ -877,24 +880,45 @@ describe("agent_native_app_open", () => {
     ),
   );
 
-  it.effect("builds the side chat's source in the turn and still asks for an on-screen check", () =>
+  it.effect("returns the reloaded app's screenshot so the agent checks it before replying", () =>
     run(
       ["preview"],
       (call, invocations) =>
         Effect.gen(function* () {
           const result = yield* call("agent_native_apply_source", {});
           expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
-          expect(text(result)).toContain("agent_native_screenshot");
-          expect(invocations).toEqual([
-            expect.objectContaining({
-              operation: "workspaceApp",
-              input: { operation: "applySource" },
-              timeoutMs: 600_000,
-            }),
+          expect(result.content.map((entry) => entry.type)).toEqual(["text", "image"]);
+          expect(text(result)).toContain("fix anything wrong in this chat");
+          expect(text(result)).not.toContain(appPng);
+          expect(invocations.map((item) => item.input)).toEqual([
+            { operation: "applySource" },
+            { operation: "captureVisibleApp" },
           ]);
+          expect(invocations[0]).toMatchObject({ operation: "workspaceApp", timeoutMs: 600_000 });
         }),
       [],
       { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      {
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "captureVisibleApp"
+            ? { data: appPng, width: 1, height: 1 }
+            : { applied: true, loaded: true },
+      },
+    ),
+  );
+  it.effect("still asks for an on-screen check when the reloaded app cannot be captured", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
+          expect(result.content.map((entry) => entry.type)).toEqual(["text"]);
+          expect(text(result)).toContain("agent_native_screenshot");
+          expect(invocations).toHaveLength(2);
+        }),
+      [],
+      undefined,
       { paneResponse: () => ({ applied: true, loaded: true }) },
     ),
   );
@@ -933,6 +957,45 @@ describe("agent_native_app_open", () => {
       [],
       undefined,
       { paneResponse: () => ({ applied: false, reason: "clean" }) },
+    ),
+  );
+  it.effect("tells the agent a rejected save kept the newer change, apart from a no-op", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toContain("Not saved");
+          expect(text(result)).toContain("without undoing the other change");
+          expect(text(result)).not.toContain("No source changes");
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason: "rejected" }) },
+    ),
+  );
+  it.effect("hands the agent the build errors without the IPC wrapper", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toContain("previous version");
+          expect(text(result)).toContain("src/App.tsx(3,1): error TS1005");
+          expect(text(result)).not.toMatch(/Error invoking remote method|\u001b/);
+        }),
+      [],
+      undefined,
+      {
+        paneResponse: () => ({
+          applied: false,
+          reason: "failed",
+          detail:
+            "Error invoking remote method 'source:applyDraft': Error: vite failed. \u001b[31msrc/App.tsx(3,1): error TS1005\u001b[39m",
+        }),
+      },
     ),
   );
   it.effect("leaves source for Review under a restricted ceiling and in plan mode", () =>
