@@ -125,11 +125,18 @@ function richPage(text: string) {
     textContent: text,
     lastElementChild: null,
     tagName: "DIV",
+    nodeType: 1,
+    cloneNode: () => ({ querySelectorAll: () => [], textContent: field.textContent }),
     contains: (node: unknown) => node === field || node === body,
     focus: () => {
       doc.activeElement = field;
     },
-    closest: () => field,
+    closest: (selector: string) =>
+      selector === "pre"
+        ? null
+        : selector === ".mbe-block"
+          ? { textContent: field.textContent }
+          : field,
   };
   caret.anchorNode = field;
   const doc = {
@@ -154,6 +161,9 @@ function richPage(text: string) {
     setTimeout: (callback: () => void) => timers.push(callback),
     HTMLTextAreaElement: Object,
     Event: Object,
+    KeyboardEvent: function (this: Record<string, unknown>, type: string, init: object) {
+      Object.assign(this, { type }, init);
+    },
     Date: Today,
   });
   const press = () => {
@@ -183,6 +193,46 @@ it("adds no leading gap to an empty editor and never adds the tag twice", () => 
   expect(tagged.commands).toEqual([]);
 });
 
+it("keeps a note's code block as written and puts the tag in a paragraph after it", () => {
+  const page = richPage("Ideas const a = 1;");
+  const keys: unknown[] = [];
+  const pre = {
+    nodeType: 1,
+    closest: (selector: string) => (selector === "pre" ? pre : null),
+    dispatchEvent: (event: { key: string }) => {
+      keys.push(event.key);
+      // Down at the end of a code block opens an empty paragraph after it, as the real editor does.
+      page.caret.anchorNode = page.field;
+      page.field.textContent = "Ideas const a = 1;";
+      page.field.closest = (selector: string) =>
+        selector === "pre" ? null : selector === ".mbe-block" ? { textContent: "" } : page.field;
+    },
+  };
+  page.caret.anchorNode = pre;
+  page.field.contains = (node: unknown) => node === page.field || node === pre;
+  page.press();
+  page.timers.splice(0).forEach((run) => run());
+  expect(keys).toEqual(["ArrowDown"]);
+  expect(page.commands).toEqual([]);
+  page.timers.splice(0).forEach((run) => run());
+  page.timers.splice(0).forEach((run) => run());
+  expect(page.commands).toEqual([["insertText", false, "#journal/2026-12-04 "]]);
+});
+
+it("never types into a code block when the editor does not leave it", () => {
+  const page = richPage("const a = 1;");
+  const pre = {
+    nodeType: 1,
+    closest: (selector: string) => (selector === "pre" ? pre : null),
+    dispatchEvent: () => {},
+  };
+  page.caret.anchorNode = pre;
+  page.field.contains = (node: unknown) => node === page.field || node === pre;
+  page.press();
+  for (let round = 0; round < 4; round += 1) page.timers.splice(0).forEach((run) => run());
+  expect(page.commands).toEqual([]);
+});
+
 it("writes nothing if focus, the selection or the editor changes before the delayed command", () => {
   const moved = richPage("Ideas");
   moved.press();
@@ -205,4 +255,12 @@ it("writes nothing if focus, the selection or the editor changes before the dela
   empty.caret.rangeCount = 0;
   empty.timers.forEach((run) => run());
   for (const run of [moved, ranged, elsewhere, detached, empty]) expect(run.commands).toEqual([]);
+});
+
+it("offers two assistant actions that the shell turns into a reviewed prompt", () => {
+  expect(memos.assistant?.actions.map((action) => action.id)).toEqual([
+    "summarize",
+    "action-items",
+  ]);
+  for (const action of memos.assistant?.actions ?? []) expect(action.label).not.toMatch(/—/);
 });

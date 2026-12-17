@@ -1,11 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off -- AppFlowy source editing runs pinned Git and private Flutter and Rust toolchains inside the isolated launcher profile.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { GetStage } from "./BackgroundGet.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import * as Yauzl from "yauzl";
 import { APPFLOWY_EDITION_BUNDLE_ID, type AppFlowyEdition } from "./AppFlowyApp.ts";
 import { createNativeRollback, type EditionState } from "./NativeRollback.ts";
 
@@ -31,6 +34,20 @@ export const APPFLOWY_SOURCE = {
   protocPluginVersion: "21.1.2",
   editableRoots: ["frontend/appflowy_flutter/lib/"],
 } as const;
+
+/**
+ * A Developer ID signed, notarized build of the bridged edition, published by release CI with
+ * the edition bundle id. Get installs it with no Xcode, tools or checkout. Unset until that
+ * build is published; until then Get builds the edition on this Mac.
+ */
+export interface AppFlowyRelease {
+  readonly url: string;
+  readonly size: number;
+  readonly sha256: string;
+  readonly teamId: string;
+  readonly arch: "arm64" | "x86_64";
+}
+const APPFLOWY_RELEASE: AppFlowyRelease | undefined = undefined;
 
 const digestOf = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
 
@@ -118,6 +135,8 @@ export interface AppFlowySourceOptions {
   /** Replaces the pinned upstream, for tests that use a local repository. */
   readonly upstream?: { readonly url: string; readonly commit: string };
   readonly reviewedPatchesSha256?: string;
+  readonly release?: AppFlowyRelease | undefined;
+  readonly fetchRelease?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 /** Source paths an edit may touch: Dart files under the app's lib folder, never generated or build files. */
@@ -145,6 +164,26 @@ export async function readReviewedPatches(
     throw new Error("The bundled AppFlowy mod did not match its reviewed version.");
   }
   return patches;
+}
+
+const hostArch = () => (HostProcess.Architecture.defaultValue() === "arm64" ? "arm64" : "x86_64");
+
+/** Every archive entry must sit inside AppFlowy.app with a plain relative name. */
+async function checkReleaseEntries(archive: string) {
+  const zip = await Yauzl.openPromise(archive, { strictFileNames: true, autoClose: false });
+  try {
+    for await (const entry of zip.eachEntry()) {
+      const parts = entry.fileName.replace(/\/$/, "").split("/");
+      if (
+        entry.isEncrypted() ||
+        parts[0] !== "AppFlowy.app" ||
+        parts.some((part) => !part || part === "." || part === "..")
+      )
+        throw new Error("The AppFlowy download has an unexpected file.");
+    }
+  } finally {
+    zip.close();
+  }
 }
 
 export function createAppFlowySource(options: AppFlowySourceOptions) {
@@ -496,6 +535,99 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     await exec.run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", target], quiet);
   }
 
+  /**
+   * Downloads the published edition, checks its pinned size and digest before unpacking, then
+   * its bundle id, version, architecture, signature, team and notarization before it becomes
+   * the active edition. A failure leaves the editions as they were.
+   */
+  async function installRelease(
+    release: AppFlowyRelease,
+    state: EditionState,
+    signal: AbortSignal,
+    beforePublish: () => void,
+    report: (stage: GetStage) => void,
+  ) {
+    report("downloading");
+    await NodeFSP.mkdir(editionsDir, { recursive: true, mode: 0o700 });
+    const work = await NodeFSP.mkdtemp(NodePath.join(editionsDir, ".get-"));
+    const quiet = { cwd: base, signal, env: { PATH: "/usr/bin:/bin" }, timeout: 300_000 };
+    let published: string | undefined;
+    try {
+      const archive = NodePath.join(work, "AppFlowy.zip");
+      const fetchRelease =
+        options.fetchRelease ??
+        // @effect-diagnostics-next-line globalFetch:off -- Stream the public release without Electron session cookies.
+        ((url: string, init: RequestInit) => fetch(url, init));
+      const response = await fetchRelease(release.url, {
+        credentials: "omit",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]),
+      });
+      if (!response.ok || !response.body)
+        throw new Error(`AppFlowy download failed (${response.status}).`);
+      if (Number(response.headers.get("content-length") ?? release.size) !== release.size)
+        throw new Error("The AppFlowy download has the wrong size.");
+      const hash = NodeCrypto.createHash("sha256");
+      let bytes = 0;
+      await NodeStreamPromises.pipeline(
+        response.body,
+        async function* (stream) {
+          for await (const chunk of stream as AsyncIterable<Uint8Array>) {
+            bytes += chunk.byteLength;
+            if (bytes > release.size) throw new Error("The AppFlowy download has the wrong size.");
+            hash.update(chunk);
+            yield chunk;
+          }
+        },
+        NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
+      );
+      if (bytes !== release.size) throw new Error("The AppFlowy download has the wrong size.");
+      if (hash.digest("hex") !== release.sha256)
+        throw new Error("The AppFlowy download did not match its pinned digest.");
+      await checkReleaseEntries(archive);
+      report("installing");
+      const unpacked = NodePath.join(work, "out");
+      await exec.run("/usr/bin/ditto", ["-x", "-k", archive, unpacked], quiet);
+      const app = NodePath.join(unpacked, "AppFlowy.app");
+      const plist = NodePath.join(app, "Contents", "Info.plist");
+      const read = async (key: string) =>
+        (
+          await exec.run("/usr/libexec/PlistBuddy", ["-c", `Print :${key}`, plist], quiet)
+        ).stdout.trim();
+      if ((await read("CFBundleIdentifier")) !== APPFLOWY_EDITION_BUNDLE_ID)
+        throw new Error("The AppFlowy download is not the Agent Native edition.");
+      if ((await read("CFBundleShortVersionString")) !== APPFLOWY_SOURCE.version)
+        throw new Error("The AppFlowy download is not the pinned version.");
+      const binary = NodePath.join(app, "Contents", "MacOS", "AppFlowy");
+      const archs = (await exec.run("/usr/bin/lipo", ["-archs", binary], quiet)).stdout.split(
+        /\s+/,
+      );
+      if (!archs.includes(release.arch))
+        throw new Error("The AppFlowy download does not run on this Mac.");
+      await exec.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app], quiet);
+      const signature = await exec.run("/usr/bin/codesign", ["-dv", "--verbose=2", app], quiet);
+      const team = /^TeamIdentifier=(\S+)$/m.exec(`${signature.stdout}\n${signature.stderr}`)?.[1];
+      if (team !== release.teamId)
+        throw new Error("The AppFlowy download is not signed by its publisher.");
+      await exec.run("/usr/sbin/spctl", ["--assess", "--type", "execute", app], quiet);
+      signal.throwIfAborted();
+      const id = NodeCrypto.randomUUID();
+      published = NodePath.join(editionsDir, id);
+      await NodeFSP.mkdir(published, { mode: 0o700 });
+      await NodeFSP.rename(app, NodePath.join(published, "AppFlowy.app"));
+      beforePublish();
+      // Later edits check out this same commit, so the edition and its source match.
+      await writeEditions({
+        ...state,
+        active: id,
+        commits: { ...state.commits, [id]: APPFLOWY_SOURCE.commit },
+      });
+      published = undefined;
+    } finally {
+      if (published) await NodeFSP.rm(published, { recursive: true, force: true });
+      await NodeFSP.rm(work, { recursive: true, force: true });
+    }
+  }
+
   /** Store Get publishes only an unchanged reviewed build. No preview or draft is consumed. */
   async function install(
     signal: AbortSignal,
@@ -515,6 +647,11 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
         });
       if (active) {
         await verify(active.appPath);
+        return APPFLOWY_SOURCE.version;
+      }
+      const release = "release" in options ? options.release : APPFLOWY_RELEASE;
+      if (release && release.arch === hostArch()) {
+        await installRelease(release, state, signal, beforePublish, report);
         return APPFLOWY_SOURCE.version;
       }
       // Only Xcode is required before setup. A partial Flutter must be repaired before it runs.

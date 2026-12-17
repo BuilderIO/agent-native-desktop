@@ -54,6 +54,7 @@ import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
+import { LocalWebAskDialog } from "./LocalWebAskDialog";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
@@ -420,6 +421,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]"
     >
       {enabled && <ModNotifications />}
+      {enabled && <LocalWebAskDialog />}
       <LauncherChatPane split={show && split} hidden={show && chatHidden}>
         <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
           {children}
