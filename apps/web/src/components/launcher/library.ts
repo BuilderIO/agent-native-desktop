@@ -594,30 +594,13 @@ export async function openEditorMods(app: ArtcraftApp) {
 export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
   return state.panel === "chat" || (state.panel === "mods" && state.modsBesideChat);
 }
-const MIN_APP_PANE_WIDTH = 300;
-/** The app pane keeps this much width when the Mods drawer opens beside the chat. */
-function appPaneFitsBesideModsAndChat(
-  surfaceWidth: number,
-  chatWidth: number,
-  drawerWidth: number,
-) {
-  return surfaceWidth - chatWidth - drawerWidth >= MIN_APP_PANE_WIDTH;
-}
-function chatFitsBesideDrawer() {
-  const surface = document.querySelector<HTMLElement>("[data-launcher-surface]");
-  const chat = surface?.querySelector<HTMLElement>("[data-app-split-chat]");
-  if (!surface || !chat) return false;
-  // Matches the drawer's --launcher-pane width: a quarter of the window, 300px to 360px.
-  const drawer = Math.max(300, Math.min(360, Math.round(window.innerWidth * 0.25)));
-  return appPaneFitsBesideModsAndChat(surface.clientWidth, chat.offsetWidth, drawer);
-}
 export function toggleDrawer() {
   if (session.panel === "mods") {
     patch({ panel: isChatShown(session) ? "chat" : null, modsBesideChat: false });
     return;
   }
-  const beside = isChatShown(session) && chatFitsBesideDrawer();
-  patch({ panel: "mods", modsBesideChat: beside });
+  // The conversation and its draft stay in view at every width.
+  patch({ panel: "mods", modsBesideChat: isChatShown(session) });
 }
 export function openDrawingChat() {
   if (session.active !== excalidraw.id || session.appPaneHidden) return;
@@ -1045,6 +1028,18 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
   };
 }
 
+/** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
+export async function acquireById(id: string, action: "get" | "open") {
+  const app = editors.find((entry) => entry.id === id);
+  if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
+    return { status: "unavailable" as const };
+  if (session.busy) return { status: "busy" as const };
+  await acquire(app, action);
+  if (session.tabs.some((tab) => tab.app.id === app.id))
+    return { status: "opened" as const, detail: app.name };
+  return { status: "failed" as const, detail: session.error };
+}
+
 export async function acquire(
   app: ArtcraftApp,
   request: "get" | "open" | "storeOpen" | "check",
@@ -1292,6 +1287,23 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
     return { ...tab, pendingMods };
   });
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
+}
+
+/** Resolves true once no open tab still waits to load `changeId`, or false after `timeoutMs`. */
+export function waitForModLoaded(changeId: string, timeoutMs: number) {
+  const loaded = () => !session.tabs.some((tab) => tab.pendingMods?.has(changeId));
+  if (loaded()) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const stop = subscribe(() => {
+      if (loaded()) finish(true);
+    });
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    function finish(value: boolean) {
+      stop();
+      clearTimeout(timer);
+      resolve(value);
+    }
+  });
 }
 
 export function didReloadT3(expected?: ReadonlySet<string>) {

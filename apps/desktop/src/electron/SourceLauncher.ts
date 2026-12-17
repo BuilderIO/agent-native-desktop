@@ -119,8 +119,8 @@ function conflictReply(error: unknown): { conflict: true } {
   throw error;
 }
 
-// The first file identifies a proposal. Watch its artwork and metadata without reading their contents.
-async function proposalStamp(folder: string, names: readonly string[]) {
+// Leading files identify a proposal. Watch its artwork and metadata without reading their contents.
+async function proposalStamp(folder: string, names: readonly string[], identifiers = 1) {
   const files = await Promise.all(
     names.map((name) =>
       NodeFS.promises.lstat(NodePath.join(folder, name)).then(
@@ -129,7 +129,9 @@ async function proposalStamp(folder: string, names: readonly string[]) {
       ),
     ),
   );
-  return files[0] ? NodeCrypto.hash("sha256", JSON.stringify(files)) : "";
+  return files.slice(0, identifiers).some(Boolean)
+    ? NodeCrypto.hash("sha256", JSON.stringify(files))
+    : "";
 }
 
 async function chooseFolder(
@@ -356,6 +358,7 @@ export const sourceRequest = Schema.Struct({
     "editorCheckpoints",
     "editorCheckpointSave",
     "editorCheckpointRestore",
+    "editorViewOriginal",
     "editorUpgrade",
     "editorShare",
     "editorExport",
@@ -481,6 +484,13 @@ export const sourceRequest = Schema.Struct({
   ),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  listingEdit: Schema.optional(
+    Schema.Struct({
+      title: Schema.String.check(Schema.isMaxLength(80)),
+      summary: Schema.String.check(Schema.isMaxLength(500)),
+      icon: Schema.String.check(Schema.isMaxLength(16)),
+    }),
+  ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
@@ -691,6 +701,10 @@ export function createSourceLauncher(
   }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    bundledStock: (id) => {
+      const dir = resolveBundledEditorDir("editor-defaults", id);
+      return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? dir : undefined;
+    },
     onFallback: reportFallback,
     onStage: reportGetStage,
     ...editorEditionsOptions,
@@ -1490,6 +1504,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      listingEdit,
       receiptId,
       checkpointId,
       teamKey,
@@ -2016,7 +2031,17 @@ export function createSourceLauncher(
       const editorBase = id === "t3" ? undefined : await editorEditions.base(id);
       const pin = id === "t3" ? base : editorBase?.specRevision;
       if (!pin) throw new Error("Open a supported version.");
-      const proposal = await readModProposal(expectedWorkspace, id, pin);
+      if (
+        listingEdit &&
+        (action !== "modProposal" || !owner || owner.isDestroyed() || !reviewedDigest)
+      )
+        throw new Error("Open the listing before editing.");
+      const proposal = await readModProposal(
+        expectedWorkspace,
+        id,
+        pin,
+        listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
+      );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
       if (action === "modProposal")
         return {
@@ -2174,12 +2199,11 @@ export function createSourceLauncher(
           ? await editions.diff(expectedWorkspace)
           : await editorEditions.diff(id, expectedWorkspace);
       const folder = NodePath.join(expectedWorkspace, modProposalFolder);
-      const stamp = await proposalStamp(folder, [
-        "mod.json",
-        "listing.json",
-        "tile-1.png",
-        "tile-2.png",
-      ]);
+      const stamp = await proposalStamp(
+        folder,
+        ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
+        2,
+      );
       return {
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
         ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
@@ -2245,6 +2269,7 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus":
+          void editorEditions.ensureOriginal(id!).catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorPrepare":
           return prepareEditorSource();
@@ -2298,6 +2323,8 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorViewOriginal":
+          return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true));
         case "editorCheckpoints":
           return await editorEditions.checkpoints(id);
         case "editorCheckpointSave":
@@ -2853,6 +2880,22 @@ export function createSourceLauncher(
       checkingUpdate = false;
     }
   }
+  // Rebuild kept editions made against an older bundled native patch, once per launch, so
+  // they get the guest fixes this release ships. The update replays the user's edits and
+  // mods onto the new base. A failure leaves the last good edition serving, and Mods keeps
+  // offering the update.
+  async function refreshStaleEditions() {
+    for (const { id } of editorSourceSpecs) {
+      if (disposed) return;
+      if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) continue;
+      if (installer.active(id) || (await builds.paused(id))) continue;
+      if (!(await editorEditions.nativeBaseChanged(id).catch(() => false))) continue;
+      await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
+    }
+  }
+  // @effect-diagnostics-next-line globalTimers:off -- The launcher owns this one-shot timer and clears it on disposal.
+  const staleRefresh = setTimeout(() => void refreshStaleEditions(), 30_000);
+  staleRefresh.unref();
   const unsubscribe = listenForT3Shortcut(openWindow, (enabled) => {
     void requestT3Update(enabled).catch(() => {});
   });
@@ -2955,6 +2998,7 @@ export function createSourceLauncher(
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
+      clearTimeout(staleRefresh);
       installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(

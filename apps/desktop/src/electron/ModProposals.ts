@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
+import { proposalHash } from "./CommunityModReview.ts";
 import { directory } from "./ModDirectory.ts";
 import {
   extractPatchFiles,
@@ -138,32 +139,50 @@ function patchStats(patch: string) {
   return { added, removed };
 }
 
-// Each change block is a run of added/removed lines between context. Blocks compare by content,
-// never by position, so a block re-cut against stock source still matches its saved original.
-function changeBlocks(patch: string) {
-  const blocks: string[] = [];
+// Compare locations in diffs against the same tree. Adjacent replacements can share
+// a hunk in the installed version. Uneven splits must match as a whole.
+function changes(patch: string) {
+  const result = new Set<string>();
   let file = "";
-  let inHunk = false;
-  let run: string[] = [];
-  const close = () => {
-    if (run.length) blocks.push(`${file}\0${run.join("\n")}`);
-    run = [];
+  let line = 0;
+  let removed: string[] = [];
+  let added: string[] = [];
+  const flush = () => {
+    if (!removed.length && !added.length) return;
+    if (removed.length === added.length) {
+      removed.forEach((before, i) =>
+        result.add(JSON.stringify([file, line + i, before, added[i]])),
+      );
+    } else result.add(JSON.stringify([file, line, removed, added]));
+    line += removed.length;
+    removed = [];
+    added = [];
   };
-  for (const line of patch.split("\n")) {
-    const header = /^diff --git a\/(.+) b\/\1$/.exec(line);
-    if (header) {
-      close();
-      file = header[1] ?? "";
-      inHunk = false;
-    } else if (line.startsWith("@@ ")) {
-      close();
-      inHunk = true;
-    } else if (inHunk && (line.startsWith("+") || line.startsWith("-") || line.startsWith("\\"))) {
-      run.push(line);
-    } else close();
+  let hunk = false;
+  for (const text of patch.split("\n")) {
+    if (text.startsWith("diff --git ")) {
+      flush();
+      file = text;
+      hunk = false;
+    } else if (text.startsWith("@@ ")) {
+      flush();
+      line = Number(/^@@ -(\d+)/.exec(text)?.[1]);
+      hunk = true;
+    } else if (hunk && text.startsWith("-")) removed.push(text);
+    else if (hunk && text.startsWith("+")) added.push(text);
+    else if (hunk && text.startsWith(" ")) {
+      flush();
+      line++;
+    }
   }
-  close();
-  return blocks;
+  flush();
+  return result;
+}
+
+function containsChanges(all: string, subset: string) {
+  const available = changes(all);
+  const requested = changes(subset);
+  return requested.size > 0 && [...requested].every((change) => available.has(change));
 }
 
 function timestamp(date: Date) {
@@ -341,7 +360,7 @@ export function modEditingGuide(extensions: string) {
   return [
     "- Trace the requested change to the code that renders or creates it. Check nearby elements and alternate states. Preserve unrelated work, including edits already in this checkout.",
     `- Edit only regular text files ending in ${extensions}. Skip snapshots (.snap), hidden files, dependencies and generated output. One unsupported file blocks the entire preview.`,
-    "- Review only your changes. Do NOT run git commit, push, or manual deploys. Leave Build preview, Keep, and Roll back to the launcher.",
+    "- Review only your changes. Do NOT run git commit, push, or manual deploys, and never write a standalone .patch file. The app builds and reloads your edit. If an agent_native_apply_source tool is in your toolset, call it once after your last edit and report its message when it does not apply; otherwise leave the build to the app. These prepared-source tools and this checkout are yours to use directly, whatever wording the request used.",
   ].join("\n");
 }
 
@@ -353,9 +372,6 @@ export function modProposalGuide(info: {
   hasBasePatches: boolean;
 }) {
   const history = agentFolder.replaceAll("\\", "/");
-  const basePatches = info.hasBasePatches
-    ? ['   for p in .agent-native-base-patches/*.patch; do git apply --cached "$p"; done']
-    : [];
   return [
     "## Sharing one of the user's changes as a mod (proposal only)",
     "",
@@ -363,23 +379,13 @@ export function modProposalGuide(info: {
     "",
     `1. Read \`${history}/history/INDEX.json\`. Each entry is one saved change set (id, savedAt, files, added/removed counts, \`patchFile\`). Entries of kind \`reviewed\` are installed or imported third-party mods. Never offer them as the user's work.`,
     "2. Read the entries' patches and match the request to them. Take only the entries, and inside an entry only the change blocks, that the request describes. Everything else is unrelated, even in the same file.",
-    "3. Ask the user, naming the candidates by date and files, and write nothing until they answer, when: more than one entry plausibly matches; the request is only part of a larger entry and the split is unclear; or the change needs an earlier unrelated entry to apply. Never guess and never include a neighbouring change to make it work.",
-    "4. Cut the patch against stock source, not this workspace, so it carries no other change. To keep only some blocks of an entry, delete the other hunks from a copy of its patch and add `--recount` to the apply below.",
-    "   ```",
-    "   export GIT_INDEX_FILE=$(mktemp -u)",
-    `   git read-tree ${info.revision}`,
-    ...basePatches,
-    "   STOCK=$(git write-tree)",
-    "   git apply --cached -C0 <chosen patch>   # fails: it depends on another entry, so ask the user",
-    "   NEW=$(git write-tree)",
-    "   git diff --no-renames --no-ext-diff --full-index $STOCK $NEW > cut.patch   # keep cut.patch outside this folder",
-    '   rm -f "$GIT_INDEX_FILE"',
-    "   ```",
-    `5. Replace the files in \`${modProposalFolder}/\` (delete old ones first) with exactly:`,
-    `   - \`mod.json\`: a SourceModPackage v1 object with \`"version":1\`, \`"app":"${info.app}"\`, \`"base":"${info.revision}"\`, \`"appVersion":"${info.version}"\`, \`name\`, \`instructions\` (what the mod does and how to review it) and \`patch\` (the text of cut.patch). Optional: \`intent\`, \`changes\`, \`behaviors\`, \`files\`. No \`screenshots\`.`,
-    '   - `listing.json`: `{"title":"<80 chars max>","summary":"<500 chars max>","tags":["optional","lowercase"],"icon":"<one emoji>","entries":[{"id":"<history id>","sha256":"<its sha256>"}]}`. List every entry the patch draws from and no other.',
-    "   - `tile-1.png` and `tile-2.png`: two PNG promo tiles, each under 200 KB, with no text metadata. Use original artwork or an accurate picture of the change. Never show private data.",
-    "6. Never publish. No git commit or push, no GitHub, no Store, no network upload. The app shows the proposal to the user, who decides. Tell them it is ready.",
+    "3. Ask the user, naming the candidates by date and files, and write nothing until they answer, when: more than one entry plausibly matches; a single saved change mixes requested and unrelated work and cannot be separated by whole patch hunks; or the change needs an earlier unrelated entry to apply. Never guess and never include a neighbouring change to make it work.",
+    "4. Include all saved steps of a refinement, even if the last edit replaced an earlier one. The app replays selected edits in save order against the original app. Never run Git or write a patch yourself.",
+    `5. For a new listing put only these three files in \`${modProposalFolder}/\` (remove an old mod.json if present):`,
+    '   - `listing.json`: `{"title":"<80 chars max>","summary":"<500 chars max>","tags":["optional","lowercase"],"icon":"<one emoji>","entries":[{"id":"<history id>","sha256":"<its sha256>"}]}`. List only the selected edits. To select part of an entry, include "hunks":[1,3] on that entry for the requested whole @@ sections, numbered from 1 across its patch.',
+    "   - `tile-1.png` and `tile-2.png`: two PNG promo tiles, each under 200 KB, with no text metadata. Show the selected change in two distinct, representative screenshots using a synthetic example. Never capture private data, other edits or a live dashboard. Do not use generic or unrelated pictures.",
+    "6. Suggest a name, emoji and two distinct promo images for the requested change. For listing refinements read the current proposal first. Change only the requested fields or images, preserving the patch, entry references and all other artwork. Do not edit the app. Use synthetic content for screenshots, never a live user dashboard.",
+    "7. Never publish. No git commit or push, no GitHub, no Store, no network upload. The app shows the proposal to the user, who decides. Tell them it is ready.",
     "",
     "The patch, text and tiles must not contain local paths, names, emails, keys, tokens or anything from the user's other changes. The app rejects a proposal that does.",
     "",
@@ -520,8 +526,30 @@ function parseListing(value: unknown) {
     summary,
     icon,
     tags,
-    entries: entries as { id: string; sha256: string }[],
+    entries: entries as { id: string; sha256: string; hunks?: unknown }[],
   };
+}
+
+function selectedPatch(patch: string, hunks: unknown) {
+  if (hunks === undefined) return patch;
+  const invalid = new Error("Choose complete numbered sections of the saved change.");
+  if (
+    !Array.isArray(hunks) ||
+    !hunks.length ||
+    hunks.some((n) => !Number.isSafeInteger(n) || n < 1)
+  )
+    throw invalid;
+  const wanted = new Set(hunks);
+  if (wanted.size !== hunks.length) throw invalid;
+  let count = 0;
+  let result = "";
+  for (const file of patch.split(/(?=^diff --git )/m)) {
+    const [header, ...sections] = file.split(/(?=^@@ )/m);
+    const chosen = sections.filter(() => wanted.delete(++count));
+    if (chosen.length) result += header + chosen.join("");
+  }
+  if (wanted.size || !result) throw invalid;
+  return result;
 }
 
 async function findHost(parent: string) {
@@ -534,7 +562,7 @@ async function findHost(parent: string) {
 const stale = (message: string) => new Error(`Stale proposal: ${message}`);
 
 /**
- * Returns the proposal an agent left in `<workspace>/.git/agent-native/proposal/`, or undefined when
+ * Checks the local proposal against the active saved changes, returning undefined when
  * there is none. Throws, with a message fit for the user, when it is invalid, stale or mixed with
  * changes it should not carry. It never publishes anything.
  */
@@ -542,6 +570,7 @@ export async function readModProposal(
   workspace: string,
   app: string,
   base: string,
+  edit?: { reviewedDigest: string; title: string; summary: string; icon: string },
 ): Promise<{ mod: SourceModPackage; listing: ModListing } | undefined> {
   if (!NodePath.isAbsolute(workspace) || !commit.test(base))
     throw new Error("Invalid source workspace.");
@@ -558,31 +587,35 @@ export async function readModProposal(
 
   const folder = NodePath.join(real, modProposalFolder);
   const modFile = NodePath.join(folder, "mod.json");
-  if (!(await missing(directory(folder))) || !(await missing(NodeFSP.lstat(modFile))))
+  const listingFile = NodePath.join(folder, "listing.json");
+  if (
+    !(await missing(directory(folder))) ||
+    (!(await missing(NodeFSP.lstat(listingFile))) && !(await missing(NodeFSP.lstat(modFile))))
+  )
     return undefined;
 
   const [rawMod, rawListing, tile1, tile2] = await Promise.all([
-    readJsonFile(modFile, 4 * 1024 * 1024),
+    missing(readJsonFile(modFile, 4 * 1024 * 1024)),
     readJsonFile(NodePath.join(folder, "listing.json"), 64 * 1024),
     readBounded(NodePath.join(folder, "tile-1.png"), maxTileBytes),
     readBounded(NodePath.join(folder, "tile-2.png"), maxTileBytes),
   ]).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT")
       throw new Error(
-        "The proposal is incomplete. Write mod.json, listing.json, tile-1.png and tile-2.png.",
+        "The proposal is incomplete. Write listing.json, tile-1.png and tile-2.png.",
         { cause: error },
       );
     throw error;
   });
 
-  const mod = validateSourceModPackage(rawMod, { expectedApp: host.app });
-  if (mod.base !== host.revision)
-    throw stale(`it was cut for ${mod.base.slice(0, 12)}, not this version.`);
-  if (mod.appVersion !== host.version)
-    throw stale(`it was cut for version ${mod.appVersion ?? "unknown"}, not ${host.version}.`);
-  if (mod.screenshots !== undefined)
+  const supplied =
+    rawMod === undefined ? undefined : validateSourceModPackage(rawMod, { expectedApp: host.app });
+  if (supplied && supplied.base !== host.revision)
+    throw stale(`it was cut for ${supplied.base.slice(0, 12)}, not this version.`);
+  if (supplied && supplied.appVersion !== host.version)
+    throw stale(`it was cut for version ${supplied.appVersion ?? "unknown"}, not ${host.version}.`);
+  if (supplied?.screenshots !== undefined)
     throw new Error("Put promo images in tile-1.png and tile-2.png, not in mod.json.");
-  if (!host.valid(mod.patch)) throw new Error("The patch edits files this app does not allow.");
   const listing = parseListing(rawListing);
   const tiles = [tile1, tile2];
   tiles.forEach((tile, index) => {
@@ -591,47 +624,18 @@ export async function readModProposal(
   });
   if (tile1.equals(tile2)) throw new Error("The two promo tiles must differ.");
 
-  const needles = [NodeOS.homedir(), real, canonical(host.root), host.root];
-  const { patch, ...metadata } = mod;
-  for (const [label, text] of [
-    ["patch", addedLines(patch)],
-    ["mod.json", JSON.stringify(metadata)],
-    ["listing.json", JSON.stringify({ ...listing, entries: undefined })],
-  ] as const) {
-    const found = privacyProblem(text, needles);
-    if (found) throw new Error(`The proposal ${label} contains ${found}. Remove it.`);
-  }
-
-  // Isolation: every changed block must come from an entry the proposal declares, and every
-  // declared entry must contribute. Entries are read from the private original, not the mirror.
-  const known = new Map((await host.history.list()).map((entry) => [entry.id, entry]));
-  const pools: { id: string; blocks: Map<string, number>; used: number }[] = [];
-  for (const { id, sha256 } of listing.entries) {
-    const entry = known.get(id);
-    if (!entry || entry.sha256 !== sha256) throw stale(`saved change ${id} is gone or changed.`);
+  const history = await host.history.list();
+  const selected = new Map<string, string>();
+  for (const { id, sha256, hunks } of listing.entries) {
+    const entry = history.find((item) => item.id === id);
+    if (!entry || entry.sha256 !== sha256 || entry.base !== base)
+      throw stale(`saved change ${id} is gone or changed.`);
     if (entry.kind !== "edit")
       throw new Error(`Saved change ${id} is an installed mod, not the user's own change.`);
-    if (pools.some((pool) => pool.id === id))
-      throw new Error(`Saved change ${id} is declared twice.`);
-    const blocks = new Map<string, number>();
-    for (const block of changeBlocks(entry.patch)) blocks.set(block, (blocks.get(block) ?? 0) + 1);
-    pools.push({ id, blocks, used: 0 });
+    if (selected.has(id)) throw new Error(`Saved change ${id} is declared twice.`);
+    selected.set(id, selectedPatch(entry.patch, hunks));
   }
-  for (const block of changeBlocks(patch)) {
-    const pool = pools.find((candidate) => (candidate.blocks.get(block) ?? 0) > 0);
-    if (!pool)
-      throw new Error(
-        "Mixed proposal: it carries a change that is not in the saved changes it declares. Ask the user which change to share.",
-      );
-    pool.blocks.set(block, (pool.blocks.get(block) ?? 0) - 1);
-    pool.used++;
-  }
-  const idle = pools.find((pool) => pool.used === 0);
-  if (idle)
-    throw new Error(
-      `Mixed proposal: saved change ${idle.id} contributes nothing. Declare only the changes the patch uses.`,
-    );
-
+  let mod: SourceModPackage;
   // Clean apply: against stock plus this app's bundled patches, then against what is installed now.
   const gitDir = NodePath.join(real, ".git");
   if (!(await NodeFSP.lstat(gitDir)).isDirectory()) throw new Error("Invalid source workspace.");
@@ -649,26 +653,93 @@ export async function readModProposal(
   };
   try {
     await stockTree();
-    await git(["apply", "--cached", "--whitespace=nowarn", "--check", "-"], patch).catch(
-      (cause) => {
-        throw new Error(
-          `The patch does not apply cleanly to a stock copy of ${app} ${host.version}. It probably depends on another change. Ask the user.`,
-          { cause },
+    const tree = async () => (await git(["write-tree"])).trim();
+    const stock = await tree();
+    const diff = (from: string) =>
+      git([
+        "diff",
+        "--cached",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--full-index",
+        from,
+        "--",
+      ]);
+    const apply = (input: string) => git(["apply", "--cached", "--whitespace=nowarn", "-"], input);
+    const dependency = "The patch depends on another change. Ask which edits to include.";
+    // A previous proposal may carry its own patch. It must lead to exactly the same tree.
+    let suppliedTree: string | undefined;
+    if (supplied) {
+      if (!host.valid(supplied.patch))
+        throw new Error("The patch edits files this app does not allow.");
+      await apply(supplied.patch).catch((cause) => {
+        throw new Error("Mixed proposal: " + dependency, { cause });
+      });
+      suppliedTree = await tree();
+      await git(["read-tree", stock]);
+    }
+    for (const entry of history) {
+      const delta = selected.get(entry.id);
+      if (!delta) continue;
+      const before = await tree();
+      try {
+        await apply(delta);
+      } catch {
+        // An unrelated edit can be in the context. Never relax context if Git
+        // would relocate the requested change to another matching line.
+        await git(["apply", "--cached", "--whitespace=nowarn", "-C0", "-"], delta).catch(
+          (cause) => {
+            throw new Error(dependency, { cause });
+          },
         );
-      },
-    );
+        if (!containsChanges(await diff(before), delta)) throw new Error(dependency);
+      }
+    }
+    const derived = await diff(stock);
+    if (!derived || (suppliedTree && suppliedTree !== (await tree())))
+      throw new Error(
+        "Mixed proposal: a declared edit contributes nothing or the patch differs from the selection.",
+      );
+    mod =
+      supplied ??
+      validateSourceModPackage(
+        {
+          version: 1,
+          app,
+          base,
+          appVersion: host.version,
+          name: listing.title,
+          instructions: listing.summary,
+          patch: derived,
+        },
+        { expectedApp: host.app },
+      );
+    if (!host.valid(mod.patch)) throw new Error("The patch edits files this app does not allow.");
     if (!active.saved) throw stale("none of your changes are saved, so there is nothing to share.");
-    await stockTree();
-    await git(["apply", "--cached", "--whitespace=nowarn", "-"], active.saved);
-    // Neighbouring saved changes may sit in the context lines, so match on the change itself.
-    await git(["apply", "--cached", "--reverse", "--check", "-C0", "-"], patch).catch(() => {
-      throw stale("the change is no longer in your saved version (rolled back or replaced).");
+    await git(["read-tree", stock]);
+    await apply(active.saved);
+    const gone = "the change is no longer in your saved version (rolled back or replaced).";
+    if (!containsChanges(await diff(stock), derived)) throw stale(gone);
+    await git(["apply", "--cached", "--reverse", "--check", "-C0", "-"], mod.patch).catch(() => {
+      throw stale(gone);
     });
   } finally {
     await NodeFSP.rm(index, { force: true });
   }
 
-  return {
+  const needles = [NodeOS.homedir(), real, canonical(host.root), host.root];
+  const { patch, ...metadata } = mod;
+  for (const [label, text] of [
+    ["patch", addedLines(patch)],
+    ["mod.json", JSON.stringify(metadata)],
+    ["listing.json", JSON.stringify({ ...listing, entries: undefined })],
+  ] as const) {
+    const found = privacyProblem(text, needles);
+    if (found) throw new Error(`The proposal ${label} contains ${found}. Remove it.`);
+  }
+
+  const proposal = {
     mod,
     listing: {
       title: listing.title,
@@ -677,5 +748,28 @@ export async function readModProposal(
       screenshots: tiles.map((tile) => `data:image/png;base64,${tile.toString("base64")}`),
       extras: { icon: listing.icon },
     },
+  };
+  if (!edit) return proposal;
+  if (proposalHash(proposal) !== edit.reviewedDigest)
+    throw stale("the mod changed. Refresh the listing before editing.");
+  const { title, summary, icon } = edit;
+  const next = parseListing({ ...listing, title, summary, icon });
+  const found = privacyProblem(JSON.stringify({ title, summary }), needles);
+  if (found) throw new Error(`The listing contains ${found}. Remove it.`);
+
+  // A refinement in chat may have replaced the listing while Git was checking the patch.
+  const path = NodePath.join(await directory(folder), "listing.json");
+  const stage = NodePath.join(folder, `listing-${NodeCrypto.randomUUID()}.tmp`);
+  await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", mode: 0o600 });
+  try {
+    if (JSON.stringify(await readJsonFile(path, 64 * 1024)) !== JSON.stringify(rawListing))
+      throw stale("the listing changed. Refresh it before editing.");
+    await NodeFSP.rename(stage, path);
+  } finally {
+    await NodeFSP.rm(stage, { force: true });
+  }
+  return {
+    mod: supplied ?? { ...mod, name: title, instructions: summary },
+    listing: { ...proposal.listing, title, summary, extras: { icon } },
   };
 }

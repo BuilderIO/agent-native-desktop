@@ -1,10 +1,11 @@
 import type { ShellAppEntry } from "@agent-native/shell";
+import { AdvancedMenuItems } from "./customModAdvanced";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { EllipsisIcon, HistoryIcon, PlusIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { EllipsisIcon, EyeIcon, HistoryIcon, PlusIcon, Undo2Icon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { customAppRecordId } from "~/components/customApps/customApp.logic";
 import { useCustomAppAgentChat } from "~/components/customApps/CustomAppMenu";
 import {
@@ -17,6 +18,7 @@ import { isElectron } from "~/env";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn, randomUUID } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
@@ -27,6 +29,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { noteModChanges, setEditor } from "./library";
 import { hasSource, hasT3, source } from "./sourceClient";
+import { OriginalMark, type HistorySlot } from "./historySlot";
 import { useSourceChat } from "./useSourceChat";
 
 export type CheckpointEntry = {
@@ -47,11 +50,53 @@ export type CheckpointHistory = {
   readonly ask: (request: string) => Promise<void>;
 };
 
-/** What an app's `...` menu needs to offer History: its item, and the trigger the popover opens beside. */
-export type HistorySlot = {
-  readonly anchor: (trigger: HTMLButtonElement | null) => void;
-  readonly item: ReactNode;
-};
+/** Compares the app's original build with the user's version, without rebuilding either. */
+function useOriginalEdition(appId: string, enabled: boolean) {
+  const gt = useGT();
+  const [view, setView] = useState({ available: false, viewing: false, busy: false });
+  const read = useStableCallback(async () => {
+    if (!enabled) return;
+    const reply = await source({ action: "editorStatus", id: appId }).catch(() => null);
+    if (reply)
+      setView((current) => ({
+        ...current,
+        available: reply.canViewOriginal === true,
+        viewing: reply.viewingOriginal === true,
+      }));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the main process owns which edition is shown; a kept edit returns to the user's version
+  useEffect(() => {
+    void read();
+    const refresh = () => void read();
+    window.addEventListener("launcher-source-updated", refresh);
+    return () => window.removeEventListener("launcher-source-updated", refresh);
+  }, [read]);
+  async function toggle() {
+    setView((current) => ({ ...current, busy: true }));
+    try {
+      const reply = await source({
+        action: "editorViewOriginal",
+        id: appId,
+        enabled: !view.viewing,
+      });
+      setView({
+        available: reply.canViewOriginal === true,
+        viewing: reply.viewingOriginal === true,
+        busy: false,
+      });
+    } catch {
+      setView((current) => ({ ...current, busy: false }));
+      toastManager.add({ type: "error", title: gt("Could not switch versions.") });
+    }
+  }
+  const item = view.available ? (
+    <MenuItem disabled={view.busy} onClick={() => void toggle()}>
+      {view.viewing ? <Undo2Icon /> : <EyeIcon />}
+      {view.viewing ? gt("Back to my version") : gt("View original")}
+    </MenuItem>
+  ) : null;
+  return { item, viewing: view.available && view.viewing, refresh: () => void read() };
+}
 
 /** Owns one app's History popover and hands its menu item to the `...` menu that hosts it. */
 export function CheckpointHistoryHost({
@@ -213,24 +258,43 @@ export function CheckpointHistoryHost({
 }
 
 /** The `...` menu for apps whose header has no menu of its own. History is its only item. */
-export function AppMoreMenu({ slot: { anchor, item } }: { readonly slot: HistorySlot }) {
+export function AppMoreMenu({
+  slot,
+  appId,
+}: {
+  readonly slot: HistorySlot;
+  readonly appId?: string | undefined;
+}) {
   const gt = useGT();
+  const { anchor, item, compare, onOpen } = slot;
   return (
-    <Menu>
+    <Menu onOpenChange={(open) => open && onOpen?.()}>
       <Tooltip>
         <TooltipTrigger
           render={
             <MenuTrigger
               ref={anchor}
-              render={<Button size="icon-sm" variant="ghost" aria-label={gt("More")} />}
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="relative"
+                  aria-label={gt("More")}
+                />
+              }
             />
           }
         >
           <EllipsisIcon />
+          <OriginalMark slot={slot} />
         </TooltipTrigger>
         <TooltipPopup>{gt("More")}</TooltipPopup>
       </Tooltip>
-      <MenuPopup align="end">{item}</MenuPopup>
+      <MenuPopup align="end">
+        {compare}
+        {item}
+        {appId && <AdvancedMenuItems appId={appId} />}
+      </MenuPopup>
     </Menu>
   );
 }
@@ -277,9 +341,17 @@ function SourceHistory({
       setEditor(app.id, true, { source: reply.workspace });
     },
   };
+  const original = useOriginalEdition(app.id, !t3);
   return (
     <CheckpointHistoryHost history={history} appName={app.name}>
-      {children}
+      {(slot) =>
+        children({
+          ...slot,
+          compare: original.item,
+          marked: original.viewing,
+          onOpen: original.refresh,
+        })
+      }
     </CheckpointHistoryHost>
   );
 }

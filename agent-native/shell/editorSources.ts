@@ -178,6 +178,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     minRustMinor: 100,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
+    additionalReviewedPatches: [
+      {
+        name: "Darkroom Layout",
+        description:
+          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
+        sha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+      },
+    ],
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],
   },

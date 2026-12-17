@@ -5,13 +5,17 @@ import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
+import { noteSourceSuccess } from "./sourceRecovery";
 import { noteSourceSaved, readSourceDigest } from "./sourceTurn";
 
+// owner is the chat message whose turn made these edits. Only it is credited with the save.
 export async function applySourceDraft(
   id: string,
   workspace: string,
   reviewedPatch: string,
+  owner?: string,
   request = source,
+  onFailure?: (error: unknown) => void,
 ) {
   try {
     const reply = await request({
@@ -21,7 +25,8 @@ export async function applySourceDraft(
       reviewedPatch,
     });
     if (!reply.applied) throw new Error("The change was not applied.");
-  } catch {
+  } catch (error) {
+    onFailure?.(error);
     toastManager.add({
       type: "error",
       title: m(
@@ -30,9 +35,10 @@ export async function applySourceDraft(
     });
     return;
   }
-  noteSourceSaved(id, workspace);
+  noteSourceSaved(owner);
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
+  noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
   toastManager.add({ type: "success", title: m(msg("Saved")) });
@@ -52,7 +58,8 @@ export async function readReview(id: string, workspace: string, digest: string) 
 }
 
 export type SourceBuild =
-  | { applied: true; changeId: string }
+  // owner is the turn whose build saved. A caller that joined another turn's build is not it.
+  | { applied: true; changeId: string; owner: string | undefined }
   | { applied: false; reason: "clean" | "changed" | "failed" };
 
 type Running = { digest: Promise<string | null | undefined>; run: Promise<SourceBuild> };
@@ -69,6 +76,7 @@ export async function buildSourceEdits(
   id: string,
   workspace: string,
   expected?: string,
+  owner?: string,
 ): Promise<SourceBuild> {
   const key = JSON.stringify([id, workspace]);
   for (let running = building.get(key); running; running = building.get(key)) {
@@ -85,8 +93,8 @@ export async function buildSourceEdits(
       return { applied: false, reason: "changed" };
     const patch = await readReview(id, workspace, current).catch(() => undefined);
     if (!patch) return { applied: false, reason: "changed" };
-    const changeId = await applySourceDraft(id, workspace, patch);
-    return changeId ? { applied: true, changeId } : { applied: false, reason: "failed" };
+    const changeId = await applySourceDraft(id, workspace, patch, owner);
+    return changeId ? { applied: true, changeId, owner } : { applied: false, reason: "failed" };
   })().finally(() => building.delete(key));
   building.set(key, { digest, run });
   return run;

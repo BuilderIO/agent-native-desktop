@@ -1,4 +1,6 @@
 import {
+  AppAcquireRequest,
+  AppAcquireResult,
   EditorChartReadResult,
   EditorBackgroundRequest,
   EditorSceneUpdateRequest,
@@ -329,11 +331,15 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
 const ApplySourceTool = Tool.make("agent_native_apply_source", {
   ...shared,
   description:
-    "Build the visible side chat app's edited source checkout, save it and reload the running app. Call once after your last source edit in the turn. Never write a .patch file instead. Success only on applied=true; otherwise tell the user the message.",
+    "Build and save the visible side chat app's edited source checkout. Call once after your last source edit in the turn. Never write a .patch file instead. applied=true means saved, not seen: follow the message and confirm the change on screen before claiming it; otherwise tell the user the message.",
   parameters: Tool.EmptyParams,
-  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+  success: Schema.Struct({
+    applied: Schema.Boolean,
+    loaded: Schema.optional(Schema.Boolean),
+    message: Schema.String,
+  }),
 })
-  .annotate(Tool.Title, "Build and reload app source")
+  .annotate(Tool.Title, "Build and save app source")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -397,6 +403,21 @@ export const GitContextTool = Tool.make("agent_native_git_context", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenUnlessGitReview);
 
+const AppGetTool = Tool.make("agent_native_app_get", {
+  ...shared,
+  description:
+    'Get (install) or open a catalog app in the desktop launcher, exactly like its Get or Open button: same target, progress and retry. Use for any ask to get, install, add or open an app from the catalog, however worded, such as "Get and open Excalidraw": never answer with a website preview or a browser install suggestion. Reports opened, busy (another app is installing), unavailable (not in the catalog or not launchable here) or failed with the launcher\'s own error; on failed the launcher shows Try again.',
+  parameters: Schema.Struct({
+    app: AppAcquireRequest.fields.app,
+    action: AppAcquireRequest.fields.action,
+  }),
+  success: AppAcquireResult,
+})
+  .annotate(Tool.Title, "Get or open app")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const AgentNativeAppsToolkit = Toolkit.make(
   CreateContentTool,
   GitContextTool,
@@ -410,6 +431,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   ToolSearchTool,
   AppCallTool,
   AppOpenTool,
+  AppGetTool,
 );
 
 // Its own toolkit, registered outside `layerTools` like `tool_search`: only the chat a PostHog

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- This macOS boundary compiles a local applet in the account's Applications folder.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -12,16 +13,19 @@ import { updateT3Flag } from "./T3SidebarUpdate.ts";
 const flag = "--launcher-open-t3";
 const name = "T3 (Agent Native).app";
 
-export function launcherHome() {
-  if (
-    process.env.AGENT_NATIVE_PROOF_MODE !== "1" ||
+function supportedHost() {
+  return (
+    process.env.AGENT_NATIVE_PROOF_MODE === "1" &&
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Only Apple silicon has a supported T3 guest.
-    process.platform !== "darwin" ||
+    process.platform === "darwin" &&
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The host architecture must match the guest release.
-    process.arch !== "arm64" ||
-    process.argv.includes("--agent-native-desktop-smoke")
-  )
-    return;
+    process.arch === "arm64" &&
+    !process.argv.includes("--agent-native-desktop-smoke")
+  );
+}
+
+export function launcherHome() {
+  if (!supportedHost()) return;
   // Preview boot points HOME at its isolated profile. The shortcut belongs to the account.
   const home = NodeOS.userInfo().homedir;
   if (
@@ -44,8 +48,50 @@ export function launcherHome() {
     return home;
 }
 
+// The packaged QA launcher can live outside Applications. Only its own standalone
+// copy is eligible. The account applets used by other apps stay unavailable.
+function standaloneHome() {
+  const root = process.env.AGENT_NATIVE_PROFILE_ROOT;
+  if (!root) return launcherHome();
+  const state = process.env.T3CODE_HOME;
+  if (
+    !supportedHost() ||
+    (!process.execPath.endsWith("/Agent-Native.app/Contents/MacOS/Agent-Native") &&
+      !launcherHome()) ||
+    !NodePath.isAbsolute(root) ||
+    !state ||
+    !NodePath.isAbsolute(state) ||
+    !NodePath.resolve(state).startsWith(NodePath.resolve(root) + NodePath.sep)
+  )
+    return;
+  try {
+    const home = NodeFS.realpathSync(root);
+    const account = NodeOS.userInfo().homedir;
+    if (
+      home === NodePath.parse(home).root ||
+      home === account ||
+      home === NodePath.join(account, "Applications") ||
+      home.startsWith(NodePath.join(account, "Applications") + NodePath.sep) ||
+      NodeFS.lstatSync(root).isSymbolicLink()
+    )
+      return;
+    for (const entry of [
+      "Applications",
+      "T3 (Custom)",
+      "T3 (Custom)/desktop-cache",
+      "T3 (Custom)/profile",
+    ]) {
+      if (NodeFS.lstatSync(NodePath.join(home, entry), { throwIfNoEntry: false })?.isSymbolicLink())
+        return;
+    }
+    return home;
+  } catch {
+    return;
+  }
+}
+
 export function supportsT3Shortcut() {
-  return !!launcherHome();
+  return !!standaloneHome() || !!launcherHome();
 }
 
 function shortcutRequest(argv: readonly string[]) {
@@ -290,12 +336,13 @@ async function install(home: string) {
 }
 
 export function standaloneDataRoot() {
-  const home = launcherHome();
+  const home = standaloneHome();
+  if (home && process.env.AGENT_NATIVE_PROFILE_ROOT) return NodePath.join(home, "T3 (Custom)");
   return home ? NodePath.join(home, "Library", "Application Support", "T3 (Custom)") : undefined;
 }
 
 export function standaloneAppPath() {
-  const home = launcherHome();
+  const home = standaloneHome();
   if (!home || !currentPreference()?.enabled)
     throw new Error("The T3 app is only available in the installed Mac app.");
   return NodePath.join(home, "Applications", "T3 (Custom).app");

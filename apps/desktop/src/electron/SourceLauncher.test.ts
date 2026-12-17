@@ -1188,6 +1188,11 @@ it("checks source drafts without setup, approval, or preview and never returns f
     hasProposal: true,
     proposalStamp: expect.any(String),
   });
+  await NodeFSP.rename(NodePath.join(folder, "mod.json"), NodePath.join(folder, "listing.json"));
+  const listing = await app.handle({ ...request, workspace: app.root });
+  expect(listing).toMatchObject({ hasProposal: true, proposalStamp: expect.any(String) });
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), "another tile");
+  expect(await app.handle({ ...request, workspace: app.root })).not.toEqual(listing);
   desktop.diff
     .mockResolvedValueOnce("earlier edit")
     .mockResolvedValueOnce("earlier edit")
@@ -2690,6 +2695,28 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     launcher.handle({ action: "modSubmit", id: "t3", workspace, reviewedDigest }, owner);
   try {
     const first = (await open()) as { proposalDigest: string };
+    const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
+    await expect(
+      launcher.handle({
+        action: "modProposal",
+        id: "t3",
+        workspace,
+        listingEdit,
+        reviewedDigest: first.proposalDigest,
+      }),
+    ).rejects.toThrow("Open the listing");
+    await expect(
+      launcher.handle(
+        {
+          action: "modSubmit",
+          id: "t3",
+          workspace,
+          listingEdit,
+          reviewedDigest: first.proposalDigest,
+        },
+        owner,
+      ),
+    ).rejects.toThrow("Open the listing");
     expect(calls).toEqual([]);
     await submit(first.proposalDigest);
     expect(calls).toEqual(["POST online"]);

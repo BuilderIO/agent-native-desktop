@@ -25,24 +25,30 @@ export async function uninstallApp(
   if (confirmed) await removeEditor(app);
 }
 
-/** Opens the same Open / Uninstall menu from a right-click or the tile's "..." button. */
+/** The My Apps right-click menu: Open and Share for every app, Uninstall when it can be removed. */
 export async function showAppMenu(
   event: Pick<ReactMouseEvent, "clientX" | "clientY" | "type" | "button" | "detail">,
-  app: ArtcraftApp,
   gt: (message: string, options?: { name: string }) => string,
-  open: () => void,
-  position?: { x: number; y: number },
+  actions: {
+    open: () => void;
+    share: () => void;
+    uninstall?: (() => Promise<void>) | undefined;
+  },
 ) {
   const api = readLocalApi();
   if (!api) return;
   const choice = await api.contextMenu.show(
     [
       { id: "open", label: gt("Open") },
-      { id: "uninstall", label: gt("Uninstall..."), destructive: true, separatorBefore: true },
+      { id: "share", label: gt("Share...") },
+      ...(actions.uninstall
+        ? [{ id: "uninstall", label: gt("Uninstall..."), destructive: true, separatorBefore: true }]
+        : []),
     ],
-    position ?? { x: event.clientX, y: event.clientY },
+    { x: event.clientX, y: event.clientY },
     contextMenuSourceOf(event),
   );
-  if (choice === "open") open();
-  else if (choice === "uninstall") await uninstallApp(app, gt);
+  if (choice === "open") actions.open();
+  else if (choice === "share") actions.share();
+  else if (choice === "uninstall") await actions.uninstall?.();
 }

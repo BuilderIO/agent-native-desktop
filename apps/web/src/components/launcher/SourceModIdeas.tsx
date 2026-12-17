@@ -1,8 +1,8 @@
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorPatchIntents } from "@agent-native/shell/editorSources";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import {
-  ArrowUpRightIcon,
+  ApertureIcon,
   AudioLinesIcon,
   BracesIcon,
   BrushIcon,
@@ -20,7 +20,6 @@ import {
   StarIcon,
   TableIcon,
 } from "lucide-react";
-import { Button } from "../ui/button";
 
 const ideas = new Map(
   Object.entries({
@@ -68,6 +67,16 @@ const ideas = new Map(
         patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions: editorPatchIntents.photocraft,
+      },
+      {
+        name: msg("Darkroom Layout"),
+        patchSha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+        patchSummary: msg(
+          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
+        ),
+        icon: ApertureIcon,
+        instructions:
+          "Add a Darkroom workspace and open on it once: Layers, Channels and Paths in a sidebar at the start edge, the tools in a column at the end edge with Properties beside them, and the canvas between. Pair it with a graphite Darkroom theme. Keep every tool, panel, shortcut and Window › Workspace choice working, so Essentials is one click away.",
       },
       {
         name: msg("Masked adjustment"),
@@ -206,43 +215,4 @@ export function editorPatchIdea(appId: string, sha256?: string) {
     if ("patchSummary" in idea && !("patchSha256" in idea)) return idea;
   }
   return null;
-}
-
-export function SourceModIdeas({
-  appId,
-  appName,
-  onChoose,
-}: {
-  appId: string;
-  appName: string;
-  onChoose: (idea: { name: string; instructions: string }) => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const options = ideas.get(appId);
-  if (!options) return null;
-  return (
-    <section className="space-y-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{gt("Draft with agent")}</h3>
-      {options.map(({ name, icon: Icon, instructions }) => (
-        <Button
-          key={instructions}
-          size="compact"
-          variant="ghost"
-          className="w-full justify-start"
-          onClick={() =>
-            onChoose({
-              name: m(name),
-              // Draft rows use the first line of the prompt as their title.
-              instructions: `${m(name)} · ${appName}\n\nEdit the local app source to implement this mod. ${instructions}\n\nFollow the workspace instructions, reuse native controls and keep unrelated changes intact. Leave the diff for my review. Do not commit, publish or deploy.`,
-            })
-          }
-        >
-          <Icon />
-          <span className="ms-1 flex-1 truncate text-left">{m(name)}</span>
-          <ArrowUpRightIcon className="text-muted-foreground" />
-        </Button>
-      ))}
-    </section>
-  );
 }

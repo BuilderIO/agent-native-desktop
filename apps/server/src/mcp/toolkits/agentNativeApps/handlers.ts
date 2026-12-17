@@ -1,4 +1,6 @@
 import {
+  type AppAcquireRequest,
+  type AppAcquireResult,
   AppActionReceipt,
   EditorChartReadResult,
   type EditorBackgroundRequest,
@@ -1029,8 +1031,8 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   return asRecord(result);
 });
 
-// Builds the visible side chat's edited checkout and reloads the running app within the turn. A
-// build runs a compiler, so allow it well past the broker's default wait.
+// Builds and saves the visible side chat's edited checkout within the turn, then reports whether
+// the open app has loaded it. A build runs a compiler, so allow it well past the broker's default wait.
 const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
@@ -1049,7 +1051,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
     return {
       applied: false,
       message:
-        "Saved for review. Tell the user to choose Review changes below this reply to build and apply them.",
+        "Not applied: this chat's permissions need the user's approval below this reply before the app changes.",
     };
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(
@@ -1063,8 +1065,21 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
       })
       .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" }))),
   );
+  // Saved is not shown: the agent confirms the requested change on screen before claiming it.
   if (result?.applied === true)
-    return { applied: true, message: "Built, saved and reloaded the app with your changes." };
+    return result.loaded === true
+      ? {
+          applied: true,
+          loaded: true,
+          message:
+            "Saved, and the open app reloaded the new build. Check the requested change with agent_native_screenshot before telling the user it is done.",
+        }
+      : {
+          applied: true,
+          loaded: false,
+          message:
+            "Saved, but the app has not shown the new build yet. Check with agent_native_screenshot; until the change is visible, tell the user it is saved, not done. Never call this tool again for the same edits.",
+        };
   return {
     applied: false,
     message:
@@ -1076,10 +1091,48 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
   };
 });
 
+const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
+  input: Omit<typeof AppAcquireRequest.Type, "operation">,
+) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Getting or opening apps is unavailable in plan mode.",
+    });
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: { ...input, operation: "acquireApp" },
+      // Installs download and build; the launcher reports its own progress.
+      timeoutMs: 600000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })));
+  const record = asRecord(result);
+  const status = (record?.status as typeof AppAcquireResult.Type.status) ?? "failed";
+  const detail = typeof record?.detail === "string" ? record.detail : "";
+  const message =
+    status === "opened"
+      ? `${detail || "The app"} is open.`
+      : status === "busy"
+        ? "Another app is installing. Try again shortly."
+        : status === "unavailable"
+          ? `That app cannot be ${input.action === "get" ? "installed" : "opened"} here, or this chat is not visible.`
+          : detail || "The launcher could not finish. Use Try again in the launcher.";
+  return { status, message };
+});
+
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
+  agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const applied =

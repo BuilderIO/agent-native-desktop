@@ -390,9 +390,6 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       >
         {(history) => (
           <>
-            {current?.id === "excalidraw" && !pickerOpen && (
-              <ExcalidrawEditionMenu history={history} />
-            )}
             {current && <WindowModeMenu appId={current.id} />}
             {current?.id === "t3" && <T3MacAppMenu history={history} />}
             {selected && !pickerOpen && (
@@ -417,9 +414,13 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
                 <TooltipPopup>{gt("Mods")}</TooltipPopup>
               </Tooltip>
             )}
-            {history && (selected || (current?.id !== "excalidraw" && current?.id !== "t3")) && (
-              <AppMoreMenu slot={history} />
-            )}
+            {/* One ... menu per header, after Mods. Excalidraw's also switches its editions. */}
+            {!selected && current?.id === "excalidraw"
+              ? !pickerOpen && <ExcalidrawEditionMenu history={history} />
+              : history &&
+                (selected || current?.id !== "t3") && (
+                  <AppMoreMenu slot={history} appId={current?.id} />
+                )}
           </>
         )}
       </AppHistory>

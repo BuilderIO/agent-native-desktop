@@ -13,6 +13,7 @@ import {
   setAppearanceMode,
   setTheme,
 } from "~/hooks/useTheme";
+import { wcagContrast } from "culori/fn";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -834,6 +835,9 @@ it("keeps the PhotoCraft download notice below the extension sheet and its Open 
         setTheme(mode);
       });
       await page.screenshot({ path: "test-results/photocraft-open-" + width + ".png" });
+      const get = sheet.getByRole("button", { name: "Get History wipe" });
+      const { color, backgroundColor } = getComputedStyle(get.element());
+      expect.soft(wcagContrast(color, backgroundColor), mode).toBeGreaterThanOrEqual(4.5);
       const button = open.element();
       const rect = button.getBoundingClientRect();
       expect(
@@ -1220,6 +1224,25 @@ it("uninstalls an app from its My Apps right-click menu and keeps cancel harmles
     await expect.element(tile).not.toBeInTheDocument();
     expect(remove).toHaveBeenCalledWith(app.id);
     expect(installedIds()).not.toContain(app.id);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("shares an app from its My Apps right-click menu instead of a header button", async () => {
+  const app = await installFigCraft();
+  try {
+    await page.viewport(1100, 700);
+    await using screen = await renderStore("home");
+    await expect
+      .element(screen.getByRole("button", { name: "Share", exact: true }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Share..." }).click();
+    await expect
+      .element(page.getByRole("dialog", { name: "App sharing is coming soon" }))
+      .toBeVisible();
   } finally {
     closeEditor(app.id);
     await removeEditor(app);

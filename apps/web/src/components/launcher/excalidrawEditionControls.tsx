@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { AdvancedMenuItems } from "./customModAdvanced";
 import { CopyIcon, EllipsisIcon, GlobeIcon, HardDriveIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { Button } from "../ui/button";
@@ -13,7 +14,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import type { HistorySlot } from "./CheckpointPopover";
+import { OriginalMark, type HistorySlot } from "./historySlot";
 
 export interface ExcalidrawEditionControls {
   readonly onWebsite: boolean;
@@ -52,17 +53,20 @@ export function ExcalidrawEditionMenu({
   if (!current && !history) return null;
   const label = gt("Drawing options");
   return (
-    <Menu>
+    <Menu onOpenChange={(open) => open && history?.onOpen?.()}>
       <Tooltip>
         <TooltipTrigger
           render={
             <MenuTrigger
               ref={history?.anchor}
-              render={<Button size="icon-sm" variant="ghost" aria-label={label} />}
+              render={
+                <Button size="icon-sm" variant="ghost" className="relative" aria-label={label} />
+              }
             />
           }
         >
           <EllipsisIcon />
+          <OriginalMark slot={history} />
         </TooltipTrigger>
         <TooltipPopup>{label}</TooltipPopup>
       </Tooltip>
@@ -104,9 +108,12 @@ export function ExcalidrawEditionMenu({
         {history && (
           <>
             {current && <MenuSeparator />}
+            {/* The website is not an edition, so there is no original to compare with there. */}
+            {!current?.onWebsite && history.compare}
             {history.item}
           </>
         )}
+        <AdvancedMenuItems appId="excalidraw" />
       </MenuPopup>
     </Menu>
   );

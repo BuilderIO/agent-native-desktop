@@ -765,6 +765,58 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("routes Get and Open to the launcher's own acquire and reports its result", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const got = yield* call("agent_native_app_get", { app: "excalidraw", action: "get" });
+          expect(got.structuredContent).toMatchObject({ status: "opened" });
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            input: { operation: "acquireApp", app: "excalidraw", action: "get" },
+          });
+          expect(invocations).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", message: "Excalidraw is open." }) },
+    ),
+  );
+
+  it.effect("Get and open Excalidraw in Auto mode drives the launcher, never a web preview", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const opened = yield* call("agent_native_app_get", { app: "excalidraw", action: "open" });
+          expect(opened.structuredContent).toMatchObject({ status: "opened" });
+          expect(invocations.map((entry) => entry.operation)).toEqual(["workspaceApp"]);
+          expect(invocations[0]).toMatchObject({
+            input: { operation: "acquireApp", app: "excalidraw", action: "open" },
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", message: "Excalidraw is open." }) },
+    ),
+  );
+
+  it.effect("refuses Get and Open in plan mode without touching the launcher", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_get", { app: "excalidraw", action: "get" });
+          expect(result.isError).toBe(true);
+          expect(invocations).toHaveLength(0);
+        }),
+      [],
+      undefined,
+      { planMode: true },
+    ),
+  );
+
   it.effect("does not claim an edit from an unavailable or unverified guest", () =>
     run(["preview"], (call) =>
       Effect.gen(function* () {
@@ -789,13 +841,14 @@ describe("agent_native_app_open", () => {
     ),
   );
 
-  it.effect("builds and reloads the side chat's source within the turn in auto mode", () =>
+  it.effect("builds the side chat's source in the turn and still asks for an on-screen check", () =>
     run(
       ["preview"],
       (call, invocations) =>
         Effect.gen(function* () {
           const result = yield* call("agent_native_apply_source", {});
-          expect(result.structuredContent).toMatchObject({ applied: true });
+          expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
+          expect(text(result)).toContain("agent_native_screenshot");
           expect(invocations).toEqual([
             expect.objectContaining({
               operation: "workspaceApp",
@@ -806,8 +859,31 @@ describe("agent_native_app_open", () => {
         }),
       [],
       { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
-      { paneResponse: () => ({ applied: true, changeId: "c1" }) },
+      { paneResponse: () => ({ applied: true, loaded: true }) },
     ),
+  );
+  it.effect("reports saved, never reloaded, when the app has not shown the new build", () =>
+    Effect.gen(function* () {
+      // An unconfirmed reload and a dropped acknowledgement both stay "saved", with one save.
+      for (const paneResponse of [
+        () => ({ applied: true, loaded: false }),
+        () => ({ applied: true }),
+      ])
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("agent_native_apply_source", {});
+              expect(result.structuredContent).toMatchObject({ applied: true, loaded: false });
+              expect(text(result)).toContain("saved, not done");
+              expect(text(result)).not.toMatch(/reloaded|Review|Keep|Build preview/);
+              expect(invocations).toHaveLength(1);
+            }),
+          [],
+          undefined,
+          { paneResponse },
+        );
+    }),
   );
   it.effect("reports a clean checkout or failed build as not applied", () =>
     run(
@@ -831,7 +907,8 @@ describe("agent_native_app_open", () => {
           Effect.gen(function* () {
             const result = yield* call("agent_native_apply_source", {});
             expect(result.structuredContent).toMatchObject({ applied: false });
-            expect(text(result)).toContain("Review changes");
+            expect(text(result)).toContain("approval");
+            expect(text(result)).not.toMatch(/Review|Keep|Build preview/);
             expect(invocations).toHaveLength(0);
           }),
         [],
