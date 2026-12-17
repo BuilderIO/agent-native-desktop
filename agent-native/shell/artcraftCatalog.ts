@@ -90,7 +90,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     id: "pdfcraft",
     name: "PdfCraft",
     summary: "Read, organize and protect PDFs.",
-    category: "Productivity",
+    category: "Documents",
     source: "https://github.com/storytold/pdfcraft",
     url: "",
     web: {
@@ -131,7 +131,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     id: "wordcraft",
     name: "WordCraft",
     summary: "Write and edit Microsoft Word (.docx) documents.",
-    category: "Productivity",
+    category: "Documents",
     source: "https://github.com/storytold/wordcraft",
     url: "",
     web: {
@@ -159,7 +159,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     id: "deckcraft",
     name: "DeckCraft",
     summary: "Build and edit PowerPoint (.pptx) presentations.",
-    category: "Productivity",
+    category: "Presentations",
     source: "https://github.com/storytold/deckcraft",
     url: "",
     web: {
@@ -187,7 +187,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     id: "gridcraft",
     name: "GridCraft",
     summary: "Build Excel (.xlsx) spreadsheets with formulas.",
-    category: "Productivity",
+    category: "Spreadsheets",
     source: "https://github.com/storytold/gridcraft",
     url: "",
     web: {
@@ -241,7 +241,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     id: "notecraft",
     name: "NoteCraft",
     summary: "Open and edit OneNote notebooks.",
-    category: "Productivity",
+    category: "Notes",
     source: "https://github.com/AlienTechSoftware/notecraft",
     url: "",
     web: {
@@ -254,7 +254,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     id: "mailcraft",
     name: "MailCraft",
     summary: "Manage email, calendars and contacts offline.",
-    category: "Productivity",
+    category: "Mail",
     source: "https://github.com/UCSLabs/mailcraft",
     url: "",
     web: {
