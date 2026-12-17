@@ -31,7 +31,9 @@ export const sourcePackages = {
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
-    patchId: "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
+    patchId: "9b1c148f3324188ffd43ee171f73c4e6c5df4c5560b543e46fbc1937e447eef2",
+    // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
+    previousPatchIds: ["3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad"],
   },
   "photocraft-history": {
     manifest: photocraftHistory,
