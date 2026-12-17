@@ -11,7 +11,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
-import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
+import { isLocalWebEditable, isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -137,6 +137,30 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const openWebuiApp: ArtcraftApp = {
+  id: "open-webui",
+  name: "Open WebUI",
+  get summary() {
+    return m(msg("Chat with AI models you connect, in a private workspace on this Mac."));
+  },
+  get category() {
+    return m(msg("Productivity"));
+  },
+  url: "",
+  source: "https://github.com/open-webui/open-webui",
+};
+const comfyuiApp: ArtcraftApp = {
+  id: "comfyui",
+  name: "ComfyUI",
+  get summary() {
+    return m(msg("Build image workflows from nodes, running on this Mac."));
+  },
+  get category() {
+    return m(msg("Design"));
+  },
+  url: "",
+  source: "https://github.com/Comfy-Org/ComfyUI",
+};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -212,6 +236,8 @@ export const editors = [
   skylineApp,
   opencodeApp,
   memosApp,
+  openWebuiApp,
+  comfyuiApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -253,6 +279,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
+  if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   // PostHog opens its release build, or builds from its pinned source on this device.
@@ -269,7 +296,8 @@ export function canGet(app: ArtcraftApp) {
   if (app.id === mailspringApp.id || isGitDesktopApp(app) || app.id === skylineApp.id) return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  if (isLocalWebId(app.id)) return isLocalWebEditable(app.id) && hasMacTools;
+  if (isLocalWebId(app.id))
+    return isLocalWebEditable(app.id) && hasMacTools && (!needsAppleSilicon(app.id) || hasT3);
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }

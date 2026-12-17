@@ -221,6 +221,12 @@ const descriptions: Readonly<Record<string, string>> = {
   memos: msg(
     "Memos is an open-source notebook for quick thoughts. Write a note in a line or two, tag it with #topics, attach images and files, and find it again with search. Each Mac keeps its own private copy in a local database, so there is no server to host and no account to create elsewhere. This is an unofficial edition: Agent Native runs the published Memos release on your Mac.",
   ),
+  comfyui: msg(
+    "ComfyUI is an open-source editor for building image workflows by joining nodes on a canvas. Its Workflows list includes a starter that needs no model, so you can press Run right away. No models are downloaded for you. When you want to generate images from text or edit photos, add your own model files to its models folder. Your workflows and images stay in a private folder on this Mac. This is an unofficial edition: Agent Native runs the published ComfyUI source on your Mac, with a small change that lets it listen on a private connection, and keeps its name and logo unchanged.",
+  ),
+  "open-webui": msg(
+    "Open WebUI is an open-source workspace for chatting with AI models. It starts with nothing connected: no provider, no account elsewhere and no data leaving your Mac. Add a model you run yourself or a provider you already use in its settings, and your conversations, prompts and notes stay in a private local database. Document search is not included in this edition. This is an unofficial edition: Agent Native runs the published Open WebUI release on your Mac, with its name and logo unchanged.",
+  ),
   opencode: msg(
     "OpenCode is an open-source coding agent. Connect your own AI provider, point it at a project and follow its work in sessions you can review. This is an unofficial edition: Agent Native runs the published OpenCode server and web app on your Mac.",
   ),

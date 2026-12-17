@@ -1,0 +1,172 @@
+// @effect-diagnostics globalFetch:off globalTimers:off -- Talks to the real app through its gateway.
+// @effect-diagnostics nodeBuiltinImport:off -- Real install and launch of the pinned ComfyUI in a throwaway profile.
+import * as NodeAssert from "node:assert/strict";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
+import { expect, it, vi } from "vite-plus/test";
+import { comfyui, STARTER_WORKFLOW_FILE, starterWorkflow } from "./comfyui.ts";
+import { gatewayClient, type OpenApp, runLocalWebE2e } from "./localWebE2e.ts";
+
+vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
+
+// Set LOCAL_WEB_E2E=1 on a machine cleared for it. No model, account or provider is involved.
+const enabled = process.env.LOCAL_WEB_E2E === "1";
+
+function run(file: string, args: string[]) {
+  return new Promise<string>((resolve) => {
+    NodeChildProcess.execFile(file, args, (_, stdout) => resolve(stdout));
+  });
+}
+
+// First pixel of an 8-bit RGB PNG. Every filter type leaves the first pixel as stored.
+function firstPixel(png: Buffer) {
+  const data: Buffer[] = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at))
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT")
+      data.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  return [...NodeZlib.inflateSync(Buffer.concat(data)).subarray(1, 4)];
+}
+
+// The app owns no network socket: only the private Unix socket, which only this user can open.
+async function transport(base: string) {
+  const line = (await run("/bin/ps", ["-axww", "-o", "pid=,command="]))
+    .split("\n")
+    .find((entry) => entry.includes(base) && entry.includes("--unix-socket"));
+  NodeAssert.ok(line, "app process not found");
+  const pid = line.trim().split(" ", 1)[0]!;
+  const socket = /--unix-socket (\S+)/.exec(line)![1]!;
+  const network = await run("/usr/sbin/lsof", ["-nP", "-a", "-p", pid, "-i"]);
+  const unix = await run("/usr/sbin/lsof", ["-nP", "-a", "-p", pid, "-U"]);
+  NodeAssert.equal(network.trim(), "");
+  NodeAssert.ok(unix.includes(socket));
+  const mode = (await NodeFSP.lstat(socket)).mode & 0o777;
+  const parent = (await NodeFSP.lstat(NodePath.dirname(socket))).mode & 0o777;
+  NodeAssert.equal(mode, 0o600);
+  NodeAssert.equal(parent, 0o700);
+  return { pid, socket, socketMode: "600", folderMode: "700", networkSockets: 0 };
+}
+
+async function proveGraph(app: OpenApp, base: string, evidence: string) {
+  const call = (path: string, init: RequestInit = {}) =>
+    fetch(app.origin + path, {
+      ...init,
+      headers: { ...app.headers, ...(init.headers as Record<string, string> | undefined) },
+    });
+  const graph = {
+    "1": {
+      class_type: "EmptyImage",
+      inputs: { width: 64, height: 64, batch_size: 1, color: 0x336699 },
+    },
+    "2": { class_type: "ImageInvert", inputs: { image: ["1", 0] } },
+    "3": { class_type: "PreviewImage", inputs: { images: ["2", 0] } },
+  };
+  const queued = await call("/prompt", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ prompt: graph }),
+  });
+  NodeAssert.equal(queued.status, 200);
+  const { prompt_id: id } = (await queued.json()) as { prompt_id: string };
+  type Entry = {
+    status: { status_str: string };
+    outputs: Record<string, { images: { filename: string; subfolder: string; type: string }[] }>;
+  };
+  let entry: Entry | undefined;
+  for (let tries = 0; !entry && tries < 300; tries += 1) {
+    entry = ((await (await call(`/history/${id}`)).json()) as Record<string, Entry>)[id];
+    if (!entry) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  NodeAssert.equal(entry?.status.status_str, "success");
+  const image = entry!.outputs["3"]!.images[0]!;
+  const png = Buffer.from(await (await call(`/view?${new URLSearchParams(image)}`)).arrayBuffer());
+  await NodeFSP.writeFile(NodePath.join(evidence, "inverted.png"), png);
+  const pixel = firstPixel(png);
+  // ComfyUI truncates float pixels to bytes, so a channel may land one below the exact inverse.
+  [0xcc, 0x99, 0x66].forEach((want, channel) =>
+    NodeAssert.ok(Math.abs(pixel[channel]! - want) <= 1),
+  );
+  // A side over the limit is refused when the graph is checked, before any image is allocated.
+  const oversized = await call("/prompt", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      prompt: { ...graph, "1": { ...graph["1"], inputs: { ...graph["1"].inputs, width: 4104 } } },
+    }),
+  });
+  NodeAssert.equal(oversized.status, 400);
+  NodeAssert.match(await oversized.text(), /bigger than max of 4096/);
+  return { prompt: id, pixel, pngBytes: png.length, ...(await transport(base)) };
+}
+
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- A real download and install takes minutes and only runs when asked for.
+it.skipIf(!enabled)(
+  "installs, runs a model-free graph on a private socket, adds the starter mods and undoes them",
+  { timeout: 1_500_000 },
+  async () => {
+    const output = await NodeFSP.mkdtemp(
+      NodePath.join(process.env.LOCAL_WEB_E2E_EVIDENCE ?? "/private/tmp", "comfyui-e2e-"),
+    );
+    await runLocalWebE2e(
+      comfyui,
+      async ({ open, setMod, base, log }) => {
+        let app = await open();
+        let client = gatewayClient(app);
+        const stock = await client.get("/");
+        expect(stock.status).toBe(200);
+        expect(stock.text).toContain("/__local-web/app-fix.js");
+        for (const mod of comfyui.mods ?? [])
+          expect(stock.text).not.toContain(`/__local-web/${mod.id}.`);
+        expect((await fetch(app.origin + "/system_stats")).status).toBe(403);
+        const proof = await proveGraph(app, NodePath.join(base, comfyui.id), output);
+        log.step("ran EmptyImage to ImageInvert to PreviewImage on the CPU", {
+          pixel: proof.pixel.join(","),
+          socketMode: proof.socketMode,
+          folderMode: proof.folderMode,
+          networkSockets: proof.networkSockets,
+        });
+
+        // The starter workflow is in the person's own list, and an edit of it is never overwritten.
+        const saved = `/api/userdata/${encodeURIComponent(`workflows/${STARTER_WORKFLOW_FILE}`)}`;
+        const seeded = await client.get(saved);
+        expect(seeded.status).toBe(200);
+        expect(seeded.text).toBe(starterWorkflow);
+        const mine = NodePath.join(
+          base,
+          comfyui.id,
+          "profile/data/user/default/workflows",
+          STARTER_WORKFLOW_FILE,
+        );
+        await NodeFSP.writeFile(mine, `${starterWorkflow}\n`);
+        log.step("the model-free starter workflow is listed in the person's Workflows");
+
+        const starters = comfyui.mods ?? [];
+        const toggle = async (on: boolean) => {
+          await app.stop();
+          for (const mod of starters) await setMod(mod.id, on);
+          app = await open();
+          client = gatewayClient(app);
+        };
+        await toggle(true);
+        const modded = await client.get("/");
+        for (const mod of starters) {
+          expect(modded.text).toContain(`/__local-web/${mod.id}.js`);
+          expect((await client.get(`/__local-web/${mod.id}.js`)).text).toBe(mod.script);
+        }
+        expect((await client.get(saved)).text).toBe(`${starterWorkflow}\n`);
+        await toggle(false);
+        const off = (await client.get("/")).text;
+        for (const mod of starters) expect(off).not.toContain(`/__local-web/${mod.id}.`);
+        // Deleting the starter is final: it does not come back on the next launch.
+        await NodeFSP.rm(mine);
+        await app.stop();
+        app = await open();
+        client = gatewayClient(app);
+        expect((await client.get(saved)).status).toBe(404);
+        log.step("both starter mods served, then removed");
+      },
+      output,
+    );
+  },
+);

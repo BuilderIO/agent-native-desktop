@@ -58,6 +58,7 @@ export function RequiresAccount({ app }: { app: Listing }) {
 export function StoreCapability({ app, importing }: { app: Listing; importing?: boolean }) {
   const gt = useGT();
   const kind = importing ? "github" : scope(app);
+  const id = "id" in app ? app.id : undefined;
   function explanation() {
     switch (kind) {
       case "github":
@@ -78,9 +79,17 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
       case "local":
-        return gt(
-          "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
-        );
+        return id === "comfyui"
+          ? gt(
+              "Runs on Apple silicon Macs with macOS 14 or later, on the CPU. Your workflows and images stay in a private folder on this Mac, and no models are downloaded for you.",
+            )
+          : id === "open-webui"
+            ? gt(
+                "Your chats stay in a private folder on this Mac. Open WebUI asks you to create a local account the first time you open it, and connects to nothing until you add a model.",
+              )
+            : gt(
+                "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
+              );
       case "git":
         return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":

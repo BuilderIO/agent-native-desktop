@@ -4,11 +4,16 @@ import { expect, it } from "vite-plus/test";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { journalScript, largerTextStyle, memos } from "./memos.ts";
 
-const context = { socket: "/tmp/anw-x/s", profile: "/profile", secret: "secret" };
+const context = {
+  socket: "/tmp/anw-x/s",
+  profile: "/profile",
+  runtime: "/runtime",
+  secret: "secret",
+};
 
 it("pins one official release per architecture by archive and by binary", () => {
   for (const arch of ["arm64", "x64"] as const) {
-    const release = memos.release[arch];
+    const release = memos.release[arch]!;
     expect(release.url).toBe(
       `https://github.com/usememos/memos/releases/download/26.11.3/memos_26.11.3_darwin_${arch === "x64" ? "amd64" : "arm64"}.tar.gz`,
     );

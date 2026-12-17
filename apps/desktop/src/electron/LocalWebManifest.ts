@@ -2,6 +2,7 @@
 // LocalWebApp.ts owns download, verification, the private profile, the private socket, the
 // token gateway and the isolated tab, so a new app adds one manifest and no new plumbing.
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
+import type { LocalWebPythonPackages } from "./LocalWebPython.ts";
 
 type LocalWebArch = "arm64" | "x64";
 
@@ -24,6 +25,8 @@ export interface LocalWebLaunchContext {
   readonly socket: string;
   // The app's private profile. Everything it writes lives here and nowhere else.
   readonly profile: string;
+  // The folder the pinned release was unpacked into. A Python app finds its packages here.
+  readonly runtime: string;
   // A per-launch random secret, for apps that need a credential of their own.
   readonly secret: string;
   // The folder the person picked, for apps that work on a project. Undefined when none applies.
@@ -45,7 +48,13 @@ export interface LocalWebManifest {
   readonly version: string;
   readonly repo: string;
   readonly license: string;
-  readonly release: Record<LocalWebArch, LocalWebRelease>;
+  // Oldest macOS version that can run the app, when an upstream dependency sets one.
+  readonly minMacOS?: number;
+  // Leave out x64 when upstream ships no Intel build.
+  readonly release: { readonly arm64: LocalWebRelease; readonly x64?: LocalWebRelease };
+  // For a Python app, `release` is the pinned interpreter and these two files are everything pip
+  // installs on top of it, by hash. The interpreter is the entry that runs.
+  readonly python?: LocalWebPythonPackages;
   readonly run: {
     readonly args: (context: LocalWebLaunchContext) => readonly string[];
     // Layered over a clean environment whose home, config, cache and temp folders sit in the profile.
@@ -55,6 +64,9 @@ export interface LocalWebManifest {
     // Files to seed in the profile at first setup, by simple relative path. A file that already
     // exists is never touched, so the person's edits survive every later launch.
     readonly files?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
+    // Starter files for the person to use or delete, by simple relative path. Each is written at most
+    // once per profile: a file already present counts as seeded, and a deleted one stays deleted.
+    readonly starters?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
     // The app is ready when this path answers 200 over the socket.
     readonly ready: string;
     // The gateway adds these request headers on every upstream call, so the page never holds the
@@ -72,5 +84,7 @@ export interface LocalWebManifest {
     readonly allowedReadOrigins?: readonly string[];
     readonly blobUrls?: boolean;
   };
+  // A fix for the app's own page that is always added. It is not a mod: the person cannot turn it off.
+  readonly pageFix?: string;
   readonly mods?: readonly LocalWebMod[];
 }

@@ -140,6 +140,24 @@ const desktopTools = [
     source: "https://github.com/usememos/memos",
   },
   {
+    id: "open-webui",
+    name: "Open WebUI",
+    category: "Productivity",
+    get summary() {
+      return m(msg("Chat with AI models you connect, in a private workspace on this Mac."));
+    },
+    source: "https://github.com/open-webui/open-webui",
+  },
+  {
+    id: "comfyui",
+    name: "ComfyUI",
+    category: "Design",
+    get summary() {
+      return m(msg("Build image workflows from nodes, running on this Mac."));
+    },
+    source: "https://github.com/Comfy-Org/ComfyUI",
+  },
+  {
     id: "markmap",
     name: "Markmap",
     category: "Diagrams",

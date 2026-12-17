@@ -36,6 +36,19 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Press Option J in a note to add today's journal tag."),
     ],
     "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
+    "prompt-starters": [
+      gt("Prompt starters"),
+      gt("Buttons above the message box that start a summary, rewrite or plan."),
+    ],
+    "answer-style": [
+      gt("Answer style"),
+      gt("Buttons under the message box that ask for a shorter or step-by-step answer."),
+    ],
+    "image-starter": [
+      gt("Image starter"),
+      gt("Press Option G to add a ready-to-run image graph that needs no model."),
+    ],
+    "run-time": [gt("Run time"), gt("Show how long your last run took.")],
     custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],
   };
   const mods: NativeMod[] = (state ?? []).map((mod) => ({

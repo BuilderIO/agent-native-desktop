@@ -14,6 +14,7 @@ const collections = [
     apps: [
       "appflowy",
       "memos",
+      "open-webui",
       "calendar-2",
       "content-2",
       "tasks-2",
@@ -51,6 +52,7 @@ const collections = [
       "design",
       "photocraft",
       "sculta",
+      "comfyui",
       "squoosh",
       "pixelorama",
       "svgedit",

@@ -935,6 +935,42 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Turn on the journal shortcut in Mods to start today's note with Option J."),
     ],
   ],
+  comfyui: [
+    [
+      msg("Node workflows"),
+      msg("Build image workflows by joining nodes on a canvas."),
+      msg("Open Workflows and choose start-here-no-model to run an image without any model."),
+    ],
+    [
+      msg("Private by design"),
+      msg("Your workflows and images are stored in this app's own folder on this Mac."),
+      msg("Nothing is downloaded or sent anywhere until you add your own models."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg("Runs on Apple silicon Macs with macOS 14 or later, on the CPU."),
+      msg("Turn on the image starter in Mods to add the starter graph with Option G."),
+    ],
+  ],
+  "open-webui": [
+    [
+      msg("Chat workspace"),
+      msg("Keep conversations, prompts and notes together in one private place."),
+      msg("Connect a model you run yourself or a provider you already use, when you want to."),
+    ],
+    [
+      msg("Private by design"),
+      msg("Everything is stored in one local database in this app's own folder on this Mac."),
+      msg("Nothing is connected, announced or sent anywhere until you add a model."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg(
+        "The first sign-up creates the owner account for this copy only. Pick any name and password.",
+      ),
+      msg("Document search is not part of this edition. Chat, prompts and notes are."),
+    ],
+  ],
   opencode: [
     [
       msg("Coding agent"),
