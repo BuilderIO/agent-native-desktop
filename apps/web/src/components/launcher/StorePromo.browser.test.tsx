@@ -263,7 +263,7 @@ it("mixes Craft apps with other editors across the category promos", async () =>
   }
 });
 
-it.each(["openpencil", "openslide"])(
+it.each(["openpencil", "openslide", "zen", "brave"])(
   "opens %s from its Discover promo with a three-image gallery",
   async (id) => {
     await page.viewport(1280, 800);
