@@ -49,7 +49,8 @@ export function useLocalTab(
       const key = JSON.stringify(rect);
       if (key === previous) return;
       previous = key;
-      const current = ++turn;
+      turn = turn + 1;
+      const current = turn;
       // The picture goes once the view is back over it.
       if (rect || !blocked || !shown) {
         void place(rect).then(() => {
@@ -86,7 +87,7 @@ export function useLocalTab(
     });
     layout();
     return () => {
-      turn++;
+      turn = turn + 1;
       picture("");
       stopRestarts();
       stopResize();
