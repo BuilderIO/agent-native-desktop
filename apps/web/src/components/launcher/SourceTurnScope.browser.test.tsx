@@ -7,11 +7,15 @@ import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { startEditorFeature } from "./editorFeatureRequest";
 import { acquire, closeEditor, posthogApp, setEditor, useLibrary } from "./library";
 import type { SourceTurn } from "./requestedSourceEdit";
-import { rememberSourceDraft, sourceBaseline } from "./sourceTurn";
+import { rememberSourceDraft, settledSourceTurns, sourceBaseline } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
 const source = vi.hoisted(() => vi.fn());
+vi.mock("./sourceTurn", async (original) => {
+  const module = await original<typeof import("./sourceTurn")>();
+  return { ...module, settledSourceTurns: vi.fn(module.settledSourceTurns) };
+});
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
   hasSource: true,
@@ -232,6 +236,125 @@ it("builds a distinct follow-up edit after the running build instead of joining 
     expect(host.patches).toEqual([earlier, added]);
   } finally {
     saved.resolve();
+    setEditor(null);
+  }
+});
+
+// On desktop, sourceDraft waits behind a running build of the same app, so a follow-up sent
+// during that build cannot read its baseline within 1.5 s.
+it.each(["tool", "completion"])(
+  "builds a follow-up sent while the checkout is locked by a running build (%s)",
+  async (flow) => {
+    const host = await preparedChat();
+    const saved = Promise.withResolvers<void>();
+    try {
+      host.recheck = true;
+      host.hold = saved.promise;
+      host.dirty = earlier;
+      await using screen = await render(status("prepare", "chat"));
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith(
+          expect.objectContaining({ action: "editorApplyDraft" }),
+        ),
+      );
+      host.lock = saved.promise;
+      await rememberSourceDraft("/chat", flow);
+      expect(sourceBaseline(flow, app, checkout)?.digest).toBeNull();
+      host.lock = undefined;
+      host.hold = undefined;
+      saved.resolve();
+      await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
+      host.dirty = added;
+      if (flow === "tool") {
+        expect(await applySource("chat", "chat", flow)).toMatchObject({ applied: true });
+      } else {
+        await screen.rerender(status(flow, "chat"));
+        await expect.element(screen.getByText("Installed")).toBeVisible();
+      }
+      expect(host.patches).toEqual([earlier, added]);
+      expect(host.dirty).toBe("");
+    } finally {
+      saved.resolve();
+      setEditor(null);
+    }
+  },
+);
+
+// Edits made while the earlier build runs change its snapshot, so that build is not saved and
+// the follow-up keeps Review for both edits.
+it("keeps Review when the follow-up edits while the earlier build still runs", async () => {
+  const host = await preparedChat();
+  const saved = Promise.withResolvers<void>();
+  try {
+    host.recheck = true;
+    host.hold = saved.promise;
+    host.dirty = earlier;
+    await using screen = await render(status("prepare", "chat"));
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(expect.objectContaining({ action: "editorApplyDraft" })),
+    );
+    host.lock = saved.promise;
+    await rememberSourceDraft("/chat", "during");
+    host.dirty = earlier + added;
+    host.lock = undefined;
+    host.hold = undefined;
+    saved.resolve();
+    await screen.rerender(status("during", "chat"));
+    await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
+    expect(host.patches).toEqual([]);
+    expect(host.dirty).toBe(earlier + added);
+  } finally {
+    saved.resolve();
+    setEditor(null);
+  }
+});
+
+// A source chat turn whose baseline read outlives the send stays the chat's latest turn, so its
+// late dirty read keeps Review instead of building under the earlier clean turn.
+it("keeps Review for a source chat turn whose late baseline read finds edits", async () => {
+  const host = await preparedChat();
+  const released = Promise.withResolvers<void>();
+  try {
+    setEditor(app, true, { source: checkout });
+    await rememberSourceDraft(checkout, "clean");
+    expect(sourceBaseline("clean", app, checkout)?.digest).toBe("");
+    host.lock = released.promise;
+    await rememberSourceDraft(checkout, "late");
+    host.dirty = added;
+    host.lock = undefined;
+    released.resolve();
+    expect(await applySource("chat", "chat", "late")).toEqual({
+      applied: false,
+      reason: "changed",
+    });
+    expect(host.patches).toEqual([]);
+    expect(host.dirty).toBe(added);
+    expect(sourceBaseline("late", app, checkout)?.digest).toBeNull();
+  } finally {
+    released.resolve();
+    setEditor(null);
+  }
+});
+
+// Closing the chat's tab while a build waits on a late baseline read leaves nothing to build.
+it("builds nothing when the tab closes while the build waits on a late baseline read", async () => {
+  const host = await preparedChat();
+  const released = Promise.withResolvers<void>();
+  try {
+    host.lock = released.promise;
+    await rememberSourceDraft("/chat", "late");
+    vi.mocked(settledSourceTurns).mockClear();
+    const reply = applySource("chat", "chat", "late");
+    await vi.waitFor(() => expect(settledSourceTurns).toHaveBeenCalled());
+    setEditor(null);
+    host.lock = undefined;
+    released.resolve();
+    expect(await reply).toEqual({ applied: false, reason: "failed" });
+    expect(sourceBaseline("late", app, checkout)?.digest).toBe("");
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorReview" }));
+    expect(host.patches).toEqual([]);
+  } finally {
+    released.resolve();
     setEditor(null);
   }
 });

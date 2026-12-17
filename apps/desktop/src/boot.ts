@@ -37,6 +37,7 @@ for (const argument of process.argv) {
   if (
     argument === "--agent-native-proof-no-shortcut" ||
     argument === "--agent-native-proof-update" ||
+    argument === "--agent-native-proof-qa" ||
     argument.startsWith("--agent-native-proof-root=") ||
     argument.startsWith("--agent-native-proof-profile=") ||
     argument.startsWith("--agent-native-proof-project=")
@@ -129,6 +130,43 @@ if (desktopSmoke) {
 // activation path, so a proof profile can reach thread-level rows without a native folder picker.
 require("../../../agent-native/proof/proofProject.ts").proofProjectRoot(process.argv, fs);
 
+// Ordinary QA: the real launcher on a fresh disposable profile. Every precondition is checked before
+// anything is created, and a missing one stops the start instead of falling back to a visible boot.
+const qaLauncherFlagCount = process.argv.filter(
+  (argument) => argument === "--agent-native-proof-qa",
+).length;
+const qaLauncher = qaLauncherFlagCount > 0;
+if (qaLauncher) {
+  if (qaLauncherFlagCount > 1) invalidBootInput("Duplicate QA launcher opt-in");
+  if (
+    desktopSmoke ||
+    process.argv.includes("--agent-native-proof-update") ||
+    process.argv.includes("--agent-native-verify")
+  )
+    invalidBootInput("QA launcher cannot combine with smoke, update or verify launches");
+  for (const required of [
+    "--agent-native-background-proof",
+    "--agent-native-proof-no-shortcut",
+    "--use-mock-keychain",
+  ])
+    if (!process.argv.includes(required)) invalidBootInput("QA launcher missing required flag");
+  const qaProfile = profileOption?.slice("--agent-native-proof-profile=".length);
+  if (proofRoot === undefined || qaProfile === undefined || !/^qa-[a-z0-9-]{1,40}$/.test(qaProfile))
+    invalidBootInput("QA launcher requires its own proof root and a qa- profile");
+  let tempRoot: string;
+  try {
+    tempRoot = fs.realpathSync(os.tmpdir());
+  } catch {
+    invalidBootInput("QA launcher cannot verify its temporary root");
+  }
+  if (
+    path.dirname(proofRoot) !== tempRoot ||
+    !/^t3-qa-launcher-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(path.basename(proofRoot))
+  )
+    invalidBootInput("QA launcher root must be a fresh t3-qa-launcher-<uuid> temporary directory");
+  if (fs.existsSync(path.join(proofRoot, ".agent-native-desktop-proof")))
+    invalidBootInput("QA launcher root was already used");
+}
 const proofUpdate = process.argv.includes("--agent-native-proof-update");
 const isolated =
   profileOption !== undefined ||
@@ -347,6 +385,7 @@ if (isolated) {
   if (isolatedAppUrlOverrides !== undefined)
     process.env.AGENT_NATIVE_APP_URL_OVERRIDES = isolatedAppUrlOverrides;
   if (desktopSmoke) process.env.AGENT_NATIVE_DESKTOP_SMOKE = "1";
+  if (qaLauncher) process.env.AGENT_NATIVE_QA_LAUNCHER = "1";
   // Every directory above is pointed at by an env var the providers read. Creating them here means
   // a brand-new profile never starts with a provider that fails because its home is missing (the
   // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").
@@ -372,6 +411,7 @@ if (isolated) {
   }
 } else {
   delete process.env.AGENT_NATIVE_DESKTOP_SMOKE;
+  delete process.env.AGENT_NATIVE_QA_LAUNCHER;
   if (qaQuarantined) delete process.env.AGENT_NATIVE_APP_URL_OVERRIDES;
   const shippedBaseDir = process.env.T3CODE_HOME ?? path.join(userHome, ".agent-native-desktop");
   process.env.T3CODE_HOME ??= shippedBaseDir;
@@ -405,6 +445,11 @@ if (isolated && process.argv.includes("--agent-native-background-proof")) {
   const { app } = require("electron") as typeof import("electron");
   if (os.platform() === "darwin") app.setActivationPolicy("accessory");
   app.on("browser-window-created", (_event, window) => window.setFocusable(false));
+}
+if (qaLauncher) {
+  // A QA launch never owns a system-wide shortcut: registration reports failure to every caller.
+  const { globalShortcut } = require("electron") as typeof import("electron");
+  if (globalShortcut) globalShortcut.register = () => false;
 }
 if (desktopSmoke) {
   const electronApp = require("electron").app;
