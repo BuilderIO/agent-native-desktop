@@ -3,9 +3,12 @@ import { createNativeWindowTiler, tileRects, type Rect } from "./NativeWindowTil
 
 const shellWindow = (bounds: Rect, overrides: Partial<{ fullScreen: boolean }> = {}) => ({
   getBounds: () => bounds,
+  getMinimumSize: () => [640, 600],
   setBounds: vi.fn(),
   isFullScreen: () => overrides.fullScreen === true,
   isDestroyed: () => false,
+  isVisible: () => true,
+  isMinimized: () => false,
 });
 
 it("splits a work area into 38% and 62% with no gap or overlap", () => {
@@ -45,6 +48,67 @@ it("places the native window, then the shell, using that display's work area", a
     "1400",
   ]);
   expect(shell.setBounds).toHaveBeenCalledWith({ x: 1440, y: 0, width: 973, height: 1400 });
+});
+
+it("keeps AppFlowy clear of the minimum-width shell on a laptop", async () => {
+  const shell = shellWindow({ x: 0, y: 25, width: 1000, height: 700 });
+  const runScript = vi.fn(async () => "ok");
+  const tiler = createNativeWindowTiler({
+    platform: "darwin",
+    mode: () => "side-by-side",
+    workAreaFor: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
+    runScript,
+  });
+  await tiler.tile(shell, "AppFlowy");
+  expect(runScript).toHaveBeenCalledWith(expect.any(String), [
+    "AppFlowy",
+    "640",
+    "25",
+    "800",
+    "875",
+  ]);
+  expect(shell.setBounds).toHaveBeenCalledWith({ x: 0, y: 25, width: 640, height: 875 });
+});
+
+it.each(["move", "resize", "separate", "fullscreen", "hide", "minimize", "close"])(
+  "preserves the latest shell layout during AppFlowy startup (%s)",
+  async (change) => {
+    const bounds = { x: 0, y: 25, width: 1000, height: 700 };
+    const state = { fullScreen: false };
+    const shell = shellWindow(bounds, state);
+    let separate = false;
+    const placement = Promise.withResolvers<string>();
+    const tiler = createNativeWindowTiler({
+      platform: "darwin",
+      mode: () => (separate ? "off" : "side-by-side"),
+      workAreaFor: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
+      runScript: () => placement.promise,
+    });
+    const pending = tiler.tile(shell, "AppFlowy");
+    if (change === "move") shell.getBounds = () => ({ ...bounds, x: 75 });
+    if (change === "resize") shell.getBounds = () => ({ ...bounds, width: 900 });
+    if (change === "separate") separate = true;
+    if (change === "fullscreen") state.fullScreen = true;
+    if (change === "hide") shell.isVisible = () => false;
+    if (change === "minimize") shell.isMinimized = () => true;
+    if (change === "close") shell.isDestroyed = () => true;
+    placement.resolve("ok");
+    expect(await pending).toMatchObject({ tiled: false });
+    expect(shell.setBounds).not.toHaveBeenCalled();
+  },
+);
+
+it("does not try to place a guest where the shell needs the whole work area", async () => {
+  const runScript = vi.fn(async () => "ok");
+  const bounds = { x: 0, y: 0, width: 640, height: 800 };
+  const result = await createNativeWindowTiler({
+    platform: "darwin",
+    mode: () => "side-by-side",
+    workAreaFor: () => bounds,
+    runScript,
+  }).tile(shellWindow(bounds), "AppFlowy");
+  expect(result.tiled).toBe(false);
+  expect(runScript).not.toHaveBeenCalled();
 });
 
 it("leaves the shell alone when Accessibility is not granted", async () => {
