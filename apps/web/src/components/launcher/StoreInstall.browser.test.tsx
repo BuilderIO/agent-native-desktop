@@ -176,7 +176,7 @@ it("links the unofficial T3 listing to the guest README and repository", async (
     .toHaveAttribute("href", t3Guest.source);
 });
 
-it("explains the local Plannotator review and where Send returns feedback", async () => {
+it("explains the local Plannotator review and how feedback leaves it", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -189,7 +189,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
   await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
   await expect.element(screen.getByText(/one local plan/)).toBeVisible();
   await expect
-    .element(screen.getByText(/Send to bring the review notes back to this tab/))
+    .element(screen.getByText(/Consolidated review notes ready to copy and share/))
     .toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "Project README" }))
@@ -251,12 +251,10 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
       .toHaveAttribute("href", "https://github.com/excalidraw/excalidraw");
     const about = screen.container.querySelector("main section");
     const features = [...about!.querySelectorAll("ul")];
-    expect(about?.querySelectorAll("h3")).toHaveLength(3);
-    expect(features).toHaveLength(3);
-    for (const feature of features) {
-      expect(feature.querySelectorAll("li").length).toBeGreaterThanOrEqual(2);
-    }
-    expect(features[1]?.textContent).toContain("same board in real time");
+    expect(about?.querySelectorAll("h3")).toHaveLength(0);
+    expect(features).toHaveLength(1);
+    expect(features[0]!.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
+    expect(features[0]?.textContent).toContain("Real-time shared boards");
     expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
     await expect.element(screen.getByText(/Save your file before switching/)).toBeVisible();
     await expect.element(screen.getByText("Website or local app")).toBeVisible();
@@ -871,8 +869,7 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await userEvent.keyboard("{Escape}");
     await button("Back to mods").click();
     await button("Back").click();
-    await screen.getByRole("tab", { name: "Apps" }).click();
-    await button("PdfCraft View app").click();
+    await act(() => requestStoreDetail("pdfcraft"));
     await tab.click();
     await expect.element(button("Get Compare OCR")).toBeVisible();
     await expect.element(button("Get History wipe")).not.toBeInTheDocument();
@@ -1018,7 +1015,7 @@ it("features real workspace previews and drills into the chosen app category", a
     await expect.element(row.getByText(app.summary, { exact: true })).toBeVisible();
   }
   const allApps = screen.getByRole("heading", { name: "All apps", exact: true });
-  for (const sort of ["Name", "GitHub stars"]) {
+  for (const sort of ["Name", "Most popular"]) {
     await screen.getByRole("combobox", { name: "Sort by" }).click();
     await page.getByRole("option", { name: sort, exact: true }).click();
     await expect.element(allApps).toBeVisible();

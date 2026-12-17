@@ -27,6 +27,7 @@ import sidebarV4 from "./reviewed-t3/simple-sidebar-v4.json" with { type: "json"
 import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json" };
 import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
+import { ReviewedConflict } from "./ReviewedTransaction.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { checkBundledStock, writeStockManifest } from "./EditorStock.ts";
 import { createSourceLauncher, resolveBundledEditorDir, sourceRequest } from "./SourceLauncher.ts";
@@ -3467,6 +3468,77 @@ it("reserves the filtered Excalidraw setup cost for either stock mod without cha
   expect(11 * 1_000_000_000).toBeGreaterThanOrEqual(10 * 1024 ** 3);
 });
 
+it("admits a warm Get without rescanning and waits for siblings before copying the saved edition", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  desktop.cached.mockResolvedValueOnce([validate(sidebar), validate(picker)]);
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing catalog");
+  const rows = list.reviewedStatus.items.filter((row) => row.appId === "t3" && row.canBatch);
+  const first = rows.find((row) => row.name === sidebar.name)!;
+  const [second, repair] = rows.filter((row) => row !== first);
+  const release = Promise.withResolvers<string>();
+  desktop.prepare.mockReturnValueOnce(release.promise);
+  const scans = desktop.installedPatches.mock.calls.length;
+  try {
+    await app.handle({ action: "reviewedInstall", ids: [first.id] }, owner);
+    await app.handle({ action: "reviewedInstall", ids: [second!.id] }, owner);
+    const adapting = app.handle({ action: "reviewedAdapt", id: repair!.id }, owner);
+    expect(desktop.installedPatches).toHaveBeenCalledTimes(scans);
+    expect(desktop.adapt).not.toHaveBeenCalled();
+    desktop.installedPatches.mockResolvedValueOnce([sidebar.patch]);
+    release.resolve("managed");
+    await adapting;
+    expect(desktop.applyReviewed).toHaveBeenCalledTimes(1);
+    expect(desktop.adapt.mock.calls[0]?.[0].mods.map((m) => m.name)).toContain(first.name);
+  } finally {
+    release.resolve("managed");
+  }
+});
+
+it("resumes only the exact copy and requires a new inspection after reload, no change or compiler failure", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw new Error("Missing catalog");
+  const id = list.reviewedStatus.items.find((row) => row.appId === "t3")!.id;
+  const workspace = NodePath.join(app.root, "held");
+  const resume = { action: "reviewedResume" as const, id, requestId: "new-copy" };
+  const inspect = () => app.handle({ action: "reviewedInspect", id, workspace }, owner);
+  const apply = () =>
+    app.handle({ action: "reviewedApply", id, workspace, reviewedPatch: "exact" }, owner);
+  const repair = "Fix the syntax error at excalidraw-app/app.ts:2:4.";
+  desktop.adapt
+    .mockResolvedValueOnce({ candidate: { workspace }, prompt: "Adapt" })
+    .mockResolvedValueOnce({ patch: "exact" })
+    .mockResolvedValueOnce({ patch: "exact" })
+    .mockResolvedValueOnce({ patch: "" })
+    .mockResolvedValueOnce({ patch: "exact" })
+    .mockRejectedValueOnce(
+      new ReviewedConflict({ sourceBuild: true, message: repair, cause: new Error("private") }),
+    )
+    .mockResolvedValueOnce({ patch: "exact" })
+    .mockRejectedValueOnce(new Error("base changed"));
+  await app.handle({ ...resume, action: "reviewedAdapt" }, owner);
+  await inspect();
+  await expect(app.handle({ ...resume, requestId: "old-copy" }, owner)).rejects.toThrow(
+    "no longer",
+  );
+  await expect(app.handle(resume, windowOwner())).rejects.toThrow("no longer");
+  expect(await app.handle(resume, owner)).toEqual({ workspace, prompt: "Adapt" });
+  await expect(apply()).rejects.toThrow("suggestion changed");
+  await inspect();
+  expect(await inspect()).toEqual({ patch: "" });
+  await expect(apply()).rejects.toThrow("suggestion changed");
+  await inspect();
+  expect(await apply()).toEqual({ applied: false, repair });
+  await expect(apply()).rejects.toThrow("suggestion changed");
+  await inspect();
+  await expect(apply()).rejects.toThrow("base changed");
+  await app.handle({ action: "reviewedDiscard", id, workspace }, owner);
+  expect(await app.handle(resume, owner)).toEqual({});
+});
+
 it("automatic adaptation prepares a cold trusted Get and binds Apply to the requesting window and inspected result", async () => {
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -4129,4 +4201,54 @@ describe("source setup the user already authorized", () => {
       }
     },
   );
+
+  it("dispatches localWeb actions instead of shadowing them in the local* switch", async () => {
+    const { app, dispose } = await launcher();
+    try {
+      const mods = await app.handle({ action: "localWebMods", id: "memos" });
+      expect(mods).toHaveProperty("localWebMods");
+      const editStatus = await app.handle({ action: "localWebEditStatus", id: "memos" });
+      expect(editStatus).toHaveProperty("localWebEdit");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("returns capability flags on localPreview/localOpen and binds localVerify strictly to workspace", async () => {
+    const { app, dispose } = await launcher();
+    try {
+      const created = (await app.handle({ action: "create" })) as { id: string; workspace: string };
+      await NodeFSP.writeFile(
+        NodePath.join(created.workspace, "app.json"),
+        JSON.stringify({
+          name: "AudioLab",
+          capabilities: { crossOriginIsolated: true, downloads: true },
+        }),
+      );
+      await NodeFSP.writeFile(
+        NodePath.join(created.workspace, "public/index.html"),
+        "<main>ok</main>",
+      );
+      const preview = (await app.handle({ action: "localPreview", id: created.id })) as {
+        url: string;
+        crossOriginIsolated?: boolean;
+        downloads?: boolean;
+      };
+      expect(preview.crossOriginIsolated).toBe(true);
+      expect(preview.downloads).toBe(true);
+      await app.handle({ action: "localSave", id: created.id, reviewedUrl: preview.url });
+      const opened = (await app.handle({ action: "localOpen", id: created.id })) as {
+        url: string;
+        crossOriginIsolated?: boolean;
+        downloads?: boolean;
+      };
+      expect(opened.crossOriginIsolated).toBe(true);
+      expect(opened.downloads).toBe(true);
+      await expect(
+        app.handle({ action: "localVerify", workspace: "/nonexistent/unrelated/workspace" }),
+      ).rejects.toThrow("No local app matches this workspace.");
+    } finally {
+      await dispose();
+    }
+  });
 });

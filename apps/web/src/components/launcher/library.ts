@@ -85,7 +85,7 @@ const studioApp: ArtcraftApp = {
     return m(msg("Edit a video on a timeline and preview it locally."));
   },
   get category() {
-    return m(msg("Video · No export"));
+    return m(msg("Video"));
   },
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
@@ -196,7 +196,7 @@ const memosApp: ArtcraftApp = {
     return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("Notes"));
   },
   url: "",
   source: "https://github.com/usememos/memos",
@@ -238,7 +238,7 @@ const syncthingApp: ArtcraftApp = {
     );
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("Utilities"));
   },
   url: "",
   source: "https://github.com/syncthing/syncthing",
@@ -250,7 +250,7 @@ const openWebuiApp: ArtcraftApp = {
     return m(msg("Chat with AI models you connect, in a private workspace on this Mac."));
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("AI chat"));
   },
   url: "",
   source: "https://github.com/open-webui/open-webui",
@@ -464,6 +464,8 @@ type Tab = {
   app: ArtcraftApp;
   url: string;
   version: string;
+  crossOriginIsolated?: boolean | undefined;
+  downloads?: boolean | undefined;
   pendingMods?: ReadonlySet<string>;
   /** Pending changes that replaced code in place. Only a reload clears them, never a later change. */
   updatedMods?: ReadonlySet<string>;
@@ -866,7 +868,11 @@ export function tabGeneration(id: string) {
 }
 export function closeEditor(id: string, error = "") {
   closes.set(id, tabGeneration(id) + 1);
+  const closing = session.tabs.find((t) => t.app.id === id);
   if (isAppTab(id)) void source({ action: "close", id }).catch(() => {});
+  if (id.startsWith("local:") && closing?.crossOriginIsolated) {
+    void source({ action: "localViewClose", id: id.slice("local:".length) }).catch(() => {});
+  }
   if (id === t3App.id && !closingT3) {
     closingT3 = source({ action: "close" })
       .then(
@@ -884,8 +890,8 @@ export function closeEditor(id: string, error = "") {
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
 }
-export function startLocalApp(id: string, buildDraft?: DraftId) {
-  const app = localApp(id, m(msg("New app")), false);
+export function startLocalApp(id: string, buildDraft?: DraftId, name?: string) {
+  const app = localApp(id, name?.trim() || m(msg("New app")), false);
   patch({
     tabs: [...session.tabs, { app, url: "", version: "", buildDraft }],
     active: app.id,
@@ -914,21 +920,66 @@ export function revealBuiltApp(id: string, draft: DraftId) {
   return true;
 }
 
-export async function localAppUrl(action: "localOpen" | "localPreview", id: string) {
-  const { url } = await source({ action, id });
-  if (!url) throw new Error("Missing local app URL");
-  return url;
+export interface LocalAppEdition {
+  readonly url: string;
+  readonly crossOriginIsolated: boolean;
+  readonly downloads: boolean;
+}
+
+export async function localAppEdition(
+  action: "localOpen" | "localPreview",
+  id: string,
+): Promise<LocalAppEdition> {
+  const reply = await source({ action, id });
+  if (!reply.url) throw new Error("Missing local app URL");
+  return {
+    url: reply.url,
+    crossOriginIsolated: reply.crossOriginIsolated === true,
+    downloads: reply.downloads === true,
+  };
+}
+
+export type StagedLocalPreview = {
+  readonly id: string;
+  readonly url: string;
+  readonly crossOriginIsolated: boolean;
+  readonly downloads?: boolean;
+};
+
+const stagedLocalPreviewListeners = new Set<(preview: StagedLocalPreview) => void>();
+
+export function stageVerifiedLocalPreview(preview: StagedLocalPreview) {
+  for (const listener of stagedLocalPreviewListeners) listener(preview);
+}
+
+export function subscribeVerifiedLocalPreview(
+  id: string,
+  listener: (preview: StagedLocalPreview) => void,
+) {
+  const wrapped = (preview: StagedLocalPreview) => {
+    if (preview.id === id) listener(preview);
+  };
+  stagedLocalPreviewListeners.add(wrapped);
+  return () => {
+    stagedLocalPreviewListeners.delete(wrapped);
+  };
 }
 
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
-  const url = app.saved
-    ? await localAppUrl("localOpen", app.localId).catch(async (error) => {
+  const edition = app.saved
+    ? await localAppEdition("localOpen", app.localId).catch(async (error) => {
         const { workspace } = await source({ action: "localWorkspace", id: app.localId });
         if (!workspace) throw error;
-        return "";
+        return { url: "", crossOriginIsolated: false, downloads: false };
       })
-    : "";
-  return { app, url, version: "" };
+    : { url: "", crossOriginIsolated: false, downloads: false };
+  return {
+    app,
+    url: edition.url,
+    version: "",
+    ...(edition.crossOriginIsolated ? { crossOriginIsolated: true } : {}),
+    ...(edition.downloads ? { downloads: true } : {}),
+  };
 }
 
 export async function openLocalApp(app: LocalApp) {
@@ -955,8 +1006,28 @@ export async function openLocalApp(app: LocalApp) {
   setEditor(app.id);
 }
 
-export function updateLocalApp(app: LocalApp, url: string) {
-  patch({ tabs: session.tabs.map((t) => (t.app.id === app.id ? { ...t, app, url } : t)) });
+export function updateLocalApp(
+  app: LocalApp,
+  url: string,
+  capabilities?: { crossOriginIsolated?: boolean; downloads?: boolean },
+) {
+  patch({
+    tabs: session.tabs.map((t) =>
+      t.app.id === app.id
+        ? {
+            ...t,
+            app,
+            url,
+            ...(capabilities
+              ? {
+                  crossOriginIsolated: capabilities.crossOriginIsolated,
+                  downloads: capabilities.downloads,
+                }
+              : {}),
+          }
+        : t,
+    ),
+  });
 }
 
 export function forgetLocalApp(app: LocalApp) {

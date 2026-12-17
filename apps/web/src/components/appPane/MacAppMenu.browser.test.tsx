@@ -51,7 +51,10 @@ it("installs and removes any app as a Mac app from the More menu", async () => {
   await page.getByRole("menuitem", { name: "Remove Mac app" }).click();
   expect(source.mock.calls.map(([request]) => request)).toEqual([
     { action: "macAppStatus", macApp },
-    { action: "macAppInstall", macApp },
+    {
+      action: "macAppInstall",
+      macApp: { ...macApp, icon: expect.stringMatching(/^data:image\/(svg\+xml|png);base64,/) },
+    },
     { action: "macAppStatus", macApp },
     { action: "macAppRemove", macApp },
   ]);

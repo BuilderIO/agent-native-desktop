@@ -13,10 +13,11 @@ import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import {
   commitReviewed,
   ReviewedConflict,
+  isReviewedConflict,
   ReviewedDraftChanged,
   type ReviewedChange,
   type ReviewedState,
-  matchesReviewed,
+  patchMismatch,
 } from "./ReviewedTransaction.ts";
 import {
   editorSourceById,
@@ -293,7 +294,34 @@ async function checkDirectory(path: string) {
   }
 }
 
-function nodeBuildFailure(message: string, stderr: string) {
+function nodeBuildFailure(
+  message: string,
+  stderr: string,
+  source?: { workspace: string; delta: string },
+) {
+  // Only describe a compiler location in the verified source delta. Never forward
+  // compiler output, source excerpts, identifiers or absolute paths to chat.
+  if (source) {
+    const match = /^([^:\r\n]+\.[jt]sx?):(\d{1,7}):(\d{1,5}): ERROR: (.+)$/m.exec(stderr);
+    if (match) {
+      const file = NodePath.relative(source.workspace, match[1]!);
+      const reason = /has already been declared|Multiple exports/.test(match[4]!)
+        ? "duplicate declaration or export"
+        : /^(?:Expected|Unexpected|Unterminated)\b/.test(match[4]!)
+          ? "syntax error"
+          : undefined;
+      if (
+        reason &&
+        file.length <= 200 &&
+        extractPatchFiles("excalidraw", source.delta)?.includes(file)
+      )
+        return new ReviewedConflict({
+          message: `Fix the ${reason} at ${file}:${match[2]}:${match[3]}.`,
+          sourceBuild: true,
+          cause: new Error(message),
+        });
+    }
+  }
   // A loader can wrap Node's original error and push the missing path outside the display tail.
   const file = /Cannot find module '([^\r\n]+\.node)'/.exec(stderr)?.[1];
   const error = new Error(message);
@@ -674,6 +702,7 @@ export function createEditorSourceEditions(
     opts: {
       input?: string | undefined;
       gitIndex?: string | undefined;
+      source?: { workspace: string; delta: string };
       env?: NodeJS.ProcessEnv | undefined;
       timeout?: number | undefined;
     } = {},
@@ -772,7 +801,7 @@ export function createEditorSourceEditions(
           const detail = `${program} failed. ${message}`;
           reject(
             spec.kind === "node-vite" && program === "node"
-              ? nodeBuildFailure(detail, stderr)
+              ? nodeBuildFailure(detail, stderr, !failure && code === 1 ? opts.source : undefined)
               : new Error(detail),
           );
         } else {
@@ -1327,6 +1356,11 @@ export function createEditorSourceEditions(
         const text = await patch(before, after, "base");
         if (state) {
           if ((await snapshot()) !== before) {
+            if (state.pendingDraft)
+              throw new ReviewedDraftChanged({
+                message: "The draft changed. Review it again.",
+                cause: undefined,
+              });
             throw new Error("The draft changed. Review it again.");
           }
           await unchanged(state);
@@ -1754,7 +1788,11 @@ export function createEditorSourceEditions(
                 outDir,
                 "--emptyOutDir",
               ],
-              { env: buildEnv, timeout: 300_000 },
+              {
+                env: buildEnv,
+                timeout: 300_000,
+                ...(spec.id === "excalidraw" && latest && { source: { workspace, delta: latest } }),
+              },
             );
           } else if (isPnpmEditorSource(spec)) {
             await ensurePnpmDepsAndPrereqs(workspace);
@@ -2149,6 +2187,7 @@ export function createEditorSourceEditions(
           });
         },
       };
+      let older: string | undefined;
       if (state?.saved) {
         await verify(state.saved);
         const records = await readAdapted(paths.dir(state.saved));
@@ -2157,31 +2196,34 @@ export function createEditorSourceEditions(
         );
         const actual = receipt?.patch ?? (mismatch ? undefined : text);
         if (actual) {
-          installed = (
-            await matchesReviewed(checkout(state.active, indexName), state.saved, [actual])
-          ).has(actual);
-        }
-      }
-      // An older release of this mod can be installed. Offer an Update on the current card
-      // instead of a first-time Get: the row stays installed with the older patch as its text.
-      let older: { text: string } | undefined;
-      if (
-        !installed &&
-        state?.saved &&
-        !mismatch &&
-        !state.preview &&
-        (digest ?? spec.reviewedPatchSha256) === spec.reviewedPatchSha256
-      ) {
-        for (const prior of (spec.previousReviewedPatchSha256 ?? []).toReversed()) {
-          const oldText = await loadReviewedPatch(spec, basePatchesDir(id), prior);
+          // All checks are read-only. Reconstruct this saved tree just once, even
+          // when the current version and every previous version are absent.
+          const repo = checkout(state.active, indexName);
+          await repo.savedTree(state.saved);
+          const matches = (patch: string) =>
+            repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], patch).then(
+              () => true,
+              () => false,
+            );
+          installed = await matches(actual);
           if (
-            oldText &&
-            (await matchesReviewed(checkout(state.active, indexName), state.saved, [oldText])).has(
-              oldText,
-            )
+            !installed &&
+            !mismatch &&
+            !state.preview &&
+            (digest ?? spec.reviewedPatchSha256) === spec.reviewedPatchSha256
           ) {
-            older = { text: oldText };
-            break;
+            // Offer Update on the current card for the newest exact older match.
+            const texts = await Promise.all(
+              (spec.previousReviewedPatchSha256 ?? [])
+                .toReversed()
+                .map((sha) => loadReviewedPatch(spec, basePatchesDir(id), sha)),
+            );
+            for (const prior of texts) {
+              if (prior && (await matches(prior))) {
+                older = prior;
+                break;
+              }
+            }
           }
         }
       }
@@ -2189,7 +2231,7 @@ export function createEditorSourceEditions(
       // they read, so the caller retries in the queue.
       if ((await published()) !== before) throw new Error("The saved edition changed.");
       return {
-        text: older?.text ?? text,
+        text: older ?? text,
         installed: installed || !!older,
         ...(older
           ? { replacement: { id: id + ":" + NodeCrypto.hash("sha256", text), patch: text } }
@@ -2252,7 +2294,7 @@ export function createEditorSourceEditions(
         return repo.tree();
       };
       await repo.indexed(["read-tree", draft]);
-      const combined = await apply(mod).catch(() => undefined);
+      const combined = await apply(mod).catch(patchMismatch);
       if (!combined) {
         // The draft can already hold the mod, as when an agent edit lands while a Get
         // builds. Keep it only when removing the mod leaves exactly the other edits.
@@ -2324,10 +2366,9 @@ export function createEditorSourceEditions(
         if (change.operation === "install" || change.operation === "remove") {
           await repo.indexed(["read-tree", saved]);
           const flags = change.operation === "remove" ? ["--reverse"] : [];
-          expected = await repo.indexed(["apply", "--cached", ...flags, "-"], patch).then(
-            () => repo.tree(),
-            () => undefined,
-          );
+          expected = await repo
+            .indexed(["apply", "--cached", ...flags, "-"], patch)
+            .then(() => repo.tree(), patchMismatch);
         } else if (change.operation === "undo") {
           expected = await repo.savedTree(state.previous);
         }
@@ -2341,12 +2382,9 @@ export function createEditorSourceEditions(
           for (const file of files) protectedPaths.add(file);
           continue;
         }
-        if (
-          expected &&
-          change.patches.length === 1 &&
-          !files.some((file) => stagedPaths.has(file))
-        ) {
-          const tree = await combineDraft(repo, saved, draft, expected).catch(() => undefined);
+        const unstaged = !files.some((file) => stagedPaths.has(file));
+        if (expected && change.patches.length === 1 && unstaged) {
+          const tree = await combineDraft(repo, saved, draft, expected).catch(patchMismatch);
           if (tree) {
             combined = { target: expected, tree };
             for (const file of files) writable.add(file);
@@ -2354,6 +2392,9 @@ export function createEditorSourceEditions(
           }
         }
         throw new ReviewedConflict({
+          modId,
+          // Only a single patch can prove that both merge orders preserve these edits.
+          retryAlone: !!expected && unstaged && change.patches.length > 1,
           message:
             change.operation === "install"
               ? "Your Excalidraw draft overlaps this mod. Adapt the mod to keep your changes."
@@ -2405,18 +2446,41 @@ export function createEditorSourceEditions(
             draftPatch,
           );
         }
-        const projected = await repo.tree();
-        if ((await repo.stagedFiles()) !== staged)
-          throw new Error("Your draft changed. Try again.");
+        let projected = await repo.tree();
+        const latest = await repo.snapshot();
+        const changedDraft = () =>
+          new ReviewedError("draft-changed", "Your draft changed during installation. Try again.");
+        if ((await repo.stagedFiles()) !== staged) throw changedDraft();
+        if (latest !== draft) {
+          // The verified build still contains only the saved edition and the stock
+          // patches. Recheck both merge orders against the newest live edits.
+          if (
+            change.operation !== "install" ||
+            expectedOriginal ||
+            draftPatch ||
+            staged ||
+            protectedPaths.size
+          )
+            throw changedDraft();
+          const merged =
+            latest === saved
+              ? target
+              : await combineDraft(repo, saved, latest, target).catch(patchMismatch);
+          if (!merged || merged === latest) throw changedDraft();
+          projected = merged;
+        }
         change.signal.throwIfAborted();
-        const pending = { ...state, pendingTree: projected, pendingDraft: draft };
+        const pending = { ...state, pendingTree: projected, pendingDraft: latest };
         await publish(state, pending);
         try {
-          await repo.replace(draft, projected, pending);
+          await repo.replace(latest, projected, pending);
           change.signal.throwIfAborted();
           await publish(pending, { ...next, draftMods: [...preserved] });
         } catch (error) {
-          await recoverPending(pending);
+          // Only this exact pre-write rejection proves no Git apply ran. Drop our
+          // journal by compare-and-swap, without touching the newer draft.
+          if (isReviewedDraftChanged(error)) await publish(pending, state);
+          else await recoverPending(pending);
           throw error;
         }
       } catch (error) {
@@ -2530,7 +2594,10 @@ export function createEditorSourceEditions(
             const kept =
               latest &&
               (await commitWithEditorDraft(latest, repo, resolved.change, resolved.mods).catch(
-                () => false,
+                (cause: unknown) => {
+                  if (isReviewedConflict(cause)) throw cause;
+                  return false;
+                },
               ));
             if (!kept) throw error;
           });
@@ -3578,6 +3645,7 @@ export function createEditorSourceEditions(
                 ...request,
                 action: "reviewedInspect",
               });
+              if (request.action === "reviewedInspect" && patch === "") return { patch };
               if (!patch) throw new Error("No changes to review.");
               await repo.indexed(["read-tree", original]);
               await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);

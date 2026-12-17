@@ -81,6 +81,7 @@ export async function adaptationFor(
   repo: {
     indexed(args: string[], input?: string): Promise<string>;
     tree(): Promise<string>;
+    savedTree(): Promise<string>;
     patch(from: string, to: string): Promise<string>;
   },
   original: string,
@@ -97,14 +98,13 @@ export async function adaptationFor(
     throw new Error("The suggestion changes files outside this mod or deletes a file. Try again.");
   }
   const id = adaptationId(target);
-  if (original === saved) return { id, patch };
-  // Only bring along local work in the mod's own files. Never publish an unrelated
-  // draft. Reversal in the live checkout removes only what the agent contributed.
+  const base = await repo.savedTree();
+  if (original === saved && saved === base) return { id, patch };
   await repo.indexed(["read-tree", original]);
   await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
   const edited = await repo.tree();
-  // Both diffs start at the user's snapshot. Refuse to cut out lines the
-  // user added, even in a file the reviewed mod is allowed to change.
+  // Compare from the user's snapshot to both the saved edition and the managed
+  // base. A saved customization or installed mod needs protection even with a clean draft.
   for (const path of files) {
     const removed = async (to: string) => {
       const diff = await repo.indexed([
@@ -125,16 +125,24 @@ export async function adaptationFor(
       })).filter((range) => range.end > range.start);
     };
     const edits = await removed(edited);
-    if (
-      edits.length &&
-      (await removed(saved)).some((user) =>
-        edits.some((edit) => user.start < edit.end && edit.start < user.end),
+    if (!edits.length) continue;
+    for (const reference of new Set([saved, base])) {
+      if (reference === original) continue;
+      if (
+        (await removed(reference)).some((user) =>
+          edits.some((edit) => user.start < edit.end && edit.start < user.end),
+        )
       )
-    )
-      throw new Error(
-        "This suggestion would replace part of your draft. Try again and keep your changes.",
-      );
+        throw new Error(
+          reference === saved
+            ? "This suggestion would replace part of your draft. Try again and keep your changes."
+            : "This suggestion would replace saved changes. Keep your changes and try again.",
+        );
+    }
   }
+  if (original === saved) return { id, patch };
+  // Only bring along local work in the mod's own files. Never publish an unrelated
+  // draft. Reversal in the live checkout removes only what the agent contributed.
   const changed = (await repo.indexed(["diff", "--no-renames", "--name-only", "-z", saved, edited]))
     .split("\0")
     .filter((path) => allowed.includes(path));
