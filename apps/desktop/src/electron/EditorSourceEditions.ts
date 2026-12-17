@@ -755,54 +755,83 @@ export function createEditorSourceEditions(
     const signal = buildSignals.get(spec.id);
     signal?.throwIfAborted();
     reportStage(spec.id, program, args);
-    // During a build the tool gets its own process group, so stopping it also stops the cargo or
-    // npm processes it started. execFile forwards spawn's detached option, which its typings omit.
-    const execOptions: NodeChildProcess.ExecFileOptionsWithStringEncoding & { detached: boolean } =
-      {
+    // Each tool leads its own process group, so stopping it also stops the cargo or npm processes
+    // it started. Only spawn honours detached: execFile drops it.
+    return new Promise<string>((resolve, reject) => {
+      const child = NodeChildProcess.spawn(command.program, finalArgs, {
         cwd,
         env: mergedEnv,
-        timeout: opts.timeout ?? 600_000,
-        maxBuffer: 24 * 1024 * 1024,
-        encoding: "utf8",
-        detached: !!signal,
-      };
-    return new Promise<string>((resolve, reject) => {
-      const child = NodeChildProcess.execFile(
-        command.program,
-        finalArgs,
-        execOptions,
-        (error, stdout, stderr) => {
-          signal?.removeEventListener("abort", stop);
-          if (signal?.aborted) {
-            reject(signal.reason);
-          } else if (error) {
-            const message =
-              error.code === "ENOENT"
-                ? `Finish setting up ${spec.name} build tools and try again.`
-                : (stderr.trim() || stdout.trim() || error.message).slice(-2000);
-            const detail = `${program} failed. ${message}`;
-            reject(
-              spec.kind === "node-vite" && program === "node"
-                ? nodeBuildFailure(detail, stderr)
-                : new Error(detail),
-            );
-          } else {
-            resolve(stdout);
-          }
-        },
-      );
-      function stop() {
-        try {
-          if (child.pid) process.kill(-child.pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
-        }
-      }
-      signal?.addEventListener("abort", stop, { once: true });
-      child.stdin?.on("error", (err: NodeJS.ErrnoException) => {
-        if (err.code !== "EPIPE") reject(err);
+        detached: true,
+        stdio: "pipe",
       });
-      child.stdin?.end(opts.input);
+      const output = { stdout: [] as Buffer[], stderr: [] as Buffer[] };
+      let bytes = 0;
+      let failure: Error | undefined;
+      let stopped: Error | undefined;
+      const stop = () => {
+        try {
+          if (child.pid) return void process.kill(-child.pid, "SIGKILL");
+        } catch {}
+        child.kill("SIGKILL");
+      };
+      // A timeout or runaway output stops the whole group at once, so a tool that ignores SIGTERM
+      // cannot outlive it, and nothing more is kept.
+      const fail = (error: Error) => {
+        if (failure) return;
+        failure = stopped = error;
+        stop();
+      };
+      // @effect-diagnostics-next-line globalTimers:off - a deadline on a child process at the callback boundary, outside any Effect fiber.
+      const timer = setTimeout(
+        () => fail(new Error(`${program} timed out.`)),
+        opts.timeout ?? 600_000,
+      );
+      const collect = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
+        if (failure) return;
+        bytes += chunk.length;
+        if (bytes > 24 * 1024 * 1024)
+          return fail(new Error(`${program} printed more output than it may.`));
+        output[stream].push(chunk);
+      };
+      child.stdout.on("data", collect("stdout"));
+      child.stderr.on("data", collect("stderr"));
+      child.on("error", (error) => {
+        failure ??= error;
+      });
+      child.on("close", (code, killedBy) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", stop);
+        const stdout = Buffer.concat(output.stdout).toString("utf8");
+        const stderr = Buffer.concat(output.stderr).toString("utf8");
+        const error =
+          failure ??
+          (code === 0
+            ? undefined
+            : new Error(`Command failed: ${command.program} exited with ${code ?? killedBy}`));
+        if (signal?.aborted) {
+          reject(signal.reason);
+        } else if (error) {
+          const message =
+            (error as NodeJS.ErrnoException).code === "ENOENT"
+              ? `Finish setting up ${spec.name} build tools and try again.`
+              : (stopped?.message ?? (stderr.trim() || stdout.trim() || error.message)).slice(
+                  -2000,
+                );
+          const detail = `${program} failed. ${message}`;
+          reject(
+            spec.kind === "node-vite" && program === "node"
+              ? nodeBuildFailure(detail, stderr)
+              : new Error(detail),
+          );
+        } else {
+          resolve(stdout);
+        }
+      });
+      signal?.addEventListener("abort", stop, { once: true });
+      child.stdin.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "EPIPE") fail(err);
+      });
+      child.stdin.end(opts.input);
     });
   }
 
