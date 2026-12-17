@@ -2724,6 +2724,8 @@
   "2dc05fc592c6ea45": "Zoomer sur {name}",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} vérification} other {{count} vérifications}}",
   "2dc45b337a7ecc94": "Mode sombre corrigé",
+  "effbd4db6035b293": "Barre latérale des diapositives",
+  "f049ee1e6fcd56d5": "Ouvrez Diapositives dans la barre latérale pour voir vos cadres sous forme de diapositives numérotées. Trier de gauche à droite les place dans l'ordre du canevas après avoir dupliqué ou déplacé un cadre.",
   "2dcb34eb2856dca0": [
     "Jusqu’à ",
     {

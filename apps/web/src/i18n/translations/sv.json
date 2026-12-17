@@ -2726,6 +2726,8 @@
   "2dc05fc592c6ea45": "Zooma {name}",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} kontroll} other {{count} kontroller}}",
   "2dc45b337a7ecc94": "Förbättrat mörkt läge",
+  "effbd4db6035b293": "Bildsidofält",
+  "f049ee1e6fcd56d5": "Öppna Bilder i sidofältet för att se dina ramar som numrerade bilder. Sortera från vänster till höger lägger dem i ordning på arbetsytan efter att du duplicerat eller dragit en ram.",
   "2dcb34eb2856dca0": [
     "Upp till ",
     {

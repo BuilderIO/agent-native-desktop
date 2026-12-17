@@ -2724,6 +2724,8 @@
   "2dc05fc592c6ea45": "Zoom de {name}",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} comprobación} other {{count} comprobaciones}}",
   "2dc45b337a7ecc94": "Modo oscuro corregido",
+  "effbd4db6035b293": "Barra lateral de diapositivas",
+  "f049ee1e6fcd56d5": "Abre Diapositivas en la barra lateral para ver tus marcos como diapositivas numeradas. Ordenar de izquierda a derecha las pone en el orden del lienzo después de duplicar o arrastrar un marco.",
   "2dcb34eb2856dca0": [
     "Hasta ",
     {
