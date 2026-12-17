@@ -2,7 +2,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { fakeTimers, render } from "../../../test/render";
 import type { SourceBuild } from "./applySourceDraft";
-import { setEditor } from "./library";
+import { setEditor, showModListing } from "./library";
 import type { SourceTurn } from "./requestedSourceEdit";
 import { rememberSourceDraft, sourceBaseline } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
@@ -173,6 +173,8 @@ it("keeps source changes visible with a new or existing Store listing", async ()
   await expect
     .element(screen.getByText("Source changes detected. Review before building."))
     .toBeVisible();
+  expect(screen.getByRole("button", { name: "Review mod listing" }).query()).toBeNull();
+  showModListing(workspace);
   await expect.element(screen.getByRole("button", { name: "Review mod listing" })).toBeVisible();
 
   source.mockResolvedValue(earlier);

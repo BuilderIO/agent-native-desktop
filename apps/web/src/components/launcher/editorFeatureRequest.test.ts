@@ -152,6 +152,31 @@ it.each([
   expect(editorFeatureTarget("figcraft", prompt)).toBeUndefined();
 });
 
+it("routes only a publish request or an open listing refinement to the managed app", () => {
+  expect(editorFeatureTarget("posthog", "Publish this as a mod")).toMatchObject({
+    id: "posthog",
+    listing: "create",
+  });
+  expect(editorFeatureTarget("t3", "Please publish my custom mod.")?.id).toBe("t3");
+  expect(editorFeatureTarget("figcraft", "Publish custom mod")?.id).toBe("figcraft");
+  expect(
+    editorFeatureTarget(
+      "posthog",
+      "Publish my custom mod for the Options button only. Leave out the other layout change.",
+    )?.listing,
+  ).toBe("create");
+  expect(editorFeatureTarget("posthog", "Don't publish this as a mod")).toBeUndefined();
+  expect(editorFeatureTarget("posthog", 'Add a label "Publish this as a mod"')).toBeUndefined();
+  expect(editorFeatureTarget("posthog", "How do I publish this as a mod?")).toBeUndefined();
+  const refine = "Name it Simple buttons, use 🪶 and replace the first screenshot.";
+  expect(editorFeatureTarget("posthog", refine)).toBeUndefined();
+  expect(editorFeatureTarget("posthog", refine, true)).toMatchObject({
+    id: "posthog",
+    listing: "refine",
+  });
+  expect(editorFeatureTarget("unknown", refine, true)).toBeUndefined();
+});
+
 function setup() {
   const workspace = "/fixture/managed";
   const prompt = "  Add support for exporting multiple selections.\nPreserve the original.  ";
