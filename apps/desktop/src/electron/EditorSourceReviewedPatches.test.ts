@@ -39,3 +39,56 @@ it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
     }
   },
 );
+
+function hunksByFile(patch: string) {
+  const files = new Map<string, { start: number; end: number; added: string }[]>();
+  for (const section of patch.split(/^(?=diff --git )/m)) {
+    const file = /^diff --git a\/(\S+)/.exec(section)?.[1];
+    if (!file) continue;
+    files.set(
+      file,
+      section
+        .split(/^(?=@@ )/m)
+        .slice(1)
+        .map((hunk) => {
+          const [, start, length = "1"] = /^@@ -(\d+)(?:,(\d+))?/.exec(hunk)!;
+          const added = hunk
+            .split("\n")
+            .filter((line) => line.startsWith("+"))
+            .join("\n");
+          return { start: +start!, end: +start! + +length, added };
+        }),
+    );
+  }
+  return files;
+}
+
+it("excalidraw: Code window keeps its own colors under Fixed Dark Mode in either install order", () => {
+  const read = (id: string) =>
+    NodeFS.readFileSync(NodePath.join(mods, "excalidraw", id, "changes.patch"), "utf8");
+  const code = hunksByFile(read("excalidraw-code"));
+  const dark = hunksByFile(read("excalidraw-dark"));
+
+  // Separate base ranges let each patch apply before or after the other.
+  for (const [file, darkHunks] of dark) {
+    for (const a of code.get(file) ?? []) {
+      for (const b of darkHunks) {
+        expect(a.end < b.start || b.end < a.start, `${file} hunks overlap`).toBe(true);
+      }
+    }
+  }
+
+  // The dark theme inverts the whole board, so the code window must be counter-filtered
+  // like photos on the canvas, in SVG export and in the text editor.
+  const added = (file: string) =>
+    (code.get(`packages/excalidraw/${file}`) ?? []).map((hunk) => hunk.added).join("\n");
+  expect(added("renderer/renderElement.ts")).toMatch(/\|\|\n\+\s*!!getCodeWindowMeta\(element\)\)/);
+  expect(
+    added("renderer/staticSvgScene.ts").match(
+      /exportWithDarkMode\) \{\n\+\s*node\.setAttribute\("filter", IMAGE_INVERT_FILTER\)/g,
+    ),
+  ).toHaveLength(2);
+  expect(added("element/textWysiwyg.tsx")).toMatch(
+    /filter: getCodeWindowMeta\(updatedTextElement\)\n\+\s*\? "none"/,
+  );
+});

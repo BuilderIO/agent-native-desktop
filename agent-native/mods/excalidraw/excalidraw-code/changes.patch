@@ -1355,6 +1355,29 @@ index de948d9..ebbee9c 100644
    return height - BOUND_TEXT_PADDING * 2;
  };
 
+diff --git a/packages/excalidraw/element/textWysiwyg.tsx b/packages/excalidraw/element/textWysiwyg.tsx
+index a757086..dd76204 100644
+--- a/packages/excalidraw/element/textWysiwyg.tsx
++++ b/packages/excalidraw/element/textWysiwyg.tsx
+@@ -49,6 +49,7 @@ import {
+   updateOriginalContainerCache,
+ } from "./containerCache";
+ import { getTextWidth } from "./textMeasurements";
++import { getCodeWindowMeta } from "./codeWindow";
+ import { normalizeText } from "./textMeasurements";
+ 
+ const getTransform = (
+@@ -268,7 +269,9 @@ export const textWysiwyg = ({
+         verticalAlign,
+         color: updatedTextElement.strokeColor,
+         opacity: updatedTextElement.opacity / 100,
+-        filter: "var(--theme-filter)",
++        filter: getCodeWindowMeta(updatedTextElement)
++          ? "none"
++          : "var(--theme-filter)",
+         maxHeight: `${editorMaxHeight}px`,
+       });
+       editable.scrollTop = 0;
 diff --git a/packages/excalidraw/locales/en.json b/packages/excalidraw/locales/en.json
 index f14b797..3aceeb7 100644
 --- a/packages/excalidraw/locales/en.json
@@ -1379,18 +1402,33 @@ index f14b797..3aceeb7 100644
      "embeddable": "Web Embed",
      "laser": "Laser pointer",
 diff --git a/packages/excalidraw/renderer/renderElement.ts b/packages/excalidraw/renderer/renderElement.ts
-index d93469c..55c9a6f 100644
+index d93469c..71222f3 100644
 --- a/packages/excalidraw/renderer/renderElement.ts
 +++ b/packages/excalidraw/renderer/renderElement.ts
 @@ -59,6 +59,7 @@ import { LinearElementEditor } from "../element/linearElementEditor";
-
+ 
  import { getContainingFrame } from "../frame";
  import { ShapeCache } from "../scene/ShapeCache";
 +import { drawCodeWindowChromeCanvas, drawHighlightedCodeCanvas, getCodeWindowMeta } from "../element/codeWindow";
  import { getVerticalOffset } from "../fonts";
  import { isRightAngleRads } from "@excalidraw/math";
  import { getCornerRadius } from "../shapes";
-@@ -393,6 +394,11 @@ const drawElementOnCanvas = (
+@@ -88,9 +89,11 @@ const shouldResetImageFilter = (
+ ) => {
+   return (
+     appState.theme === THEME.DARK &&
+-    isInitializedImageElement(element) &&
+-    !isPendingImageElement(element, renderConfig) &&
+-    renderConfig.imageCache.get(element.fileId)?.mimeType !== MIME_TYPES.svg
++    // code windows paint their own palette, so the theme filter must not flip it
++    ((isInitializedImageElement(element) &&
++      !isPendingImageElement(element, renderConfig) &&
++      renderConfig.imageCache.get(element.fileId)?.mimeType !== MIME_TYPES.svg) ||
++      !!getCodeWindowMeta(element))
+   );
+ };
+ 
+@@ -393,6 +396,11 @@ const drawElementOnCanvas = (
      case "embeddable":
      case "diamond":
      case "ellipse": {
@@ -1402,10 +1440,10 @@ index d93469c..55c9a6f 100644
        context.lineJoin = "round";
        context.lineCap = "round";
        rc.draw(ShapeCache.get(element)!);
-@@ -504,12 +510,24 @@ const drawElementOnCanvas = (
+@@ -504,12 +512,24 @@ const drawElementOnCanvas = (
            lineHeightPx,
          );
-
+ 
 -        for (let index = 0; index < lines.length; index++) {
 -          context.fillText(
 -            lines[index],
@@ -1432,7 +1470,7 @@ index d93469c..55c9a6f 100644
          context.restore();
          if (shouldTemporarilyAttach) {
 diff --git a/packages/excalidraw/renderer/staticSvgScene.ts b/packages/excalidraw/renderer/staticSvgScene.ts
-index b14faf7..ba6cec7 100644
+index b14faf7..ba862db 100644
 --- a/packages/excalidraw/renderer/staticSvgScene.ts
 +++ b/packages/excalidraw/renderer/staticSvgScene.ts
 @@ -30,6 +30,7 @@ import type {
@@ -1443,7 +1481,7 @@ index b14faf7..ba6cec7 100644
  import type { RenderableElementsMap, SVGRenderConfig } from "../scene/types";
  import type { AppState, BinaryFiles } from "../types";
  import { getFontFamilyString, isRTL, isTestEnv } from "../utils";
-@@ -140,6 +141,29 @@ const renderElementToSvg = (
+@@ -140,6 +141,32 @@ const renderElementToSvg = (
      case "rectangle":
      case "diamond":
      case "ellipse": {
@@ -1460,6 +1498,9 @@ index b14faf7..ba6cec7 100644
 +          cy,
 +          opacity,
 +        );
++        if (renderConfig.exportWithDarkMode) {
++          node.setAttribute("filter", IMAGE_INVERT_FILTER);
++        }
 +        const g = maybeWrapNodesInFrameClipPath(
 +          element,
 +          root,
@@ -1473,7 +1514,7 @@ index b14faf7..ba6cec7 100644
        const shape = ShapeCache.generateElementShape(element, null);
        const node = roughSVGDrawWithPrecision(
          rsvg,
-@@ -631,19 +655,34 @@ const renderElementToSvg = (
+@@ -631,19 +658,37 @@ const renderElementToSvg = (
              : element.textAlign === "right" || direction === "rtl"
              ? "end"
              : "start";
@@ -1503,6 +1544,9 @@ index b14faf7..ba6cec7 100644
 +            direction,
 +            node,
 +          );
++          if (renderConfig.exportWithDarkMode) {
++            node.setAttribute("filter", IMAGE_INVERT_FILTER);
++          }
 +        } else {
 +          for (let i = 0; i < lines.length; i++) {
 +            const text = svgRoot.ownerDocument!.createElementNS(SVG_NS, "text");
@@ -1519,5 +1563,5 @@ index b14faf7..ba6cec7 100644
 +            node.appendChild(text);
 +          }
          }
-
+ 
          const g = maybeWrapNodesInFrameClipPath(
