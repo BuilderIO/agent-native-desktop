@@ -43,6 +43,12 @@ export function createReviewedInstaller(driver: {
 }) {
   const tasks = new Map<string, Task>();
   const running = new Map<string, Batch>();
+  const idleWaiters = new Map<string, Array<() => void>>();
+  function settleIdle(appId: string) {
+    if (running.has(appId) && !closed) return;
+    for (const resolve of idleWaiters.get(appId) ?? []) resolve();
+    idleWaiters.delete(appId);
+  }
   let items: ReviewedItem[] = [];
   let refreshing: Promise<void> | undefined;
   let closed = false;
@@ -181,6 +187,7 @@ export function createReviewedInstaller(driver: {
       reserved -= charge;
       running.delete(appId);
       start();
+      settleIdle(appId);
     }
   }
   function start() {
@@ -302,6 +309,13 @@ export function createReviewedInstaller(driver: {
       for (const id of ids) if (tasks.get(id)?.phase === "failed") tasks.delete(id);
     },
     active: (id: string) => running.has(id),
+    // Resolves once no batch is running for the app, including any queued batch that follows it.
+    idle(appId: string) {
+      if (!running.has(appId) || closed) return Promise.resolve();
+      const { promise, resolve } = Promise.withResolvers<void>();
+      idleWaiters.set(appId, [...(idleWaiters.get(appId) ?? []), resolve]);
+      return promise;
+    },
     // A batch commits its rows together only after the saved edition succeeds.
     activePatches(appId: string) {
       if (!running.has(appId)) return;
@@ -313,6 +327,7 @@ export function createReviewedInstaller(driver: {
       closed = true;
       untrack();
       for (const batch of running.values()) batch.controller.abort();
+      for (const appId of idleWaiters.keys()) settleIdle(appId);
     },
   };
 }

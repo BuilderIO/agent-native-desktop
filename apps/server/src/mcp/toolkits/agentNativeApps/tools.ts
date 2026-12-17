@@ -403,7 +403,8 @@ const ReadElementsTool = Tool.make("agent_native_read_elements", {
   success: Schema.Struct({
     available: Schema.Boolean,
     background: Schema.optionalKey(Schema.String),
-    elements: Schema.Array(Schema.Unknown),
+    elements: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+    message: Schema.optionalKey(Schema.String),
   }),
 })
   .annotate(Tool.Title, "Read drawing elements")

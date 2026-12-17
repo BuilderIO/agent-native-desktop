@@ -101,14 +101,16 @@ export async function prepareAttachedSource(
   }
   preparing.add(appId);
   try {
-    // current() holds only in Auto or Full access, so setup runs without a prompt.
+    // current() holds only in Auto or Full access, so setup runs without a prompt. The desktop
+    // holds a prepare until the app's in-flight mod install finishes, and current() is checked
+    // again once it returns. A refusal is a failed setup for this message, never a missing editor.
     const prepared = await prepareEditorSource(
       appId,
       current,
       checkout ?? undefined,
       undefined,
       true,
-    );
+    ).catch(() => "failed" as const);
     if (typeof prepared === "string") {
       const result = { reason: prepared };
       decisions.set(appId, { message: messageId, run: runId, thread: key, result });

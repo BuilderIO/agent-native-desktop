@@ -173,3 +173,55 @@ it("does not acquire a checkout after the active tab changes during setup", asyn
   expect(state.source).toHaveBeenCalledOnce();
   expect(preparedSourceWorkspace("switched", "figcraft")).toBeNull();
 });
+
+// A fresh board chat per case. Earlier cases prepared Excalidraw for `ref`, and only this chat runs.
+const boardChat = (name: string) => {
+  const board = { ...ref, threadId: ThreadId.make(name) };
+  state.app = "excalidraw";
+  showThreadTab(scopedThreadKey(board), "editor:excalidraw", true);
+  state.shell.mockImplementation((chat: { threadId: string }) =>
+    chat.threadId === board.threadId ? shell : { ...shell, runtime: null },
+  );
+  return board;
+};
+
+it("waits through a mod install with a second idle board chat open, then prepares the visible board", async () => {
+  const board = boardChat("board-install");
+  showThreadTab(
+    scopedThreadKey({ ...ref, threadId: ThreadId.make("idle-board-chat") }),
+    "editor:excalidraw",
+    false,
+  );
+  const install = Promise.withResolvers<{ workspace: string }>();
+  state.source
+    .mockReturnValueOnce(install.promise)
+    .mockResolvedValue({ draftDigest: "", proposalStamp: "saved" });
+  const pending = prepareAttachedSource(board, request("excalidraw", "toolbar"), visible);
+  install.resolve({ workspace: "/managed/excalidraw" });
+  expect(await pending).toEqual({ workspace: "/managed/excalidraw" });
+  expect(state.source.mock.calls.map(([input]) => input)).toEqual([
+    { action: "editorPrepare", id: "excalidraw", authorized: true },
+    { action: "sourceDraft", id: "excalidraw", workspace: "/managed/excalidraw" },
+  ]);
+});
+
+it("reports a refused prepare as failed setup, not a missing editor, and does not retry it", async () => {
+  const board = boardChat("board-refused");
+  state.source.mockRejectedValueOnce(new Error("A mod is being installed for this app."));
+  const input = request("excalidraw", "refused");
+  expect(await prepareAttachedSource(board, input, visible)).toEqual({ reason: "failed" });
+  expect(await prepareAttachedSource(board, input, visible)).toEqual({ reason: "failed" });
+  expect(state.source).toHaveBeenCalledOnce();
+});
+
+it("does not prepare a board the person left while its install was finishing", async () => {
+  const board = boardChat("board-left");
+  const install = Promise.withResolvers<{ workspace: string }>();
+  state.source.mockReturnValueOnce(install.promise);
+  const pending = prepareAttachedSource(board, request("excalidraw", "left"), visible);
+  showThreadTab(scopedThreadKey(board), "editor:figcraft", true);
+  install.resolve({ workspace: "/managed/excalidraw" });
+  expect(await pending).toEqual({ reason: "stale" });
+  expect(state.source).toHaveBeenCalledOnce();
+  expect(preparedSourceWorkspace("left", "excalidraw")).toBeNull();
+});
