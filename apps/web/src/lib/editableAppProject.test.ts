@@ -3,13 +3,17 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import {
+  type EditableAppBinding,
   editableAppProject,
   provideEditableAppProject,
   startFreshEditableChat,
 } from "./editableAppProject";
 
 const environmentId = EnvironmentId.make("local");
-const project = { environmentId, id: "memos-project" } as unknown as EnvironmentProject;
+const project = {
+  project: { environmentId, id: "memos-project" } as unknown as EnvironmentProject,
+  workspace: "/edit/memos",
+};
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -23,7 +27,7 @@ it("has no editable project until an app adapter registers", async () => {
 
 it("joins an open and a New Chat beside the app into one lookup", async () => {
   using cleanup = new DisposableStack();
-  const lookup = deferred<EnvironmentProject | null>();
+  const lookup = deferred<EditableAppBinding | null>();
   const provider = vi.fn(() => lookup.promise);
   cleanup.defer(provideEditableAppProject(provider));
   const open = editableAppProject(environmentId, "editor:memos");

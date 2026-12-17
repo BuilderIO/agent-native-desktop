@@ -19,7 +19,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useAllEnvironmentShellsBootstrapped } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { workspaceAppName } from "./appNames";
-import { appThread } from "./appThread";
+import { appThread, takeFreshAppThread } from "./appThread";
 import { bindOpeningModJobs } from "./modJobChat";
 import { modJobStore } from "./modJobs";
 import { useScratchProject } from "~/hooks/useScratchProject";
@@ -33,7 +33,7 @@ import {
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
-import { useLibrary } from "./library";
+import { setEditor, useLibrary } from "./library";
 import { editableAppProject } from "~/lib/editableAppProject";
 import { LauncherHome } from "./LauncherHome";
 
@@ -120,14 +120,16 @@ function AppRecent({
   const [failed, setFailed] = useState(false);
   const start = useEffectEvent(async (signal: AbortSignal) => {
     if (!environment) return;
-    const project =
-      (await editableAppProject(environment, tab)) ??
-      (await scratch.openScratchProject(environment));
+    const bound = await editableAppProject(environment, tab);
+    const project = bound?.project ?? (await scratch.openScratchProject(environment));
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
     if (!project) return null;
     const ref = await appThread(project, tab, name, entry);
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
     const key = scopedThreadKey(ref);
+    if (bound?.workspace && tab.startsWith("editor:") && takeFreshAppThread(ref)) {
+      setEditor(tab.slice("editor:".length), true, { source: bound.workspace });
+    }
     const saved = readThreadLayout(key);
     if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
     const chat =

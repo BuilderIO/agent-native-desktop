@@ -1,11 +1,17 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 
+/** An editable local app's project, and the source folder its editor chat should show. */
+export interface EditableAppBinding {
+  readonly project: EnvironmentProject;
+  readonly workspace?: string;
+}
+
 /** Finds the local project an editable local app's chats belong in, or null when the app has none. */
 export type EditableAppProject = (
   environmentId: EnvironmentId,
   tab: string,
-) => Promise<EnvironmentProject | null>;
+) => Promise<EditableAppBinding | null>;
 
 let provider: EditableAppProject | null = null;
 
@@ -17,7 +23,7 @@ export function provideEditableAppProject(next: EditableAppProject) {
   };
 }
 
-const resolving = new Map<string, Promise<EnvironmentProject | null>>();
+const resolving = new Map<string, Promise<EditableAppBinding | null>>();
 const startingFresh = new Set<string>();
 
 const keyOf = (environmentId: EnvironmentId, tab: string) => JSON.stringify([environmentId, tab]);

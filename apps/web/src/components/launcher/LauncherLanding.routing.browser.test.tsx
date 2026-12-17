@@ -291,9 +291,10 @@ it("creates only one Mail Recent on three opens before typing", async () => {
 
 it("resolves an editable app's project once per open and keeps its existing chat", async () => {
   await using launcher = await renderLauncher();
-  const provider = vi.fn(
-    async () => ({ environmentId: ENVIRONMENT_ID, id: PROJECT_ID }) as EnvironmentProject,
-  );
+  const provider = vi.fn(async () => ({
+    project: { environmentId: ENVIRONMENT_ID, id: PROJECT_ID } as EnvironmentProject,
+    workspace: "/edit/mail",
+  }));
   using _provider = { [Symbol.dispose]: provideEditableAppProject(provider) };
   const mail = await launcher.openFromHome("Mail", false);
   expect(provider).toHaveBeenCalledTimes(1);

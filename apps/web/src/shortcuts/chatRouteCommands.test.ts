@@ -19,6 +19,7 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import * as previewActions from "../components/preview/previewActionBus";
 import * as settings from "../hooks/useSettings";
 import * as scratchProjects from "../hooks/useScratchProject";
+import * as library from "../components/launcher/library";
 import * as newThreadHandler from "../hooks/useHandleNewThread";
 import { createNewThreadHandler } from "../hooks/useHandleNewThread";
 import { provideEditableAppProject } from "../lib/editableAppProject";
@@ -390,7 +391,8 @@ describe("Agent-Native New Chat", () => {
     const environmentId = EnvironmentId.make("local");
     const projectId = ProjectId.make("memos");
     const appProject = { environmentId, id: projectId } as unknown as EnvironmentProject;
-    const provider = vi.fn(async () => appProject);
+    const provider = vi.fn(async () => ({ project: appProject, workspace: "/edit/memos" }));
+    using setEditor = vi.spyOn(library, "setEditor").mockImplementation(() => {});
     cleanup.defer(provideEditableAppProject(provider));
     const startScratchThread = vi.fn().mockResolvedValue(undefined);
     using _scratch = vi.spyOn(scratchProjects, "createScratchProjectActions").mockReturnValue({
@@ -420,6 +422,7 @@ describe("Agent-Native New Chat", () => {
       { environmentId, projectId },
       expect.objectContaining({ fresh: true }),
     );
+    expect(setEditor).toHaveBeenCalledExactlyOnceWith("memos", true, { source: "/edit/memos" });
     expect(startScratchThread).not.toHaveBeenCalled();
   });
 });
