@@ -6,6 +6,12 @@ import { t3App } from "./library";
 import { hasT3, source } from "./sourceClient";
 import type { usePreparedSourceChat } from "./useSourceChat";
 
+// T3 has its own managed checkout outside the editor source catalog.
+export function sourceEditor(id: string) {
+  if (id === t3App.id) return hasT3 ? t3App : undefined;
+  return editorSourceById(id);
+}
+
 // Only a direct request starts a listing. While it is open, follow-ups refine that listing.
 function listingIntent(prompt: string, open: boolean) {
   if (open) return "refine" as const;
@@ -22,11 +28,11 @@ function listingIntent(prompt: string, open: boolean) {
   return undefined;
 }
 
+// A hint for eager setup. Ordinary editor turns can still request preparation.
 export function editorFeatureTarget(id: string, prompt: string, listingOpen = false) {
   const listing = listingIntent(prompt, listingOpen);
   if (!listing && !isEditorFeatureRequest(id, prompt)) return undefined;
-  // T3 has its own managed checkout outside the editor source catalog.
-  const target = id === t3App.id ? (hasT3 ? t3App : undefined) : editorSourceById(id);
+  const target = sourceEditor(id);
   return target && { id: target.id, name: target.name, listing };
 }
 
@@ -164,7 +170,19 @@ export async function startEditorFeature(
   activeWorkspace?: string,
   onPreparing?: () => void,
 ) {
-  const id = request.appId;
+  const prepared = await prepareEditorSource(request.appId, current, activeWorkspace, onPreparing);
+  if (typeof prepared === "string") return prepared;
+  if (!current()) return "stale";
+  await send({ ...request, ...prepared, isCurrent: current });
+  return "started";
+}
+
+export async function prepareEditorSource(
+  id: string,
+  current: () => boolean,
+  activeWorkspace?: string,
+  onPreparing?: () => void,
+) {
   if (!current()) return "stale";
   let workspace = activeWorkspace;
   if (!workspace) {
@@ -183,11 +201,5 @@ export async function startEditorFeature(
   if (!current()) return "stale";
   if (draftDigest === undefined) return "failed";
   if (draftDigest) return "dirty";
-  await send({
-    ...request,
-    workspace,
-    isCurrent: current,
-    baseline: { digest: draftDigest, stamp: proposalStamp },
-  });
-  return "started";
+  return { workspace, baseline: { digest: draftDigest, stamp: proposalStamp } };
 }
