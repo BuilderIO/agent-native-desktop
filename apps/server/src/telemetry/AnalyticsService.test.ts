@@ -515,7 +515,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         const analytics = yield* AnalyticsService.AnalyticsService;
         yield* analytics.flush;
         yield* TestClock.adjust("1 minute");
-      }).pipe(Effect.provide(analyticsLayerWith(client, undefined, env)));
+      }).pipe(
+        Effect.provide(analyticsLayerWith(client, undefined, env)),
+        Effect.provideService(HostProcess.Environment, {}),
+      );
       return requests;
     });
 
