@@ -67,6 +67,7 @@ export async function startSourceAgent(
   title: string,
   onStart: (ref: ScopedThreadRef) => void,
   prepared?: { context: OrchestrationMessageContext; messageId: ReturnType<typeof newMessageId> },
+  signal?: AbortSignal,
 ) {
   const { local, localId, currentConfig, start } = host;
   let ref: ScopedThreadRef | undefined;
@@ -79,6 +80,7 @@ export async function startSourceAgent(
       platform,
     },
     async ({ environmentId, projectId }) => {
+      signal?.throwIfAborted();
       const now = currentConfig();
       const actual = choices(now, purpose, projectId).find(
         (choice) => choice.selection.instanceId === selection.instanceId,
