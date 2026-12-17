@@ -1,6 +1,6 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 000000000..874c03598
+index 000000000..c926585c0
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
 @@ -0,0 +1,281 @@
@@ -108,7 +108,7 @@ index 000000000..874c03598
 +      if (!text || text.type !== "text" || text.originalText !== insertedCode) {
 +        return;
 +      }
-+      app.updateScene({
++      app.syncActionResult({
 +        elements: updateCodeWindowElements(current, containerId, {}),
 +        captureUpdate: CaptureUpdateAction.NEVER,
 +      });
@@ -2080,10 +2080,10 @@ index a7570862d..e5666c022 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..13f42c970
+index 000000000..a368e9a97
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,536 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
@@ -2254,16 +2254,19 @@ index 000000000..13f42c970
 +      h.setState({ width: 1280, height: 800 });
 +    });
 +    API.setElements([]);
-+    const loaded = Promise.withResolvers<FontFace[]>();
++    let resolveLoaded: (fonts: FontFace[]) => void = () => {};
++    const loadedPromise = new Promise<FontFace[]>((resolve) => {
++      resolveLoaded = resolve;
++    });
 +    const spy = vi
 +      .spyOn(Fonts, "loadElementsFonts")
-+      .mockReturnValue(loaded.promise);
++      .mockReturnValue(loadedPromise);
 +    insertCodeWindow();
 +    // Before the font loads the text is measured with a narrower fallback and would be clipped.
 +    act(() => {
 +      mutateElement(h.elements[1], { width: 100 });
 +    });
-+    loaded.resolve([]);
++    resolveLoaded([]);
 +    await waitFor(() => expect(h.elements[1].width).toBeGreaterThan(100));
 +    expectTextAtMeasuredWidth();
 +    spy.mockRestore();
@@ -2274,22 +2277,25 @@ index 000000000..13f42c970
 +      h.setState({ width: 1280, height: 800 });
 +    });
 +    API.setElements([]);
-+    const loaded = Promise.withResolvers<FontFace[]>();
++    let resolveLoaded: (fonts: FontFace[]) => void = () => {};
++    const loadedPromise = new Promise<FontFace[]>((resolve) => {
++      resolveLoaded = resolve;
++    });
 +    const spy = vi
 +      .spyOn(Fonts, "loadElementsFonts")
-+      .mockReturnValue(loaded.promise);
++      .mockReturnValue(loadedPromise);
 +    insertCodeWindow();
 +    const edited = "const edited = true;";
 +    act(() => {
-+      mutateElement(h.elements[1], {
++      mutateElement(h.elements[1] as ExcalidrawTextElement, {
 +        text: edited,
 +        originalText: edited,
 +        width: 77,
 +      });
 +    });
-+    loaded.resolve([]);
++    resolveLoaded([]);
 +    await act(async () => {
-+      await loaded.promise;
++      await loadedPromise;
 +    });
 +    expect(h.elements[1].width).toBe(77);
 +    spy.mockRestore();
