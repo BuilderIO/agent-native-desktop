@@ -1717,6 +1717,7 @@
   "1d32dad13ca765db": "Desativado · ",
   "1d33877ef8ea3559": "Tentar carregar a chave de API novamente",
   "1d3d739d8a9ded56": "Nunca",
+  "1d3d9cddc3c0d0cc": "Salvo em Meus apps",
   "1d4059658a0ab500": "Remover {name} da mensagem?\nEle é referenciado no seu texto; removê-lo também remove todas as referências.",
   "1d42338404deffde": "Escrever música",
   "1d474296596c8f4e": "Usar um modelo de escrita separado para controle de versão",
@@ -2716,6 +2717,7 @@
   "2dc05fc592c6ea45": "Zoom em {name}",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} verificação} other {{count} verificações}}",
   "2dc45b337a7ecc94": "Modo escuro corrigido",
+  "6b286b910877bd17": "Apps integrados do Agent-Native",
   "effbd4db6035b293": "Barra lateral de slides",
   "f049ee1e6fcd56d5": "Abra Slides na barra lateral para ver seus quadros como slides numerados. Ordenar da esquerda para a direita os coloca na ordem da tela depois de duplicar ou arrastar um quadro.",
   "2dcb34eb2856dca0": [
@@ -13629,7 +13631,6 @@
   "e4364c60111215a3": "Exposto em todas as interfaces.",
   "e4369ea318964a77": "Mais rápido",
   "e438613cacb4471b": "Não foi possível acessar o ambiente: {detail}",
-  "e43b13f210292d39": "Aplicativos Agent-Native de 2ª geração",
   "e43dd26028dd00a7": "Turn saved meeting action items into task proposals for review.",
   "e4478b924b39eb1d": "O editor integrado não tem comando de exportação. Use a cadeia completa do HyperFrames para renderizar um MP4.",
   "e447e12ceb134557": "Revisão: {label}",

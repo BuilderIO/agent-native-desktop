@@ -1,26 +1,20 @@
-import { nextAssistantName } from "@t3tools/shared/assistantName";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import type { AlwaysOnBot, EnvironmentId } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 
-import { useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
-import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
+import { useAlwaysOn } from "../../state/alwaysOn";
+import { serverEnvironment } from "../../state/server";
 
-/** Creates a named assistant without scheduling background work. */
-export function useCreateAssistant(): (() => Promise<void>) | null {
-  const alwaysOn = useAlwaysOn();
-  const commands = useAlwaysOnCommands();
-  const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
-  const { environmentId, state } = alwaysOn;
-  if (environmentId === null || state === null) return null;
-  return async () => {
-    const result = await commands.upsertBot({
-      environmentId,
-      input: {
-        name: nextAssistantName(state.bots),
-        icon: "bot",
-        instructions: "",
-        proactive: false,
-        wakes: [],
-      },
-    });
-    if (result._tag === "Success") void openBot(result.value.bot);
-  };
+// The empty sidebar's Create menu and the Assistants header share one editor.
+export const assistantEditorAtom = Atom.make<{
+  environmentId: EnvironmentId;
+  bot: AlwaysOnBot | null;
+} | null>(null);
+
+export function useCreateAssistant() {
+  const { environmentId, state } = useAlwaysOn();
+  const canSave = useAtomValue(serverEnvironment.upsertAlwaysOnBot.permissionAtom(environmentId));
+  const setEditor = useAtomSet(assistantEditorAtom);
+  if (!canSave || environmentId === null || state === null) return null;
+  return () => setEditor({ environmentId, bot: null });
 }

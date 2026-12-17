@@ -20,22 +20,28 @@ describe("dialog initial focus", () => {
     { label: "generic", options: undefined, focused: "Cancel", confirmed: false },
     {
       label: "destructive opt-in",
-      options: { variant: "destructive", initialFocus: "confirm" },
+      options: { variant: "destructive", initialFocus: "confirm", confirmLabel: "Uninstall" },
       focused: "Cancel",
       confirmed: false,
     },
     { label: "opt-in", options: { initialFocus: "confirm" }, focused: "Confirm", confirmed: true },
   ] as const)(
     "focuses $focused for a $label confirmation",
-    async ({ options, focused, confirmed }) => {
+    async ({ label, options, focused, confirmed }) => {
       resetConfirmDialogForTests();
       await using _screen = await render(<ConfirmDialogHost />);
       let confirmation: Promise<boolean> | undefined;
       await act(() => {
-        confirmation = requestConfirmDialog("Continue?", options);
+        confirmation = requestConfirmDialog(
+          label === "destructive opt-in" ? "Uninstall Excalidraw?" : "Continue?",
+          options,
+        );
       });
 
       await expect.element(page.getByRole("button", { name: focused, exact: true })).toHaveFocus();
+      if (label === "destructive opt-in") {
+        await expect.element(page.getByRole("button", { name: "Uninstall" })).toBeVisible();
+      }
       await userEvent.keyboard("{Enter}");
       await expect(confirmation).resolves.toBe(confirmed);
     },

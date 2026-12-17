@@ -19,8 +19,11 @@ import { createPortal } from "react-dom";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
-import { useQuietThreadShell } from "~/state/entities";
+import { threadEnvironment } from "~/state/threads";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { readThreadShell, useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -71,9 +74,9 @@ export function LocalAppEditor({
       ? (store.getPromotedDraftRedirect(draft) ?? store.getDraftSession(draft)?.promotedTo ?? null)
       : null,
   );
-  const thread = useQuietThreadShell(
-    attached && target?.kind === "server" ? target.threadRef : promoted,
-  );
+  const threadRef = attached && target?.kind === "server" ? target.threadRef : promoted;
+  const thread = useQuietThreadShell(threadRef);
+  const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const [listing, showListing] = useState(false);
   const [preview, setPreview] = useState("");
   const [canSave, setCanSave] = useState(false);
@@ -194,7 +197,7 @@ export function LocalAppEditor({
       () => null,
     );
     const saved = refreshed?.[1].find((item) => item.localId === id);
-    if (!refreshed || !saved) {
+    if (!refreshed || !saved?.saved) {
       closeEditor(app.id, gt("Could not reopen this app. Try again from My Apps."));
       if (chatVisible) await router.navigate({ to: "/", search: {} });
       return;
@@ -202,6 +205,7 @@ export function LocalAppEditor({
     updateLocalApp(saved, refreshed[0]);
     setPreview("");
     setRevision((value) => value + 1);
+    return saved;
   }
 
   // Like built-in apps, a saved app keeps what an auto-mode turn wrote: build it, save it
@@ -238,23 +242,35 @@ export function LocalAppEditor({
       );
   }, [writing, settledRun, autoSave, id, gt, reopen]);
 
-  function change(action: Change) {
-    const question =
-      action === "localRemove"
-        ? gt("Remove {name} from My Apps? Its source files will stay on this computer.", {
+  function confirmChange(action: Exclude<Change, "localSave">) {
+    switch (action) {
+      case "localRemove":
+        return requestConfirmDialog(
+          gt("Remove {name} from My Apps? Its source files will stay on this computer.", {
             name: app.name,
-          })
-        : action === "localDiscard"
-          ? app.saved
+          }),
+          { variant: "destructive", confirmLabel: gt("Remove") },
+        );
+      case "localDiscard":
+        return requestConfirmDialog(
+          app.saved
             ? gt("Discard changes and restore the saved app?")
-            : gt("Discard this draft? Its source files will stay on this computer.")
-          : action === "localRollback"
-            ? gt("Restore the previous version of {name}?", { name: app.name })
-            : null;
+            : gt("Discard this draft? Its source files will stay on this computer."),
+          { variant: "destructive", confirmLabel: gt("Discard") },
+        );
+      case "localRollback":
+        return requestConfirmDialog(
+          gt("Restore the previous version of {name}?", { name: app.name }),
+          { variant: "destructive", confirmLabel: gt("Restore") },
+        );
+    }
+  }
+
+  function change(action: Change) {
     return run(
       async () => {
-        if (question && !(await requestConfirmDialog(question, { variant: "destructive" }))) return;
         if (action === "localSave") setCanSave(false);
+        else if (!(await confirmChange(action))) return;
         await source(
           action === "localSave"
             ? { action, id, reviewedUrl: preview }
@@ -264,7 +280,23 @@ export function LocalAppEditor({
           if (forgetLocalApp(app)) await router.navigate({ to: "/", search: {} });
           return;
         }
-        await reopen();
+        const saved = await reopen();
+        if (action === "localSave" && saved) {
+          if (!app.saved) toastManager.add({ type: "success", title: gt("Saved to My Apps") });
+          // Recent reads the server title. A rename during the save must win.
+          const current = threadRef && readThreadShell(threadRef);
+          if (
+            current &&
+            !current.titleRenamed &&
+            (current.title === app.name || current.title === gt("New app")) &&
+            current.title !== saved.name
+          ) {
+            void updateMetadata({
+              environmentId: current.environmentId,
+              input: { threadId: current.id, title: saved.name },
+            });
+          }
+        }
       },
       action === "localSave"
         ? gt("Could not save this version. Preview your changes again.")

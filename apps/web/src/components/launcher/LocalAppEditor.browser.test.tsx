@@ -4,6 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { enableLauncherPreview, LauncherSideChatContext } from "~/lib/appLauncher";
+import { toastManager } from "../ui/toast";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { LauncherSurface } from "./LauncherSurface";
@@ -149,6 +150,7 @@ function renderLauncher() {
 
 it("keeps an isolated preview after recovering from a stale save", async () => {
   using fixture = setup();
+  using toast = vi.spyOn(toastManager, "add");
   await using screen = await renderLauncher();
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   const frame = () => screen.container.querySelector("iframe");
@@ -196,6 +198,7 @@ it("keeps an isolated preview after recovering from a stale save", async () => {
     reviewedUrl: "about:blank#preview",
   });
   expect(fixture.state.saved).toBe(0);
+  expect(toast).not.toHaveBeenCalled();
   await options().click();
   await expect.element(item("Keep in My Apps")).toBeDisabled();
   await userEvent.keyboard("{Escape}");
@@ -207,6 +210,9 @@ it("keeps an isolated preview after recovering from a stale save", async () => {
   await option("Keep in My Apps");
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
   expect(fixture.state.saved).toBe(1);
+  expect(toast).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ type: "success", title: "Saved to My Apps" }),
+  );
   expect(mocks.chat.mock.calls).toEqual([["/projects/reading", ""]]);
 });
 
@@ -239,18 +245,30 @@ it("reopens a saved app, edits it and removes it only after confirmation", async
   await expect.element(item("Save changes")).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await option("Discard changes");
+  expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
+    variant: "destructive",
+    confirmLabel: "Discard",
+  });
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
   await option("Refresh preview");
   await option("Save changes");
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
   const beforeUndo = frame();
   await option("Undo last save");
+  expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
+    variant: "destructive",
+    confirmLabel: "Restore",
+  });
   await vi.waitFor(() => expect(frame()).not.toBe(beforeUndo));
   expect(fixture.state.saved).toBe(1);
   const retained = frame();
   expect(retained?.getAttribute("src")).toBe("about:blank#saved");
   mocks.confirm.mockResolvedValueOnce(false);
   await option("Remove from My Apps");
+  expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
+    variant: "destructive",
+    confirmLabel: "Remove",
+  });
   await expect.element(options()).toBeEnabled();
   expect(fixture.state.saved).toBe(1);
   expect(frame()).toBe(retained);
@@ -270,6 +288,7 @@ it("keeps a saved app's edits after an auto-mode turn it watched", async () => {
   mocks.turn = { mode: "auto", running: false, runId: "earlier" };
   await using screen = await renderLauncher();
   const frame = () => screen.container.querySelector("iframe");
+  using toast = vi.spyOn(toastManager, "add");
   const saves = () => mocks.source.mock.calls.filter(([request]) => request.action === "localSave");
   async function turn(runId: string) {
     mocks.turn = { ...mocks.turn, running: true, runId };
@@ -300,6 +319,21 @@ it("keeps a saved app's edits after an auto-mode turn it watched", async () => {
   await turn("reviewed");
   expect(saves()).toHaveLength(2);
   expect(fixture.state.saved).toBe(2);
+  expect(toast).not.toHaveBeenCalled();
+});
+
+it("reports a failed reopen without claiming Keep succeeded", async () => {
+  using fixture = setup();
+  fixture.state.ready = true;
+  fixture.state.broken = true;
+  await using screen = await renderLauncher();
+  using toast = vi.spyOn(toastManager, "add");
+  await act(() => startLocalApp("reading"));
+  await option("Preview");
+  await option("Keep in My Apps");
+  await expect.element(screen.getByText(/Could not reopen this app/)).toBeVisible();
+  expect(fixture.state.saved).toBe(1);
+  expect(toast).not.toHaveBeenCalled();
 });
 
 it("keeps an unsaved note when opening and closing a local app listing twice", async () => {
@@ -323,7 +357,12 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
       await options().click();
       await expect.element(item("Discard draft")).toBeVisible();
       expect(item("Publish to App Store").query()).toBeNull();
-      await userEvent.keyboard("{Escape}");
+      mocks.confirm.mockResolvedValueOnce(false);
+      await item("Discard draft").click();
+      expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
+        variant: "destructive",
+        confirmLabel: "Discard",
+      });
       await act(() => setEditor("local:reading", true));
     }
     const current = screen.container.querySelector("iframe");

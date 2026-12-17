@@ -12,6 +12,7 @@ import { AssistantsSettings } from "./AssistantsSettings";
 
 const mocks = vi.hoisted(() => ({
   state: null as { bots: AlwaysOnBot[]; feed: []; unreadCount: number; timeZone: string } | null,
+  enabled: true,
   upsertBot: vi.fn(),
   deleteBot: vi.fn(),
   openBot: vi.fn(),
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../state/alwaysOn", () => ({
   useAlwaysOn: () => ({
     environmentId: EnvironmentId.make("local"),
-    enabled: true,
+    enabled: mocks.enabled,
     state: mocks.state,
     error: null,
   }),
@@ -136,6 +137,7 @@ const baseBots: AlwaysOnBot[] = [
 ];
 
 function setup(bots: AlwaysOnBot[] = baseBots) {
+  mocks.enabled = true;
   mocks.permAtom = Atom.make(true);
   mocks.providersAtom = Atom.make([
     { driver: "claudeAgent", status: "ready" },
@@ -149,6 +151,17 @@ function setup(bots: AlwaysOnBot[] = baseBots) {
 }
 
 describe("AssistantsSettings", () => {
+  it("hides only the disabled built-in assistant, including in the empty state", async () => {
+    setup([baseBots[0]!]);
+    mocks.enabled = false;
+    await using screen = await render(<AssistantsSettings />, { router: "/settings/assistants" });
+    await expect.element(screen.getByText("No assistants yet")).toBeVisible();
+    mocks.state = { ...mocks.state!, bots: baseBots };
+    await screen.rerender(<AssistantsSettings />);
+    expect(screen.getByText("Stevie")).not.toBeInTheDocument();
+    expect(screen.getByRole("article").all()).toHaveLength(3);
+  });
+
   it("opens unified Add assistant sheet with detected harnesses and 1-click external connect", async () => {
     setup([baseBots[0]!]);
     await using screen = await render(<AssistantsSettings />, { router: "/settings/assistants" });

@@ -1717,6 +1717,7 @@
   "1d32dad13ca765db": "Désactivé · ",
   "1d33877ef8ea3559": "Réessayer de charger la clé API",
   "1d3d739d8a9ded56": "Jamais",
+  "1d3d9cddc3c0d0cc": "Enregistrée dans Mes apps",
   "1d4059658a0ab500": "Retirer {name} du message ?\nIl est référencé dans votre texte ; le retirer supprime aussi toutes ses références.",
   "1d42338404deffde": "Écrire de la musique",
   "1d474296596c8f4e": "Utiliser un modèle de rédaction distinct pour la gestion de versions",
@@ -2716,6 +2717,7 @@
   "2dc05fc592c6ea45": "Zoomer sur {name}",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} vérification} other {{count} vérifications}}",
   "2dc45b337a7ecc94": "Mode sombre corrigé",
+  "6b286b910877bd17": "Apps intégrées à Agent-Native",
   "effbd4db6035b293": "Barre latérale des diapositives",
   "f049ee1e6fcd56d5": "Ouvrez Diapositives dans la barre latérale pour voir vos cadres sous forme de diapositives numérotées. Trier de gauche à droite les place dans l'ordre du canevas après avoir dupliqué ou déplacé un cadre.",
   "2dcb34eb2856dca0": [
@@ -13630,7 +13632,6 @@
   "e4364c60111215a3": "Exposé sur toutes les interfaces.",
   "e4369ea318964a77": "Plus rapide",
   "e438613cacb4471b": "Impossible de joindre l’environnement : {detail}",
-  "e43b13f210292d39": "Applications Agent-Native de 2e génération",
   "e43dd26028dd00a7": "Turn saved meeting action items into task proposals for review.",
   "e4478b924b39eb1d": "L'éditeur intégré n'a pas de commande d'export. Utilisez la chaîne complète HyperFrames pour rendre un MP4.",
   "e447e12ceb134557": "Revue : {label}",

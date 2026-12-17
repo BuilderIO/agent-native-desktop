@@ -1717,6 +1717,7 @@
   "1d32dad13ca765db": "Off · ",
   "1d33877ef8ea3559": "Retry loading API key",
   "1d3d739d8a9ded56": "Never",
+  "1d3d9cddc3c0d0cc": "Saved to My Apps",
   "1d4059658a0ab500": "Remove {name} from the message?\nIt is referenced in your text; removing it also removes every reference.",
   "1d42338404deffde": "Writing music",
   "1d474296596c8f4e": "Use a separate source control writer model",
@@ -2718,6 +2719,7 @@
   "2dc05fc592c6ea45": "Zoom {name}",
   "2dc1d7193b9ba1ae": "{count, plural, one {{count} check} other {{count} checks}}",
   "2dc45b337a7ecc94": "Fixed Dark Mode",
+  "6b286b910877bd17": "Built-in Agent-Native apps",
   "effbd4db6035b293": "Slides sidebar",
   "f049ee1e6fcd56d5": "Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.",
   "2dcb34eb2856dca0": [
@@ -13638,7 +13640,6 @@
   "e4364c60111215a3": "Exposed on all interfaces.",
   "e4369ea318964a77": "Faster",
   "e438613cacb4471b": "Could not reach the environment: {detail}",
-  "e43b13f210292d39": "Agent-Native app generation 2",
   "e43dd26028dd00a7": "Turn saved meeting action items into task proposals for review.",
   "e4478b924b39eb1d": "The embedded editor has no export command. Use the full HyperFrames toolchain to render an MP4.",
   "e447e12ceb134557": "Review: {label}",

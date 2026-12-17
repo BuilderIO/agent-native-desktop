@@ -1,24 +1,25 @@
-import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts";
+import type {
+  ConfirmDialogOptions as SharedConfirmDialogOptions,
+  ConfirmDialogVariant,
+} from "@t3tools/contracts";
 
-export type ConfirmDialogState =
-  | { readonly status: "idle" }
-  | {
-      readonly status: "confirming";
-      readonly message: string;
-      readonly variant: ConfirmDialogVariant;
-      readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-    }
-  | {
-      readonly status: "closing";
-      readonly message: string;
-      readonly variant: ConfirmDialogVariant;
-      readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-    };
+type ConfirmDialogOptions = SharedConfirmDialogOptions & {
+  readonly confirmLabel?: string;
+};
 
-type PendingConfirmation = {
+type Confirmation = {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
+  readonly confirmLabel: string | undefined;
+};
+
+export type ConfirmDialogState =
+  | { readonly status: "idle" }
+  | (Confirmation & { readonly status: "confirming" | "closing" });
+
+type PendingConfirmation = {
+  readonly dialog: Confirmation;
   readonly resolve: (confirmed: boolean) => void;
 };
 
@@ -70,9 +71,12 @@ export function requestConfirmDialog(
 
   const confirmation = new Promise<boolean>((resolve) => {
     const pending = {
-      message,
-      variant: options?.variant ?? "default",
-      initialFocus: options?.initialFocus,
+      dialog: {
+        message,
+        variant: options?.variant ?? "default",
+        initialFocus: options?.initialFocus,
+        confirmLabel: options?.confirmLabel,
+      },
       resolve,
     } satisfies PendingConfirmation;
     if (activeConfirmation || state.status === "closing") {
@@ -81,12 +85,7 @@ export function requestConfirmDialog(
     }
 
     activeConfirmation = pending;
-    publish({
-      status: "confirming",
-      message,
-      variant: pending.variant,
-      initialFocus: pending.initialFocus,
-    });
+    publish({ ...pending.dialog, status: "confirming" });
   });
 
   return confirmation;
@@ -102,12 +101,7 @@ export function respondToConfirmDialog(confirmed: boolean): void {
   const confirmation = activeConfirmation;
   activeConfirmation = null;
   confirmation.resolve(confirmed);
-  publish({
-    status: "closing",
-    message: state.message,
-    variant: state.variant,
-    initialFocus: state.initialFocus,
-  });
+  publish({ ...state, status: "closing" });
 }
 
 export function completeConfirmDialogClose(): void {
@@ -120,12 +114,7 @@ export function completeConfirmDialogClose(): void {
   }
 
   activeConfirmation = next;
-  publish({
-    status: "confirming",
-    message: next.message,
-    variant: next.variant,
-    initialFocus: next.initialFocus,
-  });
+  publish({ ...next.dialog, status: "confirming" });
 }
 
 export function resetConfirmDialogForTests(): void {
