@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 0000000..d623809
+index 0000000..7e18303
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,244 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -11,6 +11,7 @@ index 0000000..d623809
 +import {
 +  CODE_LANGUAGES,
 +  createCodeWindowElements,
++  findClearCodeWindowPosition,
 +  findSelectedCodeWindow,
 +  updateCodeWindowElements,
 +  type CodeLanguage,
@@ -43,19 +44,38 @@ index 0000000..d623809
 +  icon: CodeWindowIcon,
 +  trackEvent: { category: "element" },
 +  perform: (elements, appState) => {
-+    const center = viewportCoordsToSceneCoords(
-+      {
-+        clientX: appState.offsetLeft + appState.width / 2,
-+        clientY: appState.offsetTop + appState.height / 2,
-+      },
++    const topLeft = viewportCoordsToSceneCoords(
++      { clientX: appState.offsetLeft, clientY: appState.offsetTop },
 +      appState,
 +    );
-+    const width = 620;
-+    const { elements: created, containerId } = createCodeWindowElements({
++    const viewport = {
++      x: topLeft.x,
++      y: topLeft.y,
++      width: appState.width / appState.zoom.value,
++      height: appState.height / appState.zoom.value,
++    };
++    // A narrow window shrinks to stay readable instead of spilling out of the view.
++    const width = Math.round(Math.min(620, Math.max(320, viewport.width - 48)));
++    const center = {
++      x: viewport.x + viewport.width / 2,
++      y: viewport.y + viewport.height / 2,
++    };
++    const preferred = {
 +      x: Math.round(center.x - width / 2),
 +      y: Math.round(center.y - 120),
-+      width,
++    };
++    const probe = createCodeWindowElements({ ...preferred, width });
++    const probeBox = probe.elements.find((el) => el.id === probe.containerId)!;
++    const position = findClearCodeWindowPosition({
++      elements,
++      viewport,
++      size: { width, height: probeBox.height },
++      preferred,
 +    });
++    const { elements: created, containerId } =
++      position.x === preferred.x && position.y === preferred.y
++        ? probe
++        : createCodeWindowElements({ ...position, width });
 +    return {
 +      elements: syncInvalidIndices([...elements, ...created]),
 +      appState: {
@@ -441,14 +461,15 @@ index cf2ef3c..c5a44e5 100644
        CONTEXT_MENU_SEPARATOR,
 diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts
 new file mode 100644
-index 0000000..742f1af
+index 0000000..6ed0994
 --- /dev/null
 +++ b/packages/excalidraw/element/codeWindow.ts
-@@ -0,0 +1,893 @@
+@@ -0,0 +1,1208 @@
 +import { FONT_FAMILY, SVG_NS } from "../constants";
 +import { arrayToMap, getFontFamilyString, getFontString } from "../utils";
 +import { newElement, newTextElement } from "./newElement";
 +import { newElementWith } from "./mutateElement";
++import { getCommonBounds } from "./bounds";
 +import { isTextElement } from "./typeChecks";
 +import {
 +  computeBoundTextPosition,
@@ -500,8 +521,18 @@ index 0000000..742f1af
 +  readonly badge: string;
 +  readonly defaultTitle: string;
 +}> = [
-+  { id: "typescript", label: "TypeScript", badge: "TS", defaultTitle: "app.ts" },
-+  { id: "javascript", label: "JavaScript", badge: "JS", defaultTitle: "index.js" },
++  {
++    id: "typescript",
++    label: "TypeScript",
++    badge: "TS",
++    defaultTitle: "app.ts",
++  },
++  {
++    id: "javascript",
++    label: "JavaScript",
++    badge: "JS",
++    defaultTitle: "index.js",
++  },
 +  { id: "python", label: "Python", badge: "PY", defaultTitle: "main.py" },
 +  { id: "rust", label: "Rust", badge: "RS", defaultTitle: "lib.rs" },
 +  { id: "json", label: "JSON", badge: "JSON", defaultTitle: "config.json" },
@@ -512,8 +543,8 @@ index 0000000..742f1af
 +export const DEFAULT_CODE_SNIPPET = [
 +  "export async function fetchUser(id: string) {",
 +  "  // Native editable code widget on canvas",
-+  "  const res = await fetch(\`/api/users/${id}\`);",
-+  "  if (!res.ok) throw new Error(\`HTTP ${res.status}\`);",
++  "  const res = await fetch(`/api/users/${id}`);",
++  "  if (!res.ok) throw new Error(`HTTP ${res.status}`);",
 +  "  return (await res.json()) as User;",
 +  "}",
 +].join("\n");
@@ -539,7 +570,8 @@ index 0000000..742f1af
 +    title:
 +      typeof raw.title === "string"
 +        ? raw.title
-+        : CODE_LANGUAGES.find((l) => l.id === validLang)?.defaultTitle ?? "code.ts",
++        : CODE_LANGUAGES.find((l) => l.id === validLang)?.defaultTitle ??
++          "code.ts",
 +    theme: raw.theme === "light" ? "light" : "dark",
 +  };
 +};
@@ -623,47 +655,254 @@ index 0000000..742f1af
 +
 +const KEYWORDS: Record<CodeLanguage, Set<string>> = {
 +  typescript: new Set([
-+    "export", "import", "from", "default", "async", "await", "function", "const",
-+    "let", "var", "return", "if", "else", "for", "of", "in", "while", "switch",
-+    "case", "break", "continue", "try", "catch", "finally", "throw", "new", "as",
-+    "interface", "type", "class", "extends", "implements", "readonly", "public",
-+    "private", "protected", "enum", "typeof", "keyof", "satisfies",
++    "export",
++    "import",
++    "from",
++    "default",
++    "async",
++    "await",
++    "function",
++    "const",
++    "let",
++    "var",
++    "return",
++    "if",
++    "else",
++    "for",
++    "of",
++    "in",
++    "while",
++    "switch",
++    "case",
++    "break",
++    "continue",
++    "try",
++    "catch",
++    "finally",
++    "throw",
++    "new",
++    "as",
++    "interface",
++    "type",
++    "class",
++    "extends",
++    "implements",
++    "readonly",
++    "public",
++    "private",
++    "protected",
++    "enum",
++    "typeof",
++    "keyof",
++    "satisfies",
 +  ]),
 +  javascript: new Set([
-+    "export", "import", "from", "default", "async", "await", "function", "const",
-+    "let", "var", "return", "if", "else", "for", "of", "in", "while", "switch",
-+    "case", "break", "continue", "try", "catch", "finally", "throw", "new",
-+    "class", "extends", "typeof", "yield",
++    "export",
++    "import",
++    "from",
++    "default",
++    "async",
++    "await",
++    "function",
++    "const",
++    "let",
++    "var",
++    "return",
++    "if",
++    "else",
++    "for",
++    "of",
++    "in",
++    "while",
++    "switch",
++    "case",
++    "break",
++    "continue",
++    "try",
++    "catch",
++    "finally",
++    "throw",
++    "new",
++    "class",
++    "extends",
++    "typeof",
++    "yield",
 +  ]),
 +  python: new Set([
-+    "def", "class", "return", "if", "elif", "else", "for", "in", "while", "break",
-+    "continue", "import", "from", "as", "with", "try", "except", "finally", "raise",
-+    "async", "await", "lambda", "pass", "yield", "and", "or", "not", "is", "self",
++    "def",
++    "class",
++    "return",
++    "if",
++    "elif",
++    "else",
++    "for",
++    "in",
++    "while",
++    "break",
++    "continue",
++    "import",
++    "from",
++    "as",
++    "with",
++    "try",
++    "except",
++    "finally",
++    "raise",
++    "async",
++    "await",
++    "lambda",
++    "pass",
++    "yield",
++    "and",
++    "or",
++    "not",
++    "is",
++    "self",
 +  ]),
 +  rust: new Set([
-+    "pub", "fn", "let", "mut", "const", "struct", "enum", "impl", "trait", "for",
-+    "in", "if", "else", "match", "loop", "while", "return", "use", "mod", "crate",
-+    "async", "await", "move", "ref", "where", "type", "self", "Self", "unsafe",
++    "pub",
++    "fn",
++    "let",
++    "mut",
++    "const",
++    "struct",
++    "enum",
++    "impl",
++    "trait",
++    "for",
++    "in",
++    "if",
++    "else",
++    "match",
++    "loop",
++    "while",
++    "return",
++    "use",
++    "mod",
++    "crate",
++    "async",
++    "await",
++    "move",
++    "ref",
++    "where",
++    "type",
++    "self",
++    "Self",
++    "unsafe",
 +  ]),
 +  json: new Set([]),
 +  bash: new Set([
-+    "if", "then", "else", "elif", "fi", "for", "do", "done", "while", "case", "esac",
-+    "function", "export", "local", "return", "exit", "set", "echo", "cd", "curl",
++    "if",
++    "then",
++    "else",
++    "elif",
++    "fi",
++    "for",
++    "do",
++    "done",
++    "while",
++    "case",
++    "esac",
++    "function",
++    "export",
++    "local",
++    "return",
++    "exit",
++    "set",
++    "echo",
++    "cd",
++    "curl",
 +  ]),
 +  css: new Set(["@media", "@import", "@keyframes", "@layer", "!important"]),
 +};
 +
 +const BUILTIN_TYPES: Record<CodeLanguage, Set<string>> = {
-+  typescript: new Set(["string", "number", "boolean", "void", "unknown", "never", "any", "Promise", "Record", "Array", "Map", "Set", "Error", "Response"]),
-+  javascript: new Set(["Promise", "Array", "Map", "Set", "Error", "Response", "Date", "JSON", "Math", "console"]),
-+  python: new Set(["str", "int", "float", "bool", "list", "dict", "tuple", "set", "Optional", "Any", "Path"]),
-+  rust: new Set(["String", "str", "usize", "isize", "u8", "u32", "u64", "i32", "i64", "f32", "f64", "bool", "Vec", "Option", "Result", "Box", "Arc"]),
++  typescript: new Set([
++    "string",
++    "number",
++    "boolean",
++    "void",
++    "unknown",
++    "never",
++    "any",
++    "Promise",
++    "Record",
++    "Array",
++    "Map",
++    "Set",
++    "Error",
++    "Response",
++  ]),
++  javascript: new Set([
++    "Promise",
++    "Array",
++    "Map",
++    "Set",
++    "Error",
++    "Response",
++    "Date",
++    "JSON",
++    "Math",
++    "console",
++  ]),
++  python: new Set([
++    "str",
++    "int",
++    "float",
++    "bool",
++    "list",
++    "dict",
++    "tuple",
++    "set",
++    "Optional",
++    "Any",
++    "Path",
++  ]),
++  rust: new Set([
++    "String",
++    "str",
++    "usize",
++    "isize",
++    "u8",
++    "u32",
++    "u64",
++    "i32",
++    "i64",
++    "f32",
++    "f64",
++    "bool",
++    "Vec",
++    "Option",
++    "Result",
++    "Box",
++    "Arc",
++  ]),
 +  json: new Set([]),
 +  bash: new Set([]),
-+  css: new Set(["flex", "grid", "block", "none", "auto", "solid", "center", "transparent"]),
++  css: new Set([
++    "flex",
++    "grid",
++    "block",
++    "none",
++    "auto",
++    "solid",
++    "center",
++    "transparent",
++  ]),
 +};
 +
-+const LITERALS = new Set(["true", "false", "null", "undefined", "None", "True", "False", "Some", "Ok", "Err"]);
++const LITERALS = new Set([
++  "true",
++  "false",
++  "null",
++  "undefined",
++  "None",
++  "True",
++  "False",
++  "Some",
++  "Ok",
++  "Err",
++]);
 +
 +export interface CodeToken {
 +  readonly text: string;
@@ -696,7 +935,10 @@ index 0000000..742f1af
 +
 +    // Comments
 +    if (
-+      ((language === "typescript" || language === "javascript" || language === "rust" || language === "css") &&
++      ((language === "typescript" ||
++        language === "javascript" ||
++        language === "rust" ||
++        language === "css") &&
 +        ch === "/" &&
 +        line[i + 1] === "/") ||
 +      ((language === "python" || language === "bash") && ch === "#")
@@ -729,7 +971,8 @@ index 0000000..742f1af
 +      const slice = line.slice(i, j);
 +      // JSON property key check
 +      const rest = line.slice(j).trimStart();
-+      const isJsonKey = language === "json" && ch === '"' && rest.startsWith(":");
++      const isJsonKey =
++        language === "json" && ch === '"' && rest.startsWith(":");
 +      push(slice, isJsonKey ? pal.property : pal.string);
 +      i = j;
 +      continue;
@@ -738,7 +981,9 @@ index 0000000..742f1af
 +    // Numbers
 +    if (
 +      (ch >= "0" && ch <= "9") ||
-+      (ch === "#" && language === "css" && /[0-9a-fA-F]/.test(line[i + 1] ?? ""))
++      (ch === "#" &&
++        language === "css" &&
++        /[0-9a-fA-F]/.test(line[i + 1] ?? ""))
 +    ) {
 +      let j = i + 1;
 +      while (j < n && /[0-9a-fA-FxX._a-zA-Z%]/.test(line[j])) j++;
@@ -800,7 +1045,15 @@ index 0000000..742f1af
 +
 +    // Operators
 +    const two = line.slice(i, i + 2);
-+    if (two === "=>" || two === "->" || two === "::" || two === "==" || two === "!=" || two === "&&" || two === "||") {
++    if (
++      two === "=>" ||
++      two === "->" ||
++      two === "::" ||
++      two === "==" ||
++      two === "!=" ||
++      two === "&&" ||
++      two === "||"
++    ) {
 +      push(two, pal.operator);
 +      i += 2;
 +      continue;
@@ -913,9 +1166,7 @@ index 0000000..742f1af
 +  const pillW = badgeTextW + 14;
 +  const pillH = 20;
 +  const pillX = w - pillW - 12;
-+  const pillY = meta.trafficLights
-+    ? (CODE_WINDOW_TITLEBAR_H - pillH) / 2
-+    : 10;
++  const pillY = meta.trafficLights ? (CODE_WINDOW_TITLEBAR_H - pillH) / 2 : 10;
 +  if (pillX > (meta.trafficLights ? 72 : 12)) {
 +    drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, 6);
 +    ctx.fillStyle = pal.badgeBg;
@@ -1027,7 +1278,10 @@ index 0000000..742f1af
 +      titleEl.setAttribute("x", `${w / 2}`);
 +      titleEl.setAttribute("y", `${CODE_WINDOW_TITLEBAR_H / 2 + 4}`);
 +      titleEl.setAttribute("text-anchor", "middle");
-+      titleEl.setAttribute("font-family", "-apple-system, BlinkMacSystemFont, sans-serif");
++      titleEl.setAttribute(
++        "font-family",
++        "-apple-system, BlinkMacSystemFont, sans-serif",
++      );
 +      titleEl.setAttribute("font-size", "12px");
 +      titleEl.setAttribute("fill", pal.title);
 +      g.appendChild(titleEl);
@@ -1053,7 +1307,10 @@ index 0000000..742f1af
 +    pillText.setAttribute("x", `${pillX + pillW / 2}`);
 +    pillText.setAttribute("y", `${pillY + 13.5}`);
 +    pillText.setAttribute("text-anchor", "middle");
-+    pillText.setAttribute("font-family", "-apple-system, BlinkMacSystemFont, sans-serif");
++    pillText.setAttribute(
++      "font-family",
++      "-apple-system, BlinkMacSystemFont, sans-serif",
++    );
 +    pillText.setAttribute("font-size", "10px");
 +    pillText.setAttribute("font-weight", "600");
 +    pillText.setAttribute("fill", pal.badgeText);
@@ -1219,17 +1476,29 @@ index 0000000..742f1af
 +) => {
 +  let next: ElementsMap | undefined;
 +  for (const element of elements) {
-+    if (!isTextElement(element) || !element.containerId || !getCodeWindowMeta(element)) {
++    if (
++      !isTextElement(element) ||
++      !element.containerId ||
++      !getCodeWindowMeta(element)
++    ) {
 +      continue;
 +    }
 +    const previous = current.get(element.id);
-+    if (!previous || !isTextElement(previous) || previous.originalText === element.originalText) {
++    if (
++      !previous ||
++      !isTextElement(previous) ||
++      previous.originalText === element.originalText
++    ) {
 +      continue;
 +    }
 +    next ??= arrayToMap(elements);
 +    const box = next.get(element.containerId);
-+    if (!box || box.type !== "rectangle" || getBoundTextElementId(box) !== element.id ||
-+        !getCodeWindowMeta(box)) {
++    if (
++      !box ||
++      box.type !== "rectangle" ||
++      getBoundTextElementId(box) !== element.id ||
++      !getCodeWindowMeta(box)
++    ) {
 +      continue;
 +    }
 +    const panel = { ...box };
@@ -1255,10 +1524,12 @@ index 0000000..742f1af
 +  if (!prevMeta) return [...elements];
 +
 +  const nextLanguage = patch.language ?? prevMeta.language;
-+  const prevDefaultTitle =
-+    CODE_LANGUAGES.find((l) => l.id === prevMeta.language)?.defaultTitle;
++  const prevDefaultTitle = CODE_LANGUAGES.find(
++    (l) => l.id === prevMeta.language,
++  )?.defaultTitle;
 +  const nextDefaultTitle =
-+    CODE_LANGUAGES.find((l) => l.id === nextLanguage)?.defaultTitle ?? prevMeta.title;
++    CODE_LANGUAGES.find((l) => l.id === nextLanguage)?.defaultTitle ??
++    prevMeta.title;
 +  const nextTitle =
 +    patch.title !== undefined
 +      ? patch.title
@@ -1290,11 +1561,7 @@ index 0000000..742f1af
 +
 +  if (textEl && isTextElement(textEl) && !textEl.isDeleted) {
 +    const maxW = Math.max(80, updatedRectBase.width - pad.left - pad.right);
-+    const wrapped = wrapText(
-+      textEl.originalText,
-+      getFontString(textEl),
-+      maxW,
-+    );
++    const wrapped = wrapText(textEl.originalText, getFontString(textEl), maxW);
 +    const metrics = measureText(
 +      wrapped,
 +      getFontString(textEl),
@@ -1316,7 +1583,11 @@ index 0000000..742f1af
 +      width: metrics.width,
 +      height: metrics.height,
 +    } as ExcalidrawTextElementWithContainer;
-+    const pos = computeBoundTextPosition(finalRect, candidateText, candidateMap);
++    const pos = computeBoundTextPosition(
++      finalRect,
++      candidateText,
++      candidateMap,
++    );
 +    updatedText = newElementWith(textEl, {
 +      text: wrapped,
 +      width: metrics.width,
@@ -1336,7 +1607,71 @@ index 0000000..742f1af
 +    });
 +  }
 +
-+  return elements.map((el) => (el.id === updatedRectBase.id ? updatedRectBase : el));
++  return elements.map((el) =>
++    el.id === updatedRectBase.id ? updatedRectBase : el,
++  );
++};
++
++const PLACEMENT_GAP = 24;
++const PLACEMENT_STEP = 40;
++
++type Rect = { x: number; y: number; width: number; height: number };
++
++// Finds where a new window of this size fits without covering existing art. The preferred spot
++// wins when it is clear. Otherwise the nearest clear spot inside the viewport, and finally the
++// space below everything. Existing elements are never moved.
++export const findClearCodeWindowPosition = ({
++  elements,
++  viewport,
++  size,
++  preferred,
++}: {
++  elements: readonly ExcalidrawElement[];
++  viewport: Rect;
++  size: { width: number; height: number };
++  preferred: { x: number; y: number };
++}): { x: number; y: number } => {
++  const occupied = elements
++    .filter((element) => !element.isDeleted)
++    .map((element) => getCommonBounds([element]));
++  const clear = (x: number, y: number) =>
++    occupied.every(
++      ([minX, minY, maxX, maxY]) =>
++        x + size.width + PLACEMENT_GAP <= minX ||
++        x >= maxX + PLACEMENT_GAP ||
++        y + size.height + PLACEMENT_GAP <= minY ||
++        y >= maxY + PLACEMENT_GAP,
++    );
++  if (clear(preferred.x, preferred.y)) {
++    return preferred;
++  }
++  const candidates: { x: number; y: number; distance: number }[] = [];
++  for (
++    let y = viewport.y;
++    y + size.height <= viewport.y + viewport.height;
++    y += PLACEMENT_STEP
++  ) {
++    for (
++      let x = viewport.x;
++      x + size.width <= viewport.x + viewport.width;
++      x += PLACEMENT_STEP
++    ) {
++      candidates.push({
++        x,
++        y,
++        distance: Math.hypot(x - preferred.x, y - preferred.y),
++      });
++    }
++  }
++  candidates.sort((a, b) => a.distance - b.distance);
++  const spot = candidates.find((candidate) => clear(candidate.x, candidate.y));
++  if (spot) {
++    return { x: spot.x, y: spot.y };
++  }
++  const [, , , maxY] = getCommonBounds(
++    elements.filter((element) => !element.isDeleted),
++  );
++  return { x: preferred.x, y: Math.round(maxY + PLACEMENT_GAP * 2) };
 +};
 diff --git a/packages/excalidraw/element/textElement.ts b/packages/excalidraw/element/textElement.ts
 index de948d9..7183cda 100644
@@ -1670,14 +2005,15 @@ index a757086..e5666c0 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 0000000..67d9f44
+index 0000000..4f9896b
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,209 @@
 +import React from "react";
 +import { Excalidraw } from "../index";
 +import { KEYS } from "../keys";
 +import { CaptureUpdateAction } from "../store";
++import { actionInsertCodeWindow } from "../actions/actionCodeWindow";
 +import { createCodeWindowElements } from "../element/codeWindow";
 +import { mutateElement, newElementWith } from "../element/mutateElement";
 +import { handleBindTextResize } from "../element/textElement";
@@ -1687,6 +2023,24 @@ index 0000000..67d9f44
 +import { act, render, unmountComponent } from "./test-utils";
 +
 +unmountComponent();
++
++const insertCodeWindow = () => {
++  const { h } = window;
++  act(() => {
++    h.app.actionManager.executeAction(actionInsertCodeWindow);
++  });
++  const id = Object.keys(h.state.selectedElementIds)[0];
++  return h.elements.find((element) => element.id === id)!;
++};
++
++const overlaps = (
++  a: { x: number; y: number; width: number; height: number },
++  b: { x: number; y: number; width: number; height: number },
++) =>
++  a.x < b.x + b.width &&
++  b.x < a.x + a.width &&
++  a.y < b.y + b.height &&
++  b.y < a.y + a.height;
 +
 +describe("Code window", () => {
 +  const { h } = window;
@@ -1754,6 +2108,114 @@ index 0000000..67d9f44
 +    expect(editor.style.filter).toBe("none");
 +    expect(editor.style.color).toBe("rgb(205, 214, 244)");
 +    expect(h.elements[0].backgroundColor).toBe("#14161f");
++  });
++});
++
++describe("Code window placement", () => {
++  const { h } = window;
++  const sceneCenter = () => ({
++    x: -h.state.scrollX + h.state.width / 2 / h.state.zoom.value,
++    y: -h.state.scrollY + h.state.height / 2 / h.state.zoom.value,
++  });
++
++  beforeEach(async () => {
++    await render(<Excalidraw theme="dark" handleKeyboardGlobally />);
++    act(() => {
++      h.setState({ width: 1280, height: 800 });
++    });
++  });
++
++  it("centers the window on an empty board", () => {
++    const box = insertCodeWindow();
++    const center = sceneCenter();
++    expect(Math.abs(box.x + box.width / 2 - center.x)).toBeLessThanOrEqual(1);
++    expect(box.width).toBe(620);
++  });
++
++  it("lands clear of existing art, which stays where it was", () => {
++    const { x, y } = sceneCenter();
++    const art = [
++      API.createElement({
++        type: "rectangle",
++        x: x - 200,
++        y: y - 100,
++        width: 160,
++        height: 120,
++      }),
++      API.createElement({
++        type: "rectangle",
++        x: x - 20,
++        y: y - 60,
++        width: 160,
++        height: 120,
++      }),
++      API.createElement({
++        type: "rectangle",
++        x: x + 150,
++        y: y - 20,
++        width: 160,
++        height: 120,
++      }),
++    ];
++    API.setElements(art);
++    const before = art.map(({ id, x, y }) => ({ id, x, y }));
++    const box = insertCodeWindow();
++    expect(
++      h.elements.filter((element) => !element.isDeleted).length,
++    ).toBeGreaterThan(3);
++    for (const rect of art) {
++      expect(overlaps(box, rect)).toBe(false);
++    }
++    for (const { id, x, y } of before) {
++      const rect = h.elements.find((element) => element.id === id)!;
++      expect([rect.x, rect.y]).toEqual([x, y]);
++    }
++    const view = {
++      x: -h.state.scrollX,
++      y: -h.state.scrollY,
++      width: h.state.width / h.state.zoom.value,
++      height: h.state.height / h.state.zoom.value,
++    };
++    expect(box.x).toBeGreaterThanOrEqual(view.x);
++    expect(box.x + box.width).toBeLessThanOrEqual(view.x + view.width);
++    expect(box.y).toBeGreaterThanOrEqual(view.y);
++    expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height);
++  });
++
++  it("shrinks to fit a narrow view and still avoids art", () => {
++    act(() => {
++      h.setState({ width: 390, height: 700 });
++    });
++    const { x, y } = sceneCenter();
++    const art = API.createElement({
++      type: "rectangle",
++      x: x - 80,
++      y: y - 60,
++      width: 160,
++      height: 120,
++    });
++    API.setElements([art]);
++    const box = insertCodeWindow();
++    expect(box.width).toBeLessThanOrEqual(390 - 48);
++    expect(box.width).toBeGreaterThanOrEqual(320);
++    expect(overlaps(box, art)).toBe(false);
++    expect(box.x).toBeGreaterThanOrEqual(-h.state.scrollX);
++    expect(box.x + box.width).toBeLessThanOrEqual(-h.state.scrollX + 390);
++  });
++
++  it("goes below the drawing when art fills the whole view", () => {
++    const { x, y } = sceneCenter();
++    const wall = API.createElement({
++      type: "rectangle",
++      x: x - 4000,
++      y: y - 4000,
++      width: 8000,
++      height: 8000,
++    });
++    API.setElements([wall]);
++    const box = insertCodeWindow();
++    expect(overlaps(box, wall)).toBe(false);
++    expect(box.y).toBeGreaterThanOrEqual(wall.y + wall.height);
 +  });
 +});
 diff --git a/packages/excalidraw/element/textWysiwyg.test.tsx b/packages/excalidraw/element/textWysiwyg.test.tsx
