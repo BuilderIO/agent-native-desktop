@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import {
   finalizeSquooshDist,
@@ -23,9 +24,39 @@ const EMBIND_ALLOCATOR =
 it("strips the Google Analytics loader and keeps the surrounding code", () => {
   const out = stripSquooshAnalytics(GA_CHUNK);
   expect(out).not.toContain("google-analytics");
-  expect(out).not.toContain("ga(");
-  expect(out).toBe('x();{const e=navigator.standalone?"standalone":"browser";void 0}t.appendCss=P');
+  expect(out).not.toContain("UA-128752250");
+  expect(out).not.toContain("createElement");
+  expect(out).toBe(
+    'x();{const e=navigator.standalone?"standalone":"browser";window.ga=window.ga||function(){}}t.appendCss=P',
+  );
   expect(stripSquooshAnalytics(out)).toBe(out);
+});
+
+it("keeps Squoosh's own ga calls from throwing while loading and sending nothing", () => {
+  const created: string[] = [];
+  const listeners: string[] = [];
+  const page: Record<string, unknown> = {
+    navigator: {},
+    document: { createElement: (tag: string) => (created.push(tag), {}), head: {} },
+    addEventListener: (type: string) => listeners.push(type),
+    x: () => {},
+    t: {},
+    P: undefined,
+  };
+  page.window = page;
+  const context = NodeVM.createContext(page);
+  NodeVM.runInContext(stripSquooshAnalytics(GA_CHUNK), context);
+  // Results/index.tsx and the install prompt handler call these after load.
+  expect(() =>
+    NodeVM.runInContext(
+      'ga("send","event","compression","download");ga("send","event","pwa","beforeinstallprompt")',
+      context,
+    ),
+  ).not.toThrow();
+  expect(created).toEqual([]);
+  expect(listeners).toEqual([]);
+  expect(page.ga).toBeTypeOf("function");
+  expect((page.ga as { q?: unknown }).q).toBeUndefined();
 });
 
 it("replaces embind's named-function eval with a closure that keeps the name and forwards calls", () => {
