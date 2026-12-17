@@ -5,9 +5,8 @@ import { useId } from "react";
 import { requestConnectAi } from "~/lib/connectAi";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
-import { m } from "~/i18n/messages";
 import { MOD_JOB_FAILURE_TEXT, classifyFailure } from "./modJobs";
-import { useGT } from "gt-react";
+import { useMessages, useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModManageMenu } from "./ModManageMenu";
@@ -32,6 +31,7 @@ export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[]
 }
 
 export function useReviewedError(item: ReviewedMod) {
+  const m = useMessages();
   const gt = useGT();
   if (item.canAdapt || item.connectAI || item.submitting) return;
   if (item.phase !== "failed") {

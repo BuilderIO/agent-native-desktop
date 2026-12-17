@@ -76,7 +76,7 @@ export function createReviewedInstaller(driver: {
   // Only an explicit retry can resume a matching install or update. A later Remove or
   // Undo can refer to entirely different work, so never persist those operations.
   function save() {
-    if (!driver.jobs || !restored) return;
+    if (closed || !driver.jobs || !restored) return;
     const rows: ReviewedJobs[number][] = [];
     for (const [id, task] of tasks) {
       if (
@@ -400,6 +400,7 @@ export function createReviewedInstaller(driver: {
       untrack();
       for (const batch of running.values()) batch.controller.abort();
       for (const appId of idleWaiters.keys()) settleIdle(appId);
+      return driver.jobs?.drain();
     },
   };
 }

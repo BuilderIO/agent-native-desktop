@@ -307,7 +307,7 @@ it("updates only the clicked installed revision, retries the same version and re
     "no longer available",
   );
   expect(apply).toHaveBeenCalledTimes(2);
-  job.close();
+  await job.close();
 });
 
 it("updates an installed older editor mod in place under the current card id", async () => {
@@ -348,7 +348,7 @@ it("updates an installed older editor mod in place under the current card id", a
   ]);
   expect(await list()).toMatchObject({ id: replacement.id, installed: true, phase: "installed" });
   expect(await list()).not.toHaveProperty("updateAvailable");
-  job.close();
+  await job.close();
 });
 
 it("refuses cancellation once the apply boundary starts publishing", async () => {
@@ -371,7 +371,7 @@ it("refuses cancellation once the apply boundary starts publishing", async () =>
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   const after = (await job.handle("reviewedList")).reviewedStatus;
   expect(after.items[0]).toMatchObject({ installed: true, phase: "installed" });
-  job.close();
+  await job.close();
 });
 
 it("reconciles a failed install that a concurrent agent save already applied, so Retry is never a dead click", async () => {
@@ -427,7 +427,7 @@ it("recovers an interrupted exact install without running it until Retry", async
   first.prepare.mockImplementation(() => hold.promise);
   await first.handle("reviewedInstall", ["t3:a"]);
   expect(await jobs.read()).toEqual([{ id: "t3:a", phase: "preparing" }]);
-  first.close();
+  await first.close();
   hold.resolve();
   await vi.waitFor(() => expect(first.active("t3")).toBe(false));
   const next = fixture(createReviewedJobStore(temp.path));
@@ -443,7 +443,7 @@ it("recovers an interrupted exact install without running it until Retry", async
   await next.idle("t3");
   expect(next.apply).toHaveBeenCalledTimes(1);
   expect(await jobs.read()).toEqual([]);
-  next.close();
+  await next.close();
 });
 
 it("drops saved or superseded IDs and never retargets an update after restart", async () => {
@@ -466,7 +466,7 @@ it("drops saved or superseded IDs and never retargets an update after restart", 
   await job.handle("reviewedRetry");
   expect(job.apply).not.toHaveBeenCalled();
   expect(await jobs.read()).toEqual([]);
-  job.close();
+  await job.close();
 });
 
 it("persists the OS failure category without diagnostics, then clears it on cancellation", async () => {
@@ -485,7 +485,7 @@ it("persists the OS failure category without diagnostics, then clears it on canc
   expect(await jobs.read()).toEqual([
     { id: "t3:a", phase: "failed", failure: { kind: "network" } },
   ]);
-  job.close();
+  await job.close();
   const next = fixture(jobs);
   expect((await next.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual({
     kind: "network",
@@ -497,5 +497,54 @@ it("persists the OS failure category without diagnostics, then clears it on canc
   hold.resolve();
   await next.idle("t3");
   expect(await jobs.read()).toEqual([]);
-  next.close();
+  await next.close();
+});
+
+it("retains an update only while the exact replacement is still offered", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  const job = fixture(jobs);
+  Object.assign(job.items[0]!, { installed: true, replacement: { id: "t3:next", patch: "next" } });
+  job.freeBytes.mockResolvedValueOnce(1);
+  await job.handle("reviewedUpdate", ["t3:a"]);
+  await job.idle("t3");
+  await job.close();
+  const next = fixture(jobs);
+  Object.assign(next.items[0]!, { installed: true, replacement: { id: "t3:next", patch: "next" } });
+  expect((await next.handle("reviewedList")).reviewedStatus.items[0]).toMatchObject({
+    operation: "update",
+    phase: "failed",
+    failure: { kind: "disk-space" },
+  });
+  next.items[0]!.replacement = { id: "t3:newer", patch: "newer" };
+  await next.handle("reviewedRetry", ["t3:a"]);
+  expect(next.apply).not.toHaveBeenCalled();
+  expect(await jobs.read()).toEqual([]);
+  await next.close();
+});
+
+it("ignores corrupt, oversized and linked recovery files", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  const file = NodePath.join(temp.path, "reviewed-jobs-v1.json");
+  for (const text of [
+    "{",
+    JSON.stringify([{ id: "t3:a", phase: "failed", failure: { kind: "invalid" } }]),
+    " ".repeat(132000),
+  ]) {
+    await NodeFSP.writeFile(file, text);
+    expect(await jobs.read()).toEqual([]);
+  }
+  await NodeFSP.rm(file);
+  const other = file + ".other";
+  await NodeFSP.writeFile(other, JSON.stringify([{ id: "t3:a", phase: "building" }]));
+  await NodeFSP.symlink(other, file);
+  expect(await jobs.read()).toEqual([]);
+  await jobs.save([{ id: "t3:b", phase: "preparing" }]);
+  expect(await jobs.read()).toEqual([{ id: "t3:b", phase: "preparing" }]);
+  expect(await NodeFSP.readFile(other, "utf8")).toContain("t3:a");
 });

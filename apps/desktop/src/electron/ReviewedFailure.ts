@@ -1,5 +1,6 @@
 import type { ReviewedFailure } from "@t3tools/contracts";
 
+// @effect-diagnostics-next-line extendsNativeError:off -- Thrown by the imperative launcher and converted to a typed result at the installer boundary.
 export class ReviewedError extends Error {
   readonly failure: ReviewedFailure;
   constructor(kind: ReviewedFailure["kind"], message: string, options?: ErrorOptions) {

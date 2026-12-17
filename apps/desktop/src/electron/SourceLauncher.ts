@@ -3321,7 +3321,7 @@ export function createSourceLauncher(
       clearTimeout(standaloneRetry);
       clearTimeout(staleRefresh);
       editorEditions.stopBuilds();
-      installer.close();
+      await installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
       await Promise.allSettled(
         [...candidates.values()].map(({ copy }) =>

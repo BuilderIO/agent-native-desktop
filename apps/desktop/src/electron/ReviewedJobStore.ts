@@ -36,6 +36,7 @@ export function createReviewedJobStore(root: string) {
     }
   }
   return {
+    drain: () => tail,
     async read(): Promise<ReviewedJobs> {
       await tail;
       try {
