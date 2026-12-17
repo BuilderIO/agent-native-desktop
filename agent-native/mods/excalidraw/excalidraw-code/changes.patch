@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 0000000..7e18303
+index 0000000..5039efb
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,252 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -11,6 +11,7 @@ index 0000000..7e18303
 +import {
 +  CODE_LANGUAGES,
 +  createCodeWindowElements,
++  CODE_WINDOW_PALETTE_INSET,
 +  findClearCodeWindowPosition,
 +  findSelectedCodeWindow,
 +  updateCodeWindowElements,
@@ -43,16 +44,22 @@ index 0000000..7e18303
 +  label: "toolBar.codeWindow",
 +  icon: CodeWindowIcon,
 +  trackEvent: { category: "element" },
-+  perform: (elements, appState) => {
++  perform: (elements, appState, _value, app) => {
 +    const topLeft = viewportCoordsToSceneCoords(
 +      { clientX: appState.offsetLeft, clientY: appState.offsetTop },
 +      appState,
 +    );
++    const zoom = appState.zoom.value;
++    // Selecting the new window opens the properties palette over the left edge of the view.
++    // Keep the window clear of it. On a phone the palette sits below instead.
++    const inset = app.device.editor.isMobile
++      ? 0
++      : CODE_WINDOW_PALETTE_INSET / zoom;
 +    const viewport = {
-+      x: topLeft.x,
++      x: topLeft.x + inset,
 +      y: topLeft.y,
-+      width: appState.width / appState.zoom.value,
-+      height: appState.height / appState.zoom.value,
++      width: appState.width / zoom - inset,
++      height: appState.height / zoom,
 +    };
 +    // A narrow window shrinks to stay readable instead of spilling out of the view.
 +    const width = Math.round(Math.min(620, Math.max(320, viewport.width - 48)));
@@ -61,7 +68,8 @@ index 0000000..7e18303
 +      y: viewport.y + viewport.height / 2,
 +    };
 +    const preferred = {
-+      x: Math.round(center.x - width / 2),
++      // Never start left of the clear area, even when the window is wider than it.
++      x: Math.max(Math.round(center.x - width / 2), Math.ceil(viewport.x)),
 +      y: Math.round(center.y - 120),
 +    };
 +    const probe = createCodeWindowElements({ ...preferred, width });
@@ -461,10 +469,10 @@ index cf2ef3c..c5a44e5 100644
        CONTEXT_MENU_SEPARATOR,
 diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts
 new file mode 100644
-index 0000000..6ed0994
+index 0000000..946f439
 --- /dev/null
 +++ b/packages/excalidraw/element/codeWindow.ts
-@@ -0,0 +1,1208 @@
+@@ -0,0 +1,1210 @@
 +import { FONT_FAMILY, SVG_NS } from "../constants";
 +import { arrayToMap, getFontFamilyString, getFontString } from "../utils";
 +import { newElement, newTextElement } from "./newElement";
@@ -1612,6 +1620,8 @@ index 0000000..6ed0994
 +  );
 +};
 +
++// The left properties palette: 1rem from the edge, 12.5rem wide, and a 1rem gap.
++export const CODE_WINDOW_PALETTE_INSET = 232;
 +const PLACEMENT_GAP = 24;
 +const PLACEMENT_STEP = 40;
 +
@@ -2005,10 +2015,10 @@ index a757086..e5666c0 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 0000000..4f9896b
+index 0000000..5ed88fd
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,277 @@
 +import React from "react";
 +import { Excalidraw } from "../index";
 +import { KEYS } from "../keys";
@@ -2020,6 +2030,7 @@ index 0000000..4f9896b
 +import { API } from "./helpers/api";
 +import { Keyboard } from "./helpers/ui";
 +import { getTextEditor } from "./queries/dom";
++import type { NormalizedZoomValue } from "../types";
 +import { act, render, unmountComponent } from "./test-utils";
 +
 +unmountComponent();
@@ -2125,10 +2136,13 @@ index 0000000..4f9896b
 +    });
 +  });
 +
-+  it("centers the window on an empty board", () => {
++  it("centers the window in the area right of the palette on an empty board", () => {
 +    const box = insertCodeWindow();
 +    const center = sceneCenter();
-+    expect(Math.abs(box.x + box.width / 2 - center.x)).toBeLessThanOrEqual(1);
++    // The palette takes the left 232px, so the clear area's center sits half of that to the right.
++    expect(
++      Math.abs(box.x + box.width / 2 - (center.x + 232 / 2)),
++    ).toBeLessThanOrEqual(1);
 +    expect(box.width).toBe(620);
 +  });
 +
@@ -2186,6 +2200,10 @@ index 0000000..4f9896b
 +    act(() => {
 +      h.setState({ width: 390, height: 700 });
 +    });
++    h.app.device = {
++      ...h.app.device,
++      editor: { ...h.app.device.editor, isMobile: true },
++    };
 +    const { x, y } = sceneCenter();
 +    const art = API.createElement({
 +      type: "rectangle",
@@ -2216,6 +2234,66 @@ index 0000000..4f9896b
 +    const box = insertCodeWindow();
 +    expect(overlaps(box, wall)).toBe(false);
 +    expect(box.y).toBeGreaterThanOrEqual(wall.y + wall.height);
++  });
++
++  describe("beside the properties palette", () => {
++    const PALETTE = 232;
++    const split = () => {
++      act(() => {
++        h.setState({ width: 844, height: 800 });
++      });
++    };
++
++    it("starts to the right of the palette on an empty board", () => {
++      split();
++      const box = insertCodeWindow();
++      expect(box.x).toBeGreaterThanOrEqual(-h.state.scrollX + PALETTE);
++      expect(box.x + box.width).toBeLessThanOrEqual(
++        -h.state.scrollX + h.state.width,
++      );
++      expect(box.width).toBeGreaterThanOrEqual(320);
++    });
++
++    it("keeps clear of the palette and the existing art together", () => {
++      split();
++      const { x, y } = sceneCenter();
++      const art = [
++        API.createElement({
++          type: "rectangle",
++          x: x - 120,
++          y: y - 100,
++          width: 160,
++          height: 120,
++        }),
++        API.createElement({
++          type: "rectangle",
++          x: x + 60,
++          y: y - 40,
++          width: 160,
++          height: 120,
++        }),
++      ];
++      API.setElements(art);
++      const before = art.map(({ id, x, y }) => ({ id, x, y }));
++      const box = insertCodeWindow();
++      expect(box.x).toBeGreaterThanOrEqual(-h.state.scrollX + PALETTE);
++      for (const rect of art) {
++        expect(overlaps(box, rect)).toBe(false);
++      }
++      for (const { id, x, y } of before) {
++        const rect = h.elements.find((element) => element.id === id)!;
++        expect([rect.x, rect.y]).toEqual([x, y]);
++      }
++    });
++
++    it("scales the palette clearance with zoom", () => {
++      split();
++      act(() => {
++        h.setState({ zoom: { value: 2 as NormalizedZoomValue } });
++      });
++      const box = insertCodeWindow();
++      expect(box.x).toBeGreaterThanOrEqual(-h.state.scrollX + PALETTE / 2);
++    });
 +  });
 +});
 diff --git a/packages/excalidraw/element/textWysiwyg.test.tsx b/packages/excalidraw/element/textWysiwyg.test.tsx
