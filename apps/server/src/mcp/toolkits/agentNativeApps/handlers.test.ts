@@ -1005,6 +1005,37 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("passes a sheet's selected cell and a cut-short read through to the agent", () =>
+    Effect.gen(function* () {
+      for (const [paneResult, expected] of [
+        [
+          { truncated: true, selection: "B3", elements: [{ id: "B3", type: "cell", text: "" }] },
+          { available: true, truncated: true, selection: "B3", elements: [{ id: "B3", text: "" }] },
+        ],
+        [
+          { truncated: false, selection: "", elements: [] },
+          { available: true, elements: [] },
+        ],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              const read = yield* call("agent_native_read_elements", {});
+              expect(read.structuredContent).toMatchObject(expected);
+              if (!("truncated" in expected)) {
+                expect(read.structuredContent).not.toHaveProperty("truncated");
+                expect(read.structuredContent).not.toHaveProperty("selection");
+              }
+            }),
+          [],
+          undefined,
+          { paneResponse: () => paneResult },
+        );
+      }
+    }),
+  );
+
   it.effect("routes Get and Open to the launcher's own acquire and reports its result", () =>
     run(
       ["preview"],

@@ -1492,6 +1492,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ? {
             available: true,
             ...(typeof result?.background === "string" ? { background: result.background } : {}),
+            // A sheet's selected cell and a read cut short both shape what the agent may change.
+            ...(typeof result?.selection === "string" && result.selection
+              ? { selection: result.selection }
+              : {}),
+            ...(result?.truncated === true ? { truncated: true } : {}),
             elements,
           }
         : {
