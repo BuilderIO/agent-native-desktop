@@ -386,8 +386,8 @@ async function keptEditionOnOldNativePatch(root: string) {
   return {
     relaunch: () => harness.makeManager(build, store),
     builds: () => builds,
-    failBuilds: () => {
-      failBuilds = true;
+    failBuilds: (fail = true) => {
+      failBuilds = fail;
     },
     shown,
     state: () => NodeFSP.readFile(NodePath.join(store, "figcraft/editions.json"), "utf8"),
@@ -428,6 +428,46 @@ it("keeps the last good edition serving when the native patch refresh fails", as
   expect(await kept.state()).toBe(before.state);
   // Mods still offers the update, and the next launch tries again.
   expect(await upgraded.nativeBaseChanged("figcraft")).toBe(true);
+});
+
+it("builds the original once more, on the new native patch, after the kept edition updates", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const kept = await keptEditionOnOldNativePatch(tmp.path);
+  const mgr = kept.relaunch();
+  const original = async () => {
+    await mgr.viewOriginal("figcraft", true);
+    const shown = await kept.shown(mgr);
+    await mgr.viewOriginal("figcraft", false);
+    return shown.js;
+  };
+  // An original built before the update matches the edition then serving.
+  await mgr.ensureOriginal("figcraft");
+  expect(await original()).toContain("Edit copy in PhotoCraft");
+
+  await mgr.upgrade("figcraft", true);
+  const built = kept.builds();
+  await mgr.ensureOriginal("figcraft");
+  await mgr.ensureOriginal("figcraft");
+  expect(kept.builds()).toBe(built + 1);
+  const rebuilt = await original();
+  expect(rebuilt).toContain("Edit copy v2");
+  expect(rebuilt).not.toContain("Mine");
+  expect((await kept.shown(mgr)).title).toContain(`+pub const TITLE: &str = "Mine";`);
+});
+
+it("keeps the original available when the native patch update fails", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const kept = await keptEditionOnOldNativePatch(tmp.path);
+  const mgr = kept.relaunch();
+  const serving = await kept.shown(mgr);
+  kept.failBuilds();
+  await expect(mgr.upgrade("figcraft", true)).rejects.toThrow("build failed");
+  kept.failBuilds(false);
+  await mgr.ensureOriginal("figcraft");
+  expect(await mgr.viewOriginal("figcraft", true)).toMatchObject({ viewingOriginal: true });
+  expect((await kept.shown(mgr)).js).toContain("Edit copy in PhotoCraft");
+  await mgr.viewOriginal("figcraft", false);
+  expect(await kept.shown(mgr)).toEqual(serving);
 });
 
 it("compares the original with the kept version across two edits and a restart without rebuilding", async () => {

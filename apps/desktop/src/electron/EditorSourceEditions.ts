@@ -3578,7 +3578,11 @@ export function createEditorSourceEditions(
     saveCheckpoint: (id: string) => serial(id, () => appManager(id).saveCheckpoint()),
     restoreCheckpoint: (id: string, checkpointId: string) =>
       serial(id, () => appManager(id).restoreCheckpoint(checkpointId)),
-    upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
+    // An update replaces the original's base, so the next status builds it again on the new one.
+    upgrade: (id: string, automatic = false) =>
+      serial(id, () => appManager(id).upgrade(automatic)).finally(() =>
+        originalAttempts.delete(id),
+      ),
     nativeBaseChanged: (id: string) => serial(id, () => appManager(id).nativeBaseChanged()),
     inspectPackageStatus: (
       id: string,
