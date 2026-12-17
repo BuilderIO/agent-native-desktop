@@ -366,13 +366,20 @@ async function sceneRequest(
   summary: string,
 ) {
   const id = activeEditorChat();
-  if (id !== "excalidraw" || !visible()) return { ok: false };
+  // Documents take reads and text edits; only the drawing board also takes colors.
+  if (
+    !(id === "excalidraw" || (id === "wordcraft" && input.operation !== "setBackground")) ||
+    !visible()
+  )
+    return { ok: false };
   const bridge = editors.get(id);
   const frame = visibleEditorFrame("editor:" + id);
   if (!bridge || !frame || !bridge.canvas) return { ok: false };
   if (confirm) {
     const expires = Date.now() + 50000;
-    const approved = await requestConfirmDialog("Excalidraw\n" + summary);
+    const approved = await requestConfirmDialog(
+      (id === "wordcraft" ? "WordCraft" : "Excalidraw") + "\n" + summary,
+    );
     if (!approved || Date.now() > expires) return { ok: false };
   }
   if (
@@ -437,7 +444,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const drawing = isDrawingFrame(app, url);
   if (
     !drawing &&
-    ((app !== "figcraft" && app !== "photocraft" && app !== "posthog") ||
+    ((app !== "figcraft" && app !== "photocraft" && app !== "posthog" && app !== "wordcraft") ||
       url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;

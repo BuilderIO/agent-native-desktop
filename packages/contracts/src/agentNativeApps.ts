@@ -552,6 +552,8 @@ const SceneElementId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,
 /** One existing drawing element to change; omitted fields stay as they are. */
 export const EditorSceneUpdate = Schema.Struct({
   id: SceneElementId,
+  /** Documents: the exact passage inside the block to replace with text. */
+  find: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000))),
   text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(10_000))),
   strokeColor: Schema.optionalKey(SceneColor),
   backgroundColor: Schema.optionalKey(SceneColor),

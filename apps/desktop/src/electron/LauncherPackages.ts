@@ -17,6 +17,7 @@ import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
+import { editorAgentScript } from "./EditorAgentGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import {
   listBundledExcalidrawAssistantFonts,
@@ -1068,6 +1069,7 @@ export function createLauncherPackages(
         const script =
           editorStylesScript(origin) +
           theme +
+          (app ? editorAgentScript(url, app, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
