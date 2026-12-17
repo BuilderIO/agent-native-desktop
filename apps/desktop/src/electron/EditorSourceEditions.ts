@@ -54,6 +54,9 @@ import {
 } from "./ModProposals.ts";
 import { extractPatchFiles, sourceModKey, type SourceModAppId } from "./SourceModPackage.ts";
 import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
+import * as Schema from "effect/Schema";
+
+const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
 
@@ -2570,7 +2573,7 @@ export function createEditorSourceEditions(
           }).catch(async (error: unknown) => {
             // An agent edit that lands during the live build leaves the mod in the draft
             // beside the edit. Build the mod once more in a private checkout instead.
-            if (!(error instanceof ReviewedDraftChanged) || !recovery) throw error;
+            if (!isReviewedDraftChanged(error) || !recovery) throw error;
             const latest = await read();
             const kept =
               latest &&
