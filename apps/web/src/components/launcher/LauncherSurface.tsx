@@ -4,9 +4,7 @@ import { ReviewMod } from "./CommunityMods";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
 import {
-  lazy,
   useLayoutEffect,
-  Suspense,
   useEffect,
   useRef,
   useState,
@@ -30,7 +28,6 @@ import { cn } from "~/lib/utils";
 import {
   closeEditor,
   subscribeLauncherControl,
-  supportsCanvasRecipes,
   canMatchTheme,
   isAppTab,
   isLocalApp,
@@ -67,9 +64,6 @@ import { EditorFrame } from "./FigcraftTabs";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
 import { T3Editor } from "./T3Editor";
-const DesignMods = lazy(async () => ({
-  default: (await import("./overlays/DesignMods")).DesignMods,
-}));
 
 const CHAT_PANE_MIN_WIDTH = 300;
 const CHAT_PANE_MAX_WIDTH = 640;
@@ -582,14 +576,6 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                           : undefined
                       }
                     />
-                    {supportsCanvasRecipes(app.id) && (
-                      <Suspense fallback={null}>
-                        <DesignMods
-                          appId={app.id}
-                          enabled={library.installed[app.id]?.mods ?? []}
-                        />
-                      </Suspense>
-                    )}
                   </>
                 )}
                 {!photo && (app.web || isSourceEditableEditor(app.id)) && hasSource ? (

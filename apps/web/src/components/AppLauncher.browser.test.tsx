@@ -153,7 +153,7 @@ it("keeps the sidebar through a split chat, returns to Apps, and opens Providers
   );
 });
 
-it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reopen", async () => {
+it("keeps unsaved guest content and built-in mods alive across Chat, Apps and reopen", async () => {
   using _launcher = enableLauncher();
   const app = {
     id: "test-sketch",
@@ -162,6 +162,20 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     summary: "",
     source: "",
     url: "about:blank",
+  };
+  const themed = {
+    id: "theme-fixture",
+    name: "Theme fixture",
+    category: "Drawing",
+    summary: "",
+    source: "",
+    url: `${window.location.protocol}//theme-fixture.artcraft.invalid/`,
+    web: {
+      version: "web",
+      url: "https://example.invalid/theme-fixture.zip",
+      sha256: "0".repeat(64),
+      matchTheme: true as const,
+    },
   };
   await page.viewport(1280, 800);
   await using screen = await render(
@@ -176,6 +190,9 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
             </button>
             <button type="button" onClick={() => void acquire(app, "open")}>
               Open sketch
+            </button>
+            <button type="button" onClick={() => void acquire(themed, "open")}>
+              Open themed
             </button>
           </LauncherSurface>
         </AppSidebarLayout>
@@ -201,40 +218,12 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
 
     const bar = screen.getByRole("navigation", { name: "Open apps" });
     const chat = screen.getByRole("button", { name: "Chat", exact: true });
-    const modsButton = screen.getByRole("button", { name: "Mods", exact: true });
-    const buttons = bar.element().querySelectorAll("button");
-    expect(buttons[0]).toBe(chat.element());
-    expect(buttons[1]?.textContent).toContain("Sketch fixture");
     const closePane = screen.getByRole("button", { name: "Close app pane", exact: true });
-    expect(buttons[buttons.length - 2]).toBe(modsButton.element());
-    expect(buttons[buttons.length - 1]).toBe(closePane.element());
     const rightEdge = bar.element().getBoundingClientRect().right;
     const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
     expect(closePane.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);
     expect(chat.element().textContent).toBe("");
-    expect(modsButton.element().textContent).toBe("");
-    await modsButton.click();
-    const mods = screen.getByRole("complementary", { name: "Sketch fixture mods" });
-    await expect.element(mods).toBeVisible();
-    expect(mods.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
-      frame!.getBoundingClientRect().right,
-    );
-    const grid = screen.getByRole("button", { name: "Get Alignment grid" });
-    const removeGrid = screen.getByRole("button", { name: "Manage Alignment grid" });
-    const alignment = mods.getByRole("button", { name: "Alignment grid", exact: true });
-    const installedGrid = mods
-      .getByRole("article", { name: "Alignment grid" })
-      .getByText("Installed", { exact: true });
-    const back = mods.getByRole("button", { name: "Back to mods" });
-    await expect.element(grid).toBeEnabled();
-    await alignment.click();
-    await grid.click();
-    await expect.element(removeGrid).toBeEnabled();
-    await back.click();
-    await expect.element(installedGrid).toBeVisible();
-    await expect.element(removeGrid).not.toBeInTheDocument();
-    const tools = screen.getByRole("group", { name: "Design tools" });
-    await expect.element(tools).toBeVisible();
+
     await screen.getByRole("button", { name: "Chat", exact: true }).click();
     await vi.waitFor(() => expect(screen.router?.state.location.search.newThread).toBe(true));
     // The chat header owns Hide chat; the tab strip only reopens it, so it leaves while chat shows.
@@ -244,40 +233,14 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     expect(controls.element().getBoundingClientRect().right).toBeLessThanOrEqual(
       frame!.getBoundingClientRect().left,
     );
-    await expect.element(mods).not.toBeInTheDocument();
     const original = screen.router?.state.location.href;
-    await screen.getByRole("button", { name: "Mods", exact: true }).click();
-    await expect.element(mods).toBeVisible();
-    // A wide window keeps the chat open beside the drawer.
-    await expect.element(controls).toBeVisible();
-    await expect.element(installedGrid).toBeVisible();
-    await alignment.click();
-    await removeGrid.click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
-    await expect.element(tools).not.toBeInTheDocument();
-    await back.click();
-    await grid.click();
-    await expect.element(installedGrid).toBeVisible();
-    await modsButton.click();
-    await expect.element(controls).toBeVisible();
-    expect(screen.router?.state.location.href).toBe(original);
     expect(frame!.contentDocument).toBe(document);
-    await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
-    await modsButton.click();
-    await expect.element(modsButton).toHaveAttribute("aria-expanded", "true");
-    await expect.element(chat).not.toBeInTheDocument();
-    await modsButton.click();
-    await expect.element(mods).not.toBeInTheDocument();
-    await expect.element(controls).toBeVisible();
-    await expect.element(chat).not.toBeInTheDocument();
-    await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
     await act(() => toggleEditorChat());
     await expect.element(controls).not.toBeVisible();
     await chat.click();
     await expect.element(controls).toBeVisible();
     await act(() => toggleEditorChat());
     await expect.element(controls).not.toBeVisible();
-    await expect.element(mods).not.toBeInTheDocument();
     await chat.click();
     expect(screen.router?.state.location.href).toBe(original);
     expect(frame!.contentDocument).toBe(document);
@@ -288,11 +251,42 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
     await expect.element(closeTab).toBeInTheDocument();
     await expect.element(open).toBeVisible();
     await expect.element(screen.getByText("Docked")).toBeVisible();
-    const second = { ...app, id: "second", name: "Sketch two" };
+
     await act(async () => {
-      await acquire(second, "open");
-      setEditor(second.id, true);
+      await acquire(themed, "open");
+      setEditor(themed.id, true);
     });
+    const modsButton = screen.getByRole("button", { name: "Mods", exact: true });
+    const buttons = bar.element().querySelectorAll("button");
+    expect(buttons[buttons.length - 2]).toBe(modsButton.element());
+    expect(buttons[buttons.length - 1]).toBe(closePane.element());
+    expect(modsButton.element().textContent).toBe("");
+    await modsButton.click();
+    const mods = screen.getByRole("complementary", { name: "Theme fixture mods" });
+    await expect.element(mods).toBeVisible();
+    // A wide window keeps the chat open beside the drawer.
+    await expect.element(controls).toBeVisible();
+    const themeCard = mods.getByRole("button", { name: "Match launcher theme", exact: true });
+    const manageTheme = screen.getByRole("button", { name: "Manage Match launcher theme" });
+    const getTheme = screen.getByRole("button", { name: "Get Match launcher theme" });
+    const installedTheme = mods
+      .getByRole("article", { name: "Match launcher theme" })
+      .getByText("Installed", { exact: true });
+    const back = mods.getByRole("button", { name: "Back to mods" });
+    await expect.element(installedTheme).toBeVisible();
+    await themeCard.click();
+    await manageTheme.click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await expect.element(getTheme).toBeEnabled();
+    await back.click();
+    await expect.element(installedTheme).not.toBeInTheDocument();
+    await getTheme.click();
+    await expect.element(installedTheme).toBeVisible();
+    await modsButton.click();
+    await expect.element(mods).not.toBeInTheDocument();
+    await expect.element(controls).toBeVisible();
+    await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
+
     const firstTab = screen.getByRole("button", { name: "Sketch fixture", exact: true });
     const unsubscribe = subscribeConfirmDialogHost(() => {});
     try {
@@ -304,7 +298,7 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
           respondToConfirmDialog(confirm);
           completeConfirmDialogClose();
         });
-        const other = screen.getByRole("button", { name: "Sketch two", exact: true });
+        const other = screen.getByRole("button", { name: "Theme fixture", exact: true });
         if (!confirm) await expect.element(other).toBeVisible();
         else await expect.element(other).not.toBeInTheDocument();
       }
@@ -312,18 +306,15 @@ it("keeps unsaved guest content and a grid mod alive across Chat, Apps and reope
       unsubscribe();
     }
     await firstTab.click();
-    await act(async () => {
-      closeEditor(second.id);
-      await removeEditor(second);
-    });
     await expect.element(frame!).toBeVisible();
-    await expect.element(tools).toBeVisible();
     expect(
       screen.container.querySelector("iframe")?.contentDocument?.querySelector("input")?.value,
     ).toBe("Unsaved sketch");
   } finally {
     unregister();
     await act(async () => {
+      closeEditor(themed.id);
+      await removeEditor(themed);
       closeEditor(app.id);
       await removeEditor(app);
     });
@@ -341,7 +332,13 @@ it.each([{ width: 1280 }, { width: 900 }])(
       category: "Drawing",
       summary: "",
       source: "",
-      url: "about:blank",
+      url: `${window.location.protocol}//test-sketch.artcraft.invalid/`,
+      web: {
+        version: "web",
+        url: "https://example.invalid/test-sketch.zip",
+        sha256: "0".repeat(64),
+        matchTheme: true as const,
+      },
     };
     await page.viewport(width, 800);
     await using screen = await render(
@@ -378,46 +375,6 @@ it.each([{ width: 1280 }, { width: 900 }])(
     }
   },
 );
-
-it("applies a completed chat recipe only after the user chooses Apply", async () => {
-  const app = {
-    id: "recipe-test",
-    name: "Editor",
-    summary: "",
-    category: "Drawing",
-    source: "",
-    url: "about:blank",
-  };
-  const target = DraftId.make("test-recipe-draft");
-  const reply = {
-    id: MessageId.make("grid-reply"),
-    role: "assistant" as const,
-    text: JSON.stringify({ version: 1, name: "Baseline", mod: "alignment-grid", spacing: 12 }),
-    streaming: false,
-    runId: null,
-    createdAt: "2026-01-01",
-    updatedAt: "2026-01-01",
-  };
-  const key = "launcher:design:v1:" + app.id;
-  await acquire(app, "open");
-  try {
-    await using screen = await render(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <EditorSuggestions workspaceRoot={null} target={target} last={reply} onPick={() => {}} />
-      </GTProvider>,
-    );
-    expect(localStorage.getItem(key)).toBeNull();
-    await screen.getByRole("button", { name: "Apply", exact: true }).click();
-    await expect.element(screen.getByRole("status")).toBeVisible();
-    await vi.waitFor(() =>
-      expect(JSON.parse(localStorage.getItem(key) ?? "null")?.spacing).toBe(12),
-    );
-  } finally {
-    closeEditor(app.id);
-    await removeEditor(app);
-    localStorage.removeItem(key);
-  }
-});
 
 it("offers visual changes only in the matching style workspace and returns to Mods after a reply", async () => {
   using _enabled = enableLauncher();
@@ -457,7 +414,7 @@ it("offers visual changes only in the matching style workspace and returns to Mo
   try {
     setEditor(app.id, true, scope);
     await using screen = await render(surface("/qa/other"));
-    await expect.element(screen.getByText("Start a project")).toBeVisible();
+    expect(screen.container.querySelector("[data-editor-suggestions]")).toBeNull();
     await screen.rerender(surface(scope));
     await screen.getByRole("button", { name: "Increase canvas contrast" }).click();
     expect(onPick).toHaveBeenCalledExactlyOnceWith("Increase canvas contrast");

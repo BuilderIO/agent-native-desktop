@@ -3,18 +3,12 @@ import type { ReactNode, Ref } from "react";
 import { cn } from "~/lib/utils";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModManageMenu } from "./ModManageMenu";
-import grid from "./icons/mods/alignment-grid.svg";
-import guides from "./icons/mods/layout-guides.svg";
-import frame from "./icons/mods/device-frame.svg";
 import theme from "./icons/mods/independent-theme.svg";
 import tabs from "./icons/mods/original-tabs.svg";
 import custom from "./icons/mods/custom.svg";
 import stay from "./icons/mods/stay.svg";
 
 const icons = {
-  "alignment-grid": grid,
-  "layout-guides": guides,
-  "device-frame": frame,
   "independent-theme": theme,
   "original-tabs": tabs,
   custom,

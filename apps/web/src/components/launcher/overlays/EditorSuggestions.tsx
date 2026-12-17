@@ -1,7 +1,6 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useGT } from "gt-react";
 import {
-  Grid2X2Icon,
   ContrastIcon,
   SquareIcon,
   PuzzleIcon,
@@ -14,7 +13,6 @@ import {
   PinIcon,
   MailOpenIcon,
 } from "lucide-react";
-import { useState } from "react";
 import {
   composerDraftHasUserContent,
   useComposerDraftStore,
@@ -22,45 +20,7 @@ import {
 } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
 import type { ChatMessage } from "~/types";
-import { supportsCanvasRecipes, isLocalApp, toggleDrawer, toggleMod, useLibrary } from "../library";
-import { usePreferences } from "./DesignMods";
-import { applyRecipe, recipeFromReply, type Recipe } from "./designRecipes";
-
-function ProposedRecipe({ appId, recipe }: { appId: string; recipe: Recipe }) {
-  const gt = useGT();
-  const [, save] = usePreferences(appId);
-  const [applied, setApplied] = useState(false);
-  if (applied)
-    return (
-      <div role="status" className="mb-2 text-xs text-muted-foreground">
-        {gt("Applied {name}.", { name: recipe.name })}
-      </div>
-    );
-  const label =
-    recipe.mod === "alignment-grid"
-      ? gt("{value} px", { value: recipe.spacing })
-      : recipe.mod === "device-frame"
-        ? recipe.frame
-        : gt("{count} guides", { count: recipe.guides.length });
-  return (
-    <div className="mb-2 flex items-center gap-2 rounded-xl border p-2 text-ui">
-      <span className="flex-1 truncate">
-        {recipe.name} · {label}
-      </span>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          save((current) => applyRecipe(current, recipe));
-          toggleMod(appId, recipe.mod, true);
-          setApplied(true);
-        }}
-      >
-        {gt("Apply")}
-      </Button>
-    </div>
-  );
-}
+import { isLocalApp, toggleDrawer, useLibrary } from "../library";
 
 export function EditorSuggestions({
   workspaceRoot,
@@ -83,7 +43,6 @@ export function EditorSuggestions({
   );
   if (hasDraft) return null;
   const isT3 = app?.id === "t3";
-  if (app && !isT3 && !supportsCanvasRecipes(app.id)) return null;
   // Source checkouts also populate styleWorkspace. Only a canvas style chat owns these prompts.
   const styling =
     !!app &&
@@ -92,6 +51,7 @@ export function EditorSuggestions({
     !isLocalApp(app) &&
     !!styleWorkspace &&
     styleWorkspace === workspaceRoot;
+  if (app && !isT3 && !isLocalApp(app) && !styling) return null;
   if ((styling || isT3) && last?.role === "assistant" && !last.streaming) {
     return (
       <Button size="sm-pill" className="mb-3" variant="outline" onClick={toggleDrawer}>
@@ -100,103 +60,54 @@ export function EditorSuggestions({
       </Button>
     );
   }
-  if (styling || !app || isT3 || isLocalApp(app)) {
-    if (last) return null;
-    const editing = app && isLocalApp(app) && app.saved;
-    const prompts = styling
+  if (last) return null;
+  const editing = app && isLocalApp(app) && app.saved;
+  const prompts = styling
+    ? [
+        { Icon: ContrastIcon, label: gt("Increase canvas contrast") },
+        { Icon: PaletteIcon, label: gt("Show the canvas in grayscale") },
+        { Icon: SquareIcon, label: gt("Add a blue outline to the canvas") },
+      ]
+    : editing
       ? [
-          { Icon: ContrastIcon, label: gt("Increase canvas contrast") },
-          { Icon: PaletteIcon, label: gt("Show the canvas in grayscale") },
-          { Icon: SquareIcon, label: gt("Add a blue outline to the canvas") },
+          { Icon: PaletteIcon, label: gt("Add a dark theme") },
+          { Icon: Rows3Icon, label: gt("Make the layout more compact") },
+          { Icon: LightbulbIcon, label: gt("Improve keyboard navigation") },
         ]
-      : editing
+      : isT3
         ? [
-            { Icon: PaletteIcon, label: gt("Add a dark theme") },
-            { Icon: Rows3Icon, label: gt("Make the layout more compact") },
-            { Icon: LightbulbIcon, label: gt("Improve keyboard navigation") },
+            { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
+            { Icon: PinIcon, label: gt("Pin favorite projects") },
+            { Icon: MailOpenIcon, label: gt("Highlight unread chats") },
           ]
-        : isT3
-          ? [
-              { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
-              { Icon: PinIcon, label: gt("Pin favorite projects") },
-              { Icon: MailOpenIcon, label: gt("Highlight unread chats") },
-            ]
-          : [
-              { Icon: BookOpenIcon, label: gt("Build a reading list") },
-              { Icon: CalendarDaysIcon, label: gt("Create a weekly planner") },
-              { Icon: ListChecksIcon, label: gt("Make a habit tracker") },
-            ];
-    return (
-      <div
-        className={
-          buildIdeas
-            ? "mt-4 flex flex-wrap justify-center gap-2"
-            : "mb-3 flex flex-col items-start gap-2"
-        }
-        data-editor-suggestions=""
-        role="group"
-        aria-label={gt("Suggested prompts")}
-      >
-        {!buildIdeas && (
-          <p className="mb-1 text-sm font-medium">
-            {styling
-              ? gt("How should the canvas look?")
-              : editing
-                ? gt("What would you change in {name}?", { name: app.name })
-                : isT3
-                  ? gt("What would you change in {appName}?", { appName: T3_APP_NAME })
-                  : gt("What would you like to build?")}
-          </p>
-        )}
-        {prompts.map(({ Icon, label }) => (
-          <Button
-            key={label}
-            size="sm-pill"
-            variant="outline"
-            className="max-w-full min-w-0"
-            onClick={() => {
-              if (
-                !composerDraftHasUserContent(
-                  useComposerDraftStore.getState().getComposerDraft(target),
-                )
-              )
-                onPick(label);
-            }}
-          >
-            <Icon />
-            <span className="truncate">{label}</span>
-          </Button>
-        ))}
-      </div>
-    );
-  }
-  if (last) {
-    const recipe = last.role === "assistant" && !last.streaming ? recipeFromReply(last.text) : null;
-    return recipe ? <ProposedRecipe key={app.id + last.id} appId={app.id} recipe={recipe} /> : null;
-  }
-  const first = gt("Start a project");
-  const second = gt("Show useful shortcuts");
-  const example = JSON.stringify({ version: 1, name: "Grid", mod: "alignment-grid", spacing: 8 });
-  const ideas = [
-    { Icon: LightbulbIcon, label: first, prompt: first + " · " + app.name },
-    { Icon: PaletteIcon, label: second, prompt: second + " · " + app.name },
-    {
-      Icon: Grid2X2Icon,
-      label: gt("Create a grid mod"),
-      prompt: gt("Suggest a grid for {app}. Reply only with JSON like {example}.", {
-        app: app.name,
-        example,
-      }),
-    },
-  ];
+        : [
+            { Icon: BookOpenIcon, label: gt("Build a reading list") },
+            { Icon: CalendarDaysIcon, label: gt("Create a weekly planner") },
+            { Icon: ListChecksIcon, label: gt("Make a habit tracker") },
+          ];
   return (
     <div
-      className="mb-3 flex flex-col items-start gap-2"
+      className={
+        buildIdeas
+          ? "mt-4 flex flex-wrap justify-center gap-2"
+          : "mb-3 flex flex-col items-start gap-2"
+      }
       data-editor-suggestions=""
       role="group"
       aria-label={gt("Suggested prompts")}
     >
-      {ideas.map(({ Icon, label, prompt }) => (
+      {!buildIdeas && (
+        <p className="mb-1 text-sm font-medium">
+          {styling
+            ? gt("How should the canvas look?")
+            : editing
+              ? gt("What would you change in {name}?", { name: app.name })
+              : isT3
+                ? gt("What would you change in {appName}?", { appName: T3_APP_NAME })
+                : gt("What would you like to build?")}
+        </p>
+      )}
+      {prompts.map(({ Icon, label }) => (
         <Button
           key={label}
           size="sm-pill"
@@ -208,7 +119,7 @@ export function EditorSuggestions({
                 useComposerDraftStore.getState().getComposerDraft(target),
               )
             )
-              onPick(prompt);
+              onPick(label);
           }}
         >
           <Icon />
