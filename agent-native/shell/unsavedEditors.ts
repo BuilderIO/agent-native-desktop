@@ -14,9 +14,14 @@ const SILENT = new Set([
   "pdfcraft",
   "gridcraft",
   "deckcraft",
+  "openpencil",
+  "openslide",
 ]);
 
-/** Editors that may hold work without telling the host: the Craft apps and PhotoCraft's copies. */
+/**
+ * Editors that may hold work without telling the host: the Craft apps, PhotoCraft's copies, and the
+ * source-built OpenPencil and Open Slide, which keep their unsaved state private.
+ */
 export function reportsNothing(id: string) {
   return SILENT.has(id) || id.startsWith("photo-copy-");
 }
