@@ -16,7 +16,7 @@ import {
   patchPaths,
   type GitDesktopSourceExec,
 } from "./GitDesktopSource.ts";
-import { checkNativeRollback } from "./NativeRollback.testHelpers.ts";
+import { checkNativeDiscard, checkNativeRollback } from "./NativeRollback.testHelpers.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cleanupDirs: string[] = [];
@@ -421,6 +421,13 @@ describe("Agent Native Git edit, preview, keep and discard", () => {
     expect((await source.edition())!.appPath).toBe(activeBefore);
     await source.discard();
 
+    await checkNativeDiscard(
+      source,
+      NodePath.join(repo, UI, "home.tsx"),
+      NodePath.join(repo, UI, "extra.tsx"),
+      "export const home = 'guard';\n",
+      "export const extra = 1;\n",
+    );
     await checkNativeRollback(
       source,
       base,

@@ -11,7 +11,7 @@ import {
   isEditableDBeaverPath,
   type DBeaverSourceExec,
 } from "./DBeaverSource.ts";
-import { checkNativeRollback } from "./NativeRollback.testHelpers.ts";
+import { checkNativeDiscard, checkNativeRollback } from "./NativeRollback.testHelpers.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cleanupDirs: string[] = [];
@@ -280,6 +280,13 @@ describe("DBeaverSource edit, rebuild, keep and roll back", () => {
     expect((await source.edition())!.appPath).toBe(activeBefore);
     await source.discard();
 
+    await checkNativeDiscard(
+      source,
+      queryPath,
+      extraPath,
+      "class Query { int guard; }\n",
+      "class Extra {}\n",
+    );
     await checkNativeRollback(source, base, queryPath, "dbeaver");
   });
 });

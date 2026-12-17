@@ -20,6 +20,8 @@ vi.mock("./library", () => ({
     { id: "pdfcraft" },
   ],
   acquireForMod: async () => true,
+  consumePrerequisiteError: () => undefined,
+  syncInstalledSourceApp: async () => {},
 }));
 vi.mock("@tanstack/react-router", async (load) => ({
   ...(await load<typeof import("@tanstack/react-router")>()),

@@ -43,7 +43,8 @@ export const gitSourcePrepare = () => sourceStatus("gitSourcePrepare");
 export const gitSourcePreview = (reviewedPatch: string) =>
   sourceStatus("gitSourcePreview", reviewedPatch);
 export const gitSourceSave = () => sourceStatus("gitSourceSave");
-export const gitSourceDiscard = () => sourceStatus("gitSourceDiscard");
+export const gitSourceDiscard = (reviewedPatch?: string) =>
+  sourceStatus("gitSourceDiscard", reviewedPatch);
 export const gitSourceRollback = () => sourceStatus("gitSourceRollback");
 
 export async function gitSourceReview(): Promise<string> {

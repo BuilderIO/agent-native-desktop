@@ -1293,6 +1293,19 @@ export default function ChatView(props: ChatViewProps) {
     launcherChat && environmentId === primaryEnvironment?.environmentId && activeLatestRun
       ? serverProjection?.runs.findLast((run) => run.id === activeLatestRun.runId)
       : undefined;
+  const sourceRunMessageIds = sourceRun
+    ? [
+        sourceRun.userMessageId,
+        ...(serverProjection?.messages
+          .filter(
+            (message) =>
+              message.runId === sourceRun.id &&
+              message.role === "user" &&
+              message.id !== sourceRun.userMessageId,
+          )
+          .map((message) => message.id) ?? []),
+      ]
+    : undefined;
   const activeThreadEnvironmentId = activeThread?.environmentId;
   const activeThreadProjectId = activeThread?.projectId;
   const activeProjectRef =
@@ -4301,6 +4314,7 @@ export default function ChatView(props: ChatViewProps) {
                             <SourceTurnStatus
                               workspace={activeProjectCwd}
                               messageId={sourceRun.userMessageId}
+                              messageIds={sourceRunMessageIds}
                               turn={
                                 runtimeMode === "auto" && serverProjection
                                   ? { environmentId, run: sourceRun, projection: serverProjection }

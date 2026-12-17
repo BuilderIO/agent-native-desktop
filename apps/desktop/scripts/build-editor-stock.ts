@@ -7,7 +7,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { editorSourceById } from "@agent-native/shell/editorSources";
+import { editorSourceById, releaseStockApps } from "@agent-native/shell/editorSources";
 import {
   createEditorSourceEditions,
   editorModsName,
@@ -18,11 +18,10 @@ import {
   writeStockManifest,
 } from "../src/electron/EditorStock.ts";
 
-const stockApps = new Set(["squoosh", "super-productivity", "posthog"]);
 const [id, outArg] = process.argv.slice(2);
 const spec = id ? editorSourceById(id) : undefined;
-if (!id || !spec || !stockApps.has(id) || !outArg) {
-  console.error(`Usage: build-editor-stock.ts <${[...stockApps].join("|")}> <out-dir>`);
+if (!id || !spec || !releaseStockApps.has(id) || !outArg) {
+  console.error(`Usage: build-editor-stock.ts <${[...releaseStockApps].join("|")}> <out-dir>`);
   process.exit(2);
 }
 const repo = NodePath.resolve(import.meta.dirname, "../../..");

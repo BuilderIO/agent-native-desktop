@@ -10,7 +10,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { cleanEnv, readVerifiedPatches } from "./GitDesktopApp.ts";
 import { sourcePathAllowed, validSourcePath } from "./SourcePathPolicy.ts";
-import { createNativeRollback, type EditionState } from "./NativeRollback.ts";
+import { createNativeEditions } from "./NativeRollback.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -133,28 +133,6 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
       timeout: 600_000,
     });
     return stdout;
-  }
-
-  async function readEditions(): Promise<EditionState> {
-    try {
-      const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<EditionState>;
-      return {
-        active: typeof parsed.active === "string" ? parsed.active : null,
-        previous: typeof parsed.previous === "string" ? parsed.previous : null,
-        preview: typeof parsed.preview === "string" ? parsed.preview : null,
-        previewDigest: typeof parsed.previewDigest === "string" ? parsed.previewDigest : null,
-        commits: parsed.commits && typeof parsed.commits === "object" ? parsed.commits : {},
-      };
-    } catch {
-      return { active: null, previous: null, preview: null, previewDigest: null, commits: {} };
-    }
-  }
-
-  async function writeEditions(next: EditionState) {
-    await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
-    const temp = NodePath.join(base, `.editions-${NodeCrypto.randomUUID()}.tmp`);
-    await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", mode: 0o600 });
-    await NodeFSP.rename(temp, statePath);
   }
 
   async function checkoutReady() {
@@ -284,14 +262,17 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
     );
   }
 
-  const nativeRollback = createNativeRollback({
+  const nativeEditions = createNativeEditions({
+    base,
     editionsDir,
+    statePath,
     product: spec.productName,
+    commitMessage: "Saved Agent Native Git edition",
     checkoutReady,
+    diff,
     git: (args) => git(repoDir, args),
-    writeEditions,
-    dropUnusedEditions,
   });
+  const { readEditions, writeEditions, dropUnusedEditions } = nativeEditions;
 
   async function status(): Promise<GitDesktopSourceStatus> {
     const prepared = await checkoutReady();
@@ -307,7 +288,7 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
       hasSaved: editions.active !== null,
       previewReady: editions.preview !== null,
       canRollback:
-        !changed && editions.preview === null && (await nativeRollback.targetReady(editions)),
+        !changed && editions.preview === null && (await nativeEditions.targetReady(editions)),
       editableRoots: spec.editableRoots,
       mods: await mods(),
     };
@@ -448,58 +429,19 @@ export function createGitDesktopSource(options: GitDesktopSourceOptions) {
     });
   }
 
-  async function dropUnusedEditions(editions: EditionState) {
-    const keep = new Set([editions.active, editions.previous, editions.preview].filter(Boolean));
-    const entries = await NodeFSP.readdir(editionsDir).catch(() => [] as string[]);
-    await Promise.all(
-      entries
-        .filter((entry) => !keep.has(entry))
-        .map((entry) =>
-          NodeFSP.rm(NodePath.join(editionsDir, entry), { recursive: true, force: true }),
-        ),
-    );
-  }
-
   /** Keeps the previewed build as the edition Launch uses and records its source as a local commit. */
   async function save(): Promise<void> {
-    return serialize(async () => {
-      const editions = await readEditions();
-      if (!editions.preview) throw new Error("Build a preview before saving.");
-      if (digestOf(await diff()) !== editions.previewDigest) {
-        throw new Error("The changes moved after the preview. Build the preview again.");
-      }
-      await git(repoDir, ["add", "-A"]);
-      await git(repoDir, ["commit", "-q", "--allow-empty", "-m", "Saved Agent Native Git edition"]);
-      const commit = (await git(repoDir, ["rev-parse", "HEAD"])).trim();
-      const next: EditionState = {
-        active: editions.preview,
-        previous: editions.active,
-        preview: null,
-        previewDigest: null,
-        commits: { ...editions.commits, [editions.preview]: commit },
-      };
-      await writeEditions(next);
-      await dropUnusedEditions(next);
-    });
+    return serialize(() => nativeEditions.save());
   }
 
   /** Drops unsaved edits and any preview, back to the last saved edition (or the reviewed patches). */
-  async function discard(): Promise<void> {
-    return serialize(async () => {
-      const editions = await readEditions();
-      if (await checkoutReady()) {
-        await git(repoDir, ["reset", "-q", "--hard", "HEAD"]);
-        await git(repoDir, ["clean", "-q", "-fd"]);
-      }
-      const next = { ...editions, preview: null, previewDigest: null };
-      await writeEditions(next);
-      await dropUnusedEditions(next);
-    });
+  async function discard(reviewedPatch?: string): Promise<void> {
+    return serialize(() => nativeEditions.discard(reviewedPatch));
   }
 
   /** Returns to the edition before the active one, or to the Store build when none is left. */
   async function rollback(): Promise<void> {
-    return serialize(async () => nativeRollback.rollback(await readEditions()));
+    return serialize(() => nativeEditions.rollback());
   }
 
   async function editionAt(id: string | null): Promise<GitDesktopEdition | null> {

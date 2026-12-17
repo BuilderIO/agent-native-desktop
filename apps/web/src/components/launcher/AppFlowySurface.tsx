@@ -115,7 +115,7 @@ function BuildSection({
                   ))
                 )
                   return;
-                await appflowySourceDiscard();
+                await appflowySourceDiscard(patch || undefined);
                 setPatch("");
                 await refresh();
               })
