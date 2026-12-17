@@ -1400,6 +1400,68 @@ it("refuses an agent edit to a label the person is typing in, and says why", () 
   expect(elements.find((item) => item.id === "label")).toMatchObject({ originalText: "Agent" });
 });
 
+it("refuses an agent edit mid drag, resize or rotate, changes nothing, and applies once on release", () => {
+  type Item = Record<string, unknown> & { id: string; version: number };
+  let elements: Item[] = [
+    { id: "box", type: "rectangle", x: 0, y: 0, width: 160, height: 80, version: 1 },
+    { id: "note", type: "text", text: "Hi", originalText: "Hi", version: 1 },
+  ];
+  const updateScene = vi.fn((options: { elements?: Item[] }) => {
+    if (options.elements) elements = options.elements;
+  });
+  const { port, target, editor } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    () => {},
+    url,
+    { updateScene },
+  );
+  const ask = (changes: object[]) => {
+    port.onmessage({
+      data: {
+        id: "r",
+        type: "updateElements",
+        target: target(),
+        expires: Number.MAX_SAFE_INTEGER,
+        elements: changes,
+      },
+    });
+    return port.postMessage.mock.calls.findLast(([data]) => data.type === "editResult")?.[0];
+  };
+  const before = JSON.stringify(elements);
+  for (const gesture of [
+    { selectedElementsAreBeingDragged: true },
+    { isResizing: true },
+    { isRotating: true },
+    { newElement: { id: "drawing" } },
+  ]) {
+    Object.assign(editor.state, gesture);
+    expect(ask([{ id: "box", strokeColor: "#ff0000" }])).toEqual({
+      type: "editResult",
+      id: "r",
+      ok: false,
+      reason: "guest-moving",
+    });
+    expect(updateScene).not.toHaveBeenCalled();
+    expect(JSON.stringify(elements)).toBe(before);
+    Object.assign(editor.state, {
+      selectedElementsAreBeingDragged: false,
+      isResizing: false,
+      isRotating: false,
+      newElement: null,
+    });
+  }
+  // Released: the retry applies once, as one history entry.
+  expect(ask([{ id: "box", strokeColor: "#ff0000" }])).toMatchObject({ ok: true });
+  expect(updateScene).toHaveBeenCalledTimes(1);
+  expect(updateScene).toHaveBeenCalledWith(
+    expect.objectContaining({ captureUpdate: "IMMEDIATELY" }),
+  );
+  expect(elements.find((item) => item.id === "box")).toMatchObject({
+    strokeColor: "#ff0000",
+    version: 2,
+  });
+});
+
 it("names why an element read or update was refused", () => {
   const { port, target } = drawingGuest({ getNonDeletedElements: () => [] }, () => {}, url, {
     updateScene: vi.fn(),

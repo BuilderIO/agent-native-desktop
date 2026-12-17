@@ -600,7 +600,7 @@ export const EditorContentRequest = Schema.Struct({
 
 /**
  * Why a create or element update was not applied: renderer or `guest-*` frame reasons, `unknown`
- * for anything unlisted, `legacy` for none. Only `post-busy` and `guest-label-editing` change what
+ * for anything unlisted, `legacy` for none. Only `post-busy`, `guest-label-editing` and `guest-moving` change what
  * the model is told; the rest stay in the local trace.
  */
 export const CanvasCreateReason = Schema.Literals([
@@ -617,6 +617,7 @@ export const CanvasCreateReason = Schema.Literals([
   "guest-unavailable",
   "guest-pending",
   "guest-label-editing",
+  "guest-moving",
   "guest-no-anchor",
   "guest-no-aim-modal",
   "guest-no-aim-not-canvas",
