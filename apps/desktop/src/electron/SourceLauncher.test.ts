@@ -3564,7 +3564,7 @@ it("still builds the original when the native patch update fails, as for unsaved
 
 it("reports whether T3 has a saved edition that a rebuild could republish", async () => {
   await using app = await fixture();
-  const status = Schema.decodeUnknownSync(sourceRequest)({
+  const status = Schema.decodeSync(sourceRequest)({
     action: "productionBuild",
     id: "t3",
     command: "status",
