@@ -233,6 +233,75 @@ it("builds a distinct follow-up edit after the running build instead of joining 
   }
 });
 
+// On desktop, sourceDraft waits behind a running build of the same app, so a follow-up sent
+// during that build cannot read its baseline within 1.5 s.
+it.each(["tool", "completion"])(
+  "builds a follow-up sent while the checkout is locked by a running build (%s)",
+  async (flow) => {
+    const host = await preparedChat();
+    const saved = Promise.withResolvers<void>();
+    try {
+      host.recheck = true;
+      host.hold = saved.promise;
+      host.dirty = earlier;
+      await using screen = await render(status("prepare", "chat"));
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith(
+          expect.objectContaining({ action: "editorApplyDraft" }),
+        ),
+      );
+      host.lock = saved.promise;
+      await rememberSourceDraft("/chat", flow);
+      expect(sourceBaseline(flow, app, checkout)?.digest).toBeNull();
+      host.lock = undefined;
+      host.hold = undefined;
+      saved.resolve();
+      await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
+      host.dirty = added;
+      if (flow === "tool") {
+        expect(await applySource("chat", "chat", flow)).toMatchObject({ applied: true });
+      } else {
+        await screen.rerender(status(flow, "chat"));
+        await expect.element(screen.getByText("Installed")).toBeVisible();
+      }
+      expect(host.patches).toEqual([earlier, added]);
+      expect(host.dirty).toBe("");
+    } finally {
+      saved.resolve();
+      setEditor(null);
+    }
+  },
+);
+
+// Edits made while the earlier build runs change its snapshot, so that build is not saved and
+// the follow-up keeps Review for both edits.
+it("keeps Review when the follow-up edits while the earlier build still runs", async () => {
+  const host = await preparedChat();
+  const saved = Promise.withResolvers<void>();
+  try {
+    host.recheck = true;
+    host.hold = saved.promise;
+    host.dirty = earlier;
+    await using screen = await render(status("prepare", "chat"));
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(expect.objectContaining({ action: "editorApplyDraft" })),
+    );
+    host.lock = saved.promise;
+    await rememberSourceDraft("/chat", "during");
+    host.dirty = earlier + added;
+    host.lock = undefined;
+    host.hold = undefined;
+    saved.resolve();
+    await screen.rerender(status("during", "chat"));
+    await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
+    expect(host.patches).toEqual([]);
+    expect(host.dirty).toBe(earlier + added);
+  } finally {
+    saved.resolve();
+    setEditor(null);
+  }
+});
+
 // Every turn of one chat, rendered together as the thread shows them.
 const chat = (...ids: string[]) => (
   <>

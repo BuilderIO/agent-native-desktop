@@ -35,7 +35,11 @@ import {
   visibleSourceWorkspace,
   waitForModLoaded,
 } from "../launcher/library";
-import { latestSourceTurn, preparedSourceCheckout } from "../launcher/sourceTurn";
+import {
+  latestSourceTurn,
+  preparedSourceCheckout,
+  settledSourceTurns,
+} from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -149,6 +153,7 @@ export function WorkspaceAppAutomation({
               const id = visibleThread ? visibleChatEditor() : null;
               const workspace =
                 id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
+              if (id && workspace) await settledSourceTurns();
               const turn =
                 id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
               const built =

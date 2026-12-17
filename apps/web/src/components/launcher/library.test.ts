@@ -650,6 +650,35 @@ it.each(["excalidraw", "squoosh"])(
   },
 );
 
+it.each([
+  ["excalidraw", "open"],
+  ["figcraft", "get"],
+] as const)(
+  "reports a %s change as shown only when its open tab loads it, never when the tab closes",
+  async (id, how) => {
+    const { ensure } = setup();
+    const url = `t3code://${id}.artcraft.invalid/`;
+    vi.stubGlobal("launcherPackages", {
+      ensure,
+      source: vi.fn(async () => ({ editionUrl: url, activeVersion: "1.0" })),
+    });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === id)!;
+    await library.acquire(app, how);
+    expect(library.activeEditor()).toBe(id);
+
+    library.noteModChanges([{ appId: id, id: "shown" }]);
+    const shown = library.waitForModLoaded("shown", 15_000);
+    library.setTabEdition(id, url, "1.1");
+    await expect(shown).resolves.toBe(true);
+
+    library.noteModChanges([{ appId: id, id: "closed" }]);
+    const closed = library.waitForModLoaded("closed", 15_000);
+    library.closeEditor(id);
+    await expect(closed).resolves.toBe(false);
+  },
+);
+
 it("opens one Studio tab, keeps it on tab switches and closes only its own runtime", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({ version: "0.10.42" }));

@@ -1288,13 +1288,20 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }
 
-/** Resolves true once no open tab still waits to load `changeId`, or false after `timeoutMs`. */
+/**
+ * Resolves true once every tab that waited to load `changeId` has loaded it. Resolves false after
+ * `timeoutMs`, or as soon as one of those tabs closes, since a closed tab never shows the change.
+ */
 export function waitForModLoaded(changeId: string, timeoutMs: number) {
-  const loaded = () => !session.tabs.some((tab) => tab.pendingMods?.has(changeId));
-  if (loaded()) return Promise.resolve(true);
+  const waiting = new Set(
+    session.tabs.filter((tab) => tab.pendingMods?.has(changeId)).map((tab) => tab.app.id),
+  );
+  if (!waiting.size) return Promise.resolve(true);
   return new Promise<boolean>((resolve) => {
     const stop = subscribe(() => {
-      if (loaded()) finish(true);
+      const open = session.tabs.filter((tab) => waiting.has(tab.app.id));
+      if (open.length < waiting.size) finish(false);
+      else if (!open.some((tab) => tab.pendingMods?.has(changeId))) finish(true);
     });
     const timer = setTimeout(() => finish(false), timeoutMs);
     function finish(value: boolean) {
