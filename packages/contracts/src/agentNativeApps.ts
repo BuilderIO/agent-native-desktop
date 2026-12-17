@@ -582,6 +582,11 @@ export const AppAcquireRequest = Schema.Struct({
   app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
   action: Schema.Literals(["get", "open"]),
 });
+/** Imports a GitHub repository through the launcher's own import dialog. */
+export const AppImportRequest = Schema.Struct({
+  operation: Schema.Literal("importGithubApp"),
+  repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
+});
 export const AppAcquireResult = Schema.Struct({
   status: Schema.Literals(["opened", "busy", "unavailable", "failed"]),
   message: Schema.String,

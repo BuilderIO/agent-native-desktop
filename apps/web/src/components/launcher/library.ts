@@ -312,6 +312,8 @@ type Tab = {
   url: string;
   version: string;
   pendingMods?: ReadonlySet<string>;
+  /** Changes this tab reloaded for whose frame has not painted yet. */
+  loadingMods?: ReadonlySet<string>;
   openingJobs?: ReadonlySet<string>;
 };
 export function canMatchTheme({ app, version, url }: Tab) {
@@ -829,7 +831,8 @@ function withInstall(id: string, version: string, checkedAt: number) {
     version,
     checkedAt,
     schedule: latest?.schedule ?? "weekly",
-    mods: latest?.mods ?? [],
+    // Absence of this id means launcher tabs, so only a record that never existed starts upstream.
+    mods: latest?.mods ?? (id === "figcraft" ? ["original-tabs"] : []),
   };
   return { ...library, installed: { ...library.installed, [id]: saved } };
 }
@@ -1288,20 +1291,40 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }
 
+// Tabs whose frame reports its own first paint after a reload. Others count as loaded at once.
+const paintedFrames = new Map<string, number>();
+
+export function trackFramePaint(appId: string) {
+  paintedFrames.set(appId, (paintedFrames.get(appId) ?? 0) + 1);
+  return () => {
+    const count = (paintedFrames.get(appId) ?? 1) - 1;
+    if (count) paintedFrames.set(appId, count);
+    else paintedFrames.delete(appId);
+  };
+}
+
+/** The frame showing `url` painted, so the changes it reloaded for are on screen. */
+export function noteFramePainted(appId: string, url: string) {
+  const tabs = session.tabs.map((tab) =>
+    tab.app.id === appId && tab.url === url && tab.loadingMods?.size
+      ? { ...tab, loadingMods: new Set<string>() }
+      : tab,
+  );
+  if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
+}
+
 /**
- * Resolves true once every tab that waited to load `changeId` has loaded it. Resolves false after
- * `timeoutMs`, or as soon as one of those tabs closes, since a closed tab never shows the change.
+ * Resolves true once every tab that held `changeId` painted it. A change no tab held, a closed
+ * tab or `timeoutMs` passing resolves false: nothing on screen shows the change.
  */
 export function waitForModLoaded(changeId: string, timeoutMs: number) {
-  const waiting = new Set(
-    session.tabs.filter((tab) => tab.pendingMods?.has(changeId)).map((tab) => tab.app.id),
-  );
-  if (!waiting.size) return Promise.resolve(true);
+  const holds = (tab: Tab) => !!(tab.pendingMods?.has(changeId) || tab.loadingMods?.has(changeId));
+  const holders = session.tabs.filter(holds).map((tab) => tab.app.id);
+  if (!holders.length) return Promise.resolve(false);
   return new Promise<boolean>((resolve) => {
     const stop = subscribe(() => {
-      const open = session.tabs.filter((tab) => waiting.has(tab.app.id));
-      if (open.length < waiting.size) finish(false);
-      else if (!open.some((tab) => tab.pendingMods?.has(changeId))) finish(true);
+      if (holders.some((id) => !session.tabs.some((tab) => tab.app.id === id))) finish(false);
+      else if (!session.tabs.some(holds)) finish(true);
     });
     const timer = setTimeout(() => finish(false), timeoutMs);
     function finish(value: boolean) {
@@ -1318,15 +1341,20 @@ export function didReloadT3(expected?: ReadonlySet<string>) {
     setTabEdition(t3App.id, tab.url);
 }
 
-export function setTabEdition(id: string, url: string, version?: string) {
+/** `painted`: the caller already saw the new frame on screen, as a staged swap does. */
+export function setTabEdition(id: string, url: string, version?: string, painted = false) {
   const current = session.tabs.find((tab) => tab.app.id === id);
   if (!current) return;
   const nextVersion = version ?? current.version;
   const installed = session.library.installed[id];
+  const loadingMods =
+    painted || !paintedFrames.has(id)
+      ? new Set<string>()
+      : new Set([...(current.loadingMods ?? []), ...(current.pendingMods ?? [])]);
   patch({
     tabs: session.tabs.map((tab) =>
       tab.app.id === id
-        ? { ...tab, url, version: nextVersion, pendingMods: new Set<string>() }
+        ? { ...tab, url, version: nextVersion, pendingMods: new Set<string>(), loadingMods }
         : tab,
     ),
     ...(installed && installed.version !== nextVersion
