@@ -9,16 +9,20 @@ import {
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { showThreadTab, useLauncherThreads } from "../launcherThreadTabs";
 import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { openAppWithChat } from "../appChatStore";
+import { openAppWithChat, rememberAppLaunch } from "../appChatStore";
 import * as commandPalette from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import * as previewActions from "../components/preview/previewActionBus";
 import * as settings from "../hooks/useSettings";
 import * as scratchProjects from "../hooks/useScratchProject";
+import * as library from "../components/launcher/library";
+import * as newThreadHandler from "../hooks/useHandleNewThread";
 import { createNewThreadHandler } from "../hooks/useHandleNewThread";
+import { provideEditableAppProject } from "../lib/editableAppProject";
 import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import { NEW_CHAT_BESIDE_APP_ACTION } from "../lib/chatThreadActions";
@@ -377,4 +381,48 @@ describe("Agent-Native New Chat", () => {
       expect(openPicker).not.toHaveBeenCalled();
     },
   );
+
+  it("starts New Chat beside an editable local app in that app's project, once", async () => {
+    using cleanup = new DisposableStack();
+    edition.agentNative = true;
+    cleanup.defer(() => {
+      edition.agentNative = false;
+    });
+    const environmentId = EnvironmentId.make("local");
+    const projectId = ProjectId.make("memos");
+    const appProject = { environmentId, id: projectId } as unknown as EnvironmentProject;
+    const provider = vi.fn(async () => ({ project: appProject, workspace: "/edit/memos" }));
+    using setEditor = vi.spyOn(library, "setEditor").mockImplementation(() => {});
+    cleanup.defer(provideEditableAppProject(provider));
+    const startScratchThread = vi.fn().mockResolvedValue(undefined);
+    using _scratch = vi.spyOn(scratchProjects, "createScratchProjectActions").mockReturnValue({
+      scratchEnvironmentId: () => environmentId,
+      scratchWorkspaceRootFor: () => "/scratch",
+      openScratchProject: async () => null,
+      startScratchThread,
+    });
+    const newThread = vi.fn().mockResolvedValue(undefined);
+    using _handler = vi
+      .spyOn(newThreadHandler, "createNewThreadHandler")
+      .mockReturnValue(newThread);
+    using _registered = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const threadId = ThreadId.make("memos-chat");
+    const key = scopedThreadKey({ environmentId, threadId });
+    rememberAppLaunch(key, { editor: "memos" });
+    const router = {
+      state: { matches: [{ params: { environmentId, threadId } }] },
+    } as unknown as AnyRouter;
+    cleanup.defer(installChatRouteCommands(router));
+
+    dispatcher.dispatchMenuAction(NEW_CHAT_BESIDE_APP_ACTION);
+    dispatcher.dispatchMenuAction(NEW_CHAT_BESIDE_APP_ACTION);
+    await vi.waitFor(() => expect(newThread).toHaveBeenCalled());
+
+    expect(newThread).toHaveBeenCalledExactlyOnceWith(
+      { environmentId, projectId },
+      expect.objectContaining({ fresh: true }),
+    );
+    expect(setEditor).toHaveBeenCalledExactlyOnceWith("memos", true, { source: "/edit/memos" });
+    expect(startScratchThread).not.toHaveBeenCalled();
+  });
 });
