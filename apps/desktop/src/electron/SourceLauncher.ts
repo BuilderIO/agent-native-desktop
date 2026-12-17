@@ -1116,10 +1116,12 @@ export function createSourceLauncher(
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
-            // The pinned Excalidraw install excludes Next.js examples. About
-            // 3.1 GB for tools, checkout, modules, cache and one output, plus
-            // staging headroom. Keep both the reservation and pre-build check.
-            ...(!entry.prepared ? { setupGB: spec.id === "excalidraw" ? 4 : 5 } : {}),
+            // Excalidraw (examples excluded) needs about 3.1 GB plus staging headroom.
+            // A cold PhotoCraft setup measured 5.6 GB, so Rust editors reserve that
+            // plus the 2 GB build floor. Keep both the reservation and pre-build check.
+            ...(!entry.prepared
+              ? { setupGB: spec.id === "excalidraw" ? 4 : spec.kind === "rust-trunk" ? 8 : 5 }
+              : {}),
             ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
           });
         }
