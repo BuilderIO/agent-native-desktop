@@ -113,6 +113,8 @@ function installDrawing(origin: string, url: string) {
         // True while the person is typing in one of these elements or in a label inside one:
         // Excalidraw's open text editor writes its own text back when it closes.
         editing(ids: string[]): boolean;
+        // True while the person is dragging, resizing, rotating or drawing a new shape.
+        moving(): boolean;
         background(color: string): boolean;
       }
     | undefined;
@@ -342,6 +344,13 @@ function installDrawing(origin: string, url: string) {
         updated: Date.now(),
       });
       sceneApi = {
+        moving: () =>
+          !!(
+            editor.state.selectedElementsAreBeingDragged ||
+            editor.state.isResizing ||
+            editor.state.isRotating ||
+            editor.state.newElement
+          ),
         editing: (ids) => {
           const open = editor.state.editingTextElement;
           return !!open && ids.some((id) => id === open.id || id === open.containerId);
@@ -1164,6 +1173,11 @@ function installDrawing(origin: string, url: string) {
         try {
           if (data.type === "readElements") return reply(true, sceneApi.read());
           if (pending || creatingCodeWindow) return reply(false, undefined, "guest-pending");
+          // A drag, resize, rotate or new shape is mid-gesture: committing now would write over
+          // the live elements and split or corrupt Undo. Nothing is changed. Once the person
+          // lets go, the same update applies once.
+          if (data.type === "updateElements" && sceneApi.moving())
+            return reply(false, undefined, "guest-moving");
           if (
             data.type === "updateElements" &&
             sceneApi.editing(data.elements.map((change: { id: string }) => change.id))

@@ -1451,7 +1451,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             ? EDITOR_BUSY
             : result?.reason === "guest-label-editing"
               ? "Not updated: the person is typing in that label. Wait until they finish, read the elements again, then retry."
-              : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
+              : result?.reason === "guest-moving"
+                ? "Not updated: the person is dragging, resizing or rotating a shape. Wait until they let go, read the elements again, then retry."
+                : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
       };
     }),
   ),

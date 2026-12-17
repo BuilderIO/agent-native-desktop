@@ -881,6 +881,22 @@ describe("agent_native_create_content", () => {
       { paneResponse: () => ({ applied: false, reason: "guest-label-editing" }) },
     ),
   );
+  it.effect("tells the model to wait when the person is moving a shape", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_update_elements", {
+            elements: [{ id: "a", text: "Hi" }],
+          });
+          expect(result.structuredContent).toMatchObject({ applied: false });
+          expect(text(result)).toMatch(/dragging, resizing or rotating.*read the elements again/i);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason: "guest-moving" }) },
+    ),
+  );
   it.effect(
     "requires confirmation under a restricted ceiling and never trusts a missing receipt",
     () =>
