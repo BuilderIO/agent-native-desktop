@@ -4,6 +4,7 @@ export const LOCAL_WEB_IDS = [
   "memos",
   "code-server",
   "syncthing",
+  "openclaw",
   "open-webui",
   "comfyui",
 ] as const;

@@ -52,14 +52,14 @@ export function AppGet({
     const loadingChoices =
       reviewed.loading && (app.id === t3App.id || !!editorSourceById(app.id)?.reviewedPatchSha256);
     if (!loadingChoices && (reviewed.error || !choices(reviewed, app).length)) {
-      void acquire(app, "get");
+      void acquire(app, "storeGet");
       return;
     }
     const gate = Promise.withResolvers<void>();
     setReady(false);
     setChoice(gate);
     // A hosted editor can open its stock URL immediately. Only an explicit mod needs a checkout.
-    const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
+    const action = app.url && canOpenSourceEdition(app) ? "storeOpen" : "storeGet";
     void acquire(app, action, undefined, false, () => {
       setReady(true);
       return gate.promise;

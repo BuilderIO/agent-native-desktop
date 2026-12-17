@@ -19,8 +19,10 @@ export interface LocalWebRelease {
 }
 
 export interface LocalWebLaunchContext {
-  // Private Unix socket the app must listen on. Nothing opens a TCP port for the app itself.
+  // Private Unix socket the app must listen on. Empty when `run.transport` is "loopback".
   readonly socket: string;
+  // Ephemeral 127.0.0.1 TCP port allocated only when `run.transport` is "loopback".
+  readonly port?: number;
   // The app's private profile. Everything it writes lives here and nowhere else.
   readonly profile: string;
   // The folder the pinned release was unpacked into. A Python app finds its packages here.
@@ -40,6 +42,11 @@ export interface LocalWebMod {
   readonly script?: string;
 }
 
+export interface LocalWebAssistantAction {
+  readonly id: string;
+  readonly label: string;
+}
+
 export interface LocalWebManifest {
   readonly id: LocalWebId;
   readonly name: string;
@@ -54,6 +61,9 @@ export interface LocalWebManifest {
   // installs on top of it, by hash. The interpreter is the entry that runs.
   readonly python?: LocalWebPythonPackages;
   readonly run: {
+    // Defaults to a private Unix socket. Opt into "loopback" only when the upstream app cannot
+    // listen on a Unix socket; loopback apps must authenticate upstream requests per launch.
+    readonly transport?: "socket" | "loopback";
     readonly args: (context: LocalWebLaunchContext) => readonly string[];
     // Layered over a clean environment whose home, config, cache and temp folders sit in the profile.
     readonly env?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
@@ -65,8 +75,10 @@ export interface LocalWebManifest {
     // Starter files for the person to use or delete, by simple relative path. Each is written at most
     // once per profile: a file already present counts as seeded, and a deleted one stays deleted.
     readonly starters?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
-    // The app is ready when this path answers 200 over the socket.
+    // The app is ready when this path answers 200 over its transport.
     readonly ready: string;
+    // Optional headers for the readiness probe when `ready` requires per-launch authentication.
+    readonly readyHeaders?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
     // The gateway adds these request headers on every upstream call, so the page never holds the
     // credential. A `cookie` value is merged into the page's own cookies.
     readonly upstreamHeaders?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
@@ -84,6 +96,9 @@ export interface LocalWebManifest {
   };
   // A fix for the app's own page that is always added. It is not a mod: the person cannot turn it off.
   readonly pageFix?: string;
+  // Actions the host offers in the tab's context menu on a text selection. Choosing one tells the
+  // shell, which shows the person what would be sent and only sends after they confirm.
+  readonly assistant?: { readonly actions: readonly LocalWebAssistantAction[] };
   readonly mods?: readonly LocalWebMod[];
   // What the assistant needs to know to restyle or extend this app, such as its page structure.
   readonly promptHint?: string;

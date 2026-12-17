@@ -4713,15 +4713,6 @@
     },
     " a été fermée"
   ],
-  "705cf2b2ee4e0e42": [
-    "L’app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " a quitté sa page et a été arrêtée"
-  ],
   "796b81c4875c4feb": [
     "L’app ",
     {
@@ -4736,6 +4727,15 @@
       "v": "v"
     },
     " plus récent sur cet environnement. Mettez à jour le serveur pour l’utiliser."
+  ],
+  "705cf2b2ee4e0e42": [
+    "L’app ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " a quitté sa page et a été arrêtée"
   ],
   "5ef18e4d39b398bf": [
     "Impossible de charger l’app ",
@@ -5923,6 +5923,8 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "Connectez votre propre fournisseur d'IA et laissez OpenCode travailler sur un projet local.",
   "e90b89937ff730e5": "Capturez des notes et des idées rapides dans un carnet privé sur ce Mac.",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  "9ba40da98bb747b6": "Gardez vos dossiers synchronisés avec vos autres appareils, en privé et seulement quand vous choisissez d'en connecter un.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",
@@ -6321,5 +6323,6 @@
   "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
   "37982ff3663c21ea": "Discutez avec les modèles d'IA que vous connectez, dans un espace privé sur ce Mac.",
   "61af94b89f99e351": "Créez des workflows d'images à partir de nœuds, exécutés sur ce Mac.",
-  "9ba40da98bb747b6": "Gardez vos dossiers synchronisés avec vos autres appareils, en privé et seulement quand vous choisissez d'en connecter un."
+  "9ba40da98bb747b6": "Gardez vos dossiers synchronisés avec vos autres appareils, en privé et seulement quand vous choisissez d'en connecter un.",
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }

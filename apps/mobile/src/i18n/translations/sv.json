@@ -4719,15 +4719,6 @@
     },
     " stängdes"
   ],
-  "705cf2b2ee4e0e42": [
-    "Appen ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " lämnade sin sida och stoppades"
-  ],
   "796b81c4875c4feb": [
     "Appen ",
     {
@@ -4742,6 +4733,15 @@
       "v": "v"
     },
     "-server i den här miljön. Uppdatera servern för att använda den."
+  ],
+  "705cf2b2ee4e0e42": [
+    "Appen ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " lämnade sin sida och stoppades"
   ],
   "5ef18e4d39b398bf": [
     "Det gick inte att läsa in appen ",
@@ -5929,6 +5929,8 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "Anslut din egen AI-leverantör och låt OpenCode arbeta med ett lokalt projekt.",
   "e90b89937ff730e5": "Fånga snabba anteckningar och tankar i ett privat block på den här Macen.",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  "9ba40da98bb747b6": "Håll mappar synkade med dina andra enheter, privat och bara när du väljer att ansluta en.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",
@@ -6327,5 +6329,6 @@
   "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
   "37982ff3663c21ea": "Chatta med AI-modeller du kopplar in, i ett privat arbetsutrymme på den här Macen.",
   "61af94b89f99e351": "Bygg bildarbetsflöden av noder, direkt på den här Macen.",
-  "9ba40da98bb747b6": "Håll mappar synkade med dina andra enheter, privat och bara när du väljer att ansluta en."
+  "9ba40da98bb747b6": "Håll mappar synkade med dina andra enheter, privat och bara när du väljer att ansluta en.",
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

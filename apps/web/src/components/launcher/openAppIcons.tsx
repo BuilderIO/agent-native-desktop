@@ -13,6 +13,7 @@ import marimo from "./icons/hosted/marimo.png";
 import memos from "./icons/hosted/memos.png";
 import comfyui from "./icons/hosted/comfyui.svg";
 import openWebui from "./icons/hosted/open-webui.png";
+import openclaw from "./icons/hosted/openclaw.png";
 import syncthing from "./icons/hosted/syncthing.png";
 import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
@@ -55,6 +56,7 @@ const artwork = new Map([
   ["mermaid", mermaid],
   ["notecraft", notecraft],
   ["memos", memos],
+  ["openclaw", openclaw],
   ["syncthing", syncthing],
   ["open-webui", openWebui],
   ["comfyui", comfyui],

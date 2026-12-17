@@ -46,6 +46,18 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       ),
     ],
     "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
+    "prompt-preflight": [
+      gt("Prompt Preflight & Action Guard"),
+      gt(
+        "Show live token estimates, flag high-impact actions before sending, and insert plan-first or read-only prompt scaffolds (Option+Shift+P).",
+      ),
+    ],
+    "session-brief-export": [
+      gt("Redacted Session Brief"),
+      gt(
+        "Copy visible turns as a secret-redacted Markdown brief for handing off to another Agent Native workspace (Option+Shift+E).",
+      ),
+    ],
     "prompt-starters": [
       gt("Prompt starters"),
       gt("Buttons above the message box that start a summary, rewrite or plan."),

@@ -4710,14 +4710,6 @@
     },
     " 앱이 닫혔습니다"
   ],
-  "705cf2b2ee4e0e42": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 앱이 페이지를 벗어나 중지되었습니다"
-  ],
   "796b81c4875c4feb": [
     {
       "i": 1,
@@ -4731,6 +4723,14 @@
       "v": "v"
     },
     " 서버가 필요합니다. 사용하려면 서버를 업데이트하세요."
+  ],
+  "705cf2b2ee4e0e42": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 앱이 페이지를 벗어나 중지되었습니다"
   ],
   "5ef18e4d39b398bf": [
     {
@@ -5908,6 +5908,8 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "나만의 AI 제공업체를 연결하고 OpenCode가 로컬 프로젝트에서 작업하게 하세요.",
   "e90b89937ff730e5": "이 Mac의 비공개 노트에 메모와 생각을 빠르게 기록하세요.",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  "9ba40da98bb747b6": "다른 기기와 폴더를 동기화합니다. 비공개로 동작하며, 기기를 직접 연결하기로 한 경우에만 사용됩니다.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",
@@ -6306,5 +6308,6 @@
   "8d545d54c0a9e950": "에이전트가 실행하는 명령, 편집, 검색을 숨깁니다. 성공한 항목 숨기기는 실패를 남겨 둡니다. Zen은 최종 답변만 표시합니다. 승인, 질문, 오류는 항상 표시됩니다.",
   "37982ff3663c21ea": "연결한 AI 모델과 이 Mac의 비공개 작업 공간에서 대화하세요.",
   "61af94b89f99e351": "노드로 이미지 워크플로를 만들고 이 Mac에서 실행하세요.",
-  "9ba40da98bb747b6": "다른 기기와 폴더를 동기화합니다. 비공개로 동작하며, 기기를 직접 연결하기로 한 경우에만 사용됩니다."
+  "9ba40da98bb747b6": "다른 기기와 폴더를 동기화합니다. 비공개로 동작하며, 기기를 직접 연결하기로 한 경우에만 사용됩니다.",
+  "8d545d54c0a9e950": "에이전트가 실행하는 명령, 편집, 검색을 숨깁니다. 성공한 항목 숨기기는 실패를 남겨 둡니다. Zen은 최종 답변만 표시합니다. 승인, 질문, 오류는 항상 표시됩니다."
 }
