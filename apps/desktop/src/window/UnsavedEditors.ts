@@ -1,3 +1,8 @@
+import {
+  FLUSH_EDITORS_EVENT,
+  protectedEditors,
+  type EditorProtection,
+} from "@agent-native/shell/unsavedEditors";
 import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "electron";
 
 /**
@@ -7,37 +12,12 @@ import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "el
  */
 const EDITOR_FRAMES_SCRIPT = `(async () => {
   const pending = [];
-  window.dispatchEvent(new CustomEvent("agent-native:flush-editors", { detail: { pending } }));
+  window.dispatchEvent(new CustomEvent(${JSON.stringify(FLUSH_EDITORS_EVENT)}, { detail: { pending } }));
   const synced = (await Promise.all(pending)).every(Boolean);
   await new Promise((resolve) => setTimeout(resolve, 0));
   return { synced, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null })) };
 })()`;
 const QUERY_TIMEOUT_MS = 1_000;
-
-type EditorProtection = { readonly title: string; readonly known: boolean };
-
-/** Editors that may hold work without telling the host: stock FigCraft, PhotoCraft and its copies. */
-function reportsNothing(id: string) {
-  return id === "figcraft" || id === "photocraft" || id.startsWith("photo-copy-");
-}
-
-/** Null when the page's answer cannot be read; a clean page answers with an empty list. */
-function protectedEditors(reply: unknown): EditorProtection[] | null {
-  if (!reply || typeof reply !== "object") return null;
-  const { synced, frames } = reply as Record<string, unknown>;
-  if (typeof synced !== "boolean" || !Array.isArray(frames)) return null;
-  const found: EditorProtection[] = [];
-  for (const frame of frames) {
-    if (!frame || typeof frame !== "object") return null;
-    const { id, title, unsaved } = frame as Record<string, unknown>;
-    const name = typeof title === "string" ? title : "";
-    if (unsaved === "true") found.push({ title: name, known: true });
-    else if (unsaved === "false" && !synced) found.push({ title: name, known: false });
-    else if (unsaved === null && typeof id === "string" && reportsNothing(id))
-      found.push({ title: name, known: false });
-  }
-  return found;
-}
 
 export interface UnsavedEditorsDeps {
   readonly showMessageBox: (
