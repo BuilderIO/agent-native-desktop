@@ -61,6 +61,25 @@ export function isShellChromeTarget(target: FocusElement | null): boolean {
   return target?.closest(SHELL_CHROME) != null;
 }
 
+/**
+ * Gives a launcher guest iframe the keyboard when its app is switched to, so typing works without a
+ * click. Same hand-off rules as the webview: a visible window only, never over the composer, a text
+ * field or an open overlay.
+ */
+export function focusGuestFrame(
+  doc: FocusDocument & { readonly visibilityState: string },
+  frame: { focus(): void; readonly inert?: boolean } | null,
+): boolean {
+  if (!frame || frame.inert || doc.visibilityState !== "visible") return false;
+  if (appFocusBlock(doc) !== null) return false;
+  try {
+    frame.focus();
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 export interface AppFocusGuest {
   focus(): void;
   blur(): void;

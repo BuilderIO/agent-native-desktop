@@ -81,3 +81,4 @@ export { AppTag, AppTagMenuHeader, AppTagMenuLabel, MessageAppChips } from "./Ap
 
 export * from "./appSelection";
 export * from "./appCaptureTarget";
+export { focusGuestFrame } from "./workspaceAppFocus.logic";
