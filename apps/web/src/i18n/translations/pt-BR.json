@@ -5433,7 +5433,7 @@
   "5b56b7c5d024d2f2": "Carregando a saída…",
   "5b5c8fcf447e3aa7": "{amount} em {environment}",
   "5b660a378c56cc91": "{others, plural, =0 {Ele é compartilhado com outras threads em andamento. Pare-as para liberá-lo.} one {Ele é compartilhado com {others} thread em andamento. Pare-a para liberá-lo.} other {Ele é compartilhado com {others} threads em andamento. Pare-as para liberá-lo.}}",
-  "5b6a217023d4c958": "O armazenamento seguro do desktop não está disponível neste contexto do sistema.",
+  "6d64507f87c7108a": "O armazenamento seguro está bloqueado ou indisponível, então a conexão não foi salva. Desbloqueie o chaveiro ou o cofre de chaves do sistema, reabra o app e tente novamente.",
   "5b70ee26739beb98": "Leitura lógica",
   "5b7dfaf95a5da994": "{title} {before} → {after} tokens",
   "5b7ff1208620c2c2": "{organization} limita as threads a Acesso total.",

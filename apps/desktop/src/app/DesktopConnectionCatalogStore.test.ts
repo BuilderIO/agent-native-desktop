@@ -125,6 +125,50 @@ describe("DesktopConnectionCatalogStore", () => {
     ),
   );
 
+  it.effect("keeps a saved catalog through an unavailable period and a restart", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-connection-catalog-unavailable-",
+      });
+      const saved = '{"schemaVersion":1,"targets":[{"id":"synthetic-one"}]}';
+      const next = '{"schemaVersion":1,"targets":[{"id":"synthetic-two"}]}';
+      const session = <E>(
+        available: boolean,
+        run: (
+          store: DesktopConnectionCatalogStore.DesktopConnectionCatalogStore["Service"],
+        ) => Effect.Effect<void, E>,
+      ) =>
+        Effect.gen(function* () {
+          return yield* run(yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore);
+        }).pipe(Effect.provide(layerFor(baseDir, available)));
+      yield* session(true, (store) =>
+        Effect.gen(function* () {
+          assert.isTrue(yield* store.set(saved));
+        }),
+      );
+      const catalogFile = `${baseDir}/userdata/connection-catalog.json`;
+      const before = yield* fileSystem.readFileString(catalogFile);
+      assert.notInclude(before, "synthetic-one");
+      // Secure storage goes away: the save is refused, nothing is read as plain text, the file is untouched.
+      yield* session(false, (store) =>
+        Effect.gen(function* () {
+          assert.isFalse(yield* store.set(next));
+          assert.deepStrictEqual(yield* store.get, Option.none());
+        }),
+      );
+      assert.strictEqual(yield* fileSystem.readFileString(catalogFile), before);
+      // After a restart with storage back, the original catalog is read and a new save succeeds.
+      yield* session(true, (store) =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual(yield* store.get, Option.some(saved));
+          assert.isTrue(yield* store.set(next));
+          assert.deepStrictEqual(yield* store.get, Option.some(next));
+        }),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("migrates legacy relay, SSH, bearer profile, and credential data", () =>
     withStore(
       Effect.gen(function* () {
