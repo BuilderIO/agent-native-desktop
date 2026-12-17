@@ -17,28 +17,34 @@ export type SourceMod = SourceModPackage & { readonly app: "t3" };
 
 const maxBytes = 4 * 1024 * 1024;
 const suffix = ".t3mod.json";
-const filters = [{ name: "T3 source mod", extensions: ["json"] }];
+const t3Filters = [{ name: "T3 source mod", extensions: ["json"] }];
+const editorFilters = [{ name: "Source mod", extensions: ["json"] }];
 
-const dialogs = {
-  async save(defaultPath: string) {
-    const { dialog } = await import("electron");
-    const result = await dialog.showSaveDialog({
-      title: "Export source mod",
-      defaultPath,
-      filters,
-    });
-    return result.canceled ? undefined : result.filePath;
-  },
-  async open() {
-    const { dialog } = await import("electron");
-    const result = await dialog.showOpenDialog({
-      title: "Import source mod",
-      properties: ["openFile", "noResolveAliases"],
-      filters,
-    });
-    return result.canceled ? undefined : result.filePaths[0];
-  },
-};
+function makeDialogs(filters: { name: string; extensions: string[] }[]) {
+  return {
+    async save(defaultPath: string) {
+      const { dialog } = await import("electron");
+      const result = await dialog.showSaveDialog({
+        title: "Export source mod",
+        defaultPath,
+        filters,
+      });
+      return result.canceled ? undefined : result.filePath;
+    },
+    async open() {
+      const { dialog } = await import("electron");
+      const result = await dialog.showOpenDialog({
+        title: "Import source mod",
+        properties: ["openFile", "noResolveAliases"],
+        filters,
+      });
+      return result.canceled ? undefined : result.filePaths[0];
+    },
+  };
+}
+
+const t3Dialogs = makeDialogs(t3Filters);
+const editorDialogs = makeDialogs(editorFilters);
 
 // Match SourceEditions' regular web files. Consume each hunk, including its line counts.
 export function validPatch(patch: string) {
@@ -100,13 +106,14 @@ export async function readSourceModFile(file: string) {
   };
 }
 
-function filename(mod: SourceMod) {
-  const name = mod.name.trim().toLowerCase();
+function filename(prefix: string, nameInput: string) {
+  const name = nameInput.trim().toLowerCase();
   const slug = name.replace(/[^a-z0-9]+/g, "-").slice(0, 48);
-  return `mod-${slug}-${NodeCrypto.createHash("sha256").update(name).digest("hex").slice(0, 12)}${suffix}`;
+  return `${prefix}-${slug}-${NodeCrypto.createHash("sha256").update(name).digest("hex").slice(0, 12)}${suffix}`;
 }
 
-async function writeNew(path: string, mod: SourceMod) {
+async function writeNew(path: string, mod: SourceModPackage) {
+  await directory(NodePath.dirname(path));
   try {
     await NodeFSP.writeFile(path, JSON.stringify(mod), {
       flag: "wx",
@@ -121,15 +128,14 @@ async function writeNew(path: string, mod: SourceMod) {
   }
 }
 
-export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
-  const { open, save } = { ...dialogs, ...picker };
+export function createSourceModStore(picker: Partial<typeof t3Dialogs> = {}) {
+  const { open, save } = { ...t3Dialogs, ...picker };
   return {
     list: (): SourceMod[] => [{ ...lastProject }],
     async exportFile(input: SourceMod) {
       const mod = validate(input);
-      const file = await save(filename(mod));
+      const file = await save(filename("mod", mod.name));
       if (!file) return false;
-      await directory(NodePath.dirname(file));
       await writeNew(file, mod);
       return true;
     },
@@ -137,6 +143,27 @@ export function createSourceModStore(picker: Partial<typeof dialogs> = {}) {
       const file = await open();
       if (!file) return;
       return validate(await readSourceModFile(file));
+    },
+  };
+}
+
+// Managed editors share the same portable package as T3; only the file dialogs and app id differ.
+export function createEditorModFile(picker: Partial<typeof editorDialogs> = {}) {
+  const { open, save } = { ...editorDialogs, ...picker };
+  return {
+    async exportFile(id: string, input: unknown) {
+      const mod = validateSourceModPackage(input, { expectedApp: id as SourceModPackage["app"] });
+      const file = await save(filename(mod.app, mod.name));
+      if (!file) return false;
+      await writeNew(file, mod);
+      return true;
+    },
+    async importFile(id: string) {
+      const file = await open();
+      if (!file) return;
+      return validateSourceModPackage(await readSourceModFile(file), {
+        expectedApp: id as SourceModPackage["app"],
+      });
     },
   };
 }

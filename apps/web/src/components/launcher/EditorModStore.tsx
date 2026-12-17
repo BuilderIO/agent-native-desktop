@@ -9,14 +9,12 @@ import { InstalledMod, artworkRank, currentT3Revision, reviewedT3Id } from "./T3
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "../ui/button";
 import {
   t3App,
   editors,
-  supportsCanvasRecipes,
   canMatchTheme,
-  designMods,
   toggleDrawer,
   dismissStoreOffer,
   toggleMod,
@@ -29,10 +27,6 @@ import { ModCard, ModCollection } from "./ModCard";
 import { ModAction } from "./ModListing";
 import { useModReopenNotice } from "./ModReopenNotice";
 import { ModRowsSkeleton } from "./StoreSkeleton";
-
-const RecipeTools = lazy(async () => ({
-  default: (await import("./overlays/DesignMods")).RecipeTools,
-}));
 
 function useAppearanceMod() {
   const gt = useGT();
@@ -71,14 +65,7 @@ export function EditorModStore(props: Props) {
     : (preparing ?? tab?.app ?? t3App);
   const [selected, select] = useState<string | null>(null);
   const theme = useAppearanceMod();
-  const recipes = supportsCanvasRecipes(app.id);
   const mods = [
-    ...(recipes ? designMods : []).map(({ id, name, summary }) => ({
-      id,
-      name: m(name),
-      summary: m(summary),
-      inverted: false,
-    })),
     ...(app.id === "figcraft" && app.web && tab?.url.endsWith("//figcraft.artcraft.invalid/")
       ? [
           {
@@ -312,25 +299,17 @@ export function EditorModStore(props: Props) {
         ) : (
           <div data-style-controls={app.id} />
         )}
-        {custom && recipes && (
-          <Suspense fallback={null}>
-            <RecipeTools appId={app.id} onEnable={(id: string) => toggleMod(app.id, id, true)} />
-          </Suspense>
-        )}
       </div>
-      {browsing &&
-        !preparing &&
-        !tab?.photo &&
-        (available || (hasSource && app.web) || recipes) && (
-          <div className="space-y-2 border-t p-3">
-            <ReviewedPreviewNotice items={reviewed.items.filter((item) => item.appId === app.id)} />
-            <Button className="w-full" variant="outline" onClick={() => select("tools")}>
-              <PencilIcon />
-              {gt("Custom mods")}
-              <ChevronRightIcon className="ms-auto" />
-            </Button>
-          </div>
-        )}
+      {browsing && !preparing && !tab?.photo && (available || (hasSource && app.web)) && (
+        <div className="space-y-2 border-t p-3">
+          <ReviewedPreviewNotice items={reviewed.items.filter((item) => item.appId === app.id)} />
+          <Button className="w-full" variant="outline" onClick={() => select("tools")}>
+            <PencilIcon />
+            {gt("Custom mods")}
+            <ChevronRightIcon className="ms-auto" />
+          </Button>
+        </div>
+      )}
       {"tab" in props && props.onGoToApp && (
         <div className="p-3 pt-0">
           <Button

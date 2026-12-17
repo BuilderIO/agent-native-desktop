@@ -17,6 +17,9 @@ import {
 import { LauncherTabs } from "../launcher/LauncherTabs";
 import { SidebarProvider } from "../ui/sidebar";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
+import { ComposerBanner } from "./ComposerBanner";
+import { ComposerBannerStack } from "./ComposerBannerStack";
+import { ComposerSurface } from "./ComposerSurface";
 import { AppSelectionChip } from "./AppSelectionChip";
 
 vi.mock("../launcher/sourceClient", () => ({
@@ -184,5 +187,75 @@ it("attaches a bounded Docs highlight only while its chip is visible", async () 
   } finally {
     await highlight("");
     await act(() => publishAppSelection("doc-view", "content-2", "Docs", null));
+  }
+});
+
+it("stays inside the composer surface below attached permission banners without overlapping", async () => {
+  const publish = (value: unknown) =>
+    act(() => publishAppSelection("banner-test", "design", "Design", value));
+  try {
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <TooltipProvider>
+          <div className="w-[420px] p-4">
+            <ComposerSurface.Shell>
+              <ComposerSurface.Host>
+                <div className="relative z-10">
+                  <ComposerBanner.Dock>
+                    <ComposerBanner.Column>
+                      <ComposerBannerStack
+                        items={[
+                          {
+                            id: "computer-use-approval",
+                            variant: "warning",
+                            icon: null,
+                            title: "Allow computer use in this thread",
+                          },
+                        ]}
+                      />
+                    </ComposerBanner.Column>
+                  </ComposerBanner.Dock>
+                  <ComposerSurface.Main>
+                    <div data-chat-composer-surface="true" className="rounded-2xl">
+                      <div data-chat-composer-body="true" className="relative px-4 pt-4 pb-2">
+                        <AppSelectionChip
+                          scope="banner-scope"
+                          workspaceKey="banner-test"
+                          launcher={false}
+                        />
+                        <div data-testid="composer-prompt">Prompt</div>
+                      </div>
+                    </div>
+                  </ComposerSurface.Main>
+                </div>
+              </ComposerSurface.Host>
+            </ComposerSurface.Shell>
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await publish(layer);
+    await expect.element(screen.getByText("Cover")).toBeVisible();
+    const banner = screen.container.querySelector<HTMLElement>(
+      '[data-composer-banner-surface="attached"]',
+    );
+    const main = screen.container.querySelector<HTMLElement>(
+      '[data-chat-composer-main-surface="true"]',
+    );
+    const chip = screen.container.querySelector<HTMLElement>("[data-app-selection]");
+    const prompt = screen.container.querySelector<HTMLElement>('[data-testid="composer-prompt"]');
+    expect(banner).not.toBeNull();
+    expect(main).not.toBeNull();
+    expect(chip).not.toBeNull();
+    expect(prompt).not.toBeNull();
+    expect(main!.contains(chip!)).toBe(true);
+    const mainRect = main!.getBoundingClientRect();
+    const chipRect = chip!.getBoundingClientRect();
+    const promptRect = prompt!.getBoundingClientRect();
+    expect(chipRect.top).toBeGreaterThanOrEqual(mainRect.top);
+    expect(chipRect.bottom).toBeLessThanOrEqual(promptRect.top + 1);
+    expect(Math.abs(chipRect.left - promptRect.left)).toBeLessThanOrEqual(1);
+  } finally {
+    await publish(null);
   }
 });

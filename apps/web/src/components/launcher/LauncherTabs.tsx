@@ -41,7 +41,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { tabKey, useLauncherTabOrder, type Tab } from "./useLauncherTabOrder";
 import {
   closeEditor,
-  supportsCanvasRecipes,
   canMatchTheme,
   isChatShown,
   isLocalApp,
@@ -118,7 +117,6 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
     activeTab &&
     !activeTab.photo &&
     (current.id === "t3" ||
-      supportsCanvasRecipes(current.id) ||
       canMatchTheme(activeTab) ||
       (hasSource && isSourceEditableEditor(current.id)) ||
       (current.web &&
