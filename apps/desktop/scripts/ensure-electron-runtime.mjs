@@ -213,8 +213,18 @@ export function setup() {
   ensureElectronRuntime();
 }
 
-// `file://${argv[1]}` never matches on Windows (drive letters need `file:///C:/`).
-if (process.argv[1] && NodeURL.pathToFileURL(process.argv[1]).href === import.meta.url) {
+export function isDirectEntry(argvEntry, moduleUrl = import.meta.url) {
+  if (!argvEntry) return false;
+  try {
+    return NodeFS.realpathSync(argvEntry) === NodeFS.realpathSync(NodeURL.fileURLToPath(moduleUrl));
+  } catch {
+    return NodeURL.pathToFileURL(argvEntry).href === moduleUrl;
+  }
+}
+
+// `file://${argv[1]}` never matches on Windows (drive letters need `file:///C:/`),
+// and symlinked macOS temp paths (`/tmp` -> `/private/tmp`) require realpath comparison.
+if (isDirectEntry(process.argv[1])) {
   const electronPath = ensureElectronRuntime();
   process.stdout.write(`${electronPath}\n`);
 }
