@@ -52,6 +52,7 @@ import { FeaturedRail, PromoCard, useShuffled } from "./FeaturedRail";
 import { featuredMods } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
+import { isCraft, mixCraft } from "./storeMix";
 import { storeCollections } from "./storeCollections";
 import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
 import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
@@ -934,11 +935,24 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         <ChevronRightIcon />
       </Button>
     );
-    // Keep the top picks distinct and only feature listings with a real screenshot.
-    const highlights = items
-      .filter((app) => !("appId" in app) && !promoIds.includes(app.id) && featureImage(app.id))
-      .slice(0, 4);
-    const rows = list(browsing ? items.slice(0, 6) : items);
+    // Prefer fresh screenshots. Borrow a featured app from this category only
+    // when the other eligible screenshots would make an all-Craft rail.
+    const candidates = items.filter(
+      (app) => !("appId" in app) && !promoIds.includes(app.id) && featureImage(app.id),
+    );
+    if (candidates.length >= 2 && candidates.every((app) => isCraft(key(app)))) {
+      const alternative = groups
+        .find((group) => group.id === id)
+        ?.items.find((app) => !("appId" in app) && !isCraft(app.id) && featureImage(app.id));
+      if (alternative) candidates.push(alternative);
+    }
+    // A four-tile preview needs at most two Craft apps. Keep the full grid below.
+    const craftPicks = candidates.filter((app) => isCraft(key(app))).slice(0, 2);
+    const highlights = mixCraft(
+      candidates.filter((app) => !isCraft(key(app)) || craftPicks.includes(app)),
+      key,
+    ).slice(0, 4);
+    const rows = list(mixCraft(items, key).slice(0, browsing ? 6 : undefined));
     if (highlights.length >= 2) {
       return (
         <FeaturedRail
@@ -989,7 +1003,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       />
     );
   }
-  const cards = <>{picks.map(({ app, id }) => appPromo(app, id))}</>;
+  const cards = <>{mixCraft(picks, (pick) => pick.id).map(({ app, id }) => appPromo(app, id))}</>;
   const modPromos = inStore && hasSource ? featuredMods(resolveMessage) : [];
   const appPromos =
     tab === "mods"
@@ -1012,7 +1026,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       .flat()
       .filter((promo) => !!promo),
   );
-  const promos = lead ? [lead, ...rotating] : rotating;
+  const promos = mixCraft(lead ? [lead, ...rotating] : rotating, (tile) =>
+    tile.kind === "mod" ? tile.mod.id : tile.id,
+  );
   const viewMod = (search: string) => {
     setSearch(search);
     setTab("mods");
@@ -1331,27 +1347,29 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       <T>Featured mods</T>
                     </Title>
                     <div className="grid gap-x-9 @2xl:grid-cols-2">
-                      {modPromos.slice(0, 6).map((mod) => (
-                        <div key={mod.key} className="border-b border-border/65">
-                          <ModListing
-                            name={mod.name}
-                            summary={mod.pitch}
-                            icon={<ModArtwork id={mod.id} small />}
-                            onSelect={() => viewMod(mod.search)}
-                            action={
-                              <Button
-                                size="sm-pill"
-                                variant="secondary"
-                                className="min-w-14 shrink-0"
-                                aria-label={gt("View {name}", { name: mod.name })}
-                                onClick={() => viewMod(mod.search)}
-                              >
-                                {gt("View")}
-                              </Button>
-                            }
-                          />
-                        </div>
-                      ))}
+                      {mixCraft(modPromos, (mod) => mod.id)
+                        .slice(0, 6)
+                        .map((mod) => (
+                          <div key={mod.key} className="border-b border-border/65">
+                            <ModListing
+                              name={mod.name}
+                              summary={mod.pitch}
+                              icon={<ModArtwork id={mod.id} small />}
+                              onSelect={() => viewMod(mod.search)}
+                              action={
+                                <Button
+                                  size="sm-pill"
+                                  variant="secondary"
+                                  className="min-w-14 shrink-0"
+                                  aria-label={gt("View {name}", { name: mod.name })}
+                                  onClick={() => viewMod(mod.search)}
+                                >
+                                  {gt("View")}
+                                </Button>
+                              }
+                            />
+                          </div>
+                        ))}
                     </div>
                   </section>
                 ) : null}
@@ -1379,7 +1397,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       {gt("All apps")}
                     </Button>
                     <Title>{selected.title}</Title>
-                    {list(selected.items)}
+                    {list(mixCraft(selected.items, key))}
                   </section>
                 ) : (
                   <>

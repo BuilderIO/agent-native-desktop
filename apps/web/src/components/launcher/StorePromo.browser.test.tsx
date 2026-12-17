@@ -127,6 +127,9 @@ it("opens the featured Darkroom install and its two photos from the Mods rail", 
   const tile = rail.getByRole("button", { name: /Darkroom Layout/ });
   await expect.element(tile).toBeVisible();
   expect(rail.element().querySelector("article button")).toBe(tile.element());
+  expect(
+    rail.element().querySelectorAll("article [data-mod]")[1]?.getAttribute("data-mod"),
+  ).not.toMatch(/craft-/);
   await tile.click();
   await expect.element(screen.getByRole("button", { name: "Get Darkroom Layout" })).toBeEnabled();
   await screen.getByRole("button", { name: "Darkroom Layout", exact: true }).click();
@@ -148,4 +151,21 @@ it("shows featured mods beside apps on Discover", async () => {
   await using screen = await render(store("store"));
   await expect.element(screen.getByRole("heading", { name: "Featured mods" })).toBeVisible();
   await expect.element(screen.getByRole("region", { name: "Featured" })).toBeVisible();
+});
+
+it("mixes Craft apps with other editors across the category promos", async () => {
+  await page.viewport(1280, 800);
+  pending();
+  await using screen = await render(store("store"));
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  for (const name of ["Creative tools", "Audio and video"]) {
+    const section = screen.getByRole("region", { name, exact: true });
+    const tiles = Array.from(section.element().querySelectorAll("article [data-art]"), (tile) =>
+      tile.getAttribute("data-art")!,
+    );
+    expect(tiles.length).toBeGreaterThanOrEqual(2);
+    expect(tiles.some((id, i) => id.endsWith("craft") && tiles[i + 1]?.endsWith("craft"))).toBe(
+      false,
+    );
+  }
 });
