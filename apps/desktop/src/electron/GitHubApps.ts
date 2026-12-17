@@ -55,7 +55,10 @@ async function readRegular(path: string, limit: number) {
   return data.length === info.size ? data : undefined;
 }
 
-async function treeFits(root: string) {
+async function inspectTree(root: string) {
+  let nativeBuild = false;
+  let desktopEntry = false;
+  let webTarget = false;
   let bytes = 0;
   let files = 0;
   async function visit(dir: string) {
@@ -63,6 +66,16 @@ async function treeFits(root: string) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await visit(path);
       else {
+        if (dir === root && ["wscript", "CMakeLists.txt", "meson.build"].includes(entry.name))
+          nativeBuild = true;
+        if (/\.desktop(?:\.in)?$/.test(entry.name)) desktopEntry = true;
+        // Embedded control surfaces (e.g. Ardour's remote mixer) require the running desktop app.
+        if (
+          entry.name === "package.json" ||
+          (entry.name === "index.html" &&
+            !path.startsWith(join(root, "share", "web_surfaces") + NodePath.sep))
+        )
+          webTarget = true;
         bytes += (await NodeFSP.lstat(path)).size;
         if (++files > maxTree.files || bytes > maxTree.bytes)
           throw new Error("This repository is too large to import as a local app.");
@@ -70,6 +83,7 @@ async function treeFits(root: string) {
     }
   }
   await visit(root);
+  return { desktopOnly: nativeBuild && desktopEntry && !webTarget };
 }
 
 async function findExecutable(name: string) {
@@ -106,7 +120,11 @@ function exec(
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout);
         const detail = (error.killed ? "timed out" : stderr.trim() || error.message).slice(-400);
-        reject(new Error(`${NodePath.basename(program)} failed. ${detail}`));
+        reject(
+          Object.assign(new Error(`${NodePath.basename(program)} failed. ${detail}`), {
+            commandFailed: true,
+          }),
+        );
       },
     );
   });
@@ -321,7 +339,28 @@ export function createGitHubApps(
     });
   }
 
-  // Public first, anonymously. Only a failed anonymous read falls back to the signed-in GitHub CLI.
+  function requireAccessError(error: unknown, publicRepo?: string) {
+    if (!(error instanceof Error) || !("commandFailed" in error)) throw error;
+    const { message } = error;
+    if (/not our ref|couldn't find remote ref|unadvertised object/i.test(message))
+      throw new Error(
+        "GitHub couldn't find this revision. Check the commit or default branch and try again.",
+      );
+    if (
+      !/repository not found|could not read (?:username|password|from remote repository)|authentication failed|returned error: (?:401|403|404)/i.test(
+        message,
+      )
+    )
+      throw new Error(
+        "Could not download the repository. Check your connection and available disk space, then try again.",
+      );
+    if (publicRepo)
+      throw new Error(
+        `Could not read ${publicRepo} publicly. Check the repository name and access settings.`,
+      );
+  }
+
+  // Only an access failure warrants retrying with the signed-in GitHub CLI.
   async function access<T>(
     repo: string,
     knownPrivate: boolean | undefined,
@@ -331,7 +370,7 @@ export function createGitHubApps(
       try {
         return { value: await work(remote(repo, false), await gitEnv()), isPrivate: false };
       } catch (error) {
-        if (knownPrivate === false) throw error;
+        requireAccessError(error, knownPrivate === false ? repo : undefined);
       }
     }
     const gh = await ghPath();
@@ -358,7 +397,8 @@ export function createGitHubApps(
       );
     try {
       return { value: await work(remote(repo, true), await gitEnv(gh)), isPrivate: true };
-    } catch {
+    } catch (error) {
+      requireAccessError(error);
       throw connectError(
         "no-access",
         `The signed-in GitHub account cannot read ${repo}. Ask for access or sign in with another account.`,
@@ -407,7 +447,17 @@ export function createGitHubApps(
     await NodeFSP.mkdir(destination);
     await git(["--git-dir", gitDir, "read-tree", sha], env);
     await git(["--git-dir", gitDir, "--work-tree", destination, "checkout-index", "-a", "-f"], env);
-    await treeFits(destination);
+    return inspectTree(destination);
+  }
+
+  async function prepareSource(gitDir: string, sha: string, stage: string) {
+    const source = join(stage, "source");
+    const { desktopOnly } = await materialize(gitDir, sha, source, stage);
+    if (desktopOnly)
+      throw new Error(
+        "This project appears to require a native desktop app. Use the project's installer or choose a repository that builds a static web app.",
+      );
+    return source;
   }
 
   async function readMeta(id: string): Promise<Meta | undefined> {
@@ -499,8 +549,7 @@ export function createGitHubApps(
         const { value: sha, isPrivate } = await access(repo, undefined, (url, env) =>
           fetchCommit(gitDir, url, env, revision ?? "HEAD"),
         );
-        const source = join(stage, "source");
-        await materialize(gitDir, sha, source, stage);
+        const source = await prepareSource(gitDir, sha, stage);
 
         let created: { id: string; workspace: string } | undefined;
         let staticApp = false;
@@ -604,7 +653,7 @@ export function createGitHubApps(
             await apps.setGithub(id, { ...meta, update: undefined, retryUpdate: undefined });
             throw new Error("This app is already up to date.");
           }
-          await materialize(gitDir, target, join(stage, "source"), stage);
+          await prepareSource(gitDir, target, stage);
           const patch = await git(
             [
               "--git-dir",
