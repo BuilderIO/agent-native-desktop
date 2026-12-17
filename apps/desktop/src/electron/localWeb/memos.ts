@@ -112,6 +112,8 @@ export const memos: LocalWebManifest = {
     folders: ["data", "config"],
     ready: "/healthz",
   },
+  promptHint:
+    "Memos is a note app. Notes are cards in a feed with a composer on top and a sidebar of search, tags and filters. Class names change between releases, so prefer tags, roles, aria labels and attributes. Notes are Markdown text and tags start with #.",
   mods: [
     {
       id: "journal-shortcut",
