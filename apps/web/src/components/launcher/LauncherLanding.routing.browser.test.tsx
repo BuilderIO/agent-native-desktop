@@ -377,46 +377,55 @@ it.each(["live", "restored"])(
   },
 );
 
-it("switches full-page apps and ordinary chats through Recent without changing the outgoing layout", async () => {
-  await using launcher = await renderLauncher();
-  const { router, plain, openFromHome, created, editor, clickRecent, app, expectThread } = launcher;
-  const openEditor = async (id: string, name: string) => {
-    if (router.state.location.pathname !== "/")
-      await page.getByRole("button", { name: "My Apps", exact: true }).first().click();
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    await act(async () => {
-      await acquire(
-        { id, name, url: "about:blank", category: "Drawing", summary: "", source: "" },
-        "open",
-      );
+type Launcher = Awaited<ReturnType<typeof renderLauncher>>;
+
+async function openEditor(launcher: Launcher, id: string, name: string) {
+  const { router, created } = launcher;
+  if (router.state.location.pathname !== "/")
+    await page.getByRole("button", { name: "My Apps", exact: true }).first().click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  await act(async () => {
+    await acquire(
+      { id, name, url: "about:blank", category: "Drawing", summary: "", source: "" },
+      "open",
+    );
+  });
+  await vi.waitFor(() => expect(router.state.location.pathname).toContain(ENVIRONMENT_ID));
+  return created().at(-1)!.threadId;
+}
+
+// Calendar open as a full-page app with its chat pane closed, the state the switches return to.
+async function openCalendar(launcher: Launcher) {
+  const { editor, expectThread, openFromHome, clickRecent } = launcher;
+  const calendar = await openFromHome("Calendar", false);
+  if (currentWorkspaceAppMode() === "panel")
+    await act(() => {
+      toggleWorkspaceAppChat();
     });
-    await vi.waitFor(() => expect(router.state.location.pathname).toContain(ENVIRONMENT_ID));
-    return created().at(-1)!.threadId;
+  const expectCalendar = async () => {
+    expectThread(calendar);
+    expect(selectedWorkspaceAppKey()).toBe(
+      shellAppKey(workspaceAppEntries().find((app) => app.displayName === "Calendar")!),
+    );
+    await expect.element(editor).not.toBeVisible();
   };
+  await expectCalendar();
+  await clickRecent(calendar);
+  await expectCalendar();
+  return { calendar, expectCalendar };
+}
+
+it("returns to Calendar from full-page editors through Recent and keeps their guest document", async () => {
+  await using launcher = await renderLauncher();
+  const { app, editor, clickRecent } = launcher;
   try {
-    const photo = await openEditor("photocraft", "PhotoCraft");
-    const draw = await openEditor("excalidraw", "Excalidraw");
+    const photo = await openEditor(launcher, "photocraft", "PhotoCraft");
+    const draw = await openEditor(launcher, "excalidraw", "Excalidraw");
     const frame = () =>
       app.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
     const drawing = frame().contentDocument!;
     drawing.body.dataset.unsaved = "ink";
-    const docs = await openFromHome("Docs");
-    await launcher.typePrompt(docs, "amber");
-    const calendar = await openFromHome("Calendar", false);
-    if (currentWorkspaceAppMode() === "panel")
-      await act(() => {
-        toggleWorkspaceAppChat();
-      });
-    const expectCalendar = async () => {
-      expectThread(calendar);
-      expect(selectedWorkspaceAppKey()).toBe(
-        shellAppKey(workspaceAppEntries().find((app) => app.displayName === "Calendar")!),
-      );
-      await expect.element(editor).not.toBeVisible();
-    };
-    await expectCalendar();
-    await clickRecent(calendar);
-    await expectCalendar();
+    const { calendar, expectCalendar } = await openCalendar(launcher);
     for (const [id, name] of [
       [photo, "PhotoCraft"],
       [draw, "Excalidraw"],
@@ -434,23 +443,6 @@ it("switches full-page apps and ordinary chats through Recent without changing t
       await clickRecent(calendar);
       await expectCalendar();
     }
-    await clickRecent(plain.id);
-    expect(selectedWorkspaceAppKey()).toBeNull();
-    await expect.element(editor).toBeVisible();
-    await launcher.typePrompt(plain.id, "hi there");
-    await act(() => router.history.back());
-    await vi.waitFor(() => expectThread(calendar));
-    await expectCalendar();
-    await clickRecent(docs);
-    await expect.element(editor).toBeVisible();
-    await expect.element(editor).toHaveTextContent("amber");
-    await clickRecent(calendar);
-    await expectCalendar();
-    await launcher.showChat();
-    await clickRecent(plain.id);
-    await expect.element(editor).toHaveTextContent("hi there");
-    await clickRecent(calendar);
-    await expect.element(editor).toBeVisible();
     await clickRecent(draw);
     expect(frame().contentDocument).toBe(drawing);
     expect(drawing.body.dataset.unsaved).toBe("ink");
@@ -461,6 +453,32 @@ it("switches full-page apps and ordinary chats through Recent without changing t
       closeEditor("excalidraw");
     });
   }
+});
+
+it("switches between Calendar, Docs and an ordinary chat through Recent without losing either draft", async () => {
+  await using launcher = await renderLauncher();
+  const { router, plain, openFromHome, editor, clickRecent, expectThread } = launcher;
+  const docs = await openFromHome("Docs");
+  await launcher.typePrompt(docs, "amber");
+  const { calendar, expectCalendar } = await openCalendar(launcher);
+  await clickRecent(plain.id);
+  expect(selectedWorkspaceAppKey()).toBeNull();
+  await expect.element(editor).toBeVisible();
+  await launcher.typePrompt(plain.id, "hi there");
+  await act(() => router.history.back());
+  await vi.waitFor(() => expectThread(calendar));
+  await expectCalendar();
+  await clickRecent(docs);
+  await expect.element(editor).toBeVisible();
+  await expect.element(editor).toHaveTextContent("amber");
+  await clickRecent(calendar);
+  await expectCalendar();
+  await launcher.showChat();
+  await clickRecent(plain.id);
+  await expect.element(editor).toHaveTextContent("hi there");
+  await clickRecent(calendar);
+  await expect.element(editor).toBeVisible();
+  launcher.expectNoSends();
 });
 
 it("restores each Recent's selected tabs, closed pane and chat after losing window-local state", async () => {
