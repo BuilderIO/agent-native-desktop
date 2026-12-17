@@ -3916,6 +3916,8 @@ it("stops a prepared build before the disk fills, removing only its own output",
       await NodeFSP.mkdir(input.env.CARGO_TARGET_DIR!, { recursive: true });
       await NodeFSP.writeFile(NodePath.join(input.env.CARGO_TARGET_DIR!, "cache.rlib"), "x");
       await untilAborted(input.signal);
+      // A stopped writer stops filling the disk.
+      writing = false;
       stopped = input.signal?.aborted;
     },
   );
@@ -3927,8 +3929,9 @@ it("stops a prepared build before the disk fills, removing only its own output",
     /disk is almost full\. Your current version and edits are unchanged/,
   );
   expect(stopped).toBe(true);
+  // Stopped at the first check under the floor, before the next 1 GB is written.
   expect(free).toBeLessThan(BUILD_DISK_FLOOR);
-  expect(free).toBeGreaterThan(0);
+  expect(free).toBeGreaterThan(BUILD_DISK_FLOOR - 1_000_000_000);
   await expect(NodeFSP.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
   expect(await fixture.editions()).toEqual(fixture.before);
   expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
@@ -3938,12 +3941,13 @@ it("stops a prepared build before the disk fills, removing only its own output",
 
 // A git whose fetch starts a writer that outlives its parent shell unless the whole process group
 // is stopped. The writer lets go of the output pipes, so the fetch returns as soon as git is gone.
+// The pid file appears only once complete, so a stop can never leave it empty.
 async function fetchWithWriter(dir: string, then = "wait") {
   const realGit = (await execFile("which", ["git"])).stdout.trim();
   const pidFile = NodePath.join(dir, "fetch.pid");
   await NodeFSP.writeFile(
     NodePath.join(dir, "bin/git"),
-    `#!/bin/sh\ncase " $* " in *" fetch "*) /bin/sleep 600 >/dev/null 2>&1 & echo $! > "${pidFile}"; ${then};; esac\nexec "${realGit}" "$@"\n`,
+    `#!/bin/sh\ncase " $* " in *" fetch "*) /bin/sleep 600 >/dev/null 2>&1 & echo $! > "${pidFile}.tmp" && /bin/mv "${pidFile}.tmp" "${pidFile}"; ${then};; esac\nexec "${realGit}" "$@"\n`,
     { mode: 0o755 },
   );
   const fetching = () =>
