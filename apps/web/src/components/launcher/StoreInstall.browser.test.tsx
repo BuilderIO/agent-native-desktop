@@ -310,7 +310,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
           request.action === "communityList" ||
           request.action === "catalog" ||
           request.action === "reviewedList" ||
-          ((request.action === "editorStatus" || request.action === "editorPrepare") &&
+          (["editorStatus", "editorStock", "editorPrepare"].includes(request.action) &&
             request.id === "excalidraw"),
       ),
     ).toBe(true);

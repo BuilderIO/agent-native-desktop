@@ -175,6 +175,7 @@ type Request = {
     | "styleDiscard"
     | "styleEnable"
     | "editorStatus"
+    | "editorStock"
     | "editorPrepare"
     | "editorInstall"
     | "editorReview"

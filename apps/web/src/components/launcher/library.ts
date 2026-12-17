@@ -1160,7 +1160,11 @@ export async function acquire(
     // source setup waits until the user edits or adds a mod.
     const stockStatus =
       sourceEditable && !modId && (action === "get" || (action === "open" && !app.url))
-        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        ? // Fetches the pinned release build when there is one. A failed download stops
+          // here with Retry: it never falls back to the website or to source setup.
+          await source({ action: "editorStock", id: app.id }).catch(() => {
+            throw new Error(m(msg("Could not download {name}"), { name: app.name }));
+          })
         : null;
     const stockReady = !!stockStatus?.editionUrl;
     if (!stockReady && action === "get" && app.id === posthogApp.id) {

@@ -28,6 +28,7 @@ import sidebarV5 from "./reviewed-t3/simple-sidebar-v5.json" with { type: "json"
 import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json" };
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
+import { checkBundledStock, writeStockManifest } from "./EditorStock.ts";
 import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
@@ -1069,21 +1070,14 @@ it("opens a verified release build before any source setup and refuses a mismatc
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stock-"));
   const id = "squoosh";
   const dir = NodePath.join(root.path, "resources", "editor-defaults", id);
-  const files = { "index.html": "<p>stock</p>", "app.js": "stock()" };
-  await NodeFSP.mkdir(dir, { recursive: true });
+  const files = { "index.html": "<p>stock</p>", "app.js": "stock()", "c/d e.js": "nested()" };
+  await NodeFSP.mkdir(NodePath.join(dir, "c"), { recursive: true });
   for (const [name, text] of Object.entries(files))
     await NodeFSP.writeFile(NodePath.join(dir, name), text);
-  const manifest = (version: string) =>
-    NodeFSP.writeFile(
-      NodePath.join(dir, "stock.json"),
-      JSON.stringify({
-        version,
-        files: Object.fromEntries(
-          Object.entries(files).map(([name, text]) => [name, NodeCrypto.hash("sha256", text)]),
-        ),
-      }),
-    );
-  await manifest(editorSourceById(id)!.version);
+  const spec = editorSourceById(id)!;
+  const manifest = (version: string) => writeStockManifest(dir, { ...spec, version });
+  manifest(spec.version);
+  expect(checkBundledStock(dir, spec)).toBe(3);
   const resources = Object.getOwnPropertyDescriptor(process, "resourcesPath");
   Object.defineProperty(process, "resourcesPath", {
     value: NodePath.join(root.path, "resources"),
@@ -1103,11 +1097,13 @@ it("opens a verified release build before any source setup and refuses a mismatc
     });
     expect(await (await read()).text()).toContain("stock");
     expect(await (await read("app.js")).text()).toBe("stock()");
+    expect(await (await read("c/d%20e.js")).text()).toBe("nested()");
     await NodeFSP.writeFile(NodePath.join(dir, "app.js"), "tampered()");
     expect((await read("app.js")).status).toBe(404);
     expect((await read("stock.json")).status).toBe(404);
+    expect(() => checkBundledStock(dir, spec)).toThrow("app.js");
     await NodeFSP.rm(NodePath.join(dir, "stock.json"));
-    await manifest("0.0.0-other");
+    manifest("0.0.0-other");
     const status = await app.handle({ action: "editorStatus", id });
     expect(status).not.toHaveProperty("editionUrl");
     expect(await app.editorEdition(id)).toBeUndefined();

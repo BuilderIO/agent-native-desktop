@@ -106,6 +106,12 @@ export interface NpmViteEditorSourceSpec {
   readonly baseOnlyPaths: readonly string[];
 }
 
+export interface EditorStockPin {
+  readonly url: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
@@ -115,6 +121,9 @@ export type EditorSourceSpec = (
   | PnpmEsbuildEditorSourceSpec
   | NpmViteEditorSourceSpec
 ) & {
+  // A production build of the pinned source, published by release CI and fetched on Get.
+  // Set only once the archive is published at url; until then Get builds from source.
+  readonly stock?: EditorStockPin;
   readonly reviewedPatchSha256?: string;
   readonly additionalReviewedPatches?: readonly {
     readonly name: string;
