@@ -1442,7 +1442,11 @@ export async function acquire(
     }
     if (!stockReady && action === "get" && isLocalBuild(app)) {
       // The build can reject with compiler output containing local paths.
-      const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
+      const installed = await source({
+        action: "editorInstall",
+        id: app.id,
+        authorized: true,
+      }).catch(() => {
         throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
       });
       if (installed.setupIssue === "cancelled") {
@@ -1464,7 +1468,11 @@ export async function acquire(
       sourceEditable &&
       (action === "get" || (action === "open" && !app.url))
     ) {
-      const prepared = await source({ action: "editorPrepare", id: app.id });
+      const prepared = await source({
+        action: "editorPrepare",
+        id: app.id,
+        ...(action === "get" ? { authorized: true } : {}),
+      });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
         trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });

@@ -3819,3 +3819,71 @@ it("builds no original once Desktop closes during a pending native patch update"
   for (let turn = 0; turn < 50; turn++) await Promise.resolve();
   expect(kept.events).toEqual(["update automatic"]);
 });
+
+describe("source setup the user already authorized", () => {
+  async function launcher() {
+    const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-auto-"));
+    const { editorOpts } = await squooshTestSource({ path: tmp });
+    const app = createSourceLauncher(
+      NodePath.join(tmp, "progress"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      editorOpts,
+    );
+    const { BrowserWindow } = await import("electron");
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue({
+      isDestroyed: () => false,
+      isFocusable: () => true,
+      isVisible: () => true,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+    } as unknown as Electron.BrowserWindow);
+    desktop.showMessageBox.mockClear();
+    desktop.showMessageBox.mockImplementation(async () => ({ response: 1 }));
+    return {
+      app,
+      owner: windowOwner(),
+      dispose: async () => {
+        vi.mocked(BrowserWindow.fromWebContents).mockReset();
+        desktop.showMessageBox.mockReset();
+        await app.dispose();
+        await NodeFSP.rm(tmp, { recursive: true, force: true });
+      },
+    };
+  }
+
+  it.each([
+    {
+      name: "a chat edit in Auto mode",
+      request: { action: "editorPrepare" as const, authorized: true },
+    },
+    { name: "a Store Get", request: { action: "editorInstall" as const, authorized: true } },
+  ])("sets up a built-in editor for $name without a prompt", async ({ request }) => {
+    const { app, owner, dispose } = await launcher();
+    try {
+      const reply = await app.handle({ ...request, id: "squoosh" }, owner);
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+      expect(reply).not.toHaveProperty("setupIssue");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("still asks before a prepare nobody authorized", async () => {
+    const { app, owner, dispose } = await launcher();
+    try {
+      const reply = await app.handle({ action: "editorPrepare", id: "squoosh" }, owner);
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      expect(reply).toMatchObject({ setupIssue: "cancelled" });
+    } finally {
+      await dispose();
+    }
+  });
+});

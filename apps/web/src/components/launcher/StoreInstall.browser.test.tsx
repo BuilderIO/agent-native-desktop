@@ -263,7 +263,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     await expect.element(dialog).not.toBeInTheDocument();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id: app.id });
+    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id: app.id, authorized: true });
     const open = screen.getByRole("button", { name: "Open Excalidraw", exact: true });
     await expect.element(open).toHaveTextContent("Open");
     await expect.element(screen.getByRole("button", { name: /website/i })).not.toBeInTheDocument();
@@ -474,7 +474,9 @@ it.each([
       .first()
       .click();
     if (error) await expect.element(screen.getByText(error)).toBeVisible();
-    await vi.waitFor(() => expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id }));
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id, authorized: true }),
+    );
     await expect
       .element(screen.getByRole("button", { name: "Get " + app.name, exact: true }).first())
       .toBeVisible();

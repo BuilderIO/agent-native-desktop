@@ -96,7 +96,7 @@ it.each([
       });
     }
     expect(state.source.mock.calls.map(([input]) => input)).toEqual([
-      id === "t3" ? { action: "prepare" } : { action: "editorPrepare", id },
+      id === "t3" ? { action: "prepare" } : { action: "editorPrepare", id, authorized: true },
       { action: "sourceDraft", id, workspace },
       { action: "sourceDraft", id, workspace },
     ]);

@@ -353,6 +353,8 @@ function bundledStock(id: string): (BundledStock & { readonly id: string }) | nu
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
   background: Schema.optional(Schema.Boolean),
+  /** The user already authorized this source setup: a Get, or a chat edit in Auto mode. */
+  authorized: Schema.optional(Schema.Boolean),
   requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
@@ -1648,6 +1650,7 @@ export function createSourceLauncher(
   async function dispatch(
     {
       action,
+      authorized,
       requestId,
       repo,
       revision,
@@ -2461,6 +2464,17 @@ export function createSourceLauncher(
         let cancelled = false;
         try {
           await editorEditions.ensureTools(id!, async (plan) => {
+            // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
+            // pinned, profile-local setup runs without asking, as a reviewed Get does.
+            if (
+              authorized &&
+              (action === "editorInstall" || action === "editorPrepare") &&
+              editorSourceById(plan.appId)
+            ) {
+              if (disposed) return false;
+              reportPreparing();
+              return true;
+            }
             const showApproval =
               !disposed &&
               owner &&
