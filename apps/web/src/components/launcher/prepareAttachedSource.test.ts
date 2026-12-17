@@ -1,0 +1,175 @@
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId, RunId, MessageId, ProjectId } from "@t3tools/contracts";
+import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
+import { appViewContextForSend } from "~/lib/appViewContext";
+import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
+import { editorFeatureTarget } from "./editorFeatureRequest";
+import { prepareAttachedSource } from "./prepareAttachedSource";
+import { latestSourceTurn, preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
+
+const state = vi.hoisted(() => ({ app: "", source: vi.fn(), shell: vi.fn(), local: vi.fn() }));
+vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source: state.source }));
+vi.mock("./library", () => ({
+  t3App: { id: "t3", name: "T3" },
+  activeEditorChat: () => state.app,
+  visibleChatEditor: () => state.app,
+  subscribeActiveEditor: () => () => {},
+}));
+vi.mock("~/composerDraftStore", () => ({}));
+vi.mock("~/state/entities", () => ({
+  readThreadShell: state.shell,
+  readProject: () => ({ workspaceRoot: "/chat" }),
+}));
+vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: { get: state.local } }));
+vi.mock("~/state/primaryEnvironment", () => ({ localEnvironmentIdAtom: {} }));
+vi.mock("~/state/session", () => ({ readEnvironmentScope: () => true }));
+vi.mock("@agent-native/shell", () => ({
+  effectiveWorkspaceAppMode: () => "panel",
+  peekWorkspaceAppView: () => null,
+}));
+
+const ref = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
+const projectId = ProjectId.make("project");
+const runId = RunId.make("run");
+const shell = {
+  projectId,
+  runtime: { activeRunId: runId },
+  interactionMode: "default",
+  runtimeMode: "auto",
+};
+const request = (appId: string, message: string) => ({
+  operation: "prepareSource" as const,
+  appId,
+  projectId,
+  runId,
+  messageId: MessageId.make(message),
+});
+const visible = () => true;
+const open = (app: string) => {
+  state.app = app;
+  showThreadTab(scopedThreadKey(ref), `editor:${app}`, true);
+};
+beforeEach(() => {
+  useLauncherThreads.setState(new Map(), true);
+  state.shell.mockReturnValue(shell);
+  state.local.mockReturnValue(ref.environmentId);
+  state.source.mockReset();
+});
+
+it.each([
+  [
+    "excalidraw",
+    "Simplify the More tools button on this canvas. Replace the icon with the word Options and give it 6 px rounded corners. Keep the same action and leave the drawing alone.",
+  ],
+  ["posthog", "Restyle the dashboard controls"],
+  ["t3", "Compact T3 sidebar rows"],
+  ["photocraft", "Flatten the raised buttons"],
+])(
+  "prepares %s in the original turn and rechecks its checkout on a follow-up",
+  async (id, prompt) => {
+    open(id);
+    const workspace = "/managed/" + id;
+    state.source
+      .mockResolvedValueOnce({ workspace })
+      .mockResolvedValue({ draftDigest: "", proposalStamp: "saved" });
+    for (const [turn, text] of [prompt, "A little flatter"].entries()) {
+      expect(editorFeatureTarget(id, text)).toBeUndefined();
+      const view = appViewContextForSend(text, null, "chat", new Set(), {
+        editor: { id, name: id, source: false, canPrepareSource: true },
+      })!;
+      expect(view.record.payload).toMatchObject({ appId: id, sourceEditor: "attached" });
+      const projected = projectUserMessageForProvider({
+        text: text + " " + view.reference,
+        context: { version: 1, records: [view.record] },
+      });
+      expect(projected).toContain("agent_native_prepare_source");
+      const input = { ...request(id, id + turn), runId: RunId.make("run:" + turn) };
+      state.shell.mockReturnValue({ ...shell, runtime: { activeRunId: input.runId } });
+      expect(await prepareAttachedSource(ref, input, visible)).toEqual({ workspace });
+      expect(await prepareAttachedSource(ref, input, visible)).toEqual({ workspace });
+      expect(latestSourceTurn(id, workspace, ref.threadId)?.messageId).toBe(input.messageId);
+      expect(latestSourceTurn(id, workspace, "other-chat")).toBeNull();
+      expect(sourceBaseline(input.messageId, id, workspace)).toMatchObject({
+        digest: "",
+        stamp: "saved",
+      });
+    }
+    expect(state.source.mock.calls.map(([input]) => input)).toEqual([
+      id === "t3" ? { action: "prepare" } : { action: "editorPrepare", id },
+      { action: "sourceDraft", id, workspace },
+      { action: "sourceDraft", id, workspace },
+    ]);
+  },
+);
+
+it("retains content tools and does not acquire source just by attaching a board", () => {
+  const view = appViewContextForSend("Draw a circle", null, "board", new Set(), {
+    editor: {
+      id: "excalidraw",
+      name: "Excalidraw",
+      source: false,
+      canPrepareSource: true,
+      prepareCreateTarget: () => ({ target: "board", activate: vi.fn() }),
+    },
+  });
+  expect(view?.record.payload).toMatchObject({
+    createTarget: "board",
+    note: expect.stringContaining("agent_native_create_content"),
+  });
+  expect(state.source).not.toHaveBeenCalled();
+});
+
+it("keeps cancellation final for the message and leaves existing work alone on retry", async () => {
+  open("figcraft");
+  const cancelled = request(state.app, "cancel");
+  state.source.mockResolvedValueOnce({ setupIssue: "cancelled" });
+  expect(await prepareAttachedSource(ref, cancelled, visible)).toEqual({ reason: "cancelled" });
+  expect(await prepareAttachedSource(ref, cancelled, visible)).toEqual({ reason: "cancelled" });
+  expect(state.source).toHaveBeenCalledOnce();
+  state.source
+    .mockResolvedValueOnce({ workspace: "/managed/figcraft" })
+    .mockResolvedValueOnce({ draftDigest: "older" });
+  expect(await prepareAttachedSource(ref, request(state.app, "retry"), visible)).toEqual({
+    reason: "dirty",
+  });
+  expect(preparedSourceWorkspace("retry", state.app)).toBeNull();
+});
+
+it("refuses the wrong editor, project, run, environment, mode and a competing conversation", async () => {
+  open("figcraft");
+  const input = request(state.app, "guarded");
+  expect(await prepareAttachedSource(ref, input, () => false)).toEqual({ reason: "stale" });
+  expect(await prepareAttachedSource(ref, { ...input, appId: "t3" }, visible)).toEqual({
+    reason: "stale",
+  });
+  for (const change of [
+    { projectId: "other" },
+    { runtime: null },
+    { interactionMode: "plan" },
+    { runtimeMode: "approval-required" },
+    { worktreePath: "/other" },
+  ]) {
+    state.shell.mockReturnValueOnce({ ...shell, ...change });
+    expect(await prepareAttachedSource(ref, input, visible)).toEqual({ reason: "stale" });
+  }
+  state.local.mockReturnValueOnce("remote");
+  expect(await prepareAttachedSource(ref, input, visible)).toEqual({ reason: "stale" });
+  showThreadTab(
+    scopedThreadKey({ ...ref, threadId: ThreadId.make("second") }),
+    "editor:figcraft",
+    true,
+  );
+  expect(await prepareAttachedSource(ref, input, visible)).toEqual({ reason: "busy" });
+  expect(state.source).not.toHaveBeenCalled();
+});
+
+it("does not acquire a checkout after the active tab changes during setup", async () => {
+  open("figcraft");
+  state.source.mockResolvedValueOnce({ workspace: "/managed/figcraft" });
+  const pending = prepareAttachedSource(ref, request(state.app, "switched"), visible);
+  open("t3");
+  expect(await pending).toEqual({ reason: "stale" });
+  expect(state.source).toHaveBeenCalledOnce();
+  expect(preparedSourceWorkspace("switched", "figcraft")).toBeNull();
+});

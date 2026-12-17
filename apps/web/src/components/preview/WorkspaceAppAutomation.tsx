@@ -30,13 +30,18 @@ import {
 import { captureVisibleApp } from "./captureVisibleApp";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
+import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
 import {
   acquireById,
   visibleChatEditor,
   visibleSourceWorkspace,
   waitForModLoaded,
 } from "../launcher/library";
-import { latestSourceTurn, preparedSourceCheckout } from "../launcher/sourceTurn";
+import {
+  latestSourceTurn,
+  preparedSourceCheckout,
+  settledSourceTurns,
+} from "../launcher/sourceTurn";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -50,6 +55,8 @@ import {
   AppAcquireRequest,
   AppImportRequest,
   EditorApplySourceRequest,
+  EditorPrepareSourceRequest,
+  ThreadId,
   EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
@@ -79,6 +86,7 @@ const decodeInput = Schema.decodeUnknownSync(
     GitContextRequest,
     EditorChartReadRequest,
     EditorApplySourceRequest,
+    EditorPrepareSourceRequest,
     Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
     Schema.Struct({
       app: Schema.String,
@@ -148,6 +156,12 @@ export function WorkspaceAppAutomation({
               // Bound to the shared diff's conversation, not to the visible thread: the server only
               // asks for the conversation it bound to the calling discussion.
               response = await readSharedGit(input.conversationId);
+            } else if (input.operation === "prepareSource") {
+              response = await prepareAttachedSource(
+                { environmentId, threadId: ThreadId.make(request.threadId) },
+                input,
+                () => !disposed && isVisible(request.threadId),
+              );
             } else if (input.operation === "applySource") {
               // Builds the visible side chat's checkout (its mod workspace, or the checkout this
               // chat's first turn prepared) only when this chat's latest turn started clean;
@@ -156,6 +170,7 @@ export function WorkspaceAppAutomation({
               const id = visibleThread ? visibleChatEditor() : null;
               const workspace =
                 id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
+              if (id && workspace) await settledSourceTurns();
               const turn =
                 id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
               const built =
