@@ -1,0 +1,201 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned Code OSS manifest and explicit project folder store.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  CODE_SERVER_SESSION_COOKIE,
+  CODE_SERVER_VERSION,
+  OPEN_VSX_GALLERY,
+  codeServer,
+  codeServerSessionHash,
+} from "./codeServer.ts";
+import { createCodeServerProjectStore, validateProjectFolder } from "./codeServerProject.ts";
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string) {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs.splice(0).map((dir) => NodeFSP.rm(dir, { recursive: true, force: true })),
+  );
+});
+
+describe("codeServer manifest", () => {
+  it("pins upstream coder/code-server v4.150.0 with no Microsoft branding or Marketplace", () => {
+    expect(codeServer.id).toBe("code-server");
+    expect(codeServer.name).toBe("Code OSS");
+    expect(codeServer.version).toBe(CODE_SERVER_VERSION);
+    expect(codeServer.repo).toBe("https://github.com/coder/code-server");
+    expect(codeServer.license).toBe("MIT");
+    expect(codeServer.release.arm64.url).toContain(
+      `code-server-${CODE_SERVER_VERSION}-macos-arm64.tar.gz`,
+    );
+    expect(codeServer.release.x64.url).toContain(
+      `code-server-${CODE_SERVER_VERSION}-macos-amd64.tar.gz`,
+    );
+    expect(codeServer.release.arm64.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(codeServer.release.x64.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(codeServer.release.arm64.entrySha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(codeServer.release.arm64.teamId).toBeUndefined();
+    expect(codeServer.release.x64.teamId).toBeUndefined();
+  });
+
+  it("isolates socket, profile, auth cookie, Open VSX and explicit project folder", () => {
+    const context = {
+      socket: "/tmp/anw-1234/s",
+      profile: "/private/profile/code-server",
+      secret: "per-launch-secret-1",
+      project: "/Users/example/Projects/my-app",
+    };
+    const args = codeServer.run.args(context);
+    expect(args).toContain("--socket");
+    expect(args).toContain(context.socket);
+    expect(args).toContain("--socket-mode");
+    expect(args).toContain("0600");
+    expect(args).toContain("--session-socket");
+    expect(args).toContain("/tmp/anw-1234/ipc.sock");
+    expect(args).toContain("--auth");
+    expect(args).toContain("password");
+    expect(args).toContain("--user-data-dir");
+    expect(args).toContain("/private/profile/code-server/user-data");
+    expect(args).toContain("--extensions-dir");
+    expect(args).toContain("/private/profile/code-server/extensions");
+    expect(args).toContain("--config");
+    expect(args).toContain("/private/profile/code-server/config/config.yaml");
+    expect(args).toContain("--disable-telemetry");
+    expect(args).toContain("--disable-update-check");
+    expect(args).toContain("--disable-getting-started-override");
+    expect(args).toContain("--disable-proxy");
+    expect(args).toContain("--ignore-last-opened");
+    expect(args).toContain("--app-name");
+    expect(args).toContain("Code OSS");
+    expect(args.at(-1)).toBe(context.project);
+
+    const env = codeServer.run.env?.(context);
+    const expectedHash = codeServerSessionHash(context.secret);
+    expect(env?.HASHED_PASSWORD).toBe(expectedHash);
+    expect(env?.HASHED_PASSWORD).toMatch(/^[a-f0-9]{64}$/);
+    expect(env?.HASHED_PASSWORD).not.toContain("$argon");
+    expect(codeServerSessionHash("per-launch-secret-2")).not.toBe(expectedHash);
+    expect(env?.DO_NOT_TRACK).toBe("1");
+
+    const gallery = JSON.parse(env?.EXTENSIONS_GALLERY ?? "{}");
+    expect(gallery).toEqual(OPEN_VSX_GALLERY);
+    expect(JSON.stringify(gallery)).not.toMatch(/visualstudio\.com|microsoft\.com/i);
+
+    expect(codeServer.run.upstreamHeaders?.(context)).toEqual({
+      cookie: `${CODE_SERVER_SESSION_COOKIE}=${expectedHash}`,
+    });
+    expect(codeServer.run.hiddenCookies).toEqual([CODE_SERVER_SESSION_COOKIE]);
+    expect(codeServer.run.startPath?.(context)).toBe(
+      `/?folder=${encodeURIComponent(context.project)}`,
+    );
+    expect(
+      codeServer.run.startPath?.({
+        socket: context.socket,
+        profile: context.profile,
+        secret: context.secret,
+      }),
+    ).toBe("/");
+    expect(codeServer.run.websockets).toBe(true);
+    expect(codeServer.run.ready).toBe("/healthz");
+  });
+
+  it("limits guest extra reach to real Open VSX and same-origin blob workers", () => {
+    expect(codeServer.guest).toEqual({
+      allowedReadOrigins: ["https://open-vsx.org"],
+      blobUrls: true,
+    });
+  });
+
+  it("ships two reversible starter mods with gateway-safe ids and valid JS", () => {
+    expect(codeServer.mods).toHaveLength(2);
+    for (const mod of codeServer.mods ?? []) {
+      expect(mod.id).toMatch(/^[a-z0-9-]+$/);
+      expect(mod.name.length).toBeGreaterThan(0);
+      expect(mod.description.length).toBeGreaterThan(0);
+      expect(mod.script || mod.style).toBeTruthy();
+      if (mod.script) {
+        expect(() => new Function(mod.script!)).not.toThrow();
+      }
+    }
+    const askMod = codeServer.mods?.find((mod) => mod.id === "ask-selection");
+    expect(askMod?.script).toContain("stopImmediatePropagation()");
+    expect(askMod?.script).toContain(".selected-text");
+    expect(askMod?.script).toContain('addEventListener("mousedown"');
+    const focusMod = codeServer.mods?.find((mod) => mod.id === "focus-workbench");
+    expect(focusMod?.script).toContain("stopImmediatePropagation()");
+  });
+});
+
+describe("codeServerProject store", () => {
+  it("never exposes any folder automatically before an explicit pick", async () => {
+    const root = await makeTempDir("code-oss-root-");
+    const pick = vi.fn(async () => undefined);
+    const store = createCodeServerProjectStore(root, pick);
+    expect(await store.current()).toBeUndefined();
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it("rejects home directory, system roots, relative paths and files", async () => {
+    const fakeHome = await makeTempDir("code-oss-home-");
+    const file = NodePath.join(fakeHome, "README.md");
+    await NodeFSP.writeFile(file, "hello");
+
+    await expect(validateProjectFolder("/", fakeHome)).rejects.toThrow(/specific project folder/i);
+    await expect(validateProjectFolder("/Users", fakeHome)).rejects.toThrow(
+      /specific project folder/i,
+    );
+    await expect(validateProjectFolder(fakeHome, fakeHome)).rejects.toThrow(
+      /specific project folder/i,
+    );
+    await expect(validateProjectFolder("relative/path", fakeHome)).rejects.toThrow(/absolute/i);
+    await expect(validateProjectFolder(file, fakeHome)).rejects.toThrow(/not a file/i);
+  });
+
+  it("persists a picked project, handles cancel cleanly, and supports switch/clear", async () => {
+    const root = await makeTempDir("code-oss-store-");
+    const fakeHome = await makeTempDir("code-oss-user-");
+    const repoA = NodePath.join(fakeHome, "repo-a");
+    const repoB = NodePath.join(fakeHome, "repo-b");
+    await NodeFSP.mkdir(repoA);
+    await NodeFSP.mkdir(repoB);
+
+    const pick = vi
+      .fn<() => Promise<string | undefined>>()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(repoA)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(repoB);
+    const store = createCodeServerProjectStore(root, pick, fakeHome);
+
+    // First open cancelled: no project saved and no error thrown.
+    expect(await store.ensure()).toBeUndefined();
+    expect(await store.current()).toBeUndefined();
+
+    // First real pick saves and reuses on subsequent ensure().
+    const chosenA = await store.ensure();
+    expect(chosenA).toBe(await NodeFSP.realpath(repoA));
+    expect(await store.ensure()).toBe(chosenA);
+    expect(pick).toHaveBeenCalledTimes(2);
+
+    // Cancelled switch preserves existing folder.
+    expect(await store.pick()).toEqual({ cancelled: true, project: chosenA });
+    expect(await store.current()).toBe(chosenA);
+
+    // Explicit switch replaces folder.
+    const chosenB = await NodeFSP.realpath(repoB);
+    expect(await store.pick()).toEqual({ cancelled: false, project: chosenB });
+    expect(await store.current()).toBe(chosenB);
+
+    // Clear removes the saved choice so next open asks again.
+    await store.clear();
+    expect(await store.current()).toBeUndefined();
+  });
+});

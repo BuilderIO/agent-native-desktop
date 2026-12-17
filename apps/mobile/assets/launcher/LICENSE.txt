@@ -117,6 +117,12 @@ memos.png
 The unmodified Memos application icon (MIT). See "Store screenshots and app icons" in
 the desktop credits for the source and notice.
 
+code-server.png
+The unmodified code-server maskable icon from coder/code-server v4.150.0 (MIT).
+Copyright (c) 2019 Coder Technologies, Inc. and contributors
+https://github.com/coder/code-server/blob/v4.150.0/src/browser/media/pwa-icon-maskable-192.png
+Identifies Code OSS powered by coder/code-server. Not affiliated with Microsoft or Coder.
+
 artcraft.png, jspaint.png, notecraft.png and solidcraft.png
 Rasterized from the corresponding desktop launcher artwork in
 apps/web/src/components/launcher/icons/hosted/ for mobile display.

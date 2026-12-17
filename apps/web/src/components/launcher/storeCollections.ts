@@ -35,7 +35,16 @@ const collections = [
   {
     id: "development",
     title: msg("Developer tools"),
-    apps: ["merge-2", "opencode", "t3", "drawdb", "plannotator", "jsoncrack", "marimo"],
+    apps: [
+      "code-server",
+      "merge-2",
+      "opencode",
+      "t3",
+      "drawdb",
+      "plannotator",
+      "jsoncrack",
+      "marimo",
+    ],
   },
   {
     id: "data",

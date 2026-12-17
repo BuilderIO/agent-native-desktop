@@ -33,7 +33,7 @@ const threadRoute = {
   params: { environmentId: "local", threadId: "mention-thread" },
 };
 
-it.each(["figcraft", "photo-copy-3", "dbeaver", "appflowy", "agent-native-git"])(
+it.each(["figcraft", "photo-copy-3", "dbeaver", "appflowy", "agent-native-git", "code-server"])(
   "shows the mention chat beside the %s editor",
   async (id) => {
     setEditor(id);

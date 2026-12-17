@@ -140,6 +140,17 @@ const desktopTools = [
     source: "https://github.com/usememos/memos",
   },
   {
+    id: "code-server",
+    name: "Code OSS",
+    category: "Developer tools",
+    get summary() {
+      return m(
+        msg("Edit a local project in Code OSS with Open VSX extensions and a private profile."),
+      );
+    },
+    source: "https://github.com/coder/code-server",
+  },
+  {
     id: "markmap",
     name: "Markmap",
     category: "Diagrams",

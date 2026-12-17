@@ -56,6 +56,7 @@ import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
+import { CodeServerActions } from "./CodeServerActions";
 import { EditorFrame } from "./FigcraftTabs";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
@@ -473,12 +474,21 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     <DBeaverSurface visible={show && !listing && active === app.id} />
                   )
                 ) : isAppTab(app.id) ? (
-                  <AppTab
-                    key={editions[app.id] ?? 0}
-                    id={app.id}
-                    name={app.name}
-                    visible={show && !listing && !pickerOpen && active === app.id}
-                  />
+                  <>
+                    {app.id === "code-server" ? (
+                      <CodeServerActions
+                        actionsHost={localAppActions}
+                        visible={show && !listing && !pickerOpen && active === app.id}
+                        onReload={() => void reloadEdition(app.id)}
+                      />
+                    ) : null}
+                    <AppTab
+                      key={editions[app.id] ?? 0}
+                      id={app.id}
+                      name={app.name}
+                      visible={show && !listing && !pickerOpen && active === app.id}
+                    />
+                  </>
                 ) : app.id === "excalidraw" ? (
                   <ExcalidrawEditions
                     pending={pendingMods}

@@ -4720,15 +4720,6 @@
     },
     " app was closed"
   ],
-  "705cf2b2ee4e0e42": [
-    "The ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " app left its page and was stopped"
-  ],
   "796b81c4875c4feb": [
     "The ",
     {
@@ -4743,6 +4734,15 @@
       "v": "v"
     },
     " server on this environment. Update the server to use it."
+  ],
+  "705cf2b2ee4e0e42": [
+    "The ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " app left its page and was stopped"
   ],
   "5ef18e4d39b398bf": [
     "Unable to load the ",
@@ -5931,6 +5931,7 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "Connect your own AI provider and let OpenCode work on a local project.",
   "e90b89937ff730e5": "Capture quick notes and thoughts in a private notebook on this Mac.",
+  "da76cda382942f30": "Edit a local project in Code OSS with Open VSX extensions and a private profile.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",

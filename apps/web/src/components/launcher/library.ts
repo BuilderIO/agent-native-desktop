@@ -137,6 +137,20 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const codeServerApp: ArtcraftApp = {
+  id: "code-server",
+  name: "Code OSS",
+  get summary() {
+    return m(
+      msg("Edit a local project in Code OSS with Open VSX extensions and a private profile."),
+    );
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/coder/code-server",
+};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -212,6 +226,7 @@ export const editors = [
   skylineApp,
   opencodeApp,
   memosApp,
+  codeServerApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -1125,7 +1140,7 @@ export async function acquire(
                 ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
               })
             : null;
-    if (prerequisite && guest && (guest.setupIssue || !guest.version)) {
+    if (guest?.cancelled || (prerequisite && guest && (guest.setupIssue || !guest.version))) {
       patch({ busy: null });
       return;
     }

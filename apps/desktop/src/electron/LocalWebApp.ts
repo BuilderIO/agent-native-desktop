@@ -10,6 +10,7 @@ import { bindAppGateway } from "./AppGateway.ts";
 import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
 import type { LocalWebLaunchContext, LocalWebManifest, LocalWebMod } from "./LocalWebManifest.ts";
+import { spawnLocalWebProcess } from "./LocalWebProcess.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
 
@@ -207,6 +208,28 @@ async function readEnabled(root: string, mods: readonly LocalWebMod[]) {
   }
 }
 
+export async function stopLocalWebRuntime(options: {
+  readonly name: string;
+  readonly closeGateway?: () => Promise<void>;
+  readonly stopProcess: () => Promise<boolean>;
+  readonly removeSockets: () => Promise<void>;
+}): Promise<void> {
+  let gatewayError: unknown;
+  try {
+    await options.closeGateway?.();
+  } catch (error) {
+    gatewayError = error;
+  }
+  const stopped = await options.stopProcess();
+  if (!stopped) {
+    throw gatewayError !== undefined
+      ? new Error(`Could not stop ${options.name} cleanly.`, { cause: gatewayError })
+      : new Error(`Could not stop ${options.name} cleanly.`);
+  }
+  await options.removeSockets();
+  if (gatewayError !== undefined) throw gatewayError;
+}
+
 export interface LocalWebAppOptions {
   readonly project?: () => Promise<string | undefined>;
 }
@@ -249,37 +272,26 @@ export function createLocalWebApp(
         throw error;
       }
       // The app never prints through us: its output could carry the launch secret.
-      const child = NodeChildProcess.spawn(tool, [...manifest.run.args(context)], {
+      const serverProcess = spawnLocalWebProcess(tool, [...manifest.run.args(context)], {
         cwd: profile,
-        stdio: "ignore",
         env: { ...env, ...manifest.run.env?.(context) },
-      });
-      let failed = false;
-      const exited = new Promise<void>((resolve) => {
-        child.once("error", () => {
-          failed = true;
-          resolve();
-        });
-        child.once("exit", () => resolve());
       });
       let gatewayClose: (() => Promise<void>) | undefined;
       async function stop() {
-        await gatewayClose?.();
-        if (child.exitCode === null && child.signalCode === null) {
-          child.kill("SIGTERM");
-          // @effect-diagnostics-next-line globalTimers:off -- Force only the owned process after its graceful shutdown window.
-          const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
-          await exited;
-          clearTimeout(timer);
-        }
-        await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
+        const closeGateway = gatewayClose;
+        gatewayClose = undefined;
+        await stopLocalWebRuntime({
+          name: manifest.name,
+          ...(closeGateway ? { closeGateway } : {}),
+          stopProcess: serverProcess.stop,
+          removeSockets: () => NodeFSP.rm(sockets.folder, { recursive: true, force: true }),
+        });
       }
       try {
         const ready = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
         for (;;) {
           ready.throwIfAborted();
-          if (failed || child.exitCode !== null || child.signalCode !== null)
-            throw new Error("exited");
+          if (serverProcess.hasExited()) throw new Error("exited");
           if (await ping(sockets.socket, manifest.run.ready, ready)) break;
           // @effect-diagnostics-next-line globalTimers:off -- Poll the starting child until it answers.
           await new Promise((resolve) => setTimeout(resolve, 150));
@@ -301,16 +313,17 @@ export function createLocalWebApp(
           }),
         );
         gatewayClose = gateway.close;
-        if (signal.aborted) {
-          await stop();
-          signal.throwIfAborted();
-        }
+        signal.throwIfAborted();
         return {
           origin: gateway.origin,
           url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
           version: manifest.version,
-          exited,
-          guest: { storage, headers: { [LOCAL_WEB_TOKEN_HEADER]: token } },
+          exited: serverProcess.exited,
+          guest: {
+            storage,
+            headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
+            ...manifest.guest,
+          },
           stop,
         };
       } catch (error) {

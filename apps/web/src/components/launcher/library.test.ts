@@ -741,6 +741,21 @@ it("keeps Get hidden for a local web app until it can be edited, and still opens
   expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "memos" });
 });
 
+it("keeps Code OSS Get gated and cancels open cleanly when the project picker is dismissed", async () => {
+  setup();
+  const source = vi.fn(async () => ({ cancelled: true }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  const library = await import("./library");
+  const code = library.editors.find((app) => app.id === "code-server")!;
+  expect(code).toBeDefined();
+  expect(library.isAppTab(code.id)).toBe(true);
+  expect(library.canLaunch(code)).toBe(true);
+  expect(library.canGet(code)).toBe(false);
+  await library.acquire(code, "open");
+  expect(source.mock.calls).toEqual([[{ action: "open", id: "code-server" }]]);
+  expect(library.activeEditor()).toBeNull();
+});
+
 it("offers Intel Mac tabs independently of the ARM-only guest and native bundles", async () => {
   setup();
   vi.stubGlobal("launcherPackages", {

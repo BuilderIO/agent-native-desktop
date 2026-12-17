@@ -11,6 +11,7 @@ import {
   localWebEnv,
   privateSocketDirectory,
   seedProfileFiles,
+  stopLocalWebRuntime,
 } from "./LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER } from "./LocalWebGateway.ts";
 import type { LocalWebManifest } from "./LocalWebManifest.ts";
@@ -85,7 +86,12 @@ const start = (app = createLocalWebApp(base, manifest)) =>
       start(signal: AbortSignal): Promise<{
         origin: string;
         url: string;
-        guest: { storage: string; headers: Record<string, string> };
+        guest: {
+          storage: string;
+          headers: Record<string, string>;
+          allowedReadOrigins?: readonly string[];
+          blobUrls?: boolean;
+        };
         stop(): Promise<void>;
       }>;
     }
@@ -292,4 +298,62 @@ it("seeds profile files once, keeps the person's edits, and never follows a link
   } finally {
     await NodeFSP.rm(profile, { recursive: true, force: true });
   }
+});
+
+it("forwards opt-in manifest guest allowlist and blob settings to the isolated tab", async () => {
+  const withGuest: LocalWebManifest = {
+    ...manifest,
+    guest: { allowedReadOrigins: ["https://open-vsx.org"], blobUrls: true },
+  };
+  const app = createLocalWebApp(base, withGuest);
+  const started = await start(app);
+  expect(started.guest.allowedReadOrigins).toEqual(["https://open-vsx.org"]);
+  expect(started.guest.blobUrls).toBe(true);
+});
+
+it("still stops the process and removes sockets when closing the gateway throws", async () => {
+  const stopProcess = vi.fn(async () => true);
+  const removeSockets = vi.fn(async () => {});
+  await expect(
+    stopLocalWebRuntime({
+      name: "Code OSS",
+      closeGateway: async () => {
+        throw new Error("gateway close failed");
+      },
+      stopProcess,
+      removeSockets,
+    }),
+  ).rejects.toThrow("gateway close failed");
+  expect(stopProcess).toHaveBeenCalledTimes(1);
+  expect(removeSockets).toHaveBeenCalledTimes(1);
+});
+
+it("surfaces failed process shutdown without removing active socket state", async () => {
+  const gatewayError = new Error("gateway close failed");
+  const stopProcess = vi.fn(async () => false);
+  const removeSockets = vi.fn(async () => {});
+
+  await expect(
+    stopLocalWebRuntime({
+      name: "Code OSS",
+      closeGateway: async () => {},
+      stopProcess,
+      removeSockets,
+    }),
+  ).rejects.toThrow("Could not stop Code OSS cleanly.");
+  expect(removeSockets).not.toHaveBeenCalled();
+
+  const failure = await stopLocalWebRuntime({
+    name: "Code OSS",
+    closeGateway: async () => {
+      throw gatewayError;
+    },
+    stopProcess,
+    removeSockets,
+  }).catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).message).toBe("Could not stop Code OSS cleanly.");
+  expect((failure as Error & { cause?: unknown }).cause).toBe(gatewayError);
+  expect(stopProcess).toHaveBeenCalledTimes(2);
+  expect(removeSockets).not.toHaveBeenCalled();
 });

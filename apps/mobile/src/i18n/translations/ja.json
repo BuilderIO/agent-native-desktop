@@ -4706,14 +4706,6 @@
     },
     " アプリが閉じられました"
   ],
-  "705cf2b2ee4e0e42": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " アプリがページを離れたため停止しました"
-  ],
   "796b81c4875c4feb": [
     {
       "i": 1,
@@ -4727,6 +4719,14 @@
       "v": "v"
     },
     " サーバーが必要です。使うにはサーバーを更新してください。"
+  ],
+  "705cf2b2ee4e0e42": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " アプリがページを離れたため停止しました"
   ],
   "5ef18e4d39b398bf": [
     {
@@ -5902,6 +5902,7 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "自分の AI プロバイダーを接続して、OpenCode にローカルプロジェクトで作業させましょう。",
   "e90b89937ff730e5": "このMacのプライベートなノートに、メモやアイデアをすばやく残せます。",
+  "da76cda382942f30": "Open VSX 拡張機能とプライベートプロファイルでローカルプロジェクトを Code OSS で編集します。",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",

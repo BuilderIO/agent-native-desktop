@@ -958,6 +958,31 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Add a progress marker to the review panel with a reversible mod."),
     ],
   ],
+  "code-server": [
+    [
+      msg("Full code editor in a tab"),
+      msg(
+        "Edit code with syntax highlighting, multi-file search, Git diffs and an integrated terminal directly inside Agent Native.",
+      ),
+      msg("Switch project folders at any time from the tab bar without exposing your home folder."),
+    ],
+    [
+      msg("Open VSX and private profile"),
+      msg(
+        "Install community extensions from Open VSX into an isolated profile that stays separate from any editor already on your Mac.",
+      ),
+      msg("Telemetry, update checks and Microsoft Marketplace connections are turned off."),
+    ],
+    [
+      msg("Working in Agent Native"),
+      msg(
+        "Runs the pinned coder/code-server release over a private local socket behind a per-launch gateway.",
+      ),
+      msg(
+        "Use optional reversible mods to send selections to a local assistant or dim extra chrome.",
+      ),
+    ],
+  ],
   orca: [
     [
       msg("Parallel development"),

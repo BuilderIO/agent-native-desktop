@@ -224,6 +224,9 @@ const descriptions: Readonly<Record<string, string>> = {
   opencode: msg(
     "OpenCode is an open-source coding agent. Connect your own AI provider, point it at a project and follow its work in sessions you can review. This is an unofficial edition: Agent Native runs the published OpenCode server and web app on your Mac.",
   ),
+  "code-server": msg(
+    "Code OSS is a full open-source code editor powered by coder/code-server, running directly in an Agent Native tab with its file tree, terminal, Git tools and Open VSX extensions. It keeps its own private profile, opens only the project folder you explicitly choose, and never connects to Microsoft's Marketplace or accounts. Optional reversible mods let you copy selections for a local assistant or focus the workbench. This is an unofficial local edition and is not affiliated with Microsoft or Coder.",
+  ),
   orca: msg(
     "Orca is a desktop workspace for running several coding agents in parallel. Give each task its own branch, terminal and conversation, then move between them to check progress. It’s useful when you want to keep building a feature while another agent investigates a bug.",
   ),

@@ -78,6 +78,10 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
       case "local":
+        if ("id" in app && app.id === "code-server")
+          return gt(
+            "Opens only the project folder you choose, with a private profile and Open VSX extensions. No Microsoft account or Marketplace.",
+          );
         return gt(
           "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
         );

@@ -61,6 +61,13 @@ The logo identifies the listed software. No endorsement or trademark license is 
 Agent Native runs the OpenCode 2.5.1 release, source pinned at
 https://github.com/anomalyco/opencode/tree/d98c6c183c72d0f9aa66108721b2a27c04936df2
 
+Code OSS powered by coder/code-server (MIT), unmodified pwa-icon-maskable-192.png from v4.150.0
+Copyright (c) 2019 Coder Technologies, Inc. and contributors
+https://github.com/coder/code-server/blob/v4.150.0/src/browser/media/pwa-icon-maskable-192.png
+The icon identifies the listed open-source software. No endorsement or trademark license is implied.
+Unofficial local edition; not affiliated with Microsoft Corporation or Coder Technologies, Inc.
+Agent Native runs the pinned coder/code-server v4.150.0 release with Open VSX extensions.
+
 Original examples
 Agent Native workspaces and mod comparisons use synthetic documents and QA data.
 T3 guest and mod captures use a disposable workspace at base 38bf07b48706.

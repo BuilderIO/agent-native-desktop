@@ -425,7 +425,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
           </>
         )}
       </AppHistory>
-      {current && isLocalApp(current) && !pickerOpen && (
+      {current && (isLocalApp(current) || current.id === "code-server") && !pickerOpen && (
         <div ref={localAppActions} className="contents" />
       )}
       {(selected || sideChat || supportsChat) && (

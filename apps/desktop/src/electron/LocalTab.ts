@@ -16,14 +16,42 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly allowedReadOrigins?: readonly string[];
+  readonly blobUrls?: boolean;
 }
 
 export function createLocalTab(origin: string, preload?: string, guest?: LocalGuest) {
   if (localAppOrigin(origin) !== origin) throw new Error("Expected a loopback origin.");
   const socketOrigin = origin.replace("http:", "ws:");
+  const readOrigins = new Set(
+    (guest?.allowedReadOrigins ?? []).flatMap((entry) => {
+      const parsed = URL.parse(entry);
+      return parsed && parsed.protocol === "https:" && !parsed.username && !parsed.password
+        ? [parsed.origin]
+        : [];
+    }),
+  );
+  const allowBlob = guest?.blobUrls === true;
   return isolatedView(
     (url) => localAppOrigin(url) === origin,
-    (url) => url.origin === origin || url.origin === socketOrigin || url.protocol === "data:",
+    (url, method) => {
+      if (url.protocol === "data:") return true;
+      if (url.protocol === "blob:") return allowBlob && url.origin === origin;
+      if (
+        (url.protocol === "http:" && url.origin === origin) ||
+        (url.protocol === "ws:" && url.origin === socketOrigin)
+      )
+        return true;
+      if (
+        (method === "GET" || method === "HEAD") &&
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        readOrigins.has(url.origin)
+      )
+        return true;
+      return false;
+    },
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),

@@ -5,10 +5,11 @@ import {
   type LocalWebAppOptions,
 } from "../LocalWebApp.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
+import { codeServer } from "./codeServer.ts";
 import { memos } from "./memos.ts";
 
 // One line per app. A manifest is all a new local web app needs.
-const localWebManifests: readonly LocalWebManifest[] = [memos];
+const localWebManifests: readonly LocalWebManifest[] = [memos, codeServer];
 
 export type LocalWebAction = "localWebMods" | "localWebSetMod" | "localWebRemove";
 
