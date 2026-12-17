@@ -16,10 +16,12 @@ function fitTitle(node: HTMLSpanElement | null) {
       node.style.fontSize = size + "px";
     }
   }
-  let width = 0;
-  const stop = observeResize(node, ([entry]) => {
-    if (!entry || width === entry.contentRect.width) return;
-    width = entry.contentRect.width;
+  // Settle the initial row heights before the parent restores its scroll position.
+  let width = node.clientWidth;
+  fit();
+  const stop = observeResize(node, () => {
+    if (width === node.clientWidth) return;
+    width = node.clientWidth;
     fit();
   });
   document.fonts.addEventListener("loadingdone", fit);

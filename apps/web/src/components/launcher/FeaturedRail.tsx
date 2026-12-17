@@ -35,15 +35,16 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
   return result;
 }
 
-// One random start per mount. Tests and reduced-motion users keep the curated order.
-export function usePromoShuffle() {
+// A return from an app resumes the same shelves, including their order and height.
+export function usePromoShuffle(previousSeed?: number) {
   const [seed] = useState(() =>
     import.meta.env.MODE === "test" || reducedMotion()
       ? undefined
-      : Math.floor(Math.random() * 2 ** 32),
+      : (previousSeed ?? Math.floor(Math.random() * 2 ** 32)),
   );
-  return <T,>(items: readonly T[]): readonly T[] =>
+  const shuffle = <T,>(items: readonly T[]): readonly T[] =>
     seed === undefined ? items : shuffled(items, seed);
+  return { seed, shuffle };
 }
 
 function scrollBySlot(track: HTMLElement, direction: number) {

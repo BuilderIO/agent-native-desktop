@@ -119,6 +119,7 @@ type StoreTab = "discover" | "apps" | "mods" | "installed";
 type StoreSort = "category" | "stars" | "name";
 type StorePosition = {
   appId: string;
+  seed: number | undefined;
   catalog: string;
   tab: StoreTab;
   sort: StoreSort;
@@ -734,7 +735,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     hasSource && (page === "store" || page === "mods" || (!!detail && !("appId" in detail))),
   );
   const starter = useStarterModInstaller();
-  const shuffle = usePromoShuffle();
+  const { seed, shuffle } = usePromoShuffle(back?.seed);
   const [search, setSearch] = useState(destination.query ?? back?.search ?? "");
   const [sort, setSort] = useState<StoreSort>(back?.sort ?? "category");
   const appSort = sort === "category" ? "stars" : sort;
@@ -761,10 +762,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       const top = origin.current?.top ?? scroller.current?.scrollTop ?? 0;
       const catalog = storeCatalog(primaryEnvironment, entries);
       return () => {
-        storeReturn = { appId, catalog, tab, sort, search, collection, top };
+        storeReturn = { appId, catalog, tab, sort, search, collection, top, seed };
       };
     });
-  }, [page, primaryEnvironment, entries, tab, sort, search, collection, origin, scroller]);
+  }, [page, primaryEnvironment, entries, tab, sort, search, collection, origin, scroller, seed]);
   // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
   const listed = (inStore ? editors : []).filter(
     (app) =>

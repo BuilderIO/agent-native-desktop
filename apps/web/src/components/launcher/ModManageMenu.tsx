@@ -14,12 +14,12 @@ export const ModDetailOpen = createContext<ReactNode>(null);
 
 export function ModManageMenu({
   name,
-  installed,
+  installed = false,
   items,
   disabled = false,
 }: {
   readonly name: string;
-  readonly installed: boolean;
+  readonly installed?: boolean;
   readonly items: readonly ManageItem[];
   readonly disabled?: boolean;
 }) {
