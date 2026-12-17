@@ -4373,6 +4373,97 @@ it("lists reviewed mods while a queued build is still running", async () => {
   ).toEqual([]);
 });
 
+it("removes what a quit mid-update left behind at the next launch, keeping every published version", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "leftovers-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const mgr = fixture.makeManager();
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  const entry = (await mgr.batchPatch(id))!;
+  await mgr.applyReviewed(id, {
+    operation: "install",
+    patches: [{ id: "footer", name: "Footer", patch: entry.text }],
+    signal: new AbortController().signal,
+  });
+  await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
+  await mgr.upgrade(id, false);
+  const appDir = NodePath.join(tmp.path, "store", id);
+  const state = JSON.parse(await NodeFSP.readFile(NodePath.join(appDir, "editions.json"), "utf8"));
+  // An updated app runs from a new checkout and keeps the one before it to roll back to.
+  expect(state.active.id).toMatch(/^workspace-/);
+  expect(state.prior?.id).toBe("workspace");
+  expect(state.previous).toBeDefined();
+  const published = (await NodeFSP.readdir(appDir)).sort();
+  const dist = await mgr.activeDist(id);
+  const left = [
+    "edition-zzzzzz",
+    "workspace-zzzzzz",
+    "original-zzzzzz",
+    "fetch-zzzzzz",
+    "reviewed-zzzzzz",
+  ];
+  for (const name of left) {
+    await NodeFSP.mkdir(NodePath.join(appDir, name, "dist"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(appDir, name, "dist", "partial.js"), "x");
+  }
+
+  const relaunched = fixture.makeManager();
+  await relaunched.checkpoints(id);
+  expect((await NodeFSP.readdir(appDir)).sort()).toEqual(published);
+  expect(await relaunched.activeDist(id)).toEqual(dist);
+  expect(await relaunched.batchPatch(id)).toMatchObject({ installed: true });
+  await relaunched.rollback(id);
+  expect(await relaunched.batchPatch(id)).toMatchObject({ installed: true });
+});
+
+it("goes back to the saved version without waiting for a build, and an earlier View original never lands after it", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "back-busy-"));
+  let started = () => {};
+  let release = () => {};
+  let holding = false;
+  const fixture = await savedFigcraft(
+    tmp.path,
+    { freeBytes: async () => 64 * 1024 ** 3, diskPollMs: 600_000 },
+    async (input) => {
+      await NodeFSP.mkdir(input.distDir, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(input.distDir, "index.html"),
+        await NodeFSP.readFile(NodePath.join(input.workspace, "apps/figcraft-web/index.html")),
+      );
+      if (!holding) return;
+      started();
+      await new Promise<void>((resolve) => (release = resolve));
+    },
+  );
+  await fixture.mgr.ensureOriginal(fixture.id);
+  expect(await fixture.mgr.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
+  holding = true;
+  const reached = new Promise<void>((resolve) => (started = resolve));
+  const building = fixture.mgr.applyDraft(
+    fixture.id,
+    fixture.workspace,
+    await fixture.mgr.diff(fixture.id),
+  );
+  await reached;
+  // Queued behind the build, then overtaken by Back.
+  const viewing = fixture.mgr.viewOriginal(fixture.id, true);
+  let back: Awaited<ReturnType<typeof fixture.mgr.viewOriginal>> | undefined;
+  const going = fixture.mgr.viewOriginal(fixture.id, false).then((status) => (back = status));
+  try {
+    await vi.waitFor(() => expect(back).toBeDefined());
+    expect(back?.viewingOriginal).toBeFalsy();
+  } finally {
+    holding = false;
+    release();
+    await building;
+    await going;
+  }
+  expect((await viewing).viewingOriginal).toBeFalsy();
+  expect((await fixture.mgr.status(fixture.id)).viewingOriginal).toBeFalsy();
+  expect((await fixture.mgr.activeDist(fixture.id))?.id).not.toBe(fixture.prior?.id);
+});
+
 it("builds the original into its own Cargo target, leaving the user's build cache alone", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "orig-target-"));
   const targets: { workspace: string; target: string }[] = [];
