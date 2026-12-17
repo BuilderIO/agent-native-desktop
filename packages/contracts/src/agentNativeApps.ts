@@ -448,8 +448,27 @@ const LABEL_EXAMPLE = JSON.stringify({
   text: "yes",
 });
 
+const CODE_WINDOW_LANGUAGES = [
+  "typescript",
+  "javascript",
+  "python",
+  "rust",
+  "json",
+  "bash",
+  "css",
+] as const;
+
 const CanvasElement = Schema.Struct({
-  type: Schema.Literals(["rectangle", "ellipse", "diamond", "triangle", "text", "arrow", "frame"]),
+  type: Schema.Literals([
+    "rectangle",
+    "ellipse",
+    "diamond",
+    "triangle",
+    "text",
+    "arrow",
+    "frame",
+    "codeWindow",
+  ]),
   name: EditorSelectionEdit.fields.name,
   imageRef: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
   x: CanvasPosition,
@@ -458,8 +477,22 @@ const CanvasElement = Schema.Struct({
   height: CanvasSpan,
   color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
   text: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
+  codeWindow: Schema.optionalKey(
+    Schema.Struct({
+      language: Schema.Literals(CODE_WINDOW_LANGUAGES),
+      title: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))),
+      code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(10000)),
+    }),
+  ),
 }).check(
   Schema.makeFilter((item) => {
+    if (item.type !== "codeWindow" && item.codeWindow !== undefined)
+      return `Remove codeWindow from the ${item.type}.`;
+    if (item.type === "codeWindow") {
+      if (!item.codeWindow) return "A codeWindow needs language and code.";
+      if (item.name !== undefined || item.imageRef !== undefined || item.text !== undefined)
+        return "Remove name, imageRef and text from the codeWindow. Its title and code go in codeWindow.";
+    }
     if (item.type === "arrow") {
       if (item.width === 0 && item.height === 0) return "An arrow needs a nonzero width or height.";
       if (item.x + item.width < 0 || item.y + item.height < 0)
@@ -470,6 +503,7 @@ const CanvasElement = Schema.Struct({
     if (item.type === "frame" && !item.name?.trim()) return "A frame needs a name.";
     if (item.name !== undefined && (!item.name.trim() || /\p{Cs}/u.test(item.name)))
       return "Use a nonblank layer name without control characters.";
+    if (item.type === "codeWindow") return undefined;
     if (item.type !== "text")
       return item.text === undefined
         ? undefined
@@ -478,6 +512,12 @@ const CanvasElement = Schema.Struct({
       ? undefined
       : "A text element needs nonblank text without control characters.";
   }),
+);
+const noCodeWindowPlacement = Schema.makeFilter(
+  (content: { placement?: unknown; elements: ReadonlyArray<{ type: string }> }) =>
+    content.placement !== undefined && content.elements.some((item) => item.type === "codeWindow")
+      ? "Remove placement from the codeWindow. Code windows go at x and y."
+      : undefined,
 );
 export const EditorContent = Schema.Struct({
   placement: Schema.optionalKey(
@@ -498,6 +538,11 @@ export const EditorContent = Schema.Struct({
           items.some((item) => item.type === "arrow")
         )
           return `Arrows cannot share a batch with frames. ${DRAWING_HINT}`;
+        if (items.some((item) => item.type === "codeWindow")) {
+          if (items.some((item) => item.type !== "codeWindow"))
+            return "Create code windows in their own batch, without other shapes or frames.";
+          if (items.length > 1) return "Create one code window per call.";
+        }
         let frame: typeof CanvasElement.Type | undefined;
         let groupSize = 0;
         for (const item of items) {
@@ -546,17 +591,18 @@ export const EditorContent = Schema.Struct({
         return Effect.fail(new SchemaIssue.Composite(issue.ast, [first, ...other]));
       }),
     ),
-});
+}).check(noCodeWindowPlacement);
 export const EditorContentRequest = Schema.Struct({
   ...EditorContent.fields,
   operation: Schema.Literal("createContent"),
   confirm: Schema.Boolean,
-});
+}).check(noCodeWindowPlacement);
 
 /**
  * Internal diagnostic for an unapplied createContent. It never reaches the model. Bridge reasons
- * come from the desktop renderer, `guest-*` reasons from the editor frame. `legacy` marks a reply
- * without a reason, and `unknown` marks a reason outside this list.
+ * come from the desktop renderer, `guest-*` reasons from the editor frame, which also reports
+ * `input-refused` for a request shape it rejects and `unknown` for a failed native create. `legacy`
+ * marks a reply without a reason, and `unknown` also marks a reason outside this list.
  */
 export const CanvasCreateReason = Schema.Literals([
   "dialog-declined",

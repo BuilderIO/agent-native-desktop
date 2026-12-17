@@ -1014,6 +1014,46 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         expect(await imageBatch(attached())).toBe(true);
         expect(sent.at(-1)).toMatchObject({ elements: [frames[0], { ...circle, imageRef }] });
       }
+      if (app === "excalidraw") {
+        // A code window needs the v10 capability the guest advertises; without it no dialog opens.
+        const windowObject = {
+          ...circle,
+          type: "codeWindow",
+          codeWindow: { language: "json", code: "{}" },
+        } as const;
+        const request = (target: string) => ({
+          operation: "createContent" as const,
+          target,
+          confirm: true,
+          elements: [windowObject, { ...windowObject, x: 500 }],
+        });
+        const missing = vi.mocked(requestConfirmDialog).mockClear();
+        expect(
+          await createVisibleContentResult(
+            request(String(payload()?.createTarget)),
+            "thread",
+            "local",
+            visible,
+          ),
+        ).toEqual({ applied: false, reason: "input-refused" });
+        expect(missing).not.toHaveBeenCalled();
+        port!.postMessage({ type: "canvas", target, codeWindow: true }, []);
+        const supported = vi.mocked(requestConfirmDialog).mockClear();
+        await vi.waitFor(async () => {
+          supported.mockResolvedValueOnce(false);
+          await createVisibleContent(
+            request(String(payload()?.createTarget)),
+            "thread",
+            "local",
+            visible,
+          );
+          expect(supported).toHaveBeenCalledWith(
+            "Add editable objects to this Excalidraw board?\nCode window × 2",
+          );
+        });
+        port!.postMessage({ type: "canvas", target }, []);
+        await vi.waitFor(() => expect(payload()).toHaveProperty("createTarget"));
+      }
     } finally {
       vi.mocked(requestConfirmDialog).mockReset();
       detach();
