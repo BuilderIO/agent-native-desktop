@@ -121,4 +121,37 @@ describe("DesktopEnvironment", () => {
       assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
     }),
   );
+
+  it("derives the ad-hoc display name from the one packaged product name the brand transform writes", () => {
+    // agent-native/brand/brand.test.ts pins the same literal for the transform's output.
+    assert.equal(DesktopEnvironment.AD_HOC_APP_NAME, "Agent-Native Dev");
+    for (const [packagedProductName, displayName] of [
+      ["Agent-Native Dev", "Agent-Native Dev"],
+      ["Agent-Native", "Agent-Native"],
+      [undefined, "Agent-Native"],
+    ] as const) {
+      const branding = DesktopEnvironment.resolveDesktopAppBranding({
+        isDevelopment: false,
+        appVersion: "0.2.0-dev.1",
+        packagedProductName,
+      });
+      assert.equal(branding.baseName, "Agent-Native");
+      assert.equal(branding.displayName, displayName);
+    }
+  });
+
+  it.effect("renames only the ad-hoc build and keeps its state and identity paths", () =>
+    Effect.gen(function* () {
+      const production = yield* makeEnvironment({ packagedProductName: "Agent-Native" });
+      const missing = yield* makeEnvironment();
+      const adHoc = yield* makeEnvironment({ packagedProductName: "Agent-Native Dev" });
+
+      assert.equal(production.displayName, "Agent-Native");
+      assert.equal(missing.displayName, "Agent-Native");
+      assert.equal(adHoc.displayName, "Agent-Native Dev");
+      assert.equal(adHoc.branding.baseName, "Agent-Native");
+      assert.equal(adHoc.stateDir, production.stateDir);
+      assert.equal(adHoc.desktopSettingsPath, production.desktopSettingsPath);
+    }),
+  );
 });
