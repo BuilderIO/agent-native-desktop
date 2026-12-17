@@ -15124,5 +15124,12 @@
   "c69e15a88f7079e4": "Resumo de sincronização",
   "a425697a20004974": "Mostra quantas pastas estão em dia, trabalhando ou precisam de atenção.",
   "5d95bf102ef30498": "Ajuda de sincronização",
-  "c9797f925ae8387f": "Adiciona um botão que copia um status de sincronização curto para um assistente, sem nomes de pastas, caminhos nem IDs de dispositivos."
+  "c9797f925ae8387f": "Adiciona um botão que copia um status de sincronização curto para um assistente, sem nomes de pastas, caminhos nem IDs de dispositivos.",
+  "2e7b2c9e42226824": "Não foi possível enviar isto ao assistente. Tente novamente.",
+  "d993480ffb55e632": "Revise o que será enviado. Nada é enviado até você tocar em Enviar.",
+  "28dca834d1378976": "Ative um assistente local para enviar isto.",
+  "dbe090b4ef47f1ca": "Mensagem para o assistente",
+  "bb081b4501ebd5a7": "Enviar",
+  "ab2447ab16fe647c": "Resumir este texto",
+  "ad99fa1e6daa3386": "Encontrar tarefas neste texto"
 }

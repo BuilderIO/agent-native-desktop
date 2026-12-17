@@ -15120,5 +15120,12 @@
   "c69e15a88f7079e4": "Resumen de sincronización",
   "a425697a20004974": "Muestra cuántas carpetas están al día, trabajando o necesitan atención.",
   "5d95bf102ef30498": "Ayuda de sincronización",
-  "c9797f925ae8387f": "Añade un botón que copia un estado de sincronización breve para un asistente, sin nombres de carpetas, rutas ni ID de dispositivos."
+  "c9797f925ae8387f": "Añade un botón que copia un estado de sincronización breve para un asistente, sin nombres de carpetas, rutas ni ID de dispositivos.",
+  "2e7b2c9e42226824": "No se pudo enviar esto al asistente. Inténtalo de nuevo.",
+  "d993480ffb55e632": "Revisa lo que se enviará. No se envía nada hasta que pulses Enviar.",
+  "28dca834d1378976": "Activa un asistente local para enviar esto.",
+  "dbe090b4ef47f1ca": "Mensaje para el asistente",
+  "bb081b4501ebd5a7": "Enviar",
+  "ab2447ab16fe647c": "Resumir este texto",
+  "ad99fa1e6daa3386": "Buscar tareas pendientes en este texto"
 }
