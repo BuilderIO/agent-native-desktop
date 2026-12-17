@@ -109,7 +109,18 @@ const run = <A, E>(
     readonly rejectsProfiles?: boolean;
     readonly planMode?: boolean;
     readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
-    readonly editorTurn?: { appId: string; prompt: string; runId: RunId; provider?: string };
+    readonly editorTurn?: {
+      appId: string;
+      prompt: string;
+      runId: RunId;
+      provider?: string;
+      /** Messages steered into the running turn, in order, after the one that started it. */
+      steers?: ReadonlyArray<{
+        readonly prompt: string;
+        readonly creationSource?: "web" | "server";
+        readonly view?: { readonly appId: string; readonly sourceEditor?: string } | undefined;
+      }>;
+    };
     readonly call?: (
       tool: string,
       args: unknown,
@@ -288,36 +299,63 @@ const run = <A, E>(
                   messageRoles: ["user"],
                 });
                 const turn = appsOverrides.editorTurn;
+                const userMessage = (
+                  suffix: string,
+                  text: string,
+                  seconds: number,
+                  creationSource: "web" | "server",
+                  view: { readonly appId: string; readonly sourceEditor?: string } | undefined,
+                ) => ({
+                  id: MessageId.make("message:" + shell.activeRunId + suffix),
+                  threadId: id,
+                  runId: shell.activeRunId,
+                  nodeId: null,
+                  createdBy: "user" as const,
+                  creationSource,
+                  role: "user" as const,
+                  text,
+                  attachments: [],
+                  streaming: false,
+                  createdAt: DateTime.add(shell.createdAt, { seconds }),
+                  updatedAt: shell.updatedAt,
+                  ...(view
+                    ? {
+                        context: {
+                          version: 1 as const,
+                          records: [
+                            {
+                              version: 1 as const,
+                              contextId: ComposerContextId.make(
+                                "view" + suffix.replaceAll(":", "-"),
+                              ),
+                              kind: "app-view" as const,
+                              label: "Editor",
+                              payload: view,
+                            },
+                          ],
+                        },
+                      }
+                    : {}),
+                });
+                const steers = (turn?.steers ?? []).map((steer, index) =>
+                  userMessage(
+                    ":steer" + (index + 1),
+                    steer.prompt,
+                    index + 1,
+                    steer.creationSource ?? "web",
+                    steer.view,
+                  ),
+                );
                 return {
                   ...McpToolAccessTestkit.idleThreadProjection(shell),
+                  // Newest first, so a check that trusts storage order instead of time fails.
                   messages: turn
                     ? [
-                        {
-                          id: MessageId.make("message:" + shell.activeRunId),
-                          threadId: id,
-                          runId: shell.activeRunId,
-                          nodeId: null,
-                          createdBy: "user" as const,
-                          creationSource: "web" as const,
-                          role: "user" as const,
-                          text: turn.prompt,
-                          attachments: [],
-                          streaming: false,
-                          createdAt: shell.createdAt,
-                          updatedAt: shell.updatedAt,
-                          context: {
-                            version: 1 as const,
-                            records: [
-                              {
-                                version: 1 as const,
-                                contextId: ComposerContextId.make("view"),
-                                kind: "app-view" as const,
-                                label: "Editor",
-                                payload: { appId: turn.appId, sourceEditor: "attached" },
-                              },
-                            ],
-                          },
-                        },
+                        ...steers.toReversed(),
+                        userMessage("", turn.prompt, 0, "web", {
+                          appId: turn.appId,
+                          sourceEditor: "attached",
+                        }),
                       ]
                     : [],
                 };
@@ -1178,6 +1216,90 @@ describe("agent_native_app_open", () => {
             [],
             { ...invocation(["preview"]), runtimeModeCeiling: ceiling },
             options,
+          );
+        }
+      }),
+  );
+
+  it.effect(
+    "prepares a steered refinement against the turn's editor, keyed by the latest message",
+    () =>
+      Effect.gen(function* () {
+        for (const view of [
+          undefined,
+          { appId: "excalidraw", sourceEditor: "attached" },
+          { appId: "excalidraw" },
+        ]) {
+          const runId = RunId.make("run:steered");
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_prepare_source", {});
+                expect(result.structuredContent, text(result)).toMatchObject({
+                  prepared: true,
+                  workspace: "/managed/excalidraw",
+                });
+                expect(invocations).toHaveLength(1);
+                expect(invocations[0]).toMatchObject({
+                  operation: "workspaceApp",
+                  input: {
+                    operation: "prepareSource",
+                    appId: "excalidraw",
+                    runId,
+                    messageId: "message:" + runId + ":steer2",
+                  },
+                });
+              }),
+            [],
+            { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+            {
+              editorTurn: {
+                appId: "excalidraw",
+                prompt: "Change UI Library to My Library",
+                runId,
+                steers: [
+                  { prompt: "Actually make that label Shape Library instead.", view },
+                  { prompt: "And keep the icon." },
+                ],
+              },
+              paneResponse: () => ({ workspace: "/managed/excalidraw" }),
+            },
+          );
+        }
+      }),
+  );
+
+  it.effect(
+    "declines a steer that names another app, a prepared source, or came from outside the chat",
+    () =>
+      Effect.gen(function* () {
+        for (const steer of [
+          { prompt: "Change T3 instead", view: { appId: "t3", sourceEditor: "attached" } },
+          { prompt: "Use my copy", view: { appId: "excalidraw", sourceEditor: "prepared" } },
+          { prompt: "Change the T3 sidebar", view: { appId: "t3" } },
+          { prompt: "Approved, go on", creationSource: "server" as const },
+        ]) {
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_prepare_source", {});
+                expect(result.structuredContent).toMatchObject({ prepared: false });
+                expect(text(result)).toContain("No eligible editor is attached to this turn");
+                expect(invocations).toHaveLength(0);
+              }),
+            [],
+            { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+            {
+              editorTurn: {
+                appId: "excalidraw",
+                prompt: "Change UI Library to My Library",
+                runId: RunId.make("run:steered"),
+                steers: [steer],
+              },
+              paneResponse: () => ({ workspace: "/managed/excalidraw" }),
+            },
           );
         }
       }),
