@@ -1,3 +1,4 @@
+import { jspaintRelease } from "@agent-native/shell/jspaintSource";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -182,6 +183,7 @@ export const openApps: readonly ArtcraftApp[] = [
     },
     url: "https://jspaint.app/",
     source: "https://github.com/1j01/jspaint",
+    ...(jspaintRelease ? { web: jspaintRelease } : {}),
   },
   {
     id: "graphviz",

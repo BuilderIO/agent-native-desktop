@@ -533,7 +533,7 @@ it.each([
   ["JSON Crack", "AykutSarac/jsoncrack.com"],
   ["StackEdit", "benweet/stackedit"],
   ["SVG-Edit", "SVG-Edit/svgedit"],
-  ["JS Paint", "1j01/jspaint"],
+  // JS Paint opens its website with no import: StoreInstall covers it.
   ["Graphviz Online", "dreampuf/GraphvizOnline"],
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
