@@ -2,11 +2,33 @@ import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "el
 
 /**
  * Editors such as PhotoCraft, FigCraft and a PhotoCraft copy run as frames inside the host window, so
- * Electron's guest beforeunload veto never sees them. Their frames carry `data-unsaved-changes`
- * while a document has edits, and that is the only signal the window needs to ask before it goes.
+ * Electron's guest beforeunload veto never sees them. A frame reports its documents through
+ * `data-unsaved-changes` ("true" or "false"). PhotoCraft and its copies report nothing yet, so an
+ * open one, active or in the background, is treated as possibly unsaved rather than as clean.
  */
-const UNSAVED_FRAMES_SCRIPT = `Array.from(document.querySelectorAll('iframe[data-unsaved-changes="true"]'), (frame) => frame.title || "")`;
+const EDITOR_FRAMES_SCRIPT = `Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null }))`;
 const QUERY_TIMEOUT_MS = 1_000;
+
+type EditorProtection = { readonly title: string; readonly known: boolean };
+
+function reportsNothing(id: string) {
+  return id === "photocraft" || id.startsWith("photo-copy-");
+}
+
+/** Null when the page's answer cannot be read; a clean page answers with an empty list. */
+function protectedEditors(reply: unknown): EditorProtection[] | null {
+  if (!Array.isArray(reply)) return null;
+  const found: EditorProtection[] = [];
+  for (const frame of reply) {
+    if (!frame || typeof frame !== "object") return null;
+    const { id, title, unsaved } = frame as Record<string, unknown>;
+    const name = typeof title === "string" ? title : "";
+    if (unsaved === "true") found.push({ title: name, known: true });
+    else if (unsaved === null && typeof id === "string" && reportsNothing(id))
+      found.push({ title: name, known: false });
+  }
+  return found;
+}
 
 export interface UnsavedEditorsDeps {
   readonly showMessageBox: (
@@ -38,53 +60,82 @@ export function setUnsavedEditorsDeps(next: UnsavedEditorsDeps | undefined) {
   deps = next;
 }
 
-/** Titles of the open editors with unsaved changes; empty when the page cannot answer in time. */
-export async function unsavedEditorNames(window: BrowserWindow): Promise<string[]> {
-  if (window.isDestroyed()) return [];
+async function readEditors(window: BrowserWindow): Promise<EditorProtection[] | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const reply = await Promise.race([
-      window.webContents.executeJavaScript(UNSAVED_FRAMES_SCRIPT),
+      window.webContents.executeJavaScript(EDITOR_FRAMES_SCRIPT),
       new Promise<null>((resolve) => {
         // @effect-diagnostics-next-line globalTimers:off - Bound a renderer query outside the Effect runtime.
         timer = setTimeout(() => resolve(null), QUERY_TIMEOUT_MS);
       }),
     ]);
-    return Array.isArray(reply)
-      ? reply.filter((name): name is string => typeof name === "string")
-      : [];
+    return protectedEditors(reply);
   } catch {
-    return [];
+    return null;
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** Resolves true when it is fine to go on: nothing is unsaved, or the person chose to discard it. */
+/**
+ * The open editors that warrant a question. A live window that cannot be read, even after one
+ * retry (a busy renderer under load), counts as possibly unsaved rather than as clean.
+ */
+async function editorsToConfirm(window: BrowserWindow): Promise<EditorProtection[]> {
+  if (window.isDestroyed()) return [];
+  const answer = (await readEditors(window)) ?? (await readEditors(window));
+  if (answer) return answer;
+  return window.isDestroyed() ? [] : [{ title: "Your open editors", known: false }];
+}
+
+/** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */
 export async function confirmDiscardUnsavedEditors(
   windows: readonly BrowserWindow[],
   action: "quit" | "close",
 ): Promise<boolean> {
   let host: BrowserWindow | undefined;
-  const names: string[] = [];
+  const editors: EditorProtection[] = [];
   for (const window of windows) {
-    const found = await unsavedEditorNames(window);
+    const found = await editorsToConfirm(window);
     if (found.length === 0) continue;
     host ??= window;
-    names.push(...found);
+    editors.push(...found);
   }
   if (!host) return true;
-  const labels = [...new Set(names.map((name) => name || "Untitled"))];
+  const label = (editor: EditorProtection) => editor.title || "Untitled";
+  const known = [...new Set(editors.filter((editor) => editor.known).map(label))];
+  const unknown = [...new Set(editors.filter((editor) => !editor.known).map(label))].filter(
+    (name) => !known.includes(name),
+  );
+  const verb = action === "quit" ? "Quit" : "Close";
+  const detail = [
+    known.length
+      ? `${known.join(", ")} ${known.length === 1 ? "has" : "have"} changes that are not saved.`
+      : "",
+    unknown.length
+      ? `${unknown.join(", ")} may ${known.length ? "also " : ""}have changes that are not saved.`
+      : "",
+    "Save or export your work first, or discard it.",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const show = deps?.showMessageBox ?? defaultShowMessageBox;
   const { response } = await show(host, {
     type: "warning",
-    buttons: ["Cancel", action === "quit" ? "Discard and Quit" : "Discard and Close"],
+    buttons: ["Cancel", `Discard and ${verb}`],
     defaultId: 0,
     cancelId: 0,
-    message: action === "quit" ? "Quit with unsaved changes?" : "Close with unsaved changes?",
-    detail: `${labels.join(", ")} ${labels.length === 1 ? "has" : "have"} changes that are not saved. Save or export your work first, or discard it.`,
+    message: known.length
+      ? `${verb} with unsaved changes?`
+      : `${verb} with possibly unsaved changes?`,
+    detail,
   });
   return response === 1;
+}
+
+export function hasWatchedEditorWindows(): boolean {
+  return [...watched].some((window) => !window.isDestroyed());
 }
 
 /** Null when no window is watched, so a quit with nothing open never waits. */

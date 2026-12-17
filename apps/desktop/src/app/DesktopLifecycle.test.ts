@@ -308,7 +308,10 @@ describe("DesktopLifecycle", () => {
         Effect.gen(function* () {
           const dirtyWindow = Object.assign(new NodeEvents.EventEmitter(), {
             isDestroyed: () => false,
-            webContents: { executeJavaScript: () => Promise.resolve(["Selection.png"]) },
+            webContents: {
+              executeJavaScript: () =>
+                Promise.resolve([{ id: "photo-copy-1", title: "Selection.png", unsaved: null }]),
+            },
           });
           yield* Effect.acquireRelease(
             Effect.sync(() => {

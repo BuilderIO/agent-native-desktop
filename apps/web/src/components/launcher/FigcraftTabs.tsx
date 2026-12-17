@@ -345,6 +345,7 @@ export function EditorFrame({
           }
           title={name}
           data-launcher-app-frame=""
+          data-editor-id={editorId}
           // The documents are FigCraft's; flagging every frame would make an untouched editor look unsaved.
           data-unsaved-changes={
             editorId === "figcraft" && tabs?.documents.some((doc) => doc.dirty) ? "true" : undefined
