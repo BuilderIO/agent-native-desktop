@@ -6491,7 +6491,6 @@
   "6e1720a4653e2910": "Ajusta el tiempo, la duración de las notas y la fuerza al tocar para dar forma a la interpretación.",
   "6e1a4428ff82b3cf": "Design screens with reusable components.",
   "6e1c295082b3261e": "Reinstalar Antigravity",
-  "6e1cf7870eb5af9c": "En pausa",
   "6e213186f9f6f071": "Abrir el principal",
   "6e3b59fdd05f6fde": "Sincronizar rama",
   "6e425918eb1de81c": "Revisión",
@@ -7833,7 +7832,6 @@
   "83830f423b579c96": "Loading voice settings…",
   "83915f0968cde2cc": "En ejecución",
   "8399bc5237a1ccb2": "Cancelado",
-  "839ce7c29ed1d511": "Inicia sesión en una app integrada para consultar tus mods instalados.",
   "83a0e763474f61be": [
     "¿Quitar ",
     {
@@ -11553,7 +11551,7 @@
   "c156140c3f5ebb75": "Ir a la respuesta a la que contesta: {label}",
   "c15885a14f85831e": "Actualizando {count} proveedores…",
   "c15d962d83797ab0": "Vuelve a abrir la app para finalizar la actualización",
-  "e883a5a37770fb3c": "Sin verificar",
+  "d65f530b947c57e6": "Sin verificar",
   "c1638fb4fd0cefd5": "La clave de agrupación debe contener un marcador de solicitud válido.",
   "c165e95dd1b35bfd": "Esta sesión puede ver los proveedores de {environment}, pero no cambiar sus ajustes.",
   "c170720e67d01733": "Dejar de reenviar",
@@ -12215,6 +12213,7 @@
   "cc090d2a1eb9fdd3": "Import repo",
   "cc0b642bad761dcd": "En uso",
   "cc0e82d6578ff61e": "Desinstalar",
+  "2c87759394b65c15": "Desinstalar",
   "cc12a94ad6235f72": "{term, select, mr {MR} cr {solicitud de cambios} other {PR}} #{number} - Fusionada",
   "cc18e3e6397cf257": "Mail",
   "cc1e07e36df0e86d": "Installing verified DBeaver…",

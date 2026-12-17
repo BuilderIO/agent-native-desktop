@@ -3,7 +3,7 @@ import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { SharingWaitlist } from "../launcher/SharingWaitlist";
 import { StoreHighlights } from "../launcher/StoreHighlights";
 import { T, useGT, useMessages } from "gt-react";
-import { PauseIcon, PlayIcon, PuzzleIcon } from "lucide-react";
+import { PuzzleIcon } from "lucide-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -18,6 +18,7 @@ import { StoreModArt } from "../launcher/StoreModArt";
 import { ModArtwork } from "../launcher/ModArtwork";
 import { sidebarListing } from "../launcher/SidebarModCard";
 import { ModCard } from "../launcher/ModCard";
+import { ModManageMenu } from "../launcher/ModManageMenu";
 import {
   MOD_COMPATIBILITY,
   MOD_PUBLISHER,
@@ -39,8 +40,7 @@ export function ModsPage() {
   const providers = environmentId === null ? undefined : providersByEnvironment.get(environmentId);
   const signedInEmail = providers?.find((provider) => provider.auth.status === "authenticated")
     ?.auth.email;
-  const gt = useGT();
-  const { state, ready, available, resolved, saving, checking, error, refresh, change } =
+  const { state, ready, available, resolved, saving, checking, error, change } =
     useStarterModInstaller({
       observe: true,
     });
@@ -54,14 +54,6 @@ export function ModsPage() {
       readOnly={!ready || !resolved || saving || checking || !!error}
       checking={ready && (checking || (!resolved && !error))}
       change={(id, status) => void change(id, status)}
-      issue={
-        error === "sign-in-required"
-          ? gt("Sign in to a built-in app to check your installed mods.")
-          : error === "unavailable"
-            ? gt("Could not check your installed mods.")
-            : undefined
-      }
-      retry={ready && !saving && !checking ? refresh : undefined}
       signInRequired={error === "sign-in-required"}
     />
   );
@@ -73,8 +65,6 @@ export function ModsStore({
   catalog = STARTER_MODS,
   checking = false,
   change,
-  issue,
-  retry,
   signInRequired = false,
   signedInEmail,
 }: {
@@ -83,8 +73,6 @@ export function ModsStore({
   readonly catalog?: readonly StarterModOption[];
   readonly checking?: boolean;
   readonly change: (id: string, status: Status) => void;
-  readonly issue?: string | undefined;
-  readonly retry?: (() => void) | undefined;
   readonly signInRequired?: boolean;
   readonly signedInEmail?: string;
 }) {
@@ -121,16 +109,14 @@ export function ModsStore({
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-semibold tracking-tight">
-                <T>Installed</T>
-              </h1>
-            </div>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              <T>Installed</T>
+            </h1>
+            <div className="ml-auto flex min-w-0 items-center gap-2">
               <SharingWaitlist kind="mod" key={signedInEmail} signedInEmail={signedInEmail ?? ""} />
               <Select value={filter} onValueChange={(value) => value && setApp(value)}>
-                <SelectTrigger aria-label={gt("Filter by app")} size="sm">
+                <SelectTrigger aria-label={gt("Filter by app")} size="sm" className="w-40 min-w-0">
                   <SelectValue>{apps.get(filter) ?? <T>All apps</T>}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -149,29 +135,15 @@ export function ModsStore({
             </div>
           </div>
 
-          {issue || (hasSource && reviewed.error) ? (
+          {hasSource && reviewed.error ? (
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-              role={hasSource && reviewed.error ? "alert" : "status"}
+              role="alert"
             >
-              <div className="flex flex-col gap-1">
-                {issue ? <span>{issue}</span> : null}
-                {hasSource && reviewed.error ? (
-                  <span>{gt("Could not check your installed mods.")}</span>
-                ) : null}
-              </div>
-              {(issue && retry) || (hasSource && reviewed.error) ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (issue) retry?.();
-                    if (hasSource && reviewed.error) void reviewed.refresh();
-                  }}
-                >
-                  <T>Retry</T>
-                </Button>
-              ) : null}
+              <span>{gt("Could not check your installed mods.")}</span>
+              <Button size="sm" variant="outline" onClick={() => void reviewed.refresh()}>
+                <T>Retry</T>
+              </Button>
             </div>
           ) : null}
           {installed.length > 0 || localRows.length > 0 ? (
@@ -213,42 +185,23 @@ export function ModsStore({
                       compact
                       fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}
                       action={
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="outline">
-                            {unverified.has(mod.id) ? (
-                              <T>Not verified</T>
-                            ) : paused ? (
-                              <T>Paused</T>
-                            ) : (
-                              <T>Installed</T>
-                            )}
-                          </Badge>
-                          <Button
-                            size="sm"
-                            variant="outline"
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {unverified.has(mod.id) || paused ? (
+                            <span className="text-xs text-muted-foreground">
+                              {unverified.has(mod.id) ? gt("Not verified") : gt("Paused")}
+                            </span>
+                          ) : null}
+                          <ModManageMenu
+                            name={m(mod.title)}
                             disabled={readOnly}
-                            onClick={() => change(mod.id, paused ? "installed" : "paused")}
-                          >
-                            {paused ? (
-                              <>
-                                <PlayIcon />
-                                <T>Resume</T>
-                              </>
-                            ) : (
-                              <>
-                                <PauseIcon />
-                                <T>Pause</T>
-                              </>
-                            )}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={readOnly}
-                            onClick={() => void uninstall(mod)}
-                          >
-                            <T>Uninstall</T>
-                          </Button>
+                            items={[
+                              {
+                                label: paused ? gt("Resume") : gt("Pause"),
+                                onSelect: () => change(mod.id, paused ? "installed" : "paused"),
+                              },
+                              { label: gt("Uninstall"), onSelect: () => void uninstall(mod) },
+                            ]}
+                          />
                         </div>
                       }
                     >
@@ -260,7 +213,7 @@ export function ModsStore({
             </ul>
           ) : (
             <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
-              {!issue && !(hasSource && reviewed.error) ? (
+              {!(hasSource && reviewed.error) ? (
                 <p className="text-sm text-muted-foreground" role="status">
                   {checking || (hasSource && reviewed.loading) ? (
                     <T>Checking installed mods…</T>
