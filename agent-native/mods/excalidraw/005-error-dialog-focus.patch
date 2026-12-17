@@ -133,16 +133,69 @@ diff --git a/packages/excalidraw/components/ErrorDialog.tsx b/packages/excalidra
          </Dialog>
        )}
      </>
+diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
+--- a/packages/excalidraw/components/App.tsx
++++ b/packages/excalidraw/components/App.tsx
+@@ -1838,11 +1838,18 @@ class App extends React.Component<AppProps, AppState> {
+     });
+   };
+ 
++  private exportInFlight = false;
++
+   public onExportImage = async (
+     type: keyof typeof EXPORT_IMAGE_TYPES,
+     elements: ExportedElements,
+     opts: { exportingFrame: ExcalidrawFrameLikeElement | null },
+   ) => {
++    // A second click while the first export is still saving would save again.
++    if (this.exportInFlight) {
++      return;
++    }
++    this.exportInFlight = true;
+     trackEvent("export", type, "ui");
+     const fileHandle = await exportCanvas(
+       type,
+@@ -1860,6 +1867,9 @@ class App extends React.Component<AppProps, AppState> {
+       .catch((error) => {
+         console.error(error);
+         this.setState({ errorMessage: error.message });
++      })
++      .finally(() => {
++        this.exportInFlight = false;
+       });
+ 
+     if (
+@@ -4384,7 +4394,12 @@ class App extends React.Component<AppProps, AppState> {
+         this.scene.triggerUpdate();
+ 
+         event.preventDefault();
+-      } else if (event.key === KEYS.ENTER) {
++      } else if (
++        event.key === KEYS.ENTER &&
++        // Enter on a dialog control must not edit the shape behind the dialog.
++        !this.state.openDialog &&
++        !(event.target instanceof Element && event.target.closest(".Modal"))
++      ) {
+         const selectedElements = this.scene.getSelectedElements(this.state);
+         if (selectedElements.length === 1) {
+           const selectedElement = selectedElements[0];
 diff --git a/packages/excalidraw/tests/errorDialogKeyboard.test.tsx b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
 new file mode 100644
 --- /dev/null
 +++ b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,144 @@
 +import React from "react";
++import { vi } from "vitest";
 +import { Excalidraw } from "../index";
++import { exportCanvas } from "../data";
 +import { KEYS } from "../keys";
 +import { Keyboard, UI } from "./helpers/ui";
 +import { act, fireEvent, render, waitFor } from "./test-utils";
++
++vi.mock("../data", async (importOriginal) => ({
++  ...(await importOriginal<typeof import("../data")>()),
++  exportCanvas: vi.fn(),
++}));
 +
 +const { h } = window;
 +
@@ -227,5 +280,51 @@ new file mode 100644
 +    expect(container.contains(document.activeElement)).toBe(true);
 +    Keyboard.undo();
 +    expect(rect.isDeleted).toBe(true);
++  });
++
++  it("does not edit the selected shape when Enter hits a button in the Export dialog", async () => {
++    await render(<Excalidraw handleKeyboardGlobally={true} />);
++    const rect = UI.createElement("rectangle", { size: 100 });
++    act(() => {
++      h.setState({ openDialog: { name: "imageExport" } });
++    });
++    const exportDialog = await waitFor(() => {
++      const dialog = document.querySelector<HTMLElement>(".ImageExportModal");
++      expect(dialog).not.toBeNull();
++      return dialog!.closest<HTMLElement>(".Modal")!;
++    });
++    expect(h.state.selectedElementIds[rect.id]).toBe(true);
++    const button = exportDialog.querySelector<HTMLElement>("button")!;
++    button.focus();
++    fireEvent.keyDown(button, { key: KEYS.ENTER });
++    expect(h.state.editingTextElement).toBeNull();
++    expect(
++      h.elements.filter((element) => element.type === "text"),
++    ).toHaveLength(0);
++    // The same key on the board still starts editing the shape's text.
++    act(() => {
++      h.setState({ openDialog: null });
++    });
++    fireEvent.keyDown(document.body, { key: KEYS.ENTER });
++    expect(h.state.editingTextElement).not.toBeNull();
++  });
++
++  it("starts only one export while the first is still pending", async () => {
++    await render(<Excalidraw handleKeyboardGlobally={true} />);
++    UI.createElement("rectangle", { size: 100 });
++    let finish: (value: null) => void = () => {};
++    vi.mocked(exportCanvas).mockClear();
++    vi.mocked(exportCanvas).mockImplementation(
++      () => new Promise((resolve) => (finish = resolve)),
++    );
++    const run = () =>
++      h.app.onExportImage("png", h.elements as never, { exportingFrame: null });
++    const calls = [run(), run(), run()];
++    expect(exportCanvas).toHaveBeenCalledTimes(1);
++    finish(null);
++    await Promise.all(calls);
++    vi.mocked(exportCanvas).mockResolvedValue(null as never);
++    await run().catch(() => {});
++    expect(exportCanvas).toHaveBeenCalledTimes(2);
 +  });
 +});
