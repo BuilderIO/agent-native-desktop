@@ -1,0 +1,71 @@
+diff --git a/packages/excalidraw/components/Dialog.tsx b/packages/excalidraw/components/Dialog.tsx
+--- a/packages/excalidraw/components/Dialog.tsx
++++ b/packages/excalidraw/components/Dialog.tsx
+@@ -61,6 +61,10 @@ export const Dialog = (props: DialogProps) => {
+       if (focusableElements.length > 0 && props.autofocus !== false) {
+         // If there's an element other than close, focus it.
+         (focusableElements[1] || focusableElements[0]).focus();
++      } else if (props.autofocus !== false) {
++        // A text-only dialog still has to take focus. Otherwise Escape reaches
++        // whatever sits behind it, such as the Export dialog under an error.
++        islandNode.closest<HTMLElement>(".Modal__content")?.focus();
+       }
+     });
+ 
+diff --git a/packages/excalidraw/tests/errorDialogKeyboard.test.tsx b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/packages/excalidraw/tests/errorDialogKeyboard.test.tsx
+@@ -0,0 +1,52 @@
++import React from "react";
++import { Excalidraw } from "../index";
++import { KEYS } from "../keys";
++import { Keyboard, UI } from "./helpers/ui";
++import { act, fireEvent, render, waitFor } from "./test-utils";
++
++const { h } = window;
++
++describe("error dialog keyboard", () => {
++  it("closes the error before the Export dialog behind it, then returns focus to the board for undo", async () => {
++    const { container } = await render(
++      <Excalidraw handleKeyboardGlobally={true} />,
++    );
++    const rect = UI.createElement("rectangle", { size: 100 });
++    expect(rect.isDeleted).toBe(false);
++
++    act(() => {
++      h.setState({ openDialog: { name: "imageExport" } });
++    });
++    const exportDialog = await waitFor(() => {
++      const dialog = document.querySelector<HTMLElement>(".ImageExportModal");
++      expect(dialog).not.toBeNull();
++      return dialog!.closest<HTMLElement>(".Modal")!;
++    });
++    // The failed save leaves focus where the click was, inside the Export dialog.
++    exportDialog.querySelector<HTMLElement>("button")!.focus();
++    act(() => {
++      h.setState({ errorMessage: "Could not save the file" });
++    });
++
++    const errorDialog = await waitFor(() => {
++      const dialog = Array.from(
++        document.querySelectorAll<HTMLElement>(".Modal"),
++      ).find((modal) => modal.textContent?.includes("Could not save the file"));
++      expect(dialog).toBeDefined();
++      return dialog!;
++    });
++    await waitFor(() =>
++      expect(errorDialog.contains(document.activeElement)).toBe(true),
++    );
++
++    fireEvent.keyDown(document.activeElement!, { key: KEYS.ESCAPE });
++    await waitFor(() => expect(h.state.errorMessage).toBeNull());
++    expect(errorDialog.isConnected).toBe(false);
++    expect(exportDialog.isConnected).toBe(true);
++    expect(h.state.openDialog).toEqual({ name: "imageExport" });
++    expect(container.contains(document.activeElement)).toBe(true);
++
++    Keyboard.undo();
++    expect(rect.isDeleted).toBe(true);
++  });
++});
