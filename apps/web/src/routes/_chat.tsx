@@ -418,7 +418,12 @@ function ChatRouteLayout() {
       styleWorkspace
     )
       return;
-    if (selectedTab) {
+    // A copy belongs to its PhotoCraft chat. Edit copy opens it while another app's chat is still
+    // routed, and recording it there would make that chat show the copy instead of its own app.
+    const strayCopy =
+      selectedTab?.startsWith("editor:photo-copy-") &&
+      launchTab(shownThreadAppKey) !== "editor:photocraft";
+    if (selectedTab && !strayCopy) {
       threadSelection.restore = null;
       showThreadTab(shownThreadAppKey, selectedTab, chatVisible, selectedName);
     }
