@@ -5,6 +5,7 @@ import {
   startNewChatFromContext,
   resolveConfiguredDefaultModelSelection,
   resolveNewThreadModelSelectionOverride,
+  resolveSourceChatModelSelection,
   threadOriginForApp,
 } from "./chatThreadActions";
 
@@ -22,6 +23,17 @@ const ENVIRONMENT_DEFAULT_SELECTION: ModelSelection = {
 };
 
 describe("chatThreadActions", () => {
+  it("keeps the model picked last for a new source chat on the same provider", () => {
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const adaptation: ModelSelection = { instanceId: claude, model: "claude-opus-5-5" };
+    const picked: ModelSelection = { instanceId: claude, model: "claude-sonnet-5-5" };
+    expect(resolveSourceChatModelSelection(picked, adaptation)).toEqual(picked);
+    expect(resolveSourceChatModelSelection(null, adaptation)).toEqual(adaptation);
+    const codex: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt" };
+    expect(resolveSourceChatModelSelection(codex, adaptation)).toEqual(adaptation);
+    expect(resolveSourceChatModelSelection(picked, null)).toBeNull();
+  });
+
   it("does not carry a non-explicit model from the destination draft back into itself", () => {
     expect(
       resolveNewThreadModelSelectionOverride({

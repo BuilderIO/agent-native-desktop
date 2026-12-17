@@ -1,6 +1,5 @@
 import { resolveEventKeys } from "@t3tools/shared/keybindingMatching";
 import { isMacPlatform } from "../../lib/utils";
-import { SELECTION_MULTI_CLICK_INTERVAL_MS } from "../../lib/selectionActions";
 import { collectWrappedTerminalLinkLine, extractTerminalLinks } from "../../terminal-links";
 import {
   GHOSTTY_CELL_WIDE,
@@ -25,6 +24,7 @@ import { msg } from "gt-react";
 import { m } from "../../i18n/messages";
 import { subscribeI18n } from "../../i18n/runtime";
 
+const SELECTION_MULTI_CLICK_INTERVAL_MS = 500;
 const DEFAULT_TERMINAL_FONT_SIZE = 12;
 const MIN_TERMINAL_FONT_SIZE = 6;
 const MAX_TERMINAL_FONT_SIZE = 32;

@@ -63,6 +63,15 @@ export function resolveNewThreadModelSelectionOverride(input: {
   );
 }
 
+/** A new source chat keeps the model the user picked last on the same provider; the adaptation
+ * model is only its default. */
+export function resolveSourceChatModelSelection(
+  picked: ModelSelection | null,
+  adaptation: ModelSelection | null,
+): ModelSelection | null {
+  return picked && adaptation && picked.instanceId === adaptation.instanceId ? picked : adaptation;
+}
+
 export async function startNewChatFromContext(
   context: ChatThreadActionContext,
   startScratch: () => Promise<unknown>,
