@@ -1,9 +1,9 @@
 import { useGT, useMessages } from "gt-react";
-import { ChevronLeftIcon } from "lucide-react";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
-import { Button } from "../ui/button";
+import { StoreShare, StoreDetailHeader } from "./StoreShare";
+import { modLink } from "./storeLinks";
 import { ModAction, ModListing } from "./ModListing";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { ModArtwork, modDescription, modImages, modSummary } from "./ModArtwork";
@@ -56,7 +56,8 @@ export function ModCard(props: ModCardProps) {
   const gt = useGT();
   const resolve = useMessages();
   const host = useContext(DetailHost);
-  const [detail, setDetail] = useState(false);
+  const store = useContext(StoreShare);
+  const [detail, setDetail] = useState(() => !!props.promoId && props.promoId === store?.mod);
   const origin = useRef<{ scroller?: HTMLElement | undefined; top: number } | null>(null);
   // Restore focus when React has actually remounted the listing button.
   const restoreTrigger = useStableCallback((button: HTMLButtonElement | null) => {
@@ -90,6 +91,7 @@ export function ModCard(props: ModCardProps) {
     node.scrollIntoView({ block: "nearest" });
   });
   function back() {
+    store?.clearMod();
     props.onDetailChange?.(false);
     setDetail(false);
   }
@@ -126,6 +128,7 @@ export function ModCard(props: ModCardProps) {
     const body = (
       <article
         aria-label={name}
+        data-store-mod={store ? (promoId ?? "") : undefined}
         className="@container min-w-0 space-y-4 py-2"
         onKeyDown={(event) => {
           if (
@@ -141,10 +144,7 @@ export function ModCard(props: ModCardProps) {
         }}
       >
         {!props.detailOnly && (
-          <Button size="sm" variant="ghost" onClick={back} ref={focusBack}>
-            <ChevronLeftIcon />
-            {gt("Back to mods")}
-          </Button>
+          <StoreDetailHeader link={modLink(promoId)} back={back} modBack={focusBack} />
         )}
         <div className="flex flex-wrap items-center gap-3">
           {icon}

@@ -1,3 +1,4 @@
+import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
@@ -486,7 +487,7 @@ type Session = {
   modsBesideChat: boolean;
   requestedMod: SourceMod | null;
   // An app page the Store opens with, set by a link from outside the Store.
-  requestedDetail: string | null;
+  requestedDetail: string | StoreLink | null;
   requestedModDigest?: string | undefined;
   // The "+" tab: an empty right pane that offers apps. Any navigation to an app or page closes it.
   pickerOpen: boolean;
@@ -801,7 +802,7 @@ export function selectLauncherPage(page: LauncherPage) {
   patch({ page, visit: session.visit + 1, error: "", pickerOpen: false, requestedDetail: null });
 }
 // The Store opens on this app's page. Navigating to the launcher index shows it.
-export function requestStoreDetail(id: string | null) {
+export function requestStoreDetail(id: string | StoreLink | null) {
   patch({
     page: "store",
     visit: session.visit + 1,
