@@ -4129,4 +4129,54 @@ describe("source setup the user already authorized", () => {
       }
     },
   );
+
+  it("dispatches localWeb actions instead of shadowing them in the local* switch", async () => {
+    const { app, dispose } = await launcher();
+    try {
+      const mods = await app.handle({ action: "localWebMods", id: "memos" });
+      expect(mods).toHaveProperty("localWebMods");
+      const editStatus = await app.handle({ action: "localWebEditStatus", id: "memos" });
+      expect(editStatus).toHaveProperty("localWebEdit");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("returns capability flags on localPreview/localOpen and binds localVerify strictly to workspace", async () => {
+    const { app, dispose } = await launcher();
+    try {
+      const created = (await app.handle({ action: "create" })) as { id: string; workspace: string };
+      await NodeFSP.writeFile(
+        NodePath.join(created.workspace, "app.json"),
+        JSON.stringify({
+          name: "AudioLab",
+          capabilities: { crossOriginIsolated: true, downloads: true },
+        }),
+      );
+      await NodeFSP.writeFile(
+        NodePath.join(created.workspace, "public/index.html"),
+        "<main>ok</main>",
+      );
+      const preview = (await app.handle({ action: "localPreview", id: created.id })) as {
+        url: string;
+        crossOriginIsolated?: boolean;
+        downloads?: boolean;
+      };
+      expect(preview.crossOriginIsolated).toBe(true);
+      expect(preview.downloads).toBe(true);
+      await app.handle({ action: "localSave", id: created.id, reviewedUrl: preview.url });
+      const opened = (await app.handle({ action: "localOpen", id: created.id })) as {
+        url: string;
+        crossOriginIsolated?: boolean;
+        downloads?: boolean;
+      };
+      expect(opened.crossOriginIsolated).toBe(true);
+      expect(opened.downloads).toBe(true);
+      await expect(
+        app.handle({ action: "localVerify", workspace: "/nonexistent/unrelated/workspace" }),
+      ).rejects.toThrow("No local app matches this workspace.");
+    } finally {
+      await dispose();
+    }
+  });
 });

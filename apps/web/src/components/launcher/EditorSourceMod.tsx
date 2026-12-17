@@ -9,6 +9,8 @@ import { createPortal } from "react-dom";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { recordPositiveMoment } from "../GitHubStarPrompt";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { ModIcon } from "./ModListing";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
@@ -409,7 +411,10 @@ function SourceSession({
           action,
           outcome: "succeeded",
         });
-        if (action === "editorSave") markStoreStep("customization-kept");
+        if (action === "editorSave") {
+          markStoreStep("customization-kept");
+          void recordPositiveMoment(readPrimaryEnvironmentId());
+        }
         updateSession(appId, {
           status: reply,
           reviewPatch: null,
