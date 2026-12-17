@@ -2199,6 +2199,8 @@ it("brings the window forward for setup approval and lets the card cancel a prom
   const { BrowserWindow } = await import("electron");
   const parent = {
     isDestroyed: () => false,
+    isFocusable: () => true,
+    isVisible: () => false,
     isMinimized: vi.fn(() => true),
     restore: vi.fn(),
     show: vi.fn(),
@@ -2228,6 +2230,53 @@ it("brings the window forward for setup approval and lets the card cancel a prom
     expect(await app.handle({ action: "cancelApproval", id: "squoosh" }, owner)).toEqual({
       cancelled: false,
     });
+  } finally {
+    await app.dispose();
+  }
+});
+
+it.each([
+  { name: "a non-focusable window", focusable: false, visible: true, minimized: false },
+  { name: "a window hidden on purpose", focusable: true, visible: false, minimized: false },
+])("declines setup for $name without showing, focusing, or prompting", async (state) => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-approval-hidden-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const { BrowserWindow } = await import("electron");
+  const parent = {
+    isDestroyed: () => false,
+    isFocusable: () => state.focusable,
+    isVisible: () => state.visible,
+    isMinimized: () => state.minimized,
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+  };
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+    parent as unknown as Electron.BrowserWindow,
+  );
+  desktop.showMessageBox.mockClear();
+  try {
+    expect(await app.handle({ action: "editorInstall", id: "squoosh" }, owner)).toMatchObject({
+      setupIssue: "cancelled",
+    });
+    expect(parent.restore).not.toHaveBeenCalled();
+    expect(parent.show).not.toHaveBeenCalled();
+    expect(parent.focus).not.toHaveBeenCalled();
+    expect(desktop.showMessageBox).not.toHaveBeenCalled();
   } finally {
     await app.dispose();
   }
