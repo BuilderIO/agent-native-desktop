@@ -195,9 +195,10 @@ export default defineConfig({
       define: publicConfigDefine,
       entry: ["src/preload.ts"],
       deps: {
-        // Sandboxed preloads cannot resolve imports inside ASAR; bundle Clerk's bridge.
+        // Bundle runtime imports because sandboxed preloads cannot resolve them inside ASAR.
         alwaysBundle: (id) =>
           id === "@agent-native/shell/workspaceBridge" ||
+          id === "@t3tools/shared/localWebApps" ||
           id === "@clerk/electron" ||
           id.startsWith("@clerk/electron/"),
       },

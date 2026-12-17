@@ -12,6 +12,7 @@ import type {
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
@@ -117,6 +118,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
         else if (
           id === "hyperframes" ||
           id === "opencode" ||
+          isLocalWebId(id) ||
           id === "worldmonitor" ||
           id === "drawdb"
         )

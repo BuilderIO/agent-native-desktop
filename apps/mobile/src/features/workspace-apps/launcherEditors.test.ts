@@ -35,6 +35,11 @@ describe("mobile editor launcher", () => {
     for (const app of desktopOnlyApps) expect(app.source).toMatch(/^https:\/\//);
   });
 
+  it("keeps a local web app out of the list until it can be edited", async () => {
+    const { desktopOnlyApps } = await import("./launcherEditors");
+    expect(desktopOnlyApps.map(({ id }) => id)).not.toContain("memos");
+  });
+
   it("only resolves packages on separate versioned HTTPS hosts", () => {
     const fig = {
       id: "figcraft",

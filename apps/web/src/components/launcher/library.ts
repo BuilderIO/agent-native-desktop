@@ -11,6 +11,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
+import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -124,6 +125,18 @@ const opencodeApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/anomalyco/opencode",
 };
+const memosApp: ArtcraftApp = {
+  id: "memos",
+  name: "Memos",
+  get summary() {
+    return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
+  },
+  get category() {
+    return m(msg("Productivity"));
+  },
+  url: "",
+  source: "https://github.com/usememos/memos",
+};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -198,6 +211,7 @@ export const editors = [
   posthogApp,
   skylineApp,
   opencodeApp,
+  memosApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -228,6 +242,7 @@ export function isAppTab(id: string) {
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
+    isLocalWebId(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
   );
@@ -254,6 +269,7 @@ export function canGet(app: ArtcraftApp) {
   if (app.id === mailspringApp.id || isGitDesktopApp(app) || app.id === skylineApp.id) return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
+  if (isLocalWebId(app.id)) return isLocalWebEditable(app.id) && hasMacTools;
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
@@ -1092,6 +1108,7 @@ export async function acquire(
       prerequisite &&
       (app.id === "hyperframes" ||
         app.id === "opencode" ||
+        isLocalWebId(app.id) ||
         app.id === "plannotator" ||
         app.id === t3App.id)
         ? await prepareGuest(app, prerequisite)
@@ -1495,6 +1512,7 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
+    else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });

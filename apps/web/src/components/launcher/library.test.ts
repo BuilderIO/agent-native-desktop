@@ -723,6 +723,24 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
   expect(ensure).not.toHaveBeenCalled();
 });
 
+it("keeps Get hidden for a local web app until it can be edited, and still opens and removes it", async () => {
+  setup();
+  const source = vi.fn(async () => ({ version: "26.11.3" }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  const library = await import("./library");
+  const memos = library.editors.find((app) => app.id === "memos")!;
+  expect(memos).toBeDefined();
+  expect(library.isAppTab(memos.id)).toBe(true);
+  expect(library.canLaunch(memos)).toBe(true);
+  expect(library.canGet(memos)).toBe(false);
+  await library.acquire(memos, "open");
+  expect(source.mock.calls).toEqual([[{ action: "open", id: "memos" }]]);
+  library.closeEditor(memos.id);
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: "memos" });
+  await library.removeEditor(memos);
+  expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "memos" });
+});
+
 it("offers Intel Mac tabs independently of the ARM-only guest and native bundles", async () => {
   setup();
   vi.stubGlobal("launcherPackages", {
