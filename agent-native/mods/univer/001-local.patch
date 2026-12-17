@@ -32,16 +32,17 @@ index cbc7b8c..a39d8a8 100644
  </html>
 diff --git a/examples/src/saved/__tests__/autosave.spec.ts b/examples/src/saved/__tests__/autosave.spec.ts
 new file mode 100644
-index 0000000..2a3a054
+index 0000000..9d93021
 --- /dev/null
 +++ b/examples/src/saved/__tests__/autosave.spec.ts
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,141 @@
 +import { CommandType } from '@univerjs/core';
 +import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 +import { startAutosave } from '../autosave';
 +import type { SaveState } from '../autosave';
++import { StaleSheetError } from '../store';
 +
-+function setup(save: ReturnType<typeof vi.fn>) {
++function setup(save: ReturnType<typeof vi.fn>, options: { revision?: number; readRevision?: () => Promise<number> } = {}) {
 +    let command: ((event: { type: number }) => void) | undefined;
 +    const listeners = new Map<string, () => void>();
 +    const document = {
@@ -50,20 +51,30 @@ index 0000000..2a3a054
 +        removeEventListener: (name: string) => listeners.delete(name),
 +    };
 +    const window = { addEventListener: (name: string, listener: () => void) => listeners.set(name, listener), removeEventListener: (name: string) => listeners.delete(name) };
++    const channel = { posted: [] as unknown[], postMessage(message: unknown) { this.posted.push(message); }, onmessage: null as ((event: { data: unknown }) => void) | null, close: () => undefined };
 +    let revision = 0;
++    const setEditable = vi.fn();
 +    const univerAPI = {
 +        Event: { CommandExecuted: 'CommandExecuted' },
 +        addEvent: (_name: string, handler: (event: { type: number }) => void) => {
 +            command = handler;
 +            return { dispose: () => undefined };
 +        },
-+        getActiveWorkbook: () => ({ save: () => ({ id: 'wb', revision }) }),
++        getActiveWorkbook: () => ({ save: () => ({ id: 'wb', revision }), setEditable }),
 +    };
 +    const states: SaveState[] = [];
-+    const stop = startAutosave(univerAPI as never, (state) => states.push(state), { document, window, save } as never);
++    const stop = startAutosave(univerAPI as never, (state) => states.push(state), options.revision ?? 0, {
++        document,
++        window,
++        save,
++        readRevision: options.readRevision ?? (() => Promise.resolve(options.revision ?? 0)),
++        channel: () => channel,
++    } as never);
 +    return {
 +        states,
 +        stop,
++        channel,
++        setEditable,
 +        edit: () => {
 +            revision += 1;
 +            command?.({ type: CommandType.MUTATION });
@@ -75,21 +86,24 @@ index 0000000..2a3a054
 +    };
 +}
 +
++const saved = (revision: number) => vi.fn().mockImplementation((_data: unknown, expected: number) => Promise.resolve(Math.max(revision, expected + 1)));
++
 +describe('startAutosave', () => {
 +    beforeEach(() => vi.useFakeTimers());
 +    afterEach(() => vi.useRealTimers());
 +
-+    it('saves after a pause and says so', async () => {
-+        const save = vi.fn().mockResolvedValue(undefined);
-+        const { edit, states } = setup(save);
++    it('saves after a pause, builds on the revision it read and says so', async () => {
++        const save = saved(0);
++        const { edit, states, channel } = setup(save, { revision: 4 });
 +        edit();
 +        await vi.advanceTimersByTimeAsync(900);
-+        expect(save).toHaveBeenCalledTimes(1);
++        expect(save).toHaveBeenCalledWith(expect.anything(), 4);
 +        expect(states.at(-1)).toBe('saved');
++        expect(channel.posted).toEqual([{ revision: 5 }]);
 +    });
 +
 +    it('saves committed edits at once when the page is hidden', () => {
-+        const save = vi.fn().mockResolvedValue(undefined);
++        const save = saved(0);
 +        const { edit, hide } = setup(save);
 +        edit();
 +        hide();
@@ -97,7 +111,7 @@ index 0000000..2a3a054
 +    });
 +
 +    it('keeps the edits unsaved after a failure and retries until the save works', async () => {
-+        const save = vi.fn().mockRejectedValueOnce(new Error('full')).mockRejectedValueOnce(new Error('full')).mockResolvedValue(undefined);
++        const save = vi.fn().mockRejectedValueOnce(new Error('full')).mockRejectedValueOnce(new Error('full')).mockImplementation((_data: unknown, expected: number) => Promise.resolve(expected + 1));
 +        const { edit, states } = setup(save);
 +        edit();
 +        await vi.advanceTimersByTimeAsync(900);
@@ -106,12 +120,13 @@ index 0000000..2a3a054
 +        expect(states.at(-1)).toBe('failed');
 +        await vi.advanceTimersByTimeAsync(5100);
 +        expect(save).toHaveBeenCalledTimes(3);
++        expect(save).toHaveBeenLastCalledWith(expect.anything(), 0);
 +        expect(states.at(-1)).toBe('saved');
 +    });
 +
 +    it('does not report saved while newer edits are waiting', async () => {
 +        let finish: (() => void) | undefined;
-+        const save = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve))).mockResolvedValue(undefined);
++        const save = vi.fn().mockImplementationOnce((_data: unknown, expected: number) => new Promise<number>((resolve) => (finish = () => resolve(expected + 1)))).mockImplementation((_data: unknown, expected: number) => Promise.resolve(expected + 1));
 +        const { edit, states } = setup(save);
 +        edit();
 +        await vi.advanceTimersByTimeAsync(900);
@@ -121,6 +136,45 @@ index 0000000..2a3a054
 +        expect(states.at(-1)).toBe('saving');
 +        await vi.advanceTimersByTimeAsync(900);
 +        expect(states.at(-1)).toBe('saved');
++    });
++
++    it('stops saving, goes read-only and says so when another window saved first', async () => {
++        const save = vi.fn().mockRejectedValue(new StaleSheetError());
++        const { edit, states, setEditable } = setup(save, { revision: 1, readRevision: () => Promise.resolve(2) });
++        edit();
++        await vi.advanceTimersByTimeAsync(900);
++        expect(states.at(-1)).toBe('conflict');
++        expect(setEditable).toHaveBeenCalledWith(false);
++        edit();
++        await vi.advanceTimersByTimeAsync(60_000);
++        expect(save).toHaveBeenCalledTimes(1);
++    });
++
++    it('does not mistake its own failed save for another window', async () => {
++        const save = vi.fn().mockRejectedValueOnce(new StaleSheetError()).mockImplementation((_data: unknown, expected: number) => Promise.resolve(expected + 1));
++        const { edit, states } = setup(save, { revision: 3, readRevision: () => Promise.resolve(3) });
++        edit();
++        await vi.advanceTimersByTimeAsync(900);
++        expect(states.at(-1)).toBe('failed');
++        await vi.advanceTimersByTimeAsync(2100);
++        expect(save).toHaveBeenLastCalledWith(expect.anything(), 3);
++        expect(states.at(-1)).toBe('saved');
++    });
++
++    it('goes read-only at once when another window announces a newer save', () => {
++        const save = saved(0);
++        const { channel, states, setEditable } = setup(save, { revision: 1 });
++        channel.onmessage?.({ data: { revision: 2 } });
++        expect(states.at(-1)).toBe('conflict');
++        expect(setEditable).toHaveBeenCalledWith(false);
++        channel.onmessage?.({ data: { revision: 1 } });
++    });
++
++    it('ignores announcements that are not newer than its own save', () => {
++        const { channel, states } = setup(saved(0), { revision: 5 });
++        channel.onmessage?.({ data: { revision: 5 } });
++        channel.onmessage?.({ data: 'noise' });
++        expect(states).toEqual([]);
 +    });
 +});
 diff --git a/examples/src/saved/__tests__/store.spec.ts b/examples/src/saved/__tests__/store.spec.ts
@@ -155,37 +209,61 @@ index 0000000..41700b2
 +});
 diff --git a/examples/src/saved/autosave.ts b/examples/src/saved/autosave.ts
 new file mode 100644
-index 0000000..44cd309
+index 0000000..1447480
 --- /dev/null
 +++ b/examples/src/saved/autosave.ts
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,170 @@
 +import type { FUniver } from '@univerjs/core/facade';
 +import { CommandType } from '@univerjs/core';
-+import { saveWorkbook } from './store';
++import { readRevision, saveWorkbook, StaleSheetError } from './store';
 +
-+export type SaveState = 'saving' | 'saved' | 'failed';
++export type SaveState = 'saving' | 'saved' | 'failed' | 'conflict';
++
++interface SheetChannel {
++    postMessage: (message: unknown) => void;
++    onmessage: ((event: { data: unknown }) => void) | null;
++    close: () => void;
++}
 +
 +interface AutosaveEnv {
 +    document: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'>;
 +    window: Pick<Window, 'addEventListener' | 'removeEventListener'>;
 +    save: typeof saveWorkbook;
++    readRevision: typeof readRevision;
++    channel: () => SheetChannel | undefined;
 +}
 +
 +const DELAY_MS = 800;
 +const RETRY_MS = [2000, 5000, 15_000, 30_000];
 +
++const defaultEnv = (): AutosaveEnv => ({
++    document,
++    window,
++    save: saveWorkbook,
++    readRevision,
++    channel: () => (typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('univer-local-sheet')),
++});
++
 +// Every committed edit reaches the workbook as a mutation. A save waits for a short pause, starts at once when the
 +// page is hidden, and a failed save keeps the edits marked unsaved and is tried again until it works.
++// Each save names the revision it builds on. When another window has saved since, this window stops saving, goes
++// read-only and says so, so a stale window can never overwrite newer work.
 +export function startAutosave(
 +    univerAPI: FUniver,
 +    onState: (state: SaveState) => void,
-+    env: AutosaveEnv = { document, window, save: saveWorkbook }
++    revision = 0,
++    env: AutosaveEnv = defaultEnv()
 +): () => void {
 +    let timer: ReturnType<typeof setTimeout> | undefined;
 +    let dirty = false;
 +    let inFlight = 0;
 +    let failures = 0;
 +    let stopped = false;
++    let conflicted = false;
++    // The revision confirmed saved, and the one the next save builds on (saves can be issued back to back).
++    let confirmed = revision;
++    let issued = revision;
++    const channel = env.channel();
 +
 +    function schedule(delay: number): void {
 +        clearTimeout(timer);
@@ -193,16 +271,31 @@ index 0000000..44cd309
 +    }
 +
 +    function settle(): void {
-+        if (stopped || inFlight > 0) {
++        if (stopped || conflicted || inFlight > 0) {
 +            return;
 +        }
 +        onState(failures > 0 ? 'failed' : dirty ? 'saving' : 'saved');
 +    }
 +
++    function conflict(): void {
++        if (conflicted) {
++            return;
++        }
++        conflicted = true;
++        clearTimeout(timer);
++        timer = undefined;
++        try {
++            univerAPI.getActiveWorkbook()?.setEditable(false);
++        } catch {
++            // The notice below still stops further saves.
++        }
++        onState('conflict');
++    }
++
 +    function flush(): Promise<void> {
 +        clearTimeout(timer);
 +        timer = undefined;
-+        if (!dirty) {
++        if (!dirty || conflicted) {
 +            return Promise.resolve();
 +        }
 +        const workbook = univerAPI.getActiveWorkbook();
@@ -220,17 +313,33 @@ index 0000000..44cd309
 +        }
 +        dirty = false;
 +        inFlight += 1;
++        const expected = issued;
++        issued += 1;
 +        onState('saving');
-+        return env.save(snapshot).then(
-+            () => {
++        return env.save(snapshot, expected).then(
++            (next) => {
 +                inFlight -= 1;
++                confirmed = Math.max(confirmed, next);
 +                failures = 0;
++                channel?.postMessage({ revision: confirmed });
 +                settle();
 +            },
-+            () => {
++            async (error: unknown) => {
 +                inFlight -= 1;
 +                dirty = true;
++                if (error instanceof StaleSheetError) {
++                    // An earlier save in a row can fail and make the next look stale. Only a revision that moved
++                    // past the confirmed one means another window saved.
++                    const stored = await env.readRevision().catch(() => undefined);
++                    if (stored !== undefined && stored > confirmed) {
++                        conflict();
++                        return;
++                    }
++                }
 +                failures += 1;
++                if (inFlight === 0) {
++                    issued = confirmed;
++                }
 +                if (timer === undefined) {
 +                    schedule(RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)]);
 +                }
@@ -239,8 +348,17 @@ index 0000000..44cd309
 +        );
 +    }
 +
++    if (channel) {
++        channel.onmessage = ({ data }) => {
++            const next = (data as { revision?: unknown } | null)?.revision;
++            if (typeof next === 'number' && next > confirmed) {
++                conflict();
++            }
++        };
++    }
++
 +    const subscription = univerAPI.addEvent(univerAPI.Event.CommandExecuted, (event) => {
-+        if (event.type !== CommandType.MUTATION) {
++        if (event.type !== CommandType.MUTATION || conflicted) {
 +            return;
 +        }
 +        dirty = true;
@@ -262,14 +380,15 @@ index 0000000..44cd309
 +        env.window.removeEventListener('pagehide', onPageHide);
 +        void flush();
 +        clearTimeout(timer);
++        channel?.close();
 +    };
 +}
 diff --git a/examples/src/saved/local.css b/examples/src/saved/local.css
 new file mode 100644
-index 0000000..7035aea
+index 0000000..8e2f7d4
 --- /dev/null
 +++ b/examples/src/saved/local.css
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,116 @@
 +/* The bar sits below the sheet, so it never covers the sheet tabs, the zoom control or any cell. */
 +#local-bar {
 +    position: relative;
@@ -304,12 +423,14 @@ index 0000000..7035aea
 +}
 +
 +#local-status[data-state='failed'],
++#local-status[data-state='conflict'],
 +#local-status[data-error='true'] {
 +    color: #991b1b;
 +    background: #fee2e2;
 +}
 +
 +html.univer-dark #local-status[data-state='failed'],
++html.univer-dark #local-status[data-state='conflict'],
 +html.univer-dark #local-status[data-error='true'] {
 +    color: #fecaca;
 +    background: #450a0a;
@@ -372,6 +493,17 @@ index 0000000..7035aea
 +    border-color: #7f1d1d;
 +    color: #fecaca;
 +    background: #450a0a;
++}
++
++#local-status button {
++    margin-inline-start: 4px;
++    padding: 0 8px;
++    border: 1px solid currentcolor;
++    border-radius: 4px;
++    color: inherit;
++    background: transparent;
++    font: inherit;
++    cursor: pointer;
 +}
 diff --git a/examples/src/saved/main.ts b/examples/src/saved/main.ts
 new file mode 100644
@@ -463,16 +595,17 @@ index 0000000..03dd09d
 +}
 diff --git a/examples/src/saved/status.ts b/examples/src/saved/status.ts
 new file mode 100644
-index 0000000..17906b8
+index 0000000..d4c7649
 --- /dev/null
 +++ b/examples/src/saved/status.ts
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,28 @@
 +import type { SaveState } from './autosave';
 +
 +const COPY: Record<SaveState, string> = {
 +    saved: 'Saved on this Mac',
 +    saving: 'Saving…',
 +    failed: 'Not saved yet. Keep this window open. We keep trying, and your edits are still here.',
++    conflict: 'This sheet was changed in another window. Reload to see it. Changes made here after that are not saved.',
 +};
 +
 +const NOTE = 'Each finished edit is saved. A cell you are still typing in is saved once you press Enter or click away.';
@@ -486,18 +619,26 @@ index 0000000..17906b8
 +    status.dataset.state = state;
 +    status.title = NOTE;
 +    status.textContent = COPY[state];
++    if (state === 'conflict') {
++        const reload = document.createElement('button');
++        reload.type = 'button';
++        reload.textContent = 'Reload';
++        reload.addEventListener('click', () => location.reload());
++        status.append(' ', reload);
++    }
 +}
 diff --git a/examples/src/saved/store.ts b/examples/src/saved/store.ts
 new file mode 100644
-index 0000000..900fbf8
+index 0000000..64196f8
 --- /dev/null
 +++ b/examples/src/saved/store.ts
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,154 @@
 +import type { IWorkbookData } from '@univerjs/core';
 +
 +const DATABASE = 'univer-local';
 +const STORE = 'workbooks';
 +const KEY = 'current';
++const REVISION = 'revision';
 +
 +// 'unreadable': the browser could not read local storage. 'damaged': a saved copy exists but is not a sheet.
 +// Either way the saved copy is left exactly as it is.
@@ -509,6 +650,20 @@ index 0000000..900fbf8
 +        super(message);
 +        this.name = 'StoredSheetError';
 +    }
++}
++
++// Another window saved this sheet after this window last read it, so saving here would overwrite its changes.
++export class StaleSheetError extends Error {
++    constructor() {
++        super('The sheet was changed in another window.');
++        this.name = 'StaleSheetError';
++    }
++}
++
++export interface StoredSheet {
++    data: IWorkbookData;
++    // Counts the saves of this sheet. A save is only accepted from a window that has seen the latest one.
++    revision: number;
 +}
 +
 +let connection: Promise<IDBDatabase> | undefined;
@@ -560,14 +715,23 @@ index 0000000..900fbf8
 +    return sheetOrder.every((sheetId) => typeof sheetId === 'string' && typeof (sheets as Record<string, unknown>)[sheetId] === 'object' && (sheets as Record<string, unknown>)[sheetId] !== null);
 +}
 +
-+export async function loadWorkbook(): Promise<IWorkbookData | undefined> {
++export async function loadWorkbook(): Promise<StoredSheet | undefined> {
 +    let value: unknown;
++    let revision: unknown;
 +    try {
 +        const database = await connect();
-+        value = await new Promise<unknown>((resolve, reject) => {
-+            const request = database.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
-+            request.onsuccess = () => resolve(request.result);
-+            request.onerror = () => reject(request.error ?? new Error('Could not read local storage.'));
++        await new Promise<void>((resolve, reject) => {
++            const transaction = database.transaction(STORE, 'readonly');
++            const store = transaction.objectStore(STORE);
++            const data = store.get(KEY);
++            const stored = store.get(REVISION);
++            transaction.oncomplete = () => {
++                value = data.result;
++                revision = stored.result;
++                resolve();
++            };
++            transaction.onerror = () => reject(transaction.error ?? new Error('Could not read local storage.'));
++            transaction.onabort = () => reject(transaction.error ?? new Error('Local storage was interrupted.'));
 +        });
 +    } catch {
 +        forget();
@@ -579,19 +743,40 @@ index 0000000..900fbf8
 +    if (!isWorkbookData(value)) {
 +        throw new StoredSheetError('damaged', 'The saved copy of your sheet is not a readable sheet.');
 +    }
-+    return value;
++    return { data: value, revision: typeof revision === 'number' ? revision : 0 };
 +}
 +
-+function put(database: IDBDatabase, data: IWorkbookData): Promise<void> {
-+    return new Promise<void>((resolve, reject) => {
++export async function readRevision(): Promise<number> {
++    const database = await connect();
++    return new Promise<number>((resolve, reject) => {
++        const request = database.transaction(STORE, 'readonly').objectStore(STORE).get(REVISION);
++        request.onsuccess = () => resolve(typeof request.result === 'number' ? request.result : 0);
++        request.onerror = () => reject(request.error ?? new Error('Could not read local storage.'));
++    });
++}
++
++// Saves only when the stored revision is still the one this window last saw, in the same transaction.
++function put(database: IDBDatabase, data: IWorkbookData, expected: number): Promise<number> {
++    return new Promise<number>((resolve, reject) => {
++        let stale = false;
 +        try {
 +            const transaction = database.transaction(STORE, 'readwrite');
-+            transaction.objectStore(STORE).put(data, KEY);
-+            // Commit now: a page that is going away may never reach the automatic commit.
-+            transaction.commit();
-+            transaction.oncomplete = () => resolve();
++            const store = transaction.objectStore(STORE);
++            const current = store.get(REVISION);
++            current.onsuccess = () => {
++                if ((typeof current.result === 'number' ? current.result : 0) !== expected) {
++                    stale = true;
++                    transaction.abort();
++                    return;
++                }
++                store.put(data, KEY);
++                store.put(expected + 1, REVISION);
++                // Commit now: a page that is going away may never reach the automatic commit.
++                transaction.commit();
++            };
++            transaction.oncomplete = () => resolve(expected + 1);
 +            transaction.onerror = () => reject(transaction.error ?? new Error('Could not use local storage.'));
-+            transaction.onabort = () => reject(transaction.error ?? new Error('Local storage was interrupted.'));
++            transaction.onabort = () => reject(stale ? new StaleSheetError() : (transaction.error ?? new Error('Local storage was interrupted.')));
 +        } catch (error) {
 +            forget();
 +            reject(error);
@@ -599,11 +784,11 @@ index 0000000..900fbf8
 +    });
 +}
 +
-+export function saveWorkbook(data: IWorkbookData): Promise<void> {
-+    return ready ? put(ready, data) : connect().then((database) => put(database, data));
++export function saveWorkbook(data: IWorkbookData, expected: number): Promise<number> {
++    return ready ? put(ready, data, expected) : connect().then((database) => put(database, data, expected));
 +}
 diff --git a/examples/src/sheets/mount.ts b/examples/src/sheets/mount.ts
-index c1cb547..4ac1de7 100644
+index c1cb547..0c12969 100644
 --- a/examples/src/sheets/mount.ts
 +++ b/examples/src/sheets/mount.ts
 @@ -25,7 +25,9 @@ import type { IWorkbenchMountOptions } from '../workbench-settings';
@@ -617,18 +802,19 @@ index c1cb547..4ac1de7 100644
  import './global.css';
  
  const UNIVER_LOCALES = {
-@@ -71,7 +73,9 @@ const MOBILE_PLUGINS = new Map<string, PluginCtor<Plugin>>([
+@@ -71,7 +73,10 @@ const MOBILE_PLUGINS = new Map<string, PluginCtor<Plugin>>([
  MOBILE_PLUGINS.set(UniverUIPlugin.pluginName, UniverMobileUIPlugin);
  
  export const mount: MountExample = async (host, options) => {
 -    const { darkMode, direction, locale, ribbonType, theme, zoomRatio } = options;
 +    const { darkMode, direction, locale, ribbonType, theme } = options;
 +    // A saved sheet that cannot be read stops here, before anything is created that could be saved over it.
-+    const saved = await loadWorkbook();
++    const stored = await loadWorkbook();
++    const saved = stored?.data;
      const univerLocale = UNIVER_LOCALES[locale];
      const localePack = await loadSheetLocale(locale);
      const presets = [
-@@ -101,8 +105,13 @@ export const mount: MountExample = async (host, options) => {
+@@ -101,8 +106,13 @@ export const mount: MountExample = async (host, options) => {
  
      try {
          applyWorkbenchUIChrome(univerAPI, options.uiChrome);
@@ -639,12 +825,12 @@ index c1cb547..4ac1de7 100644
 +        } catch {
 +            throw saved ? new StoredSheetError('damaged', 'The saved copy of your sheet could not be opened.') : new Error('The sheet could not start.');
 +        }
-+        const stopAutosave = startAutosave(univerAPI, showSaveState);
++        const stopAutosave = startAutosave(univerAPI, showSaveState, stored?.revision ?? 0);
 +        const mounted = createMountedUniver(
              host,
              univer,
              univerAPI,
-@@ -110,6 +119,13 @@ export const mount: MountExample = async (host, options) => {
+@@ -110,6 +120,13 @@ export const mount: MountExample = async (host, options) => {
              loadSheetLocale,
              (nextOptions) => applyWorkbookZoom(univerAPI, nextOptions)
          );

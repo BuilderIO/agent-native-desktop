@@ -96,7 +96,17 @@ describe("Univer source edition", () => {
       expect(base).toContain("RETRY_MS");
       expect(base).toContain("dirty = true;");
       expect(base).toContain("visibilitychange");
-      expect(base).toContain("ready ? put(ready, data)");
+      expect(base).toContain("ready ? put(ready, data, expected)");
+    });
+
+    it("never lets a stale window overwrite another window's save", () => {
+      const base = read("001-local.patch");
+      expect(base).toContain("class StaleSheetError");
+      expect(base).toContain("!== expected");
+      expect(base).toContain("transaction.abort()");
+      expect(base).toContain("univer-local-sheet");
+      expect(base).toContain("setEditable(false)");
+      expect(base).toContain("changed in another window");
     });
 
     it("fails closed on a damaged or unreadable saved sheet and says which", () => {

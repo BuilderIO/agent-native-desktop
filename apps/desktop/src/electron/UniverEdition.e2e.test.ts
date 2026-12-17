@@ -103,15 +103,18 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
   const browser = await chromium.launchPersistentContext(NodePath.join(tmp.path, "chrome"), { executablePath: chrome, headless: true, viewport: { width: 1280, height: 820 } });
   try {
     const snap = async (page: Page, name: string) => page.screenshot({ path: NodePath.join(evidenceRoot, `${name}.png`) });
-    const open = async (dist: string) => {
-      const server = await serve(dist, requests);
+    const openOn = async (server: { origin: string }) => {
       const page = await browser.newPage();
       page.on("request", (r) => {
         if (!r.url().startsWith(server.origin) && !r.url().startsWith("blob:") && !r.url().startsWith("data:")) requests.push(`EXTERNAL ${r.url()}`);
       });
       await page.goto(`${server.origin}/host`);
       await ready(page);
-      return { page, server };
+      return page;
+    };
+    const open = async (dist: string) => {
+      const server = await serve(dist, requests);
+      return { page: await openOn(server), server };
     };
 
     // 1. Stock app: edit, autosave across a reload.
@@ -129,6 +132,28 @@ it.skipIf(!enabled)("installs, opens, edits, autosaves, applies both starter mod
     step("autosave survives reload", afterReload);
     await view.page.close();
     await view.server.close();
+
+    // Two windows on one sheet: the second is told at once and can never overwrite the first.
+    const shared = await serve(baseDist, requests);
+    const first = await openOn(shared);
+    const second = await openOn(shared);
+    await api(first).evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("D1").setValue("fromFirst"));
+    await api(first).locator("#local-status").filter({ hasText: "Saved on this Mac" }).waitFor({ timeout: 15_000 });
+    await api(second).locator("#local-status").filter({ hasText: "changed in another window" }).waitFor({ timeout: 15_000 });
+    await api(second).evaluate(() => (window as any).univerAPI.getActiveWorkbook().getActiveSheet().getRange("E1").setValue("fromSecond"));
+    await second.waitForTimeout(2000);
+    await snap(second, "01b-other-window-notice");
+    await second.close();
+    await first.reload();
+    await ready(first);
+    const both = await api(first).evaluate(() => {
+      const sheet = (window as any).univerAPI.getActiveWorkbook().getActiveSheet();
+      return [sheet.getRange("D1").getDisplayValue(), sheet.getRange("E1").getDisplayValue()];
+    });
+    expect(both).toEqual(["fromFirst", ""]);
+    step("a second window cannot overwrite the first", both);
+    await first.close();
+    await shared.close();
 
     // 2. Apply both starter mods.
     for (const mod of [ask, formulas]) await editions.applyReviewed("univer", { operation: "install", patches: [mod], signal });
