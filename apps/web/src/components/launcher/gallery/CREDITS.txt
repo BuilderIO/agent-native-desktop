@@ -13,6 +13,12 @@ https://github.com/usememos/memos/blob/26.11.3/web/public/android-chrome-192x192
 Agent Native downloads and runs the published release binary unchanged: https://github.com/usememos/memos/releases/tag/26.11.3
 The MIT license text appears below under "Memos".
 
+OpenClaw (MIT), copyright (c) 2026 OpenClaw Foundation. OpenClaw is a trademark of OpenClaw Foundation.
+The unmodified application icon identifies OpenClaw and is ui/public/apple-touch-icon.png at release v2026.12.13 (f3484c090a2a9d18b6ab08360751fb5777898882).
+https://github.com/openclaw/openclaw/blob/v2026.12.13/ui/public/apple-touch-icon.png
+Agent Native downloads and runs the published release runtime unchanged: https://github.com/openclaw/openclaw/releases/tag/v2026.12.13
+The MIT license text appears below under "OpenClaw".
+
 DBeaver Community (Apache-2.0), copyright DBeaver Corp. and contributors. DBeaver is a trademark of DBeaver Corp.
 The unmodified application icon identifies DBeaver and is plugins/org.jkiss.dbeaver.ui.app.standalone/icons/dbeaver256.png.
 https://github.com/dbeaver/dbeaver/blob/152768e134fedc4c03c0a5c6e8181343e39a914b/plugins/org.jkiss.dbeaver.ui.app.standalone/icons/dbeaver256.png
@@ -1239,6 +1245,30 @@ https://github.com/usememos/memos/blob/26.11.3/LICENSE
 MIT License
 
 Copyright (c) 2025 Memos
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+OpenClaw 2026.12.13, the software Agent Native downloads and runs
+https://github.com/openclaw/openclaw/blob/v2026.12.13/LICENSE
+MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

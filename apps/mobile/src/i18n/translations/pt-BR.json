@@ -4713,15 +4713,6 @@
     },
     " foi fechado"
   ],
-  "705cf2b2ee4e0e42": [
-    "O app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " saiu da página e foi interrompido"
-  ],
   "796b81c4875c4feb": [
     "O app ",
     {
@@ -4736,6 +4727,15 @@
       "v": "v"
     },
     " mais recente neste ambiente. Atualize o servidor para usá-lo."
+  ],
+  "705cf2b2ee4e0e42": [
+    "O app ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " saiu da página e foi interrompido"
   ],
   "5ef18e4d39b398bf": [
     "Não foi possível carregar o app ",
@@ -5923,6 +5923,8 @@
   "3881cd142b00dc44": "Review and annotate a local Markdown plan.",
   "147671164cdc819f": "Conecte seu próprio provedor de IA e deixe o OpenCode trabalhar em um projeto local.",
   "e90b89937ff730e5": "Anote ideias e pensamentos rápidos em um caderno privado neste Mac.",
+  "a799d36d56642b61": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  "9ba40da98bb747b6": "Mantenha as pastas sincronizadas com seus outros dispositivos, com privacidade e só quando você escolher conectar um.",
   "8da1de5f38edf658": "Turn Markdown outlines into interactive mind maps.",
   "afb97d61046f005c": "Trim clips and arrange video, audio and titles on a timeline.",
   "2e79c7d6164de6e5": "Turn text into flowcharts and sequence diagrams.",
@@ -6317,6 +6319,5 @@
   "ad208e3e32c85029": "Ocultar todas",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "9ba40da98bb747b6": "Mantenha as pastas sincronizadas com seus outros dispositivos, com privacidade e só quando você escolher conectar um."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }
