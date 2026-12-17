@@ -171,3 +171,36 @@ it("counts a reloaded frame's changes as loaded even when a quick Get cancels th
   await screen.rerender(view(new Set(["code", "dark"])));
   expect(mocks.updated).not.toHaveBeenCalled();
 });
+
+it("counts a Remove's reload as loaded when its frame loads after a quick Get cancelled the wait", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  mocks.busy.mockReset().mockReturnValue(true);
+  mocks.updated.mockReset();
+  mocks.settled.mockReset();
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "3" });
+  const view = (changes: ReadonlySet<string>) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible pending={changes} />
+    </GTProvider>
+  );
+  const removed = new Set(["code"]);
+  await using screen = await render(view(removed));
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  mocks.busy.mockReturnValue(false);
+  await screen.rerender(view(removed));
+  await vi.waitFor(() =>
+    expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
+  );
+  // Get starts before the frame's load event, so the effect cleanup cancels this wait first.
+  mocks.busy.mockReturnValue(true);
+  await screen.rerender(view(removed));
+  expect(post).toHaveBeenLastCalledWith({ channel: "excalidraw:cancel-reload" }, origin);
+  expect(mocks.settled).not.toHaveBeenCalled();
+  // The guest had already navigated, so the frame now runs the Remove's edition.
+  frame.dispatchEvent(new Event("load"));
+  expect(mocks.settled).toHaveBeenCalledExactlyOnceWith("excalidraw", removed);
+  expect(mocks.updated).not.toHaveBeenCalled();
+});

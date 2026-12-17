@@ -61,17 +61,21 @@ export function reloadSavedDrawing(
   loaded?: () => void,
 ) {
   const origin = window.location.protocol + "//excalidraw.artcraft.invalid";
-  const current = () => frame.isConnected && frame.src === origin + "/" && !signal.aborted;
+  const shown = () => frame.isConnected && frame.src === origin + "/";
+  const current = () => shown() && !signal.aborted;
   if (!current()) return;
   const cancel = () =>
     frame.contentWindow?.postMessage({ channel: "excalidraw:cancel-reload" }, origin);
   signal.addEventListener("abort", cancel, { once: true });
+  // A load that lands after a newer Get cancelled the wait still replaced the frame's document,
+  // so it settles its changes. Only the readiness handoff below belongs to this wait.
   frame.addEventListener(
     "load",
     () => {
       signal.removeEventListener("abort", cancel);
-      if (!current()) return;
+      if (!shown()) return;
       loaded?.();
+      if (signal.aborted) return;
       const receive = (event: MessageEvent) => {
         if (
           !current() ||
@@ -86,7 +90,7 @@ export function reloadSavedDrawing(
       window.addEventListener("message", receive, { signal });
       frame.contentWindow?.postMessage({ channel: "excalidraw:preview-probe" }, origin);
     },
-    { signal, once: true },
+    { once: true },
   );
   frame.contentWindow?.postMessage({ channel: "excalidraw:reload-saved" }, origin);
 }
