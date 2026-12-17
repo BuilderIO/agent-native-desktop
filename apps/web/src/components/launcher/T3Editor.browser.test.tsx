@@ -88,7 +88,7 @@ it("shows the live window or brings it back even with the mods drawer closed", a
     if (!notify) throw new Error("No window listener registered.");
     act(() => notify(true));
     await button("Close mods").click();
-    await expect.element(screen.getByText("T3 is open in a separate window")).toBeVisible();
+    await expect.element(screen.getByText("T3 Code is open in a separate window")).toBeVisible();
     await button("Bring to front").click();
     expect(mocks.call.mock.calls.filter(([request]) => request.action === "pop")).toHaveLength(1);
     state.fail = "dock";
@@ -394,12 +394,12 @@ it("reads installed mods in the store, then recovers from an offline sync", asyn
   await expect.element(screen.getByText("Installed")).toBeVisible();
   await expect.element(button("Get Compact rows")).not.toBeInTheDocument();
   state.fail = "sync";
-  await button("Refresh T3 mods").click();
+  await button("Refresh T3 Code mods").click();
   await expect.element(screen.getByText(/Could not refresh team mods/)).toBeVisible();
   await expect.element(screen.getByText("Installed")).toBeVisible();
   state.fail = "";
   state.savedPatch = "";
-  await button("Refresh T3 mods").click();
+  await button("Refresh T3 Code mods").click();
   await expect.element(button("Get Compact rows")).toBeVisible();
 });
 
@@ -439,7 +439,9 @@ it("shows a saved mod and a stale guest notice if the install won the race with 
     state.reopenRequired = true;
     await button("Build preview").click();
     await expect.element(screen.getByText("Saved version")).toBeVisible();
-    await expect.element(screen.getByText("Changes saved. Reopen T3 to apply them.")).toBeVisible();
+    await expect
+      .element(screen.getByText("Changes saved. Reopen T3 Code to apply them."))
+      .toBeVisible();
     await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
     expect(state.patch).toBe("");
     expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "preview" }));
@@ -461,7 +463,7 @@ it("keeps the saved change visible until T3 confirms reopening", async () => {
     const reopen = button("Reopen");
     await reopen.click();
     await expect
-      .element(screen.getByText("Finish active work in T3 before reopening."))
+      .element(screen.getByText("Finish active work in T3 Code before reopening."))
       .toBeVisible();
     state.reopenBlocked = false;
     state.fail = "reopenT3";
@@ -622,7 +624,7 @@ it("shows pending Store changes in the open guest drawer without closing the gue
   await openEditorMods(t3App);
   try {
     await using screen = await render(<Surface />);
-    const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
+    const notice = screen.getByText("Changes saved. Reopen T3 Code to apply them.");
     await expect.element(notice).not.toBeInTheDocument();
     const inbox = { appId: t3App.id, id: "t3:inbox" };
     const sidebar = { appId: t3App.id, id: "t3:sidebar" };
@@ -651,7 +653,7 @@ it.each(["rollback", "upgrade"] as const)(
     try {
       await using screen = await render(<Surface />);
       await act(() => noteModChanges([{ appId: t3App.id, id: "t3:sidebar" }]));
-      const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
+      const notice = screen.getByText("Changes saved. Reopen T3 Code to apply them.");
       await expect.element(notice).toBeVisible();
       await button("Custom mods").click();
       const change = action === "rollback" ? "restore" : "latest";
@@ -720,7 +722,7 @@ it("keeps active cards clear while later queued T3 editions build", async () => 
   await openEditorMods(t3App);
   try {
     await using screen = await render(<Surface />);
-    const notice = screen.getByText("Changes saved. Reopen T3 to apply them.");
+    const notice = screen.getByText("Changes saved. Reopen T3 Code to apply them.");
     const badge = screen.getByText("Reopen to finish updating");
     const building = (name: string) =>
       screen.getByRole("progressbar", { name: "Installing… " + name });

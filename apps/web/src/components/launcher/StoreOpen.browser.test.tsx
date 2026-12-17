@@ -37,7 +37,7 @@ vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
 
 it.each([
   ["hyperframes", "HyperFrames", "0.10.42"],
-  ["t3", "T3", "0.1.16"],
+  ["t3", "T3 Code", "0.1.16"],
 ] as const)(
   "shows the %s destination immediately and restores the scrolled Apps list after launch",
   async (appId, name, version) => {
@@ -127,7 +127,7 @@ it.each([
       // An installed tab resumes its search. Removing the app invalidates that return.
       const search = screen.getByRole("searchbox", { name: "Search" });
       await search.fill(name);
-      const reopen = screen.getByRole("button", { name: "Open T3", exact: true }).first();
+      const reopen = screen.getByRole("button", { name: "Open T3 Code", exact: true }).first();
       await reopen.click();
       expect(activeEditor()).toBe(appId);
       await act(() => setEditor(null));

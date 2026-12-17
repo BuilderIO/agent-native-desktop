@@ -68,10 +68,10 @@ it("filters installed mods by app", async () => {
   const filter = screen.getByRole("combobox", { name: "Filter by app" });
   await expect.element(filter).toHaveTextContent("All apps");
   await filter.click();
-  await page.getByRole("option", { name: "Mail", exact: true }).click();
+  await page.getByRole("option", { name: "Agent-Native Mail", exact: true }).click();
   await expect.element(screen.getByText("No installed mods for this app.")).toBeVisible();
   await filter.click();
-  await page.getByRole("option", { name: "Docs", exact: true }).click();
+  await page.getByRole("option", { name: "Agent-Native Docs", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toBeVisible();
 });
 

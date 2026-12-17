@@ -14,6 +14,7 @@ import { acquire, editors } from "./library";
 import { LauncherHome } from "./LauncherHome";
 
 const { source, scope, ensure } = vi.hoisted(() => {
+  localStorage.removeItem("agent-native:launcher-library:v1");
   const ensure = vi.fn();
   vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
   return { ensure, source: vi.fn(), scope: { environment: "first" } };
