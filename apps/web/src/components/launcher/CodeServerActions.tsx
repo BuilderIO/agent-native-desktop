@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { FolderOpenIcon, MessageSquareIcon } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../ui/button";
 import {
@@ -43,6 +43,7 @@ export function CodeServerActions({
   const gt = useGT();
   const [project, setProject] = useState<string | undefined>();
   const [switching, setSwitching] = useState(false);
+  const rejectionToast = useRef<ReturnType<typeof toastManager.add>>(undefined);
   const [askOpen, setAskOpen] = useState(false);
   const [selectedHandle, setSelectedHandle] = useState("");
   const [question, setQuestion] = useState("");
@@ -85,9 +86,16 @@ export function CodeServerActions({
     });
   }, [visible, hasAssistants]);
 
+  function dismissRejection() {
+    if (rejectionToast.current === undefined) return;
+    toastManager.close(rejectionToast.current);
+    rejectionToast.current = undefined;
+  }
+
   function switchFolder() {
     if (switching) return;
     setSwitching(true);
+    dismissRejection();
     void source({ action: "codeServerPickProject" })
       .then(
         (reply) => {
@@ -98,7 +106,8 @@ export function CodeServerActions({
         },
         (cause: unknown) => {
           // A rejected selection leaves the active project untouched but says why.
-          toastManager.add({
+          dismissRejection();
+          rejectionToast.current = toastManager.add({
             type: "error",
             title: formatLauncherError(
               cause,
