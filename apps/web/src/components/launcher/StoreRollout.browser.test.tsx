@@ -1,0 +1,138 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
+import { TooltipProvider } from "../ui/tooltip";
+import { LauncherHome } from "./LauncherHome";
+import { activeEditor, closeEditor, editors, removeEditor } from "./library";
+
+const { source } = vi.hoisted(() => {
+  const source = vi.fn().mockResolvedValue({ apps: [] });
+  vi.stubGlobal("launcherPackages", {
+    ensure: vi.fn(),
+    remove: vi.fn(),
+    source,
+    t3Supported: true,
+    macToolsSupported: true,
+  });
+  return { source };
+});
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: true,
+  hasSource: true,
+  source,
+}));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.unstubAllGlobals();
+
+const renderStore = () =>
+  render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+
+it("finds Code OSS via VS Code aliases and installs it from Store search", async () => {
+  source.mockImplementation(async (request: { action: string; id?: string }) =>
+    request.action === "open" && request.id === "code-server"
+      ? { version: "4.150.0" }
+      : { apps: [] },
+  );
+  const app = editors.find((entry) => entry.id === "code-server")!;
+  try {
+    await using screen = await renderStore();
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    for (const alias of ["VS Code", "vscode", "Visual Studio Code"]) {
+      await search.fill(alias);
+      await expect
+        .element(screen.getByRole("button", { name: "Get Code OSS", exact: true }).first())
+        .toBeVisible();
+    }
+    await screen.getByRole("button", { name: "Get Code OSS", exact: true }).first().click();
+    await vi.waitFor(() => expect(activeEditor()).toBe("code-server"));
+    expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it.each([
+  { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
+  { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
+  { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
+  { id: "memos", name: "Memos", kind: "localWeb", version: "26.11.3" },
+  { id: "syncthing", name: "Syncthing", kind: "localWeb", version: "2.2.0" },
+  { id: "openclaw", name: "OpenClaw", kind: "localWeb", version: "2026.12.13" },
+  { id: "open-webui", name: "Open WebUI", kind: "localWeb", version: "0.14.0" },
+  { id: "comfyui", name: "ComfyUI", kind: "localWeb", version: "0.49.0" },
+] as const)("searches and gets $name in the Store", async ({ id, name, kind, version }) => {
+  source.mockImplementation(async (request: { action: string; id?: string }) => {
+    if (kind === "native" && request.id === id) {
+      return {
+        nativeExternal: {
+          id,
+          supported: true,
+          installed: true,
+          version,
+          pinnedVersion: version,
+        },
+      };
+    }
+    if (kind === "localBuild" && request.id === id) {
+      if (request.action === "editorInstall" || request.action === "editorStatus") {
+        return { editionUrl: `t3code://${id}.artcraft.invalid/`, activeVersion: version };
+      }
+      return {};
+    }
+    if (kind === "localWeb" && request.action === "open" && request.id === id) {
+      return { version };
+    }
+    return { apps: [] };
+  });
+  const app = editors.find((entry) => entry.id === id)!;
+  try {
+    await using screen = await renderStore();
+    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
+    const get = screen.getByRole("button", { name: `Get ${name}`, exact: true }).first();
+    await expect.element(get).toBeVisible();
+    if (kind === "localWeb") {
+      await screen
+        .getByRole("button", { name: new RegExp(`^${name} `) })
+        .first()
+        .click();
+      await expect
+        .element(screen.getByText("Source only", { exact: true }))
+        .not.toBeInTheDocument();
+      await expect.element(screen.getByText("Local app", { exact: true })).toBeVisible();
+      await screen.getByRole("button", { name: `Get ${name}`, exact: true }).click();
+    } else {
+      await get.click();
+    }
+    if (kind === "native") {
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id }),
+      );
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id }),
+      );
+      await expect
+        .element(screen.getByRole("button", { name: `Open ${name}`, exact: true }).first())
+        .toBeVisible();
+    } else if (kind === "localBuild") {
+      await vi.waitFor(() => expect(activeEditor()).toBe(id));
+      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+    } else {
+      await vi.waitFor(() => expect(activeEditor()).toBe(id));
+      expect(source).toHaveBeenCalledWith({ action: "open", id });
+    }
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});

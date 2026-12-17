@@ -2,13 +2,8 @@ import * as DateTime from "effect/DateTime";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import {
-  editorSourceSpecs,
-  isSourceEditableEditor,
-  univerStoreEnabled,
-} from "@agent-native/shell/editorSources";
+import { editorSourceSpecs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
-import { isLocalWebEditable } from "@t3tools/shared/localWebApps";
 
 export interface StoreApp {
   readonly id: string;
@@ -57,6 +52,27 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Pre-Meeting Briefs: Generate a private prep brief directly from a calendar event.",
     "Conflict Preview: See overlapping events and preview a new time before you save.",
   ],
+  zed: [
+    "Assistant handoff & Git tasks: Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+    "Focused editor defaults: Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
+  ],
+  ghostty: [
+    "Assistant scrollback & screen handoff: Binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
+    "macOS comfort & quick terminal: Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
+  ],
+  zen: [
+    "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
+    "Right-hand tabs: Move the tab sidebar to the right edge of the window.",
+    "Separate address bar: Give the full address its own toolbar above the page.",
+  ],
+  brave: [
+    "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
+    "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
+    "Compact tabs and bookmarks: Use smaller horizontal tabs and keep bookmarks in view.",
+  ],
+  univer: [
+    "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
+  ],
 };
 
 type BaseStoreApp = Omit<StoreApp, "mods">;
@@ -69,6 +85,30 @@ const toBaseApps = (
 // English copy for live non-ArtCraft Store listings. Gated/retired/bookmark-only apps stay excluded.
 const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
   ["excalidraw", "Excalidraw", "Drawing", "Sketch diagrams and whiteboards."],
+  [
+    "zed",
+    "Zed",
+    "Developer tools",
+    "Edit code in a native GPU-accelerated editor with an isolated profile.",
+  ],
+  [
+    "ghostty",
+    "Ghostty",
+    "Developer tools",
+    "Run a fast native macOS terminal with an isolated Agent-Native config.",
+  ],
+  [
+    "zen",
+    "Zen Browser",
+    "Productivity",
+    "Browse in workspaces with vertical tabs and split views.",
+  ],
+  [
+    "brave",
+    "Brave Browser",
+    "Productivity",
+    "Block trackers and ask Leo about the page you’re reading.",
+  ],
   [
     "openpencil",
     "OpenPencil",
@@ -133,7 +173,7 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
   ["graphviz", "Graphviz Online", "Diagrams", "Render DOT graphs and export diagrams."],
 ]);
 
-const gatedLocalWebApps: readonly BaseStoreApp[] = toBaseApps([
+const localWebApps: readonly BaseStoreApp[] = toBaseApps([
   [
     "memos",
     "Memos",
@@ -165,18 +205,16 @@ const gatedLocalWebApps: readonly BaseStoreApp[] = toBaseApps([
     "Chat with AI models you connect, in a private workspace on this Mac.",
   ],
   ["comfyui", "ComfyUI", "Design", "Build image workflows from nodes, running on this Mac."],
-]).filter((app) => isLocalWebEditable(app.id));
+]);
 
-const univerStoreApps: readonly BaseStoreApp[] = univerStoreEnabled
-  ? toBaseApps([
-      [
-        "univer",
-        "Univer Sheets",
-        "Spreadsheets",
-        "Build spreadsheets that save on this Mac and ask your agent about selected cells.",
-      ],
-    ])
-  : [];
+const univerStoreApps: readonly BaseStoreApp[] = toBaseApps([
+  [
+    "univer",
+    "Univer Sheets",
+    "Spreadsheets",
+    "Build spreadsheets that save on this Mac and ask your agent about selected cells.",
+  ],
+]);
 
 const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps ?? []).flatMap(
   (app) => {
@@ -223,7 +261,7 @@ for (const app of [
   ...liveArtcraftApps,
   ...curatedExtraApps,
   ...univerStoreApps,
-  ...gatedLocalWebApps,
+  ...localWebApps,
   ...liveWorkspaceApps,
 ]) {
   if (HIDDEN_STORE_IDS.has(app.id) || seenIds.has(app.id)) continue;
@@ -235,6 +273,10 @@ const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
   ...app,
   mods: modsFor(app.id),
 }));
+
+const searchAliases: Readonly<Record<string, readonly string[]>> = {
+  "code-server": ["VS Code", "vscode", "Visual Studio Code"],
+};
 
 // Plain words people use for a job that the tagline words do not cover.
 const synonyms: Readonly<Record<string, string>> = {
@@ -296,7 +338,7 @@ export function searchStoreApps(query: string | undefined, category: string | un
   const words = meaningful.flatMap((word) => [word, ...tokens(synonyms[word] ?? "")]);
   return pool
     .map((app) => {
-      const nameTokens = tokens(app.name);
+      const nameTokens = tokens(`${app.name} ${(searchAliases[app.id] ?? []).join(" ")}`);
       const restTokens = tokens(`${app.id} ${app.tagline} ${app.category} ${app.mods.join(" ")}`);
       const score = words.reduce(
         (sum, word) =>

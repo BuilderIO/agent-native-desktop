@@ -16,11 +16,10 @@ import {
   editorSourceById,
   isSourceEditableEditor,
   releaseStockApps,
-  univerStoreEnabled,
 } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
-import { isLocalWebEditable, isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -343,7 +342,7 @@ export const editors = [
   plannotator,
   posthogApp,
   ...designApps,
-  ...(univerStoreEnabled ? [univerApp] : []),
+  univerApp,
   skylineApp,
   opencodeApp,
   openclawApp,
@@ -394,8 +393,7 @@ export function canGet(app: ArtcraftApp) {
     return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  if (isLocalWebId(app.id))
-    return isLocalWebEditable(app.id) && hasMacTools && (!needsAppleSilicon(app.id) || hasT3);
+  if (isLocalWebId(app.id)) return canLaunch(app);
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }

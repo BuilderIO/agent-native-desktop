@@ -4,7 +4,6 @@ import {
   editorSourceSpecs,
   isPnpmEditorSource,
   univerEditorSpec,
-  univerStoreEnabled,
 } from "@agent-native/shell/editorSources";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -24,10 +23,9 @@ const allPatches = () =>
   ].join("\n");
 
 describe("Univer source edition", () => {
-  it("stays out of the Store until it is enabled", () => {
-    expect(univerStoreEnabled).toBe(false);
-    expect(editorSourceById("univer")).toBeUndefined();
-    expect(editorSourceSpecs.some((spec) => spec.id === "univer")).toBe(false);
+  it("is registered in the Store editor sources", () => {
+    expect(editorSourceById("univer")).toBe(univerEditorSpec);
+    expect(editorSourceSpecs.some((spec) => spec.id === "univer")).toBe(true);
   });
 
   it("pins a build that only needs the examples workspace and writes to dist", () => {
