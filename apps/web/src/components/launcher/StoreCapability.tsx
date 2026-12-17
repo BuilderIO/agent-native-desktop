@@ -29,6 +29,7 @@ function scope(app: Listing) {
   if (isLocalWebId(app.id)) return "local";
   if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
+    if (app.id === "zen" || app.id === "brave") return "browser";
     if (app.id === "zed") return "zed";
     if (app.id === "ghostty") return "ghostty";
     if (app.id === "dbeaver") return "sql";
@@ -78,6 +79,10 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "switch":
         return gt(
           "Mods run in a local copy. Save your file before switching from the website, then reopen it.",
+        );
+      case "browser":
+        return gt(
+          "Opens in a separate browser window. Mods change settings in its dedicated profile. They don’t rebuild the browser.",
         );
       case "zed":
         return gt(

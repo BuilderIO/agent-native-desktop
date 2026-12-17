@@ -228,6 +228,12 @@ const descriptions: Readonly<Record<string, string>> = {
   dbeaver: msg(
     "DBeaver is a free, open-source database tool for browsing tables, writing SQL and moving data between systems. One window works with PostgreSQL, MySQL, SQLite and a hundred other databases. In Agent-Native it opens with its own workspace, so connections you already keep in DBeaver are not touched. Turn on the assistant command to send a selected piece of SQL, and only that, to an assistant you choose. This is an unofficial edition of the open-source app.",
   ),
+  zen: msg(
+    "Keep a workspace for each project in a Firefox-based browser. Open a reference beside your draft in Split View, or peek at a link with Glance without losing your place.",
+  ),
+  brave: msg(
+    "Browse with ads and trackers blocked by default. Adjust Shields for an individual site, or ask Brave’s built-in assistant Leo to summarize a long article.",
+  ),
   zed: msg(
     "Zed is a fast, native open-source code editor built in Rust with GPU-accelerated rendering, multi-buffer editing, integrated Git and terminal support. Agent-Native downloads the pinned official Apple silicon release, verifies its SHA-256 and Apple Developer ID signature, and launches Zed in its own separate window using an isolated profile so your personal Zed install and settings are never touched. Customize your isolated profile with reversible starter mods or prompt-driven edits.",
   ),

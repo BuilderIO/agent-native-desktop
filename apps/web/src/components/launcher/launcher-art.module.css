@@ -108,6 +108,14 @@
   background: linear-gradient(125deg, #ffe9be, #ffb15d);
   color: #46250f;
 }
+.cover[data-art="zen"] {
+  background: linear-gradient(125deg, #faf3dc, #ffb299);
+  color: #55261e;
+}
+.cover[data-art="brave"] {
+  background: linear-gradient(125deg, #302253, #623998);
+  color: #fff;
+}
 .cover[data-art="zed"] {
   background: linear-gradient(125deg, #1c304a, #466c84);
   color: #ffffff;

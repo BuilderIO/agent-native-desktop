@@ -195,3 +195,57 @@ it("clears busy state on prompt edit failure, rollback cancellation, and rollbac
   await expect.element(undo).toBeEnabled();
   await expect.element(customize).toBeEnabled();
 });
+
+it.each([
+  ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar"],
+  ["brave", "Brave Browser", "vertical-tabs", "Vertical tabs"],
+] as const)(
+  "installs %s, applies a layout and opens the separate layout workspace",
+  async (id, name, slug, label) => {
+    source.mockReset();
+    openPromptChat.mockReset();
+    confirm.mockReset().mockResolvedValue(true);
+    let installed = false;
+    let enabled = false;
+    let canRollbackEdit = false;
+    const workspace = "/isolated/" + id + "/layout";
+    source.mockImplementation(
+      async (request: { action: string; id: string; slug?: string; enabled?: boolean }) => {
+        expect(request.id).toBe(id);
+        if (request.action === "nativeExternalInstall") installed = true;
+        if (request.action === "nativeExternalSetMod") {
+          expect(installed).toBe(true);
+          expect(request.slug).toBe(slug);
+          enabled = request.enabled === true;
+        }
+        if (request.action === "nativeExternalPrepareEdit") canRollbackEdit = true;
+        if (request.action === "nativeExternalRollbackEdit") canRollbackEdit = false;
+        return {
+          nativeExternal: {
+            id,
+            installed,
+            supported: true,
+            canRollbackEdit,
+            mods: [{ id: slug, enabled }],
+          },
+          workspace,
+          prompt: "Customize layout",
+        };
+      },
+    );
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <NativeExternalDetailMods appId={id} appName={name} />
+      </GTProvider>,
+    );
+    await screen.getByRole("button", { name: "Get " + label }).click();
+    await expect.element(screen.getByRole("button", { name: "Manage " + label })).toBeEnabled();
+    await screen.getByRole("button", { name: "Customize with a prompt" }).click();
+    await expect.poll(() => openPromptChat.mock.calls).toEqual([[workspace, "Customize layout"]]);
+    await screen.getByRole("button", { name: "Undo prompt edits" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Undo prompt edits" }))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Manage " + label })).toBeEnabled();
+  },
+);
