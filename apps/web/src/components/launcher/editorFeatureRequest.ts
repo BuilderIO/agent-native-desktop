@@ -1,6 +1,7 @@
 import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { stripInlineContextReferences } from "~/lib/composerContextReferences";
 import { readProject, readThreadShell } from "~/state/entities";
 import { t3App } from "./library";
 import { hasT3, source } from "./sourceClient";
@@ -29,9 +30,22 @@ function listingIntent(prompt: string, open: boolean) {
 }
 
 // A hint for eager setup. Ordinary editor turns can still request preparation.
-export function editorFeatureTarget(id: string, prompt: string, listingOpen = false) {
+export function editorFeatureTarget(
+  id: string,
+  prompt: string,
+  listingOpen = false,
+  previousPreparedPrompt?: string,
+) {
   const listing = listingIntent(prompt, listingOpen);
-  if (!listing && !isEditorFeatureRequest(id, prompt)) return undefined;
+  const previous = previousPreparedPrompt && stripInlineContextReferences(previousPreparedPrompt);
+  const appearanceFollowUp =
+    previous &&
+    id === "photocraft" &&
+    (namedLayerCommentsAppearanceRequest(previous) || messageBoxAppearanceRequest(previous)) &&
+    /^(?:(?:now|please) )?make (?:the |its )?(?:border|outline) (?:a little |slightly )?(?:thicker|thinner)[.!]?$/i.test(
+      prompt.trim(),
+    );
+  if (!listing && !appearanceFollowUp && !isEditorFeatureRequest(id, prompt)) return undefined;
   const target = sourceEditor(id);
   return target && { id: target.id, name: target.name, listing };
 }
@@ -46,19 +60,51 @@ function namesControl(request: string, name: string) {
   ).test(request);
 }
 
-// Only explicit product changes leave the canvas. A feature mentioned in a
-// diagram, quotation or question is not permission to start a coding turn.
-function isEditorFeatureRequest(id: string, prompt: string) {
+function normalizedRequest(id: string, prompt: string) {
   const text = prompt
     .toLowerCase()
     .replaceAll("’", "'")
     .replace(/"[^"\n]*"|“[^”\n]*”|(?:^|\s)['‘][^'\n]*'|`[^`\n]*`/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const request = text.replace(
-    /^(?:(?:can|could|would) you |i(?:'d like| want| need) you to )?(?:please )?/,
-    "",
+  const correction = /^i (?:mean|meant) ([^,:]+)(?:, [^:]+)?:\s*/.exec(text);
+  if (correction && sourceEditor(id)?.name.toLowerCase() !== correction[1]?.trim()) return "";
+  return text
+    .slice(correction?.[0].length ?? 0)
+    .replace(/^(?:(?:can|could|would) you |i(?:'d like| want| need) you to )?(?:please )?/, "");
+}
+
+function commentsAppearanceRequest(id: string, request: string) {
+  const name = sourceEditor(id)?.name.toLowerCase();
+  return (
+    !!name &&
+    (request.includes(name + "'s layer comments") || request.includes(name + " layer comments")) &&
+    /^(?:give|make|change|style|add|set|remove) (?:the )?(?:comment (?:box|field|input)|(?:border|outline) (?:on|of) (?:the )?comment (?:box|field|input))\b/.test(
+      request,
+    ) &&
+    /\b(?:border|outline|padding|font|rounded corners|background)\b/.test(request) &&
+    !/\b(?:selected|canvas|drawing|board|mock-?up|wireframe|diagram|illustration|screenshot)\b/.test(
+      request,
+    )
   );
+}
+
+export function namedLayerCommentsAppearanceRequest(prompt: string) {
+  return commentsAppearanceRequest("photocraft", normalizedRequest("photocraft", prompt));
+}
+
+// In a confirmed PhotoCraft chat, “message box” refers to its Layer comments composer.
+export function messageBoxAppearanceRequest(prompt: string) {
+  const request = normalizedRequest("photocraft", prompt);
+  return /^(?:give|make|change|style|add|set|remove) (?:the )?(?:message box|comment (?:box|field|input)) (?:a |an |the )?(?:thin |thick |accent(?:[- ]colou?red| colou?r) |[1-9] ?px )*(?:border|outline|padding|background|rounded corners)[.!]?(?: change nothing else[.!]?)?$/i.test(
+    request,
+  );
+}
+
+// Only explicit product changes leave the canvas. A feature mentioned in a
+// diagram, quotation or question is not permission to start a coding turn.
+function isEditorFeatureRequest(id: string, prompt: string) {
+  const request = normalizedRequest(id, prompt);
   if (/\b(?:that|which) (?:says?|reads?|looks? like|shows? the words)\b/.test(request))
     return false;
   if (
@@ -71,6 +117,12 @@ function isEditorFeatureRequest(id: string, prompt: string) {
   const editors = [...editorSourceSpecs, t3App];
   const owners = editors.filter((editor) => namesControl(request, editor.name));
   if (owners.some((editor) => editor.id !== id)) return false;
+
+  if (
+    id === "photocraft" &&
+    (commentsAppearanceRequest(id, request) || messageBoxAppearanceRequest(request))
+  )
+    return true;
 
   // A labeled toolbar might be artwork. Require a named owner and a real menu control.
   if (/\blabell?ed\b/.test(request)) {

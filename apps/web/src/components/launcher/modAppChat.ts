@@ -5,7 +5,12 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { addAgentChatTab } from "~/chatSidebarTabs";
 import { readThreadLayout, rememberThreadApp } from "~/appChatStore";
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
-import { threadSelection, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
+import {
+  showThreadTab,
+  threadSelection,
+  useLauncherThreads,
+  visitThreadTabs,
+} from "~/launcherThreadTabs";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import { readThreadShell } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
@@ -62,9 +67,15 @@ export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Prom
 
 /** A mention from a canvas opens its conversation beside that canvas, never behind it. */
 export async function showEditorMention(router: AnyRouter, ref: ScopedThreadRef): Promise<void> {
-  if (!activeEditor()) return;
-  // Carry the canvas and chat tabs onto the mention thread so its route opens beside the canvas.
+  const editor = activeEditor();
+  if (!editor) return;
+  const key = scopedThreadKey(ref);
+  const saved = readThreadLayout(key);
+  if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
+  // A mention can arrive before the source chat has a saved strip. Bind the live editor
+  // to the destination before navigating, even when no strip could be copied.
   addAgentChatTab(ref);
+  showThreadTab(key, `editor:${editor}`, true);
   revealEditorChat();
   await openModChat(router, ref).catch(() => {});
 }

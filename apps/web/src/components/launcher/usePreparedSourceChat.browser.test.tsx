@@ -11,12 +11,14 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore, readComposerDraftPrompt } from "~/composerDraftStore";
 import { activeEditorChat, activeCraftChat, activeSourceChat, setEditor } from "./library";
-import { preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
+import { editorFeatureTarget, startEditorFeature } from "./editorFeatureRequest";
+import { preparedSourceCheckout, preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { usePreparedSourceChat } from "./useSourceChat";
 
+const source = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", () => ({
-  source: async () => ({ draftDigest: "" }),
+  source,
   hasT3: true,
   hasSource: true,
 }));
@@ -42,8 +44,9 @@ const request = {
   isCurrent: () => true,
 };
 
-function fixture(draft: boolean) {
-  const driver = ProviderDriverKind.make("codex");
+function fixture(draft: boolean, provider = "codex") {
+  source.mockReset().mockResolvedValue({ draftDigest: "" });
+  const driver = ProviderDriverKind.make(provider);
   const account = {
     instanceId: modelSelection.instanceId,
     driver,
@@ -243,6 +246,55 @@ it("scopes a prepared T3 feature to one message in the original Auto chat", asyn
   expect(activeEditorChat()).toBe("t3");
   expect(activeSourceChat(workspace)).toBeNull();
   expect(readComposerDraftPrompt(f.target)).toBe("unfinished note");
+});
+
+it("keeps a scoped PhotoCraft customization and follow-up in the same Auto chat", async () => {
+  using f = fixture(false, "claudeAgent");
+  await using _screen = await render(f.element);
+  setEditor("photocraft", true);
+  const workspace = "/tmp/managed/photocraft";
+  const prompt =
+    "I meant PhotoCraft, not this app: give the comment box in PhotoCraft's Layer comments panel a thin accent-colored border. Change nothing else.";
+  const followUp = "Make the border a little thicker.";
+  const first = editorFeatureTarget("photocraft", prompt)!;
+  expect(first.id).toBe("photocraft");
+  source.mockResolvedValueOnce({ workspace });
+  const target = { ...request, runtimeMode: "auto" as const };
+  for (const text of [prompt, followUp]) {
+    const previous = f.start.mock.calls.at(-1)?.[0].input.message.text;
+    const feature = editorFeatureTarget(first.id, text, false, previous);
+    expect(feature?.id).toBe(first.id);
+    if (!feature) throw new Error("PhotoCraft was not selected");
+    const result = await startEditorFeature(
+      { ...target, appId: feature.id, title: feature.name, prompt: text },
+      () => activeEditorChat() === "photocraft",
+      f.chat.current!,
+      preparedSourceCheckout(feature.id, ref.threadId) ?? undefined,
+    );
+    expect(result).toBe("started");
+    expect(f.start.mock.calls.at(-1)?.[0].input).toMatchObject({
+      threadId: ref.threadId,
+      runtimeMode: "auto",
+      modelSelection,
+      message: {
+        text: expect.stringContaining(text),
+        context: { records: [{ payload: { appId: "photocraft", sourceEditor: "prepared" } }] },
+      },
+    });
+  }
+  expect(source.mock.calls.filter(([input]) => input.action === "editorPrepare")).toEqual([
+    [{ action: "editorPrepare", id: "photocraft" }],
+  ]);
+  const messageIds = f.start.mock.calls.map(([call]) => call.input.message.messageId);
+  expect(new Set(messageIds).size).toBe(2);
+  for (const id of messageIds) {
+    expect(sourceBaseline(id, "photocraft", workspace)).toMatchObject({
+      digest: "",
+      thread: ref.threadId,
+    });
+  }
+  expect(readComposerDraftPrompt(f.target)).toBe("unfinished note");
+  expect(activeCraftChat()).toMatchObject({ id: "photocraft", source: false });
 });
 
 it("refuses stale routing and changed accounts, then skips focus if the user leaves during a send", async () => {

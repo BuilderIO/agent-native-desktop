@@ -1,4 +1,8 @@
-import { rememberSourceDraft } from "../launcher/sourceTurn";
+import {
+  latestSourceTurn,
+  preparedSourceCheckout,
+  rememberSourceDraft,
+} from "../launcher/sourceTurn";
 import { useLauncherThreads } from "../../launcherThreadTabs";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import {
@@ -13,6 +17,8 @@ import { editorSourceBusy } from "../launcher/prepareAttachedSource";
 import {
   editorChatMatchesProject,
   editorFeatureTarget,
+  messageBoxAppearanceRequest,
+  namedLayerCommentsAppearanceRequest,
   sourceEditor,
   startEditorFeature,
 } from "../launcher/editorFeatureRequest";
@@ -130,6 +136,7 @@ import {
   formatInlineContextReference,
 } from "../../lib/composerContextReferences";
 import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
+import { readLauncherPreview } from "../../lib/appLauncher";
 import { readAiBrowserSettings } from "../../browser/browserController";
 import { browserViewContextForSend } from "../../browser/browserViewContext";
 import {
@@ -256,11 +263,7 @@ interface ComposerSendInput {
   readonly activeProjectIsScratch: boolean;
   readonly activeProjectDefaultModelSelection: ModelSelection | null;
   readonly activeMessageCount: number;
-  /** The thread's messages as shown, for the previous turn the app route reads. */
-  readonly readTimelineMessages: () => ReadonlyArray<{
-    readonly role: string;
-    readonly text: string;
-  }>;
+  readonly readTimelineMessages: () => ReadonlyArray<Pick<ChatMessage, "id" | "role" | "text">>;
   readonly isServerThread: boolean;
   readonly isLocalDraftThread: boolean;
   readonly isGitRepo: boolean;
@@ -508,15 +511,21 @@ export function useComposerSend(input: ComposerSendInput) {
         pendingApprovals.length > 0)
     )
       return false;
-    const inEditorChat = input.launcherChat && !appRequest && !detachedOverride;
+    const sendingSelection =
+      !appRequest && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
+    const visibleEditor = activeEditorChat();
+    const selectionInVisibleEditor =
+      visibleEditor !== null &&
+      sendingSelection?.key === "editor:" + visibleEditor &&
+      useLauncherThreads.getState().get(routeThreadKey)?.active === "editor:" + visibleEditor;
+    const inEditorChat =
+      (input.launcherChat || selectionInVisibleEditor) && !appRequest && !detachedOverride;
     const editor = inEditorChat ? editorForSend(activeThread?.id, environmentId) : null;
     const activeWorkspace = editor?.modWorkspace && styleWorkspace ? styleWorkspace : undefined;
     const chatEditor = () =>
       activeWorkspace ? activeSourceChat(activeWorkspace) : activeEditorChat();
     const editorId = inEditorChat && hasSource ? chatEditor() : null;
     const editorTab = editorId ? useLauncherThreads.getState().get(routeThreadKey) : null;
-    const sendingSelection =
-      !appRequest && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
     const sendStartedAt = performance.now();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
@@ -1083,16 +1092,48 @@ export function useComposerSend(input: ComposerSendInput) {
     // A reusable tool belongs in the editor checkout. Decide before collecting
     // canvas state, creating a board target or uploading any attachments.
     const listingWorkspace = panel === "chat" && proposalMessage ? proposalWorkspace : undefined;
-    const attached =
-      editorId &&
-      submissionIntent === "foreground" &&
+    const canUseLocalEditorSource =
+      hasSource &&
+      !appRequest &&
+      !detachedOverride &&
       !directAnnotation &&
+      submissionIntent === "foreground" &&
       dispatchMode === "auto" &&
       sendEnvMode === "local" &&
-      appAtomRegistry.get(localEnvironmentIdAtom) === environmentId
-        ? sourceEditor(editorId)
+      appAtomRegistry.get(localEnvironmentIdAtom) === environmentId;
+    const attached = editorId && canUseLocalEditorSource ? sourceEditor(editorId) : undefined;
+    const preparedWorkspace = attached && preparedSourceCheckout(attached.id, threadIdForSend);
+    const lastUserMessage = preparedWorkspace
+      ? readTimelineMessages().findLast((message) => message.role === "user")
+      : undefined;
+    const previousPreparedPrompt =
+      attached &&
+      preparedWorkspace &&
+      lastUserMessage &&
+      latestSourceTurn(attached.id, preparedWorkspace, threadIdForSend)?.messageId ===
+        lastUserMessage.id
+        ? lastUserMessage.text
         : undefined;
-    const feature = attached && editorFeatureTarget(attached.id, draftPrompt, !!listingWorkspace);
+    const feature =
+      attached &&
+      editorFeatureTarget(attached.id, draftPrompt, !!listingWorkspace, previousPreparedPrompt);
+    if (
+      canUseLocalEditorSource &&
+      runtimeMode === "auto" &&
+      readLauncherPreview() &&
+      activeProjectIsScratch &&
+      composerHoldsOnlyText &&
+      !composerAppViewContexts.length &&
+      !draftHasNonPromptContent(composerDraftTarget) &&
+      ((!inEditorChat && !sendingSelection && messageBoxAppearanceRequest(draftPrompt)) ||
+        (attached?.id !== "photocraft" && namedLayerCommentsAppearanceRequest(draftPrompt)))
+    ) {
+      setThreadError(
+        threadIdForSend,
+        m(msg("Open the app you want to change and send this from its chat.")),
+      );
+      return false;
+    }
     if (feature) {
       if (
         editorSourceBusy(feature.id, scopeThreadRef(environmentId, threadIdForSend)) ||
@@ -1141,6 +1182,9 @@ export function useComposerSend(input: ComposerSendInput) {
           scopedThreadKey(ref) === routeThreadKey &&
           editorTab?.active === "editor:" + feature.id &&
           useLauncherThreads.getState().get(routeThreadKey) === editorTab &&
+          (input.launcherChat ||
+            (selectionInVisibleEditor &&
+              selectedItemForSend(routeThreadKey) === sendingSelection)) &&
           chatEditor() === feature.id &&
           visibleChatEditor() === feature.id &&
           chat.activeProject?.id === activeProject.id &&
@@ -1187,7 +1231,7 @@ export function useComposerSend(input: ComposerSendInput) {
           },
           current,
           sendPreparedSource,
-          listingWorkspace ?? activeWorkspace,
+          listingWorkspace ?? activeWorkspace ?? preparedWorkspace ?? undefined,
           onPreparing,
         ),
       ).finally(() => {

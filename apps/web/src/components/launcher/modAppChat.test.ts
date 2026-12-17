@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { selectedWorkspaceAppKey } from "@agent-native/shell";
 import { activeEditorChat, setEditor } from "./library";
+import { rememberThreadLayout } from "~/appChatStore";
 import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
 import { showAppMention, showEditorMention } from "./modAppChat";
@@ -16,9 +17,31 @@ it("opens the chat beside the canvas and routes to the mention thread", async ()
   const navigate = vi.fn(async () => {});
   await showEditorMention({ navigate } as unknown as AnyRouter, ref);
   expect(activeEditorChat()).toBe("figcraft");
+  expect(useLauncherThreads.getState().get("local:mention-thread")).toMatchObject({
+    active: "editor:figcraft",
+    chat: true,
+  });
   expect(navigate).toHaveBeenCalledExactlyOnceWith({
     to: "/$environmentId/$threadId",
     params: { environmentId: "local", threadId: "mention-thread" },
+  });
+});
+
+it("binds PhotoCraft without losing a saved mention chat’s other tabs", async () => {
+  const target = { ...ref, threadId: "cold-photo-mention" } as ScopedThreadRef;
+  const key = "local:cold-photo-mention";
+  rememberThreadLayout(key, {
+    active: "editor:figcraft",
+    tabs: ["editor:figcraft"],
+    chat: false,
+  });
+  setEditor("photocraft");
+  const router = { navigate: vi.fn(async () => {}) } as unknown as AnyRouter;
+  await showAppMention(router, "editor:photocraft", target);
+  expect(useLauncherThreads.getState().get(key)).toMatchObject({
+    active: "editor:photocraft",
+    tabs: ["editor:figcraft", "editor:photocraft"],
+    chat: true,
   });
 });
 
