@@ -645,6 +645,18 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     readonly assistantEnabled?: boolean;
     readonly preview?: boolean;
   }): Promise<DBeaverStatus> {
+    return (await launchOpening(options)).status;
+  }
+
+  /**
+   * `openFile` rides on a cold start (`-f`) so the script opens in the one managed instance; a
+   * separate `open -a` right after spawn would start a second DBeaver on the default workspace.
+   */
+  async function launchOpening(options?: {
+    readonly assistantEnabled?: boolean;
+    readonly preview?: boolean;
+    readonly openFile?: string;
+  }): Promise<{ status: DBeaverStatus; openedFile: boolean }> {
     if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
     return serialize(async () => {
       const detected = await detectInstall(options?.preview === true);
@@ -670,7 +682,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         if (running && assistantEnabled && !running.assistant) {
           throw new Error("Quit DBeaver, then launch again to add the assistant.");
         }
-        return statusImpl();
+        return { status: await statusImpl(), openedFile: false };
       }
 
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
@@ -695,6 +707,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
           "-configuration",
           configDir,
           "-nosplash",
+          ...(options?.openFile ? ["-f", options.openFile] : []),
         ],
         env,
       );
@@ -718,7 +731,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
           await new Promise((resolve) => setTimeout(resolve, 250));
         }
       }
-      return statusImpl();
+      return { status: await statusImpl(), openedFile: options?.openFile !== undefined };
     });
   }
 
@@ -732,8 +745,6 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       throw new Error("Give the SQL to write (up to 200,000 characters).");
     }
     const stem = scriptFileStem(params?.name);
-    const started = await launch();
-    if (!started.appPath) throw new Error("Install DBeaver before writing a script.");
     const dir = NodePath.join(workspaceDir, "General", "Scripts");
     await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
     let file = "";
@@ -757,7 +768,19 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       }
     }
     if (!file) throw new Error("Too many scripts share that name. Choose another name.");
-    await runner.execFile("/usr/bin/open", ["-a", started.appPath, file]);
+    let started: { status: DBeaverStatus; openedFile: boolean };
+    try {
+      started = await launchOpening({ openFile: file });
+    } catch (error) {
+      await NodeFSP.rm(file, { force: true }).catch(() => {});
+      throw error;
+    }
+    const appPath = started.status.appPath;
+    if (!appPath) {
+      await NodeFSP.rm(file, { force: true }).catch(() => {});
+      throw new Error("Install DBeaver before writing a script.");
+    }
+    if (!started.openedFile) await runner.execFile("/usr/bin/open", ["-a", appPath, file]);
     return { ok: true, file: NodePath.basename(file), path: file };
   }
 
