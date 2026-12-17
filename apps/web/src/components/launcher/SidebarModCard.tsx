@@ -39,10 +39,12 @@ function InstallAction({
   item,
   mods,
   detail,
+  hideReopen,
 }: {
   item: ReviewedMod;
   mods: ReviewedMods;
   detail: boolean;
+  hideReopen: boolean;
 }) {
   const gt = useGT();
   const action = useReviewedAction(item, mods)!;
@@ -59,7 +61,11 @@ function InstallAction({
       role="status"
       className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground"
     >
-      {action.ready ? <InstalledMod /> : <ReviewedButton item={item} action={action} />}
+      {action.ready ? (
+        <InstalledMod />
+      ) : action.reopen && hideReopen ? null : (
+        <ReviewedButton item={item} action={action} />
+      )}
       {!action.pending && !action.adapt && (
         <>
           {detail && undo && (
@@ -93,15 +99,19 @@ export function SidebarModCard({
   listing,
   mods,
   onSelect,
+  hideReopen = false,
 }: {
   listing: ReturnType<typeof sidebarListing>;
   mods: ReviewedMods;
   onSelect?: () => void;
+  hideReopen?: boolean;
 }) {
   const { item, summary, promoId } = listing;
   const error = useReviewedError(item);
   const setupNote = useFirstSetupNote(item);
-  const action = <InstallAction item={item} mods={mods} detail={!onSelect} />;
+  const action = (
+    <InstallAction item={item} mods={mods} detail={!onSelect} hideReopen={hideReopen} />
+  );
   return (
     <ModCard
       name={item.name}

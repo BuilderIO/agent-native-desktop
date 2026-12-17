@@ -14,7 +14,15 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { starCount } from "./ProjectLinks";
 import { LauncherHome } from "./LauncherHome";
-import { acquire, activeEditor, closeEditor, editors, removeEditor, t3App } from "./library";
+import {
+  acquire,
+  activeEditor,
+  closeEditor,
+  editors,
+  removeEditor,
+  requestStoreDetail,
+  t3App,
+} from "./library";
 
 const { source, ensure, remove } = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -156,7 +164,8 @@ it("links the unofficial T3 listing to the guest README and repository", async (
       </TooltipProvider>
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: /T3 Code View app/ }).click();
+  await act(() => requestStoreDetail("t3"));
+  await expect.element(screen.getByText(/native T3 Connect sign-in/)).toBeVisible();
   await expect.element(screen.getByText(/unofficial edition/)).toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "Project README" }))
@@ -206,10 +215,9 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
       </GTProvider>,
     );
     await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
-    const cards = [...screen.container.querySelectorAll("article [data-art]")].slice(0, 5);
+    const cards = [...screen.container.querySelectorAll("article [data-art]")].slice(0, 4);
     expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
       "excalidraw",
-      "t3",
       "photocraft",
       "hyperframes",
       "figcraft",
@@ -222,7 +230,9 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
         /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
       );
     }
-    await expect.element(screen.getByRole("button", { name: "Get T3 Code" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Get T3 Code" }))
+      .not.toBeInTheDocument();
     await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
@@ -603,7 +613,6 @@ it("keeps My Apps outside the Store tabs", async () => {
 it("keeps each Store listing free of badges and its limits on its page, on both tabs", async () => {
   await using screen = await renderStore("store");
   for (const [tab, name, scope, note] of [
-    ["Discover", /^T3 Code View app/, /^Run coding agents/, /native T3 Connect sign-in/],
     ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
     [
       "Discover",
@@ -652,7 +661,7 @@ it("keeps app rows stable when the local mod section is slow to load", async () 
       </GTProvider>,
     );
     const rows = screen.getByText("Creative tools", { exact: true });
-    await expect.element(screen.getByRole("button", { name: /T3 Code View app/ })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
     await expect.element(rows).toBeVisible();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
@@ -707,7 +716,7 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: /T3 Code View app/ }).click();
+    await act(() => requestStoreDetail("t3"));
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect.element(screen.getByText("Loading mods…")).toBeVisible();
     await expect.element(screen.getByText("No mods yet.")).not.toBeInTheDocument();
@@ -832,7 +841,7 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await button(/T3 Code View app/).click();
+    await act(() => requestStoreDetail("t3"));
     await screen.getByRole("tab", { name: "Overview" }).click();
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
@@ -875,7 +884,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await button(/T3 Code View app/).click();
+    await act(() => requestStoreDetail("t3"));
     await tab.click();
     expect(commands).toEqual([]);
     await button("Get Simple Sidebar").click();
@@ -894,7 +903,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     );
     await button("Cancel History wipe").click();
     await button("Back").click();
-    await button(/T3 Code View app/).click();
+    await act(() => requestStoreDetail("t3"));
     await tab.click();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
@@ -911,8 +920,8 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect.element(button("Open T3 Code")).toBeVisible();
     await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
-    await expect.element(button("Open T3 Code")).toBeVisible();
-    await button(/T3 Code View app/).click();
+    await expect.element(button("Open T3 Code")).not.toBeInTheDocument();
+    await act(() => requestStoreDetail("t3"));
     await tab.click();
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
@@ -952,7 +961,10 @@ it("features real workspace previews and drills into the chosen app category", a
   await using screen = await renderStore("store", entries);
   const featured = () => [...screen.container.querySelectorAll("article [data-art]")].slice(0, 2);
   await vi.waitFor(() =>
-    expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["t3", "excalidraw"]),
+    expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
+      "excalidraw",
+      "photocraft",
+    ]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
   await screen.getByRole("button", { name: "View all Communication apps" }).click();
@@ -1008,14 +1020,14 @@ it("features real workspace previews and drills into the chosen app category", a
     .toBeVisible();
 });
 
-it("shows the connected service in narrow workspace search results", async () => {
+it("shows the connected service and Studio pitch in narrow workspace search results", async () => {
   await page.viewport(414, 800);
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   await using screen = await renderStore("store", entries);
   for (const [query, app] of [
     ["Gmail", "Mail"],
     ["Google Calendar", "Calendar"],
-    ["Notion", "Docs"],
+    ["infinite canvas", "Studio"],
   ] as const) {
     await screen.getByRole("searchbox").fill(query);
     const row = screen.getByRole("button", {
@@ -1025,6 +1037,14 @@ it("shows the connected service in narrow workspace search results", async () =>
     const subtitle = row.getByText(new RegExp(query)).element();
     expect(subtitle.scrollWidth).toBeLessThanOrEqual(subtitle.clientWidth);
     expect(subtitle.scrollHeight).toBeLessThanOrEqual(subtitle.clientHeight);
+  }
+  for (const name of ["Notion", "Agent-Native Merge", "T3 Code"]) {
+    await screen.getByRole("searchbox").fill(name);
+    await expect
+      .element(
+        screen.getByRole("button", { name: /^(Agent-Native Docs|Agent-Native Merge|T3 Code) / }),
+      )
+      .not.toBeInTheDocument();
   }
 });
 

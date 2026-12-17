@@ -149,7 +149,7 @@ export function PromoCard({
   name,
   pitch,
   image,
-  mod = false,
+  modIcon,
   cta,
   ctaVisible = false,
   onSelect,
@@ -159,7 +159,7 @@ export function PromoCard({
   readonly name: string;
   readonly pitch?: string | undefined;
   readonly image?: string | undefined;
-  readonly mod?: boolean;
+  readonly modIcon?: ReactNode;
   readonly cta: ReactNode;
   readonly ctaVisible?: boolean;
   readonly onSelect: (trigger: HTMLElement) => void;
@@ -170,7 +170,7 @@ export function PromoCard({
     <article className="@container flex min-w-0 snap-start">
       <div
         className={cn(styles.cover, "w-full")}
-        {...(mod ? { "data-mod": id } : { "data-art": id })}
+        {...(modIcon ? { "data-mod": id } : { "data-art": id })}
       >
         <button
           type="button"
@@ -188,7 +188,16 @@ export function PromoCard({
           <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
             {cta}
           </span>
-          {image ? <img className={styles.screen} src={image} alt="" /> : null}
+          {image && modIcon ? (
+            <span className={styles.screen}>
+              <img className="block w-full rounded-[inherit]" src={image} alt="" />
+              <span className={styles.appBadge} aria-hidden="true">
+                {modIcon}
+              </span>
+            </span>
+          ) : image ? (
+            <img className={styles.screen} src={image} alt="" />
+          ) : null}
         </button>
         {action ? <div className={styles.action}>{action}</div> : null}
       </div>

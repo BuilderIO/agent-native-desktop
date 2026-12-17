@@ -11,7 +11,8 @@ import {
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { requestStoreDetail } from "./library";
+import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherTabs } from "./LauncherTabs";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
@@ -50,7 +51,7 @@ it("lists workspace apps without a badge and opens them directly from the Store"
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
   for (const entry of entries) {
-    if (entry.catalogId === "slack-2" || entry.catalogId === "tasks-2") {
+    if (["slack-2", "tasks-2", "merge-2", "content-2"].includes(entry.catalogId ?? "")) {
       await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
       continue;
     }
@@ -74,7 +75,7 @@ it("lists workspace apps without a badge and opens them directly from the Store"
   expect(open).not.toHaveBeenCalled();
 });
 
-it("opens Merge from its Store listing and shows its available review mod", async () => {
+it("opens Merge from a direct link and shows its available review mod", async () => {
   installer.mockReturnValue({
     state: { enabledStarterMods: [], pausedStarterMods: [] },
     ready: true,
@@ -84,7 +85,8 @@ it("opens Merge from its Store listing and shows its available review mod", asyn
   });
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
-  await listing("Merge").click();
+  await expect.element(listing("Merge")).not.toBeInTheDocument();
+  await act(() => requestStoreDetail("merge-2"));
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Review draft tray")).toBeVisible();
   await expect
@@ -211,7 +213,8 @@ it("scopes shared mentions, Calendar and Mail to the live listing", async () => 
   await expect.element(screen.getByText("Conflict Preview")).not.toBeInTheDocument();
   await back.click();
   await expect.element(listing("Team Chat")).not.toBeInTheDocument();
-  await listing("Docs").click();
+  await expect.element(listing("Docs")).not.toBeInTheDocument();
+  await act(() => requestStoreDetail({ tab: "apps", app: "docs" }));
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Assistant Mentions", exact: true }).click();

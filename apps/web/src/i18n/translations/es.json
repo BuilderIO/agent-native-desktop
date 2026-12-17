@@ -3266,7 +3266,6 @@
   "36432edd4485ea02": "No se pudo iniciar la vinculación de T3 Chat.",
   "3647d568e852c86d": "Clientes móviles",
   "364d160e3fb7d011": "No se pudo guardar el catálogo de conexiones local: {cause}",
-  "36583a2a04bfddac": "Featured mods",
   "3658553aac6b9fe5": "Muestras",
   "365e975eb7d1e4b7": "Copiar prompt de configuración para Claude / ChatGPT",
   "365fb6b3d701d6ff": "Relaciones",
@@ -4544,7 +4543,6 @@
   "4b3549c105c8a822": "{count, plural, one {{formatted} fila} other {{formatted} filas}}",
   "4b397764b5592274": "Creando...",
   "4b3fc098d5a08a66": "Las rutas de estilo Windows solo son compatibles en Windows.",
-  "4b3fcc177e27c8d1": "Design convierte una idea escrita, una referencia visual o una página HTML existente en un prototipo web funcional. Explora varias direcciones antes de decidirte por una y luego refina el resultado en el lienzo o mediante conversación. El diseño permanece en HTML para que puedas probarlo en un navegador.",
   "4b45a10b734ce998": "Continúa como {email} en OpenAI.",
   "4b45ac8cb8df04a4": "{count, plural, one {Intentó previsualizar {count} página HTML} other {Intentó previsualizar {count} páginas HTML}}",
   "4b46043fd3700c17": "Mostrar skills en el menú de barra",
@@ -5462,7 +5460,6 @@
   "5bd0ec9bb1f399ed": "Terminar la configuración del atajo",
   "5bda64bd514640e3": "Entradas del archivo comprimido",
   "5bde91110c65afca": "{label}. Busca en la paleta de comandos.",
-  "5be9d77c88b022cb": "Featured mods",
   "5bee53e8f73ed9c6": "No se pudo copiar el enlace de inicio de sesión.",
   "5c04103935c5510c": "Abrir archivo",
   "5c05b24be2880672": "Grabando",
@@ -8273,7 +8270,6 @@
   "8a6c4a16bbe525fd": "Las notificaciones push están activadas, pero no hay tipos de alerta seleccionados.",
   "8a716fa4339878b4": "L{start} (antes)",
   "8a7175868df6f15e": "{count, plural, one {Listó proyectos {count} vez} other {Listó proyectos {count} veces}}",
-  "8a75e2b205b09881": "Convierte una idea en un prototipo interactivo.",
   "8a795e9e7df9e275": "Acceso de los agentes",
   "8a79c29136eccfc5": "Preguntas a considerar",
   "8a7ee5752bb91550": "No se pudo copiar. Escribe {command} en su lugar.",
@@ -15347,5 +15343,9 @@
   "30fa0542dba7800d": "Sincroniza carpetas directamente entre dispositivos.",
   "bcfa2cc4ee1b069f": "Chatea con modelos que se ejecutan en tu Mac.",
   "3bc0954e94c01686": "Edita varios archivos en una sola vista.",
-  "49329bb9b1ba40ec": "No se pudo deshacer el último cambio. Inténtalo de nuevo."
+  "49329bb9b1ba40ec": "No se pudo deshacer el último cambio. Inténtalo de nuevo.",
+  "878410a57184c685": "Mods populares",
+  "12266a53f6c985f1": "Crea aplicaciones en un lienzo infinito.",
+  "a84db7bed0fa5e2d": "Crea aplicaciones en un lienzo infinito en Agent-Native Studio. Empieza con una instrucción, una referencia visual o una página HTML. Compara ideas en paralelo y perfecciona tu aplicación en el lienzo o en el chat.",
+  "7055112c72873ed9": "Ir a la aplicación"
 }
