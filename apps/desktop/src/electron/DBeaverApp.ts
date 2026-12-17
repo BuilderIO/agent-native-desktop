@@ -148,6 +148,8 @@ export interface DBeaverRunner {
   readonly previewEdition?: (() => Promise<DBeaverEdition | null>) | undefined;
   /** How long Launch waits for the assistant bridge before returning. */
   readonly readyTimeoutMs?: number | undefined;
+  /** Resolves when a cold-started DBeaver without the assistant bridge can take an open-document event. */
+  readonly settleStartup?: (() => Promise<void>) | undefined;
 }
 
 const defaultRunner: Omit<DBeaverRunner, "readAssistantJar"> = {
@@ -250,6 +252,9 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     { mtimeMs: number; verified: boolean; teamId: string | null }
   >();
   let busy: Promise<unknown> | null = null;
+
+  /** Resolves once a DBeaver we just spawned is ready to take an open-document event. */
+  let starting: Promise<void> | null = null;
 
   async function serialize<T>(work: () => Promise<T>): Promise<T> {
     const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
@@ -678,6 +683,8 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       }
       const live = assistantEnabled ? await queryBridge("GET", "/health", undefined, 800) : null;
       if (running || live?.ok) {
+        // A second open while DBeaver is still starting would launch an unmanaged second instance.
+        if (starting) await starting;
         await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
         if (running && assistantEnabled && !running.assistant) {
           throw new Error("Quit DBeaver, then launch again to add the assistant.");
@@ -730,6 +737,18 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
           if ((await queryBridge("GET", "/health", undefined, 1_000))?.ok) break;
           await new Promise((resolve) => setTimeout(resolve, 250));
         }
+      }
+      if (!assistantEnabled) {
+        // No bridge to poll, so give the workbench a fixed window before anything else opens a file.
+        const settle =
+          runner.settleStartup?.() ??
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, 10_000);
+          });
+        const mine = settle.then(() => {
+          if (starting === mine) starting = null;
+        });
+        starting = mine;
       }
       return { status: await statusImpl(), openedFile: options?.openFile !== undefined };
     });
