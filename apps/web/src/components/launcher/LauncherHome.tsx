@@ -1,4 +1,4 @@
-import { rankStore } from "@t3tools/shared/storeSearch";
+import { isStoreVisible, rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText } from "./getProgress";
@@ -791,37 +791,42 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .trim()
     .toLowerCase()
     .replace(/^agent native /, "agent-native ");
-  const describe = (app: App) => ({
-    name: label(app),
-    id:
-      "appId" in app
-        ? isWorkspaceApp(app)
-          ? app.catalogId
-          : undefined
-        : isLocalApp(app)
-          ? undefined
-          : app.id,
-    text: ("appId" in app
-      ? [
+  function describe(app: App) {
+    const name = label(app);
+    if ("appId" in app)
+      return {
+        name,
+        id: isWorkspaceApp(app) ? app.catalogId : undefined,
+        text: [
           app.displayName,
           app.catalogId === "design" ? "design" : "",
           app.workspaceName,
           app.description,
           subtitle(app),
-        ]
-      : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]
-    ).join(" "),
-  });
+        ].join(" "),
+      };
+    const id = isLocalApp(app) ? undefined : app.id;
+    const mods = ((id && nativeExternalListing(id)?.mods) || []).map((mod) =>
+      resolveMessage(mod.name),
+    );
+    return {
+      id,
+      name,
+      mods,
+      text: [
+        app.summary,
+        app.category,
+        repo(app),
+        artcraftCatalog.includes(app) ? publisher : "",
+        ...mods,
+      ].join(" "),
+    };
+  }
 
   const builtin = entries
     .filter(
       (a) =>
-        a.appId !== "browser" &&
-        !(
-          inStore &&
-          isWorkspaceApp(a) &&
-          (hiddenFromStore(a.catalogId) || a.catalogId === "merge-2" || a.catalogId === "content-2")
-        ),
+        a.appId !== "browser" && !(inStore && isWorkspaceApp(a) && !isStoreVisible(a.catalogId!)),
     )
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const installed = editors.filter((a) => library.installed[a.id]);
@@ -1366,6 +1371,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </StoreMods>
             ) : query ? (
               <>
+                {searchApps.length > 0 && list(searchApps)}
                 {hasSource && inStore ? (
                   <CommunityApps
                     query={query}
@@ -1376,7 +1382,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 ) : (
                   emptySearch
                 )}
-                {list(searchApps)}
               </>
             ) : page === "home" ? (
               <>

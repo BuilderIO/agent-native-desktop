@@ -42,6 +42,8 @@ describe("store search", () => {
       for (const mod of app.mods) expect(ids(mod.split(": ")[0])[0]).toBe(app.id);
     }
     expect(searchStoreApps("photoshop", "drawing")).toEqual([]);
+    expect(ids("ad blocker")[0]).toBe("brave");
+    expect(ids("split screen web browser")[0]).toBe("zen");
     expect(ids("git gui")).toEqual([]);
     expect(ids("important mail")[0]).toBe("mail-2");
   });

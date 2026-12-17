@@ -1,5 +1,8 @@
 import index from "./storeSearchIndex.json" with { type: "json" };
 
+const unlisted = new Set(["slack-2", "tasks-2", "merge-2", "content-2", "dispatch", "t3"]);
+export const isStoreVisible = (id: string) => !unlisted.has(id);
+
 const profiles = new Map(Object.entries(index).map(([key, value]) => [key, value.split(" | ")]));
 const stopWords = new Set(
   "a an the how can please for to of in on with and or my me i app apps tool tools mod mods store".split(

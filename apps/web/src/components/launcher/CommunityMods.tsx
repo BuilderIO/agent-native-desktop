@@ -62,7 +62,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const [preparing, setPreparing] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
   const matches = rankStore(
-    mods.filter((m) => active === "all" || m.mod.app === active),
+    mods.filter((m) => (active === "all" || m.mod.app === active) && (!query || reviewTarget(m))),
     query,
     (m) => ({
       name: m.listing.title,

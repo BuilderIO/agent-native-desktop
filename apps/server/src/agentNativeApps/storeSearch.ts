@@ -1,4 +1,4 @@
-import { rankStore } from "@t3tools/shared/storeSearch";
+import { isStoreVisible, rankStore } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
@@ -28,16 +28,6 @@ export interface GitHubCandidate {
   readonly importHint: string;
 }
 
-// Mirrors apps/web/src/components/launcher/{storeHidden,LauncherHome}.ts so hidden apps stay out of chat discovery.
-const HIDDEN_STORE_IDS: ReadonlySet<string> = new Set([
-  "slack-2",
-  "tasks-2",
-  "merge-2",
-  "content-2",
-  "dispatch",
-  "t3",
-]);
-
 const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline: string]>> = {
   "mail-2": ["Communication", "Fully customizable email that syncs with Gmail."],
   "calendar-2": ["Productivity", "Fully customizable calendar that syncs with Google Calendar."],
@@ -46,7 +36,17 @@ const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline
   "forms-2": ["Data", "Build a form for a survey, signup or request."],
 };
 
-const workspaceMods: Readonly<Record<string, readonly string[]>> = {
+const bundledMods: Readonly<Record<string, readonly string[]>> = {
+  zen: [
+    "Compact sidebar: Hide the sidebar until you hover over it.",
+    "Right-hand tabs: Move the tab sidebar to the right edge of the window.",
+    "Separate address bar: Give the address its own toolbar above the page.",
+  ],
+  brave: [
+    "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
+    "Quiet toolbar and new tab: Hide promotional cards and shortcuts.",
+    "Compact tabs and bookmarks: Use smaller tabs and keep bookmarks in view.",
+  ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
     "Split Reading Pane: Keep your inbox list open on the left while reading an email.",
@@ -69,6 +69,18 @@ const toBaseApps = (
 
 // English copy for live non-ArtCraft Store listings. Gated/retired/bookmark-only apps stay excluded.
 const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
+  [
+    "zen",
+    "Zen Browser",
+    "Productivity",
+    "Browse in workspaces with vertical tabs and split views.",
+  ],
+  [
+    "brave",
+    "Brave Browser",
+    "Productivity",
+    "Block trackers and ask Leo about the page you’re reading.",
+  ],
   ["excalidraw", "Excalidraw", "Drawing", "Sketch diagrams and whiteboards."],
   [
     "openpencil",
@@ -182,7 +194,7 @@ const univerStoreApps: readonly BaseStoreApp[] = univerStoreEnabled
 const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps ?? []).flatMap(
   (app) => {
     const id = app.catalogId;
-    if (!id || HIDDEN_STORE_IDS.has(id)) return [];
+    if (!id) return [];
     const meta = workspaceMeta[id];
     const [category, tagline] = meta ?? ["Workspace", app.description ?? ""];
     return [{ id, name: firstPartyAppName(id, app.displayName), category, tagline }];
@@ -190,9 +202,7 @@ const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps 
 );
 
 const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
-  .filter(
-    (app) => !HIDDEN_STORE_IDS.has(app.id) && Boolean(app.web || isSourceEditableEditor(app.id)),
-  )
+  .filter((app) => app.web || isSourceEditableEditor(app.id))
   .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
 
 function modsFor(id: string): readonly string[] {
@@ -211,7 +221,7 @@ function modsFor(id: string): readonly string[] {
   for (const patch of spec?.additionalReviewedPatches ?? []) {
     add(patch.name, patch.description);
   }
-  for (const mod of workspaceMods[id] ?? []) {
+  for (const mod of bundledMods[id] ?? []) {
     const [title = mod, ...rest] = mod.split(": ");
     add(title, rest.join(": "));
   }
@@ -227,7 +237,7 @@ for (const app of [
   ...gatedLocalWebApps,
   ...liveWorkspaceApps,
 ]) {
-  if (HIDDEN_STORE_IDS.has(app.id) || seenIds.has(app.id)) continue;
+  if (!isStoreVisible(app.id) || seenIds.has(app.id)) continue;
   seenIds.add(app.id);
   dedupedBaseApps.push(app);
 }

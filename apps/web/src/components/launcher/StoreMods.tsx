@@ -35,6 +35,7 @@ import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
   acquire,
+  canGet,
   canLaunch,
   editors,
   hasMacTools,
@@ -293,7 +294,7 @@ function SourceList({
   }>((app) => {
     if (app.id === t3App.id) return [];
     if (active !== "all" && active !== app.id) return [];
-    if (!canLaunch(app) || active === "t3") return [];
+    if (!canLaunch(app) || !canGet(app) || active === "t3") return [];
     const items = reviewed.items.filter((i) => i.appId === app.id);
     if (items.length)
       return items.map((item) => ({ app, name: item.name, summary: item.description, item }));
@@ -622,6 +623,7 @@ export function BuiltInMods({
           catalog?.editorPatches?.includes(app.id) ||
           sourceState.reviewed.items.some((i) => i.appId === app.id)) &&
         canLaunch(app) &&
+        canGet(app) &&
         editorPatchIdea(app.id)
       ) {
         apps.set(app.id, app.name);
