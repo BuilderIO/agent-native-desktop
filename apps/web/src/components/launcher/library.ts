@@ -11,6 +11,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
+import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -124,6 +125,18 @@ const opencodeApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/anomalyco/opencode",
 };
+const memosApp: ArtcraftApp = {
+  id: "memos",
+  name: "Memos",
+  get summary() {
+    return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
+  },
+  get category() {
+    return m(msg("Productivity"));
+  },
+  url: "",
+  source: "https://github.com/usememos/memos",
+};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -198,6 +211,7 @@ export const editors = [
   posthogApp,
   skylineApp,
   opencodeApp,
+  memosApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -228,6 +242,7 @@ export function isAppTab(id: string) {
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
+    isLocalWebId(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
   );
@@ -240,7 +255,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog has no packaged build. It is built from its pinned source on this device.
+  // PostHog opens its release build, or builds from its pinned source on this device.
   if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
@@ -254,6 +269,7 @@ export function canGet(app: ArtcraftApp) {
   if (app.id === mailspringApp.id || isGitDesktopApp(app) || app.id === skylineApp.id) return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
+  if (isLocalWebId(app.id)) return isLocalWebEditable(app.id) && hasMacTools;
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
@@ -1092,6 +1108,7 @@ export async function acquire(
       prerequisite &&
       (app.id === "hyperframes" ||
         app.id === "opencode" ||
+        isLocalWebId(app.id) ||
         app.id === "plannotator" ||
         app.id === t3App.id)
         ? await prepareGuest(app, prerequisite)
@@ -1135,7 +1152,14 @@ export async function acquire(
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (action === "get" && app.id === posthogApp.id) {
+    // A verified production build ships with the release. Opening it needs no checkout;
+    // source setup waits until the user edits or adds a mod.
+    const stockStatus =
+      sourceEditable && !modId && (action === "get" || (action === "open" && !app.url))
+        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        : null;
+    const stockReady = !!stockStatus?.editionUrl;
+    if (!stockReady && action === "get" && app.id === posthogApp.id) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
         throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
@@ -1154,7 +1178,11 @@ export async function acquire(
             { name: app.name },
           ),
         );
-    } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
+    } else if (
+      !stockReady &&
+      sourceEditable &&
+      (action === "get" || (action === "open" && !app.url))
+    ) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
@@ -1172,9 +1200,12 @@ export async function acquire(
     // is open, before there is a tab to notify, so choose the edition at Open.
     const hostedEditor = sourceEditable && !!app.url;
     if (beforeOpen && hostedEditor) await waitForChoice();
+    // A mod can finish while a hosted editor's picker is open, so read the status again.
     const managedSourceEdition =
       action !== "check" && sourceEditable
-        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+        ? stockReady && !(beforeOpen && hostedEditor)
+          ? stockStatus
+          : await source({ action: "editorStatus", id: app.id }).catch(() => null)
         : null;
     if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
       throw new Error(m(msg("Could not open this app. Try again.")));
@@ -1481,6 +1512,7 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
+    else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });

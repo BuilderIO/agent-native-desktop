@@ -17,6 +17,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
+import { createLocalWebApps } from "./localWeb/index.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import {
@@ -280,6 +281,50 @@ function resolveBundledEditorDir(
   });
 }
 
+// Release CI writes stock.json beside a source-only app's production build: its pinned
+// version and the sha256 of every file. Get opens that build without a checkout, and each
+// served file must match its hash. A manifest for another version serves nothing.
+type BundledStock = {
+  readonly dir: string;
+  readonly id: "default";
+  readonly verifyAsset: (name: string, data: Uint8Array) => boolean;
+};
+const stockManifests = new Map<string, { readonly stamp: string; readonly files: unknown }>();
+async function bundledStock(id: string): Promise<BundledStock | null | undefined> {
+  const dir = resolveBundledEditorDir("editor-defaults", id);
+  const spec = editorSourceById(id);
+  if (!dir || !spec) return undefined;
+  const file = NodePath.join(dir, "stock.json");
+  const info = await NodeFS.promises.stat(file).catch(() => undefined);
+  if (!info) return undefined;
+  const stamp = `${info.mtimeMs}:${info.size}`;
+  let cached = stockManifests.get(file);
+  if (cached?.stamp !== stamp) {
+    const manifest = await NodeFS.promises
+      .readFile(file, "utf8")
+      .then((text): unknown => JSON.parse(text))
+      .catch(() => undefined);
+    const valid =
+      !!manifest &&
+      typeof manifest === "object" &&
+      "version" in manifest &&
+      "files" in manifest &&
+      manifest.version === spec.version &&
+      !!manifest.files &&
+      typeof manifest.files === "object";
+    cached = { stamp, files: valid ? manifest.files : undefined };
+    stockManifests.set(file, cached);
+  }
+  const files = cached.files as Readonly<Record<string, unknown>> | undefined;
+  if (!files || typeof files["index.html"] !== "string") return null;
+  return {
+    dir,
+    id: "default",
+    verifyAsset: (name, data) =>
+      Object.hasOwn(files, name) && files[name] === NodeCrypto.hash("sha256", data),
+  };
+}
+
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
   background: Schema.optional(Schema.Boolean),
@@ -404,6 +449,9 @@ export const sourceRequest = Schema.Struct({
     "studioRemove",
     "reviewRemove",
     "opencodeRemove",
+    "localWebMods",
+    "localWebSetMod",
+    "localWebRemove",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -472,6 +520,7 @@ export const sourceRequest = Schema.Struct({
   reviewedPatch: Schema.optional(text),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  modId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
@@ -717,6 +766,7 @@ export function createSourceLauncher(
     onFallback: () => reportFallback("OpenCode"),
     activeFrontendDist: () => editorEditions.activeDist("opencode"),
   });
+  const localWeb = createLocalWebApps((id) => NodePath.join(root, id));
   const tabs = new Map([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -726,6 +776,7 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
@@ -739,6 +790,7 @@ export function createSourceLauncher(
     ["hyperframes", installStudioRuntime],
     ["opencode", installOpenCodeRuntime],
     ["plannotator", installPlannotatorRuntime],
+    ...localWeb.installs,
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
@@ -1430,6 +1482,7 @@ export function createSourceLauncher(
       case "status":
       case "bounds":
       case "catalog":
+      case "localWebMods":
       case "sourceDraft":
       case "editorStatus":
       case "styleStatus":
@@ -1497,6 +1550,7 @@ export function createSourceLauncher(
       reviewedUrl,
       frequency,
       id,
+      modId,
       version: release,
       workspace: expectedWorkspace,
       enabled,
@@ -1776,6 +1830,8 @@ export function createSourceLauncher(
           "checkpointRestore",
           "studioRemove",
           "opencodeRemove",
+          "localWebSetMod",
+          "localWebRemove",
         ].includes(action))
     )
       throw new Error("A mod is being installed for this app.");
@@ -2261,7 +2317,8 @@ export function createSourceLauncher(
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (id === "hyperframes" || id === "opencode") return reply;
-        const active = await editorEditions.activeDist(id!);
+        const active =
+          (await editorEditions.activeDist(id!)) ?? (await bundledStock(id!).catch(() => null));
         return {
           ...reply,
           ...(active ? { editionUrl: `${editionScheme}//${id}.artcraft.invalid/` } : {}),
@@ -2412,6 +2469,8 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+      return localWeb.handle(action, id, modId, enabled);
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") await tab.close();
@@ -2981,6 +3040,8 @@ export function createSourceLauncher(
       if (packageVersion && spec && packageVersion !== spec.version) {
         return undefined;
       }
+      const stock = await bundledStock(id).catch(() => null);
+      if (stock !== undefined) return stock ?? undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
         return { dir: fallback, id: "default" };
