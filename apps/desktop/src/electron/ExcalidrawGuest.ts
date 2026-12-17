@@ -439,7 +439,15 @@ function installDrawing(origin: string, url: string) {
             text.width = Math.max(...lines.map((line) => measure(line, text)), 1);
             text.height = lines.length * lineHeight;
             let shape = box;
-            if (text.height > inner(box, "height")) {
+            // Like a native edit, a box grows to fit its text and a box sized to its old text
+            // shrinks to fit the new one; a box the person sized larger keeps its height.
+            const before = byId.get(text.id);
+            const fitted =
+              !!before && Math.abs(box.height - outerHeight(before.height, box.type)) < 1;
+            if (
+              text.height > inner(box, "height") ||
+              (fitted && outerHeight(text.height, box.type) < box.height)
+            ) {
               const base = byId.get(box.id) ?? box;
               shape = {
                 ...(next.get(box.id) ?? stamp(box, base)),
