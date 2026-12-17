@@ -1140,20 +1140,30 @@ function installDrawing(origin: string, url: string) {
         }
       }
       if (data?.type !== "createContent") return;
-      const result = (ok: boolean) =>
-        connection.postMessage({ type: "editResult", id: data.id, ok }, []);
+      // A refusal names one bounded category for the host's local trace, never content.
+      const result = (ok: boolean, reason?: string) =>
+        connection.postMessage(
+          { type: "editResult", id: data.id, ok, ...(!ok && reason && { reason }) },
+          [],
+        );
       // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
-      if (!target || data.target !== target || !(Date.now() < data.expires) || !available())
-        return result(false);
-      if (pending) return result(false);
+      if (!target || data.target !== target || !(Date.now() < data.expires))
+        return result(false, "guest-stale-target");
+      if (!available()) return result(false, "guest-unavailable");
+      if (pending) return result(false, "guest-pending");
       const pinned = data.placement && anchors?.get(data.placement.anchor);
-      if (data.placement && (!batchTag || !pinned)) return result(false);
+      if (data.placement && (!batchTag || !pinned)) return result(false, "guest-no-anchor");
       const request: RelativeInsert | undefined = data.placement
         ? { tag: batchTag + "/" + target, pinned, placement: data.placement }
         : undefined;
       pending = request;
       target = null;
       const paste = create(data.elements);
+      const unaimed = paste
+        ? undefined
+        : document.querySelector(".Modal, .excalidraw-wysiwyg")
+          ? "guest-no-aim-modal"
+          : "guest-no-aim-not-canvas";
       // Excalidraw prevents the default only after its asynchronous native paste.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -1173,7 +1183,13 @@ function installDrawing(origin: string, url: string) {
                 cancelable: true,
               }),
             );
-          result(applied);
+          result(
+            applied,
+            unaimed ??
+              (paste?.defaultPrevented === true && !available()
+                ? "guest-unavailable"
+                : "guest-paste-unhandled"),
+          );
           refresh();
         }),
       );

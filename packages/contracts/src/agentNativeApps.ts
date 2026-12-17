@@ -553,6 +553,33 @@ export const EditorContentRequest = Schema.Struct({
   confirm: Schema.Boolean,
 });
 
+/**
+ * Internal diagnostic for an unapplied createContent. It never reaches the model. Bridge reasons
+ * come from the desktop renderer, `guest-*` reasons from the editor frame. `legacy` marks a reply
+ * without a reason, and `unknown` marks a reason outside this list.
+ */
+export const CanvasCreateReason = Schema.Literals([
+  "dialog-declined",
+  "dialog-busy",
+  "grant-revoked",
+  "grant-expired",
+  "capture-changed",
+  "frame-hidden",
+  "input-refused",
+  "post-busy",
+  "post-timeout",
+  "guest-stale-target",
+  "guest-unavailable",
+  "guest-pending",
+  "guest-no-anchor",
+  "guest-no-aim-modal",
+  "guest-no-aim-not-canvas",
+  "guest-paste-unhandled",
+  "unknown",
+  "legacy",
+]);
+export type CanvasCreateReason = typeof CanvasCreateReason.Type;
+
 /** Asks the visible side chat to build its edited source checkout and reload the running app. */
 export const EditorApplySourceRequest = Schema.Struct({ operation: Schema.Literal("applySource") });
 

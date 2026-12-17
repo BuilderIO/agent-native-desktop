@@ -164,7 +164,7 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
       "thread",
       "local",
       () => true,
-    );
+    ).then((result) => result.applied);
   const decision = Promise.withResolvers<boolean>();
   try {
     window.dispatchEvent(

@@ -55,6 +55,8 @@ function drawingGuest(
   };
   if (scene) Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
   const setData = vi.fn();
+  const frames = { held: false, queue: [] as (() => void)[] };
+  let intersect = (_entries: { isIntersecting: boolean }[]) => {};
   const page = {
     activeElement: root,
     hidden: false,
@@ -78,11 +80,12 @@ function drawingGuest(
     },
     IntersectionObserver: class {
       constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = callback;
         callback([{ isIntersecting: true }]);
       }
       observe() {}
     },
-    requestAnimationFrame: (fn: () => void) => fn(),
+    requestAnimationFrame: (fn: () => void) => (frames.held ? frames.queue.push(fn) : fn()),
   });
   const connect = (from: string) =>
     win.dispatchEvent(
@@ -112,7 +115,30 @@ function drawingGuest(
       },
     });
   const change = () => listeners.forEach((callback) => callback());
-  return { win, port, canvas, root, page, setData, target, send, ui, editor, change };
+  const reshow = () => intersect([{ isIntersecting: true }]);
+  const flush = () => {
+    frames.held = false;
+    while (frames.queue.length) frames.queue.shift()!();
+  };
+  const outcome = () =>
+    port.postMessage.mock.calls.findLast(([data]) => data.type === "editResult")?.[0];
+  return {
+    win,
+    port,
+    canvas,
+    root,
+    page,
+    setData,
+    target,
+    send,
+    ui,
+    editor,
+    change,
+    frames,
+    reshow,
+    flush,
+    outcome,
+  };
 }
 
 it("invalidates queued inserts when a file replaces the scene even if the original returns", () => {
@@ -174,7 +200,7 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
         });
       },
     );
-    const { port, canvas, editor, setData, target } = drawingGuest(
+    const { port, canvas, editor, setData, target, frames, reshow, flush, outcome } = drawingGuest(
       { getNonDeletedElements: () => scene },
       insert,
       href,
@@ -206,6 +232,15 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
       expect(send(side)).toBe(true);
       expect(scene.pop()).toMatchObject({ x, y });
     }
+    // A fresh target can arrive while a placed paste still waits for its frames.
+    frames.held = true;
+    send("below");
+    reshow();
+    send("below");
+    expect(outcome()).toMatchObject({ ok: false, reason: "guest-pending" });
+    flush();
+    expect(outcome()).toEqual({ type: "editResult", id: "request", ok: true });
+    expect(scene.pop()).toMatchObject({ x: 402, y: 770 });
     // Native consumption isn't success when the editor snaps off axis.
     snap = 10;
     expect(send("below")).toBe(false);
@@ -215,7 +250,7 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     expect(send("below")).toBe(false);
     scene.push({ ...arrow, id: "other" });
     expect(send("below")).toBe(false);
-    expect(insert).toHaveBeenCalledTimes(5);
+    expect(insert).toHaveBeenCalledTimes(6);
   },
 );
 
@@ -274,6 +309,77 @@ it("rejects stale and hidden boards, and only acknowledges a handled native past
       { type: "text", x: 5, y: 10, fontSize: 20, strokeColor: "#000011", text: "<script>" },
     ],
   });
+});
+
+it("names each create refusal with one bounded category and nothing else", () => {
+  const { port, canvas, page, target, send, ui, reshow, outcome } = drawingGuest();
+  const reason = () => outcome()?.reason;
+  const initial = target();
+  send(initial, 0);
+  expect(reason()).toBe("guest-stale-target");
+  send("wrong");
+  expect(reason()).toBe("guest-stale-target");
+  page.hidden = true;
+  send(initial);
+  expect(reason()).toBe("guest-unavailable");
+  page.hidden = false;
+  ui.modal = true;
+  send(target());
+  expect(reason()).toBe("guest-no-aim-modal");
+  ui.modal = false;
+  ui.blocked = true;
+  send(target());
+  expect(reason()).toBe("guest-no-aim-not-canvas");
+  ui.blocked = false;
+  send(target());
+  expect(reason()).toBe("guest-paste-unhandled");
+  let hideOnPaste = true;
+  canvas.addEventListener("paste", (event) => {
+    event.preventDefault();
+    if (hideOnPaste) page.hidden = true;
+  });
+  send(target());
+  expect(reason()).toBe("guest-unavailable");
+  page.hidden = false;
+  hideOnPaste = false;
+  reshow();
+  port.onmessage({
+    data: {
+      id: "request",
+      type: "createContent",
+      target: target(),
+      expires: Number.MAX_SAFE_INTEGER,
+      elements: [{ type: "ellipse", x: 0, y: 0, width: 40, height: 40 }],
+      placement: { anchor: "missing", side: "below" },
+    },
+  });
+  expect(reason()).toBe("guest-no-anchor");
+  send(target());
+  expect(outcome()).toEqual({ type: "editResult", id: "request", ok: true });
+  for (const [data] of port.postMessage.mock.calls.filter(([m]) => m.type === "editResult")) {
+    expect(Object.keys(data).toSorted()).toEqual(
+      data.ok ? ["id", "ok", "type"] : ["id", "ok", "reason", "type"],
+    );
+  }
+});
+
+it("rotates the target when a measure replaces the scene array with identical content", () => {
+  const elements = [{ id: "box", type: "rectangle", x: 20, y: 20, width: 90, height: 40 }];
+  let scene = elements;
+  let notify = () => {};
+  const { canvas, target, send, outcome } = drawingGuest({
+    getNonDeletedElements: () => scene,
+    onUpdate(callback: () => void) {
+      notify = callback;
+    },
+  });
+  canvas.addEventListener("paste", (event) => event.preventDefault());
+  const confirmed = target();
+  scene = elements.map((element) => ({ ...element }));
+  notify();
+  expect(target()).not.toBe(confirmed);
+  send(confirmed);
+  expect(outcome()).toMatchObject({ ok: false, reason: "guest-stale-target" });
 });
 
 it("binds only unambiguous in-batch diagram nodes and their labels in one native paste", () => {
