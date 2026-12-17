@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
@@ -21,7 +22,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Keep project knowledge together. Find a note when you need the context behind a decision and revisit related ideas.",
   ),
   "browser-element-picker": msg(
-    "Open the browser beside a T3 Code chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.",
+    "Open the browser beside a {appName} chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.",
   ),
   "simple-sidebar": msg(
     "Keep pinned chats in place as new messages arrive. Scan the sidebar for replies and open the conversation you want to continue.",
@@ -198,7 +199,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Excalidraw is an open-source whiteboard for sketching ideas together. Its hand-drawn style keeps early plans looking like drafts, so people can focus on the idea while it’s still easy to change. Use it for a workshop, a quick wireframe or a map of how a system works.",
   ),
   t3: msg(
-    "T3 Code brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This is an unofficial edition of the open-source app.",
+    "{appName} brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This is an unofficial edition of the open-source app.",
   ),
   appflowy: msg(
     "AppFlowy keeps notes, documents and databases on this Mac. Get builds and opens a private edition using Xcode. Agent-Native downloads the other build tools automatically. The first build can take a while and needs several GB of free space. No account or server is required.",
@@ -285,25 +286,25 @@ const descriptions: Readonly<Record<string, string>> = {
     "Review proposed follow-ups from meetings alongside your tasks. Accept or reject each new task or suggested edit before it changes your list.",
   ),
   inbox: msg(
-    "Open the inbox beside Settings in the T3 Code sidebar. Choose Answer to jump to a question in its original chat. After you reply, the approval stays in your inbox until you handle it.",
+    "Open the inbox beside Settings in the {appName} sidebar. Choose Answer to jump to a question in its original chat. After you reply, the approval stays in your inbox until you handle it.",
   ),
   sidebar: msg(
-    "Look below Search in the T3 Code sidebar for chats waiting on you. Choose a row to jump to the question or approval in its original thread.",
+    "Look below Search in the {appName} sidebar for chats waiting on you. Choose a row to jump to the question or approval in its original thread.",
   ),
   rows: msg(
-    "Fit the thread title and time on one line in the T3 Code sidebar. Pins, status and approvals stay visible. Project and computer names are hidden.",
+    "Fit the thread title and time on one line in the {appName} sidebar. Pins, status and approvals stay visible. Project and computer names are hidden.",
   ),
   titles: msg(
-    "When threads in different projects share a title, T3 Code shows the project name beside each matching title in card view. Unique titles stay as they are.",
+    "When threads in different projects share a title, {appName} shows the project name beside each matching title in card view. Unique titles stay as they are.",
   ),
   stay: msg(
     "Keep threads in the main sidebar list while agents work or wait for approval. Check the status on each row without following it into a separate Working section.",
   ),
   corners: msg(
-    "Give buttons and inputs tighter corners across T3 Code. The shared corner radius changes from 0.5 rem to 0.25 rem, including controls in the sidebar and toolbar.",
+    "Give buttons and inputs tighter corners across {appName}. The shared corner radius changes from 0.5 rem to 0.25 rem, including controls in the sidebar and toolbar.",
   ),
   scrollbar: msg(
-    "Make the scrollbars in T3 Code ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
+    "Make the scrollbars in {appName} ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
   ),
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.
@@ -325,5 +326,5 @@ export function summaryFor(id: string) {
 }
 export function descriptionFor(id: string) {
   const value = descriptions[id];
-  return typeof value === "string" ? m(value) : undefined;
+  return typeof value === "string" ? m(value, { appName: T3_APP_NAME }) : undefined;
 }

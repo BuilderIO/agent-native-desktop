@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { beginReplay } from "./ModActivity";
 import { modJobStore } from "./modJobs";
 import { useEffect, useState } from "react";
@@ -39,7 +40,9 @@ export function SourceUpdate({ menuOnly = false }: { readonly menuOnly?: boolean
   async function update() {
     if (
       !(await requestConfirmDialog(
-        gt("Update T3 Code and replay your mods? This restarts the open app."),
+        gt("Update {appName} and replay your mods? This restarts the open app.", {
+          appName: T3_APP_NAME,
+        }),
       ))
     )
       return;

@@ -1,4 +1,4 @@
-import { firstPartyAppName } from "@agent-native/shell/appNames";
+import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { workspaceAppArtwork } from "@agent-native/shell";
@@ -311,11 +311,13 @@ function SourceList({
             size="sm"
             variant="ghost-muted"
             disabled={loading || syncing || !!busy}
-            aria-label={gt("Refresh T3 Code mods")}
+            aria-label={gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
             onClick={() => refresh()}
           >
             <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
-            <span className="hidden @lg:inline">{gt("Refresh T3 Code mods")}</span>
+            <span className="hidden @lg:inline">
+              {gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
+            </span>
           </Button>
         </div>
         {!embedded && !offline && !failed && (
@@ -334,7 +336,7 @@ function SourceList({
         ) : null}
         {failed && (
           <p role="status" className="text-sm text-muted-foreground">
-            <T>Could not load T3 Code mods. Refresh to try again.</T>
+            {gt("Could not load {appName} mods. Refresh to try again.", { appName: T3_APP_NAME })}
           </p>
         )}
         {catalog && (

@@ -209,11 +209,13 @@ export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
   const names = job.items.map((item) => item.name).join(", ");
   const reason = resolve(MOD_JOB_FAILURE_TEXT[job.failure ?? "unknown"]);
   if (job.kind === "t3-update") {
-    if (job.status === "succeeded") return resolve(msg("Updated T3 Code and replayed your mods"));
-    if (job.status === "cancelled") return resolve(msg("Cancelled the T3 Code update"));
+    if (job.status === "succeeded")
+      return resolve(msg("Updated {appName} and replayed your mods", { appName: T3_APP_NAME }));
+    if (job.status === "cancelled")
+      return resolve(msg("Cancelled the {appName} update", { appName: T3_APP_NAME }));
     if (job.status === "failed")
-      return resolve(msg("Updating T3 Code failed. {reason}", { reason }));
-    return resolve(msg("Updating T3 Code and replaying your mods"));
+      return resolve(msg("Updating {appName} failed. {reason}", { appName: T3_APP_NAME, reason }));
+    return resolve(msg("Updating {appName} and replaying your mods", { appName: T3_APP_NAME }));
   }
   const update = job.kind === "update";
   if (job.status === "succeeded") {

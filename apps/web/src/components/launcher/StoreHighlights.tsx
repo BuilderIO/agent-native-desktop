@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { msg, useMessages } from "gt-react";
 import {
   CalendarPlusIcon,
@@ -1171,11 +1172,11 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
   ],
   corners: [
     msg("Compare the shape of buttons and inputs in the preview."),
-    msg("The change applies wherever T3 Code uses its shared control radius."),
+    msg("The change applies wherever {appName} uses its shared control radius."),
   ],
   scrollbar: [
     msg("Try dragging the handle in a long conversation."),
-    msg("The width applies across views that use T3 Code’s shared scrollbar style."),
+    msg("The width applies across views that use {appName}’s shared scrollbar style."),
   ],
 };
 
@@ -1255,7 +1256,7 @@ export function StoreHighlights({ id }: { id: string }) {
               aria-hidden="true"
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
             />
-            <span>{m(point)}</span>
+            <span>{m(point, { appName: T3_APP_NAME })}</span>
           </li>
         ))}
       </ul>

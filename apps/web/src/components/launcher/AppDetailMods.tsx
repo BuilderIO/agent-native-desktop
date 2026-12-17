@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { AgentMentionsMod } from "./AgentMentionsMod";
 import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -41,7 +42,7 @@ function FullCatalog() {
   return (
     <details onToggle={(e) => setExpanded(e.currentTarget.open)} className="border-t pt-4">
       <summary className="cursor-pointer text-sm font-medium">
-        {gt("Browse all T3 Code patches")}
+        {gt("Browse all {appName} patches", { appName: T3_APP_NAME })}
       </summary>
       {expanded && (
         <div className="pt-4">
