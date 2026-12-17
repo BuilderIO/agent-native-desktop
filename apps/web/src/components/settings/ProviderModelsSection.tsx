@@ -223,7 +223,7 @@ export function ProviderModelsSection({
       setError(gt("Enter a model slug."));
       return;
     }
-    if (models.some((model) => !model.isCustom && model.slug === normalized)) {
+    if (builtInModels.some((model) => model.slug === normalized)) {
       setError(gt("That model is already built in."));
       return;
     }
