@@ -1,5 +1,5 @@
 diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
-index 96a0bf4..8417f27 100644
+index d7bbfda..56ed57f 100644
 --- a/apps/photocraft-web/src/web.rs
 +++ b/apps/photocraft-web/src/web.rs
 @@ -98,7 +98,7 @@ pub fn start() {
@@ -21,7 +21,7 @@ index 96a0bf4..8417f27 100644
                      if let Some(rs) = cc.wgpu_render_state.clone()
                          && !force_cpu
                      {
-@@ -768,6 +769,25 @@ fn local_storage() -> Option<web_sys::Storage> {
+@@ -770,6 +771,25 @@ fn local_storage() -> Option<web_sys::Storage> {
      web_sys::window()?.local_storage().ok().flatten()
  }
  
@@ -219,10 +219,10 @@ index 5cbc3de..5b01cba 100644
  pub(crate) mod history;
 diff --git a/crates/ui-egui/src/panels/darkroom.rs b/crates/ui-egui/src/panels/darkroom.rs
 new file mode 100644
-index 0000000..28a626e
+index 0000000..7aebcbd
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/darkroom.rs
-@@ -0,0 +1,1409 @@
+@@ -0,0 +1,1494 @@
 +//! Darkroom floating canvas shell: edge-to-edge art underneath a compact 1-row dark header,
 +//! a thin translucent info bar, floating rounded translucent Layers and Color Adjustments cards,
 +//! and a separate narrow one-column tool rail at the far right.
@@ -425,6 +425,10 @@ index 0000000..28a626e
 +            show_inspector_card(app, &ctx, rect, &mut state);
 +        }
 +        show_tool_rail_card(app, &ctx, geom.tool_rail);
++        // Layer comments float beside the Layers card; the docked layout that hosts them elsewhere is not drawn here.
++        if crate::panel_docking::window_menu_checked(app, "layerComments") {
++            show_comments_card(app, &ctx, comments_card_rect(&geom));
++        }
 +    }
 +
 +    store_state(&ctx, state);
@@ -566,6 +570,7 @@ index 0000000..28a626e
 +    More,
 +    Mask,
 +    Compare,
++    Close,
 +}
 +
 +fn pill_vector_btn(ui: &mut Ui, icon: HeaderIcon, active: bool, tip: &str) -> egui::Response {
@@ -645,6 +650,10 @@ index 0000000..28a626e
 +            let left = Rect::from_min_max(r.min, pos2(c.x, r.max.y));
 +            p.rect_filled(left.shrink(1.5), CornerRadius::same(1), color);
 +            p.line_segment([pos2(c.x, r.min.y - 1.5), pos2(c.x, r.max.y + 1.5)], s);
++        }
++        HeaderIcon::Close => {
++            p.line_segment([pos2(c.x - 3.5, c.y - 3.5), pos2(c.x + 3.5, c.y + 3.5)], s);
++            p.line_segment([pos2(c.x - 3.5, c.y + 3.5), pos2(c.x + 3.5, c.y - 3.5)], s);
 +        }
 +    }
 +}
@@ -943,6 +952,42 @@ index 0000000..28a626e
 +            let scope = ThemeScope::new().theme(darkroom_card_theme_def());
 +            Stack::new().fill().theme(scope).show(ui, |ui, _| {
 +                crate::panels::layers::layers(app, ui);
++            });
++        });
++    });
++}
++
++/// The Comments card's place: right of the Layers card (or the canvas edge), at the registry's floating size, kept
++/// clear of the inspector or tool rail and the canvas bottom.
++fn comments_card_rect(geom: &Geometry) -> Rect {
++    let left = geom.layers.map_or(geom.canvas.min.x + CARD_INSET, |r| r.max.x + CARD_INSET);
++    let top = geom.info_bar.max.y + CARD_INSET;
++    let right = (left + 306.0).min(geom.inspector.unwrap_or(geom.tool_rail).min.x - CARD_INSET).max(left);
++    let bottom = (top + 452.0).min(geom.canvas.max.y - CARD_INSET).max(top);
++    Rect::from_min_max(pos2(left, top), pos2(right, bottom))
++}
++
++fn show_comments_card(app: &mut PhotocraftApp, ctx: &egui::Context, rect: Rect) {
++    floating_card_area(ctx, "darkroom-comments-card", rect, CARD_RADIUS, |ui| {
++        let header_rect = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + 32.0));
++        ui.scope_builder(
++            egui::UiBuilder::new().max_rect(header_rect.shrink2(vec2(12.0, 4.0))).layout(EguiLayout::left_to_right(Align::Center)),
++            |ui| {
++                ui.label(RichText::new("Comments").font(semibold(12.5)).color(TEXT_PRIMARY));
++                ui.with_layout(EguiLayout::right_to_left(Align::Center), |ui| {
++                    if card_icon_btn(ui, HeaderIcon::Close, "Close Comments").clicked() {
++                        let _ = crate::panel_docking::show_panel(app, "layerComments", Some(false));
++                    }
++                });
++            },
++        );
++
++        let body_rect = Rect::from_min_max(pos2(rect.min.x + 4.0, header_rect.max.y), pos2(rect.max.x - 4.0, rect.max.y - 6.0));
++        ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect), |ui| {
++            ui.shrink_clip_rect(body_rect);
++            let scope = ThemeScope::new().theme(darkroom_card_theme_def());
++            Stack::new().fill().theme(scope).show(ui, |ui, _| {
++                crate::panel_docking::body(app, ui, "layerComments");
 +            });
 +        });
 +    });
@@ -1630,6 +1675,46 @@ index 0000000..28a626e
 +            assert!(layers.max.x < inspector.min.x, "gap between layers and inspector at {w}x{h}");
 +            assert!(inspector.max.x < g.tool_rail.min.x, "gap between inspector and tool rail at {w}x{h}");
 +        }
++    }
++
++    /// Layer › Comments in Darkroom: the docked layout that hosts the Comments window elsewhere is not drawn, so the
++    /// open panel shows as its own floating card with the comments body, and closing it removes the card.
++    #[test]
++    fn darkroom_shows_layer_comments_as_a_floating_card_while_open() {
++        use egui_kittest::Harness;
++        use egui_kittest::kittest::Queryable;
++
++        const EMPTY: &str = "Comments stay here. Connect a provider in Settings to mention an assistant.";
++        fn names() -> String {
++            "[]".into()
++        }
++        fn read(_: &str, _: &str) -> String {
++            "{}".into()
++        }
++        fn send(_: &str, _: &str, _: &str, _: &str) {}
++
++        let mut h = Harness::builder().with_size(vec2(1303.0, 818.0)).with_max_steps(64).build_eframe(|cc| {
++            PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
++            let services = crate::Services { assistant_names: Some(names), assistant_response: Some(read), send_note: Some(send), ..Default::default() };
++            let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), photocraft_engine::Session::new(), services);
++            app.run("file.new", json!({"width": 64, "height": 48})).unwrap();
++            crate::menus::invoke(&mut app, &cc.egui_ctx, "window.workspace.darkroom", json!({})).unwrap();
++            app
++        });
++        h.run_steps(8);
++        let card = egui::LayerId::new(Order::Middle, Id::unique("darkroom-comments-card"));
++        let shown = |h: &Harness<'_, Box<PhotocraftApp>>| h.ctx.memory(|m| m.areas().is_visible(&card));
++        assert!(is_active(h.state(), false), "Darkroom is the workspace");
++        assert!(!shown(&h) && h.query_by_label(EMPTY).is_none(), "no card while Comments is closed");
++
++        crate::panel_docking::show_panel(h.state_mut(), "layerComments", Some(true)).unwrap();
++        h.run_steps(8);
++        assert!(shown(&h), "the Comments card shows");
++        assert!(h.query_by_label(EMPTY).is_some(), "with the comments body");
++
++        crate::panel_docking::show_panel(h.state_mut(), "layerComments", Some(false)).unwrap();
++        h.run_steps(8);
++        assert!(!shown(&h) && h.query_by_label(EMPTY).is_none(), "closing Comments removes the card");
 +    }
 +}
 diff --git a/crates/ui-egui/src/panels/layers.rs b/crates/ui-egui/src/panels/layers.rs

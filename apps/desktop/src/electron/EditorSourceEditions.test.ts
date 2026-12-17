@@ -301,6 +301,21 @@ it("reports the first download to the Store and clears it when setup ends", asyn
   expect(stages).not.toHaveBeenCalled();
 });
 
+it("reports a reviewed apply build to the Store like a first build, then clears it", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  const stages = vi.fn();
+  const mgr = harness.makeManager(harness.buildCommand, undefined, stages);
+  await mgr.ensureTools("figcraft", async () => true);
+  await mgr.prepare("figcraft");
+  stages.mockClear();
+  await mgr.preview("figcraft", await mgr.stageReviewed("figcraft"));
+  const reported = stages.mock.calls.map(([app, stage]) => [app, stage]);
+  expect(reported[0]).toEqual(["figcraft", "downloading"]);
+  expect(reported.at(-1)).toEqual(["figcraft", null]);
+  expect(reported.filter(([, stage]) => stage === null)).toHaveLength(1);
+});
+
 it("leaves a dirty draft intact and rejects changed bundled source", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
   const harness = await createTestHarness(tmp.path);
@@ -1455,6 +1470,8 @@ async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
       echo binding > node_modules/@rollup/rollup-darwin-arm64/rollup.darwin-arm64.node
     fi
     : > packages/utils/node_modules/needed
+    /bin/mkdir -p node_modules/@excalidraw
+    /bin/ln -sfn ../../excalidraw-app node_modules/@excalidraw/app
     : > node_modules/.yarn-integrity
     if [ ! -e "$INSTALL_LOG" ]; then
       echo interrupted > "$INSTALL_LOG"
@@ -1481,6 +1498,7 @@ async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
     while [ "$1" != "--outDir" ]; do shift; done
     /bin/mkdir -p "$2"
     /bin/cp index.html "$2/index.html"
+    if [ -f ../node_modules/@excalidraw/app/codeWindow.ts ]; then echo CodeWindow >> "$2/index.html"; fi
   `,
   );
   const revision = await makeFixtureRepo(upstream, {
@@ -1495,6 +1513,128 @@ async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
   const log = NodePath.join(root, "installs");
   return { upstream, revision, bin, log };
 }
+
+// A saved Excalidraw edition whose workspace has its packages installed once.
+async function excalidrawWithDeps(root: string) {
+  const tools = await excalidrawBuildTools(root);
+  // Only the first install of the shared fixture is interrupted.
+  await NodeFSP.writeFile(tools.log, "");
+  const patchesDir = NodePath.join(root, "patches");
+  await NodeFSP.mkdir(NodePath.join(patchesDir, "reviewed"), { recursive: true });
+  const codeWindow = [
+    "diff --git a/excalidraw-app/codeWindow.ts b/excalidraw-app/codeWindow.ts",
+    "new file mode 100644",
+    "--- /dev/null",
+    "+++ b/excalidraw-app/codeWindow.ts",
+    "@@ -0,0 +1 @@",
+    "+export const code = true;",
+    "",
+  ].join("\n");
+  const digest = NodeCrypto.hash("sha256", codeWindow);
+  let revision = tools.revision;
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", revision + ".patch"), codeWindow);
+  const editions = createEditorSourceEditions(NodePath.join(root, "store"), {
+    resolveSpec: () => ({
+      ...editorSourceById("excalidraw")!,
+      source: tools.upstream,
+      revision,
+      reviewedPatchSha256: digest,
+    }),
+    env: { PATH: tools.bin, INSTALL_LOG: tools.log },
+    basePatchesDir: () => patchesDir,
+  });
+  await editions.ensureTools("excalidraw", async () => true);
+  const workspace = await editions.prepare("excalidraw");
+  const entry = NodePath.join(workspace, "excalidraw-app/index.html");
+  await NodeFSP.writeFile(entry, "Excalidraw saved\n");
+  await editions.preview("excalidraw", await editions.diff("excalidraw"));
+  await editions.save("excalidraw");
+  const installs = async () =>
+    (await NodeFSP.readFile(tools.log, "utf8")).split("\n").filter(Boolean).length;
+  expect(await installs()).toBe(1);
+  return {
+    ...tools,
+    editions,
+    workspace,
+    entry,
+    installs,
+    codeWindow: { id: "excalidraw:" + digest, name: "Code window", patch: codeWindow },
+    setRevision: (next: string) => (revision = next),
+  };
+}
+
+const linkedApp = (workspace: string) =>
+  NodeFSP.realpath(NodePath.join(workspace, "node_modules/@excalidraw/app"));
+
+it("updates Excalidraw on a new bundled base with the installed packages, linked to the new checkout", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-copy-"));
+  const fixture = await excalidrawWithDeps(tmp.path);
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  await fixture.editions.upgrade("excalidraw", false);
+  const next = await fixture.editions.prepare("excalidraw");
+  expect(next).not.toBe(fixture.workspace);
+  expect(await fixture.installs()).toBe(1);
+  expect(await linkedApp(next)).toBe(await NodeFSP.realpath(NodePath.join(next, "excalidraw-app")));
+  const dist = (await fixture.editions.activeDist("excalidraw"))!;
+  expect(await NodeFSP.readFile(NodePath.join(dist.dir, "index.html"), "utf8")).toContain(
+    "Excalidraw saved",
+  );
+});
+
+it("installs packages again when an update changes a package manifest", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-new-"));
+  const fixture = await excalidrawWithDeps(tmp.path);
+  await NodeFSP.writeFile(
+    NodePath.join(fixture.upstream, "packages/utils/package.json"),
+    '{ "version": "2" }',
+  );
+  await git(fixture.upstream, ["commit", "-qam", "Bump utils"]);
+  fixture.setRevision((await git(fixture.upstream, ["rev-parse", "HEAD"])).trim());
+  await fixture.editions.upgrade("excalidraw", false);
+  expect(await fixture.installs()).toBe(2);
+  const next = await fixture.editions.prepare("excalidraw");
+  expect(await linkedApp(next)).toBe(await NodeFSP.realpath(NodePath.join(next, "excalidraw-app")));
+});
+
+it("installs packages when copying the installed ones fails, leaving no partial copy", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-fail-"));
+  const fixture = await excalidrawWithDeps(tmp.path);
+  const unreadable = NodePath.join(fixture.workspace, "node_modules/@fixture/native/binding.node");
+  await NodeFSP.chmod(unreadable, 0o000);
+  try {
+    await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+    await fixture.editions.upgrade("excalidraw", false);
+  } finally {
+    await NodeFSP.chmod(unreadable, 0o644);
+  }
+  expect(await fixture.installs()).toBe(2);
+  const next = await fixture.editions.prepare("excalidraw");
+  expect(
+    await NodeFSP.readFile(
+      NodePath.join(next, "node_modules/@fixture/native/binding.node"),
+      "utf8",
+    ),
+  ).toBe("binding\n");
+  expect(await linkedApp(next)).toBe(await NodeFSP.realpath(NodePath.join(next, "excalidraw-app")));
+});
+
+it("builds a Get over a draft in its private checkout from that checkout's own source", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-get-"));
+  const fixture = await excalidrawWithDeps(tmp.path);
+  // An unsaved edit sends the Get through a private checkout.
+  await NodeFSP.writeFile(fixture.entry, "Excalidraw draft\n");
+  await fixture.editions.applyReviewed("excalidraw", {
+    operation: "install",
+    patches: [fixture.codeWindow],
+    signal: new AbortController().signal,
+  });
+  expect(await fixture.installs()).toBe(1);
+  const dist = (await fixture.editions.activeDist("excalidraw"))!;
+  expect(await NodeFSP.readFile(NodePath.join(dist.dir, "index.html"), "utf8")).toContain(
+    "CodeWindow",
+  );
+  expect(await NodeFSP.readFile(fixture.entry, "utf8")).toBe("Excalidraw draft\n");
+});
 
 it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as const)(
   "bounds missing Rollup recovery during reviewed Excalidraw Get (%s)",
@@ -2410,6 +2550,44 @@ it("offers an installed earlier reviewed version an Update that replaces it in p
   expect(after.installed).toBe(true);
   expect(after.replacement).toBeUndefined();
   const dist = (await cold.activeDist(id))!;
+  const bundle = await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8");
+  expect(bundle).toContain("Custom V1");
+  expect(bundle).not.toContain("Custom V0");
+});
+
+it("updates an earlier reviewed version on a cold launch over an older bundled base", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-update-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const mgr = fixture.makeManager();
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  await mgr.applyReviewed(id, {
+    operation: "install",
+    patches: [{ id: "earlier", name: "Footer", patch: fixture.earlierPatch }],
+    signal: new AbortController().signal,
+  });
+  await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
+  const cold = fixture.makeManager();
+  const offered = (await cold.batchPatch(id))!;
+  expect(offered).toMatchObject({ installed: true, text: fixture.earlierPatch });
+  await cold.applyReviewed(id, {
+    operation: "update",
+    patches: [
+      {
+        id: offered.replacement!.id,
+        name: "Footer",
+        patch: offered.text,
+        replacement: offered.replacement!,
+      },
+    ],
+    signal: new AbortController().signal,
+  });
+  const reopened = fixture.makeManager();
+  expect(await reopened.batchPatch(id)).toMatchObject({ installed: true });
+  expect((await reopened.batchPatch(id))?.replacement).toBeUndefined();
+  expect((await reopened.status(id)).updatePending).toBeUndefined();
+  const dist = (await reopened.activeDist(id))!;
   const bundle = await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8");
   expect(bundle).toContain("Custom V1");
   expect(bundle).not.toContain("Custom V0");
@@ -3878,6 +4056,8 @@ it("stops a prepared build before the disk fills, removing only its own output",
       await NodeFSP.mkdir(input.env.CARGO_TARGET_DIR!, { recursive: true });
       await NodeFSP.writeFile(NodePath.join(input.env.CARGO_TARGET_DIR!, "cache.rlib"), "x");
       await untilAborted(input.signal);
+      // A stopped writer stops filling the disk.
+      writing = false;
       stopped = input.signal?.aborted;
     },
   );
@@ -3889,8 +4069,9 @@ it("stops a prepared build before the disk fills, removing only its own output",
     /disk is almost full\. Your current version and edits are unchanged/,
   );
   expect(stopped).toBe(true);
+  // Stopped at the first check under the floor, before the next 1 GB is written.
   expect(free).toBeLessThan(BUILD_DISK_FLOOR);
-  expect(free).toBeGreaterThan(0);
+  expect(free).toBeGreaterThan(BUILD_DISK_FLOOR - 1_000_000_000);
   await expect(NodeFSP.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
   expect(await fixture.editions()).toEqual(fixture.before);
   expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
@@ -3900,12 +4081,13 @@ it("stops a prepared build before the disk fills, removing only its own output",
 
 // A git whose fetch starts a writer that outlives its parent shell unless the whole process group
 // is stopped. The writer lets go of the output pipes, so the fetch returns as soon as git is gone.
+// The pid file appears only once complete, so a stop can never leave it empty.
 async function fetchWithWriter(dir: string, then = "wait") {
   const realGit = (await execFile("which", ["git"])).stdout.trim();
   const pidFile = NodePath.join(dir, "fetch.pid");
   await NodeFSP.writeFile(
     NodePath.join(dir, "bin/git"),
-    `#!/bin/sh\ncase " $* " in *" fetch "*) /bin/sleep 600 >/dev/null 2>&1 & echo $! > "${pidFile}"; ${then};; esac\nexec "${realGit}" "$@"\n`,
+    `#!/bin/sh\ncase " $* " in *" fetch "*) /bin/sleep 600 >/dev/null 2>&1 & echo $! > "${pidFile}.tmp" && /bin/mv "${pidFile}.tmp" "${pidFile}"; ${then};; esac\nexec "${realGit}" "$@"\n`,
     { mode: 0o755 },
   );
   const fetching = () =>
@@ -4066,6 +4248,7 @@ it("catches a sudden drop right after a sample at the next check, then builds on
   let armed = false;
   let dropAfter: number | undefined;
   let stopped: boolean | undefined;
+  let atAbort: number | undefined;
   const fixture = await savedFigcraft(
     tmp.path,
     {
@@ -4089,6 +4272,8 @@ it("catches a sudden drop right after a sample at the next check, then builds on
       // The first sample of this build has passed; the next one sees the drop.
       dropAfter = checks;
       await untilAborted(input.signal);
+      // Samples taken while the stopped build tears down don't count.
+      atAbort = checks;
       stopped = input.signal?.aborted;
     },
   );
@@ -4100,7 +4285,7 @@ it("catches a sudden drop right after a sample at the next check, then builds on
   );
   expect(stopped).toBe(true);
   // Stopped one check after the drop, with the floor's headroom still free.
-  expect(checks).toBe(dropAfter! + 1);
+  expect(atAbort).toBe(dropAfter! + 1);
   expect(free).toBeGreaterThan(BUILD_DISK_FLOOR - GiB);
   expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
   expect(await fixture.editions()).toEqual(fixture.before);
@@ -4326,6 +4511,97 @@ it("lists reviewed mods while a queued build is still running", async () => {
       name.startsWith("list-"),
     ),
   ).toEqual([]);
+});
+
+it("removes what a quit mid-update left behind at the next launch, keeping every published version", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "leftovers-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const mgr = fixture.makeManager();
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  const entry = (await mgr.batchPatch(id))!;
+  await mgr.applyReviewed(id, {
+    operation: "install",
+    patches: [{ id: "footer", name: "Footer", patch: entry.text }],
+    signal: new AbortController().signal,
+  });
+  await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
+  await mgr.upgrade(id, false);
+  const appDir = NodePath.join(tmp.path, "store", id);
+  const state = JSON.parse(await NodeFSP.readFile(NodePath.join(appDir, "editions.json"), "utf8"));
+  // An updated app runs from a new checkout and keeps the one before it to roll back to.
+  expect(state.active.id).toMatch(/^workspace-/);
+  expect(state.prior?.id).toBe("workspace");
+  expect(state.previous).toBeDefined();
+  const published = (await NodeFSP.readdir(appDir)).sort();
+  const dist = await mgr.activeDist(id);
+  const left = [
+    "edition-zzzzzz",
+    "workspace-zzzzzz",
+    "original-zzzzzz",
+    "fetch-zzzzzz",
+    "reviewed-zzzzzz",
+  ];
+  for (const name of left) {
+    await NodeFSP.mkdir(NodePath.join(appDir, name, "dist"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(appDir, name, "dist", "partial.js"), "x");
+  }
+
+  const relaunched = fixture.makeManager();
+  await relaunched.checkpoints(id);
+  expect((await NodeFSP.readdir(appDir)).sort()).toEqual(published);
+  expect(await relaunched.activeDist(id)).toEqual(dist);
+  expect(await relaunched.batchPatch(id)).toMatchObject({ installed: true });
+  await relaunched.rollback(id);
+  expect(await relaunched.batchPatch(id)).toMatchObject({ installed: true });
+});
+
+it("goes back to the saved version without waiting for a build, and an earlier View original never lands after it", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "back-busy-"));
+  let started = () => {};
+  let release = () => {};
+  let holding = false;
+  const fixture = await savedFigcraft(
+    tmp.path,
+    { freeBytes: async () => 64 * 1024 ** 3, diskPollMs: 600_000 },
+    async (input) => {
+      await NodeFSP.mkdir(input.distDir, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(input.distDir, "index.html"),
+        await NodeFSP.readFile(NodePath.join(input.workspace, "apps/figcraft-web/index.html")),
+      );
+      if (!holding) return;
+      started();
+      await new Promise<void>((resolve) => (release = resolve));
+    },
+  );
+  await fixture.mgr.ensureOriginal(fixture.id);
+  expect(await fixture.mgr.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
+  holding = true;
+  const reached = new Promise<void>((resolve) => (started = resolve));
+  const building = fixture.mgr.applyDraft(
+    fixture.id,
+    fixture.workspace,
+    await fixture.mgr.diff(fixture.id),
+  );
+  await reached;
+  // Queued behind the build, then overtaken by Back.
+  const viewing = fixture.mgr.viewOriginal(fixture.id, true);
+  let back: Awaited<ReturnType<typeof fixture.mgr.viewOriginal>> | undefined;
+  const going = fixture.mgr.viewOriginal(fixture.id, false).then((status) => (back = status));
+  try {
+    await vi.waitFor(() => expect(back).toBeDefined());
+    expect(back?.viewingOriginal).toBeFalsy();
+  } finally {
+    holding = false;
+    release();
+    await building;
+    await going;
+  }
+  expect((await viewing).viewingOriginal).toBeFalsy();
+  expect((await fixture.mgr.status(fixture.id)).viewingOriginal).toBeFalsy();
+  expect((await fixture.mgr.activeDist(fixture.id))?.id).not.toBe(fixture.prior?.id);
 });
 
 it("builds the original into its own Cargo target, leaving the user's build cache alone", async () => {

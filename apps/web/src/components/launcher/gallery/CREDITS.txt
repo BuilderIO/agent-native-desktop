@@ -3,6 +3,26 @@ App Store screenshot credits
 These WebP files show product interfaces. Names and third-party marks belong to
 their respective owners and identify the pictured software. No endorsement is implied.
 
+AppFlowy: the project's welcome document, from its desktop listing on Flathub.
+https://flathub.org/apps/io.appflowy.AppFlowy
+https://github.com/AppFlowy-IO/AppFlowy/blob/main/doc/imgs/welcome.png
+
+PostHog: the HogFlix demo dashboard from PostHog's dashboard documentation.
+https://posthog.com/docs/product-analytics/dashboards
+https://res.cloudinary.com/dmukukwp6/image/upload/dashboard_light_61b3bab3b6.png
+
+SolidCraft: sample plate and assembly timeline from the project's example models.
+https://github.com/tangency-labs/solidcraft/blob/main/docs/screenshots/sample-plate.png
+https://github.com/tangency-labs/solidcraft/blob/main/docs/screenshots/timeline-2d-assembly.png
+
+Squoosh: local capture of the single-image editor with its built-in Large photo sample.
+https://github.com/GoogleChromeLabs/squoosh/blob/dev/src/shared/prerendered-app/Intro/imgs/demos/demo-large-photo.jpg
+
+PhotoCraft Darkroom Layout screenshots, captured in PhotoCraft 0.24.6.
+Photographs used under the Unsplash License (https://unsplash.com/license).
+Moraine Lake by Andrew Svk, https://unsplash.com/photos/00VPCxkLBbo
+Kingfisher by Boris Smokrovic, https://unsplash.com/photos/Ori_JWlqVpc
+
 Blender is a registered trademark of Blender Foundation.
 The unmodified application icon identifies Blender. https://www.blender.org/about/logo/
 https://github.com/blender/blender/blob/65e671d5b7e7198bdb40477437bfc4c13d74ef59/release/freedesktop/icons/scalable/apps/blender.svg
@@ -2063,3 +2083,29 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+
+Memos (timeline), Zed (editor) and Univer (workspace)
+https://raw.githubusercontent.com/usememos/.github/main/assets/previews/timeline-light.png
+https://raw.githubusercontent.com/zed-industries/zed/main/assets/readme/screenshot.png
+https://raw.githubusercontent.com/dream-num/univer/main/docs/img/readme/workspace.webp
+
+Open WebUI (frame from the project demo)
+https://cdn.openwebui.com/open-webui-demo.gif
+
+OpenClaw 2026.12.13 (local Control UI capture, model settings)
+https://github.com/openclaw/openclaw
+
+Syncthing (Getting Started guide)
+https://docs.syncthing.net/_images/gs5.png
+
+Ghostty (command palette and background image)
+https://ghostty.org/images/1-2-0/palette-macos.png
+https://ghostty.org/images/1-2-0/background-image.png
+
+Code OSS (code-server documentation)
+https://coder.com/docs/code-server/assets/screenshot-2.png
+https://coder.com/docs/code-server/assets/screenshot-1.png
+
+ComfyUI (workflow tutorials)
+https://mintcdn.com/dripart/Y1vvksJIVhyGxEpl/images/tutorial/gettingstarted/result.png
+https://mintcdn.com/dripart/OltlUSVBSNcJsDMs/images/tutorial/basic/text-image-workflow.jpg

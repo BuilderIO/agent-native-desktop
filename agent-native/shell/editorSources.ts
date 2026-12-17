@@ -239,6 +239,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.20.0",
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
     reviewedPatchSha256: sourcePackages["figcraft-classic"].patchId,
+    previousReviewedPatchSha256: sourcePackages["figcraft-classic"].previousPatchIds,
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -270,7 +271,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Darkroom Layout",
         description:
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
-        sha256: "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
+        sha256: "26d6f74768db936f0689cdcc5faeda1ca44d6e15edfea6b02cc91e0defaf9606",
       },
     ],
     canvasId: "photocraft_canvas",
@@ -308,6 +309,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Fixed Dark Mode",
         description: sourcePackages["excalidraw-dark"].manifest.description,
         sha256: sourcePackages["excalidraw-dark"].patchId,
+      },
+      {
+        name: "Slides sidebar",
+        description: sourcePackages["excalidraw-slides"].manifest.description,
+        sha256: sourcePackages["excalidraw-slides"].patchId,
       },
     ],
     webDir: "excalidraw-app",

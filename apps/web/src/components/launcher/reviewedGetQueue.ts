@@ -6,7 +6,8 @@ import { m } from "~/i18n/messages";
 import { requestConnectAi } from "~/lib/connectAi";
 import { acquireForMod, activeEditor, editors, noteModChanges, pendingAppSetup } from "./library";
 import { currentModAppChat, openModChat } from "./modAppChat";
-import { modJobStore } from "./modJobs";
+import { classifyFailure, errorDetail, modJobStore } from "./modJobs";
+import { consumePrerequisiteError, syncInstalledSourceApp } from "./modPrerequisite";
 import { applyReviewedGet, captureChat, connected } from "./reviewedGet";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
@@ -22,6 +23,7 @@ type Entry = {
   connectAI?: boolean;
   failure?: string;
   native?: PromiseWithResolvers<ReviewedMod>;
+  submittedToHost?: boolean;
   submitted?: PromiseWithResolvers<void>;
   done: Promise<void>;
 };
@@ -114,6 +116,21 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
   };
 }
 
+// True when the user cancelled this Get while its request was still on its way to the host.
+export function markGetSubmitted(id: string) {
+  const entry = entries.get(id);
+  if (entry) entry.submittedToHost = true;
+  return !!entry?.native && entry.controller.signal.aborted;
+}
+
+export function rejectGetSubmission(id: string, error?: string) {
+  const entry = entries.get(id);
+  if (!entry?.native) return;
+  const reason = error?.trim();
+  if (reason && !entry.failure) entry.failure = reason;
+  entry.native.reject(new Error(reason || "The install did not finish."));
+}
+
 // The installer reports conflicts asynchronously. Continue only an explicit
 // click from this renderer, never a historical failure or a card mounting.
 export function observeGets(status: ReviewedStatus) {
@@ -128,7 +145,7 @@ export function observeGets(status: ReviewedStatus) {
         (row.phase === "cancelled" && !status.busy))
     ) {
       entry.native.resolve(row);
-    } else if (!status.busy) {
+    } else if (!status.busy && entry.submittedToHost) {
       entry.native.reject(new Error("The install did not finish."));
     }
   }
@@ -144,10 +161,19 @@ function fail(entry: Entry) {
   const phase = entry.controller.signal.aborted ? "cancelled" : "failed";
   entry.phase = phase;
   delete entry.native;
+  const failure = phase === "failed" ? classifyFailure(entry.failure) : undefined;
+  const detail = phase === "failed" ? errorDetail(entry.failure) : undefined;
   modJobStore.patch(entry.jobId, (j) => ({
     ...j,
     status: phase,
-    items: j.items.map((row) => ({ ...row, phase })),
+    ...(failure ? { failure } : {}),
+    ...(detail ? { detail } : {}),
+    items: j.items.map((row) => ({
+      ...row,
+      phase,
+      ...(failure ? { failure } : {}),
+      ...(detail ? { detail } : {}),
+    })),
   }));
   notify();
 }
@@ -253,8 +279,11 @@ export function enqueueGet(input: {
     notify();
     if (!inApp) {
       const app = editors.find((candidate) => candidate.id === appId);
-      if (!app || !(await (opening ?? acquireForMod(app, signal))))
-        throw new Error("The app is not ready.");
+      if (!app || !(await (opening ?? acquireForMod(app, signal)))) {
+        const reason = consumePrerequisiteError(appId);
+        if (reason) entry.failure = reason;
+        throw new Error(reason ?? "The app is not ready.");
+      }
       signal.throwIfAborted();
     }
     const current = input.latest();
@@ -262,14 +291,21 @@ export function enqueueGet(input: {
     if (current.installed) return;
     if (!current.canAdapt) {
       entry.native = Promise.withResolvers<ReviewedMod>();
+      entry.submittedToHost = false;
       const result = entry.native.promise;
       notify();
       const [row] = await Promise.all([
         result,
-        input.install(id, entry.jobId).then(() => entry.submitted?.resolve()),
+        input.install(id, entry.jobId).then(() => {
+          entry.submittedToHost = true;
+          entry.submitted?.resolve();
+        }),
       ]);
       delete entry.native;
-      if (row.installed) return;
+      if (row.installed) {
+        await syncInstalledSourceApp(appId);
+        return;
+      }
       if (row.phase === "cancelled") controller.abort();
       if (!row.canAdapt) {
         // Only the installer supplies a display-safe error. Never copy a raw

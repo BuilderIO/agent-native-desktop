@@ -35,6 +35,7 @@ import {
 } from "react";
 
 import { AppMark } from "./AppIcon";
+import { FLUSH_EDITORS_EVENT, protectedEditors } from "./unsavedEditors";
 import { appUserStyleAppliesTo, useAppUserStyle } from "./appUserStyles";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
@@ -1030,29 +1031,75 @@ export function useWorkspaceAppHistory(entry: ShellAppEntry): WorkspaceAppHistor
   return state;
 }
 
-/** Launcher editors render in iframes, not webviews; the open one reloads the same way, behind the same unsaved-changes prompt. */
-function reloadLauncherFrame(): boolean {
-  const frame = Array.from(
+function openLauncherFrame(): HTMLIFrameElement | undefined {
+  return Array.from(
     document.querySelectorAll<HTMLIFrameElement>("iframe[data-launcher-app-frame]:not([inert])"),
   ).find((candidate) => candidate.checkVisibility());
+}
+
+const FLUSH_TIMEOUT_MS = 1_000;
+
+/** Resolves true once every editor confirmed its unsaved flag, false on a failed or late reply. */
+function flushLauncherEditors(): Promise<boolean> {
+  const pending: Promise<boolean>[] = [];
+  window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending } }));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    Promise.all(pending).then(
+      (replies) => replies.every(Boolean),
+      () => false,
+    ),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), FLUSH_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Launcher editors render in iframes, not webviews; the open one reloads the same way, behind the
+ * same unsaved-changes prompt. Same-origin pages answer beforeunload for themselves; isolated-origin
+ * editors are flushed first and judged like Quit, so a missing or stale reply still asks.
+ */
+let reloadingFrame: HTMLIFrameElement | null = null;
+
+function reloadLauncherFrame(): boolean {
+  const frame = openLauncherFrame();
   if (!frame) return false;
-  let blocked = frame.dataset.unsavedChanges === "true";
+  // A second press while this frame is still being asked shows no second prompt.
+  if (reloadingFrame === frame) return true;
+  const src = frame.src;
+  let leaving = false;
   try {
-    // Same-origin pages answer for themselves; isolated-origin editors publish the flag instead.
     const event = new Event("beforeunload", { cancelable: true });
     frame.contentWindow?.dispatchEvent(event);
-    blocked ||= event.defaultPrevented;
+    leaving = event.defaultPrevented;
   } catch {
-    /* cross-origin */
+    /* cross-origin: the flush below answers for it */
   }
-  if (
-    blocked &&
-    !window.confirm(
-      `Reload ${frame.title || "this app"}? You have unsaved changes that will be lost.`,
+  reloadingFrame = frame;
+  void flushLauncherEditors().then((synced) => {
+    reloadingFrame = null;
+    // Another frame, or another edition of this one, is open now: reload nothing rather than the wrong page.
+    if (openLauncherFrame() !== frame || frame.src !== src) return;
+    const report = {
+      id: frame.dataset.editorId ?? "",
+      title: frame.title,
+      unsaved: frame.dataset.unsavedChanges ?? null,
+    };
+    const found = protectedEditors({ synced, frames: [report] }) ?? [];
+    const known = leaving || found.some((editor) => editor.known);
+    const name = frame.title || "this app";
+    if (
+      (known || found.length > 0) &&
+      !window.confirm(
+        known
+          ? `Reload ${name}? You have unsaved changes that will be lost.`
+          : `Reload ${name}? It may have unsaved changes that will be lost.`,
+      )
     )
-  )
-    return true;
-  frame.contentWindow?.location.replace(frame.src);
+      return;
+    frame.contentWindow?.location.replace(src);
+  });
   return true;
 }
 
@@ -3146,6 +3193,7 @@ export function WorkspaceAppSurface({
     key: string;
     message: string;
     canRetry?: boolean;
+    crashed?: boolean;
   } | null>(null);
   const [result, setResult] = useState<{
     key: string;
@@ -3738,6 +3786,7 @@ export function WorkspaceAppSurface({
         key,
         message: `${guestDisplayName()} stopped unexpectedly.`,
         canRetry: true,
+        crashed: true,
       });
     };
     guest.addEventListener("render-process-gone", crashed);
@@ -3894,6 +3943,14 @@ export function WorkspaceAppSurface({
       guestReloaders.delete(guest);
     };
   }, [retry]);
+  // A crashed pane that is showing has nothing else to use, so Retry takes the keyboard. A pane
+  // behind another one waits until it is shown rather than taking focus from the active app.
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const focusRetry = viewError?.key === key && viewError.crashed === true && active && visible;
+  useEffect(() => {
+    // The composer, a text field and an open dialog or menu keep the keyboard, as they do for the app.
+    if (focusRetry && appFocusBlock(document) === null) retryButtonRef.current?.focus();
+  }, [focusRetry]);
   const errorMessage =
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
   // Dismissing New tab must not hand the keyboard to a guest covered by Retry.
@@ -4078,7 +4135,7 @@ export function WorkspaceAppSurface({
           >
             <p>{errorMessage}</p>
             {errorRetryable ? (
-              <button type="button" onClick={retry} className={retryButton}>
+              <button ref={retryButtonRef} type="button" onClick={retry} className={retryButton}>
                 Retry
               </button>
             ) : null}

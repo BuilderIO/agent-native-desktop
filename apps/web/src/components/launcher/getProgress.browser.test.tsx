@@ -58,6 +58,28 @@ it("moves through the real setup stages in plain words", async () => {
   await expect.element(status).toHaveTextContent("Preparing Excalidraw…");
 });
 
+it("keeps the latest stage for a Store that was closed while the setup ran", async () => {
+  using _clock = fakeTimers({ now: STARTED_AT });
+  using bridge = desktop();
+  {
+    await using screen = await render(<Banner />);
+    await act(async () => bridge.send("excalidraw", "downloading"));
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Downloading Excalidraw…");
+  }
+  await act(async () => bridge.send("excalidraw", "building"));
+  {
+    await using screen = await render(<Banner />);
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Building Excalidraw…");
+  }
+  await act(async () => bridge.send("excalidraw", null));
+  {
+    await using screen = await render(<Banner />);
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Preparing Excalidraw…");
+    await act(async () => bridge.send("excalidraw", "downloading"));
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Downloading Excalidraw…");
+  }
+});
+
 it("ignores a stage for another app", async () => {
   using _clock = fakeTimers({ now: STARTED_AT });
   using bridge = desktop();

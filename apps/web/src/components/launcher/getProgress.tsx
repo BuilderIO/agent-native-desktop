@@ -7,7 +7,11 @@ type Entry = { readonly stage: GetStage; readonly startedAt: number };
 // The desktop reports setup stages. The launcher adds opening when it hands over to the app.
 let stages: ReadonlyMap<string, Entry> = new Map();
 const listeners = new Set<() => void>();
+// The desktop pushes each stage once, so the subscription outlives every view. A Store that was
+// closed mid-install then reopens on the latest stage, and a finished or cancelled install
+// clears its own entry.
 let unsubscribe: (() => void) | undefined;
+let subscribedTo: unknown;
 
 // Read the desktop bridge at subscribe time, so a launcher without it simply never reports a stage.
 function subscribeToGetStage(listener: typeof setGetStage) {
@@ -35,19 +39,23 @@ export function setGetStage(app: string, stage: GetStage | null, startedAt = Dat
 }
 
 function subscribe(listener: () => void) {
-  if (!listeners.size) unsubscribe = subscribeToGetStage(setGetStage);
+  const { launcherPackages } = globalThis as typeof globalThis & { launcherPackages?: object };
+  // A different bridge (a reloaded host) replaces the old subscription.
+  if (!unsubscribe || subscribedTo !== launcherPackages) {
+    unsubscribe?.();
+    subscribedTo = launcherPackages;
+    unsubscribe = subscribeToGetStage(setGetStage);
+  }
   listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size) {
-      unsubscribe?.();
-      unsubscribe = undefined;
-    }
-  };
+  return () => void listeners.delete(listener);
 }
 
 export function useGetStage(app: string) {
   return useSyncExternalStore(subscribe, () => stages.get(app));
+}
+
+export function useGetStages() {
+  return useSyncExternalStore(subscribe, () => stages);
 }
 
 export function formatElapsed(startedAt: number, now: number) {
@@ -59,7 +67,7 @@ export function formatElapsed(startedAt: number, now: number) {
 
 const SHOW_ELAPSED_AFTER_MS = 10_000;
 
-function Elapsed({ startedAt }: { startedAt: number | undefined }) {
+export function Elapsed({ startedAt }: { startedAt: number | undefined }) {
   const [mountedAt] = useState(Date.now);
   const [now, setNow] = useState(Date.now);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The clock is the external source this label displays.

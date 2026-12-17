@@ -60,6 +60,43 @@ describe("deriveNeedsYouRequests", () => {
     ]);
   });
 
+  it("uses plain-language approval summaries instead of raw JSON in the Needs you sidebar", () => {
+    const pending = {
+      approvals: [
+        {
+          ...approval("figcraft-create", "2026-12-13T10:01:00Z"),
+          requestKind: "permission",
+          detail:
+            'Create 1 frame (Winter Cottage) with 12 rectangles, 4 ellipses in the open app.\n\n{\n  "target": "97710479-d4a3",\n  "elements": []\n}',
+        },
+        {
+          ...approval("docs-write", "2026-12-13T10:02:00Z"),
+          requestKind: "permission",
+          detail: JSON.stringify(
+            { app: "content", tool: "update-content-page", arguments: { pageId: "p1" } },
+            null,
+            2,
+          ),
+        },
+        {
+          ...approval("raw-canvas", "2026-12-13T10:03:00Z"),
+          requestKind: "command",
+          detail: '{\n  "target": "97710479-d4a3",\n  "elements": [\n    { "type": "rectangle"',
+        },
+      ],
+      userInputs: [],
+    };
+    const requests = deriveNeedsYouRequests(
+      [shell("t1", { hasPendingApprovals: true })],
+      () => pending as never,
+    );
+    expect(requests.map((request) => request.summary)).toEqual([
+      "Create 1 frame (Winter Cottage) with 12 rectangles, 4 ellipses in the open app.",
+      "Content · Update content page",
+      "Add editable objects to the canvas.",
+    ]);
+  });
+
   it("skips archived chats and chats with nothing pending", () => {
     const requests = deriveNeedsYouRequests(
       [

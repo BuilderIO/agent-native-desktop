@@ -500,4 +500,43 @@ describe("mod job conversation", () => {
       false,
     );
   });
+
+  it("classifies disk-space and network failures with actionable toast summaries", () => {
+    const store = createModJobStore(memory());
+    const diskJob = store.begin(
+      ["posthog:dense"],
+      [item({ id: "posthog:dense", name: "Dense dashboards" })],
+    )!;
+    store.observe({
+      busy: false,
+      items: [
+        item({
+          id: "posthog:dense",
+          name: "Dense dashboards",
+          phase: "failed",
+          error: "Not enough free space. Free space and retry this install.",
+        }),
+      ],
+    });
+    expect(store.get(diskJob.id)?.failure).toBe("disk-space");
+    expect(jobSummary(store.get(diskJob.id)!)).toMatch(/freeing space/i);
+
+    const netJob = store.begin(
+      ["pdfcraft:ocr"],
+      [item({ id: "pdfcraft:ocr", name: "Compare OCR" })],
+    )!;
+    store.observe({
+      busy: false,
+      items: [
+        item({
+          id: "pdfcraft:ocr",
+          name: "Compare OCR",
+          phase: "failed",
+          error: "Could not download PdfCraft: fetch failed",
+        }),
+      ],
+    });
+    expect(store.get(netJob.id)?.failure).toBe("network");
+    expect(jobSummary(store.get(netJob.id)!)).toContain("Check your connection and try again.");
+  });
 });

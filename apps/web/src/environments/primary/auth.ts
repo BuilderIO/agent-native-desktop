@@ -181,20 +181,24 @@ function getDesktopBootstrapCredential(): string | null {
 }
 
 export async function fetchSessionState(): Promise<AuthSessionState> {
-  return retryTransientBootstrap(async () => {
-    try {
-      return await runPrimaryHttp(
-        PrimaryEnvironmentHttpClient.pipe(
-          Effect.flatMap((client) => client.auth.session({ headers: {} })),
-        ),
-      );
-    } catch (error) {
-      throw PrimaryEnvironmentRequestError.fromCause({
-        operation: "fetch-session-state",
-        cause: error,
-      });
-    }
-  });
+  // Only this read-only request gets a deadline: retrying a credential exchange could replay a
+  // one-time token that the server already accepted.
+  return retryTransientBootstrap(() =>
+    withAttemptTimeout(async () => {
+      try {
+        return await runPrimaryHttp(
+          PrimaryEnvironmentHttpClient.pipe(
+            Effect.flatMap((client) => client.auth.session({ headers: {} })),
+          ),
+        );
+      } catch (error) {
+        throw PrimaryEnvironmentRequestError.fromCause({
+          operation: "fetch-session-state",
+          cause: error,
+        });
+      }
+    }),
+  );
 }
 
 function readHttpApiStatus(error: unknown): number | null {
@@ -274,6 +278,21 @@ async function waitForAuthenticatedSessionAfterBootstrap(): Promise<AuthSessionS
 const TRANSIENT_BOOTSTRAP_STATUS_CODES = new Set([502, 503, 504]);
 const BOOTSTRAP_RETRY_TIMEOUT_MS = 15_000;
 const BOOTSTRAP_RETRY_STEP_MS = 500;
+
+const BOOTSTRAP_ATTEMPT_TIMEOUT_MS = 10_000;
+
+// A backend that accepts the connection and never answers yields neither a status nor a transport
+// error, which would keep the boot shell up for good. Treat it as a transient failure instead.
+function withAttemptTimeout<T>(operation: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new DOMException("The backend did not answer in time.", "AbortError"));
+    }, BOOTSTRAP_ATTEMPT_TIMEOUT_MS);
+    operation()
+      .then(resolve, reject)
+      .finally(() => clearTimeout(timer));
+  });
+}
 
 async function retryTransientBootstrap<T>(operation: () => Promise<T>): Promise<T> {
   const startedAt = Date.now();

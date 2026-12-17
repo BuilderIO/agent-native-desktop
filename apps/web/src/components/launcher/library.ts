@@ -20,6 +20,12 @@ import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { isLocalWebEditable, isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import {
+  clearPrerequisiteError,
+  hasPrerequisiteError,
+  recordPrerequisiteError,
+  registerSourceAppSync,
+} from "./modPrerequisite";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
 import {
   isExternalNativeApp,
@@ -444,6 +450,8 @@ type Tab = {
   url: string;
   version: string;
   pendingMods?: ReadonlySet<string>;
+  /** Pending changes that replaced code in place. Only a reload clears them, never a later change. */
+  updatedMods?: ReadonlySet<string>;
   /** Changes this tab reloaded for whose frame has not painted yet. */
   loadingMods?: ReadonlySet<string>;
   openingJobs?: ReadonlySet<string>;
@@ -556,10 +564,16 @@ export function subscribeActiveEditor(listener: (id: string | null) => void) {
     listener(previous);
   });
 }
+// Defaults apply only to a record that never existed, so a removed mod stays removed.
+// A PhotoCraft copy opened from FigCraft has no record of its own until PhotoCraft is installed.
+function defaultMods(id: string) {
+  if (id === "figcraft") return ["original-tabs", "agent-mentions"];
+  return id === "photocraft" ? ["agent-mentions"] : [];
+}
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
   function update() {
-    const enabled = session.library.installed[id]?.mods.includes(mod) ?? false;
+    const enabled = (session.library.installed[id]?.mods ?? defaultMods(id)).includes(mod);
     if (previous === enabled) return;
     previous = enabled;
     listener(enabled);
@@ -991,8 +1005,7 @@ function withInstall(id: string, version: string, checkedAt: number) {
     version,
     checkedAt,
     schedule: latest?.schedule ?? "weekly",
-    // Absence of this id means launcher tabs, so only a record that never existed starts upstream.
-    mods: latest?.mods ?? (id === "figcraft" ? ["original-tabs"] : []),
+    mods: latest?.mods ?? defaultMods(id),
   };
   return { ...library, installed: { ...library.installed, [id]: saved } };
 }
@@ -1140,6 +1153,19 @@ export function subscribeLauncherControl(
 // verified setup result without waiting for dismissal of the optional screen.
 const openingForMods = new Map<string, { promise: Promise<boolean>; jobs: Set<string> }>();
 
+registerSourceAppSync(async (appId: string) => {
+  if (session.library.installed[appId]) return;
+  const app = editors.find((candidate) => candidate.id === appId);
+  if (!app || !canOpenSourceEdition(app)) return;
+  const status = await source({ action: "editorStatus", id: appId }).catch(() => null);
+  if (!status?.editionUrl) return;
+  rememberInstall(app, {
+    url: status.editionUrl,
+    version: status.activeVersion ?? status.version ?? "web",
+    checkedAt: Date.now(),
+  });
+});
+
 // Only the optional choices made during this acquisition belong to its first chat.
 export function pendingAppSetup(appId: string, jobId?: string) {
   const opening = openingForMods.get(appId);
@@ -1171,9 +1197,14 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
     });
     return acquireForMod(app, signal);
   }
+  clearPrerequisiteError(app.id);
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
   await acquire(app, action, undefined, false, undefined, signal);
-  return !signal.aborted && !!session.library.installed[app.id];
+  if (signal.aborted) return false;
+  if (session.library.installed[app.id]) return true;
+  // Source-only apps without a published stock archive defer their first build to
+  // ReviewedInstaller so mod Get runs one checksum-pinned build with no modal prompt.
+  return !app.web && !app.url && canOpenSourceEdition(app) && !hasPrerequisiteError(app.id);
 }
 
 async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
@@ -1404,6 +1435,10 @@ export async function acquire(
           })
         : null;
     const stockReady = !!stockStatus?.editionUrl;
+    if (!stockReady && prerequisite && sourceEditable && !app.web && !app.url) {
+      patch({ busy: null });
+      return;
+    }
     if (!stockReady && action === "get" && isLocalBuild(app)) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
@@ -1535,7 +1570,12 @@ export async function acquire(
       durationMs: Math.max(0, Date.now() - startedAt),
       errorCategory: classifyErrorCategory(error),
     });
-    if (prerequisite || requestedFrom !== selection) return patch({ busy: null });
+    if (prerequisite) {
+      const reason = formatLauncherError(error, "");
+      if (reason) recordPrerequisiteError(app.id, reason);
+      return patch({ busy: null });
+    }
+    if (requestedFrom !== selection) return patch({ busy: null });
     const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
     patch({
       busy: null,
@@ -1557,7 +1597,9 @@ export async function acquire(
 }
 // A background build changes what will load next. Never reload a live document or chat.
 // Track the difference on this tab only. Undoing a change cancels its pending flag.
-export function noteModChanges(changes: readonly { appId: string; id: string }[]) {
+export function noteModChanges(
+  changes: readonly { appId: string; id: string; update?: boolean }[],
+) {
   if (!changes.length) return;
   const tabs = session.tabs.map((tab) => {
     const relevant = changes.filter(
@@ -1565,10 +1607,21 @@ export function noteModChanges(changes: readonly { appId: string; id: string }[]
     );
     if (!relevant.length) return tab;
     const pendingMods = new Set(tab.pendingMods);
-    for (const { id } of relevant) {
-      if (!pendingMods.delete(id)) pendingMods.add(id);
+    const updatedMods = new Set(tab.updatedMods);
+    for (const { id, update } of relevant) {
+      // An update leaves the mod installed but changes its code, so no later change gives the
+      // frame back the code it runs. Such a change stays pending until a reload settles it.
+      if (update) {
+        pendingMods.add(id);
+        updatedMods.add(id);
+      } else if (pendingMods.has(id) && !updatedMods.has(id)) {
+        pendingMods.delete(id);
+      } else {
+        if (!pendingMods.has(id)) updatedMods.delete(id);
+        pendingMods.add(id);
+      }
     }
-    return { ...tab, pendingMods };
+    return { ...tab, pendingMods, updatedMods };
   });
   if (tabs.some((tab, index) => tab !== session.tabs[index])) patch({ tabs });
 }

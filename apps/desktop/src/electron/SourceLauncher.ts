@@ -235,6 +235,26 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
   return result.response === 0 && !owner?.isDestroyed();
 }
 
+// A window the user hid (Cmd+H) keeps the request waiting rather than declining it; the sheet
+// opens when the window is next shown. Closing the window or cancelling the request ends the wait.
+function waitUntilShown(parent: Electron.BrowserWindow, signal?: AbortSignal) {
+  return new Promise<boolean>((resolve) => {
+    const finish = (shown: boolean) => {
+      parent.off("show", onShow);
+      parent.off("closed", onClosed);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(shown);
+    };
+    const onShow = () => finish(!parent.isDestroyed() && parent.isFocusable());
+    const onClosed = () => finish(false);
+    const onAbort = () => finish(false);
+    parent.on("show", onShow);
+    parent.on("closed", onClosed);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
 async function confirmEditorSetup(
   plan: EditorSetupPlan,
   owner?: Electron.WebContents,
@@ -275,8 +295,14 @@ async function confirmEditorSetup(
     defaultId: 0,
     cancelId: 1,
   };
-  // A sheet on a hidden or background window is never seen, so bring its window forward first.
   if (parent && !parent.isDestroyed()) {
+    // A window that cannot take focus is kept out of reach on purpose, so decline: nothing is
+    // installed without the user seeing and approving this prompt.
+    if (!parent.isFocusable()) return false;
+    // A hidden window is not brought to the front for the sheet; wait until the user shows it.
+    if (!parent.isVisible() && !parent.isMinimized() && !(await waitUntilShown(parent, signal)))
+      return false;
+    // A sheet on a minimized or background window is never seen, so bring its window forward first.
     if (parent.isMinimized()) parent.restore();
     parent.show();
     parent.focus();
@@ -588,6 +614,8 @@ export const sourceRequest = Schema.Struct({
   nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   windowWidth: Schema.optional(Schema.Finite),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
+  // bounds: answer a picture of the placed app view instead of moving it.
+  still: Schema.optional(Schema.Literal(true)),
   rect: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -1481,8 +1509,12 @@ export function createSourceLauncher(
       );
     }
     const status = await builds.status(id);
+    // A stock app has nothing saved to rebuild, so the menu hides the build actions.
+    const rebuildable =
+      id === "t3" ? !!(await editions.status()).saved : (await editorEditions.status(id)).saved;
     return {
       ...status,
+      rebuildable,
       building:
         status.building ||
         installer.active(id) ||
@@ -1509,8 +1541,12 @@ export function createSourceLauncher(
     const requestApp = request.id ?? "t3";
     const isBackgroundOpen =
       request.action === "open" && (request.background || request.requestId !== undefined);
+    // A reviewed request names mods, not an app. It binds each mod's own app below, so it never
+    // claims T3's progress for the window that asked.
+    const namesMods = request.id === undefined && request.action.startsWith("reviewed");
     if (
       owner &&
+      !namesMods &&
       !owner.isDestroyed() &&
       request.action !== "cancelOpen" &&
       !isBackgroundOpen &&
@@ -1595,6 +1631,20 @@ export function createSourceLauncher(
       .catch(() => {});
   }
 
+  // A shell menu or dialog cannot draw over a native app view, so the view steps aside for it.
+  // The renderer shows this picture in its place, so the app does not blank out.
+  async function pictureOf(contents: Electron.WebContents | undefined) {
+    if (!contents) return undefined;
+    const picture = await Promise.race([
+      contents.capturePage(),
+      new Promise<undefined>((resolve) => {
+        // @effect-diagnostics-next-line globalTimers:off -- Bounds one capture; a stalled guest gives way.
+        setTimeout(resolve, 500);
+      }),
+    ]).catch(() => undefined);
+    return picture && !picture.isEmpty() ? picture.toDataURL() : undefined;
+  }
+
   async function dispatch(
     {
       action,
@@ -1604,6 +1654,7 @@ export function createSourceLauncher(
       slug,
       ids,
       rect,
+      still,
       theme,
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
@@ -1857,6 +1908,19 @@ export function createSourceLauncher(
       action === "reviewedRetry"
     ) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
+      if (
+        action === "reviewedInstall" ||
+        action === "reviewedUpdate" ||
+        action === "reviewedRetry"
+      ) {
+        // Each app's progress goes to the window that asked for it. A job already running for the
+        // app keeps its own window.
+        const rows = await trustedMods();
+        for (const key of ids ?? []) {
+          const appId = rows.find((row) => row.id === key)?.appId;
+          if (appId && !gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
+        }
+      }
       const { reviewedStatus } = await installer.handle(action, ids);
       // Report successful activation even while a later build holds the edition lock.
       // Missing pending metadata alone cannot prove the requested client loaded.
@@ -2623,8 +2687,10 @@ export function createSourceLauncher(
           if (!chosen) return { cancelled: true };
         }
         return tab.open(owner);
-      } else if (action === "bounds" && owner) tab.bounds(owner, rect ?? null);
-      else throw new Error("Invalid app tab request.");
+      } else if (action === "bounds" && owner) {
+        if (still) return { still: await pictureOf(tab.capture(owner)) };
+        tab.bounds(owner, rect ?? null);
+      } else throw new Error("Invalid app tab request.");
       return {};
     }
     if (
@@ -2638,6 +2704,7 @@ export function createSourceLauncher(
     }
     if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
     if (action === "bounds") {
+      if (still) return { still: owner && (await pictureOf(view?.capture(owner))) };
       if (owner) view?.bounds(owner, rect ?? null, theme);
       return {};
     }

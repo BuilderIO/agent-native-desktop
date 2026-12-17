@@ -7,6 +7,7 @@ import {
   type ChatTabsRequest,
   ChatTabsResult,
   AppActionReceipt,
+  CanvasCreateReason,
   EditorChartReadResult,
   type EditorBackgroundRequest,
   type EditorContentRequest,
@@ -1010,9 +1011,12 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
       operation: "workspaceApp",
       input: {
         ...input,
+        // Auto and full access edit the open canvas without a dialog (every edit is undoable and
+        // the web side still validates the live board, thread, turn and target). Anything below
+        // Auto, on the thread or on its ceiling, asks first.
         confirm:
-          limits.runtimeMode !== "full-access" ||
-          (scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access"),
+          isRuntimeModeAbove("auto", limits.runtimeMode) ||
+          isRuntimeModeAbove("auto", scope.runtimeModeCeiling),
       },
       timeoutMs: 65000,
       updateCurrentTab: false,
@@ -1020,6 +1024,33 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
     .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
   return asRecord(result);
 });
+
+const isCreateReason = Schema.is(CanvasCreateReason);
+
+// The model only learns whether content was created. Why it was not stays on this span, in the
+// local trace, as one bounded category.
+const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
+  input: Omit<typeof EditorContentRequest.Type, "confirm">,
+) {
+  const result = yield* editCanvas(input);
+  const applied = result?.applied === true;
+  yield* Effect.annotateCurrentSpan({
+    "canvas.create.applied": applied,
+    ...(!applied && {
+      "canvas.create.reason":
+        result?.reason === undefined
+          ? "legacy"
+          : isCreateReason(result.reason)
+            ? result.reason
+            : "unknown",
+    }),
+  });
+  return { applied, busy: !applied && result?.reason === "post-busy" };
+});
+
+// The editor was mid-request, so nothing was shown and nobody declined: tell the model to wait
+// instead of pointing it at an approval that never happened.
+const EDITOR_BUSY = "The editor is busy right now. Wait a moment, then try again.";
 
 // A provider session can span several apps. Resolve the active user turn each
 // time, never a previously observed pane or a target supplied by the model.
@@ -1047,19 +1078,44 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
     return unavailable;
   const runId = caller.activeRunId;
   const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
-  const [message] = messages;
+  // A steer joins the running turn as another user message. The turn keeps the editor its first
+  // message attached; a steer may name no other app, and the latest message keys a fresh source
+  // baseline in the pane, as a new turn would.
+  const ordered = messages.toSorted(
+    (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
+  );
+  const [message] = ordered;
+  const latest = ordered.at(-1);
   if (
     !message ||
-    messages.length !== 1 ||
-    message.createdBy !== "user" ||
-    message.creationSource !== "web" ||
-    message.context?.guest
+    !latest ||
+    ordered.some(
+      (each) => each.createdBy !== "user" || each.creationSource !== "web" || each.context?.guest,
+    )
   )
     return unavailable;
-  const views = message.context?.records.filter((record) => record.kind === "app-view");
-  const view = views?.length === 1 ? views[0] : undefined;
-  const payload = view && "payload" in view ? asRecord(view.payload) : undefined;
+  const appViews = (each: (typeof ordered)[number]) =>
+    (each.context?.records ?? []).flatMap((record) =>
+      record.kind === "app-view"
+        ? [asRecord("payload" in record ? record.payload : undefined)]
+        : [],
+    );
+  const views = appViews(message);
+  const payload = views.length === 1 ? views[0] : undefined;
   if (payload?.sourceEditor !== "attached" || typeof payload.appId !== "string") return unavailable;
+  const editorId = payload.appId;
+  if (
+    ordered
+      .slice(1)
+      .some((steer) =>
+        appViews(steer).some(
+          (view) =>
+            view?.appId !== editorId ||
+            (view.sourceEditor !== undefined && view.sourceEditor !== "attached"),
+        ),
+      )
+  )
+    return unavailable;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(
     yield* broker
@@ -1068,10 +1124,10 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
         operation: "workspaceApp",
         input: {
           operation: "prepareSource",
-          appId: payload.appId,
+          appId: editorId,
           projectId: caller.projectId,
           runId,
-          messageId: message.id,
+          messageId: latest.id,
         },
         timeoutMs: 600_000,
         updateCurrentTab: false,
@@ -1359,13 +1415,14 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_dbeaver_script: McpToolAccess.actsAsCaller(writeDBeaverScript),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied =
-        (yield* editCanvas({ ...input, operation: "createContent" }))?.applied === true;
+      const { applied, busy } = yield* createContent({ ...input, operation: "createContent" });
       return {
         applied,
         message: applied
           ? "Created editable content. Use Undo in the editor to revert."
-          : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
+          : busy
+            ? EDITOR_BUSY
+            : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
       };
     }),
   ),
@@ -1384,13 +1441,19 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_prepare_source: McpToolAccess.actsAsCaller(() => prepareSource()),
   agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied =
-        (yield* editCanvas({ ...input, operation: "updateElements" }))?.applied === true;
+      const result = yield* editCanvas({ ...input, operation: "updateElements" });
+      const applied = result?.applied === true;
       return {
         applied,
         message: applied
           ? "Updated the elements. Use Undo in the editor to revert."
-          : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
+          : result?.reason === "post-busy"
+            ? EDITOR_BUSY
+            : result?.reason === "guest-label-editing"
+              ? "Not updated: the person is typing in that label. Wait until they finish, read the elements again, then retry."
+              : result?.reason === "guest-moving"
+                ? "Not updated: the person is dragging, resizing or rotating a shape. Wait until they let go, read the elements again, then retry."
+                : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
       };
     }),
   ),

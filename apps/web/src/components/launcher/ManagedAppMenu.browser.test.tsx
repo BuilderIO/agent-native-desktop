@@ -11,7 +11,11 @@ import { publishExcalidrawEditionControls } from "./excalidrawEditionControls";
 
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
-  build: vi.fn(async (_id: string, _command: string) => ({ building: false, paused: false })),
+  build: vi.fn(async (_id: string, _command: string) => ({
+    building: false,
+    paused: false,
+    rebuildable: true,
+  })),
   call: vi.fn(
     async (_request: { action: string; enabled?: boolean }) => ({}) as Record<string, unknown>,
   ),
@@ -32,7 +36,7 @@ function setup(appId: string, status = { installed: false, onDesktop: false }, h
   mocks.build.mockImplementation(async (_id, command) => {
     if (command === "pause") paused = true;
     if (command === "resume") paused = false;
-    return { paused, building: false };
+    return { paused, building: false, rebuildable: true };
   });
 
   mocks.call.mockImplementation(async ({ action }) =>
@@ -149,7 +153,7 @@ it("distinguishes a pending Mac update from an active session waiting for idle",
   expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen" });
   expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ type: "info" }));
   blocked = true;
-  mocks.build.mockResolvedValueOnce({ building: true, paused: false });
+  mocks.build.mockResolvedValueOnce({ building: true, paused: false, rebuildable: true });
   await trigger().click();
   await expect
     .element(item("Mac app will update when idle"))
@@ -194,7 +198,11 @@ it("restricts other managed apps to their own builds and reports rejected rebuil
 
 it("never applies delayed T3 status to a different app", async () => {
   await using view = await setup("t3");
-  const status = Promise.withResolvers<{ paused: boolean; building: boolean }>();
+  const status = Promise.withResolvers<{
+    paused: boolean;
+    building: boolean;
+    rebuildable: boolean;
+  }>();
   mocks.build.mockReturnValueOnce(status.promise);
   await trigger().click();
   await expect.element(item("Loading…")).toBeVisible();
@@ -206,7 +214,7 @@ it("never applies delayed T3 status to a different app", async () => {
   await menuClosed();
   await page.getByRole("button", { name: "App options" }).click();
   await expect.element(item("Rebuild")).toBeVisible();
-  status.resolve({ paused: true, building: true });
+  status.resolve({ paused: true, building: true, rebuildable: true });
   await status.promise;
   await item("Pause automatic rebuilds").click();
   await menuClosed();
@@ -259,7 +267,7 @@ it("keeps T3 build controls available without Mac shortcut support", async () =>
     item: <MenuItem>History</MenuItem>,
   };
   vi.clearAllMocks();
-  mocks.build.mockResolvedValue({ paused: false, building: false });
+  mocks.build.mockResolvedValue({ paused: false, building: false, rebuildable: true });
   await using _view = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ManagedAppMenu appId="t3" history={history} />
@@ -275,6 +283,17 @@ it("keeps T3 build controls available without Mac shortcut support", async () =>
   await expect.element(item("Rebuild")).toBeVisible();
   await expect.element(item("Install as Mac app")).not.toBeInTheDocument();
   expect(mocks.call).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  await menuClosed();
+});
+
+it("hides the build actions when the app has no saved edition to rebuild", async () => {
+  await using _view = await setup("t3");
+  mocks.build.mockResolvedValueOnce({ paused: false, building: false, rebuildable: false });
+  await trigger().click();
+  await expect.element(item("Loading…")).not.toBeInTheDocument();
+  await expect.element(item("Rebuild")).not.toBeInTheDocument();
+  await expect.element(item("Pause automatic rebuilds")).not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await menuClosed();
 });

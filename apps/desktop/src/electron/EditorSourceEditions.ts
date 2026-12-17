@@ -647,7 +647,6 @@ export function createEditorSourceEditions(
   const buildSignals = new Map<string, AbortSignal>();
   const buildGuards = new Set<AbortController>();
   let buildsStopped = false;
-  const sweptOriginals = new Set<string>();
   const freeSpace = (dir: string) =>
     options.freeBytes
       ? options.freeBytes()
@@ -706,11 +705,12 @@ export function createEditorSourceEditions(
     }
   }
 
-  // Only a first build reports. Downloads are git fetches, installs are package installs, and
-  // every other tool run is the build. Commands that only inspect the checkout keep the stage.
+  // Every shown job reports, including a reviewed mod's apply build. Downloads are git fetches,
+  // installs are package installs, and every other tool run is the build. Commands that only
+  // inspect the checkout keep the stage.
   function reportStage(id: string, program: string, args: readonly string[]) {
     const job = activeJobs.get(id);
-    if (!job || job.action !== "prepare" || !options.onStage) return;
+    if (!job || !options.onStage) return;
     const stage: GetStage | undefined =
       program === "git"
         ? args[0] === "fetch"
@@ -1500,15 +1500,18 @@ export function createEditorSourceEditions(
           NodePath.join(paths.appDir, `.node-install-${process.pid}-`),
         );
         const marker = await publicationMarker(install.path);
-        await indexed([
-          "checkout-index",
-          "--prefix=" + install.path + NodePath.sep,
-          "--",
-          "yarn.lock",
-          ...manifests,
-        ]);
-        signal?.throwIfAborted();
-        await installNodeDeps(install.path);
+        const copied = await copyNodeDeps(install.path, manifests, modules);
+        if (!copied) {
+          await indexed([
+            "checkout-index",
+            "--prefix=" + install.path + NodePath.sep,
+            "--",
+            "yarn.lock",
+            ...manifests,
+          ]);
+          signal?.throwIfAborted();
+          await installNodeDeps(install.path);
+        }
         signal?.throwIfAborted();
         if (!(await hasNodeDeps(install.path))) {
           throw new Error(
@@ -1538,7 +1541,67 @@ export function createEditorSourceEditions(
             throw error;
           }
         }
-        return "installed";
+        return copied ? "copied" : "installed";
+      }
+
+      // An app update or a private checkout usually has the same manifests as the active
+      // workspace. Its packages are then copied, as APFS clones, instead of installed again.
+      // Symlinks stay verbatim: Yarn links workspace packages relatively, so each link resolves
+      // inside this checkout, never the active one. Expects the index at the build tree.
+      async function copyNodeDeps(target: string, manifests: string[], modules: string[]) {
+        const state = await read().catch(() => undefined);
+        if (!state || state.active.id === ref.id) return false;
+        const source = NodePath.join(paths.appDir, state.active.id);
+        if (!(await hasNodeDeps(source))) return false;
+        try {
+          const files = ["yarn.lock", ...manifests];
+          const tracked = (
+            await run(spec, source, "git", [
+              "ls-files",
+              "-z",
+              "--",
+              "*/package.json",
+              ":!examples/**",
+            ])
+          )
+            .split("\0")
+            .filter(Boolean);
+          if ([...tracked, "package.json"].sort().join("\0") !== [...manifests].sort().join("\0"))
+            return false;
+          const ours = new Map(
+            (await indexed(["ls-files", "-s", "-z", "--", ...files]))
+              .split("\0")
+              .filter(Boolean)
+              .map((line) => [line.slice(line.indexOf("\t") + 1), line.split(" ")[1]] as const),
+          );
+          const theirs = (
+            await run(spec, source, "git", ["hash-object", "--no-filters", "--", ...files])
+          )
+            .trim()
+            .split("\n");
+          if (files.some((file, index) => !ours.get(file) || ours.get(file) !== theirs[index]))
+            return false;
+          for (const dir of modules) {
+            const from = NodePath.join(source, dir);
+            if (!(await exists(from))?.isDirectory()) continue;
+            await NodeFSP.cp(from, NodePath.join(target, dir), {
+              recursive: true,
+              verbatimSymlinks: true,
+              errorOnExist: true,
+              force: false,
+              mode: NodeFSP.constants.COPYFILE_FICLONE,
+            });
+          }
+          // Outside APFS this is a real copy, so the build's disk guard still applies.
+          buildSignals.get(id)?.throwIfAborted();
+          if (await hasNodeDeps(target)) return true;
+        } catch (error) {
+          if (buildSignals.get(id)?.aborted) throw error;
+        }
+        // A partial copy is never used. Yarn installs from scratch.
+        for (const dir of modules)
+          await NodeFSP.rm(NodePath.join(target, dir), { recursive: true, force: true });
+        return false;
       }
 
       async function checkRepair(tree: string, signal: AbortSignal, required: number) {
@@ -1726,7 +1789,7 @@ export function createEditorSourceEditions(
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
-            warm = (await ensureNodeDeps(before, recovery?.signal)) === "warm";
+            warm = (await ensureNodeDeps(before, recovery?.signal)) !== "installed";
             if (recovery?.retrying) await checkRepair(before, recovery.signal, 512_000_000);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
             await run(
@@ -2024,7 +2087,7 @@ export function createEditorSourceEditions(
         else buildSignals.delete(id);
         untrack();
         if (shown) activeJobs.delete(id);
-        if (action === "prepare") options.onStage?.(id, null, startedAt);
+        if (shown) options.onStage?.(id, null, startedAt);
       }
     }
 
@@ -2440,9 +2503,11 @@ export function createEditorSourceEditions(
       if (state.active.revision === spec.revision && state.active.basePatchDigest !== base.digest) {
         // Never retarget an agent's reviewed snapshot. Undo and removal belong
         // to the saved checkout, even after the user rolls back an update.
-        if (addition || expectedOriginal || change.operation === "update")
+        if (addition || expectedOriginal)
           throw new Error("The reviewed patch or editor version changed.");
-        if (change.operation === "install") {
+        if (change.operation === "install" || change.operation === "update") {
+          // A custom adapted version refuses an update here as it would on the current base.
+          adaptedChange(storedForCheck, change);
           change.signal.throwIfAborted();
           return upgrade(true, { state, change });
         }
@@ -3328,18 +3393,27 @@ export function createEditorSourceEditions(
       }
     }
 
+    // Quitting or a crash mid-operation leaves its staging behind. This runs before the app's
+    // first queued operation of a launch, so no stage is in use; anything published is kept.
+    async function sweepLeftovers() {
+      const state = await read();
+      const kept = new Set(
+        [state?.active, state?.prior, state?.stock, state?.saved, state?.previous, state?.preview]
+          .filter((item) => item !== undefined)
+          .map((item) => item.id),
+      );
+      for (const name of await NodeFSP.readdir(paths.appDir)) {
+        if (
+          /^(?:edition|workspace|original|fetch|reviewed)-[a-zA-Z0-9]{6}$/.test(name) &&
+          !kept.has(name)
+        )
+          await NodeFSP.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
+      }
+    }
+
     // Most editors build from their workspace, which holds the user's edits. Build the
     // original once from a private checkout at the base tree instead.
     async function ensureOriginal() {
-      // Quitting or a crash mid-build leaves the private checkout behind. A launch's first call
-      // runs before any original build of this launch, so none of them is in use.
-      if (!sweptOriginals.has(id)) {
-        sweptOriginals.add(id);
-        for (const name of await NodeFSP.readdir(paths.appDir).catch(() => [])) {
-          if (/^original-[a-zA-Z0-9]{6}$/.test(name))
-            await NodeFSP.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
-        }
-      }
       const state = await read();
       if (!state?.saved || state.stock || state.preview || state.pendingTree) return false;
       if (options.bundledStock?.(id)) return false;
@@ -3485,6 +3559,7 @@ export function createEditorSourceEditions(
 
     return {
       proposalHost,
+      sweepLeftovers,
       adapt: async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
         const existing = await read();
         if (!existing || existing.preview) {
@@ -3609,9 +3684,25 @@ export function createEditorSourceEditions(
   const queues = new Map<string, Promise<unknown>>();
   // One background attempt per app and launch. A failed build is not retried on every read.
   const originalAttempts = new Set<string>();
+  const swept = new Set<string>();
+  // Bumped by every version switch request, so an older queued switch never lands after a newer one.
+  const switches = new Map<string, number>();
   function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
     const prev = queues.get(id) ?? Promise.resolve();
-    const next = prev.catch(() => undefined).then(fn);
+    const sweep = !swept.has(id);
+    swept.add(id);
+    const next = prev
+      .catch(() => undefined)
+      .then(async () => {
+        if (sweep) {
+          try {
+            await appManager(id).sweepLeftovers();
+          } catch {
+            // Leftovers only cost space. They never block the operation.
+          }
+        }
+        return fn();
+      });
     queues.set(
       id,
       next.then(
@@ -3707,7 +3798,18 @@ export function createEditorSourceEditions(
       id: string,
       original: boolean,
       commit?: (flip: () => void) => void | Promise<void>,
-    ) => serial(id, () => appManager(id).viewOriginal(original, commit)),
+    ) => {
+      const request = (switches.get(id) ?? 0) + 1;
+      switches.set(id, request);
+      // Going back only stops showing the original: the saved version is already built, so it
+      // never waits behind a queued build. The switch's own checks run inside `commit`.
+      if (!original) return appManager(id).viewOriginal(false, commit);
+      return serial(id, () =>
+        switches.get(id) === request
+          ? appManager(id).viewOriginal(true, commit)
+          : appManager(id).status(),
+      );
+    },
     ensureOriginal: (id: string) => {
       if (originalAttempts.has(id) || !resolveSpec(id)) return Promise.resolve();
       return serial(id, async () => {

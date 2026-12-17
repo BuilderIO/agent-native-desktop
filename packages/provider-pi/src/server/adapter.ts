@@ -469,12 +469,18 @@ interface PiCustomAnswerRoute {
   readonly followUpTitlePrefix: string;
 }
 
-function piApprovalRequestKind(title: string): "command" | "file-change" {
+function piApprovalRequestKind(title: string): "command" | "file-change" | "permission" {
   const toolName = /^Allow (\S+)\?$/.exec(title)?.[1];
-  return toolName !== undefined &&
+  if (
+    toolName !== undefined &&
     (PI_FILE_CHANGE_TOOLS as ReadonlyArray<string>).includes(toolName)
-    ? "file-change"
-    : "command";
+  ) {
+    return "file-change";
+  }
+  if (toolName !== undefined && /^mcp__t3[-_]code__agent_native_/.test(toolName)) {
+    return "permission";
+  }
+  return "command";
 }
 
 /** Pi 1.4.0 rejects prompts with this when they race a compaction it already started. */

@@ -5,6 +5,7 @@ import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, useModUninstall } from "../mods/ModsPage";
+import { FeaturedRail } from "./FeaturedRail";
 import { ModCard, ModCollection } from "./ModCard";
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
 import { sidebarListing } from "./SidebarModCard";
@@ -14,6 +15,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ReviewedProgress } from "./ReviewedProgress";
+import { useGetStages } from "./getProgress";
 import { hiddenFromStore, modHiddenFromStore } from "./storeHidden";
 import type { StarterModOption } from "../onboarding/starterCatalog";
 import { ModAction } from "./ModListing";
@@ -242,12 +244,14 @@ export function T3CatalogStatus({ loading }: { loading: boolean }) {
 }
 
 function SourceList({
+  morePromos,
   state,
   query,
   active,
   workspace,
   embedded = false,
 }: {
+  readonly morePromos?: ReactNode;
   workspace?: ReactNode;
   embedded?: boolean;
   state: ReturnType<typeof useSourceCatalog>;
@@ -257,6 +261,7 @@ function SourceList({
   const { catalog, busy, library, refresh, offline, syncing, loading, failed, reviewed } = state;
   const gt = useGT();
   const m = useMessages();
+  const stages = useGetStages();
 
   const title = gt("Source patches for {name}", { name: t3App.name });
   const results = (catalog?.mods ?? []).filter((mod) =>
@@ -415,7 +420,7 @@ function SourceList({
                     app: app.name,
                     tagline: listing?.summary || summary,
                   })}
-                  setupNote={item && firstSetupNote(item, gt)}
+                  setupNote={item && firstSetupNote(item, gt, stages.get(item.appId)?.stage)}
                   action={
                     item ? (
                       <ReviewedAction item={item} controller={reviewed} />
@@ -484,7 +489,17 @@ function SourceList({
       ) : null}
       {more.length || moreMentions.length || (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
-          <h2 className="text-lg font-semibold tracking-tight">{gt("Discover more mods")}</h2>
+          {morePromos ? (
+            <FeaturedRail
+              title={gt("Discover more mods")}
+              label={gt("Discover more mods")}
+              autoplay={false}
+            >
+              {morePromos}
+            </FeaturedRail>
+          ) : (
+            <h2 className="text-lg font-semibold tracking-tight">{gt("Discover more mods")}</h2>
+          )}
           {!t3Installed ? t3 : null}
           {editorRows(more, moreMentions)}
         </section>
@@ -548,6 +563,7 @@ function WorkspaceModAction({
 }
 
 export function BuiltInMods({
+  morePromos,
   sidebar = false,
   children,
   onManage,
@@ -555,6 +571,7 @@ export function BuiltInMods({
   catalogId,
   store = false,
 }: {
+  readonly morePromos?: ReactNode;
   readonly children?: ((active: string) => ReactNode) | undefined;
   readonly sidebar?: boolean;
   readonly store?: boolean;
@@ -767,6 +784,7 @@ export function BuiltInMods({
         <div className="space-y-9">
           {showSource ? (
             <SourceList
+              morePromos={morePromos}
               query={query}
               state={sourceState}
               active={active}
@@ -786,11 +804,13 @@ export function BuiltInMods({
   );
 }
 export function StoreMods({
+  morePromos,
   children,
   header,
   onManage,
   query,
 }: {
+  readonly morePromos?: ReactNode;
   readonly header?: ReactNode;
   readonly onManage: () => void;
   readonly query: string;
@@ -799,7 +819,7 @@ export function StoreMods({
   return (
     <div className="space-y-6">
       {header}
-      <BuiltInMods store onManage={onManage} query={query}>
+      <BuiltInMods store morePromos={morePromos} onManage={onManage} query={query}>
         {children}
       </BuiltInMods>
     </div>

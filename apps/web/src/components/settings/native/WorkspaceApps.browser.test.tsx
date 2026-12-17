@@ -954,6 +954,126 @@ it("offers Retry for a crash loop and reloads the dead pane when the app is open
   expect(appSurface(screen.container, mail).querySelector('[role="alert"]')).toBeNull();
 });
 
+it("moves keyboard focus onto Retry when the active pane's guest keeps crashing", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  Object.assign(guest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  const sidebar = document.createElement("button");
+  document.body.append(sidebar);
+  sidebar.focus();
+  try {
+    await act(async () => {
+      crashGuest(guest);
+      crashGuest(guest);
+    });
+    const retry = appSurface(screen.container, mail).querySelector<HTMLButtonElement>(
+      '[role="alert"] button',
+    )!;
+    expect(retry.textContent).toBe("Retry");
+    expect(document.activeElement).toBe(retry);
+  } finally {
+    sidebar.remove();
+  }
+});
+
+it.each([
+  [
+    "the chat composer",
+    () => {
+      const editor = document.createElement("div");
+      editor.setAttribute("data-testid", "composer-editor");
+      editor.setAttribute("contenteditable", "true");
+      editor.tabIndex = 0;
+      return editor;
+    },
+  ],
+  [
+    "an open dialog",
+    () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      const field = document.createElement("button");
+      dialog.append(field);
+      return dialog;
+    },
+  ],
+])("leaves keyboard focus in %s when the guest keeps crashing", async (_name, build) => {
+  installBridge();
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  Object.assign(guest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  const owner = build();
+  document.body.append(owner);
+  const target = owner.getAttribute("role") === "dialog" ? owner.querySelector("button")! : owner;
+  target.focus();
+  expect(document.activeElement).toBe(target);
+  try {
+    await act(async () => {
+      crashGuest(guest);
+      crashGuest(guest);
+    });
+    expect(
+      appSurface(screen.container, mail).querySelector('[role="alert"] button')?.textContent,
+    ).toBe("Retry");
+    expect(document.activeElement).toBe(target);
+  } finally {
+    owner.remove();
+  }
+});
+
+it("does not take focus for a crashed pane that is behind another app", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const calendar = entries[1]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const mailGuest = loadedGuest(screen.container, mail);
+  Object.assign(mailGuest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  await readyGuest(screen.container, calendar);
+  const sidebar = document.createElement("button");
+  document.body.append(sidebar);
+  sidebar.focus();
+  try {
+    await act(async () => {
+      crashGuest(mailGuest);
+      crashGuest(mailGuest);
+    });
+    const retry = appSurface(screen.container, mail).querySelector<HTMLButtonElement>(
+      '[role="alert"] button',
+    )!;
+    expect(retry.textContent).toBe("Retry");
+    expect(document.activeElement).toBe(sidebar);
+  } finally {
+    sidebar.remove();
+  }
+});
+
 it("keeps a painted page visible behind a progress bar across cross-document navigations and ignores stale paints", async () => {
   installBridge();
   const entry = entries[0]!;
@@ -1500,9 +1620,12 @@ it("reloads the open launcher iframe app and asks first when it has unsaved chan
     mark().addEventListener("beforeunload", (event) => event.preventDefault());
     confirm.mockReturnValue(false);
     expect(reloadWorkspaceApp()).toBe(true);
-    expect(confirm).toHaveBeenCalledWith(
-      "Reload FigCraft? You have unsaved changes that will be lost.",
+    await vi.waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        "Reload FigCraft? You have unsaved changes that will be lost.",
+      ),
     );
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(loaded()).toBe(true);
 
     confirm.mockReturnValue(true);
@@ -1517,6 +1640,141 @@ it("reloads the open launcher iframe app and asks first when it has unsaved chan
   } finally {
     confirm.mockRestore();
     frame.remove();
+  }
+});
+
+async function launcherFrame(title: string, editorId: string) {
+  const frame = document.createElement("iframe");
+  frame.title = title;
+  frame.dataset.editorId = editorId;
+  frame.setAttribute("data-launcher-app-frame", "");
+  frame.src = "about:blank";
+  document.body.append(frame);
+  await vi.waitFor(() => expect(frame.contentWindow?.document.readyState).toBe("complete"));
+  (frame.contentWindow as Window & { loaded?: boolean }).loaded = true;
+  return {
+    frame,
+    loaded: () => (frame.contentWindow as Window & { loaded?: boolean }).loaded === true,
+  };
+}
+
+function answerFlush(answer: (pending: Promise<boolean>[]) => void) {
+  const listener = (event: Event) =>
+    answer((event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending);
+  window.addEventListener("agent-native:flush-editors", listener);
+  return listener;
+}
+
+it("asks before reloading a launcher editor that reports unsaved changes", async () => {
+  const { frame, loaded } = await launcherFrame("PhotoCraft", "photocraft");
+  const listener = answerFlush((pending) => {
+    frame.dataset.unsavedChanges = "true";
+    pending.push(Promise.resolve(true));
+  });
+  const confirm = vi.spyOn(window, "confirm");
+  try {
+    confirm.mockReturnValue(false);
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        "Reload PhotoCraft? You have unsaved changes that will be lost.",
+      ),
+    );
+    expect(loaded()).toBe(true);
+
+    confirm.mockReturnValue(true);
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() => expect(loaded()).toBe(false));
+    expect(confirm).toHaveBeenCalledTimes(2);
+  } finally {
+    confirm.mockRestore();
+    window.removeEventListener("agent-native:flush-editors", listener);
+    frame.remove();
+  }
+});
+
+it("reloads a clean launcher editor without asking", async () => {
+  const { frame, loaded } = await launcherFrame("PhotoCraft", "photocraft");
+  const listener = answerFlush((pending) => {
+    frame.dataset.unsavedChanges = "false";
+    pending.push(Promise.resolve(true));
+  });
+  const confirm = vi.spyOn(window, "confirm");
+  try {
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() => expect(loaded()).toBe(false));
+    expect(confirm).not.toHaveBeenCalled();
+  } finally {
+    confirm.mockRestore();
+    window.removeEventListener("agent-native:flush-editors", listener);
+    frame.remove();
+  }
+});
+
+it("asks before reloading a launcher editor whose unsaved flag is missing or stale", async () => {
+  const { frame, loaded } = await launcherFrame("FigCraft", "figcraft");
+  let reply = true;
+  const listener = answerFlush((pending) => pending.push(Promise.resolve(reply)));
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        "Reload FigCraft? It may have unsaved changes that will be lost.",
+      ),
+    );
+
+    frame.dataset.unsavedChanges = "false";
+    reply = false;
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    expect(confirm).toHaveBeenLastCalledWith(
+      "Reload FigCraft? It may have unsaved changes that will be lost.",
+    );
+    expect(loaded()).toBe(true);
+  } finally {
+    confirm.mockRestore();
+    window.removeEventListener("agent-native:flush-editors", listener);
+    frame.remove();
+  }
+});
+
+it("reloads nothing when another launcher app opens while the editor is still answering", async () => {
+  const first = await launcherFrame("PhotoCraft", "photocraft");
+  first.frame.dataset.unsavedChanges = "true";
+  let answer: (synced: boolean) => void = () => {};
+  const answering = new Promise<boolean>((resolve) => (answer = resolve));
+  const flush = vi.fn((pending: Promise<boolean>[]) =>
+    pending.push(flush.mock.calls.length === 1 ? answering : Promise.resolve(true)),
+  );
+  const listener = answerFlush(flush);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const second = await launcherFrame("FigCraft", "figcraft");
+  second.frame.remove();
+  try {
+    expect(reloadWorkspaceApp()).toBe(true);
+    expect(reloadWorkspaceApp()).toBe(true);
+    expect(flush).toHaveBeenCalledTimes(1);
+
+    first.frame.inert = true;
+    document.body.append(second.frame);
+    await vi.waitFor(() =>
+      expect(second.frame.contentWindow?.document.readyState).toBe("complete"),
+    );
+    second.frame.dataset.unsavedChanges = "false";
+    (second.frame.contentWindow as Window & { loaded?: boolean }).loaded = true;
+    answer(true);
+    // The late answer settles before this press's own answer, so its reload marks the first press done.
+    expect(reloadWorkspaceApp()).toBe(true);
+    await vi.waitFor(() => expect(second.loaded()).toBe(false));
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(first.loaded()).toBe(true);
+  } finally {
+    confirm.mockRestore();
+    window.removeEventListener("agent-native:flush-editors", listener);
+    first.frame.remove();
+    second.frame.remove();
   }
 });
 

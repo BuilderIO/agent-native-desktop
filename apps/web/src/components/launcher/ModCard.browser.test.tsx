@@ -213,17 +213,17 @@ it.each([320, 980])(
     const copy = screen.getByText(descriptionFor(id)!, { exact: true }).element();
     for (const frame of frames) {
       const rect = frame.getBoundingClientRect();
-      if (width === 320 && frame !== frames[0])
-        expect(rect.top).toBeGreaterThan(frames[0]!.getBoundingClientRect().bottom);
-      else expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
-      expect(rect.width / rect.height).toBeCloseTo(1.6, 2);
+      const img = frame.querySelector("img")!;
+      await img.decode();
+      expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
+      expect(rect.width / rect.height).toBeCloseTo(img.naturalWidth / img.naturalHeight, 2);
       expect(rect.bottom).toBeLessThan(copy.getBoundingClientRect().top);
     }
     expect(copy.scrollHeight).toBeLessThanOrEqual(copy.clientHeight + 1);
     const image = frames[0]!.querySelector("img")!;
     expect(image.src).toBe(lead.src);
     expect(getComputedStyle(image).objectFit).toBe("contain");
-    expect(image.style.transform).toBe("scale(1)");
+    expect(getComputedStyle(image).transform).toBe("none");
     await screen.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
     const zoom = page.getByRole("dialog").getByRole("img").element() as HTMLImageElement;
     await zoom.decode();

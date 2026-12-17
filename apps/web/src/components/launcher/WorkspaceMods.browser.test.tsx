@@ -87,18 +87,12 @@ it("opens Merge from its Store listing and shows its available review mod", asyn
   await listing("Merge").click();
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Review draft tray")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Get Review draft tray", exact: true }))
+    .toBeEnabled();
   open.mockClear();
   await page.getByRole("button", { name: "Open Agent-Native Merge" }).click();
-  const picker = page.getByRole("dialog", {
-    name: "Want to install any extensions as well?",
-    exact: true,
-  });
-  await expect
-    .element(picker.getByRole("button", { name: "Get Review draft tray", exact: true }))
-    .toBeEnabled();
-  expect(open).not.toHaveBeenCalled();
-  await picker.getByRole("button", { name: "Open Agent-Native Merge" }).click();
-  await expect.element(picker).not.toBeInTheDocument();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(open).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "merge-2"));
 });
@@ -142,13 +136,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await detail.getByRole("button", { name: "Back to mods" }).click();
   open.mockClear();
   await screen.getByRole("button", { name: "Open Agent-Native Mail" }).click();
-  const picker = page.getByRole("dialog", {
-    name: "Want to install any extensions as well?",
-    exact: true,
-  });
-  await expect.element(picker).toBeVisible();
-  expect(open).not.toHaveBeenCalled();
-  await picker.getByRole("button", { name: "Open Agent-Native Mail" }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(open).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "mail-2"));
   await screen.getByRole("button", { name: "Back", exact: true }).click();
@@ -160,7 +148,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   expect(state.pausedStarterMods).toEqual(["mail-split-pane"]);
 });
 
-it("offers Calendar mods before first navigation, then opens directly on return", async () => {
+it("opens Calendar directly once per launch and keeps mods available on demand", async () => {
   const queueInstall = vi.fn();
   installer.mockReturnValue({
     state: { enabledStarterMods: [], pausedStarterMods: [] },
@@ -175,25 +163,31 @@ it("offers Calendar mods before first navigation, then opens directly on return"
   await listing("Calendar").click();
   open.mockClear();
   const launch = screen.getByRole("button", { name: "Open Agent-Native Calendar", exact: true });
+  const pending = Promise.withResolvers<void>();
+  open.mockReturnValueOnce(pending.promise);
+  const calendar = entries.find((e) => e.catalogId === "calendar-2");
   await launch.click();
-  const picker = page.getByRole("dialog", {
-    name: "Want to install any extensions as well?",
-    exact: true,
-  });
+  expect(open).toHaveBeenCalledExactlyOnceWith(calendar);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await launch.click();
+  expect(open).toHaveBeenCalledTimes(1);
+  pending.resolve();
+  await pending.promise;
+  await launch.click();
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(open).toHaveBeenLastCalledWith(calendar);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(queueInstall).not.toHaveBeenCalled();
+
+  await screen.getByRole("tab", { name: "Mods" }).click();
   for (const name of ["Focus Blocks", "Pre-Meeting Briefs", "Conflict Preview"])
-    await picker.getByRole("button", { name: "Get " + name }).click();
+    await screen.getByRole("button", { name: "Get " + name }).click();
   expect(queueInstall.mock.calls).toEqual([
     ["calendar-focus-blocks"],
     ["calendar-meeting-briefs"],
     ["calendar-conflict-preview"],
   ]);
-  expect(open).not.toHaveBeenCalled();
-  await picker.getByRole("button", { name: "Open Agent-Native Calendar" }).click();
-  await expect.element(picker).not.toBeInTheDocument();
-  expect(open).toHaveBeenCalledExactlyOnceWith(entries.find((e) => e.catalogId === "calendar-2"));
-  await launch.click();
   expect(open).toHaveBeenCalledTimes(2);
-  await expect.element(picker).not.toBeInTheDocument();
 });
 
 it("scopes shared mentions, Calendar and Mail to the live listing", async () => {

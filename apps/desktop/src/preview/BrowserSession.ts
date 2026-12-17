@@ -129,17 +129,28 @@ const NEVER_EXTERNAL_PROTOCOLS: ReadonlySet<string> = new Set([
   "view-source:",
 ]);
 
+/**
+ * The legacy desktop link a sign-in callback page opens once the app session is set. Desktop
+ * has no handler for it; never display or forward its parameters.
+ */
+export const isOAuthCompleteLink = (rawUrl: string): boolean => {
+  try {
+    const url = new URL(rawUrl);
+    return (
+      (url.protocol === "agentnative:" || url.protocol === "agentnative-nightly:") &&
+      url.hostname === "oauth-complete"
+    );
+  } catch {
+    return false;
+  }
+};
+
 const externalProtocolPromptUrl = (rawUrl: string | undefined): string | null => {
   if (!rawUrl) return null;
   try {
     const url = new URL(rawUrl);
-    // An embedded Google return has already set the app session. Desktop has no
-    // handler for the legacy mobile link. Never display or forward its parameters.
-    if (
-      (url.protocol === "agentnative:" || url.protocol === "agentnative-nightly:") &&
-      url.hostname === "oauth-complete"
-    )
-      return null;
+    // An embedded Google return has already set the app session.
+    if (isOAuthCompleteLink(rawUrl)) return null;
     return NEVER_EXTERNAL_PROTOCOLS.has(url.protocol) ? null : url.href;
   } catch {
     return null;

@@ -13,7 +13,7 @@ import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
@@ -61,6 +61,7 @@ const desktop = vi.hoisted(() => ({
   stop: vi.fn(async () => {}),
   load: vi.fn(async (_url: string, _expectedClient?: string) => {}),
   bounds: vi.fn(),
+  capture: vi.fn((_owner: unknown): unknown => undefined),
   dispose: vi.fn(),
   popOut: vi.fn(),
   shortcut: vi.fn<(stillEnabled: () => boolean) => void>(),
@@ -161,6 +162,9 @@ type EditorEditions = ReturnType<
 // Lets a test stand in for parts of the real editor editions.
 const editorHooks = vi.hoisted(() => ({
   wrap: undefined as ((editions: EditorEditions) => EditorEditions) | undefined,
+  options: undefined as Parameters<
+    typeof import("./EditorSourceEditions.ts").createEditorSourceEditions
+  >[1],
 }));
 vi.mock("./EditorSourceEditions.ts", async (importOriginal) => {
   const real = await importOriginal<typeof import("./EditorSourceEditions.ts")>();
@@ -168,6 +172,7 @@ vi.mock("./EditorSourceEditions.ts", async (importOriginal) => {
     ...real,
     createEditorSourceEditions: (...args: Parameters<typeof real.createEditorSourceEditions>) => {
       const editions = real.createEditorSourceEditions(...args);
+      editorHooks.options = args[1];
       return editorHooks.wrap?.(editions) ?? editions;
     },
   };
@@ -480,6 +485,21 @@ it("builds AppFlowy from the pinned source with no edits, but never without a re
   );
 });
 
+it("answers a picture of the T3 view for a menu over it, without moving the view", async () => {
+  await using app = await fixture();
+  await app.handle({ action: "open" });
+  const owner = windowOwner() as unknown as Electron.WebContents;
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  desktop.capture.mockReturnValue({
+    capturePage: async () => ({ isEmpty: () => false, toDataURL: () => png }),
+  });
+  expect(await app.handle({ action: "bounds", still: true }, owner)).toEqual({ still: png });
+  expect(desktop.capture).toHaveBeenCalledWith(owner);
+  expect(desktop.bounds).not.toHaveBeenCalled();
+  // Off screen there is nothing to show.
+  desktop.capture.mockReturnValue(undefined);
+  expect(await app.handle({ action: "bounds", still: true }, owner)).toEqual({});
+});
 it("returns T3 to the launcher without restarting the host or replacing the guest", async () => {
   await using app = await fixture();
   await app.handle({ action: "open" });
@@ -1456,6 +1476,111 @@ it.each([
   },
 );
 
+describe("progress of a reviewed Get", () => {
+  const apps = ["figcraft", "pdfcraft"] as const;
+  async function standIn() {
+    const emit = (app: string, stage: "downloading" | "building" | null) =>
+      editorHooks.options!.onStage!(app, stage, 1);
+    const gates = new Map(apps.map((app) => [app, Promise.withResolvers<void>()]));
+    editorHooks.wrap = (editions) => ({
+      ...editions,
+      reviewedIds: async () => [...apps],
+      batchPatch: async (id: string) =>
+        (apps as readonly string[]).includes(id)
+          ? ({ text: "patch " + id, drift: false, installed: false, prepared: false } as never)
+          : undefined,
+      ensureReviewed: async () => {},
+      prepare: (async (id: string) => {
+        emit(id, "downloading");
+        await gates.get(id as (typeof apps)[number])!.promise;
+        emit(id, "building");
+        emit(id, null);
+      }) as never,
+      applyReviewed: async () => {},
+    });
+    // Both setups reserve their full download, so a small disk would fail the second.
+    const disk = vi
+      .spyOn((await import("node:fs")).promises, "statfs")
+      .mockResolvedValue({ bavail: 1e9, bsize: 1e3 } as never);
+    const app = await fixture();
+    return {
+      app,
+      emit,
+      gates,
+      [Symbol.asyncDispose]: async () => {
+        await app[Symbol.asyncDispose]();
+        disk.mockRestore();
+      },
+    };
+  }
+  const stagesOf = (owner: Electron.WebContents) =>
+    vi
+      .mocked(owner.send)
+      .mock.calls.filter(([channel]) => channel === "desktop:launcher-get-stage")
+      .map(([, update]) => [update.app, update.stage]);
+  async function ids(
+    app: { handle: (request: never, owner: Electron.WebContents) => Promise<unknown> },
+    owner: Electron.WebContents,
+  ) {
+    const list = (await app.handle({ action: "reviewedList" } as never, owner)) as {
+      reviewedStatus: { items: { id: string; appId: string }[] };
+    };
+    return Object.fromEntries(
+      apps.map((id) => [id, list.reviewedStatus.items.find((row) => row.appId === id)!.id]),
+    );
+  }
+
+  it("reaches the window that asked for a Get of another app, with no T3 shortcut or tab", async () => {
+    await using stand = await standIn();
+    const { app, gates } = stand;
+    const asker = windowOwner();
+    const key = await ids(app, asker);
+    gates.get("figcraft")!.resolve();
+    await app.handle({ action: "reviewedInstall", ids: [key.figcraft!] } as never, asker);
+    await vi.waitFor(() => expect(stagesOf(asker)).toContainEqual(["figcraft", "building"]));
+    expect(stagesOf(asker)).toEqual([
+      ["figcraft", "downloading"],
+      ["figcraft", "building"],
+      ["figcraft", null],
+    ]);
+  });
+
+  it("sends each window only the progress of the app it asked for", async () => {
+    await using stand = await standIn();
+    const { app, gates } = stand;
+    const a = windowOwner();
+    const b = windowOwner();
+    const key = await ids(app, a);
+    await app.handle({ action: "reviewedInstall", ids: [key.figcraft!] } as never, a);
+    await app.handle({ action: "reviewedInstall", ids: [key.pdfcraft!] } as never, b);
+    await vi.waitFor(() => expect(stagesOf(b)).toContainEqual(["pdfcraft", "downloading"]));
+    gates.get("figcraft")!.resolve();
+    gates.get("pdfcraft")!.resolve();
+    await vi.waitFor(() => expect(stagesOf(b)).toContainEqual(["pdfcraft", null]));
+    expect(stagesOf(a).every(([appId]) => appId === "figcraft")).toBe(true);
+    expect(stagesOf(b).every(([appId]) => appId === "pdfcraft")).toBe(true);
+    expect(stagesOf(a)).toContainEqual(["figcraft", "downloading"]);
+  });
+
+  it("sends one window the progress of every app in its request", async () => {
+    await using stand = await standIn();
+    const { app, gates } = stand;
+    const asker = windowOwner();
+    const bystander = windowOwner();
+    const key = await ids(app, asker);
+    await app.handle(
+      { action: "reviewedInstall", ids: [key.figcraft!, key.pdfcraft!] } as never,
+      asker,
+    );
+    await vi.waitFor(() => expect(stagesOf(asker)).toContainEqual(["pdfcraft", "downloading"]));
+    gates.get("figcraft")!.resolve();
+    gates.get("pdfcraft")!.resolve();
+    await vi.waitFor(() => expect(stagesOf(asker)).toContainEqual(["pdfcraft", null]));
+    expect(stagesOf(asker)).toContainEqual(["figcraft", "downloading"]);
+    expect(bystander.send).not.toHaveBeenCalled();
+  });
+});
+
 it("deduplicates a reviewed Get during first open and retries a failed download without setup", async () => {
   await using app = await fixture();
   const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -2183,6 +2308,8 @@ it("brings the window forward for setup approval and lets the card cancel a prom
   const { BrowserWindow } = await import("electron");
   const parent = {
     isDestroyed: () => false,
+    isFocusable: () => true,
+    isVisible: () => false,
     isMinimized: vi.fn(() => true),
     restore: vi.fn(),
     show: vi.fn(),
@@ -2215,6 +2342,149 @@ it("brings the window forward for setup approval and lets the card cancel a prom
   } finally {
     await app.dispose();
   }
+});
+
+it("declines setup for a non-focusable window without showing, focusing, or prompting", async () => {
+  const state = { focusable: false, visible: true, minimized: false };
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "source-approval-hidden-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const app = createSourceLauncher(
+    NodePath.join(tmp.path, "progress"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  const owner = windowOwner();
+  const { BrowserWindow } = await import("electron");
+  const parent = {
+    isDestroyed: () => false,
+    isFocusable: () => state.focusable,
+    isVisible: () => state.visible,
+    isMinimized: () => state.minimized,
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+  };
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+    parent as unknown as Electron.BrowserWindow,
+  );
+  desktop.showMessageBox.mockClear();
+  try {
+    expect(await app.handle({ action: "editorInstall", id: "squoosh" }, owner)).toMatchObject({
+      setupIssue: "cancelled",
+    });
+    expect(parent.restore).not.toHaveBeenCalled();
+    expect(parent.show).not.toHaveBeenCalled();
+    expect(parent.focus).not.toHaveBeenCalled();
+    expect(desktop.showMessageBox).not.toHaveBeenCalled();
+  } finally {
+    await app.dispose();
+  }
+});
+
+describe("setup for a window the user hid", () => {
+  async function hidden() {
+    const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-approval-held-"));
+    const { editorOpts } = await squooshTestSource({ path: tmp });
+    const app = createSourceLauncher(
+      NodePath.join(tmp, "progress"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      editorOpts,
+    );
+    const owner = windowOwner();
+    const { BrowserWindow } = await import("electron");
+    const events = new NodeEvents.EventEmitter();
+    const state = { visible: false };
+    const parent = Object.assign(events, {
+      isDestroyed: () => false,
+      isFocusable: () => true,
+      isVisible: () => state.visible,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(() => {
+        state.visible = true;
+      }),
+      focus: vi.fn(),
+    });
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+      parent as unknown as Electron.BrowserWindow,
+    );
+    desktop.showMessageBox.mockClear();
+    return {
+      app,
+      owner,
+      parent,
+      state,
+      dispose: async () => {
+        await app.dispose();
+        await NodeFSP.rm(tmp, { recursive: true, force: true });
+      },
+    };
+  }
+  const listeners = (parent: NodeEvents.EventEmitter) =>
+    parent.listenerCount("show") + parent.listenerCount("closed");
+
+  it("holds the prompt until the window is shown, then asks", async () => {
+    const { app, owner, parent, state, dispose } = await hidden();
+    desktop.showMessageBox.mockImplementationOnce(async () => ({ response: 1 }));
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("show")).toBe(1));
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+      expect(parent.show).not.toHaveBeenCalled();
+      expect(parent.focus).not.toHaveBeenCalled();
+      state.visible = true;
+      parent.emit("show");
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      expect(listeners(parent)).toBe(0);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("ends the wait when the request is cancelled, and never asks afterwards", async () => {
+    const { app, owner, parent, dispose } = await hidden();
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("show")).toBe(1));
+      await app.handle({ action: "cancelApproval", id: "squoosh" }, owner);
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(listeners(parent)).toBe(0);
+      parent.emit("show");
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+      expect(parent.show).not.toHaveBeenCalled();
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("ends the wait when the window closes", async () => {
+    const { app, owner, parent, dispose } = await hidden();
+    try {
+      const pending = app.handle({ action: "editorInstall", id: "squoosh" }, owner);
+      await vi.waitFor(() => expect(parent.listenerCount("closed")).toBe(1));
+      parent.emit("closed");
+      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
+      expect(listeners(parent)).toBe(0);
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+    } finally {
+      await dispose();
+    }
+  });
 });
 
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {
@@ -2999,7 +3269,7 @@ it("reserves the filtered Excalidraw setup cost for either stock mod without cha
   if (!items) throw new Error("Missing catalog");
   const costs = (appId: string) =>
     items.filter((row) => row.appId === appId).map((row) => row.setupGB);
-  expect(costs("excalidraw")).toEqual([4, 4]);
+  expect(costs("excalidraw")).toEqual([4, 4, 4]);
   expect(costs("squoosh")).toEqual([5]);
   // The 10 GiB cold Rust build start, in the decimal GB the reservation uses.
   expect(costs("photocraft")).toEqual([11, 11]);
@@ -3381,10 +3651,15 @@ it("persists the production build pause per app and publishes a manual rebuild o
     decode({ action: "productionBuild", id, command });
   expect(() => request("typo")).toThrow();
   await expect(app.handle(request("pause", "../other"))).rejects.toThrow("supported");
-  await expect(app.handle(request("pause"))).resolves.toEqual({ paused: true, building: false });
+  await expect(app.handle(request("pause"))).resolves.toEqual({
+    paused: true,
+    building: false,
+    rebuildable: false,
+  });
   await expect(app.handle(request("status", "excalidraw"))).resolves.toEqual({
     paused: false,
     building: false,
+    rebuildable: false,
   });
   const cold = createSourceLauncher(app.root);
   try {
@@ -3404,21 +3679,24 @@ it("persists the production build pause per app and publishes a manual rebuild o
     const first = cold.handle(request("rebuild"), owner);
     const second = cold.handle(request("rebuild"), owner);
     await start.promise;
-    await expect(cold.handle(request("status"))).resolves.toEqual({ paused: true, building: true });
+    await expect(cold.handle(request("status"))).resolves.toMatchObject({
+      paused: true,
+      building: true,
+    });
     expect(desktop.load).toHaveBeenCalledTimes(1);
     desktop.current.mockResolvedValueOnce("rebuilt");
     release.resolve("rebuilt");
-    await expect(Promise.all([first, second])).resolves.toEqual(
+    await expect(Promise.all([first, second])).resolves.toMatchObject(
       Array.from({ length: 2 }, () => ({ paused: true, building: false })),
     );
     expect(desktop.rebuild).toHaveBeenCalledOnce();
     expect(desktop.load).toHaveBeenCalledTimes(2);
     expect(desktop.load).toHaveBeenLastCalledWith("rebuilt", "rebuilt");
-    await expect(cold.handle(request("resume"))).resolves.toEqual({
+    await expect(cold.handle(request("resume"))).resolves.toMatchObject({
       paused: false,
       building: false,
     });
-    await expect(app.handle(request("status"))).resolves.toEqual({
+    await expect(app.handle(request("status"))).resolves.toMatchObject({
       paused: false,
       building: false,
     });
@@ -3487,6 +3765,19 @@ it("still builds the original when the native patch update fails, as for unsaved
   await using app = await fixture();
   await app.handle({ action: "editorStatus", id: kept.id });
   await vi.waitFor(() => expect(kept.events).toEqual(["update automatic", "original on old base"]));
+});
+
+it("reports whether T3 has a saved edition that a rebuild could republish", async () => {
+  await using app = await fixture();
+  const status = Schema.decodeSync(sourceRequest)({
+    action: "productionBuild",
+    id: "t3",
+    command: "status",
+  });
+  desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
+  await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: true });
+  desktop.status.mockResolvedValueOnce({ saved: false, updatePending: false });
+  await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
 });
 
 it("builds the original while automatic builds are paused and updates once they resume", async () => {

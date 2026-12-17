@@ -6096,6 +6096,8 @@ describe("PiAdapterV2", () => {
       for (const [id, title, requestKind] of [
         ["ui-edit", "Allow edit?", "file-change"],
         ["ui-write", "Allow write?", "file-change"],
+        ["ui-canvas", "Allow mcp__t3-code__agent_native_create_content?", "permission"],
+        ["ui-alias", "Allow mcp__t3_code__agent_native_edit_selection?", "permission"],
         ["ui-bash", "Allow bash?", "command"],
         ["ui-grep", "Allow grep?", "command"],
         ["ui-ext", "Deploy to staging?", "command"],

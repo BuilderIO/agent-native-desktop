@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..f9027c3
 --- /dev/null
 +++ b/apps/photocraft-web/agent-native.js
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,312 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -88,6 +88,15 @@ index 0000000..f9027c3
 +    revision++;
 +    wake?.();
 +  }
++  // A dirty-state request from the embedding desktop. Each id is answered once, from a frame
++  // rendered after the request, so an older reply never stands in for a newer one.
++  let asked = [];
++  window.addEventListener("message", (event) => {
++    if (window === parent || event.origin !== location.protocol + "//app" || event.source !== parent ||
++        event.data?.channel !== "photocraft:dirty" || !Number.isSafeInteger(event.data.syncId)) return;
++    asked.push(event.data.syncId);
++    wake?.();
++  });
 +  // A click only starts the native save sheet. Electron confirms the exact blob
 +  // after the write. Exports and stale results must never acknowledge a document.
 +  let saving;
@@ -98,6 +107,13 @@ index 0000000..f9027c3
 +    }
 +  });
 +  const api = {
++    // Answers the pending dirty requests with this frame's verdict. Only "clean" reports clean.
++    documentState(state) {
++      const ids = asked;
++      asked = [];
++      for (const syncId of ids)
++        parent.postMessage({ channel: "photocraft:dirty", syncId, dirty: state !== "clean" }, location.protocol + "//app");
++    },
 +    // Called after the editor handles this frame's input, immediately before the native transaction.
 +    takeContent(key) {
 +      if (key !== canvas) publishCanvas(key);
@@ -346,7 +362,7 @@ index fe25657..96a0bf4 100644
          self.app.logic_frame(ctx, frame);
          self.save_presets(ctx);
      }
-@@ -553,12 +561,150 @@ impl eframe::App for WebShell {
+@@ -553,12 +561,162 @@ impl eframe::App for WebShell {
              });
          }
          self.app.ui_frame(ui, frame);
@@ -357,6 +373,7 @@ index fe25657..96a0bf4 100644
 +            ui.ctx().request_repaint();
 +        }
 +        publish_layer(&self.app, home);
++        report_document_state(document_state(&mut self.app));
          self.save_presets(ui.ctx());
      }
  }
@@ -387,6 +404,8 @@ index fe25657..96a0bf4 100644
 +    fn finish_edit(ok: bool);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = takePhoto)]
 +    fn take_photo() -> Option<Vec<u8>>;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = documentState)]
++    fn report_document_state(state: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = response)]
 +    fn response(doc: &str, thread: &str) -> String;
 +}
@@ -399,6 +418,15 @@ index fe25657..96a0bf4 100644
 +    let home = app.home_screen_up();
 +    let s = &app.session;
 +    format!("{home}:{}:{}", s.active_generation(), s.active().map_or(0, |d| d.revision))
++}
++
++// "clean" only when every open document is saved and nothing is mid-edit or mid-save. The embedding
++// desktop treats anything else, or no answer at all, as possibly unsaved.
++fn document_state(app: &mut PhotocraftApp) -> &'static str {
++    let busy = app.services.pending_download.is_some() || app.dialog_open() || app.file_dialog_open()
++        || app.live_stroke_busy() || app.ui.text_edit.is_some() || app.ui.transform.is_some()
++        || app.ui.type_transform.is_some();
++    if busy || app.session.documents().iter().any(|d| d.is_dirty()) { "dirty" } else { "clean" }
 +}
 +
 +fn create_content(app: &mut PhotocraftApp, ctx: &egui::Context) {
@@ -497,7 +525,7 @@ index fe25657..96a0bf4 100644
          import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
              photocraft_io::import_with_options(name, bytes, opts).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string())
          })),
-@@ -602,8 +748,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
+@@ -602,8 +760,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
              }
          })),
          write: Some(Box::new(|path: &str, bytes: &[u8]| download(path, bytes))),

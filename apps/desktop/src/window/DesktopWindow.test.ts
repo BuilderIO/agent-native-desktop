@@ -21,8 +21,43 @@ vi.mock("../electron/ElectronProtocol.ts", async (importOriginal) => ({
   launcherEnabled: true,
 }));
 
+const authPopups = vi.hoisted(() => ({
+  created: [] as Array<{
+    readonly destroy: ReturnType<typeof vi.fn>;
+    readonly listeners: Map<string, (...args: readonly unknown[]) => void>;
+    url: string;
+  }>,
+}));
+
 vi.mock("electron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("electron")>()),
+  app: { once: vi.fn(), off: vi.fn() },
+  BrowserWindow: vi.fn(function (options: { webPreferences?: { session?: unknown } }) {
+    const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+    let destroyed = false;
+    const popup = {
+      destroy: vi.fn(() => {
+        destroyed = true;
+      }),
+      listeners,
+      url: "about:blank",
+    };
+    authPopups.created.push(popup);
+    return {
+      destroy: popup.destroy,
+      isDestroyed: () => destroyed,
+      on: vi.fn(),
+      once: vi.fn(),
+      webContents: {
+        id: 900 + authPopups.created.length,
+        session: options.webPreferences?.session,
+        getURL: () => popup.url,
+        setWindowOpenHandler: vi.fn(),
+        on: (name: string, listener: (...args: readonly unknown[]) => void) =>
+          listeners.set(name, listener),
+      },
+    };
+  }),
   session: {
     fromPartition: vi.fn(() => ({
       getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/1.2.3"),
@@ -55,6 +90,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { SNAP_SHOT_EVENT_CHANNEL, WEB_LINK_OPEN_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { oauthCompleteReturnUrl } from "./DesktopWindow.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
   PRIMARY_PASTE_DISABLED_ARGUMENT,
@@ -1838,6 +1874,198 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it("returns a sign-in callback on the app's own origin to the app's root", () => {
+    const labs = "https://labs.agent-native.com";
+    const callback = `${labs}/calendar-2/_agent-native/google/callback?code=c&state=s`;
+    const link = "agentnative://oauth-complete?token=secret-token&state=secret-state";
+    assert.equal(oauthCompleteReturnUrl(link, callback, labs), `${labs}/calendar-2`);
+    assert.equal(
+      oauthCompleteReturnUrl(
+        "agentnative-nightly://oauth-complete",
+        "https://crm.example/_agent-native/google/callback",
+        "https://crm.example",
+      ),
+      "https://crm.example/",
+    );
+    for (const [url, page, origin] of [
+      ["agentnative://open?token=t", callback, labs],
+      ["https://accounts.google.com/o/oauth2/auth", callback, labs],
+      [link, callback, undefined],
+      [link, callback, "https://other.example"],
+      [link, "https://evil.example/_agent-native/google/callback", labs],
+      [link, `${labs}/calendar-2/settings`, labs],
+      [link, "https://user:pw@labs.agent-native.com/_agent-native/x", labs],
+      [link, "not a url", labs],
+    ] as const)
+      assert.isUndefined(oauthCompleteReturnUrl(url, page, origin));
+  });
+
+  it.effect("sends a finished in-app sign-in back to the app instead of a dead link", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const openedExternalUrls: unknown[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        openedExternalUrls,
+      });
+      const labs = "https://labs.agent-native.com";
+      const link = "agentnative://oauth-complete?token=secret-token&state=secret-state";
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const didAttach = fakeWindow.webContentsListeners.get("did-attach-webview");
+        if (!didAttach) return yield* Effect.die("did-attach-webview listener was not registered");
+
+        const attachGuest = (origin: string, id: number) => {
+          const guestSession = {};
+          registerAppSession(guestSession, origin);
+          const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+          const guest = {
+            id,
+            hostWebContents: fakeWindow.window.webContents,
+            session: guestSession,
+            page: `${origin}/calendar-2/_agent-native/google/callback?code=c&state=s`,
+            getType: () => "webview",
+            getURL: () => guest.page,
+            isDestroyed: () => false,
+            loadURL: vi.fn(() => Promise.resolve()),
+            reload: vi.fn(),
+            on: vi.fn((name: string, listener: (...args: readonly unknown[]) => void) => {
+              listeners.set(name, listener);
+            }),
+            once: vi.fn(),
+            off: vi.fn(),
+            setWindowOpenHandler: vi.fn(),
+          };
+          didAttach({}, guest);
+          const willNavigate = listeners.get("will-navigate")!;
+          const navigate = (url: string) => {
+            const preventDefault = vi.fn();
+            willNavigate({ preventDefault }, url);
+            return preventDefault.mock.calls.length;
+          };
+          return { guest, navigate };
+        };
+
+        const calendar = attachGuest(labs, 41);
+        assert.equal(calendar.navigate(link), 1);
+        assert.deepEqual(calendar.guest.loadURL.mock.calls, [[`${labs}/calendar-2`]]);
+        // Ordinary sign-in steps and pages that are not the callback keep navigating.
+        assert.equal(calendar.navigate("https://accounts.google.com/o/oauth2/auth"), 0);
+        calendar.guest.page = "https://accounts.google.com/signin";
+        assert.equal(calendar.navigate(link), 0);
+        calendar.guest.page = `${labs}/calendar-2/settings`;
+        assert.equal(calendar.navigate(link), 0);
+        // A registered app without hosted sign-in never gets a return.
+        const local = attachGuest("http://127.0.0.1:4100", 42);
+        assert.equal(local.navigate(link), 0);
+        assert.equal(local.guest.loadURL.mock.calls.length, 0);
+        assert.equal(calendar.guest.loadURL.mock.calls.length, 1);
+        assert.deepEqual(openedExternalUrls, []);
+        const sent = JSON.stringify([
+          calendar.guest.loadURL.mock.calls,
+          vi.mocked(fakeWindow.window.webContents.send).mock.calls,
+        ]);
+        assert.notInclude(sent, "secret-token");
+        assert.notInclude(sent, "secret-state");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("closes a finished sign-in window and reloads the app that opened it", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const openedExternalUrls: unknown[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        openedExternalUrls,
+      });
+      const labs = "https://labs.agent-native.com";
+      const link = "agentnative://oauth-complete?token=secret-token&state=secret-state";
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const didAttach = fakeWindow.webContentsListeners.get("did-attach-webview");
+        if (!didAttach) return yield* Effect.die("did-attach-webview listener was not registered");
+
+        const openSignIn = (id: number) =>
+          Effect.promise(async () => {
+            const handlers: Array<
+              (details: { url: string }) => {
+                action: string;
+                createWindow?: (options: object) => unknown;
+              }
+            > = [];
+            let installed!: () => void;
+            const ready = new Promise<void>((resolve) => (installed = resolve));
+            const guestSession = {};
+            registerAppSession(guestSession, labs);
+            const guest = {
+              id,
+              hostWebContents: fakeWindow.window.webContents,
+              session: guestSession,
+              getType: () => "webview",
+              getURL: () => `${labs}/calendar-2/settings`,
+              isDestroyed: () => false,
+              loadURL: vi.fn(() => Promise.resolve()),
+              reload: vi.fn(),
+              on: vi.fn(),
+              once: vi.fn(),
+              off: vi.fn(),
+              setWindowOpenHandler: vi.fn((handler: (typeof handlers)[number]) => {
+                handlers.push(handler);
+                if (handlers.length === 2) installed();
+              }),
+            };
+            didAttach({}, guest);
+            await ready;
+            const opened = handlers[1]!({ url: `${labs}/_agent-native/oauth/popup` });
+            assert.equal(opened.action, "allow");
+            opened.createWindow!({ webPreferences: {} });
+            const popup = authPopups.created.at(-1)!;
+            const navigate = (url: string) => {
+              const preventDefault = vi.fn();
+              popup.listeners.get("will-navigate")!({ preventDefault }, url);
+              return preventDefault.mock.calls.length;
+            };
+            return { guest, popup, navigate };
+          });
+
+        const signIn = yield* openSignIn(51);
+        // Ordinary steps of the sign-in, and the link anywhere but the app's callback page, change nothing.
+        signIn.popup.url = "https://accounts.google.com/signin";
+        assert.equal(signIn.navigate("https://accounts.google.com/o/oauth2/auth"), 0);
+        assert.equal(signIn.navigate(link), 0);
+        signIn.popup.url = "https://evil.example/_agent-native/google/callback";
+        assert.equal(signIn.navigate(link), 0);
+        signIn.popup.url = `${labs}/calendar-2/_agent-native/google/callback?code=c&state=s`;
+        assert.equal(signIn.navigate("agentnative://open?token=t"), 0);
+        assert.equal(signIn.popup.destroy.mock.calls.length, 0);
+        assert.equal(signIn.guest.reload.mock.calls.length, 0);
+        // A superseded load still aborts quietly; any other failure still closes the window.
+        signIn.popup.listeners.get("did-fail-load")!({}, -3, "", "", true);
+        assert.equal(signIn.popup.destroy.mock.calls.length, 0);
+
+        assert.equal(signIn.navigate(link), 1);
+        assert.equal(signIn.popup.destroy.mock.calls.length, 1);
+        assert.equal(signIn.guest.reload.mock.calls.length, 1);
+        assert.equal(signIn.guest.loadURL.mock.calls.length, 0);
+        assert.deepEqual(openedExternalUrls, []);
+
+        const failed = yield* openSignIn(52);
+        failed.popup.listeners.get("did-fail-load")!({}, -105, "", "", true);
+        assert.equal(failed.popup.destroy.mock.calls.length, 1);
+        assert.equal(failed.guest.reload.mock.calls.length, 0);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("opens agent-share navigations from registered app webviews", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
@@ -2048,6 +2276,79 @@ describe("DesktopWindow", () => {
           return callback.mock.lastCall?.[0];
         });
         assert.deepEqual(answers, [false, true]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("lets only the focused local FigCraft and Excalidraw frames copy from a click", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const answerPermission = vi.mocked(
+          fakeWindow.window.webContents.session.setPermissionRequestHandler,
+        ).mock.lastCall?.[0];
+        if (!answerPermission) {
+          return yield* Effect.die("permission request handler was not registered");
+        }
+        const scheme = new URL(fakeWindow.window.webContents.getURL()).protocol;
+        const figcraft = scheme + "//figcraft.artcraft.invalid/";
+        const excalidraw = scheme + "//excalidraw.artcraft.invalid/";
+        // The shell answers whether a click is live; nothing here reaches the OS clipboard.
+        const ask = (
+          url: string,
+          {
+            permission = "clipboard-sanitized-write",
+            clicked = true,
+            focused = true,
+            focusedUrl = url,
+          }: {
+            permission?: "clipboard-sanitized-write" | "clipboard-read";
+            clicked?: boolean;
+            focused?: boolean;
+            focusedUrl?: string;
+          } = {},
+        ) =>
+          new Promise<boolean>((resolve) => {
+            const mainFrame = { executeJavaScript: vi.fn(async () => clicked) };
+            const contents = {
+              mainFrame,
+              focusedFrame: { url: focusedUrl, parent: mainFrame },
+              getURL: fakeWindow.window.webContents.getURL,
+              isDestroyed: () => false,
+              isFocused: () => focused,
+            };
+            answerPermission(contents as unknown as Electron.WebContents, permission, resolve, {
+              isMainFrame: false,
+              requestingUrl: url,
+            } as Parameters<typeof answerPermission>[3]);
+          });
+
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft)));
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft + "?control")));
+        assert.isTrue(yield* Effect.promise(() => ask(figcraft + "boards/1?control#layer")));
+        assert.isTrue(yield* Effect.promise(() => ask(excalidraw)));
+        for (const denied of [
+          scheme + "//figcraft.artcraft.invalid:8080/",
+          scheme + "//photocraft.artcraft.invalid/",
+          "https://figcraft.artcraft.invalid/",
+        ]) {
+          assert.isFalse(yield* Effect.promise(() => ask(denied)), denied);
+        }
+        assert.isFalse(
+          yield* Effect.promise(() => ask(figcraft, { permission: "clipboard-read" })),
+        );
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { clicked: false })));
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { focused: false })));
+        // A FigCraft frame in a background tab cannot write while another frame has focus.
+        assert.isFalse(yield* Effect.promise(() => ask(figcraft, { focusedUrl: excalidraw })));
       }).pipe(Effect.provide(layer));
     }),
   );

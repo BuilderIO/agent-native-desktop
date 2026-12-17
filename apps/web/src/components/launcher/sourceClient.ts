@@ -366,6 +366,8 @@ type Request = {
   listing?: TeamListing;
   theme?: "dark" | "light" | null;
   rect?: { x: number; y: number; width: number; height: number } | null;
+  /** bounds: answer a picture of the placed app view instead of moving it. */
+  still?: true;
 };
 export type AppListing = {
   name: string;
@@ -399,7 +401,10 @@ export type ReviewReceipt = {
   reason?: string;
 };
 type Reply = Partial<SourceStatus> & {
+  /** bounds with `still`: the app view as a PNG data URL, when it is on screen. */
+  still?: string;
   paused?: boolean;
+  rebuildable?: boolean;
   cancelled?: boolean;
   hasProposal?: boolean;
   proposalStamp?: string;
@@ -543,9 +548,17 @@ export function supportsProductionBuild(id: string) {
 }
 
 export async function productionBuild(id: string, command: BuildCommand) {
-  const { paused, building } = await source({ action: "productionBuild", id, command });
-  if (typeof paused !== "boolean" || typeof building !== "boolean")
+  const { paused, building, rebuildable } = await source({
+    action: "productionBuild",
+    id,
+    command,
+  });
+  if (
+    typeof paused !== "boolean" ||
+    typeof building !== "boolean" ||
+    typeof rebuildable !== "boolean"
+  )
     throw new Error("App build controls are unavailable.");
   if (command === "rebuild") window.dispatchEvent(new Event("launcher-source-updated"));
-  return { paused, building };
+  return { paused, building, rebuildable };
 }

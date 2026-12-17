@@ -12,7 +12,13 @@ vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: [] }),
   pendingAppSetup,
   activeEditor: () => null,
-  editors: [{ id: "t3" }, { id: "excalidraw" }, { id: "hyperframes" }],
+  editors: [
+    { id: "t3" },
+    { id: "excalidraw" },
+    { id: "hyperframes" },
+    { id: "squoosh" },
+    { id: "pdfcraft" },
+  ],
   acquireForMod: async () => true,
 }));
 vi.mock("@tanstack/react-router", async (load) => ({
@@ -221,3 +227,225 @@ it.each([true, false])(
     }
   },
 );
+
+it("notes an updated mod as a change for the open app, since it stays installed", async () => {
+  const row: ReviewedMod = {
+    id: "excalidraw:code",
+    appId: "excalidraw",
+    name: "Code window",
+    description: "Code window",
+    phase: "installed",
+    installed: true,
+    updateAvailable: true,
+    canUndo: false,
+  };
+  source.mockReset().mockImplementation(async ({ action }) => ({
+    reviewedStatus: {
+      items: [{ ...row, ...(action === "reviewedUpdate" ? { updateAvailable: false } : {}) }],
+      busy: false,
+      canRetry: false,
+    },
+  }));
+  const { noteModChanges } = await import("./library");
+  vi.mocked(noteModChanges).mockClear();
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().update(row.id);
+    expect(noteModChanges).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: row.id, appId: "excalidraw" }),
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps an in-flight reviewedInstall authoritative across a concurrent idle poll and isolates sibling IPC rejections", async () => {
+  const squoosh: ReviewedMod = {
+    id: "squoosh:batch-race",
+    appId: "squoosh",
+    name: "Batch compression",
+    description: "Batch compression",
+    phase: "idle",
+    installed: false,
+    canUndo: false,
+  };
+  const pdf: ReviewedMod = {
+    id: "pdfcraft:ocr-reject",
+    appId: "pdfcraft",
+    name: "Compare OCR",
+    description: "Compare OCR",
+    phase: "idle",
+    installed: false,
+    canUndo: false,
+  };
+  const squooshGate = Promise.withResolvers<void>();
+  let squooshInstalled = false;
+  source
+    .mockReset()
+    .mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+      if (action === "reviewedInstall" && ids?.[0] === pdf.id) {
+        throw new Error("Check your connection and try again.");
+      }
+      if (action === "reviewedInstall" && ids?.[0] === squoosh.id) {
+        await squooshGate.promise;
+        squooshInstalled = true;
+      }
+      return {
+        reviewedStatus: {
+          items: [
+            {
+              ...squoosh,
+              installed: squooshInstalled,
+              phase: squooshInstalled ? "installed" : "idle",
+            },
+            pdf,
+          ],
+          busy: false,
+          canRetry: false,
+        },
+      };
+    });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    const { jobSummary } = await import("./modJobs");
+    await snapshot().refresh();
+    const squooshRun = snapshot().install([squoosh.id]);
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "reviewedInstall", ids: [squoosh.id] }),
+      ),
+    );
+    // A concurrent idle poll AND a sibling IPC rejection must not fail squoosh.
+    await snapshot().refresh();
+    await snapshot().install([pdf.id]);
+    squooshGate.resolve();
+    await squooshRun;
+
+    const squooshRow = snapshot().items.find((r) => r.id === squoosh.id);
+    const pdfRow = snapshot().items.find((r) => r.id === pdf.id);
+    expect(squooshRow?.installed).toBe(true);
+    expect(squooshRow?.phase).toBe("installed");
+    expect(pdfRow?.phase).toBe("failed");
+    const pdfJob = modJobStore.list().find((j) => j.items.some((i) => i.id === pdf.id));
+    expect(pdfJob?.status).toBe("failed");
+    expect(pdfJob?.failure).toBe("network");
+    expect(jobSummary(pdfJob!)).toContain("Check your connection and try again.");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+const row = (appId: string, name: string): ReviewedMod => ({
+  id: `${appId}:${name}`,
+  appId,
+  name,
+  description: name,
+  phase: "idle",
+  installed: false,
+  canUndo: false,
+});
+
+it("keeps sibling cards usable when one mod's change throws, and reserves the list error for a failed load", async () => {
+  const [first, second] = [row("squoosh", "sibling-first"), row("pdfcraft", "sibling-second")];
+  let listFails = false;
+  source
+    .mockReset()
+    .mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+      if (action === "reviewedInstall" && ids?.[0] === first!.id) throw new Error("ipc closed");
+      if (action === "reviewedList" && listFails) throw new Error("catalog unavailable");
+      return { reviewedStatus: { items: [first, second], busy: false, canRetry: false } };
+    });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().install([first!.id]);
+    expect(snapshot().error).toBeUndefined();
+    expect(snapshot().items.find((item) => item.id === first!.id)?.phase).toBe("failed");
+    expect(snapshot().items.find((item) => item.id === second!.id)).toMatchObject({
+      phase: "idle",
+      installed: false,
+    });
+    expect(snapshot().loading).toBeFalsy();
+    listFails = true;
+    await snapshot().refresh();
+    expect(snapshot().error).toContain("catalog unavailable");
+    listFails = false;
+    await snapshot().refresh();
+    expect(snapshot().error).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("cancels a Get on the host when Cancel was clicked before the host had registered it", async () => {
+  const mod = row("squoosh", "cancel-in-flight");
+  const sent = Promise.withResolvers<void>();
+  const registered = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  source
+    .mockReset()
+    .mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+      calls.push(action);
+      if (action === "reviewedInstall") {
+        sent.resolve();
+        await registered.promise;
+      }
+      return {
+        reviewedStatus: {
+          items: [
+            action === "reviewedCancel"
+              ? { ...mod, phase: "cancelled", operation: "install" }
+              : { ...mod, phase: "preparing", operation: "install" },
+          ],
+          busy: action !== "reviewedCancel",
+          canRetry: false,
+          ...(ids ? {} : {}),
+        },
+      };
+    });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    const get = snapshot().install([mod.id]);
+    await sent.promise;
+    calls.length = 0;
+    await snapshot().cancel(mod.id);
+    expect(calls).toEqual(["reviewedCancel"]);
+    registered.resolve();
+    await get;
+    // The first Cancel reached a host that did not know the Get. The second one is the one that stops it.
+    expect(calls).toEqual(["reviewedCancel", "reviewedCancel"]);
+    expect(source).toHaveBeenLastCalledWith({ action: "reviewedCancel", ids: [mod.id] });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not cancel a Get that nobody cancelled", async () => {
+  const mod = row("squoosh", "no-cancel");
+  const calls: string[] = [];
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
+    calls.push(action);
+    return {
+      reviewedStatus: {
+        items: [{ ...mod, installed: action === "reviewedInstall", phase: "idle" }],
+        busy: false,
+        canRetry: false,
+      },
+    };
+  });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().install([mod.id]);
+    expect(calls).not.toContain("reviewedCancel");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

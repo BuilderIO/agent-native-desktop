@@ -131,21 +131,63 @@ it("offers theme matching only for the compatible local editor and remembers opt
   await library.acquire(fig, "get");
   await library.acquire(grid, "get");
   library.toggleMod(fig.id, "independent-theme", true);
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual([
+    "original-tabs",
+    "agent-mentions",
+    "independent-theme",
+  ]);
   expect(saved().installed.gridcraft.mods).toEqual([]);
   library.toggleMod(fig.id, "independent-theme", false);
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
 });
 
-it("starts a fresh FigCraft on upstream tabs and seeds no other default", async () => {
+it("starts fresh FigCraft and PhotoCraft with local agent mentions and seeds nothing elsewhere", async () => {
   const { saved } = setup();
   const library = await import("./library");
   const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const photo = library.editors.find((app) => app.id === "photocraft")!;
   const grid = library.editors.find((app) => app.id === "gridcraft")!;
   await library.acquire(fig, "get", "agent-mentions");
+  await library.acquire(photo, "get");
   await library.acquire(grid, "get");
   expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.photocraft.mods).toEqual(["agent-mentions"]);
   expect(saved().installed.gridcraft.mods).toEqual([]);
+});
+
+it("keeps a removed agent mentions choice off across checks, restarts and copies", async () => {
+  const { saved } = setup();
+  const record = { version: "0.0.1", checkedAt: 5, mods: [], schedule: "weekly" };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed: { photocraft: record }, pins: [], recent: [] }),
+  );
+  const library = await import("./library");
+  const photo = library.editors.find((app) => app.id === "photocraft")!;
+  await library.acquire(photo, "check");
+  expect(saved().installed.photocraft.mods).toEqual([]);
+  const seen: boolean[] = [];
+  const stop = library.subscribeEditorMod("photocraft", "agent-mentions", (on) => seen.push(on));
+  library.toggleMod("photocraft", "agent-mentions", true);
+  library.toggleMod("photocraft", "agent-mentions", false);
+  stop();
+  expect(seen).toEqual([false, true, false]);
+  vi.resetModules();
+  const restarted = await import("./library");
+  const after: boolean[] = [];
+  restarted.subscribeEditorMod("photocraft", "agent-mentions", (on) => after.push(on))();
+  expect(after).toEqual([false]);
+});
+
+it("offers agent mentions in a PhotoCraft copy before PhotoCraft has its own install", async () => {
+  setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(fig, "get");
+  const seen: boolean[] = [];
+  library.subscribeEditorMod("photocraft", "agent-mentions", (on) => seen.push(on))();
+  library.subscribeEditorMod("gridcraft", "agent-mentions", (on) => seen.push(on))();
+  expect(seen).toEqual([true, false]);
 });
 
 it.each([
@@ -172,8 +214,9 @@ it("lets FigCraft tabs be turned on and off again, and treats a removed copy as 
   const library = await import("./library");
   const fig = library.editors.find((app) => app.id === "figcraft")!;
   await library.acquire(fig, "get");
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
   library.toggleMod(fig.id, "original-tabs", false);
+  library.toggleMod(fig.id, "agent-mentions", false);
   expect(saved().installed.figcraft.mods).toEqual([]);
   library.toggleMod(fig.id, "original-tabs", true);
   expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
@@ -182,7 +225,7 @@ it("lets FigCraft tabs be turned on and off again, and treats a removed copy as 
   await library.removeEditor(fig);
   expect(saved().installed.figcraft).toBeUndefined();
   await library.acquire(fig, "get");
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
 });
 
 it("restores an installed editor after restart and skips uninstalled editors", async () => {
@@ -286,7 +329,7 @@ it("opens a downloaded editor immediately, including when its first mod triggere
   library.setEditor(null);
   await library.acquire(photo, "get", "alignment-grid");
   expect(library.activeEditor()).toBe("photocraft");
-  expect(saved().installed.photocraft.mods).toEqual(["alignment-grid"]);
+  expect(saved().installed.photocraft.mods).toEqual(["agent-mentions", "alignment-grid"]);
   expect(ensure).toHaveBeenCalledTimes(2);
 });
 
@@ -391,13 +434,21 @@ it("keeps open documents on one release until close, including manual checks and
   await library.acquire(editor, "open");
   expect(library.activeEditor()).toBe(editor.id);
   expect(ensure).toHaveBeenCalledTimes(1);
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
+  expect(saved().installed.figcraft.mods).toEqual([
+    "original-tabs",
+    "agent-mentions",
+    "alignment-grid",
+  ]);
   library.closeEditor(editor.id);
   await library.acquire(editor, "check");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
   await library.acquire(editor, "open");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "daily");
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
+  expect(saved().installed.figcraft.mods).toEqual([
+    "original-tabs",
+    "agent-mentions",
+    "alignment-grid",
+  ]);
   library.closeEditor(editor.id);
   await library.removeEditor(editor);
   expect(remove).toHaveBeenCalledExactlyOnceWith("figcraft");
@@ -945,14 +996,18 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(edit).status).toBe("stale_target");
   expect(inspect()).toMatchObject({ matchTheme: true, canUndo: false });
   library.togglePin(app.id);
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
   edit.target = inspect().target;
   store.mockImplementationOnce(() => {});
   expect(receive(edit)).toEqual({ status: "save_failed" });
   expect(inspect().matchTheme).toBe(true);
   edit.target = inspect().target;
   expect(receive(edit)).toMatchObject({ status: "ok", matchTheme: false, canUndo: true });
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual([
+    "original-tabs",
+    "agent-mentions",
+    "independent-theme",
+  ]);
   expect(receive(edit).status).toBe("stale_target");
   const after = inspect();
   expect(after.matchTheme).toBe(false);
@@ -961,10 +1016,14 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(undo)).toEqual({ status: "save_failed" });
   expect(receive(undo).status).toBe("stale_target");
   expect(inspect()).toMatchObject({ matchTheme: false, canUndo: true });
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
+  expect(saved().installed.figcraft.mods).toEqual([
+    "original-tabs",
+    "agent-mentions",
+    "independent-theme",
+  ]);
   undo.target = inspect().target;
   expect(receive(undo)).toMatchObject({ matchTheme: true, canUndo: false });
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
   expect(receive(undo).status).toBe("stale_target");
   for (const change of [
     { generation: 2 },
@@ -976,7 +1035,7 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   library.setEditor(null);
   library.setEditor("figcraft");
   expect(receive({ ...edit, target: old }).status).toBe("stale_target");
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
 });
 
 it("blocks new Mailspring installs but keeps existing copies openable and removable", async () => {
@@ -1428,6 +1487,48 @@ it("keeps a change noted after a reload pending instead of cancelling it against
   await vi.waitFor(() => expect(loaded).toBe(true));
 });
 
+async function openExcalidraw() {
+  setup();
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "excalidraw")!;
+  await library.acquire(app, "open");
+  const pending = () => [...(library.liveTab(app.id)?.pendingMods ?? [])];
+  return { library, app, pending };
+}
+
+it("keeps an updated change pending when the same mod is removed before any reload", async () => {
+  const { library, app, pending } = await openExcalidraw();
+  // Update, declined by an unsaved guest: the frame still runs the old code.
+  library.noteModChanges([{ appId: app.id, id: "code", update: true }]);
+  expect(pending()).toEqual(["code"]);
+  // Remove: the saved edition now has none, which the frame running the old code still differs from.
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual(["code"]);
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual(["code"]);
+});
+
+it("keeps a change pending when an update follows a Get the frame has not loaded", async () => {
+  const { library, app, pending } = await openExcalidraw();
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  library.noteModChanges([{ appId: app.id, id: "code", update: true }]);
+  expect(pending()).toEqual(["code"]);
+});
+
+it("still cancels a Get against its Remove, and a reload ends an update's hold", async () => {
+  const { library, app, pending } = await openExcalidraw();
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual([]);
+  library.noteModChanges([{ appId: app.id, id: "code", update: true }]);
+  library.settleTabMods(app.id, new Set(["code"]));
+  expect(pending()).toEqual([]);
+  // The reload took the update. A later Get and Remove cancel again.
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual([]);
+});
+
 it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({}));
@@ -1516,4 +1617,49 @@ it("acquireForMod stops waiting for another app's open when cancelled", async ()
   gate.resolve();
   await first;
   expect(source).toHaveBeenCalledOnce();
+});
+
+it.each(["posthog", "super-productivity"] as const)(
+  "acquireForMod skips redundant modal base build for source-only %s when no stock archive exists, and syncInstalledSourceApp records it after install",
+  async (id) => {
+    const { saved } = setup();
+    const calls: string[] = [];
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      calls.push(action);
+      if (action === "editorStock") return {};
+      if (action === "editorStatus") {
+        return { editionUrl: `t3code://${id}.artcraft.invalid/`, activeVersion: "2026-12-15" };
+      }
+      return {};
+    });
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    const library = await import("./library");
+    const { syncInstalledSourceApp } = await import("./modPrerequisite");
+    const app = library.editors.find((entry) => entry.id === id)!;
+
+    await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
+    expect(calls).toEqual(["editorStock"]);
+    expect(saved()?.installed?.[id]).toBeUndefined();
+
+    await syncInstalledSourceApp(id);
+    expect(saved()?.installed?.[id]?.version).toBe("2026-12-15");
+  },
+);
+
+it("acquireForMod returns false and preserves the prerequisite error when editorStock fails", async () => {
+  const { saved } = setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "editorStock") throw new Error("fetch failed");
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const { consumePrerequisiteError } = await import("./modPrerequisite");
+  const posthog = library.editors.find((entry) => entry.id === "posthog")!;
+
+  await expect(library.acquireForMod(posthog, new AbortController().signal)).resolves.toBe(false);
+  expect(saved()?.installed?.posthog).toBeUndefined();
+  expect(consumePrerequisiteError("posthog")).toMatch(/Could not download PostHog/i);
 });

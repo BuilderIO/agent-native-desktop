@@ -11,7 +11,22 @@ export const emptyDiscoverIds = [
   "figcraft",
 ] as const;
 
+const desktopPitches = {
+  memos: msg("Capture an idea now. Find it later by tag."),
+  comfyui: msg("Build an image workflow one node at a time."),
+  univer: msg("Turn a range of cells into a formula."),
+  "code-server": msg("Edit code and run a terminal in one tab."),
+  openclaw: msg("Follow your agent from prompt to tool call."),
+  ghostty: msg("Split your terminal into panes."),
+  syncthing: msg("Sync folders directly between your devices."),
+  "open-webui": msg("Chat with models you run on your Mac."),
+  zed: msg("Edit several files in a single view."),
+};
+
+export const desktopPromoIds = Object.keys(desktopPitches);
+
 const pitches: Readonly<Record<string, string | undefined>> = {
+  ...desktopPitches,
   "mail-2": msg("Fully customizable email that syncs with Gmail."),
   "calendar-2": msg("Fully customizable calendar that syncs with Google Calendar."),
   "content-2": msg("Fully customizable docs that sync with Notion."),

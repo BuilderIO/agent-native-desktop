@@ -1,4 +1,6 @@
 import "~/index.css";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import type { ReviewedMod } from "./useReviewedMods";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -6,6 +8,11 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { FeaturedRail, PromoCard, shuffled } from "./FeaturedRail";
 import { LauncherHome } from "./LauncherHome";
+import { hasOpenAppIcon } from "./openAppIcons";
+import { featureImage } from "./StoreArt";
+import { descriptionFor } from "./storeDescriptions";
+import { desktopPromoIds, featuredPitch } from "./storeFeatured";
+import { galleryImages } from "./StoreGallery";
 
 const { source } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
@@ -37,13 +44,29 @@ function store(initialPage: "store" | "mods") {
   );
 }
 
-function pending() {
+function pending(items: ReviewedMod[] = []) {
   source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
-    if (action === "catalog") return { mods: [] };
+    if (action === "catalog") return { mods: [], base: "test", editorPatches: ["photocraft"] };
     if (action === "communityList") return { listings: [] };
-    return { apps: [], reviewedStatus: { items: [], busy: false, canRetry: false } };
+    return { apps: [], reviewedStatus: { items, busy: false, canRetry: false } };
   });
 }
+
+it("uses a real gallery image and complete listing for every desktop promo", async () => {
+  for (const id of desktopPromoIds) {
+    expect(hasOpenAppIcon(id), id).toBe(true);
+    expect(featuredPitch(id), id).toBeTruthy();
+    expect(descriptionFor(id), id).toBeTruthy();
+    const images = galleryImages(id);
+    expect(images?.length, id).toBeGreaterThan(0);
+    expect(featureImage(id), id).toBe(images?.[0]);
+    for (const src of images ?? []) {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+    }
+  }
+});
 
 it("shuffles a start order from a seed without losing or repeating tiles", () => {
   const items = ["a", "b", "c", "d", "e", "f"];
@@ -83,10 +106,66 @@ it("leads the Mods tab with featured mod tiles that narrow the list", async () =
   await expect.element(screen.getByRole("searchbox")).toHaveValue("classic ui");
 });
 
+it("opens the featured Darkroom install and its two photos from the Mods rail", async () => {
+  await page.viewport(1280, 800);
+  const patch = editorSourceById("photocraft")!.additionalReviewedPatches!.find(
+    (entry) => entry.name === "Darkroom Layout",
+  )!;
+  pending([
+    {
+      appId: "photocraft",
+      id: "photocraft:" + patch.sha256,
+      name: patch.name,
+      description: patch.description,
+      phase: "idle",
+      installed: false,
+      canUndo: false,
+    },
+  ]);
+  await using screen = await render(store("mods"));
+  const rail = screen.getByRole("region", { name: "Featured" });
+  const tile = rail.getByRole("button", { name: /Darkroom Layout/ });
+  await expect.element(tile).toBeVisible();
+  expect(rail.element().querySelector("article button")).toBe(tile.element());
+  expect(
+    rail.element().querySelectorAll("article [data-mod]")[1]?.getAttribute("data-mod"),
+  ).not.toMatch(/craft-/);
+  await tile.click();
+  await expect.element(screen.getByRole("button", { name: "Get Darkroom Layout" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Darkroom Layout", exact: true }).click();
+  const photos = screen.getByRole("group", { name: "Screenshots" });
+  await photos.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
+  const dialog = screen.getByRole("dialog");
+  const enlarged = dialog.getByRole("img");
+  const first = enlarged.element() as HTMLImageElement;
+  await first.decode();
+  const lake = first.src;
+  await dialog.getByRole("button", { name: "Next screenshot" }).click();
+  await expect.poll(() => (enlarged.element() as HTMLImageElement).src).not.toBe(lake);
+  await (enlarged.element() as HTMLImageElement).decode();
+});
+
 it("shows featured mods beside apps on Discover", async () => {
   await page.viewport(1280, 800);
   pending();
   await using screen = await render(store("store"));
   await expect.element(screen.getByRole("heading", { name: "Featured mods" })).toBeVisible();
   await expect.element(screen.getByRole("region", { name: "Featured" })).toBeVisible();
+});
+
+it("mixes Craft apps with other editors across the category promos", async () => {
+  await page.viewport(1280, 800);
+  pending();
+  await using screen = await render(store("store"));
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  for (const name of ["Creative tools", "Audio and video"]) {
+    const section = screen.getByRole("region", { name, exact: true });
+    const tiles = Array.from(section.element().querySelectorAll("article [data-art]"), (tile) =>
+      tile.getAttribute("data-art")!,
+    );
+    expect(tiles.length).toBeGreaterThanOrEqual(2);
+    expect(tiles.some((id, i) => id.endsWith("craft") && tiles[i + 1]?.endsWith("craft"))).toBe(
+      false,
+    );
+  }
 });

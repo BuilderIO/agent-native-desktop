@@ -13,6 +13,8 @@ import { trackLocalModRefresh } from "./localModRefresh";
 import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
+import { connectPhotocraftDirty, isPhotocraftEditor } from "./photocraftDirty";
+import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { useEditionFrozen } from "./editionFreeze";
 import { msg } from "gt-react";
@@ -127,7 +129,6 @@ function snapshot() {
  * The desktop asks before it quits or closes a window. A guest that has just been edited, or hidden,
  * may not have reported yet, so it is asked for its current documents first.
  */
-const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
 if (typeof window !== "undefined") {
   window.addEventListener(FLUSH_EDITORS_EVENT, (event) => {
     const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
@@ -348,6 +349,12 @@ export function EditorFrame({
     if (!load || !guest || !local || !unified) return;
     return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId));
   }, [load, local, origin, unified, editorId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the dirty-state probe to the loaded PhotoCraft iframe and detach it without reloading the editor
+  useLayoutEffect(() => {
+    const guestOrigin = originOf(url);
+    if (!load || !frame.current || !isPhotocraftEditor(editorId) || !guestOrigin) return;
+    return connectPhotocraftDirty(window, frame.current, guestOrigin);
+  }, [load, editorId, url]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only the clipped visible container rect so unified FigCraft never leaks top shell chrome.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -405,7 +412,14 @@ export function EditorFrame({
           }
           // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
           sandbox="allow-scripts allow-same-origin allow-downloads"
-          allow={isDrawingFrame(editorId, url) ? "clipboard-write 'src'" : undefined}
+          // Both editors write the clipboard inside the copy event Cmd+C sends them.
+          allow={
+            isDrawingFrame(editorId, url) ||
+            (editorId === "figcraft" &&
+              url === window.location.protocol + "//figcraft.artcraft.invalid/")
+              ? "clipboard-write 'src'"
+              : undefined
+          }
           referrerPolicy="no-referrer"
           src={
             photo ? url + "?photoCopy" : frameSource(url, route, local || appearance !== undefined)

@@ -18,6 +18,76 @@ const release = {
 };
 type Entry = { files?: Record<string, Entry>; offset?: string; size?: number; integrity?: object };
 
+// Startup breadcrumbs for a window that stalls before it shows: one JSON line per event in the
+// standalone root, with no URLs, paths or account data. Stops once the window loads the local
+// server, or after 10 minutes; a failed write is ignored.
+function startupTrace(root: string) {
+  return `(() => {
+  try {
+    const fs = require("node:fs");
+    const file = ${JSON.stringify(NodePath.join(root, "startup.ndjson"))};
+    const start = Date.now();
+    let lines = 0;
+    let windows = 0;
+    let stopped = false;
+    const write = (event, fields) => {
+      if (stopped || lines >= 1000) return;
+      lines++;
+      try {
+        fs.appendFileSync(file, JSON.stringify({ t: Date.now() - start, event, ...fields }) + "\\n");
+      } catch {}
+    };
+    const target = (url) => {
+      try {
+        const { protocol, hostname } = new URL(url);
+        if (protocol === "http:" && (hostname === "127.0.0.1" || hostname === "localhost")) return "server";
+        return ["t3code:", "file:", "about:", "data:"].includes(protocol) ? protocol.slice(0, -1) : "other";
+      } catch {
+        return "invalid";
+      }
+    };
+    let expected = start + 1000;
+    const heartbeat = setInterval(() => {
+      const now = Date.now();
+      write("heartbeat", { lag: now - expected, windows });
+      expected = now + 1000;
+    }, 1000);
+    const timeout = setTimeout(() => stop("timeout"), 600000);
+    heartbeat.unref?.();
+    timeout.unref?.();
+    function stop(reason) {
+      write("stop", { reason });
+      stopped = true;
+      clearInterval(heartbeat);
+      clearTimeout(timeout);
+    }
+    try {
+      fs.writeFileSync(file, "");
+    } catch {}
+    write("boot", {});
+    const { app } = require("electron");
+    app.once("ready", () => write("ready", {}));
+    app.on("browser-window-created", (_, win) => {
+      const window = ++windows;
+      const contents = win.webContents;
+      write("browser-window-created", { window });
+      contents.on("did-finish-load", () => {
+        const loaded = target(contents.getURL());
+        write("did-finish-load", { window, target: loaded });
+        if (loaded === "server" && !stopped) stop("loaded");
+      });
+      contents.on("did-fail-load", (_event, code, _description, url, mainFrame) =>
+        write("did-fail-load", { window, code: Number(code), mainFrame: !!mainFrame, target: target(url) }),
+      );
+      contents.on("render-process-gone", (_event, details) =>
+        write("render-process-gone", { window, reason: String(details?.reason), exitCode: Number(details?.exitCode) }),
+      );
+      win.on("unresponsive", () => write("unresponsive", { window }));
+    });
+  } catch {}
+})();`;
+}
+
 function isolatedBoot(root: string) {
   // Finder does not inherit the launcher's environment. Pin storage before
   // upstream boot resolves paths or requests its single-instance lock.
@@ -102,6 +172,7 @@ export async function nativeArchive(
     Buffer.from(
       [
         ...(isolatedId ? isolatedBoot(root) : []),
+        startupTrace(root),
         "process.env.T3CODE_HOME = " + JSON.stringify(NodePath.join(root, "profile")) + ";",
         'process.env.T3CODE_DISABLE_AUTO_UPDATE = "true";',
         'process.env.T3CODE_TELEMETRY_ENABLED = "0";',

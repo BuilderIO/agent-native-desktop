@@ -9,6 +9,7 @@ import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
+import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
@@ -31,7 +32,12 @@ export const sourcePackages = {
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
-    patchId: "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
+    patchId: "f4c5bf784fde0b3ae092cc6774951ff2e10e8c4769646d854341dde93d3f0581",
+    // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
+    previousPatchIds: [
+      "9b1c148f3324188ffd43ee171f73c4e6c5df4c5560b543e46fbc1937e447eef2",
+      "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
+    ],
   },
   "photocraft-history": {
     manifest: photocraftHistory,
@@ -55,21 +61,28 @@ export const sourcePackages = {
   },
   "excalidraw-code": {
     manifest: excalidrawCode,
-    patchId: "8bee029d630bbe73e84f94920da9b49bfc5235c448fbe308f857eb6ee90d2a36",
+    patchId: "2a696b17c934e47bf6422aa2d670e0a5ba6cc07b1ff25f6f983545aff6522823",
     // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
     previousPatchIds: [
       "20efb4204e767e3bb67b712003367ef8965d416e8ca28de02126b9aff308432c",
+      "fc1406b5fb0bee6b9a0ac96935fa6db60835e2e13958a5496bc4de70d34f6ca0",
       "bb3d7338cd3e1b4b4f7be533424388bac334e0e4efbfbf8054b5be29569337fd",
       "f74358e3eb30edff7247060c02c713f7d6e63e9948c71a5d441d241de8974036",
       "a63a674b14e41c7c363581b41d30dd16c3c90ddf11a6cb57a9c53cd0f819f57a",
       "ade33260fb671e128c140f5b56db8e8dbc37e0e8d75623a719fe5756434c41b4",
       "73312445e81b837a70ae122dabf36f4543b446336971ae91013282f8d7e3b3fc",
+      "8bee029d630bbe73e84f94920da9b49bfc5235c448fbe308f857eb6ee90d2a36",
       "9bfef3c808bec927b1b8bd281eaa7f0e46f916dd6788c4c099884bc583796769",
+      "732bcd467289dfd3bcc15cd9da3dd72d01d572e4f0e02d062f9abd8c52922836",
     ],
   },
   "excalidraw-dark": {
     manifest: excalidrawDark,
     patchId: "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
+  },
+  "excalidraw-slides": {
+    manifest: excalidrawSlides,
+    patchId: "6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

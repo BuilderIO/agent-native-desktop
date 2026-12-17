@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { afterEach, beforeEach } from "vite-plus/test";
 import * as NodeEvents from "node:events";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -32,6 +33,7 @@ function layerElectronApp(
   exit: (code: number) => Effect.Effect<void> = () => Effect.void,
   relaunch: (options: Electron.RelaunchOptions) => Effect.Effect<void> = () => Effect.void,
   onListener?: (eventName: string) => void,
+  whenReady: Effect.Effect<void> = Effect.void,
 ) {
   const registerListener = (eventName: string, listener: (...args: readonly unknown[]) => void) =>
     Effect.acquireRelease(
@@ -50,7 +52,7 @@ function layerElectronApp(
     name: Effect.succeed("Agent-Native"),
     systemLocale: Effect.succeed("en-US"),
     preferredSystemLanguages: Effect.succeed(["en-US"]),
-    whenReady: Effect.void,
+    whenReady,
     wasOpenedAtLogin: Effect.succeed(false),
     requestSingleInstanceLock: Effect.succeed(true),
     quit,
@@ -151,6 +153,19 @@ const useQuitOwner = (owner: Parameters<typeof setQuitConfirmation>[0]) =>
     Effect.sync(() => setQuitConfirmation(owner)),
     (release) => Effect.sync(release),
   );
+
+// Registering takes SIGINT and SIGTERM over for the lifecycle; give the test runner's own back.
+const signalListeners = new Map<NodeJS.Signals, Array<(...args: Array<unknown>) => void>>();
+beforeEach(() => {
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    signalListeners.set(signal, process.rawListeners(signal) as Array<() => void>);
+});
+afterEach(() => {
+  for (const [signal, listeners] of signalListeners) {
+    process.removeAllListeners(signal);
+    for (const listener of listeners) process.on(signal, listener);
+  }
+});
 
 describe("DesktopLifecycle", () => {
   it.effect("keeps the backend alive and asks again after a guest vetoes confirmed quit", () =>
@@ -471,6 +486,143 @@ describe("DesktopLifecycle", () => {
         }),
       ).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect("destroys windows before a SIGTERM quit so no window close can veto it", () =>
+    Effect.gen(function* () {
+      const shutdownRequested = yield* Deferred.make<void>();
+      const allowShutdown = yield* Deferred.make<void>();
+      const quitRequested = yield* Deferred.make<void>();
+      const events: string[] = [];
+
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            new Map(),
+            Effect.sync(() => {
+              events.push("quit");
+            }).pipe(Effect.andThen(Deferred.succeed(quitRequested, undefined)), Effect.asVoid),
+            (code) =>
+              Effect.sync(() => {
+                events.push(`exit ${code}`);
+              }),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(
+          layerElectronWindow(
+            Effect.sync(() => {
+              events.push("destroy");
+            }),
+          ),
+        ),
+        Layer.provideMerge(
+          layerDesktopWindow({
+            flushMainWindowBounds: Effect.sync(() => {
+              events.push("flush");
+            }),
+          }),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "darwin",
+            isDevelopment: false,
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(DesktopShutdown.DesktopShutdown, {
+            request: Effect.sync(() => {
+              events.push("request");
+            }).pipe(Effect.andThen(Deferred.succeed(shutdownRequested, undefined)), Effect.asVoid),
+            awaitRequest: Deferred.await(shutdownRequested),
+            markComplete: Deferred.succeed(allowShutdown, undefined).pipe(Effect.asVoid),
+            awaitComplete: Deferred.await(allowShutdown),
+            isComplete: Deferred.isDone(allowShutdown),
+          }),
+        ),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const before = new Set(process.listeners("SIGTERM"));
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          const sigterm = process.listeners("SIGTERM").find((listener) => !before.has(listener));
+          assert.isDefined(sigterm);
+
+          sigterm?.("SIGTERM");
+          yield* Deferred.await(shutdownRequested);
+          yield* Deferred.succeed(allowShutdown, undefined);
+          yield* Deferred.await(quitRequested);
+
+          assert.deepEqual(events, ["flush", "destroy", "request", "quit"]);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "takes SIGTERM and SIGINT back from Electron once it is ready, as their only listeners",
+    () =>
+      Effect.gen(function* () {
+        const ready = yield* Deferred.make<void>();
+        const layer = DesktopLifecycle.layer.pipe(
+          Layer.provideMerge(
+            layerElectronApp(
+              new Map(),
+              Effect.void,
+              () => Effect.void,
+              undefined,
+              undefined,
+              Deferred.await(ready),
+            ),
+          ),
+          Layer.provideMerge(layerElectronTheme),
+          Layer.provideMerge(layerElectronWindow()),
+          Layer.provideMerge(layerDesktopWindow()),
+          Layer.provideMerge(
+            Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+              platform: "darwin",
+              isDevelopment: false,
+            } as DesktopEnvironment.DesktopEnvironment["Service"]),
+          ),
+          Layer.provideMerge(DesktopShutdown.layer),
+          Layer.provideMerge(DesktopState.layer),
+        );
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            // Stands in for NodeRuntime.runMain's listener, which is added before the app starts.
+            const earlier = () => undefined;
+            process.on("SIGTERM", earlier);
+            process.on("SIGINT", earlier);
+            yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+            const ours = (signal: NodeJS.Signals) =>
+              process.listeners(signal).filter((listener) => listener !== earlier);
+            // Electron installs its handler while starting, so taking the signals back must wait.
+            yield* Effect.yieldNow;
+            assert.include(process.listeners("SIGTERM"), earlier);
+
+            // SIGTERM is the last signal it adds back.
+            const retaken = Promise.withResolvers<void>();
+            const watch = (eventName: string | symbol) => {
+              if (eventName === "SIGTERM") retaken.resolve();
+            };
+            process.on("newListener", watch);
+            yield* Deferred.succeed(ready, undefined);
+            yield* Effect.promise(() => retaken.promise);
+            process.off("newListener", watch);
+
+            for (const signal of ["SIGTERM", "SIGINT"] as const) {
+              assert.lengthOf(process.listeners(signal), 1, signal);
+              assert.deepEqual(process.listeners(signal), ours(signal), signal);
+            }
+          }),
+        ).pipe(Effect.provide(layer));
+        // Closing the app scope still removes them, so a later signal gets its default action.
+        assert.lengthOf(process.listeners("SIGTERM"), 0);
+        assert.lengthOf(process.listeners("SIGINT"), 0);
+      }),
   );
 
   it.effect("relaunches without the app link that launched it", () =>
