@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 0000000..5039efb
+index 000000000..3b43e7b72
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,262 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -12,6 +12,8 @@ index 0000000..5039efb
 +  CODE_LANGUAGES,
 +  createCodeWindowElements,
 +  CODE_WINDOW_PALETTE_INSET,
++  CODE_WINDOW_RIGHT_INSET,
++  CODE_WINDOW_TOOLBAR_INSET,
 +  findClearCodeWindowPosition,
 +  findSelectedCodeWindow,
 +  updateCodeWindowElements,
@@ -55,14 +57,22 @@ index 0000000..5039efb
 +    const inset = app.device.editor.isMobile
 +      ? 0
 +      : CODE_WINDOW_PALETTE_INSET / zoom;
++    // The top toolbar and the right tool strip stay clear at every width.
++    const top = CODE_WINDOW_TOOLBAR_INSET / zoom;
++    const right = CODE_WINDOW_RIGHT_INSET / zoom;
 +    const viewport = {
 +      x: topLeft.x + inset,
-+      y: topLeft.y,
-+      width: appState.width / zoom - inset,
-+      height: appState.height / zoom,
++      y: topLeft.y + top,
++      width: appState.width / zoom - inset - right,
++      height: appState.height / zoom - top,
 +    };
 +    // A narrow window shrinks to stay readable instead of spilling out of the view.
-+    const width = Math.round(Math.min(620, Math.max(320, viewport.width - 48)));
++    const width = Math.round(
++      Math.min(
++        620,
++        Math.max(Math.min(320, viewport.width), viewport.width - 48),
++      ),
++    );
 +    const center = {
 +      x: viewport.x + viewport.width / 2,
 +      y: viewport.y + viewport.height / 2,
@@ -257,12 +267,12 @@ index 0000000..5039efb
 +  },
 +});
 diff --git a/packages/excalidraw/actions/index.ts b/packages/excalidraw/actions/index.ts
-index a556bfb..c539186 100644
+index a556bfbea..c539186f0 100644
 --- a/packages/excalidraw/actions/index.ts
 +++ b/packages/excalidraw/actions/index.ts
 @@ -90,3 +90,9 @@ export { actionToggleLinearEditor } from "./actionLinearEditor";
  export { actionToggleSearchMenu } from "./actionToggleSearchMenu";
-
+ 
  export { actionToggleCropEditor } from "./actionCropEditor";
 +export {
 +  actionInsertCodeWindow,
@@ -271,7 +281,7 @@ index a556bfb..c539186 100644
 +  actionToggleCodeWindowTheme,
 +} from "./actionCodeWindow";
 diff --git a/packages/excalidraw/actions/types.ts b/packages/excalidraw/actions/types.ts
-index 71ac9f4..576856a 100644
+index 71ac9f4ab..576856af0 100644
 --- a/packages/excalidraw/actions/types.ts
 +++ b/packages/excalidraw/actions/types.ts
 @@ -138,7 +138,11 @@ export type ActionName =
@@ -284,11 +294,11 @@ index 71ac9f4..576856a 100644
 +  | "codeWindowLanguage"
 +  | "toggleCodeWindowTrafficLights"
 +  | "toggleCodeWindowTheme";
-
+ 
  export type PanelComponentProps = {
    elements: readonly ExcalidrawElement[];
 diff --git a/packages/excalidraw/components/Actions.tsx b/packages/excalidraw/components/Actions.tsx
-index cd9120f..5367656 100644
+index cd9120fbc..536765600 100644
 --- a/packages/excalidraw/components/Actions.tsx
 +++ b/packages/excalidraw/components/Actions.tsx
 @@ -21,6 +21,9 @@ import type { AppClassProperties, AppProps, UIAppState, Zoom } from "../types";
@@ -324,7 +334,7 @@ index cd9120f..5367656 100644
  }) => {
    const [isExtraToolsMenuOpen, setIsExtraToolsMenuOpen] = useState(false);
 +  const actionManager = useExcalidrawActionManager();
-
+ 
    const frameToolSelected = activeTool.type === "frame";
    const laserToolSelected = activeTool.type === "laser";
 @@ -336,6 +351,15 @@ export const ShapesSwitcher = ({
@@ -341,10 +351,10 @@ index cd9120f..5367656 100644
 +        onClick={() => actionManager.executeAction(actionInsertCodeWindow)}
 +      />
        <div className="App-toolbar__divider" />
-
+ 
        <DropdownMenu open={isExtraToolsMenuOpen}>
 diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
-index cf2ef3c..c5a44e5 100644
+index 70c4d3d63..92aff2764 100644
 --- a/packages/excalidraw/components/App.tsx
 +++ b/packages/excalidraw/components/App.tsx
 @@ -1,5 +1,6 @@
@@ -362,7 +372,7 @@ index cf2ef3c..c5a44e5 100644
    actionLink,
    actionToggleElementLock,
    actionToggleLinearEditor,
-@@ -3900,7 +3902,12 @@ class App extends React.Component<AppProps, AppState> {
+@@ -3891,7 +3893,12 @@ class App extends React.Component<AppProps, AppState> {
         */
        captureUpdate?: SceneData["captureUpdate"];
      }) => {
@@ -376,7 +386,7 @@ index cf2ef3c..c5a44e5 100644
  
        if (
          sceneData.captureUpdate &&
-@@ -4850,25 +4857,64 @@ class App extends React.Component<AppProps, AppState> {
+@@ -4851,25 +4858,64 @@ class App extends React.Component<AppProps, AppState> {
      const elementsMap = this.scene.getElementsMapIncludingDeleted();
  
      const updateElement = (nextOriginalText: string, isDeleted: boolean) => {
@@ -459,7 +469,7 @@ index cf2ef3c..c5a44e5 100644
      };
  
      textWysiwyg({
-@@ -10897,6 +10943,7 @@ class App extends React.Component<AppProps, AppState> {
+@@ -10930,6 +10976,7 @@ class App extends React.Component<AppProps, AppState> {
        actionBindText,
        actionWrapTextInContainer,
        actionUngroup,
@@ -469,10 +479,10 @@ index cf2ef3c..c5a44e5 100644
        CONTEXT_MENU_SEPARATOR,
 diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts
 new file mode 100644
-index 0000000..946f439
+index 000000000..8eac9a07b
 --- /dev/null
 +++ b/packages/excalidraw/element/codeWindow.ts
-@@ -0,0 +1,1210 @@
+@@ -0,0 +1,1213 @@
 +import { FONT_FAMILY, SVG_NS } from "../constants";
 +import { arrayToMap, getFontFamilyString, getFontString } from "../utils";
 +import { newElement, newTextElement } from "./newElement";
@@ -1622,6 +1632,9 @@ index 0000000..946f439
 +
 +// The left properties palette: 1rem from the edge, 12.5rem wide, and a 1rem gap.
 +export const CODE_WINDOW_PALETTE_INSET = 232;
++// The top toolbar (1rem from the top, about 3.5rem tall, plus a gap) and the right tool strip.
++export const CODE_WINDOW_TOOLBAR_INSET = 88;
++export const CODE_WINDOW_RIGHT_INSET = 72;
 +const PLACEMENT_GAP = 24;
 +const PLACEMENT_STEP = 40;
 +
@@ -1684,7 +1697,7 @@ index 0000000..946f439
 +  return { x: preferred.x, y: Math.round(maxY + PLACEMENT_GAP * 2) };
 +};
 diff --git a/packages/excalidraw/element/textElement.ts b/packages/excalidraw/element/textElement.ts
-index de948d9..7183cda 100644
+index de948d9ce..7183cda9e 100644
 --- a/packages/excalidraw/element/textElement.ts
 +++ b/packages/excalidraw/element/textElement.ts
 @@ -29,6 +29,17 @@ import {
@@ -1769,7 +1782,7 @@ index de948d9..7183cda 100644
  };
  
 diff --git a/packages/excalidraw/locales/en.json b/packages/excalidraw/locales/en.json
-index f14b797..3aceeb7 100644
+index f14b79705..3aceeb715 100644
 --- a/packages/excalidraw/locales/en.json
 +++ b/packages/excalidraw/locales/en.json
 @@ -94,6 +94,10 @@
@@ -1792,7 +1805,7 @@ index f14b797..3aceeb7 100644
      "embeddable": "Web Embed",
      "laser": "Laser pointer",
 diff --git a/packages/excalidraw/renderer/renderElement.ts b/packages/excalidraw/renderer/renderElement.ts
-index d93469c..feeb283 100644
+index d93469c2d..feeb283ad 100644
 --- a/packages/excalidraw/renderer/renderElement.ts
 +++ b/packages/excalidraw/renderer/renderElement.ts
 @@ -59,6 +59,12 @@ import { LinearElementEditor } from "../element/linearElementEditor";
@@ -1863,7 +1876,7 @@ index d93469c..feeb283 100644
          context.restore();
          if (shouldTemporarilyAttach) {
 diff --git a/packages/excalidraw/renderer/staticSvgScene.ts b/packages/excalidraw/renderer/staticSvgScene.ts
-index b14faf7..35628e3 100644
+index b14faf7f4..35628e3d0 100644
 --- a/packages/excalidraw/renderer/staticSvgScene.ts
 +++ b/packages/excalidraw/renderer/staticSvgScene.ts
 @@ -30,6 +30,12 @@ import type {
@@ -1964,7 +1977,7 @@ index b14faf7..35628e3 100644
  
          const g = maybeWrapNodesInFrameClipPath(
 diff --git a/packages/excalidraw/element/textWysiwyg.tsx b/packages/excalidraw/element/textWysiwyg.tsx
-index a757086..e5666c0 100644
+index a7570862d..e5666c022 100644
 --- a/packages/excalidraw/element/textWysiwyg.tsx
 +++ b/packages/excalidraw/element/textWysiwyg.tsx
 @@ -27,10 +27,11 @@ import {
@@ -2015,16 +2028,20 @@ index a757086..e5666c0 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 0000000..5ed88fd
+index 000000000..a346e35c3
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,339 @@
 +import React from "react";
 +import { Excalidraw } from "../index";
 +import { KEYS } from "../keys";
 +import { CaptureUpdateAction } from "../store";
 +import { actionInsertCodeWindow } from "../actions/actionCodeWindow";
-+import { createCodeWindowElements } from "../element/codeWindow";
++import {
++  CODE_WINDOW_RIGHT_INSET,
++  CODE_WINDOW_TOOLBAR_INSET,
++  createCodeWindowElements,
++} from "../element/codeWindow";
 +import { mutateElement, newElementWith } from "../element/mutateElement";
 +import { handleBindTextResize } from "../element/textElement";
 +import { API } from "./helpers/api";
@@ -2139,9 +2156,14 @@ index 0000000..5ed88fd
 +  it("centers the window in the area right of the palette on an empty board", () => {
 +    const box = insertCodeWindow();
 +    const center = sceneCenter();
-+    // The palette takes the left 232px, so the clear area's center sits half of that to the right.
++    // The palette takes the left 232px and the tool strip the right 72px, so the clear area's
++    // center sits half the difference to the right.
 +    expect(
-+      Math.abs(box.x + box.width / 2 - (center.x + 232 / 2)),
++      Math.abs(
++        box.x +
++          box.width / 2 -
++          (center.x + (232 - CODE_WINDOW_RIGHT_INSET) / 2),
++      ),
 +    ).toBeLessThanOrEqual(1);
 +    expect(box.width).toBe(620);
 +  });
@@ -2215,10 +2237,63 @@ index 0000000..5ed88fd
 +    API.setElements([art]);
 +    const box = insertCodeWindow();
 +    expect(box.width).toBeLessThanOrEqual(390 - 48);
-+    expect(box.width).toBeGreaterThanOrEqual(320);
++    expect(box.width).toBeGreaterThanOrEqual(300);
 +    expect(overlaps(box, art)).toBe(false);
 +    expect(box.x).toBeGreaterThanOrEqual(-h.state.scrollX);
-+    expect(box.x + box.width).toBeLessThanOrEqual(-h.state.scrollX + 390);
++    expect(box.x + box.width).toBeLessThanOrEqual(
++      -h.state.scrollX + 390 - CODE_WINDOW_RIGHT_INSET,
++    );
++  });
++
++  describe("under the top toolbar and beside the right tool strip", () => {
++    const narrow = () => {
++      act(() => {
++        h.setState({ width: 484, height: 700 });
++      });
++      h.app.device = {
++        ...h.app.device,
++        editor: { ...h.app.device.editor, isMobile: true },
++      };
++    };
++
++    it("starts below the toolbar and ends before the tool strip when the center and below are busy", () => {
++      narrow();
++      const left = -h.state.scrollX;
++      const top = -h.state.scrollY;
++      // Art fills the center and everything below it; only the top strip is free.
++      const art = API.createElement({
++        type: "rectangle",
++        x: left,
++        y: top + 300,
++        width: 484,
++        height: 2000,
++      });
++      API.setElements([art]);
++      const before = { x: art.x, y: art.y };
++      const box = insertCodeWindow();
++      expect(box.y).toBeGreaterThanOrEqual(top + CODE_WINDOW_TOOLBAR_INSET);
++      expect(box.x + box.width).toBeLessThanOrEqual(
++        left + 484 - CODE_WINDOW_RIGHT_INSET,
++      );
++      expect(box.x).toBeGreaterThanOrEqual(left);
++      expect(overlaps(box, art)).toBe(false);
++      const kept = h.elements.find((element) => element.id === art.id)!;
++      expect([kept.x, kept.y]).toEqual([before.x, before.y]);
++    });
++
++    it("keeps the insets on an empty narrow board and scales them with zoom", () => {
++      narrow();
++      act(() => {
++        h.setState({ zoom: { value: 2 as NormalizedZoomValue } });
++      });
++      const box = insertCodeWindow();
++      const left = -h.state.scrollX;
++      const top = -h.state.scrollY;
++      expect(box.y).toBeGreaterThanOrEqual(top + CODE_WINDOW_TOOLBAR_INSET / 2);
++      expect(box.x + box.width).toBeLessThanOrEqual(
++        left + 484 / 2 - CODE_WINDOW_RIGHT_INSET / 2,
++      );
++    });
 +  });
 +
 +  it("goes below the drawing when art fills the whole view", () => {
@@ -2297,7 +2372,7 @@ index 0000000..5ed88fd
 +  });
 +});
 diff --git a/packages/excalidraw/element/textWysiwyg.test.tsx b/packages/excalidraw/element/textWysiwyg.test.tsx
-index 0842e30..d02da5e 100644
+index 0842e30fd..d02da5e43 100644
 --- a/packages/excalidraw/element/textWysiwyg.test.tsx
 +++ b/packages/excalidraw/element/textWysiwyg.test.tsx
 @@ -886,7 +886,7 @@ describe("textWysiwyg", () => {
