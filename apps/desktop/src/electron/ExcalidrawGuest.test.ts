@@ -1438,12 +1438,8 @@ it("brings a created batch into view without zooming in, and zooms out only to f
   ];
   let count = 0;
   const insert = vi.fn(
-    (options: {
-      elements: { x: number; y: number; width: number; height: number }[];
-      position: { clientX: number; clientY: number };
-    }) => {
-      for (const element of options.elements)
-        scene.push({ ...element, id: "new" + ++count, x: element.x, y: element.y });
+    (options: { elements: { x: number; y: number; width: number; height: number }[] }) => {
+      for (const element of options.elements) scene.push({ ...element, id: "new" + ++count });
     },
   );
   const scrollToContent = vi.fn();
@@ -1476,7 +1472,7 @@ it("brings a created batch into view without zooming in, and zooms out only to f
   });
   const marker = { drawingBatch: "fixture" };
   const paste = (box: { x: number; y: number; width: number; height: number }) =>
-    editor.addElementsFromPasteOrLibrary({
+    (editor.addElementsFromPasteOrLibrary as (options: object) => void)({
       elements: [{ type: "rectangle", ...box, customData: marker }],
       position: "cursor",
     });
