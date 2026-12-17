@@ -157,6 +157,52 @@ it("keeps a half-written, cleared or replaced screenshot away from review and pu
   expect(fake.requests).toEqual([]);
 });
 
+it("prevents overlapping private uploads and keeps listing edits through an offline retry", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+  const community = createCommunityApps(apps, noGitHub, fakes());
+  const uploads: CommunityRequest[] = [];
+  const started = Promise.withResolvers<void>();
+  const offline = Promise.withResolvers<never>();
+  const drafts = privateAppDrafts(apps, async (request) => {
+    uploads.push(request);
+    if (uploads.length === 1) {
+      started.resolve();
+      return offline.promise;
+    }
+    return { status: 200, json: { id: "retry", status: "pending" } };
+  });
+  const first = await community.preview(id);
+  const { digest } = await drafts.snapshot(id, first);
+  const pending = drafts.submit(id, first, digest);
+  await started.promise;
+  try {
+    await expect(drafts.submit(id, first, digest)).rejects.toThrow("already being submitted");
+    await NodeFSP.writeFile(
+      join(workspace, "listing.json"),
+      JSON.stringify({
+        name: "Weekly Planner",
+        description: first.description,
+      }),
+    );
+    await NodeFSP.writeFile(join(workspace, "tile-2.png"), image(64, 9));
+  } finally {
+    offline.reject(new Error("Offline"));
+    await expect(pending).rejects.toThrow("Offline");
+  }
+
+  const edited = await community.preview(id);
+  expect(edited.tiles[1]).not.toBe(first.tiles[1]);
+  await expect(drafts.submit(id, edited, digest)).rejects.toThrow("changed");
+  expect(uploads).toHaveLength(1);
+  const retry = await drafts.snapshot(id, edited);
+  await expect(drafts.submit(id, edited, retry.digest)).resolves.toMatchObject({
+    status: "pending",
+  });
+  expect(uploads).toHaveLength(2);
+  expect(uploads[1]?.body).toMatchObject({ name: "Weekly Planner", tiles: edited.tiles });
+});
+
 it("pushes only the saved snapshot and listing files, never the working tree", async () => {
   await using root = await temp();
   const { apps, id, workspace } = await setup(root.path);
