@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "openslide-comments",
+  "app": "openslide",
+  "title": "Slide comments",
+  "description": "Tag @Claude on a slide to get a second opinion on the headline or layout.",
+  "summary": "Ask @Claude about a slide.",
+  "base": "94bd950352398dff9066ef6962dc7b26428fdf9b",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview.webp",
+  "screenshots": ["assets/preview.webp"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Let me tag @Claude in a slide comment and receive a reply on that slide. Keep untagged comments local."
+  }
+}
