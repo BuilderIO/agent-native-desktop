@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 000000000..94d498f33
+index 000000000..874c03598
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,281 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -21,6 +21,7 @@ index 000000000..94d498f33
 +  type CodeLanguage,
 +} from "../element/codeWindow";
 +import { viewportCoordsToSceneCoords } from "../utils";
++import { Fonts } from "../fonts";
 +
 +export const CodeWindowIcon = (
 +  <svg
@@ -96,6 +97,22 @@ index 000000000..94d498f33
 +      position.x === preferred.x && position.y === preferred.y
 +        ? probe
 +        : createCodeWindowElements({ ...position, width });
++    // The code font may not be loaded yet, so the text was measured with a narrower fallback and
++    // would be clipped. Measure again once it loads, unless the person has already changed it.
++    const inserted = created.find((element) => element.type === "text");
++    const insertedCode =
++      inserted && inserted.type === "text" ? inserted.originalText : "";
++    void Fonts.loadElementsFonts(created).then(() => {
++      const current = app.scene.getNonDeletedElements();
++      const text = current.find((element) => element.id === inserted?.id);
++      if (!text || text.type !== "text" || text.originalText !== insertedCode) {
++        return;
++      }
++      app.updateScene({
++        elements: updateCodeWindowElements(current, containerId, {}),
++        captureUpdate: CaptureUpdateAction.NEVER,
++      });
++    });
 +    return {
 +      elements: syncInvalidIndices([...elements, ...created]),
 +      appState: {
@@ -356,7 +373,7 @@ index cd9120fbc..536765600 100644
  
        <DropdownMenu open={isExtraToolsMenuOpen}>
 diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
-index 70c4d3d63..92aff2764 100644
+index a063d1618..473725b10 100644
 --- a/packages/excalidraw/components/App.tsx
 +++ b/packages/excalidraw/components/App.tsx
 @@ -1,5 +1,6 @@
@@ -374,7 +391,7 @@ index 70c4d3d63..92aff2764 100644
    actionLink,
    actionToggleElementLock,
    actionToggleLinearEditor,
-@@ -3891,7 +3893,12 @@ class App extends React.Component<AppProps, AppState> {
+@@ -3901,7 +3903,12 @@ class App extends React.Component<AppProps, AppState> {
         */
        captureUpdate?: SceneData["captureUpdate"];
      }) => {
@@ -388,7 +405,7 @@ index 70c4d3d63..92aff2764 100644
  
        if (
          sceneData.captureUpdate &&
-@@ -4851,25 +4858,64 @@ class App extends React.Component<AppProps, AppState> {
+@@ -4872,25 +4879,64 @@ class App extends React.Component<AppProps, AppState> {
      const elementsMap = this.scene.getElementsMapIncludingDeleted();
  
      const updateElement = (nextOriginalText: string, isDeleted: boolean) => {
@@ -471,7 +488,7 @@ index 70c4d3d63..92aff2764 100644
      };
  
      textWysiwyg({
-@@ -10930,6 +10976,7 @@ class App extends React.Component<AppProps, AppState> {
+@@ -10951,6 +10997,7 @@ class App extends React.Component<AppProps, AppState> {
        actionBindText,
        actionWrapTextInContainer,
        actionUngroup,
@@ -2063,11 +2080,12 @@ index a7570862d..e5666c022 100644
        editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..c3741e2b8
+index 000000000..13f42c970
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,482 @@
+@@ -0,0 +1,530 @@
 +import React from "react";
++import { vi } from "vitest";
 +import { Excalidraw } from "../index";
 +import { KEYS } from "../keys";
 +import { CaptureUpdateAction } from "../store";
@@ -2083,11 +2101,12 @@ index 000000000..c3741e2b8
 +import { measureText } from "../element/textMeasurements";
 +import type { ExcalidrawTextElement } from "../element/types";
 +import { getFontString } from "../utils";
++import { Fonts } from "../fonts";
 +import { API } from "./helpers/api";
 +import { Keyboard } from "./helpers/ui";
 +import { getTextEditor, updateTextEditor } from "./queries/dom";
 +import type { NormalizedZoomValue } from "../types";
-+import { act, render, unmountComponent } from "./test-utils";
++import { act, render, unmountComponent, waitFor } from "./test-utils";
 +
 +unmountComponent();
 +
@@ -2228,6 +2247,52 @@ index 000000000..c3741e2b8
 +    Keyboard.redo();
 +    Keyboard.redo();
 +    expectTextAtMeasuredWidth();
++  });
++
++  it("measures the text again once the code font has loaded", async () => {
++    act(() => {
++      h.setState({ width: 1280, height: 800 });
++    });
++    API.setElements([]);
++    const loaded = Promise.withResolvers<FontFace[]>();
++    const spy = vi
++      .spyOn(Fonts, "loadElementsFonts")
++      .mockReturnValue(loaded.promise);
++    insertCodeWindow();
++    // Before the font loads the text is measured with a narrower fallback and would be clipped.
++    act(() => {
++      mutateElement(h.elements[1], { width: 100 });
++    });
++    loaded.resolve([]);
++    await waitFor(() => expect(h.elements[1].width).toBeGreaterThan(100));
++    expectTextAtMeasuredWidth();
++    spy.mockRestore();
++  });
++
++  it("leaves text the person already changed alone when the font loads", async () => {
++    act(() => {
++      h.setState({ width: 1280, height: 800 });
++    });
++    API.setElements([]);
++    const loaded = Promise.withResolvers<FontFace[]>();
++    const spy = vi
++      .spyOn(Fonts, "loadElementsFonts")
++      .mockReturnValue(loaded.promise);
++    insertCodeWindow();
++    const edited = "const edited = true;";
++    act(() => {
++      mutateElement(h.elements[1], {
++        text: edited,
++        originalText: edited,
++        width: 77,
++      });
++    });
++    loaded.resolve([]);
++    await act(async () => {
++      await loaded.promise;
++    });
++    expect(h.elements[1].width).toBe(77);
++    spy.mockRestore();
 +  });
 +
 +  it("keeps light editor text on the dark code panel without a second inversion", async () => {
