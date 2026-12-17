@@ -1,5 +1,6 @@
 import {
   AppAcquireRequest,
+  AppImportRequest,
   AppAcquireResult,
   EditorChartReadResult,
   EditorBackgroundRequest,
@@ -441,6 +442,18 @@ const AppGetTool = Tool.make("agent_native_app_get", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
+  ...shared,
+  description:
+    "Import a GitHub repository as a local app, exactly like Import from GitHub in the launcher: same agent setup, progress, retry and error text. Use when asked to import, add or build an app from a GitHub repo (owner/repo). For catalog apps use agent_native_app_get. Reports opened (the import agent started), unavailable or failed with the dialog's own error; on failed the dialog stays open with Retry.",
+  parameters: Schema.Struct({ repo: AppImportRequest.fields.repo }),
+  success: AppAcquireResult,
+})
+  .annotate(Tool.Title, "Import app from GitHub")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const AgentNativeAppsToolkit = Toolkit.make(
   CreateContentTool,
   GitContextTool,
@@ -455,6 +468,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppCallTool,
   AppOpenTool,
   AppGetTool,
+  AppImportGithubTool,
 );
 
 // Its own toolkit, registered outside `layerTools` like `tool_search`: only the chat a PostHog

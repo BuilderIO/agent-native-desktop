@@ -25,12 +25,14 @@ export function AppGet({
   installed,
   actionLabel,
   busyAppId,
+  prominent = false,
 }: {
   app: ArtcraftApp;
   reviewed: ReviewedMods;
   installed: boolean;
   actionLabel: string;
   busyAppId: string | null;
+  prominent?: boolean;
 }) {
   const gt = useGT();
   const progress = useGetStage(app.id);
@@ -77,6 +79,7 @@ export function AppGet({
       ) : (
         <StoreActionButton
           installed={installed}
+          prominent={prominent}
           disabled={!!busyAppId}
           aria-label={gt("{action} {name}", { action: actionLabel, name: app.name })}
           onClick={start}
