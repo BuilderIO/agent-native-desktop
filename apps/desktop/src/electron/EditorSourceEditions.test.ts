@@ -3697,34 +3697,85 @@ it("stops a prepared build before the disk fills, removing only its own output",
   expect((await fixture.mgr.status(fixture.id)).previewing).toBeFalsy();
 });
 
-it("stops cold setup tools before the disk fills and leaves no partial checkout", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-cold-"));
-  const harness = await createTestHarness(tmp.path);
+// A git whose fetch starts a writer that outlives its parent shell unless the whole process group
+// is stopped. The writer lets go of the output pipes, so the fetch returns as soon as git is gone.
+async function fetchWithWriter(dir: string, then = "wait") {
   const realGit = (await execFile("which", ["git"])).stdout.trim();
-  const pidFile = NodePath.join(tmp.path, "fetch.pid");
-  // A fetch that keeps writing until it is stopped.
+  const pidFile = NodePath.join(dir, "fetch.pid");
   await NodeFSP.writeFile(
-    NodePath.join(tmp.path, "bin/git"),
-    `#!/bin/sh\ncase " $* " in *" fetch "*) sleep 30 & echo $! > "${pidFile}"; wait;; esac\nexec "${realGit}" "$@"\n`,
+    NodePath.join(dir, "bin/git"),
+    `#!/bin/sh\ncase " $* " in *" fetch "*) /bin/sleep 600 >/dev/null 2>&1 & echo $! > "${pidFile}"; ${then};; esac\nexec "${realGit}" "$@"\n`,
     { mode: 0o755 },
   );
-  // Space starts running out once the fetch is writing.
   const fetching = () =>
     NodeFSP.access(pidFile).then(
       () => true,
       () => false,
     );
+  const writer = async () => Number(await NodeFSP.readFile(pidFile, "utf8"));
+  return { fetching, writer };
+}
+
+const isGone = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+};
+
+it("stops cold setup tools before the disk fills and leaves no partial checkout", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-cold-"));
+  const harness = await createTestHarness(tmp.path);
+  const fetch = await fetchWithWriter(tmp.path);
+  // Space starts running out once the fetch is writing.
   const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
-    freeBytes: async () => ((await fetching()) ? BUILD_DISK_FLOOR - 1 : 64 * 1024 ** 3),
+    freeBytes: async () => ((await fetch.fetching()) ? BUILD_DISK_FLOOR - 1 : 64 * 1024 ** 3),
     diskPollMs: 10,
   });
   await mgr.ensureTools("figcraft", async () => true);
-  // The fetch sleeps 30 seconds unless the guard stops its process group.
   await expect(mgr.prepare("figcraft")).rejects.toBeInstanceOf(BuildDiskSpaceError);
-  const writer = Number(await NodeFSP.readFile(pidFile, "utf8"));
-  await vi.waitFor(() => expect(() => process.kill(writer, 0)).toThrow());
+  const writer = await fetch.writer();
+  await vi.waitFor(() => expect(isGone(writer)).toBe(true));
   const appDir = NodePath.join(tmp.path, "store", "figcraft");
   expect((await NodeFSP.readdir(appDir)).filter((name) => name.startsWith("fetch-"))).toEqual([]);
+  expect((await mgr.status("figcraft")).prepared).toBeFalsy();
+});
+
+it("stops every process a build started when Desktop stops its builds", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-quit-"));
+  const harness = await createTestHarness(tmp.path);
+  const fetch = await fetchWithWriter(tmp.path);
+  const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 10,
+  });
+  await mgr.ensureTools("figcraft", async () => true);
+  const preparing = mgr.prepare("figcraft");
+  await vi.waitFor(async () => expect(await fetch.fetching()).toBe(true));
+  const writer = await fetch.writer();
+  mgr.stopBuilds();
+  await expect(preparing).rejects.toThrow();
+  await vi.waitFor(() => expect(isGone(writer)).toBe(true));
+  expect((await mgr.status("figcraft")).prepared).toBeFalsy();
+});
+
+it("stops a tool that ignores SIGTERM and floods its output, along with everything it started", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "flood-"));
+  const harness = await createTestHarness(tmp.path);
+  const fetch = await fetchWithWriter(
+    tmp.path,
+    "trap '' TERM; /usr/bin/head -c 30000000 /dev/zero; wait",
+  );
+  const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 10,
+  });
+  await mgr.ensureTools("figcraft", async () => true);
+  await expect(mgr.prepare("figcraft")).rejects.toThrow("git printed more output than it may.");
+  const writer = await fetch.writer();
+  await vi.waitFor(() => expect(isGone(writer)).toBe(true));
   expect((await mgr.status("figcraft")).prepared).toBeFalsy();
 });
 
