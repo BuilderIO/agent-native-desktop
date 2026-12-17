@@ -472,6 +472,25 @@ const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
+  ...shared,
+  description:
+    'Reopen an app from Recent exactly like clicking it in the sidebar: same chat, same app, same saved work. Use for asks like "open my drawing again" or "go back to my photo edit": pass the person\'s words as query. Never list files, run ls or ask for a link instead. If status is choose, ask which one in a sentence, then call again with the chosen id. If none, say nothing in Recent matches; for an app that was never opened use agent_native_app_get.',
+  parameters: Schema.Struct({
+    query: Schema.optional(
+      Schema.String.annotate({ description: 'What the person called it, such as "my drawing".' }),
+    ),
+    id: Schema.optional(
+      Schema.String.annotate({ description: "An id from a previous choose result." }),
+    ),
+  }),
+  success: AppAcquireResult,
+})
+  .annotate(Tool.Title, "Open from Recent")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const DBeaverScriptTool = Tool.make("agent_native_dbeaver_script", {
   ...shared,
   description:
@@ -503,6 +522,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppOpenTool,
   AppGetTool,
   AppImportGithubTool,
+  AppOpenRecentTool,
   DBeaverScriptTool,
 );
 

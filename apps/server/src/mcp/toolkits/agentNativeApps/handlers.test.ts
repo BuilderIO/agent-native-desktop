@@ -935,6 +935,46 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("reopens a Recent item by description through the launcher and relays choices", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const reopened = yield* call("agent_native_app_open_recent", {
+            query: "Open my drawing again",
+          });
+          expect(reopened.structuredContent).toMatchObject({ status: "opened" });
+          expect(text(reopened)).toContain("Excalidraw is open.");
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            input: { operation: "openRecentApp", query: "Open my drawing again" },
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", detail: "Excalidraw" }) },
+    ).pipe(
+      Effect.andThen(
+        run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              const result = yield* call("agent_native_app_open_recent", { query: "drawing" });
+              expect(result.structuredContent).toMatchObject({
+                status: "choose",
+                choices: [{ id: "a", name: "Excalidraw" }],
+              });
+            }),
+          [],
+          undefined,
+          {
+            paneResponse: () => ({ status: "choose", choices: [{ id: "a", name: "Excalidraw" }] }),
+          },
+        ),
+      ),
+    ),
+  );
+
   it.effect("does not claim an edit from an unavailable or unverified guest", () =>
     run(["preview"], (call) =>
       Effect.gen(function* () {
