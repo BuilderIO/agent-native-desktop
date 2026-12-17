@@ -1205,3 +1205,42 @@ it("publishes only a real AppFlowy edition, retries and opens it again after res
   ]);
   expect(saved().recent).toEqual([app.id]);
 });
+
+it("counts a reloaded change as loaded only after its frame paints, never in a closed tab", async () => {
+  setup();
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  await library.acquire(app, "open");
+  const untrack = library.trackFramePaint(app.id);
+  try {
+    // Slow paint: the reload cleared pending, but the new frame has not reached the screen.
+    library.noteModChanges([{ appId: app.id, id: "slow" }]);
+    let loaded: boolean | undefined;
+    void library.waitForModLoaded("slow", 15_000).then((value) => (loaded = value));
+    library.setTabEdition(app.id, url);
+    await Promise.resolve();
+    expect(loaded).toBeUndefined();
+    library.noteFramePainted(app.id, "https://other.example/");
+    await Promise.resolve();
+    expect(loaded).toBeUndefined();
+    library.noteFramePainted(app.id, url);
+    await vi.waitFor(() => expect(loaded).toBe(true));
+
+    // A staged swap already showed the new frame.
+    library.noteModChanges([{ appId: app.id, id: "staged" }]);
+    const staged = library.waitForModLoaded("staged", 15_000);
+    library.setTabEdition(app.id, url, undefined, true);
+    await expect(staged).resolves.toBe(true);
+
+    // Closing the tab drops the change: nothing shows it.
+    library.noteModChanges([{ appId: app.id, id: "closed" }]);
+    const closed = library.waitForModLoaded("closed", 15_000);
+    library.setTabEdition(app.id, url);
+    library.closeEditor(app.id);
+    await expect(closed).resolves.toBe(false);
+    await expect(library.waitForModLoaded("closed", 15_000)).resolves.toBe(false);
+  } finally {
+    untrack();
+  }
+});
