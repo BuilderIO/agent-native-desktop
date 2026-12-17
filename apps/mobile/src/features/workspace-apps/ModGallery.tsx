@@ -1,3 +1,4 @@
+import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
@@ -69,7 +70,7 @@ export function ModGallery({
     setCreating(false);
     navigation.navigate("NewTaskProject", { prompt });
   };
-  const mail = gt("Mail");
+  const mail = firstPartyAppName("mail-2", gt("Mail"));
   const features = [
     {
       key: "priority",
@@ -82,7 +83,7 @@ export function ModGallery({
     {
       key: "sidebar",
       app: "t3",
-      name: "T3",
+      name: T3_APP_NAME,
       art: sidebar,
       title: gt("Simple Sidebar"),
       summary: gt("Fit more chats and keep approvals in view."),
@@ -90,7 +91,7 @@ export function ModGallery({
     {
       key: "feed",
       app: "team-chat",
-      name: gt("Team Chat"),
+      name: firstPartyAppName("slack-2", gt("Team Chat")),
       art: feed,
       title: gt("Priority Feed"),
       summary: gt("Sort unread team activity by importance."),
@@ -106,7 +107,7 @@ export function ModGallery({
     {
       key: "follow",
       app: "tasks",
-      name: gt("Tasks"),
+      name: firstPartyAppName("tasks-2", gt("Tasks")),
       art: follow,
       title: gt("Meeting Follow-ups"),
       summary: gt("Turn meeting notes into tasks."),
@@ -114,7 +115,7 @@ export function ModGallery({
     {
       key: "picker",
       app: "t3",
-      name: "T3",
+      name: T3_APP_NAME,
       art: picker,
       title: gt("Browser Element Picker"),
       summary: gt("Point to a page element in chat."),
@@ -265,7 +266,7 @@ export function ModGallery({
                   )
                 : detail.app === "t3"
                   ? gt(
-                      "On your Mac, open T3 in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
+                      "On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
                     )
                   : gt(
                       "In Agent-Native on your Mac, open Mod Store and choose {app} to review or manage this feature.",

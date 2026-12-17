@@ -9,6 +9,11 @@ import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
+import {
+  composerDraftHasUserContent,
+  getComposerDraftState,
+  useComposerDraftStore,
+} from "../composerDraftStore";
 import { m } from "../i18n/messages";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { focusPanelTerminalAfterClose } from "../lib/terminalFocus";
@@ -75,7 +80,15 @@ export function useRightPanelSurfaceClose(input: {
       // its parent's work, and an unlisted side chat is already deleted.
       readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId))?.lineage.sideChat ===
         true &&
-      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
+      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) &&
+      // An unsent draft or attachment lives only in this browser, so the server cannot tell the
+      // side chat is in use. Keep it until the person sends or discards the draft.
+      !composerDraftHasUserContent(
+        getComposerDraftState(
+          useComposerDraftStore.getState(),
+          scopeThreadRef(ref.environmentId, surface.threadId),
+        ),
+      )
     ) {
       // The server keeps a side chat with a run or message. Reopen skips one it deleted.
       void deleteThread({

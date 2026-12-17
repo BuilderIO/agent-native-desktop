@@ -82,7 +82,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.4.0",
     source: "https://github.com/ghostty-org/ghostty",
     website: "https://ghostty.org/",
-    summary: msg("Run a fast native macOS terminal with an isolated Agent Native config."),
+    summary: msg("Run a fast native macOS terminal with an isolated Agent-Native config."),
     category: msg("Developer tools"),
     storeEnabled: false,
     mods: [

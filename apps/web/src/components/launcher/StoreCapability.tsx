@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -79,11 +80,11 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         );
       case "zed":
         return gt(
-          "Zed opens in its own native window with an isolated Agent Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.",
+          "Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.",
         );
       case "ghostty":
         return gt(
-          "Ghostty opens in its own native window with an isolated Agent Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
+          "Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
         );
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
@@ -115,7 +116,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "editor":
         if ("id" in app && app.id === t3App.id)
           return gt(
-            "The embedded T3 uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            "The embedded {appName} uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            { appName: T3_APP_NAME },
           );
         if ("id" in app && app.id === "opencode")
           return gt("OpenCode runs a local server and web client with a separate profile.");

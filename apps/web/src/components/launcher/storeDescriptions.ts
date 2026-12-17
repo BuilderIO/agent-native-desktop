@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
@@ -21,7 +22,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Keep project knowledge together. Find a note when you need the context behind a decision and revisit related ideas.",
   ),
   "browser-element-picker": msg(
-    "Open the browser beside a T3 chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.",
+    "Open the browser beside a {appName} chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.",
   ),
   "simple-sidebar": msg(
     "Keep pinned chats in place as new messages arrive. Scan the sidebar for replies and open the conversation you want to continue.",
@@ -75,7 +76,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
   "super-productivity": msg(
-    "Super Productivity is an open-source to-do list, time tracker and daily planner that keeps your tasks in local browser storage with no account required. Organize tasks across projects, block out your day and install reversible mods for daily focus limits, an All Tasks view and safe overdue resets. This is an unofficial local build of the MIT-licensed app that Agent Native builds on your computer.",
+    "Super Productivity is an open-source to-do list, time tracker and daily planner that keeps your tasks in local browser storage with no account required. Organize tasks across projects, block out your day and install reversible mods for daily focus limits, an All Tasks view and safe overdue resets. This is an unofficial local build of the MIT-licensed app that Agent-Native builds on your computer.",
   ),
   pixelorama: msg(
     "Build a tiny character or a whole landscape with a pixel brush. Separate the background from moving objects on layers, then test the motion in the timeline. Save a copy of your work before closing the tab.",
@@ -198,10 +199,10 @@ const descriptions: Readonly<Record<string, string>> = {
     "Excalidraw is an open-source whiteboard for sketching ideas together. Its hand-drawn style keeps early plans looking like drafts, so people can focus on the idea while it’s still easy to change. Use it for a workshop, a quick wireframe or a map of how a system works.",
   ),
   t3: msg(
-    "T3 brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This is an unofficial edition of the open-source app.",
+    "{appName} brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This is an unofficial edition of the open-source app.",
   ),
   appflowy: msg(
-    "AppFlowy keeps notes, documents and databases on this Mac. Get builds and opens a private edition using Xcode. Agent Native downloads the other build tools automatically. The first build can take a while and needs several GB of free space. No account or server is required.",
+    "AppFlowy keeps notes, documents and databases on this Mac. Get builds and opens a private edition using Xcode. Agent-Native downloads the other build tools automatically. The first build can take a while and needs several GB of free space. No account or server is required.",
   ),
   "agent-native-git": msg(
     "Build GitHub Desktop from source on your Mac. This unofficial fork opens as Agent Native Git. Ask Agent, Review since last pass and Review progress are optional mods. GitHub sign-in is unavailable. Push and pull with your own Git credentials.",
@@ -210,16 +211,16 @@ const descriptions: Readonly<Record<string, string>> = {
     "PostHog shows how people use your product, with dashboards, funnels and session insights. This app builds PostHog's open-source web interface on this device and connects it to your own PostHog Cloud project, so you need a PostHog account. Customizations here change only how this window looks on this device. They never change your PostHog project, and you can turn each one off.",
   ),
   mailspring: msg(
-    "Mailspring is an open-source email app for Mac that keeps your mail on your computer. It syncs several accounts over IMAP, shows conversations as threads and works with keyboard shortcuts. This is an unofficial build of the open-source app that Agent Native builds on your Mac, and its source stays on your disk.",
+    "Mailspring is an open-source email app for Mac that keeps your mail on your computer. It syncs several accounts over IMAP, shows conversations as threads and works with keyboard shortcuts. This is an unofficial build of the open-source app that Agent-Native builds on your Mac, and its source stays on your disk.",
   ),
   dbeaver: msg(
-    "DBeaver is a free, open-source database tool for browsing tables, writing SQL and moving data between systems. One window works with PostgreSQL, MySQL, SQLite and a hundred other databases. In Agent Native it opens with its own workspace, so connections you already keep in DBeaver are not touched. Turn on the assistant command to send a selected piece of SQL, and only that, to an assistant you choose. This is an unofficial edition of the open-source app.",
+    "DBeaver is a free, open-source database tool for browsing tables, writing SQL and moving data between systems. One window works with PostgreSQL, MySQL, SQLite and a hundred other databases. In Agent-Native it opens with its own workspace, so connections you already keep in DBeaver are not touched. Turn on the assistant command to send a selected piece of SQL, and only that, to an assistant you choose. This is an unofficial edition of the open-source app.",
   ),
   zed: msg(
-    "Zed is a fast, native open-source code editor built in Rust with GPU-accelerated rendering, multi-buffer editing, integrated Git and terminal support. Agent Native downloads the pinned official Apple silicon release, verifies its SHA-256 and Apple Developer ID signature, and launches Zed in its own separate window using an isolated profile so your personal Zed install and settings are never touched. Customize your isolated profile with reversible starter mods or prompt-driven edits.",
+    "Zed is a fast, native open-source code editor built in Rust with GPU-accelerated rendering, multi-buffer editing, integrated Git and terminal support. Agent-Native downloads the pinned official Apple silicon release, verifies its SHA-256 and Apple Developer ID signature, and launches Zed in its own separate window using an isolated profile so your personal Zed install and settings are never touched. Customize your isolated profile with reversible starter mods or prompt-driven edits.",
   ),
   ghostty: msg(
-    "Ghostty is a fast, native macOS terminal emulator built in Zig with GPU acceleration, splits, tabs and native macOS integration. Agent Native downloads the pinned official macOS release, verifies its SHA-256 and Apple Developer ID signature, and launches Ghostty in its own separate window using an isolated config so your personal Ghostty install and settings are never touched. Customize your isolated config with reversible starter mods or prompt-driven edits.",
+    "Ghostty is a fast, native macOS terminal emulator built in Zig with GPU acceleration, splits, tabs and native macOS integration. Agent-Native downloads the pinned official macOS release, verifies its SHA-256 and Apple Developer ID signature, and launches Ghostty in its own separate window using an isolated config so your personal Ghostty install and settings are never touched. Customize your isolated config with reversible starter mods or prompt-driven edits.",
   ),
   hyperframes: msg(
     "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
@@ -231,7 +232,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Memos is an open-source notebook for quick thoughts. Write a note in a line or two, tag it with #topics, attach images and files, and find it again with search. Each Mac keeps its own private copy in a local database, so there is no server to host and no account to create elsewhere. This is an unofficial edition: Agent Native runs the published Memos release on your Mac.",
   ),
   opencode: msg(
-    "OpenCode is an open-source coding agent. Connect your own AI provider, point it at a project and follow its work in sessions you can review. This is an unofficial edition: Agent Native runs the published OpenCode server and web app on your Mac.",
+    "OpenCode is an open-source coding agent. Connect your own AI provider, point it at a project and follow its work in sessions you can review. This is an unofficial edition: Agent-Native runs the published OpenCode server and web app on your Mac.",
   ),
   openclaw: msg(
     "OpenClaw is an open-source AI agent gateway and Control UI. Chat with agents, inspect tool runs and manage local sessions inside a private folder on this Mac, with channels, cron jobs and discovery kept off until you opt in. This is an unofficial edition: Agent Native runs the published OpenClaw release on your Mac.",
@@ -297,25 +298,25 @@ const descriptions: Readonly<Record<string, string>> = {
     "Review proposed follow-ups from meetings alongside your tasks. Accept or reject each new task or suggested edit before it changes your list.",
   ),
   inbox: msg(
-    "Open the inbox beside Settings in the T3 sidebar. Choose Answer to jump to a question in its original chat. After you reply, the approval stays in your inbox until you handle it.",
+    "Open the inbox beside Settings in the {appName} sidebar. Choose Answer to jump to a question in its original chat. After you reply, the approval stays in your inbox until you handle it.",
   ),
   sidebar: msg(
-    "Look below Search in the T3 sidebar for chats waiting on you. Choose a row to jump to the question or approval in its original thread.",
+    "Look below Search in the {appName} sidebar for chats waiting on you. Choose a row to jump to the question or approval in its original thread.",
   ),
   rows: msg(
-    "Fit the thread title and time on one line in the T3 sidebar. Pins, status and approvals stay visible. Project and computer names are hidden.",
+    "Fit the thread title and time on one line in the {appName} sidebar. Pins, status and approvals stay visible. Project and computer names are hidden.",
   ),
   titles: msg(
-    "When threads in different projects share a title, T3 shows the project name beside each matching title in card view. Unique titles stay as they are.",
+    "When threads in different projects share a title, {appName} shows the project name beside each matching title in card view. Unique titles stay as they are.",
   ),
   stay: msg(
     "Keep threads in the main sidebar list while agents work or wait for approval. Check the status on each row without following it into a separate Working section.",
   ),
   corners: msg(
-    "Give buttons and inputs tighter corners across T3. The shared corner radius changes from 0.5 rem to 0.25 rem, including controls in the sidebar and toolbar.",
+    "Give buttons and inputs tighter corners across {appName}. The shared corner radius changes from 0.5 rem to 0.25 rem, including controls in the sidebar and toolbar.",
   ),
   scrollbar: msg(
-    "Make the scrollbars in T3 ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
+    "Make the scrollbars in {appName} ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
   ),
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.
@@ -337,5 +338,5 @@ export function summaryFor(id: string) {
 }
 export function descriptionFor(id: string) {
   const value = descriptions[id];
-  return typeof value === "string" ? m(value) : undefined;
+  return typeof value === "string" ? m(value, { appName: T3_APP_NAME }) : undefined;
 }

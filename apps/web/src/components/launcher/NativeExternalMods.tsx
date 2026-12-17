@@ -148,7 +148,7 @@ export function NativeExternalDetailMods({
         ? gt("Active in your isolated {name} profile. Reopen {name} to apply.", { name: appName })
         : undefined,
       unavailable: !state?.supported
-        ? gt("Requires Agent Native on an Apple silicon Mac.")
+        ? gt("Requires Agent-Native on an Apple silicon Mac.")
         : undefined,
       get: () => toggle(mod.id, true),
       remove: () => toggle(mod.id, false),
@@ -162,7 +162,7 @@ export function NativeExternalDetailMods({
           <h2 className="text-sm font-semibold">{gt("Customize with a prompt")}</h2>
           <p className="text-xs text-muted-foreground">
             {gt(
-              "Open an agent chat scoped only to Agent Native's isolated {name} profile. Your personal {name} install and global settings are never modified.",
+              "Open an agent chat scoped only to Agent-Native's isolated {name} profile. Your personal {name} install and global settings are never modified.",
               { name: appName },
             )}
           </p>
