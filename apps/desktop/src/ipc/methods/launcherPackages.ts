@@ -28,7 +28,14 @@ import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
-import { reloadEditionFrames } from "../../electron/EditionFrames.ts";
+import {
+  cancelEditionSwitch,
+  editionNotice,
+  editionScope,
+  figcraftSaved,
+  holdEdition,
+  switchEdition,
+} from "../../electron/EditionFrames.ts";
 
 class LauncherPackageError extends Schema.TaggedError<LauncherPackageError>()(
   "LauncherPackageError",
@@ -341,20 +348,45 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                 "PostHog sign-in is not available right now, so nothing was downloaded. Check your connection and try again.",
               );
             }
-            const reply = await launcher.handle(
-              request,
-              event?.sender as Electron.WebContents | undefined,
-            );
-            if (
-              request.action === "editorViewOriginal" &&
-              request.id &&
-              !reloadEditionFrames(Electron.webContents.getAllWebContents(), request.id)
-            ) {
-              // Put the open page and the selection back in step before reporting the failure.
-              await launcher.handle({ ...request, enabled: request.enabled !== true });
-              reloadEditionFrames(Electron.webContents.getAllWebContents(), request.id);
-              throw new Error("Could not switch versions.");
-            }
+            const sender = event?.sender as Electron.WebContents | undefined;
+            const scope = () =>
+              editionScope(Electron.webContents.getAllWebContents(), request.id!, sender?.id);
+            // The user agreed to reload a set of frames. If any opened, closed or moved by the time
+            // the version flips, switch nothing; the menu asks again over what is open now.
+            // The renderer let its views go without an answer: that switch must not happen now.
+            if (request.action === "editorViewOriginal" && request.cancel === true)
+              return await cancelEditionSwitch(request.switchId);
+            // Before asking, the renderer has every other window hold the editor's views still.
+            if (request.action === "editorViewOriginal" && request.hold === true && request.id)
+              return {
+                held: await holdEdition(
+                  { ...request, id: request.id },
+                  () => Electron.webContents.getAllWebContents(),
+                  editionNotice(
+                    () => Electron.webContents.getAllWebContents(),
+                    request.id,
+                    sender?.id,
+                  ),
+                  sender?.id,
+                ),
+              };
+            if (request.action === "editorViewOriginal" && request.id)
+              return await switchEdition(
+                { ...request, id: request.id },
+                () => Electron.webContents.getAllWebContents(),
+                (enabled, commit) => launcher.handle({ ...request, enabled }, sender, commit),
+                async () => ({
+                  ...((await launcher.handle(
+                    { action: "editorStatus", id: request.id },
+                    sender,
+                  )) as object),
+                  frames: scope(),
+                }),
+                async () => (sender ? await figcraftSaved(sender) : false),
+              );
+            const reply = await launcher.handle(request, sender);
+            if (request.action === "editorStatus" && request.id)
+              return { ...(reply as object), frames: scope() };
             return reply;
           }),
       }),
