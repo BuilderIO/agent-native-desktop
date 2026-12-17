@@ -58,6 +58,7 @@ export function reloadSavedDrawing(
   frame: HTMLIFrameElement,
   signal: AbortSignal,
   ready: () => void,
+  loaded?: () => void,
 ) {
   const origin = window.location.protocol + "//excalidraw.artcraft.invalid";
   const current = () => frame.isConnected && frame.src === origin + "/" && !signal.aborted;
@@ -70,6 +71,7 @@ export function reloadSavedDrawing(
     () => {
       signal.removeEventListener("abort", cancel);
       if (!current()) return;
+      loaded?.();
       const receive = (event: MessageEvent) => {
         if (
           !current() ||
