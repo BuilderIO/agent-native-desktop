@@ -612,6 +612,10 @@ export async function openEditorMods(app: ArtcraftApp) {
 export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
   return state.panel === "chat" || (state.panel === "mods" && state.modsBesideChat);
 }
+/** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
+export function showModsDrawer() {
+  if (session.panel !== "mods") toggleDrawer();
+}
 export function toggleDrawer() {
   if (session.panel === "mods") {
     patch({ panel: isChatShown(session) ? "chat" : null, modsBesideChat: false });
