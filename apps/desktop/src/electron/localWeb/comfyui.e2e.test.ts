@@ -2,6 +2,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Real install and launch of the pinned ComfyUI in a throwaway profile.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
@@ -48,6 +49,69 @@ async function transport(base: string) {
   return { pid, socket, socketMode: "600", folderMode: "700", networkSockets: 0 };
 }
 
+// The app announces each run on its own websocket, addressed by a client id. A run is read back from
+// its history only once the app has gone idle again, which is when it writes that history.
+async function watchRuns(app: OpenApp) {
+  const clientId = NodeCrypto.randomUUID();
+  const socket = new WebSocket(`${app.origin.replace(/^http/, "ws")}/ws?clientId=${clientId}`, {
+    headers: app.headers,
+  } as never);
+  const ended = new Set<string>();
+  const written = new Set<string>();
+  const waiting = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
+  let failure: Error | undefined;
+  const fail = (reason: string) => {
+    failure ??= new Error(reason);
+    for (const { reject } of waiting.values()) reject(failure);
+    waiting.clear();
+  };
+  socket.addEventListener("message", (event) => {
+    if (typeof event.data !== "string") return;
+    const message = JSON.parse(event.data) as {
+      type: string;
+      data: { prompt_id?: string; status?: { exec_info?: { queue_remaining?: number } } };
+    };
+    if (
+      (message.type === "execution_success" || message.type === "execution_error") &&
+      message.data.prompt_id
+    )
+      ended.add(message.data.prompt_id);
+    if (message.type === "status" && message.data.status?.exec_info?.queue_remaining === 0)
+      for (const prompt of ended) {
+        written.add(prompt);
+        waiting.get(prompt)?.resolve();
+        waiting.delete(prompt);
+      }
+  });
+  socket.addEventListener("close", () => fail("The app's websocket closed before the run ended."));
+  socket.addEventListener("error", () => fail("The app's websocket failed."));
+  try {
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener("open", () => resolve(), { once: true });
+      socket.addEventListener(
+        "error",
+        () => reject(new Error("The app's websocket did not open.")),
+        {
+          once: true,
+        },
+      );
+    });
+  } catch (error) {
+    socket.close();
+    throw error;
+  }
+  return {
+    clientId,
+    settled: (prompt: string) =>
+      failure
+        ? Promise.reject(failure)
+        : written.has(prompt)
+          ? Promise.resolve()
+          : new Promise<void>((resolve, reject) => waiting.set(prompt, { resolve, reject })),
+    close: () => socket.close(),
+  };
+}
+
 async function proveGraph(app: OpenApp, base: string, evidence: string) {
   const call = (path: string, init: RequestInit = {}) =>
     fetch(app.origin + path, {
@@ -66,58 +130,61 @@ async function proveGraph(app: OpenApp, base: string, evidence: string) {
     status: { status_str: string; messages: [string, { exception_message?: string }][] };
     outputs: Record<string, { images: { filename: string; subfolder: string; type: string }[] }>;
   };
-  const queue = async (prompt: object) => {
-    const queued = await call("/prompt", {
+  const runs = await watchRuns(app);
+  try {
+    const queue = async (prompt: object) => {
+      const queued = await call("/prompt", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt, client_id: runs.clientId }),
+      });
+      NodeAssert.equal(queued.status, 200);
+      return ((await queued.json()) as { prompt_id: string }).prompt_id;
+    };
+    const finished = async (prompt: string) => {
+      await runs.settled(prompt);
+      return ((await (await call(`/history/${prompt}`)).json()) as Record<string, Entry>)[prompt];
+    };
+    const sized = (inputs: object) => ({
+      ...graph,
+      "1": { ...graph["1"], inputs: { ...graph["1"].inputs, ...inputs } },
+    });
+    const id = await queue(graph);
+    const entry = await finished(id);
+    NodeAssert.equal(entry?.status.status_str, "success");
+    const image = entry!.outputs["3"]!.images[0]!;
+    const png = Buffer.from(
+      await (await call(`/view?${new URLSearchParams(image)}`)).arrayBuffer(),
+    );
+    await NodeFSP.writeFile(NodePath.join(evidence, "inverted.png"), png);
+    const pixel = firstPixel(png);
+    // ComfyUI truncates float pixels to bytes, so a channel may land one below the exact inverse.
+    [0xcc, 0x99, 0x66].forEach((want, channel) =>
+      NodeAssert.ok(Math.abs(pixel[channel]! - want) <= 1),
+    );
+    // A side over the limit is refused when the graph is checked, before any image is allocated.
+    const oversized = await call("/prompt", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt: sized({ width: 4104 }) }),
     });
-    NodeAssert.equal(queued.status, 200);
-    return ((await queued.json()) as { prompt_id: string }).prompt_id;
-  };
-  const finished = async (prompt: string) => {
-    let found: Entry | undefined;
-    for (let tries = 0; !found && tries < 300; tries += 1) {
-      found = ((await (await call(`/history/${prompt}`)).json()) as Record<string, Entry>)[prompt];
-      if (!found) await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    return found;
-  };
-  const sized = (inputs: object) => ({
-    ...graph,
-    "1": { ...graph["1"], inputs: { ...graph["1"].inputs, ...inputs } },
-  });
-  const id = await queue(graph);
-  const entry = await finished(id);
-  NodeAssert.equal(entry?.status.status_str, "success");
-  const image = entry!.outputs["3"]!.images[0]!;
-  const png = Buffer.from(await (await call(`/view?${new URLSearchParams(image)}`)).arrayBuffer());
-  await NodeFSP.writeFile(NodePath.join(evidence, "inverted.png"), png);
-  const pixel = firstPixel(png);
-  // ComfyUI truncates float pixels to bytes, so a channel may land one below the exact inverse.
-  [0xcc, 0x99, 0x66].forEach((want, channel) =>
-    NodeAssert.ok(Math.abs(pixel[channel]! - want) <= 1),
-  );
-  // A side over the limit is refused when the graph is checked, before any image is allocated.
-  const oversized = await call("/prompt", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ prompt: sized({ width: 4104 }) }),
-  });
-  NodeAssert.equal(oversized.status, 400);
-  NodeAssert.match(await oversized.text(), /bigger than max of 4096/);
-  // A small batch still runs. A batch whose total is over budget stops before its first tensor.
-  NodeAssert.equal(
-    (await finished(await queue(sized({ batch_size: 4 }))))?.status.status_str,
-    "success",
-  );
-  const heavy = await finished(await queue(sized({ width: 4096, height: 4096, batch_size: 2 })));
-  NodeAssert.equal(heavy?.status.status_str, "error");
-  NodeAssert.match(
-    JSON.stringify(heavy?.status.messages),
-    /Image too large: width x height x batch_size can be at most 16777216 pixels, but 4096 x 4096 x 2 is 33554432/,
-  );
-  return { prompt: id, pixel, pngBytes: png.length, ...(await transport(base)) };
+    NodeAssert.equal(oversized.status, 400);
+    NodeAssert.match(await oversized.text(), /bigger than max of 4096/);
+    // A small batch still runs. A batch whose total is over budget stops before its first tensor.
+    NodeAssert.equal(
+      (await finished(await queue(sized({ batch_size: 4 }))))?.status.status_str,
+      "success",
+    );
+    const heavy = await finished(await queue(sized({ width: 4096, height: 4096, batch_size: 2 })));
+    NodeAssert.equal(heavy?.status.status_str, "error");
+    NodeAssert.match(
+      JSON.stringify(heavy?.status.messages),
+      /Image too large: width x height x batch_size can be at most 16777216 pixels, but 4096 x 4096 x 2 is 33554432/,
+    );
+    return { prompt: id, pixel, pngBytes: png.length, ...(await transport(base)) };
+  } finally {
+    runs.close();
+  }
 }
 
 // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- A real download and install takes minutes and only runs when asked for.

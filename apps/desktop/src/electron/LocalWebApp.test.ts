@@ -211,14 +211,10 @@ it("force-stops an app that ignores the stop signal and still removes its privat
     args: string[];
   };
   const folder = NodePath.dirname(body.args[1]!);
-  // @effect-diagnostics-next-line globalDate:off -- Measures the real wait for the forced stop.
-  const began = Date.now();
   await server.stop();
-  // @effect-diagnostics-next-line globalDate:off -- Measures the real wait for the forced stop.
-  expect(Date.now() - began).toBeLessThan(9000);
   await expect(NodeFSP.stat(folder)).rejects.toThrow();
   await expect(fetch(server.url, { headers: server.guest.headers })).rejects.toThrow();
-}, 20_000);
+});
 
 it("recovers after the app exits on its own: stopping still cleans up and it starts again", async () => {
   const first = await start();

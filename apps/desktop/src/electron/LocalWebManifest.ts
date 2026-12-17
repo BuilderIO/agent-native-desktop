@@ -4,8 +4,6 @@
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { LocalWebPythonPackages } from "./LocalWebPython.ts";
 
-type LocalWebArch = "arm64" | "x64";
-
 export interface LocalWebRelease {
   readonly url: string;
   readonly bytes: number;
