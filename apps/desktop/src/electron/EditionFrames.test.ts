@@ -5,6 +5,7 @@ import {
   editionNotice,
   editionScope,
   figcraftSaved,
+  holdEdition,
   reloadEditionFrames,
   SWITCH_LIMIT_MS,
   switchEdition,
@@ -102,24 +103,38 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     windows
       .flatMap((item) => item.mainFrame.framesInSubtree)
       .filter((f) => f.reload.mock.calls.length);
+  // Window 1 asks; every other window showing the editor answers that it holds its views.
+  let holdIds = 0;
+  async function held(windows: ReturnType<typeof window>[], request: { expiresAt?: number } = {}) {
+    const switchId = `${id}-held-${++holdIds}`;
+    const notice = vi.fn<EditionNotice>(
+      async (event) =>
+        new Set(event === "freeze" ? windows.map((item) => item.id).filter((w) => w !== 1) : []),
+    );
+    const ok = await holdEdition({ id, switchId, ...request }, () => windows, notice, 1);
+    return { switchId, notice, ok };
+  }
+  const hold = async (windows: ReturnType<typeof window>[]) => (await held(windows)).switchId;
 
   it.each([
     [
       "a dirty view opens in another window",
       (windows: ReturnType<typeof window>[]) => windows.push(window(2, page())),
+      { expired: true },
     ],
     [
       "the view is replaced at the same address",
       (windows: ReturnType<typeof window>[]) => (windows[0] = window(1, page())),
+      {},
     ],
-  ])("flips and reloads nothing when %s while the switch waits", async (_, drift) => {
+  ])("flips and reloads nothing when %s while the switch waits", async (_, drift, expired) => {
     for (const enabled of [true, false]) {
       const windows = [window(1, page())];
       const { state, handle } = launcher(!enabled);
       const agreed = editionScope(windows, id).key;
       const status = vi.fn(async () => ({ fresh: editionScope(windows, id).key }));
       const switched = switchEdition(
-        { id, enabled, frames: agreed },
+        { id, enabled, frames: agreed, switchId: await hold(windows) },
         () => windows,
         handle,
         status,
@@ -129,7 +144,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
       drift(windows);
       const before = [...windows];
       state.release();
-      expect(await switched).toEqual({ fresh: editionScope(windows, id).key });
+      expect(await switched).toEqual({ fresh: editionScope(windows, id).key, ...expired });
       expect(state.showing).toBe(!enabled);
       expect(reloads(before)).toEqual([]);
       expect(handle).toHaveBeenCalledOnce();
@@ -142,7 +157,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
       const { state, handle } = launcher(!enabled);
       const status = vi.fn(async () => ({}));
       const switched = switchEdition(
-        { id, enabled, frames: editionScope(windows, id).key },
+        { id, enabled, frames: editionScope(windows, id).key, switchId: await hold(windows) },
         () => windows,
         handle,
         status,
@@ -156,19 +171,27 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     }
   });
 
-  it("never switches without an agreement", async () => {
+  it("never switches without an agreement or a hold", async () => {
     const windows = [window(1, page())];
     const { state, handle } = launcher(false);
+    const status = async () => ({ status: true });
+    const frames = editionScope(windows, id).key;
+    const unheld = { id, enabled: true, frames, switchId: `${id}-unheld` };
+    expect(await switchEdition(unheld, () => windows, handle, status, saved)).toEqual({
+      status: true,
+      expired: true,
+    });
+    expect(handle).not.toHaveBeenCalled();
     const switched = switchEdition(
-      { id, enabled: true },
+      { id, enabled: true, switchId: await hold(windows) },
       () => windows,
       handle,
-      async () => "status",
+      status,
       saved,
     );
     await vi.waitFor(() => expect(handle).toHaveBeenCalled());
     state.release();
-    expect(await switched).toBe("status");
+    expect(await switched).toEqual({ status: true });
     expect(state.showing).toBe(false);
     expect(reloads(windows)).toEqual([]);
   });
@@ -178,7 +201,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     const windows = [window(1, stuck)];
     const { state, handle } = launcher(false);
     const switched = switchEdition(
-      { id, enabled: true, frames: editionScope(windows, id).key },
+      { id, enabled: true, frames: editionScope(windows, id).key, switchId: await hold(windows) },
       () => windows,
       handle,
       async () => "status",
@@ -209,7 +232,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
       const windows = [window(1, good), window(3, stuck)];
       const { state, handle } = launcher(!enabled);
       const switched = switchEdition(
-        { id, enabled, frames: editionScope(windows, id).key },
+        { id, enabled, frames: editionScope(windows, id).key, switchId: await hold(windows) },
         () => windows,
         handle,
         async () => "status",
@@ -237,7 +260,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
       let clean = true;
       const checked = vi.fn(async () => clean);
       const switched = switchEdition(
-        { id, enabled, frames: editionScope(windows, id).key },
+        { id, enabled, frames: editionScope(windows, id).key, switchId: await hold(windows) },
         () => windows,
         handle,
         async () => ({ viewingOriginal: state.showing }),
@@ -267,7 +290,13 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
       const { state, handle } = launcher(!enabled);
       const checked = vi.fn(async () => false);
       const switched = switchEdition(
-        { id, enabled, frames: editionScope(windows, id).key, consented: true },
+        {
+          id,
+          enabled,
+          frames: editionScope(windows, id).key,
+          consented: true,
+          switchId: await hold(windows),
+        },
         () => windows,
         handle,
         async () => "status",
@@ -285,10 +314,10 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     const windows = [window(1, page())];
     const { state, handle } = launcher(false);
     const switched = switchEdition(
-      { id, enabled: true, frames: editionScope(windows, id).key },
+      { id, enabled: true, frames: editionScope(windows, id).key, switchId: await hold(windows) },
       () => windows,
       handle,
-      async () => "status",
+      async () => ({ status: true }),
       async () => {
         windows.push(window(2, page()));
         return true;
@@ -296,36 +325,31 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     );
     await vi.waitFor(() => expect(handle).toHaveBeenCalled());
     state.release();
-    expect(await switched).toEqual(id === "figcraft" ? "status" : { viewingOriginal: true });
+    expect(await switched).toEqual(
+      id === "figcraft" ? { status: true, expired: true } : { viewingOriginal: true },
+    );
     if (id === "figcraft") expect(state.showing).toBe(false);
   });
 
   // The renderer froze its views at `start` and gives up on them 30 s later.
   const start = 1_000_000;
   let switches = 0;
-  function consented(enabled: boolean, request: { expiresAt?: number | undefined } = {}) {
+  async function consented(enabled: boolean, request: { expiresAt?: number | undefined } = {}) {
     const switchId = `${id}-${++switches}`;
-    const windows = [window(1, page())];
+    const windows = [window(1, page()), window(2, page())];
     const { state, handle } = launcher(!enabled);
     const checked = vi.fn(async () => false);
-    const notice = vi.fn<EditionNotice>(async () => {});
+    const notice = vi.fn<EditionNotice>(async (event) => new Set(event === "freeze" ? [2] : []));
+    const timing = { expiresAt: start + SWITCH_LIMIT_MS, ...request };
+    const held = await holdEdition({ id, switchId, ...timing }, () => windows, notice, 1);
     const switched = switchEdition(
-      {
-        id,
-        enabled,
-        frames: editionScope(windows, id).key,
-        consented: true,
-        switchId,
-        expiresAt: start + SWITCH_LIMIT_MS,
-        ...request,
-      },
+      { id, enabled, frames: editionScope(windows, id).key, consented: true, switchId, ...timing },
       () => windows,
       handle,
       async () => ({ viewingOriginal: state.showing }),
       checked,
-      notice,
     );
-    return { switchId, windows, state, handle, checked, notice, switched };
+    return { switchId, windows, state, handle, checked, notice, held, switched };
   }
 
   it("switches with the user's consent while the renderer still holds its views", async () => {
@@ -333,15 +357,15 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     try {
       for (const enabled of [true, false]) {
         vi.setSystemTime(start);
-        const { switchId, windows, state, handle, notice, switched } = consented(enabled);
+        const { switchId, windows, state, handle, notice, switched } = await consented(enabled);
         await vi.waitFor(() => expect(handle).toHaveBeenCalled());
         vi.setSystemTime(start + SWITCH_LIMIT_MS - 1);
         state.release();
         expect(await switched).toEqual({ viewingOriginal: enabled });
-        expect(reloads(windows)).toHaveLength(1);
+        expect(reloads(windows)).toHaveLength(2);
         expect(notice.mock.calls).toEqual([
           ["freeze", { id, switchId }],
-          ["thaw", { id, switchId, switched: true }],
+          ["thaw", { id, switchId, switched: true }, new Set([2])],
         ]);
       }
     } finally {
@@ -358,7 +382,8 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     try {
       for (const enabled of [true, false]) {
         vi.setSystemTime(start);
-        const { switchId, windows, state, handle, checked, notice, switched } = consented(enabled);
+        const { switchId, windows, state, handle, checked, notice, switched } =
+          await consented(enabled);
         await vi.waitFor(() => expect(handle).toHaveBeenCalled());
         drop(switchId);
         state.release();
@@ -368,7 +393,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
         expect(checked).not.toHaveBeenCalled();
         expect(notice.mock.calls).toEqual([
           ["freeze", { id, switchId }],
-          ["thaw", { id, switchId, switched: false }],
+          ["thaw", { id, switchId, switched: false }, new Set([2])],
         ]);
       }
     } finally {
@@ -380,7 +405,7 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(start);
-      const { windows, state, handle, switched } = consented(true, { expiresAt: undefined });
+      const { windows, state, handle, switched } = await consented(true, { expiresAt: undefined });
       await vi.waitFor(() => expect(handle).toHaveBeenCalled());
       vi.setSystemTime(start + SWITCH_LIMIT_MS);
       state.release();
@@ -395,19 +420,112 @@ describe.each(["figcraft", "photocraft"])("switching %s", (id) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(start + SWITCH_LIMIT_MS);
-      const late = consented(true);
+      const late = await consented(true);
       expect(await late.switched).toEqual({ viewingOriginal: false, expired: true });
       vi.setSystemTime(start);
       cancelEditionSwitch(`${id}-${switches + 1}`);
-      const dropped = consented(true);
+      const dropped = await consented(true);
       expect(await dropped.switched).toEqual({ viewingOriginal: false, expired: true });
-      for (const { handle, notice } of [late, dropped]) {
+      for (const { handle, notice, held } of [late, dropped]) {
+        expect(held).toBe(false);
         expect(handle).not.toHaveBeenCalled();
         expect(notice).not.toHaveBeenCalled();
       }
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // Window 1 asks while windows 2 and 3 show the editor; `answer` is what came back.
+  async function refused(enabled: boolean, answer: (cancel: () => void) => Promise<number[]>) {
+    const switchId = `${id}-refused-${++switches}`;
+    const windows = [window(1, page()), window(2, page()), window(3, page())];
+    const { state, handle } = launcher(!enabled);
+    const notice = vi.fn<EditionNotice>(
+      async (event) =>
+        new Set(event === "freeze" ? await answer(() => cancelEditionSwitch(switchId)) : []),
+    );
+    const held = await holdEdition({ id, switchId }, () => windows, notice, 1);
+    const status = async () => ({ viewingOriginal: state.showing });
+    const frames = editionScope(windows, id).key;
+    const request = { id, enabled, frames, consented: true, switchId };
+    const switched = await switchEdition(request, () => windows, handle, status, saved);
+    return { switchId, windows, state, handle, notice, held, switched };
+  }
+
+  it.each([
+    ["rejects the notice", async () => [2]],
+    ["does not answer in time", async () => [2]],
+    ["has no listener", async () => []],
+    ["holds only after the switch was cancelled", async (cancel: () => void) => (cancel(), [2, 3])],
+  ])("switches nothing when a window %s", async (_, answer) => {
+    for (const enabled of [true, false]) {
+      const { switchId, windows, state, handle, notice, held, switched } = await refused(
+        enabled,
+        answer,
+      );
+      expect(held).toBe(false);
+      expect(switched).toEqual({ viewingOriginal: !enabled, expired: true });
+      expect(state.showing).toBe(!enabled);
+      expect(handle).not.toHaveBeenCalled();
+      expect(reloads(windows)).toEqual([]);
+      const acked = new Set(await answer(() => {}));
+      expect(notice.mock.calls).toEqual([
+        ["freeze", { id, switchId }],
+        ["thaw", { id, switchId, switched: false }, acked],
+      ]);
+    }
+  });
+
+  it("switches nothing when a window that never held opens before the flip", async () => {
+    for (const enabled of [true, false]) {
+      const switchId = `${id}-opened-${++switches}`;
+      const windows = [window(1, page()), window(2, page())];
+      const { state, handle } = launcher(!enabled);
+      const notice = vi.fn<EditionNotice>(async (event) => new Set(event === "freeze" ? [2] : []));
+      expect(await holdEdition({ id, switchId }, () => windows, notice, 1)).toBe(true);
+      const frames = editionScope(windows, id).key;
+      const switched = switchEdition(
+        { id, enabled, frames, consented: true, switchId },
+        () => windows,
+        handle,
+        async () => ({ viewingOriginal: state.showing }),
+        saved,
+      );
+      await vi.waitFor(() => expect(handle).toHaveBeenCalled());
+      windows.push(window(3, page()));
+      state.release();
+      expect(await switched).toEqual({ viewingOriginal: !enabled, expired: true });
+      expect(state.showing).toBe(!enabled);
+      expect(reloads(windows)).toEqual([]);
+      expect(notice.mock.calls.at(-1)).toEqual([
+        "thaw",
+        { id, switchId, switched: false },
+        new Set([2]),
+      ]);
+    }
+  });
+
+  it("lets go of every held window when the renderer cancels before switching", async () => {
+    const switchId = `${id}-let-go`;
+    const windows = [window(1, page()), window(2, page())];
+    const notice = vi.fn<EditionNotice>(async (event) => new Set(event === "freeze" ? [2] : []));
+    expect(await holdEdition({ id, switchId }, () => windows, notice, 1)).toBe(true);
+    expect(await holdEdition({ id, switchId }, () => windows, notice, 1)).toBe(false);
+    await cancelEditionSwitch(switchId);
+    expect(notice.mock.calls).toEqual([
+      ["freeze", { id, switchId }],
+      ["thaw", { id, switchId, switched: false }, new Set([2])],
+    ]);
+    const { handle } = launcher(false);
+    const frames = editionScope(windows, id).key;
+    const request = { id, enabled: true, frames, consented: true, switchId };
+    const status = async () => ({ status: true });
+    expect(await switchEdition(request, () => windows, handle, status, saved)).toEqual({
+      status: true,
+      expired: true,
+    });
+    expect(handle).not.toHaveBeenCalled();
   });
 });
 
@@ -476,4 +594,53 @@ describe("editionNotice", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(["figcraft", "photocraft"])(
+    "counts a %s window as held only when it says so within a second",
+    async (id) => {
+      vi.useFakeTimers();
+      try {
+        const url = `t3code://${id}.artcraft.invalid/`;
+        const page = (n: number, answer: () => Promise<unknown>) => ({
+          ...window(n, frame(url)),
+          executeJavaScript: vi.fn((_code: string) => answer()),
+        });
+        const holds = page(2, async () => true);
+        const rejects = page(3, () => Promise.reject(new Error("gone")));
+        const unheard = page(4, async () => false);
+        let answerLate!: (held: boolean) => void;
+        const slow = page(5, () => new Promise((resolve) => (answerLate = resolve)));
+        const gone = page(6, async () => true);
+        const notice = editionNotice(() => [holds, rejects, unheard, slow, gone], id, 1);
+        const held = notice("freeze", { id, switchId: "s" });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await held).toEqual(new Set([2, 6]));
+        answerLate(true);
+        await vi.advanceTimersByTimeAsync(0);
+        // The late answer is let go at once; the others were never held.
+        expect(slow.executeJavaScript).toHaveBeenCalledTimes(2);
+        expect(slow.executeJavaScript.mock.calls[1]![0]).toContain("agent-native:edition-thaw");
+        for (const other of [holds, rejects, unheard, gone]) {
+          expect(other.executeJavaScript).toHaveBeenCalledOnce();
+        }
+        // A held window that no longer shows the editor still hears the thaw.
+        gone.mainFrame.framesInSubtree.length = 0;
+        const thawed = notice("thaw", { id, switchId: "s", switched: false }, new Set([6]));
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await thawed).toEqual(new Set());
+        expect(gone.executeJavaScript).toHaveBeenCalledTimes(2);
+        expect(holds.executeJavaScript).toHaveBeenCalledTimes(2);
+        // The page answers held only when the web app's listener says so.
+        const code = holds.executeJavaScript.mock.calls[0]![0];
+        const target = new EventTarget();
+        expect(new Function("window", `return ${code}`)(target)).toBe(false);
+        target.addEventListener("agent-native:edition-freeze", (event) => {
+          (event as CustomEvent<{ held?: boolean }>).detail.held = true;
+        });
+        expect(new Function("window", `return ${code}`)(target)).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });

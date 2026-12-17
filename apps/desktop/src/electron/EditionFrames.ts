@@ -97,51 +97,137 @@ const now = () => Date.now();
 // Switches the renderer gave up on. Kept even when the switch has not arrived yet, so a cancel
 // that overtakes its switch still stops it.
 const cancelled = new Set<string>();
-export function cancelEditionSwitch(switchId: string | undefined) {
+
+// Switches whose views in other windows are held still, by switchId: which windows took the hold.
+type Hold = {
+  readonly id: string;
+  readonly here: number | undefined;
+  readonly windows: ReadonlySet<number>;
+  readonly notice: EditionNotice;
+};
+const holds = new Map<string, Hold>();
+
+function remember<T>(items: Set<T> | Map<T, unknown>) {
+  for (const old of items.keys()) {
+    if (items.size <= 64) break;
+    items.delete(old);
+  }
+}
+
+// Lets the other windows go and forgets the hold. Safe to call more than once.
+async function letGo(switchId: string, switched: boolean) {
+  const hold = holds.get(switchId);
+  if (!hold) return;
+  holds.delete(switchId);
+  await hold.notice("thaw", { id: hold.id, switchId, switched }, hold.windows);
+}
+
+export async function cancelEditionSwitch(switchId: string | undefined) {
   if (!switchId) return { cancelled: false };
   cancelled.add(switchId);
-  for (const old of cancelled) {
-    if (cancelled.size <= 64) break;
-    cancelled.delete(old);
-  }
+  remember(cancelled);
+  await letGo(switchId, false);
   return { cancelled: true };
 }
 
-/** Tells the other windows showing `id` to hold their views still, or to let them go. */
+/**
+ * Tells the other windows showing `id`, and those in `also`, to hold their views still or to let
+ * them go. Resolves the windows that answered they hold them.
+ */
 export type EditionNotice = (
   event: "freeze" | "thaw",
   detail: { readonly id: string; readonly switchId: string; readonly switched?: boolean },
-) => Promise<void>;
+  also?: ReadonlySet<number>,
+) => Promise<ReadonlySet<number>>;
+
+// The other windows that show `id`: each must hold its views before a switch may reload them.
+function elsewhere(contents: ReadonlyArray<Contents>, id: string, here: number | undefined) {
+  return new Set(
+    [...editionFrames(contents, id)].map(({ item }) => item.id).filter((w) => w !== here),
+  );
+}
 
 /**
- * Tells each other window showing `id` (not `here`) about a switch: on "freeze" it holds its
- * views still, on "thaw" it lets them go. Each window gets a second to take it.
+ * Tells each other window showing `id` (not `here`) about a switch. Only a window whose page
+ * answers within a second that it holds its views counts; one that answers later is let go.
  */
 export function editionNotice(
   contents: () => ReadonlyArray<Contents & { executeJavaScript(code: string): Promise<unknown> }>,
   id: string,
   here?: number,
 ): EditionNotice {
-  return async (event, detail) => {
-    const windows = new Set(
-      [...editionFrames(contents(), id)].map(({ item }) => item).filter(({ id }) => id !== here),
+  const tell = (event: string, detail: object) =>
+    `(() => { const detail = ${JSON.stringify(detail)}; window.dispatchEvent(new CustomEvent(${JSON.stringify(`agent-native:edition-${event}`)}, { detail })); return detail.held === true; })()`;
+  return async (event, detail, also) => {
+    const all = contents();
+    const showing = elsewhere(all, id, here);
+    const windows = all.filter(
+      (item) =>
+        !item.isDestroyed() && item.id !== here && (showing.has(item.id) || also?.has(item.id)),
     );
-    const code = `window.dispatchEvent(new CustomEvent(${JSON.stringify(`agent-native:edition-${event}`)}, { detail: ${JSON.stringify(detail)} }))`;
+    const held = new Set<number>();
+    let over = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // @effect-diagnostics-next-line globalTimers:off -- Bounds guest page replies outside any fiber.
     const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, 1000)));
     const told = Promise.all(
-      [...windows].map((item) => item.executeJavaScript(code).then(undefined, () => undefined)),
-    ).then(() => undefined);
+      windows.map((item) =>
+        item.executeJavaScript(tell(event, detail)).then(
+          (answer) => {
+            if (answer !== true || event !== "freeze") return;
+            if (!over) held.add(item.id);
+            // Too late to count: the switch went on without it, so let its views go.
+            else
+              void item
+                .executeJavaScript(tell("thaw", { ...detail, switched: false }))
+                .catch(() => {});
+          },
+          () => undefined,
+        ),
+      ),
+    );
     await Promise.race([told, late]).finally(() => clearTimeout(timer));
+    over = true;
+    return held;
   };
+}
+
+/**
+ * Before the user is asked, holds the views of `id` still in every other window showing it.
+ * True only once each of them answered that it holds; otherwise lets all of them go again.
+ */
+export async function holdEdition(
+  request: {
+    readonly id: string;
+    readonly switchId?: string | undefined;
+    readonly expiresAt?: number | undefined;
+  },
+  contents: () => ReadonlyArray<Contents>,
+  notice: EditionNotice,
+  here?: number,
+) {
+  const { id, switchId } = request;
+  if (switchId === undefined || holds.has(switchId)) return false;
+  const deadline = Math.min(request.expiresAt ?? Infinity, now() + SWITCH_LIMIT_MS);
+  const stale = () => cancelled.has(switchId) || !(now() < deadline);
+  if (stale()) return false;
+  const detail = { id, switchId };
+  const held = await notice("freeze", detail);
+  const every = [...elsewhere(contents(), id, here)].every((window) => held.has(window));
+  if (!every || stale()) {
+    await notice("thaw", { ...detail, switched: false }, held);
+    return false;
+  }
+  holds.set(switchId, { id, here, windows: held, notice });
+  remember(holds);
+  return true;
 }
 
 /**
  * Switches `id` and reloads its frames; `handle` calls `commit` at the moment it would flip.
  * Agreed or guarded switches flip only if the frames still match `frames` (FigCraft without
- * confirmation also needs `clean`). A cancelled switch, or one past `expiresAt` (at most
- * SWITCH_LIMIT_MS after arrival), flips and reloads nothing and answers `expired`.
+ * confirmation also needs `clean`). A guarded switch needs `holdEdition` to hold every other
+ * window's views first. One cancelled, not held, or past `expiresAt` answers `expired`.
  */
 export async function switchEdition(
   request: {
@@ -156,21 +242,28 @@ export async function switchEdition(
   handle: (enabled: boolean, commit: Commit) => Promise<unknown>,
   status: () => Promise<unknown>,
   clean: () => Promise<boolean>,
-  notice?: EditionNotice,
 ) {
   const { id, frames, switchId } = request;
   const enabled = request.enabled === true;
   const guarded = frames !== undefined || id === "figcraft" || id === "photocraft";
   const vouched = id === "figcraft" && request.consented !== true;
   const deadline = Math.min(request.expiresAt ?? Infinity, now() + SWITCH_LIMIT_MS);
+  const hold = switchId === undefined ? undefined : holds.get(switchId);
+  // Every other window showing the editor must still hold its views when they reload.
+  const held = () =>
+    hold?.id === id &&
+    holds.get(switchId!) === hold &&
+    [...elsewhere(contents(), id, hold.here)].every((window) => hold.windows.has(window));
   const stale = () =>
-    guarded && ((switchId !== undefined && cancelled.has(switchId)) || !(now() < deadline));
+    guarded &&
+    ((switchId !== undefined && cancelled.has(switchId)) || !(now() < deadline) || !held());
   let reloaded = undefined as ReturnType<typeof reloadEditionFrames> | undefined;
   let unsaved = false as boolean;
   let expired = stale();
-  if (expired) return { ...((await status()) as object), expired: true };
-  const told = notice && switchId !== undefined ? { id, switchId } : undefined;
-  if (told) await notice!("freeze", told);
+  if (expired) {
+    if (hold) await letGo(switchId!, false);
+    return { ...((await status()) as object), expired: true };
+  }
   try {
     const reply = await handle(enabled, async (flip) => {
       // Still inside the serialized work: an edit made while this queued keeps its frame unless
@@ -179,7 +272,7 @@ export async function switchEdition(
         unsaved = true;
         return;
       }
-      // Past its time the renderer may have let its views take input again: fail closed.
+      // Past its time, or with a view in another window not held, input may land: fail closed.
       if (stale()) {
         expired = true;
         return;
@@ -194,7 +287,7 @@ export async function switchEdition(
     }
     return await settle(reloaded, reply);
   } finally {
-    if (told) await notice!("thaw", { ...told, switched: reloaded?.refused === false });
+    if (hold) await letGo(switchId!, reloaded?.refused === false);
   }
 
   async function settle(done: ReturnType<typeof reloadEditionFrames>, reply: unknown) {

@@ -529,6 +529,8 @@ export const sourceRequest = Schema.Struct({
   expiresAt: Schema.optional(Schema.Finite),
   // editorViewOriginal: drop the switch `switchId` instead of switching.
   cancel: Schema.optional(Schema.Boolean),
+  // editorViewOriginal: hold the views in other windows for `switchId` instead of switching.
+  hold: Schema.optional(Schema.Boolean),
   macApp: Schema.optional(
     Schema.Struct({
       name: Schema.String.check(Schema.isMaxLength(120)),

@@ -54,19 +54,22 @@ function warning(scope: Scope, name: string) {
 /**
  * A switch reloads the editor's frames in every window, copies included. Ask unless none is open or
  * FigCraft vouches for all of them (it only sees this window), and always when `ask` is set.
- * Calls `hold` once the answer is in. Resolves the frames agreed to, which the main process checks
- * again, "ask" when FigCraft stopped vouching, or null to switch nothing.
+ * Every window holds its views still before the question, so none takes input once it is answered.
+ * Resolves the frames agreed to, "ask" when the hold or FigCraft's vouching lapsed, or null.
  */
 async function agree(
   appId: string,
   name: string,
   enabled: boolean,
   ask: boolean,
-  hold: () => void,
+  freeze: () => EditionFreeze,
 ): Promise<{ frames: string; consented?: true } | "ask" | null> {
   const local = openFrames(appId);
   const scope = await switchable(appId, enabled);
   if (!scope) return null;
+  // Unless every other window answered that it holds its views, nothing is asked or switched.
+  const hold = freeze();
+  if (!(await hold.hold())) return null;
   const vouched =
     !ask &&
     appId === "figcraft" &&
@@ -76,7 +79,8 @@ async function agree(
   const consented = scope.views > 0 && !vouched;
   if (consented && !(await requestConfirmDialog(warning(scope, name), { variant: "destructive" })))
     return null;
-  hold();
+  // The hold lapsed while the question was open: views may have taken input since, so ask again.
+  if (!hold.live()) return "ask";
   // While waiting, a view may have opened, closed or reloaded in any window, or the version may
   // have changed. Then the answer covered other frames: switch nothing.
   const again = await switchable(appId, enabled);

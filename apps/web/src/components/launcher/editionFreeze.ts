@@ -89,6 +89,8 @@ export type EditionFreeze = {
   readonly expiresAt: number;
   /** False once the switch may no longer be sent: it expired or the freeze gave up. */
   live(): boolean;
+  /** Has every other window hold the views still too. False unless each one answered in time. */
+  hold(): Promise<boolean>;
   release(switched?: boolean): Promise<void>;
 };
 
@@ -115,9 +117,25 @@ export function freezeEdition(appId: string): EditionFreeze {
     switchId,
     expiresAt,
     live: () => !given && Date.now() < expiresAt,
+    hold: async () => {
+      const reply = await source({
+        action: "editorViewOriginal",
+        id: appId,
+        hold: true,
+        switchId,
+        expiresAt,
+      }).catch(() => undefined);
+      return reply?.held === true && !given && Date.now() < expiresAt;
+    },
     release: async (switched) => {
       if (given) return;
+      given = true;
       clearTimeout(limit);
+      // Unless the switch happened, the main process lets the other windows' views go.
+      if (!switched)
+        void source({ action: "editorViewOriginal", id: appId, switchId, cancel: true }).catch(
+          () => {},
+        );
       await release(switched);
     },
   };
@@ -127,8 +145,13 @@ export function freezeEdition(appId: string): EditionFreeze {
 const remote = new Map<string, (switched?: boolean) => Promise<void>>();
 if (typeof window !== "undefined") {
   window.addEventListener("agent-native:edition-freeze", (event) => {
-    const { id, switchId } = (event as CustomEvent<{ id?: unknown; switchId?: unknown }>).detail;
-    if (typeof id !== "string" || typeof switchId !== "string" || remote.has(switchId)) return;
+    const detail = (event as CustomEvent<{ id?: unknown; switchId?: unknown; held?: boolean }>)
+      .detail;
+    const { id, switchId } = detail;
+    if (typeof id !== "string" || typeof switchId !== "string") return;
+    // Answers the main process: only a window that holds its views lets the switch go on.
+    detail.held = true;
+    if (remote.has(switchId)) return;
     const release = freezeFrames(id);
     const limit = setTimeout(() => void thaw(), FREEZE_LIMIT_MS);
     const thaw = async (switched?: boolean) => {

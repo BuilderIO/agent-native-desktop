@@ -337,6 +337,8 @@ type Request = {
   expiresAt?: number;
   /** editorViewOriginal: drop the switch `switchId` if it has not happened yet. */
   cancel?: boolean;
+  /** editorViewOriginal: hold the editor's views in other windows still for `switchId`. */
+  hold?: boolean;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
@@ -495,6 +497,8 @@ type Reply = Partial<SourceStatus> & {
   unsaved?: boolean;
   /** editorViewOriginal: the switch was cancelled or ran out of time before it could happen. */
   expired?: boolean;
+  /** editorViewOriginal with `hold`: every other window answered that it holds its views. */
+  held?: boolean;
 };
 const bridge = (
   globalThis as typeof globalThis & {

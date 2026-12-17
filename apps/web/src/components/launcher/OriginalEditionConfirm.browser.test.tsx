@@ -32,6 +32,11 @@ const bridge = vi.hoisted(() => ({
   fail: false,
   // Switches the renderer told the main process to drop, and whether its views were inert then.
   cancelled: [] as { switchId: string; inert: boolean[] }[],
+  // Switches whose views the other windows hold still, and how those windows answer a hold.
+  held: new Set<string>(),
+  answer: "held" as "held" | "refused" | "silent",
+  // While set, the other windows answer a hold only once this settles.
+  holding: undefined as Promise<void> | undefined,
   source: vi.fn(),
 }));
 vi.mock("./sourceClient", async (original) => ({
@@ -67,7 +72,12 @@ const board = app("excalidraw");
 const item = (name: string) => page.getByRole("menuitem", { name });
 const switches = () =>
   bridge.source.mock.calls.filter(
-    ([request]) => request.action === "editorViewOriginal" && request.cancel !== true,
+    ([request]) =>
+      request.action === "editorViewOriginal" && request.cancel !== true && request.hold !== true,
+  );
+const holds = () =>
+  bridge.source.mock.calls.filter(
+    ([request]) => request.action === "editorViewOriginal" && request.hold === true,
   );
 
 // What launcherPackages does: editorStatus reports every frame of the editor in every window, and
@@ -97,8 +107,17 @@ bridge.source.mockImplementation(async (request) => {
     return reply;
   }
   if (action !== "editorViewOriginal") return status();
+  // As the main process does: every other window must answer that it holds the views still.
+  if (request.hold === true) {
+    await bridge.holding;
+    if ((bridge.elsewhere[id] ?? []).length > 0 && bridge.answer !== "held")
+      return bridge.answer === "refused" ? { held: false } : {};
+    bridge.held.add(switchId);
+    return { held: true };
+  }
   if (request.cancel === true) {
     bridge.cancelled.push({ switchId, inert: frozen(id).map((frame) => frame.inert) });
+    bridge.held.delete(switchId);
     return { cancelled: true };
   }
   await bridge.queued;
@@ -112,6 +131,9 @@ bridge.source.mockImplementation(async (request) => {
   if (bridge.cancelled.some((drop) => drop.switchId === switchId) || late)
     return { ...status(), expired: true };
   const guarded = id === "figcraft" || id === "photocraft";
+  // A switch whose views some window never held expires, as in the main process.
+  if (guarded && !bridge.held.has(switchId)) return { ...status(), expired: true };
+  bridge.held.delete(switchId);
   if ((frames === undefined && !guarded) || frames === scope(id).key) {
     bridge.viewing[id] = enabled === true;
     for (const frame of frozen(id)) frame.dispatchEvent(new Event("load"));
@@ -131,6 +153,9 @@ function fresh(): Disposable {
       bridge.queued = undefined;
       bridge.fail = false;
       bridge.cancelled = [];
+      bridge.held = new Set();
+      bridge.answer = "held";
+      bridge.holding = undefined;
       bridge.source.mockClear();
       figcraft.saved = false;
       figcraft.vouched = undefined;
@@ -467,7 +492,9 @@ it.each([
     figcraft.saved = false;
     release();
     await asked();
-    expect(frame.inert).toBe(false);
+    // The first switch let go of its views; asking again holds them still before the question.
+    expect(bridge.cancelled).toEqual([{ switchId: switches()[0]![0].switchId, inert: [true] }]);
+    expect(frame.inert).toBe(true);
     expect(bridge.viewing.figcraft).toBe(viewing);
     await page.getByRole("button", { name: "Confirm" }).click();
     await expect.poll(() => bridge.viewing.figcraft).toBe(!viewing);
@@ -608,11 +635,92 @@ it("keeps FigCraft from taking input while another window switches it", async ()
   using frame = view();
   const tell = (event: string, detail: object) =>
     window.dispatchEvent(new CustomEvent(`agent-native:edition-${event}`, { detail }));
-  tell("freeze", { id: "figcraft", switchId: "remote-1" });
+  const freeze: { id: string; switchId: string; held?: boolean } = {
+    id: "figcraft",
+    switchId: "remote-1",
+  };
+  tell("freeze", freeze);
+  // The answer the main process waits for before the other window may ask.
+  expect(freeze.held).toBe(true);
   expect(frame.inert).toBe(true);
   tell("thaw", { id: "figcraft", switchId: "remote-1", switched: false });
   await expect.poll(() => frame.inert).toBe(false);
 });
+
+const other = (id: string) => (id === "figcraft" ? figma : photo);
+
+it.each(["figcraft", "photocraft"])(
+  "holds %s still in another window before asking, so a slow last read lets no input in",
+  async (id) => {
+    using _state = fresh();
+    bridge.elsewhere[id] = [`window-2:${id}`];
+    await using _ = await render(<Menu current={other(id)} />);
+    await choose("View original");
+    await asked("Its open view in another window will reload");
+    // Window B answered that it holds its view before the question appeared.
+    const switchId = holds()[0]![0].switchId;
+    expect(bridge.held).toEqual(new Set([switchId]));
+    const read = holdStatus();
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await read.pending();
+    // The final status read is slow: window B still takes no input.
+    expect(bridge.held).toEqual(new Set([switchId]));
+    read.release();
+    await expect.poll(() => bridge.viewing[id]).toBe(true);
+    expect(switches()).toHaveLength(1);
+    expect(switches()[0]![0]).toMatchObject({ switchId, consented: true });
+    expect(bridge.held.size).toBe(0);
+  },
+);
+
+it.each(["figcraft", "photocraft"])(
+  "asks nothing until another window holds %s still",
+  async (id) => {
+    using _state = fresh();
+    using frame = view(false, id);
+    bridge.elsewhere[id] = [`window-2:${id}`];
+    let answer!: () => void;
+    bridge.holding = new Promise((resolve) => (answer = resolve));
+    await using _ = await render(<Menu current={other(id)} />);
+    await choose("View original");
+    await expect.poll(() => holds().length).toBe(1);
+    expect(frame.inert).toBe(true);
+    expect(readConfirmDialogState().status).toBe("idle");
+    answer();
+    await asked();
+    await userEvent.keyboard("{Escape}");
+    await settled();
+    // Escape lets every window's views go.
+    expect(bridge.held.size).toBe(0);
+    expect(bridge.cancelled).toEqual([{ switchId: holds()[0]![0].switchId, inert: [true] }]);
+    expect(frame.inert).toBe(false);
+    expect(switches()).toHaveLength(0);
+  },
+);
+
+it.each([
+  ["figcraft", "refused"],
+  ["figcraft", "silent"],
+  ["photocraft", "refused"],
+  ["photocraft", "silent"],
+] as const)(
+  "asks and switches nothing when another window has not held %s still: %s",
+  async (id, answer) => {
+    using _state = fresh();
+    using frame = view(false, id);
+    bridge.elsewhere[id] = [`window-2:${id}`];
+    bridge.answer = answer;
+    await using _ = await render(<Menu current={other(id)} />);
+    await choose("View original");
+    await settled();
+    expect(holds()).toHaveLength(1);
+    expect(readConfirmDialogState().status).toBe("idle");
+    expect(switches()).toHaveLength(0);
+    expect(bridge.viewing[id]).toBeUndefined();
+    expect(bridge.cancelled).toEqual([{ switchId: holds()[0]![0].switchId, inert: [true] }]);
+    expect(frame.inert).toBe(false);
+  },
+);
 
 it("keeps FigCraft from taking input until the other version loads", async () => {
   using _state = fresh();

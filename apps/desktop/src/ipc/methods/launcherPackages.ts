@@ -33,6 +33,7 @@ import {
   editionNotice,
   editionScope,
   figcraftSaved,
+  holdEdition,
   switchEdition,
 } from "../../electron/EditionFrames.ts";
 
@@ -354,7 +355,21 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
             // the version flips, switch nothing; the menu asks again over what is open now.
             // The renderer let its views go without an answer: that switch must not happen now.
             if (request.action === "editorViewOriginal" && request.cancel === true)
-              return cancelEditionSwitch(request.switchId);
+              return await cancelEditionSwitch(request.switchId);
+            // Before asking, the renderer has every other window hold the editor's views still.
+            if (request.action === "editorViewOriginal" && request.hold === true && request.id)
+              return {
+                held: await holdEdition(
+                  { ...request, id: request.id },
+                  () => Electron.webContents.getAllWebContents(),
+                  editionNotice(
+                    () => Electron.webContents.getAllWebContents(),
+                    request.id,
+                    sender?.id,
+                  ),
+                  sender?.id,
+                ),
+              };
             if (request.action === "editorViewOriginal" && request.id)
               return await switchEdition(
                 { ...request, id: request.id },
@@ -368,11 +383,6 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                   frames: scope(),
                 }),
                 async () => (sender ? await figcraftSaved(sender) : false),
-                editionNotice(
-                  () => Electron.webContents.getAllWebContents(),
-                  request.id,
-                  sender?.id,
-                ),
               );
             const reply = await launcher.handle(request, sender);
             if (request.action === "editorStatus" && request.id)
