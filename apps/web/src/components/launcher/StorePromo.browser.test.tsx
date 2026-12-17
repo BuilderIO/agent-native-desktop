@@ -4,9 +4,11 @@ import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { ReviewedMod } from "./useReviewedMods";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
+import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
 import { FeaturedRail, PromoCard, shuffled } from "./FeaturedRail";
 import { LauncherHome } from "./LauncherHome";
@@ -124,12 +126,12 @@ it("shuffles a start order from a seed without losing or repeating tiles", () =>
   expect(items).toEqual(["a", "b", "c", "d", "e", "f"]);
 });
 
-it("rotates the featured tiles and stops while the pointer is over them", async () => {
-  await page.viewport(480, 400);
+it.each([true, false])("rotates and wraps Featured (hero: %s)", async (hero) => {
+  await page.viewport(hero ? 1160 : 480, 400);
   await using screen = await render(
-    <div style={{ width: 440 }}>
-      <FeaturedRail interval={500}>
-        {["one", "two", "three"].map((id) => (
+    <div className="@container">
+      <FeaturedRail hero={hero} interval={500}>
+        {(hero ? ["one", "two"] : ["one", "two", "three"]).map((id) => (
           <PromoCard key={id} id={id} name={id} cta="View" onSelect={vi.fn()} />
         ))}
       </FeaturedRail>
@@ -139,8 +141,16 @@ it("rotates the featured tiles and stops while the pointer is over them", async 
     .getByRole("region", { name: "Featured" })
     .element()
     .querySelector("article")!.parentElement!;
-  await expect.poll(() => rail.scrollLeft, { timeout: 3000 }).toBeGreaterThan(100);
-  await expect.poll(() => rail.scrollLeft, { timeout: 6000 }).toBeLessThan(2);
+  // The accelerated clock can tick before Chromium finishes a full-width smooth
+  // scroll. Exercise real snapping here and smooth navigation in the arrow test.
+  rail.style.scrollBehavior = "auto";
+  if (hero)
+    await expect.element(screen.getByRole("button", { name: "Next featured app" })).toBeVisible();
+  const firstSlot =
+    rail.children[1]!.getBoundingClientRect().left - rail.children[0]!.getBoundingClientRect().left;
+  expect(firstSlot).toBeGreaterThan(100);
+  await expect.poll(() => rail.scrollLeft, { timeout: 3000 }).toBeCloseTo(firstSlot, 0);
+  await expect.poll(() => rail.scrollLeft, { timeout: 6000 }).toBe(0);
 });
 
 it("leads the Mods tab with featured mod tiles that narrow the list", async () => {
@@ -191,6 +201,66 @@ it("opens the featured Darkroom install and its two photos from the Mods rail", 
   await dialog.getByRole("button", { name: "Next screenshot" }).click();
   await expect.poll(() => (enlarged.element() as HTMLImageElement).src).not.toBe(lake);
   await (enlarged.element() as HTMLImageElement).decode();
+});
+
+it("shows one full-width Discover hero with top-aligned artwork and working arrows", async () => {
+  await page.viewport(1160, 510);
+  pending();
+  onTestFinished(() => refreshTheme());
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  await using screen = await render(store("store"));
+  await loadStoreFont();
+  const rail = screen.getByRole("region", { name: "Featured", exact: true });
+  await expect.element(rail).toBeVisible();
+  const main = screen.getByRole("main").element();
+  const first = rail.element().querySelector("article")!;
+  const track = first.parentElement!;
+  const hero = rail.element().querySelector<HTMLElement>('[data-art="hyperframes"]')!;
+  const image = hero.querySelector("img")!;
+  await image.decode();
+  const left = () =>
+    Math.abs(hero.getBoundingClientRect().left - track.getBoundingClientRect().left);
+  await rail.hover();
+  hero.scrollIntoView({ inline: "start", block: "nearest", behavior: "instant" });
+  await expect.poll(left).toBeLessThan(1);
+  for (const [width, theme] of [
+    [1160, "dark"],
+    [1160, "light"],
+    [360, "dark"],
+  ] as const) {
+    await page.viewport(width, width === 360 ? 540 : 510);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    await expect.poll(left).toBeLessThan(1);
+    await page.screenshot({ element: main, path: `test-results/discover-${width}-${theme}.png` });
+    const art = image.getBoundingClientRect();
+    const card = hero.getBoundingClientRect();
+    expect(card.width).toBeCloseTo(track.clientWidth, 0);
+    expect(art.top).toBeGreaterThan(card.top);
+    expect(art.width).toBeGreaterThan(card.width / 2);
+    expect(art.bottom).toBeGreaterThanOrEqual(card.bottom - 1);
+    expect((art.width * image.naturalHeight) / image.naturalWidth).toBeGreaterThan(
+      card.bottom - art.top,
+    );
+    expect(getComputedStyle(image).objectFit).toBe("cover");
+    expect(getComputedStyle(image).objectPosition).toBe("50% 0%");
+    const title = rail.getByText("HyperFrames", { exact: true }).element();
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    const pitch = hero.querySelector("button")!.querySelectorAll("span")[1]!;
+    const action = hero.querySelectorAll("button")[1]!.getBoundingClientRect();
+    if (width === 360) {
+      expect(pitch.getBoundingClientRect().top).toBeGreaterThan(action.bottom);
+    } else {
+      expect(pitch.getBoundingClientRect().bottom).toBeLessThan(action.top);
+    }
+    expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
+  }
+  const next = hero.closest("article")!.nextElementSibling!;
+  await rail.getByRole("button", { name: "Next featured app" }).click();
+  await expect
+    .poll(() => next.getBoundingClientRect().left)
+    .toBeCloseTo(track.getBoundingClientRect().left, 0);
+  await rail.getByRole("button", { name: "Previous featured app" }).click();
+  await expect.poll(left).toBeLessThan(1);
 });
 
 it("keeps Featured app-only and shows Popular mods with their app icons below the categories", async () => {
