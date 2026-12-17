@@ -195,12 +195,14 @@ export function ReviewedGroupUndo({
   if (appId === "t3" && !management) return null;
   const group = controller.items.filter((i) => i.appId === appId && i.canUndo);
   if (group.length < 2) return null;
+  const undoError = group.find((item) => item.undoError)?.undoError;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/50 px-4 py-3 text-sm">
       <span id={scope} className="min-w-0 flex-1 basis-48 wrap-anywhere">
         {appName && <span className="mr-2 font-medium">{appName}</span>}
         {group.map((item) => item.name).join(", ")}
       </span>
+      {undoError && <span className="basis-full text-xs text-destructive">{undoError}</span>}
       <Button
         size="sm"
         variant="outline"
@@ -234,7 +236,9 @@ export function ReviewedAction({
   const error =
     action.pending || action.adapt
       ? undefined
-      : (failure ?? (controller.error && gt("Could not load mods.")));
+      : (failure ??
+        (singleUndo ? item.undoError : undefined) ??
+        (controller.error && gt("Could not load mods.")));
   return (
     <div
       className={`flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground empty:hidden ${error ? "basis-full" : "justify-end"}`}
