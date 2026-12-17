@@ -3,7 +3,7 @@ import { GetProgressText } from "./getProgress";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
 import { SharingWaitlist } from "./SharingWaitlist";
 import { StoreActionButton } from "./StoreActionButton";
-import { AppGet, OptionalMods } from "./AppGet";
+import { AppGet } from "./AppGet";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import type { ShellAppEntry } from "@agent-native/shell";
@@ -30,7 +30,6 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import {
   hasWorkspaceDetail,
-  hasWorkspaceMods,
   isWorkspaceApp,
   useWorkspaceSubtitle,
   WorkspaceAppDetail,
@@ -60,7 +59,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { BuiltInMods, StoreListings, StoreMods } from "./StoreMods";
+import { StoreListings, StoreMods } from "./StoreMods";
 import { hiddenFromStore } from "./storeHidden";
 import {
   acquire,
@@ -186,7 +185,6 @@ function AppAction({
   return (
     <AppGet
       app={app}
-      reviewed={reviewed}
       installed={open || website}
       actionLabel={action}
       busyAppId={busy}
@@ -777,17 +775,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     ["mods", gt("Mods")],
     ["installed", gt("Installed")],
   ];
-  const [workspaceChoice, setWorkspaceChoice] = useState<ShellAppEntry | null>(null);
   const [opening, setOpening] = useState<string[]>([]);
   const busyTile =
     busy && !detail && !inStore && !query && mainApps.some((app) => key(app) === busy);
-  function open(app: App, skipPicker = false) {
+  function open(app: App) {
     if ("appId" in app) {
       if (opening.includes(app.profileId)) return;
-      if (!skipPicker && inStore && hasWorkspaceMods(app) && !library.recent.includes(key(app))) {
-        setWorkspaceChoice(app);
-        return;
-      }
       setOpening((current) => [...current, app.profileId]);
       recordLaunch(key(app));
       void Promise.resolve(onOpenApp(app)).finally(() => {
@@ -1465,19 +1458,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           </div>
         </div>
       </main>
-      {workspaceChoice && (
-        <OptionalMods
-          app={workspaceChoice}
-          proceed={() => {
-            setWorkspaceChoice(null);
-            const app = entries.find((entry) => entry.profileId === workspaceChoice.profileId);
-            if (app && app.catalogId === workspaceChoice.catalogId && hasWorkspaceMods(app))
-              open(app, true);
-          }}
-        >
-          <BuiltInMods query="" catalogId={workspaceChoice.catalogId} />
-        </OptionalMods>
-      )}
     </div>
   );
 }

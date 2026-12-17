@@ -38,7 +38,7 @@ export function useWorkspaceSubtitle() {
   };
 }
 
-export function hasWorkspaceMods(app: ShellAppEntry) {
+function hasWorkspaceMods(app: ShellAppEntry) {
   return (
     isWorkspaceApp(app) &&
     Object.values(DISPATCH_STARTER_SETUP_APPS).some((ids) => ids.some((id) => id === app.catalogId))
