@@ -13,6 +13,7 @@ import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import {
   commitReviewed,
   ReviewedConflict,
+  ReviewedDraftChanged,
   type ReviewedChange,
   type ReviewedState,
   matchesReviewed,
@@ -2299,7 +2300,17 @@ export function createEditorSourceEditions(
         return repo.tree();
       };
       await repo.indexed(["read-tree", draft]);
-      const combined = await apply(mod);
+      const combined = await apply(mod).catch(() => undefined);
+      if (!combined) {
+        // The draft can already hold the mod, as when an agent edit lands while a Get
+        // builds. Keep it only when removing the mod leaves exactly the other edits.
+        await repo.indexed(["read-tree", draft]);
+        const rest = await apply(mod, true);
+        if (rest === saved || (await apply(mod)) !== draft) return;
+        await repo.indexed(["read-tree", target]);
+        if ((await apply(await repo.patch(saved, rest))) === draft) return draft;
+        return;
+      }
       if ((await apply(mod, true)) !== draft) return;
       await repo.indexed(["read-tree", target]);
       if ((await apply(edits)) === combined) return combined;
@@ -2556,6 +2567,17 @@ export function createEditorSourceEditions(
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
             stockless: isPnpmEditorSource(spec) || id === "excalidraw",
+          }).catch(async (error: unknown) => {
+            // An agent edit that lands during the live build leaves the mod in the draft
+            // beside the edit. Build the mod once more in a private checkout instead.
+            if (!(error instanceof ReviewedDraftChanged) || !recovery) throw error;
+            const latest = await read();
+            const kept =
+              latest &&
+              (await commitWithEditorDraft(latest, repo, resolved.change, resolved.mods).catch(
+                () => false,
+              ));
+            if (!kept) throw error;
           });
         }
         const installed = (await read())?.saved;

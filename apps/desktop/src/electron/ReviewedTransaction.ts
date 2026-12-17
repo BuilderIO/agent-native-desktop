@@ -3,6 +3,11 @@ export class ReviewedConflict extends Schema.TaggedError<ReviewedConflict>()("Re
   message: Schema.String,
   cause: Schema.Unknown,
 }) {}
+// The draft changed while a reviewed change was built, and the draft was left as it is.
+export class ReviewedDraftChanged extends Schema.TaggedError<ReviewedDraftChanged>()(
+  "ReviewedDraftChanged",
+  { message: Schema.String, cause: Schema.Unknown },
+) {}
 
 export interface ReviewedState {
   pendingTree?: string | undefined;
@@ -193,7 +198,8 @@ export async function commitReviewed<
     if (observed === after) await repo.replace(after, before, pending);
     await ops.publish(pending, { ...current, pendingTree: undefined });
     if (observed !== after && observed !== before)
-      throw new Error("Your draft changed during installation. It was left intact for review.", {
+      throw new ReviewedDraftChanged({
+        message: "Your draft changed during installation. It was left intact for review.",
         cause: error,
       });
     throw error;
