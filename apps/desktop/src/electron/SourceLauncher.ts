@@ -277,6 +277,50 @@ function resolveBundledEditorDir(
   });
 }
 
+// Release CI writes stock.json beside a source-only app's production build: its pinned
+// version and the sha256 of every file. Get opens that build without a checkout, and each
+// served file must match its hash. A manifest for another version serves nothing.
+type BundledStock = {
+  readonly dir: string;
+  readonly id: "default";
+  readonly verifyAsset: (name: string, data: Uint8Array) => boolean;
+};
+const stockManifests = new Map<string, { readonly stamp: string; readonly files: unknown }>();
+async function bundledStock(id: string): Promise<BundledStock | null | undefined> {
+  const dir = resolveBundledEditorDir("editor-defaults", id);
+  const spec = editorSourceById(id);
+  if (!dir || !spec) return undefined;
+  const file = NodePath.join(dir, "stock.json");
+  const info = await NodeFS.promises.stat(file).catch(() => undefined);
+  if (!info) return undefined;
+  const stamp = `${info.mtimeMs}:${info.size}`;
+  let cached = stockManifests.get(file);
+  if (cached?.stamp !== stamp) {
+    const manifest = await NodeFS.promises
+      .readFile(file, "utf8")
+      .then((text): unknown => JSON.parse(text))
+      .catch(() => undefined);
+    const valid =
+      !!manifest &&
+      typeof manifest === "object" &&
+      "version" in manifest &&
+      "files" in manifest &&
+      manifest.version === spec.version &&
+      !!manifest.files &&
+      typeof manifest.files === "object";
+    cached = { stamp, files: valid ? manifest.files : undefined };
+    stockManifests.set(file, cached);
+  }
+  const files = cached.files as Readonly<Record<string, unknown>> | undefined;
+  if (!files || typeof files["index.html"] !== "string") return null;
+  return {
+    dir,
+    id: "default",
+    verifyAsset: (name, data) =>
+      Object.hasOwn(files, name) && files[name] === NodeCrypto.hash("sha256", data),
+  };
+}
+
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
   background: Schema.optional(Schema.Boolean),
@@ -2237,7 +2281,8 @@ export function createSourceLauncher(
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (id === "hyperframes" || id === "opencode") return reply;
-        const active = await editorEditions.activeDist(id!);
+        const active =
+          (await editorEditions.activeDist(id!)) ?? (await bundledStock(id!).catch(() => null));
         return {
           ...reply,
           ...(active ? { editionUrl: `${editionScheme}//${id}.artcraft.invalid/` } : {}),
@@ -2957,6 +3002,8 @@ export function createSourceLauncher(
       if (packageVersion && spec && packageVersion !== spec.version) {
         return undefined;
       }
+      const stock = await bundledStock(id).catch(() => null);
+      if (stock !== undefined) return stock ?? undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
         return { dir: fallback, id: "default" };

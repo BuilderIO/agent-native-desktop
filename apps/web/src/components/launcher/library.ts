@@ -240,7 +240,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (isAppTab(app.id)) return hasMacTools;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  // PostHog has no packaged build. It is built from its pinned source on this device.
+  // PostHog opens its release build, or builds from its pinned source on this device.
   if (app.id === posthogApp.id) return hasSource && isSourceEditableEditor(app.id);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
@@ -1132,7 +1132,14 @@ export async function acquire(
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
     const sourceEditable = canOpenSourceEdition(app);
-    if (action === "get" && app.id === posthogApp.id) {
+    // A verified production build ships with the release. Opening it needs no checkout;
+    // source setup waits until the user edits or adds a mod.
+    const stockReady =
+      sourceEditable &&
+      !modId &&
+      (action === "get" || action === "open") &&
+      !!(await source({ action: "editorStatus", id: app.id }).catch(() => null))?.editionUrl;
+    if (!stockReady && action === "get" && app.id === posthogApp.id) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({ action: "editorInstall", id: app.id }).catch(() => {
         throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
@@ -1151,7 +1158,11 @@ export async function acquire(
             { name: app.name },
           ),
         );
-    } else if (sourceEditable && (action === "get" || (action === "open" && !app.url))) {
+    } else if (
+      !stockReady &&
+      sourceEditable &&
+      (action === "get" || (action === "open" && !app.url))
+    ) {
       const prepared = await source({ action: "editorPrepare", id: app.id });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
