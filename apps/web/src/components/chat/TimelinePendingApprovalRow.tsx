@@ -75,7 +75,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const hasCollapsibleDetail = Boolean(relative || parsedSummary);
   const [expanded, setExpanded] = useState(false);
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
-  // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
+  // Agent-Native's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = approval;
   const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : presentation.label;
   const canRespond = approval.responseCapability === "live";

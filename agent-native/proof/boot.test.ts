@@ -328,6 +328,38 @@ NodeTest.test(
   },
 );
 
+NodeTest.test(
+  "desktop smoke allows CDP-only launches with the Node inspector fuse off and rejects non-loopback inspectors",
+  async () => {
+    const args = [
+      "--agent-native-desktop-smoke",
+      "--agent-native-proof-no-shortcut",
+      "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+      "--agent-native-proof-profile=desktop-smoke",
+      "--remote-debugging-port=0",
+    ];
+    const baseOptions = {
+      tmpdir: () => "/private/tmp",
+      env: {
+        AGENT_NATIVE_APP_URL_OVERRIDES: "slides=http://127.0.0.1:3241,mail=http://[::1]:4321",
+      },
+    };
+    const cdpOnly = await boot(args, undefined, baseOptions);
+    NodeAssert.equal(cdpOnly.inspectorCloseCount, 1);
+    NodeAssert.equal(cdpOnly.switches.get("remote-debugging-port"), "0");
+    NodeAssert.equal(cdpOnly.switches.get("remote-debugging-address"), "127.0.0.1");
+    NodeAssert.equal(cdpOnly.env.AGENT_NATIVE_DESKTOP_SMOKE, "1");
+
+    await NodeAssert.rejects(
+      boot(args, undefined, {
+        ...baseOptions,
+        inspectorUrl: "ws://0.0.0.0:9229/abc123",
+      }),
+      /Desktop smoke requires the loopback ephemeral inspector/,
+    );
+  },
+);
+
 NodeTest.test("desktop smoke refuses an empty app URL override", async () => {
   await NodeAssert.rejects(
     boot(
