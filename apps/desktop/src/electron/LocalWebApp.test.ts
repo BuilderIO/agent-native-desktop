@@ -28,6 +28,7 @@ vi.mock("./T3BuildTools.ts", async (importOriginal) => ({
 const script = `#!${process.execPath}
 const http = require("node:http");
 const at = process.argv.indexOf("--unix-sock");
+if (process.argv.includes("--helper")) require("node:fs").writeFileSync("helper.pid", String(require("node:child_process").spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"], { stdio: "ignore" }).pid));
 http.createServer((req, res) => {
   if (req.url === "/healthz") return res.end("ok");
   if (req.url === "/exit") process.exit(1);
@@ -220,6 +221,37 @@ it("force-stops an app that ignores the stop signal and still removes its privat
   await server.stop();
   await expect(NodeFSP.stat(folder)).rejects.toThrow();
   await expect(fetch(server.url, { headers: server.guest.headers })).rejects.toThrow();
+});
+
+it("stops the app together with a helper it started that ignores the stop signal", async () => {
+  const withHelper: LocalWebManifest = {
+    ...manifest,
+    run: { ...manifest.run, args: (context) => [...manifest.run.args(context), "--helper"] },
+  };
+  const server = await start(createLocalWebApp(base, withHelper));
+  const pidFile = NodePath.join(await NodeFSP.realpath(base), "profile", "helper.pid");
+  const helper = Number(
+    await vi.waitFor(async () => {
+      const text = await NodeFSP.readFile(pidFile, "utf8");
+      expect(text).not.toBe("");
+      return text;
+    }),
+  );
+  const alive = () => {
+    try {
+      process.kill(helper, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    expect(alive()).toBe(true);
+    await server.stop();
+    await expect.poll(alive, { timeout: 1_000 }).toBe(false);
+  } finally {
+    if (alive()) process.kill(helper, "SIGKILL");
+  }
 });
 
 it("recovers after the app exits on its own: stopping still cleans up and it starts again", async () => {
