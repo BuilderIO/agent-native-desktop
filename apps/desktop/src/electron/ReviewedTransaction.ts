@@ -1,4 +1,4 @@
-import { ReviewedError } from "./ReviewedFailure.ts";
+import { reviewedBlock, ReviewedError } from "./ReviewedFailure.ts";
 import * as Schema from "effect/Schema";
 export class ReviewedConflict extends Schema.TaggedError<ReviewedConflict>()("ReviewedConflict", {
   message: Schema.String,
@@ -75,7 +75,7 @@ export async function commitReviewed<
 ) {
   const { operation, patches, signal } = change;
   signal.throwIfAborted();
-  if (state.preview) throw new Error("Keep or discard your preview before changing mods.");
+  if (state.preview) throw reviewedBlock("blocked-preview");
   await ops.verify(state.saved);
   const base = await repo.savedTree();
   let current = state;
@@ -98,7 +98,7 @@ export async function commitReviewed<
   let changes = patches;
   const undo = operation === "undo";
   if (undo) {
-    if (!current.reviewedUndo) throw new Error("This change can no longer be undone.");
+    if (!current.reviewedUndo) throw reviewedBlock("operation-unavailable");
     await ops.verify(current.previous);
     after = await repo.savedTree(current.previous);
   } else {
@@ -110,8 +110,7 @@ export async function commitReviewed<
     const removing = operation === "remove";
     if (operation === "update") {
       const old = patches[0];
-      if (patches.length !== 1 || !old?.replacement)
-        throw new Error("This update is no longer available. Refresh the catalog.");
+      if (patches.length !== 1 || !old?.replacement) throw reviewedBlock("stale-revision");
       // Build the delta from the two reviewed versions on stock, never from the
       // user's complete edition. No intermediate removal is written to disk.
       const version = async (patch: string) => {
@@ -122,17 +121,13 @@ export async function commitReviewed<
       const from = await version(old.patch);
       const to = await version(old.replacement.patch);
       const patch = await repo.patch(from, to);
-      if (/^deleted file mode /m.test(patch))
-        throw new Error("This update would delete a file. Your current version was kept.");
+      if (/^deleted file mode /m.test(patch)) throw reviewedBlock("deletion-prevented");
       changes = [{ ...old, id: old.replacement.id, patch }];
       await repo.indexed(["read-tree", before]);
       try {
         await repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], old.patch);
       } catch (cause) {
-        throw new ReviewedConflict({
-          message: `${old.name} changed since this update was offered. Refresh the catalog. Your changes are intact.`,
-          cause,
-        });
+        throw reviewedBlock("stale-revision", { cause });
       }
     } else {
       await repo.indexed(["read-tree", before]);
@@ -158,7 +153,7 @@ export async function commitReviewed<
     if ((await repo.tree()) !== before)
       throw new ReviewedError("irreversible", "These mods cannot be safely reversed.");
   }
-  if (before === after) throw new Error("No source changes found.");
+  if (before === after) throw reviewedBlock("no-change");
   const delta = await repo.patch(before, after);
   await repo.patch(base, after);
   const pending = { ...current, pendingTree: after };

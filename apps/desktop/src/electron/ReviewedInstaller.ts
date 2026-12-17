@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import type { ReviewedFailure } from "@t3tools/contracts";
 import type { createReviewedJobStore, ReviewedJobs } from "./ReviewedJobStore.ts";
-import { ReviewedError, reviewedFailure } from "./ReviewedFailure.ts";
+import { reviewedBlock, ReviewedError, reviewedFailure } from "./ReviewedFailure.ts";
 import {
   ReviewedConflict,
   ReviewedDraftChanged,
@@ -345,7 +345,7 @@ export function createReviewedInstaller(driver: {
       if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
       if (operation === "update" && (!row.installed || !row.replacement))
-        throw new Error("This update is no longer available. Refresh the catalog.");
+        throw reviewedBlock("stale-revision");
       const activeBatch = running.get(row.appId);
       if (operation !== "install" && activeBatch && !activeBatch.controller.signal.aborted)
         throw new Error("Wait for this app to finish.");

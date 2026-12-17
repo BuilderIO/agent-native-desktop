@@ -9,6 +9,18 @@ export class ReviewedError extends Error {
   }
 }
 
+const blocked = {
+  "blocked-preview": "Keep or discard your preview before changing mods.",
+  "operation-unavailable": "This change can no longer be undone.",
+  "stale-revision": "This update is no longer available. Refresh the catalog.",
+  "deletion-prevented": "This update would delete a file. Your current version was kept.",
+  "no-change": "No source changes found.",
+} as const satisfies Partial<Record<ReviewedFailure["kind"], string>>;
+
+export function reviewedBlock(kind: keyof typeof blocked, options?: ErrorOptions) {
+  return new ReviewedError(kind, blocked[kind], options);
+}
+
 const networkCodes = new Set([
   "ECONNRESET",
   "ECONNREFUSED",

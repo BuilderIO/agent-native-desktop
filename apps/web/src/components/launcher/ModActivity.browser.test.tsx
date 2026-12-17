@@ -86,7 +86,10 @@ it("opens a completed job after the first silent attempt had no model", async ()
       <ModNotifications />
     </GTProvider>,
   );
-  modJobStore.observe({ busy: false, items: [{ ...item, phase: "failed" }] });
+  modJobStore.observe({
+    busy: false,
+    items: [{ ...item, phase: "failed", failure: { kind: "conflict" } }],
+  });
   expect(modJobStore.get(job.id)?.chat).toBe("unavailable");
   const other = modJobStore.beginT3Update();
   modJobStore.finishT3Update("succeeded");
@@ -481,18 +484,52 @@ const failedItem = (name: string) => ({
 
 it("opens its own conversation with one recovery turn only for failures an agent can fix", async () => {
   vi.clearAllMocks();
-  const { ModNotifications } = await import("./ModActivity");
+  const { ModNotifications, ModChatStatus } = await import("./ModActivity");
   const { modJobStore } = await import("./modJobs");
   const dest = { environmentId: "synthetic", threadId: "recovery" };
-  await using _screen = await render(
+  await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ModNotifications />
+      <ModChatStatus environmentId="local" threadId="unrelated-chat" />
     </GTProvider>,
   );
   for (const error of ["No network: download failed", "Not enough free space on disk"]) {
     const item = failedItem(error);
     modJobStore.begin([item.id], [item]);
     modJobStore.observe({ busy: false, items: [{ ...item, phase: "failed", error }] });
+  }
+  for (const kind of [
+    "unknown",
+    "blocked-preview",
+    "operation-unavailable",
+    "stale-revision",
+    "deletion-prevented",
+    "no-change",
+    "irreversible",
+    "draft-changed",
+    "unsaved-edits",
+  ] as const) {
+    const item = failedItem(kind);
+    modJobStore.begin([item.id], [item]);
+    modJobStore.observe({
+      busy: false,
+      items: [
+        {
+          ...item,
+          phase: "failed",
+          error: "This conflicts with the other changes",
+          failure: { kind },
+        },
+      ],
+    });
+    if (kind === "stale-revision") {
+      const refresh = vi.fn();
+      window.addEventListener("launcher-source-updated", refresh, { once: true });
+      const action = toast.mock.calls.at(-1)![0].actionProps;
+      expect(action.children).toBe("Refresh");
+      action.onClick();
+      expect(refresh).toHaveBeenCalledOnce();
+    }
   }
   const cancelled = failedItem("Cancelled");
   const cancelledJob = modJobStore.begin([cancelled.id], [cancelled])!;
@@ -507,18 +544,20 @@ it("opens its own conversation with one recovery turn only for failures an agent
   const job = modJobStore.begin([item.id], [item])!;
   modJobStore.observe({
     busy: false,
-    items: [{ ...item, phase: "failed", error: "This conflicts with the other changes" }],
+    items: [{ ...item, phase: "failed", failure: { kind: "conflict" } }],
   });
   await vi.waitFor(() =>
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: dest })),
   );
   expect(sendTurn).toHaveBeenCalledOnce();
+  expect(screen.getByRole("status").query()).toBeNull();
+  expect(createThread).toHaveBeenCalledOnce();
   expect(modJobStore.get(job.id)).toMatchObject({ asked: true, thread: dest });
   // The same job failing again after a retry never earns a second turn.
   modJobStore.resume([item.id], job.id);
   modJobStore.observe({
     busy: false,
-    items: [{ ...item, phase: "failed", error: "This conflicts with the other changes" }],
+    items: [{ ...item, phase: "failed", failure: { kind: "conflict" } }],
   });
   await act(async () => {});
   expect(sendTurn).toHaveBeenCalledOnce();

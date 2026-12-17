@@ -74,6 +74,11 @@ const KEEP = 20;
 const STORAGE_KEY = "agent-native.modJobs.v1";
 
 export const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
+  "blocked-preview": msg("Review your unsaved changes in Custom mods."),
+  "operation-unavailable": msg("This change can no longer be undone."),
+  "stale-revision": msg("This update is no longer available. Refresh the catalog."),
+  "deletion-prevented": msg("This update would delete a file. Your current version was kept."),
+  "no-change": msg("No changes found."),
   conflict: msg("This mod conflicts with other changes you have installed."),
   irreversible: msg("This change could not be made safely reversible, so it was not installed."),
   "draft-changed": msg("Your draft changed while the mod was installing."),

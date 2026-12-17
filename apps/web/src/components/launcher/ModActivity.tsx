@@ -19,15 +19,12 @@ export function beginReplay() {
   void attachModJobChat(modJobStore, job.id, modJobGateway);
 }
 
-const AGENT_FIXABLE: ReadonlySet<string> = new Set([
-  "conflict",
-  "irreversible",
-  "edits-conflict",
-  "unknown",
-]);
-
 function warrantsRecovery(job: ModJob) {
-  return job.status === "failed" && !job.asked && AGENT_FIXABLE.has(job.failure ?? "unknown");
+  return (
+    job.status === "failed" &&
+    !job.asked &&
+    (job.failure === "conflict" || job.failure === "edits-conflict")
+  );
 }
 
 // Toast and activity can race one another while the local workspace is starting.
@@ -108,7 +105,13 @@ export function ModNotifications() {
         const toastId = toastManager.add({
           type: "error",
           title: jobSummary(job, messages),
-          actionProps: { children: gt("Open chat"), onClick: () => void open(job) },
+          actionProps:
+            job.failure === "stale-revision" || job.failure === "operation-unavailable"
+              ? {
+                  children: gt("Refresh"),
+                  onClick: () => window.dispatchEvent(new Event("launcher-source-updated")),
+                }
+              : { children: gt("Open chat"), onClick: () => void open(job) },
           onRemove: () => {
             // An earlier toast can finish exiting after the retry has failed again.
             if (failures.get(job.id) === toastId) failures.delete(job.id);
