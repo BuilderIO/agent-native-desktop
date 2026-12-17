@@ -30,6 +30,8 @@ function normalize(target: string) {
 const BLOCKED_ROOT_ERROR =
   "Choose a specific project folder instead of your home or system directory.";
 
+const MISSING_FOLDER_ERROR = "That folder no longer exists. Choose another folder.";
+
 export async function validateProjectFolder(candidate: string, homeDir = NodeOS.homedir()) {
   const trimmed = candidate.trim();
   if (!trimmed || !NodePath.isAbsolute(trimmed)) {
@@ -38,7 +40,14 @@ export async function validateProjectFolder(candidate: string, homeDir = NodeOS.
   if (BLOCKED_ROOTS.has(normalize(trimmed))) {
     throw new Error(BLOCKED_ROOT_ERROR);
   }
-  const real = normalize(await NodeFSP.realpath(trimmed));
+  const real = normalize(
+    await NodeFSP.realpath(trimmed).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+        throw new Error(MISSING_FOLDER_ERROR);
+      }
+      throw error;
+    }),
+  );
   const info = await NodeFSP.lstat(real);
   if (!info.isDirectory()) {
     throw new Error("Choose a project folder, not a file.");
