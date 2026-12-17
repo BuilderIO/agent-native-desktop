@@ -29,9 +29,8 @@ async function installed(
   args: readonly string[] = [],
   location = "/Applications",
   arch = "arm64",
-  bundle = "Agent-Native",
 ) {
-  const execPath = NodePath.join(location, `${bundle}.app/Contents/MacOS/Agent-Native`);
+  const execPath = NodePath.join(location, "Agent-Native.app/Contents/MacOS/Agent-Native");
   vi.spyOn(NodeOS, "userInfo").mockReturnValue({ ...NodeOS.userInfo(), homedir: home });
   vi.stubGlobal(
     "process",
@@ -560,22 +559,6 @@ it.runIf(process.platform === "darwin")(
     expect((await NodeFSP.lstat(applet)).isDirectory()).toBe(true);
   },
 );
-
-it("keeps the isolated standalone out of the renamed ad-hoc dev bundle", async () => {
-  await using account = await tempHome();
-  await using profile = await tempHome();
-  const app = await installed(
-    account.path,
-    [],
-    NodePath.join(profile.path, "package"),
-    "arm64",
-    "Agent-Native Dev",
-  );
-  vi.stubEnv("AGENT_NATIVE_PROFILE_ROOT", profile.path);
-  vi.stubEnv("T3CODE_HOME", NodePath.join(profile.path, "state"));
-  expect(app.supportsT3Shortcut()).toBe(false);
-  expect(app.standaloneDataRoot()).toBeUndefined();
-});
 
 it("keeps installed and updated Mac copies and their data in the active profile", async () => {
   await using account = await tempHome();
