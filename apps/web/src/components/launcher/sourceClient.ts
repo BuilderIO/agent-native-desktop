@@ -308,6 +308,7 @@ type Request = {
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
+  listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
   checkpointId?: string;
   blenderAction?: string;

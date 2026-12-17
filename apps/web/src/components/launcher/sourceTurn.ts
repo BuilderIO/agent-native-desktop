@@ -12,6 +12,7 @@ const baselines = new Map<
     workspace: string;
     thread: string | undefined;
     at: number;
+    listingRequested: boolean;
   }
 >();
 // Prepared checkouts stay the source target for follow-up turns in the same editor chat. Closing
@@ -42,6 +43,7 @@ export async function rememberSourceDraft(
   preparedApp?: string,
   known?: SourceDigest,
   thread?: string,
+  listingRequested = false,
 ) {
   const editor = visibleChatEditor();
   const followUp = !preparedApp && editor ? preparedSourceCheckout(editor, thread) : null;
@@ -76,6 +78,7 @@ export async function rememberSourceDraft(
     id,
     workspace: checkout,
     prepared,
+    listingRequested,
     digest: before?.digest ?? null,
     stamp: before?.stamp,
     thread,
