@@ -1121,12 +1121,16 @@ export function useComposerSend(input: ComposerSendInput) {
       canUseLocalEditorSource &&
       runtimeMode === "auto" &&
       readLauncherPreview() &&
-      activeProjectIsScratch &&
       composerHoldsOnlyText &&
       !composerAppViewContexts.length &&
       !draftHasNonPromptContent(composerDraftTarget) &&
-      ((!inEditorChat && !sendingSelection && messageBoxAppearanceRequest(draftPrompt)) ||
-        (attached?.id !== "photocraft" && namedLayerCommentsAppearanceRequest(draftPrompt)))
+      ((activeProjectIsScratch &&
+        !inEditorChat &&
+        !sendingSelection &&
+        messageBoxAppearanceRequest(draftPrompt)) ||
+        ((activeProjectIsScratch || attached) &&
+          attached?.id !== "photocraft" &&
+          namedLayerCommentsAppearanceRequest(draftPrompt)))
     ) {
       setThreadError(
         threadIdForSend,
