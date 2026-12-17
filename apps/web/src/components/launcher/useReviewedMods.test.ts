@@ -334,6 +334,16 @@ it("keeps an in-flight reviewedInstall authoritative across a concurrent idle po
     const pdfJob = modJobStore.list().find((j) => j.items.some((i) => i.id === pdf.id));
     expect(pdfJob?.status).toBe("failed");
     expect(pdfJob?.failure).toBe("network");
+    const outcomes = trackDesktopEvent.mock.calls
+      .filter(
+        ([event, data]) =>
+          event === "desktop.mod.install_finished" && [squoosh.id, pdf.id].includes(data.modId),
+      )
+      .map(([, data]) => [data.modId, data.outcome, data.errorCategory]);
+    expect(outcomes).toEqual([
+      [pdf.id, "failed", "network"],
+      [squoosh.id, "succeeded", undefined],
+    ]);
     expect(jobSummary(pdfJob!)).toContain("Check your connection and try again.");
   } finally {
     vi.unstubAllGlobals();
@@ -427,6 +437,51 @@ it("cancels a Get on the host when Cancel was clicked before the host had regist
     vi.unstubAllGlobals();
   }
 });
+
+it.each([true, false])(
+  "reports a cancelled Get once when submission rejects (cancel replied first=%s)",
+  async (cancelFirst) => {
+    const mod = row("squoosh", "cancel-rejected-" + String(cancelFirst));
+    const sent = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<void>();
+    const cancellation = Promise.withResolvers<void>();
+    source.mockReset().mockImplementation(async ({ action }) => {
+      if (action === "reviewedInstall") {
+        sent.resolve();
+        await reply.promise;
+      }
+      if (action === "reviewedCancel") await cancellation.promise;
+      return { reviewedStatus: { items: [mod], busy: false, canRetry: false } };
+    });
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+      await snapshot().refresh();
+      const get = snapshot().install([mod.id]);
+      await sent.promise;
+      const cancel = snapshot().cancel(mod.id);
+      if (cancelFirst) {
+        cancellation.resolve();
+        await cancel;
+      }
+      reply.reject(new Error("network failure"));
+      await get;
+      cancellation.resolve();
+      await cancel;
+      await snapshot().refresh();
+      expect(snapshot().items[0]?.phase).toBe("cancelled");
+      expect(
+        trackDesktopEvent.mock.calls
+          .filter(
+            ([event, data]) => event === "desktop.mod.install_finished" && data.modId === mod.id,
+          )
+          .map(([, data]) => data.outcome),
+      ).toEqual(["cancelled"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it("does not cancel a Get that nobody cancelled", async () => {
   const mod = row("squoosh", "no-cancel");

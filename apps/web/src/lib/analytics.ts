@@ -1,8 +1,10 @@
-import type {
-  ClientTelemetryEventName,
+import { DESKTOP_NATIVE_WORKSPACES, isBuilderOnlyLabsApp } from "@agent-native/shell/appProfile";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import {
+  type ClientTelemetryEventName,
   ClientTelemetryProperties,
-  EnvironmentId,
-  TelemetryTrackInput,
+  type EnvironmentId,
+  type TelemetryTrackInput,
 } from "@t3tools/contracts";
 
 type DesktopEventTransport = (environmentId: EnvironmentId, input: TelemetryTrackInput) => void;
@@ -105,28 +107,86 @@ export function classifyErrorCategory(error: unknown): string {
   return "unknown";
 }
 
+const standardErrorNames = new Set([
+  "Error",
+  "TypeError",
+  "SyntaxError",
+  "ReferenceError",
+  "RangeError",
+  "URIError",
+  "EvalError",
+  "AggregateError",
+  "AbortError",
+  "TimeoutError",
+  "NetworkError",
+]);
+
 export function safeErrorName(error: unknown): string {
-  const raw =
-    error instanceof Error
-      ? error.name
-      : typeof error === "object" && error !== null && "_tag" in error
-        ? String((error as { readonly _tag: unknown })._tag)
-        : typeof error === "string"
-          ? "error"
-          : "unknown_error";
-  const cleaned = raw.replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 64);
-  return cleaned || "error";
+  if (error instanceof Error) {
+    const name = error.name;
+    return standardErrorNames.has(name) ? name : Error.name;
+  }
+  return typeof error === "string" ? "error" : "unknown_error";
+}
+
+// Workspace catalog paths can be user-chosen. Only use the bundled catalog for analytics.
+const workspaceAppIds = new Set(
+  DESKTOP_NATIVE_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.appId)),
+);
+
+const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers"]);
+const modFailures = new Set([
+  "conflict",
+  "irreversible",
+  "draft-changed",
+  "unsaved-edits",
+  "edits-conflict",
+  "disk-space",
+  "network",
+  "unknown",
+]);
+
+function isReviewedApp(id: string) {
+  return id === "t3" || isSourceEditableEditor(id);
+}
+
+function isReportableApp(event: ClientTelemetryEventName, id: string, reviewed: boolean) {
+  if (id.startsWith("local:") || id.startsWith("anapp-")) return false;
+  if (reviewed) return isReviewedApp(id);
+  if (event === "pageview" || event === "desktop.app.chat_sent") {
+    return (
+      id === "dispatch" ||
+      workspaceAppIds.has(id) ||
+      isBuilderOnlyLabsApp(id) ||
+      isSourceEditableEditor(id)
+    );
+  }
+  return true;
 }
 
 function sanitizeProperties(
+  event: ClientTelemetryEventName,
   properties?: ClientTelemetryProperties,
 ): ClientTelemetryProperties | undefined {
   if (!properties) return undefined;
+  const reviewed = properties.modKind === "reviewed";
   const cleaned: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(properties)) {
-    if (value === undefined) continue;
+    if (value === undefined || !Object.hasOwn(ClientTelemetryProperties.fields, key)) continue;
     if (typeof value === "string") {
       const trimmed = value.trim();
+      if (key === "plan" && !onboardingPlans.has(trimmed)) continue;
+      if (key === "appId" && !isReportableApp(event, trimmed, reviewed)) continue;
+      if (
+        key === "errorCategory" &&
+        event === "desktop.mod.install_finished" &&
+        !modFailures.has(trimmed)
+      )
+        continue;
+      if (key === "modId" && reviewed) {
+        const app = /^([^:]+):[a-f0-9]{64}$/.exec(trimmed)?.[1];
+        if (!app || !isReviewedApp(app)) continue;
+      }
       if (trimmed !== "") cleaned[key] = trimmed.slice(0, 160);
     } else if (typeof value === "number") {
       if (Number.isFinite(value) && value >= 0) cleaned[key] = Math.round(value);
@@ -154,7 +214,7 @@ export function trackDesktopEvent(
   properties?: ClientTelemetryProperties,
   explicitEnvironmentId?: EnvironmentId | null,
 ): void {
-  const sanitized = sanitizeProperties(properties);
+  const sanitized = sanitizeProperties(event, properties);
   const input: TelemetryTrackInput = sanitized ? { event, properties: sanitized } : { event };
   const environmentId = explicitEnvironmentId ?? readEnvironmentId();
   if (environmentId === null || transport === null) {
