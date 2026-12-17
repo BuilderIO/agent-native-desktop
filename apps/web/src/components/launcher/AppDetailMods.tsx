@@ -60,7 +60,7 @@ function guestArt(id: string) {
   return artworkForDigest(id.slice("t3:".length));
 }
 
-export function reviewedCardsForApp(mods: ReviewedMods, app: ArtcraftApp) {
+function reviewedCardsForApp(mods: ReviewedMods, app: ArtcraftApp) {
   const items = mods.items.filter((item) => item.appId === app.id);
   if (app.id === t3App.id) {
     items.sort((a, b) => artworkRank(guestArt(a.id)) - artworkRank(guestArt(b.id)));
