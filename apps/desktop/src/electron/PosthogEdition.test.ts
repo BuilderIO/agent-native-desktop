@@ -138,6 +138,10 @@ it("retries PostHog prerequisites under a long profile and installs the patched 
     await expect(NodeFSP.stat(interrupted)).rejects.toMatchObject({ code: "ENOENT" });
     await editions.ensureTools("posthog", async (plan) => plan.tools.length === 0);
     await editions.installBase("posthog");
+    // The unmodified first install is saved, but it has no changes to rebuild.
+    const installed = await editions.status("posthog");
+    expect(installed.saved).toBe(true);
+    expect(installed.rebuildable).not.toBe(true);
     const scratch = await NodeFSP.readFile(tempLog, "utf8");
     expect(scratch).not.toBe(interrupted);
     await expect(NodeFSP.stat(scratch)).rejects.toMatchObject({ code: "ENOENT" });

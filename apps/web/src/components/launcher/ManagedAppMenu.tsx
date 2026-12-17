@@ -35,9 +35,22 @@ export function ManagedAppMenu({
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const builds = supportsProductionBuild(appId);
-  const buildItems = builds ? <BuildActions appId={appId} /> : null;
+  const [build, setBuild] = useState<BuildStatus | null>();
+  // Read the host's current per-app build state each time the menu opens.
+  function loadBuild() {
+    if (!builds) return;
+    setBuild(undefined);
+    void productionBuild(appId, "status").then(setBuild, () => setBuild(null));
+  }
+  // Nothing saved means nothing to rebuild: no items, so no separators around them either.
+  const buildItems =
+    builds && build?.rebuildable !== false ? <BuildActions appId={appId} status={build} /> : null;
   if (appId === "excalidraw")
-    return <ExcalidrawEditionMenu history={history}>{buildItems}</ExcalidrawEditionMenu>;
+    return (
+      <ExcalidrawEditionMenu history={history} onOpen={loadBuild}>
+        {buildItems}
+      </ExcalidrawEditionMenu>
+    );
   if (!showMacActions && !builds && !history) return null;
   const label = showMacActions ? gt("Mac app options") : gt("App options");
   return (
@@ -45,7 +58,10 @@ export function ManagedAppMenu({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) history?.onOpen?.();
+        if (next) {
+          loadBuild();
+          history?.onOpen?.();
+        }
       }}
     >
       <Tooltip>
@@ -73,10 +89,10 @@ export function ManagedAppMenu({
       </Tooltip>
       <MenuPopup align="end">
         {open && buildItems}
-        {open && showMacActions && <MacActions setBusy={setBusy} separate={builds} />}
+        {open && showMacActions && <MacActions setBusy={setBusy} separate={!!buildItems} />}
         {history && (
           <>
-            {(showMacActions || builds) && <MenuSeparator />}
+            {(showMacActions || buildItems) && <MenuSeparator />}
             {history.compare}
             {history.item}
           </>
@@ -87,14 +103,16 @@ export function ManagedAppMenu({
   );
 }
 
-function BuildActions({ appId }: { readonly appId: string }) {
-  const gt = useGT();
-  const [status, setStatus] = useState<Awaited<ReturnType<typeof productionBuild>> | null>();
+type BuildStatus = Awaited<ReturnType<typeof productionBuild>>;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the host's current per-app build state each time the menu opens.
-  useEffect(() => {
-    void productionBuild(appId, "status").then(setStatus, () => setStatus(null));
-  }, [appId]);
+function BuildActions({
+  appId,
+  status,
+}: {
+  readonly appId: string;
+  readonly status: BuildStatus | null | undefined;
+}) {
+  const gt = useGT();
 
   async function run(command: "pause" | "resume" | "rebuild") {
     try {
@@ -124,7 +142,6 @@ function BuildActions({ appId }: { readonly appId: string }) {
         {status === null ? gt("Build options unavailable") : gt("Loading…")}
       </MenuItem>
     );
-  if (!status.rebuildable) return null;
   return (
     <>
       <MenuItem disabled={status.building} onClick={() => void run("rebuild")}>
