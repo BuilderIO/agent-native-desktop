@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { useDBeaverBridge } from "./dbeaverBridge";
+import { useDBeaverBridge, useDBeaverSurfaceClaim } from "./dbeaverBridge";
 import { rememberNativeInstall } from "./library";
 import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
 import {
@@ -285,6 +285,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  useDBeaverSurfaceClaim();
   const { assistants } = useDBeaverBridge(state, setState);
 
   async function refresh() {
