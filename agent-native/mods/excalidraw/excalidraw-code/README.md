@@ -15,6 +15,7 @@ Add a Code Window tool to the board. Let me paste real code, choose a language, 
 - `packages/excalidraw/components/App.tsx`
 - `packages/excalidraw/element/codeWindow.ts`
 - `packages/excalidraw/element/textElement.ts`
+- `packages/excalidraw/element/textWysiwyg.tsx`
 - `packages/excalidraw/locales/en.json`
 - `packages/excalidraw/renderer/renderElement.ts`
 - `packages/excalidraw/renderer/staticSvgScene.ts`
