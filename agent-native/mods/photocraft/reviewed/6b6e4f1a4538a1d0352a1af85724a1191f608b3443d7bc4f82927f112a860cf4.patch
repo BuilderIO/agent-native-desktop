@@ -1,5 +1,5 @@
 diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
-index d7bbfda..56ed57f 100644
+index bb9922b..f4a8886 100644
 --- a/apps/photocraft-web/src/web.rs
 +++ b/apps/photocraft-web/src/web.rs
 @@ -98,7 +98,7 @@ pub fn start() {
@@ -21,7 +21,7 @@ index d7bbfda..56ed57f 100644
                      if let Some(rs) = cc.wgpu_render_state.clone()
                          && !force_cpu
                      {
-@@ -770,6 +771,25 @@ fn local_storage() -> Option<web_sys::Storage> {
+@@ -782,6 +783,25 @@ fn local_storage() -> Option<web_sys::Storage> {
      web_sys::window()?.local_storage().ok().flatten()
  }
  
@@ -219,10 +219,10 @@ index 5cbc3de..5b01cba 100644
  pub(crate) mod history;
 diff --git a/crates/ui-egui/src/panels/darkroom.rs b/crates/ui-egui/src/panels/darkroom.rs
 new file mode 100644
-index 0000000..7aebcbd
+index 0000000..3463fc3
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/darkroom.rs
-@@ -0,0 +1,1494 @@
+@@ -0,0 +1,1546 @@
 +//! Darkroom floating canvas shell: edge-to-edge art underneath a compact 1-row dark header,
 +//! a thin translucent info bar, floating rounded translucent Layers and Color Adjustments cards,
 +//! and a separate narrow one-column tool rail at the far right.
@@ -415,8 +415,9 @@ index 0000000..7aebcbd
 +        crate::canvas::document_area(app, ui);
 +    });
 +
-+    // 3. Translucent floating chrome over the canvas (Order::Middle so popups/menus stay above).
-+    if !panels_hidden {
++    // 3. Translucent floating chrome over the canvas (Order::Middle so popups/menus stay above). These are context-level
++    //    areas, so the shell's measuring run of this body must not show them: they would paint twice.
++    if !panels_hidden && !craft::ui::runtime::measure::active(&ctx) {
 +        show_info_bar(app, &ctx, geom.info_bar);
 +        if let Some(rect) = geom.layers {
 +            show_layers_card(app, &ctx, rect);
@@ -1716,7 +1717,73 @@ index 0000000..7aebcbd
 +        h.run_steps(8);
 +        assert!(!shown(&h) && h.query_by_label(EMPTY).is_none(), "closing Comments removes the card");
 +    }
++
++    /// The floating cards are context-level areas, so a measuring run of the shell body must not paint them: a second
++    /// copy shows as a ghost card, 10 px off after Tab moves the body clear of the edge reveal's strip.
++    #[test]
++    fn darkroom_floating_cards_are_painted_once_per_frame() {
++        use egui_kittest::Harness;
++
++        fn glass_cards(out: &egui::FullOutput) -> Vec<Rect> {
++            fn walk(shape: &egui::Shape, cards: &mut Vec<Rect>) {
++                match shape {
++                    egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, cards)),
++                    egui::Shape::Rect(rect) if rect.fill == glass_fill() => cards.push(rect.rect),
++                    _ => {}
++                }
++            }
++            let mut cards = Vec::new();
++            out.shapes.iter().for_each(|clipped| walk(&clipped.shape, &mut cards));
++            cards
++        }
++        fn assert_single(h: &Harness<'_, Box<PhotocraftApp>>, when: &str) {
++            let cards = glass_cards(h.output());
++            assert!(!cards.is_empty(), "{when}: Darkroom shows its floating cards");
++            for (i, a) in cards.iter().enumerate() {
++                for b in &cards[i + 1..] {
++                    assert!(!a.intersects(*b), "{when}: card {a:?} is painted again at {b:?} (all: {cards:?})");
++                }
++            }
++        }
++
++        let mut h = Harness::builder().with_size(vec2(1303.0, 818.0)).with_max_steps(64).build_eframe(|cc| {
++            PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
++            let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), photocraft_engine::Session::new(), Default::default());
++            app.run("file.new", json!({"width": 64, "height": 48})).unwrap();
++            crate::menus::invoke(&mut app, &cc.egui_ctx, "window.workspace.darkroom", json!({})).unwrap();
++            app
++        });
++        h.run_steps(8);
++        assert!(is_active(h.state(), false), "Darkroom is the workspace");
++        assert_single(&h, "Darkroom");
++
++        let ctx = h.ctx.clone();
++        crate::menus::invoke(h.state_mut(), &ctx, "window.workspace.essentials", json!({})).unwrap();
++        h.run_steps(8);
++        crate::menus::invoke(h.state_mut(), &ctx, "window.workspace.darkroom", json!({})).unwrap();
++        h.run_steps(8);
++        assert_single(&h, "Darkroom after Essentials");
++
++        h.key_press(egui::Key::Tab);
++        h.run_steps(8);
++        assert_single(&h, "after Tab");
++    }
 +}
+diff --git a/crates/ui-egui/src/panels/layer_transfer.rs b/crates/ui-egui/src/panels/layer_transfer.rs
+index 444aca7..1b1b920 100644
+--- a/crates/ui-egui/src/panels/layer_transfer.rs
++++ b/crates/ui-egui/src/panels/layer_transfer.rs
+@@ -300,6 +300,10 @@ fn drop(app: &mut PhotocraftApp, ctx: &egui::Context, dest: usize, at: Option<[f
+ 
+ /// The dragged layers' name next to the pointer, for a Move-tool transfer.
+ fn ghost(ctx: &egui::Context, p: egui::Pos2, label: &str) {
++    // A context-level layer: a measuring run of the window body that holds the canvas would paint a second copy.
++    if craft::ui::runtime::measure::active(ctx) {
++        return;
++    }
+     let t = crate::theme::Tokens::get(ctx);
+     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("layer-transfer-ghost")));
+     let g = painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), t.text);
 diff --git a/crates/ui-egui/src/panels/layers.rs b/crates/ui-egui/src/panels/layers.rs
 index e0457e1..77ddeb8 100644
 --- a/crates/ui-egui/src/panels/layers.rs
