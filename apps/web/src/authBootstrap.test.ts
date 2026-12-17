@@ -214,6 +214,36 @@ describe("resolveInitialServerAuthGateState", () => {
     expect(testApi.calls.browserSession).toEqual([{ credential: "desktop-bootstrap-token" }]);
   });
 
+  it("gives up on a backend that accepts the request but never answers", async () => {
+    await installAuthApi({ session: () => unauthenticatedSession(DESKTOP_AUTH) });
+    // A listener that accepted the connection and then never replies: no status, no transport error.
+    __setPrimaryHttpRunnerForTests(() => new Promise(() => {}));
+
+    const testWindow = installTestBrowser("http://localhost/");
+    testWindow.desktopBridge = {
+      getLocalEnvironmentBootstraps: () => [
+        {
+          id: "primary",
+          label: "Local",
+          httpBaseUrl: "http://localhost:3773",
+          wsBaseUrl: "ws://localhost:3773",
+          bootstrapToken: "desktop-bootstrap-token",
+        },
+      ],
+    } as unknown as DesktopBridge;
+
+    const { resolveInitialServerAuthGateState } = await import("./environments/primary");
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    const outcome = resolveInitialServerAuthGateState().then(
+      () => "resolved",
+      () => "rejected",
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    // The boot shell stays up for good unless this settles, so the boot error never appears.
+    expect(await Promise.race([outcome, Promise.resolve("still pending")])).toBe("rejected");
+  });
+
   it("takes a pairing token from the location hash and strips it immediately", async () => {
     const testWindow = installTestBrowser("http://localhost/#token=pairing-token");
     const { takePairingTokenFromUrl } = await import("./environments/primary");
