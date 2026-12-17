@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   DBEAVER_ASSISTANT,
   DBEAVER_RELEASE,
@@ -85,6 +85,7 @@ function makeRunner(overrides: Partial<DBeaverRunner> = {}): DBeaverRunner {
     systemSearchPaths: [],
     readAssistantJar: async () => jarBytes,
     readyTimeoutMs: 20,
+    settleStartup: async () => {},
     ...overrides,
   };
 }
@@ -344,6 +345,66 @@ describe("DBeaverApp", () => {
     const warm = await app.action("writeScript", { sql: "SELECT 2" });
     expect(spawned).toHaveLength(1);
     expect(opened.at(-1)).toEqual(["-a", systemApp, String(warm.path)]);
+  });
+
+  it("holds a second script until a still-starting cold launch is ready", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "System", "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const opened: Array<readonly string[]> = [];
+    const spawned: Array<readonly string[]> = [];
+    const workspaceDir = NodePath.join(root, "data", "profile", "workspace");
+    let psCalls = 0;
+    let releaseReady = () => {};
+    const ready = new Promise<void>((resolve) => {
+      releaseReady = resolve;
+    });
+    const app = createDBeaverApp(
+      NodePath.join(root, "data"),
+      true,
+      makeRunner({
+        systemSearchPaths: [systemApp],
+        settleStartup: () => ready,
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${DBEAVER_RELEASE.bundleId}\nTeamIdentifier=${DBEAVER_RELEASE.teamId}\n`,
+            };
+          }
+          if (file === "/bin/ps") {
+            psCalls++;
+            return {
+              stdout: spawned.length ? `dbeaver -data ${workspaceDir} -nosplash\n` : "",
+              stderr: "",
+            };
+          }
+          if (file === "/usr/bin/open") opened.push(args);
+          return { stdout: "", stderr: "" };
+        },
+        spawn: (_file, args) => {
+          spawned.push(args);
+          return { pid: process.pid };
+        },
+      }),
+    );
+    await app.action("writeScript", { sql: "SELECT 1" });
+    expect(spawned).toHaveLength(1);
+
+    // DBeaver is still starting: the second script must not open an unmanaged second instance yet.
+    const psBefore = psCalls;
+    const second = app.action("writeScript", { sql: "SELECT 2" });
+    await vi.waitFor(() => expect(psCalls).toBeGreaterThan(psBefore));
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    expect(opened).toEqual([]);
+    releaseReady();
+    const done = await second;
+    expect(spawned).toHaveLength(1);
+    expect(opened.at(-1)).toEqual(["-a", systemApp, String(done.path)]);
+
+    // Once ready, another script opens with no wait.
+    const third = await app.action("writeScript", { sql: "SELECT 3" });
+    expect(opened.at(-1)).toEqual(["-a", systemApp, String(third.path)]);
   });
 
   describe("profile isolation", () => {
