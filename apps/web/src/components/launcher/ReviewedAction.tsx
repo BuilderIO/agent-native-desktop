@@ -51,6 +51,20 @@ export function useReviewedError(item: ReviewedMod) {
   return item.error;
 }
 
+/**
+ * The first Get of an app downloads its source and tools. This line replaces the card's own
+ * description while that runs, so the card never changes size. Null for every other state.
+ */
+export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
+  const installing = item.operation === undefined || item.operation === "install";
+  const running = item.phase === "preparing" || item.phase === "building" || !!item.submitting;
+  if (!running || !item.setupGB || item.installed || !installing) return undefined;
+  return gt("Downloading source and tools (first time only)");
+}
+export function useFirstSetupNote(item: ReviewedMod) {
+  return firstSetupNote(item, useGT());
+}
+
 interface ModActionState {
   label: string;
   run?: () => void;

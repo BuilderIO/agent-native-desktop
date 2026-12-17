@@ -26,6 +26,8 @@ export function ModCollection({ children }: { children: ReactNode }) {
 type ModCardProps = {
   name: string;
   summary: string;
+  // Replaces the description while it runs, so the card keeps its size.
+  setupNote?: string | undefined;
   screenshotName?: string | undefined;
   icon?: ReactNode;
   compact?: boolean;
@@ -161,9 +163,22 @@ export function ModCard(props: ModCardProps) {
           />
         )}
         {!images.length && props.fallbackGallery}
-        <p className="max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85">
-          {(promoId && modDescription(promoId)) || summary}
-        </p>
+        <div className="grid">
+          <p
+            aria-hidden={!!props.setupNote}
+            className={`col-start-1 row-start-1 max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85 ${props.setupNote ? "invisible" : ""}`}
+          >
+            {(promoId && modDescription(promoId)) || summary}
+          </p>
+          {props.setupNote && (
+            <p
+              role="status"
+              className="col-start-1 row-start-1 max-w-prose text-base leading-relaxed text-muted-foreground"
+            >
+              {props.setupNote}
+            </p>
+          )}
+        </div>
         {children}
       </article>
     );
@@ -189,7 +204,7 @@ export function ModCard(props: ModCardProps) {
               <span className={styles.coverName}>{name}</span>
             </button>
             <span data-mod-summary="" className={styles.coverPitch}>
-              {pitch || summary}
+              {props.setupNote ?? (pitch || summary)}
             </span>
             <div className={styles.modActions}>{action}</div>
             <StoreScreenshot src={images[0]} modId={promoId} alt="" />
@@ -203,7 +218,7 @@ export function ModCard(props: ModCardProps) {
     <div className="min-w-0">
       <ModListing
         name={name}
-        summary={props.installedStatus ? undefined : summary}
+        summary={props.installedStatus ? undefined : (props.setupNote ?? summary)}
         icon={icon}
         action={props.installedStatus || action}
         triggerRef={restoreTrigger}
