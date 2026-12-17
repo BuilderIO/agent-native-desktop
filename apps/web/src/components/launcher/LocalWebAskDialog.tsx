@@ -62,23 +62,17 @@ export function LocalWebAskDialog() {
     [],
   );
 
-  async function send() {
+  function send() {
     if (!pending || !chosen || !prompt.trim() || sending) return;
     setSending(true);
     setError("");
-    try {
-      const ok = await deliverLocalWebMention(
-        { id: pending.id, name: pending.app },
-        chosen,
-        prompt,
-      );
-      if (!ok) setError(gt("Could not send this to the assistant. Try again."));
-      else setPending(null);
-    } catch {
-      setError(gt("Could not send this to the assistant. Try again."));
-    } finally {
-      setSending(false);
-    }
+    const failed = gt("Could not send this to the assistant. Try again.");
+    void deliverLocalWebMention({ id: pending.id, name: pending.app }, chosen, prompt)
+      .then(
+        (ok) => (ok ? setPending(null) : setError(failed)),
+        () => setError(failed),
+      )
+      .finally(() => setSending(false));
   }
 
   return (
@@ -130,11 +124,7 @@ export function LocalWebAskDialog() {
           <Button variant="outline" size="sm" onClick={() => setPending(null)}>
             {gt("Cancel")}
           </Button>
-          <Button
-            size="sm"
-            disabled={sending || !prompt.trim() || !chosen}
-            onClick={() => void send()}
-          >
+          <Button size="sm" disabled={sending || !prompt.trim() || !chosen} onClick={send}>
             {sending ? gt("Sending…") : gt("Send")}
           </Button>
         </DialogFooter>

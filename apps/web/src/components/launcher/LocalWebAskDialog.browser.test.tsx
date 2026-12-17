@@ -80,3 +80,22 @@ it("ignores actions the app does not offer and cannot send without an assistant"
   await expect.element(screen.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   expect(state.deliver).not.toHaveBeenCalled();
 });
+
+it("keeps the dialog open and Send usable again when delivery fails or is refused", async () => {
+  reset();
+  await using screen = await render(view());
+  await act(async () =>
+    state.listener?.({ id: "memos", action: "summarize", selection: "Buy milk" }),
+  );
+  const send = screen.getByRole("button", { name: "Send", exact: true });
+  state.deliver.mockRejectedValueOnce(new Error("offline"));
+  await send.click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(send).toBeEnabled();
+  state.deliver.mockResolvedValueOnce(false);
+  await send.click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(send).toBeEnabled();
+  expect(state.deliver).toHaveBeenCalledTimes(2);
+  await expect.element(screen.getByRole("dialog")).toBeVisible();
+});
