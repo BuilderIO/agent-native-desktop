@@ -7,11 +7,15 @@ import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { startEditorFeature } from "./editorFeatureRequest";
 import { acquire, closeEditor, posthogApp, setEditor, useLibrary } from "./library";
 import type { SourceTurn } from "./requestedSourceEdit";
-import { rememberSourceDraft, sourceBaseline } from "./sourceTurn";
+import { rememberSourceDraft, settledSourceTurns, sourceBaseline } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
 const source = vi.hoisted(() => vi.fn());
+vi.mock("./sourceTurn", async (original) => {
+  const module = await original<typeof import("./sourceTurn")>();
+  return { ...module, settledSourceTurns: vi.fn(module.settledSourceTurns) };
+});
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
   hasSource: true,
@@ -301,6 +305,56 @@ it("keeps Review when the follow-up edits while the earlier build still runs", a
     expect(host.dirty).toBe(earlier + added);
   } finally {
     saved.resolve();
+    setEditor(null);
+  }
+});
+
+// A source chat turn whose baseline read outlives the send stays the chat's latest turn, so its
+// late dirty read keeps Review instead of building under the earlier clean turn.
+it("keeps Review for a source chat turn whose late baseline read finds edits", async () => {
+  const host = await preparedChat();
+  const released = Promise.withResolvers<void>();
+  try {
+    setEditor(app, true, { source: checkout });
+    await rememberSourceDraft(checkout, "clean");
+    expect(sourceBaseline("clean", app, checkout)?.digest).toBe("");
+    host.lock = released.promise;
+    await rememberSourceDraft(checkout, "late");
+    host.dirty = added;
+    host.lock = undefined;
+    released.resolve();
+    expect(await applySource("chat", "chat", "late")).toEqual({
+      applied: false,
+      reason: "changed",
+    });
+    expect(host.patches).toEqual([]);
+    expect(host.dirty).toBe(added);
+    expect(sourceBaseline("late", app, checkout)?.digest).toBeNull();
+  } finally {
+    released.resolve();
+    setEditor(null);
+  }
+});
+
+// Closing the chat's tab while a build waits on a late baseline read leaves nothing to build.
+it("builds nothing when the tab closes while the build waits on a late baseline read", async () => {
+  const host = await preparedChat();
+  const released = Promise.withResolvers<void>();
+  try {
+    host.lock = released.promise;
+    await rememberSourceDraft("/chat", "late");
+    vi.mocked(settledSourceTurns).mockClear();
+    const reply = applySource("chat", "chat", "late");
+    await vi.waitFor(() => expect(settledSourceTurns).toHaveBeenCalled());
+    setEditor(null);
+    host.lock = undefined;
+    released.resolve();
+    expect(await reply).toEqual({ applied: false, reason: "failed" });
+    expect(sourceBaseline("late", app, checkout)?.digest).toBe("");
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorReview" }));
+    expect(host.patches).toEqual([]);
+  } finally {
+    released.resolve();
     setEditor(null);
   }
 });
