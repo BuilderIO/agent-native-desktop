@@ -3,6 +3,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools
 import {
   editorChatMatchesProject,
   editorFeatureTarget,
+  messageBoxAppearanceRequest,
   startEditorFeature,
 } from "./editorFeatureRequest";
 import { source } from "./sourceClient";
@@ -150,6 +151,29 @@ it.each([
   "Let me see a few examples of plugins",
 ])("keeps canvas content and unresolved intent in chat: %s", (prompt) => {
   expect(editorFeatureTarget("figcraft", prompt)).toBeUndefined();
+});
+
+it("routes a PhotoCraft comment-box appearance change to the visible editor", () => {
+  const prompt =
+    "I meant PhotoCraft, not this app: give the comment box in PhotoCraft's Layer comments panel a thin accent-colored border. Change nothing else.";
+  expect(editorFeatureTarget("photocraft", prompt)?.id).toBe("photocraft");
+  expect(editorFeatureTarget("excalidraw", prompt)).toBeUndefined();
+  const followUp = "Make the border a little thicker.";
+  expect(editorFeatureTarget("photocraft", followUp)).toBeUndefined();
+  expect(editorFeatureTarget("photocraft", followUp, false, prompt)?.id).toBe("photocraft");
+  expect(editorFeatureTarget("excalidraw", followUp, false, prompt)).toBeUndefined();
+  expect(
+    editorFeatureTarget("photocraft", "Give the selected text box a thin accent-colored border."),
+  ).toBeUndefined();
+});
+
+it("requires a matching PhotoCraft context for a generic message-box appearance request", () => {
+  const prompt = "Give the message box a thin accent-colored border. Change nothing else.";
+  expect(messageBoxAppearanceRequest(prompt)).toBe(true);
+  expect(editorFeatureTarget("unknown", prompt)).toBeUndefined();
+  expect(editorFeatureTarget("t3", prompt)).toBeUndefined();
+  expect(editorFeatureTarget("photocraft", prompt)?.id).toBe("photocraft");
+  expect(messageBoxAppearanceRequest("Draw a text box with a border.")).toBe(false);
 });
 
 it("routes only a publish request or an open listing refinement to the managed app", () => {
