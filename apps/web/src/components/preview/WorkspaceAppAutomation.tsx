@@ -163,14 +163,23 @@ export function WorkspaceAppAutomation({
                 () => !disposed && isVisible(request.threadId),
               );
             } else if (input.operation === "applySource") {
-              // Builds the visible side chat's checkout (its mod workspace, or the checkout this
-              // chat's first turn prepared) only when this chat's latest turn started clean;
-              // earlier unsaved edits fall back to Review. A build another turn already started
-              // saved nothing for this turn, so it reports no changes of its own.
-              const id = visibleThread ? visibleChatEditor() : null;
+              // Builds the visible side chat's checkout only when this chat's latest turn started
+              // clean; earlier unsaved edits fall back to Review. The owner is read again after
+              // waiting, so a closed or switched chat never builds, and a build another turn
+              // started reports no changes of its own.
+              const owner = () => {
+                const app = !disposed && isVisible(request.threadId) ? visibleChatEditor() : null;
+                const checkout =
+                  app &&
+                  (visibleSourceWorkspace() ?? preparedSourceCheckout(app, request.threadId));
+                return app && checkout ? { app, checkout } : null;
+              };
+              const before = visibleThread ? owner() : null;
+              if (before) await settledSourceTurns(before.app, before.checkout, request.threadId);
+              const after = before && owner();
+              const id = after?.app === before?.app ? (after?.app ?? null) : null;
               const workspace =
-                id && (visibleSourceWorkspace() ?? preparedSourceCheckout(id, request.threadId));
-              if (id && workspace) await settledSourceTurns();
+                after?.checkout === before?.checkout ? (after?.checkout ?? null) : null;
               const turn =
                 id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
               const built =
