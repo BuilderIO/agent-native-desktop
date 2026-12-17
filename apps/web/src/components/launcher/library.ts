@@ -612,6 +612,10 @@ export async function openEditorMods(app: ArtcraftApp) {
 export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
   return state.panel === "chat" || (state.panel === "mods" && state.modsBesideChat);
 }
+/** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
+export function showModsDrawer() {
+  if (session.panel !== "mods") toggleDrawer();
+}
 export function toggleDrawer() {
   if (session.panel === "mods") {
     patch({ panel: isChatShown(session) ? "chat" : null, modsBesideChat: false });
@@ -1052,10 +1056,15 @@ export async function acquireById(id: string, action: "get" | "open") {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
   if (session.busy) return { status: "busy" as const };
+  const startedAt = selection;
   await acquire(app, action);
-  if (session.tabs.some((tab) => tab.app.id === app.id))
+  if (!session.error && session.tabs.some((tab) => tab.app.id === app.id))
     return { status: "opened" as const, detail: app.name };
-  return { status: "failed" as const, detail: session.error };
+  if (session.error) return { status: "failed" as const, detail: session.error };
+  // No error and no tab: the person chose another app, or declined setup. Neither is a failure.
+  return selection !== startedAt
+    ? { status: "superseded" as const, detail: app.name }
+    : { status: "declined" as const, detail: app.name };
 }
 
 export async function acquire(
