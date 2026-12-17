@@ -23,10 +23,11 @@ import {
   useLibrary,
 } from "./library";
 import { modSummary } from "./ModArtwork";
+import { hasPendingGets } from "./reviewedGetQueue";
 import { CommentPreview, useCommentPreview } from "./CommentPreview";
 import { ModCard, ModCollection } from "./ModCard";
 import { ModAction } from "./ModListing";
-import { ModReopenNotice } from "./ModReopenNotice";
+import { useModReopenNotice } from "./ModReopenNotice";
 import { ModRowsSkeleton } from "./StoreSkeleton";
 
 const RecipeTools = lazy(async () => ({
@@ -95,6 +96,22 @@ export function EditorModStore(props: Props) {
   const listings = reviewed.items.filter((item) => item.appId === app.id).map(sidebarListing);
   if (t3)
     listings.sort((a, b) => artworkRank(a.kind ?? "custom") - artworkRank(b.kind ?? "custom"));
+  const working = listings.some(
+    ({ item }) =>
+      item.submitting ||
+      item.phase === "waiting" ||
+      item.phase === "building" ||
+      item.phase === "preparing",
+  );
+  const notice = useModReopenNotice({
+    appId: app.id,
+    items: reviewed.items,
+    reopenRequired: t3?.reopenRequired,
+  });
+  const pending = !t3 && (working || hasPendingGets(app.id));
+  const showReopen = !pending && !!notice;
+  // Keep the row hint when there is no actionable banner (for example, a photo copy).
+  const hideReopen = pending || (showReopen && !tab?.photo && !t3);
   const [query, setQuery] = useState("");
   const search = query.toLocaleLowerCase().trim();
   const matches = (name: string, summary: string, promoId: string) =>
@@ -200,22 +217,10 @@ export function EditorModStore(props: Props) {
       <fieldset
         data-editor-update=""
         hidden={custom || !!t3}
-        disabled={listings.some(
-          ({ item }) =>
-            item.submitting ||
-            item.phase === "waiting" ||
-            item.phase === "building" ||
-            item.phase === "preparing",
-        )}
+        disabled={working}
         className="min-w-0 px-4 not-empty:pt-3 empty:hidden"
       />
-      <div className="px-4 not-empty:pt-3">
-        <ModReopenNotice
-          appId={app.id}
-          items={reviewed.items}
-          reopenRequired={t3?.reopenRequired}
-        />
-      </div>
+      <div className="px-4 not-empty:pt-3">{showReopen && notice}</div>
       {available && reviewed.error && !custom && (
         <div
           role="alert"
@@ -245,6 +250,7 @@ export function EditorModStore(props: Props) {
           <div className="space-y-4 not-empty:py-4">
             {results.map((row) => (
               <SidebarModCard
+                hideReopen={hideReopen}
                 key={row.item.id}
                 listing={row}
                 mods={reviewed}
@@ -280,7 +286,12 @@ export function EditorModStore(props: Props) {
       </div>
       {!custom && listing && (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-          <SidebarModCard key={listing.item.id} listing={listing} mods={reviewed} />
+          <SidebarModCard
+            hideReopen={hideReopen}
+            key={listing.item.id}
+            listing={listing}
+            mods={reviewed}
+          />
           {listing.item.canUndo && <ReviewedGroupUndo controller={reviewed} appId={app.id} />}
         </div>
       )}
@@ -322,7 +333,11 @@ export function EditorModStore(props: Props) {
         )}
       {"tab" in props && props.onGoToApp && (
         <div className="p-3 pt-0">
-          <Button className="w-full" onClick={props.onGoToApp}>
+          <Button
+            className="w-full"
+            variant={showReopen ? "outline" : "default"}
+            onClick={props.onGoToApp}
+          >
             {gt("Go to app")}
             <ChevronRightIcon />
           </Button>

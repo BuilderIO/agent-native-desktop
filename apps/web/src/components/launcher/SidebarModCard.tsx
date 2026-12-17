@@ -9,7 +9,6 @@ import {
   useReviewedError,
   useReviewedAction,
 } from "./ReviewedAction";
-import { hasPendingGets } from "./reviewedGetQueue";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { StoreHighlights } from "./StoreHighlights";
 import { artworkForDigest, InstalledMod, T3ModComparison } from "./T3ModCard";
@@ -40,27 +39,15 @@ function InstallAction({
   item,
   mods,
   detail,
+  hideReopen,
 }: {
   item: ReviewedMod;
   mods: ReviewedMods;
   detail: boolean;
+  hideReopen: boolean;
 }) {
   const gt = useGT();
   const action = useReviewedAction(item, mods)!;
-  // A later mod in this batch may reload the app and clear the earlier change.
-  if (
-    action.reopen &&
-    (hasPendingGets(item.appId) ||
-      mods.items.some(
-        (row) =>
-          row.appId === item.appId &&
-          (row.submitting ||
-            row.phase === "waiting" ||
-            row.phase === "preparing" ||
-            row.phase === "building"),
-      ))
-  )
-    return null;
   const undo =
     item.appId !== "t3" &&
     item.canUndo &&
@@ -74,7 +61,11 @@ function InstallAction({
       role="status"
       className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground"
     >
-      {action.ready ? <InstalledMod /> : <ReviewedButton item={item} action={action} />}
+      {action.ready ? (
+        <InstalledMod />
+      ) : action.reopen && hideReopen ? null : (
+        <ReviewedButton item={item} action={action} />
+      )}
       {!action.pending && !action.adapt && (
         <>
           {detail && undo && (
@@ -108,15 +99,19 @@ export function SidebarModCard({
   listing,
   mods,
   onSelect,
+  hideReopen = false,
 }: {
   listing: ReturnType<typeof sidebarListing>;
   mods: ReviewedMods;
   onSelect?: () => void;
+  hideReopen?: boolean;
 }) {
   const { item, summary, promoId } = listing;
   const error = useReviewedError(item);
   const setupNote = useFirstSetupNote(item);
-  const action = <InstallAction item={item} mods={mods} detail={!onSelect} />;
+  const action = (
+    <InstallAction item={item} mods={mods} detail={!onSelect} hideReopen={hideReopen} />
+  );
   return (
     <ModCard
       name={item.name}
