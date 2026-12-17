@@ -235,6 +235,7 @@ function quitFromSystem(
     Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ source });
       const electronApp = yield* ElectronApp.ElectronApp;
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
       const state = yield* DesktopState.DesktopState;
       yield* Ref.set(state.quitting, true);
       yield* logLifecycleInfo("system quit requested", { source });
@@ -250,7 +251,15 @@ function quitFromSystem(
       );
       const allowed = () => quit.phase === "allowed";
       if (allowed()) return;
-      const completed = yield* requestDesktopShutdownAndWait();
+      // A window close here would ask about unsaved work on a window nobody may see and cancel
+      // the quit; nobody can answer a signal, so destroy windows as a confirmed quit does.
+      const completed = yield* requestDesktopShutdownAndWait(
+        electronWindow.destroyAll.pipe(
+          Effect.catchCause((cause) =>
+            logLifecycleError("failed to destroy windows before system quit", { cause }),
+          ),
+        ),
+      );
       if (allowed()) return;
       quit.phase = "allowed";
       if (source === "shutdown" || !completed) yield* electronApp.exit(0);
