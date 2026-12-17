@@ -35,9 +35,22 @@ describe("mobile editor launcher", () => {
     for (const app of desktopOnlyApps) expect(app.source).toMatch(/^https:\/\//);
   });
 
-  it("keeps a local web app out of the list until it can be edited", async () => {
+  it("lists newly enabled desktop apps including local web apps, native apps and Univer", async () => {
     const { desktopOnlyApps } = await import("./launcherEditors");
-    expect(desktopOnlyApps.map(({ id }) => id)).not.toContain("memos");
+    const ids = desktopOnlyApps.map(({ id }) => id);
+    for (const id of [
+      "zed",
+      "ghostty",
+      "univer",
+      "code-server",
+      "memos",
+      "syncthing",
+      "openclaw",
+      "open-webui",
+      "comfyui",
+    ]) {
+      expect(ids, id).toContain(id);
+    }
   });
 
   it("only resolves packages on separate versioned HTTPS hosts", () => {
