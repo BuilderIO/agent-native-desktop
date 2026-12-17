@@ -155,6 +155,8 @@ export type EditorSourceSpec = (
   // Set only once the archive is published at url; until then Get builds from source.
   readonly stock?: EditorStockPin;
   readonly reviewedPatchSha256?: string;
+  // Digests of earlier releases of the primary reviewed patch. An install of one is offered an Update.
+  readonly previousReviewedPatchSha256?: readonly string[];
   readonly additionalReviewedPatches?: readonly {
     readonly name: string;
     readonly description: string;
@@ -300,6 +302,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.18.1",
     revision: "a2ec2889babf7d2295469c6d90ebe77fae57df84",
     reviewedPatchSha256: sourcePackages["excalidraw-code"].patchId,
+    previousReviewedPatchSha256: sourcePackages["excalidraw-code"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Fixed Dark Mode",

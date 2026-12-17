@@ -259,7 +259,7 @@ export function createReviewedInstaller(driver: {
                 : "install";
       if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
-      if (operation === "update" && (row.appId !== "t3" || !row.installed || !row.replacement))
+      if (operation === "update" && (!row.installed || !row.replacement))
         throw new Error("This update is no longer available. Refresh the catalog.");
       const activeBatch = running.get(row.appId);
       if (operation !== "install" && activeBatch && !activeBatch.controller.signal.aborted)

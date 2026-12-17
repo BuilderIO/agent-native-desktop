@@ -497,19 +497,26 @@ async function loadReviewedPatch(
   digest = spec.reviewedPatchSha256,
 ) {
   if (!digest || !dir || !/^[a-f0-9]{64}$/.test(digest)) return;
+  const previous = !!spec.previousReviewedPatchSha256?.includes(digest);
   if (
+    !previous &&
     digest !== spec.reviewedPatchSha256 &&
     !spec.additionalReviewedPatches?.some((p) => p.sha256 === digest)
   )
     return;
-  const packaged = packageForPatch(spec.id, digest);
+  const packaged = packageForPatch(
+    spec.id,
+    previous ? (spec.reviewedPatchSha256 ?? digest) : digest,
+  );
   if (packaged && packaged.manifest.base !== spec.revision) return;
   const reviewed = NodePath.join(dir, packaged?.id ?? "reviewed");
   if (!(await exists(reviewed))?.isDirectory()) return;
   const file = NodePath.join(
     reviewed,
     packaged
-      ? "changes.patch"
+      ? previous
+        ? NodePath.join("previous", digest + ".patch")
+        : "changes.patch"
       : (digest === spec.reviewedPatchSha256 ? spec.revision : digest) + ".patch",
   );
   const info = await exists(file);
@@ -2119,9 +2126,33 @@ export function createEditorSourceEditions(
           );
         }
       }
+      // An older release of this mod can be installed. Offer an Update on the current card
+      // instead of a first-time Get: the row stays installed with the older patch as its text.
+      let older: { text: string } | undefined;
+      if (
+        !installed &&
+        state?.saved &&
+        !mismatch &&
+        !state.preview &&
+        (digest ?? spec.reviewedPatchSha256) === spec.reviewedPatchSha256
+      ) {
+        for (const prior of (spec.previousReviewedPatchSha256 ?? []).toReversed()) {
+          const oldText = await loadReviewedPatch(spec, basePatchesDir(id), prior);
+          if (
+            oldText &&
+            (await matchesReviewed(checkout(state.active), state.saved, [oldText])).has(oldText)
+          ) {
+            older = { text: oldText };
+            break;
+          }
+        }
+      }
       return {
-        text,
-        installed,
+        text: older?.text ?? text,
+        installed: installed || !!older,
+        ...(older
+          ? { replacement: { id: id + ":" + NodeCrypto.hash("sha256", text), patch: text } }
+          : {}),
         prepared: !!state,
         undo: state?.reviewedUndo,
         drift: !!mismatch && !state?.preview,
@@ -2275,7 +2306,9 @@ export function createEditorSourceEditions(
           message:
             change.operation === "install"
               ? "Your Excalidraw draft overlaps this mod. Adapt the mod to keep your changes."
-              : "Your Excalidraw draft changes this mod. Review your changes before removing it.",
+              : change.operation === "update"
+                ? "Your Excalidraw draft changes this mod. Your current version was kept."
+                : "Your Excalidraw draft changes this mod. Review your changes before removing it.",
           cause: undefined,
         });
       }
@@ -2354,6 +2387,17 @@ export function createEditorSourceEditions(
           loadReviewedPatch(spec, basePatchesDir(id), NodeCrypto.hash("sha256", item.patch)),
         ),
       );
+      const replacements = await Promise.all(
+        change.patches.map(async (item) =>
+          item.replacement
+            ? (await loadReviewedPatch(
+                spec,
+                basePatchesDir(id),
+                NodeCrypto.hash("sha256", item.replacement.patch),
+              )) === item.replacement.patch && item.replacement.id === item.id
+            : change.operation !== "update",
+        ),
+      );
       const storedForCheck = state?.saved ? await readAdapted(paths.dir(state.saved)) : [];
       const adaptedMatch =
         !!addition ||
@@ -2363,7 +2407,8 @@ export function createEditorSourceEditions(
       if (
         !state ||
         (!adaptedMatch && state.active.revision !== spec.revision) ||
-        change.patches.some((item, index) => item.patch !== trusted[index])
+        change.patches.some((item, index) => item.patch !== trusted[index]) ||
+        replacements.includes(false)
       )
         throw new Error("The reviewed patch or editor version changed.");
       const base = await loadBasePatches(spec, basePatchesDir(id));

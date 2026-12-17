@@ -51,3 +51,23 @@ it("keeps the spinner first and puts See progress to its right for an agent turn
   await link.click();
   expect(openModChat).toHaveBeenCalledWith(expect.anything(), chat);
 });
+
+const idle: ReviewedMod = { ...base, name: "Code window", phase: "idle", setupGB: 4 };
+
+it("offers Update, not Get, for an installed older version, and Get only when not installed", async () => {
+  const update = vi.fn(async () => {});
+  const withUpdate = { ...controller, busy: false, update } as unknown as ReviewedMods;
+  const show = (item: ReviewedMod) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewedAction item={item} controller={withUpdate} />
+    </GTProvider>
+  );
+  await using older = await render(show({ ...idle, installed: true, updateAvailable: true }));
+  expect(older.getByRole("button", { name: /^Get / }).query()).toBeNull();
+  await older.getByRole("button", { name: "Update Code window" }).click();
+  expect(update).toHaveBeenCalledWith(idle.id);
+  await using current = await render(show({ ...idle, installed: true }));
+  expect(current.getByRole("button", { name: /^(Get|Update) / }).query()).toBeNull();
+  await using fresh = await render(show(idle));
+  await expect.element(fresh.getByRole("button", { name: "Get Code window" })).toBeVisible();
+});

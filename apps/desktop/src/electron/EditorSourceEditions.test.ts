@@ -134,6 +134,9 @@ async function createTestHarness(basePath: string) {
     "",
   ].join("\n");
   await NodeFSP.mkdir(NodePath.join(patchesDir, "reviewed"));
+  const earlierPatch = optionalPatch.replace("Custom V1", "Custom V0");
+  const earlier = NodeCrypto.hash("sha256", earlierPatch);
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", earlier + ".patch"), earlierPatch);
   const reviewedFile = NodePath.join(patchesDir, "reviewed", rev1 + ".patch");
   await NodeFSP.writeFile(reviewedFile, optionalPatch);
   const other = [
@@ -160,6 +163,7 @@ async function createTestHarness(basePath: string) {
           version: currentVersion,
           revision: currentRev,
           reviewedPatchSha256: NodeCrypto.hash("sha256", optionalPatch),
+          previousReviewedPatchSha256: [earlier],
           additionalReviewedPatches: [
             { name: "Title", description: "Change title", sha256: extra },
           ],
@@ -194,6 +198,7 @@ async function createTestHarness(basePath: string) {
     upstreamDir,
     buildCommand,
     reviewedFile,
+    earlierPatch,
     revision: () => currentRev,
     extra,
     setRelease(rev: string, version: string, source = upstreamDir) {
@@ -2280,6 +2285,51 @@ it("installs the exact reviewed editor patch and restores stock on removal with 
   expect(await cold.activeDist(id)).toEqual(dist);
   await NodeFSP.appendFile(fixture.reviewedFile, "changed");
   await expect(cold.applyReviewed(id, change)).rejects.toThrow("changed");
+});
+
+it("offers an installed earlier reviewed version an Update that replaces it in place", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-update-"),
+  );
+  const fixture = await createTestHarness(tmp.path);
+  const mgr = fixture.makeManager();
+  const id = "figcraft";
+  const current = (await mgr.batchPatch(id))!;
+  const newId = id + ":" + NodeCrypto.hash("sha256", current.text);
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  const signal = new AbortController().signal;
+  await mgr.applyReviewed(id, {
+    operation: "install",
+    patches: [{ id: "earlier", name: "Footer", patch: fixture.earlierPatch }],
+    signal,
+  });
+  const cold = fixture.makeManager();
+  const offered = (await cold.batchPatch(id))!;
+  expect(offered.installed).toBe(true);
+  expect(offered.text).toBe(fixture.earlierPatch);
+  expect(offered.replacement).toEqual({ id: newId, patch: current.text });
+  const update = {
+    operation: "update" as const,
+    patches: [
+      { id: newId, name: "Footer", patch: offered.text, replacement: offered.replacement! },
+    ],
+    signal,
+  };
+  await expect(
+    cold.applyReviewed(id, {
+      ...update,
+      patches: [{ ...update.patches[0]!, replacement: { id: newId, patch: "forged" } }],
+    }),
+  ).rejects.toThrow("changed");
+  await cold.applyReviewed(id, update);
+  const after = (await fixture.makeManager().batchPatch(id))!;
+  expect(after.installed).toBe(true);
+  expect(after.replacement).toBeUndefined();
+  const dist = (await cold.activeDist(id))!;
+  const bundle = await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8");
+  expect(bundle).toContain("Custom V1");
+  expect(bundle).not.toContain("Custom V0");
 });
 
 it("keeps the running edition usable until the exact agent draft builds, then permits rollback", async () => {
