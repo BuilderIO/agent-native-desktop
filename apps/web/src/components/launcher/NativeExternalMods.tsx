@@ -104,13 +104,15 @@ export function NativeExternalDetailMods({
     setBusyEdit("rollback");
     setError("");
     setNotice("");
-    void requestConfirmDialog(
-      gt("Restore your previous isolated {name} profile files? Starter mods stay as toggled.", {
-        name: appName,
-      }),
+    void Promise.resolve(
+      requestConfirmDialog(
+        gt("Restore your previous isolated {name} profile files? Starter mods stay as toggled.", {
+          name: appName,
+        }),
+      ),
     )
       .then((confirmed) => {
-        if (!confirmed) return;
+        if (confirmed !== true) return;
         return nativeExternalRollbackEdit(appId).then((next) => {
           setState(next);
           setNotice(gt("Restored previous {name} profile files.", { name: appName }));

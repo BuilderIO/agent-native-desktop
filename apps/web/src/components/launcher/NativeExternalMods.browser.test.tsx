@@ -177,8 +177,13 @@ it("clears busy state on prompt edit failure, rollback cancellation, and rollbac
   await expect.element(customize).toBeEnabled();
   await expect.element(undo).toBeEnabled();
 
-  // Cancelling rollback confirmation returns early without calling IPC and re-enables buttons.
+  // Cancelling rollback confirmation (false or undefined) returns early without calling IPC and re-enables buttons.
   confirm.mockResolvedValueOnce(false);
+  await undo.click();
+  await expect.element(undo).toBeEnabled();
+  expect(source).not.toHaveBeenCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
+
+  confirm.mockReturnValueOnce(undefined);
   await undo.click();
   await expect.element(undo).toBeEnabled();
   expect(source).not.toHaveBeenCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
