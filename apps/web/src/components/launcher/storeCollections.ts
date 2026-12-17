@@ -14,6 +14,7 @@ const collections = [
     apps: [
       "appflowy",
       "memos",
+      "syncthing",
       "calendar-2",
       "content-2",
       "tasks-2",
@@ -35,7 +36,7 @@ const collections = [
   {
     id: "development",
     title: msg("Developer tools"),
-    apps: ["merge-2", "opencode", "t3", "drawdb", "plannotator", "jsoncrack", "marimo"],
+    apps: ["merge-2", "opencode", "openclaw", "t3", "drawdb", "plannotator", "jsoncrack", "marimo"],
   },
   {
     id: "data",

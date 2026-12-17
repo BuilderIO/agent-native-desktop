@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -78,9 +79,15 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
       case "local":
-        return gt(
-          "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
-        );
+        if ("id" in app && app.id === "openclaw")
+          return gt(
+            "OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.",
+          );
+        if ("id" in app && app.id === "memos")
+          return gt(
+            "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
+          );
+        return gt("Runs locally in a private folder on this Mac.");
       case "git":
         return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":
@@ -99,7 +106,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "editor":
         if ("id" in app && app.id === t3App.id)
           return gt(
-            "The embedded T3 uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            "The embedded {appName} uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
+            { appName: T3_APP_NAME },
           );
         if ("id" in app && app.id === "opencode")
           return gt("OpenCode runs a local server and web client with a separate profile.");

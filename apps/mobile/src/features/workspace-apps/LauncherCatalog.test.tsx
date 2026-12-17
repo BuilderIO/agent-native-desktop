@@ -238,12 +238,12 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(container.textContent).toContain("Priority Inbox");
     expect(container.textContent).toContain("Meeting Follow-ups");
     await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Mail"]')?.click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Agent-Native Mail"]')?.click(),
     );
     expect(container.textContent).toContain("Docked Compose");
     expect(container.textContent).not.toContain("Meeting Follow-ups");
     await select("About Priority Inbox");
-    expect(container.textContent).toContain("Requires Mail");
+    expect(container.textContent).toContain("Requires Agent-Native Mail");
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="All apps"]')?.click(),
     );

@@ -54,7 +54,7 @@ import { featuredMods } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
 import { storeCollections } from "./storeCollections";
-import { shortAppName, workspaceAppName } from "./appNames";
+import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
 import { emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
@@ -67,6 +67,7 @@ import {
   onStoreOpen,
   canGet,
   canImportEditor,
+  opensWebsite,
   canLaunch,
   canOpenSourceEdition,
   clearError,
@@ -163,7 +164,7 @@ function hasInstalledMod(app: ArtcraftApp, reviewed: ReviewedMods) {
 function hasAction(app: ArtcraftApp, installed: boolean, reviewed: ReviewedMods) {
   return installed || hasInstalledMod(app, reviewed)
     ? canLaunch(app)
-    : canGet(app) || canImportEditor(app);
+    : canGet(app) || canImportEditor(app) || opensWebsite(app);
 }
 function AppAction({
   app,
@@ -179,12 +180,13 @@ function AppAction({
   const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
-  const action = open ? gt("Open") : gt("Get");
+  const website = opensWebsite(app);
+  const action = open || website ? gt("Open") : gt("Get");
   return (
     <AppGet
       app={app}
       reviewed={reviewed}
-      installed={open}
+      installed={open || website}
       actionLabel={action}
       busyAppId={busy}
       prominent={prominent}
@@ -315,7 +317,7 @@ function Updates() {
     <div className="space-y-5">
       <p className="max-w-xl text-sm text-muted-foreground">
         <T>
-          When you open an app, Agent Native checks the versions approved in this catalog. Unused
+          When you open an app, Agent-Native checks the versions approved in this catalog. Unused
           apps stay idle. No agent credits are spent.
         </T>
       </p>
@@ -487,23 +489,23 @@ function Detail({
             {sourceApp
               ? canLaunch(app)
                 ? gt("Local app")
-                : gt("Requires Agent Native on an Apple silicon Mac")
+                : gt("Requires Agent-Native on an Apple silicon Mac")
               : app.id === "plannotator"
                 ? canLaunch(app)
                   ? gt("50 MB download")
-                  : gt("Requires Agent Native on an Apple silicon Mac")
+                  : gt("Requires Agent-Native on an Apple silicon Mac")
                 : app.id === "opencode"
                   ? canLaunch(app)
                     ? gt("118 MB download")
-                    : gt("Requires Agent Native on an Apple silicon Mac")
+                    : gt("Requires Agent-Native on an Apple silicon Mac")
                   : app.id === "hyperframes"
                     ? canLaunch(app)
                       ? gt("One local project · No thumbnails")
-                      : gt("Requires Agent Native on an Apple silicon Mac")
+                      : gt("Requires Agent-Native on an Apple silicon Mac")
                     : app.id === "appflowy"
                       ? canLaunch(app)
                         ? gt("Built on this device · {version}", { version: "0.15.3" })
-                        : gt("Requires Agent Native on an Apple silicon Mac")
+                        : gt("Requires Agent-Native on an Apple silicon Mac")
                       : nativeApp
                         ? canLaunch(app)
                           ? gt("Native desktop app · {version}", {
@@ -515,7 +517,7 @@ function Detail({
                                     ? "1.26.2"
                                     : "5.3.1"),
                             })
-                          : gt("Requires Agent Native on an Apple silicon Mac")
+                          : gt("Requires Agent-Native on an Apple silicon Mac")
                         : localPackage(app)
                           ? gt("Desktop download · {version}", {
                               version: installed?.version ?? app.web!.version,
@@ -525,17 +527,17 @@ function Detail({
                             : app.url
                               ? editionLabel
                               : app.web
-                                ? gt("Requires Agent Native desktop")
+                                ? gt("Requires Agent-Native desktop")
                                 : gt("Source only")}
           </span>
         </div>
         {localPackage(app) && app.id === "figcraft" ? (
           <p className="text-xs text-muted-foreground">
-            <T>Agent Native adds document tabs to FigCraft.</T>
+            <T>Agent-Native adds document tabs to FigCraft.</T>
           </p>
         ) : localPackage(app) && app.id === "photocraft" ? (
           <p className="text-xs text-muted-foreground">
-            <T>Agent Native adds image import to PhotoCraft.</T>
+            <T>Agent-Native adds image import to PhotoCraft.</T>
           </p>
         ) : null}
         <AppPreview app={app} />
@@ -568,7 +570,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, error, active, retry, requestedDetail } = useLibrary();
+  const { library, busy, choosing, error, active, retry, requestedDetail } = useLibrary();
+  // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
+  const working = busy === choosing ? null : busy;
   const appFlowyRequest = useAppFlowyInstall();
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [localIssue, setLocalIssue] = useState(false);
@@ -713,11 +717,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }, [page, primaryEnvironment, entries, tab, sort, search, collection, origin, scroller]);
   // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
   const listed = editors.filter(
-    (app) => canGet(app) || (canImportEditor(app) && !library.installed[app.id]),
+    (app) =>
+      canGet(app) || opensWebsite(app) || (canImportEditor(app) && !library.installed[app.id]),
   );
   const savedSites = editors.filter(
     (app) =>
       !canGet(app) &&
+      !opensWebsite(app) &&
       (!inStore || !isNativeApp(app)) &&
       library.installed[app.id] &&
       canLaunch(app),
@@ -728,14 +734,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   });
 
   const subtitle = useWorkspaceSubtitle();
-  const query = search.trim().toLowerCase();
+  const query = search
+    .trim()
+    .toLowerCase()
+    .replace(/^agent native /, "agent-native ");
   const match = (app: App) =>
     !query ||
     [
       label(app),
-      ...(app === t3App ? ["t3 code"] : []),
       ...("appId" in app
-        ? [app.workspaceName, app.description, subtitle(app)]
+        ? [
+            app.displayName,
+            app.catalogId === "design" ? "design" : "",
+            app.workspaceName,
+            app.description,
+            subtitle(app),
+          ]
         : [app.summary, app.category, repo(app), artcraftCatalog.includes(app) ? publisher : ""]),
     ]
       .join(" ")
@@ -802,7 +816,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           <span className="min-w-0 flex-1">
             <span className={cn("flex items-center gap-x-2", workspace && "flex-wrap")}>
               <span className="flex min-w-0 items-center gap-1">
-                <span className="truncate font-semibold tracking-tight">{label(app)}</span>
+                <span className="min-w-0 text-balance line-clamp-2 font-semibold tracking-tight [overflow-wrap:anywhere]">
+                  {label(app)}
+                </span>
               </span>
               {"appId" in app ? (
                 workspace ? (
@@ -1132,7 +1148,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <LauncherErrorDetails
                   summary={errorText.summary}
                   detail={errorText.detail}
-                  subject={preparing?.name ?? "T3"}
+                  subject={preparing?.name ?? t3App.name}
                 />
               </div>
             </div>
@@ -1153,7 +1169,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <T>Cancel</T>
               </Button>
             </div>
-          ) : busy && preparing?.web ? (
+          ) : working && preparing?.web ? (
             <div role="status" className={cn(noticeDock, "rounded-lg bg-muted px-4 py-2")}>
               <details>
                 <summary className="flex cursor-pointer items-center gap-2">
@@ -1162,7 +1178,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 </summary>
                 <p className="mt-2 text-xs text-muted-foreground">
                   {gt(
-                    "Agent Native checks the download against the pinned release before opening it.",
+                    "Agent-Native checks the download against the pinned release before opening it.",
                   )}
                 </p>
                 <a
@@ -1176,7 +1192,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <code className="block break-all text-xs">SHA-256 {preparing.web.sha256}</code>
               </details>
             </div>
-          ) : busy ? (
+          ) : working ? (
             <div
               role="status"
               className={
@@ -1189,7 +1205,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               }
             >
               {!busyTile && <Spinner size="md" aria-hidden />}
-              <GetProgressText app={busy} name={preparing?.name ?? busy} timer={!busyTile} />
+              <GetProgressText app={working} name={preparing?.name ?? working} timer={!busyTile} />
             </div>
           ) : null}
           {detail && "appId" in detail ? (
@@ -1268,7 +1284,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                               <LaunchTile app={app} pending={pending} />
                             </span>
                             <span className="max-w-full truncate text-center text-sm leading-5">
-                              {shortAppName(label(app))}
+                              {"appId" in app
+                                ? compactAppName(label(app), app.workspaceId)
+                                : app.name}
                             </span>
                           </button>
                         </div>

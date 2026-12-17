@@ -1,3 +1,4 @@
+import { connectedAppArtwork } from "./workspaceArtwork";
 import { LABS_WORKSPACE_ID } from "./appProfile";
 import {
   IconActivity,
@@ -275,7 +276,7 @@ type AppArtwork = Pick<ShellAppEntry, "workspaceId" | "appId" | "catalogId" | "i
 function artworkFor(entry: AppArtwork) {
   return entry.workspaceId === LABS_WORKSPACE_ID
     ? workspaceAppArtwork(entry.catalogId ?? entry.appId)
-    : undefined;
+    : connectedAppArtwork(entry.icon, entry.catalogId ?? entry.appId);
 }
 
 export function AppIcon({

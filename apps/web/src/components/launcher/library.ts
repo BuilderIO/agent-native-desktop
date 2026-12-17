@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
@@ -9,8 +10,9 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isSourceEditableEditor, releaseStockApps } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
+import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -54,7 +56,7 @@ const excalidraw: ArtcraftApp = {
 };
 export const t3App: ArtcraftApp = {
   id: "t3",
-  name: "T3",
+  name: T3_APP_NAME,
   get summary() {
     return m(msg("Customize the code editor and agent workspace."));
   },
@@ -137,6 +139,34 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const openclawApp: ArtcraftApp = {
+  id: "openclaw",
+  name: "OpenClaw",
+  get summary() {
+    return m(msg("Run a private local OpenClaw agent workspace and Control UI on this Mac."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/openclaw/openclaw",
+};
+const syncthingApp: ArtcraftApp = {
+  id: "syncthing",
+  name: "Syncthing",
+  get summary() {
+    return m(
+      msg(
+        "Keep folders in step with your other devices, privately and only once you choose to connect one.",
+      ),
+    );
+  },
+  get category() {
+    return m(msg("Productivity"));
+  },
+  url: "",
+  source: "https://github.com/syncthing/syncthing",
+};
 // Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
 const gitDesktopApp: ArtcraftApp = {
   id: "agent-native-git",
@@ -211,7 +241,9 @@ export const editors = [
   posthogApp,
   skylineApp,
   opencodeApp,
+  openclawApp,
   memosApp,
+  syncthingApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
@@ -285,7 +317,12 @@ const githubEditors = new Set([
   "graphviz",
 ]);
 export function canImportEditor(app: ArtcraftApp) {
-  return hasSource && githubEditors.has(app.id) && !canGet(app);
+  return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
+}
+// JS Paint opens its website until its package is published. It must work with no AI
+// connection, so it never goes through the GitHub import.
+export function opensWebsite(app: ArtcraftApp) {
+  return app.id === jspaintSource.id && !app.web && !!app.url;
 }
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
 type Library = { installed: Record<string, Install>; recent: string[]; pins: string[] };
@@ -347,6 +384,8 @@ type Session = {
   tabs: Tab[];
   active: string | null;
   busy: string | null;
+  // The app whose Get is only waiting for the user's choice: nothing is running for it.
+  choosing: string | null;
   error: string;
   retry?: (() => void) | undefined;
   // The draft route stays attached when both panels are closed or Mods is open.
@@ -404,6 +443,7 @@ let session: Session = {
   tabs: [],
   active: null,
   busy: null,
+  choosing: null,
   error: "",
   sideChat: false,
   styleWorkspace: null,
@@ -1015,7 +1055,22 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
   if (session.library.installed[app.id]) return true;
   const opening = pendingAppSetup(app.id);
   if (opening) return (await opening) && !signal.aborted;
-  if (session.busy) return false;
+  // Another app's open or check holds the launcher. Wait for it, in order, instead of
+  // failing the click, then start from the state it left.
+  if (session.busy) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        off();
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const off = subscribe(() => {
+        if (!session.busy) done();
+      });
+      signal.addEventListener("abort", done, { once: true });
+    });
+    return acquireForMod(app, signal);
+  }
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
   await acquire(app, action, undefined, false, undefined, signal);
   return !signal.aborted && !!session.library.installed[app.id];
@@ -1056,25 +1111,30 @@ export async function acquireById(id: string, action: "get" | "open") {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
   if (session.busy) return { status: "busy" as const };
+  const startedAt = selection;
   await acquire(app, action);
-  if (session.tabs.some((tab) => tab.app.id === app.id))
+  if (!session.error && session.tabs.some((tab) => tab.app.id === app.id))
     return { status: "opened" as const, detail: app.name };
-  return { status: "failed" as const, detail: session.error };
+  if (session.error) return { status: "failed" as const, detail: session.error };
+  // No error and no tab: the person chose another app, or declined setup. Neither is a failure.
+  return selection !== startedAt
+    ? { status: "superseded" as const, detail: app.name }
+    : { status: "declined" as const, detail: app.name };
 }
 
 export async function acquire(
   app: ArtcraftApp,
-  request: "get" | "open" | "storeOpen" | "check",
+  request: "get" | "open" | "storeGet" | "storeOpen" | "check",
   modId?: string,
   retryStartup = false,
   beforeOpen?: () => Promise<void>,
   prerequisite?: AbortSignal,
 ) {
-  const action = request === "storeOpen" ? "open" : request;
+  const action = request === "storeOpen" ? "open" : request === "storeGet" ? "get" : request;
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (current && prerequisite) return;
-  const rememberStore = request === "storeOpen" ? captureStore?.(app.id) : undefined;
+  const rememberStore = request.startsWith("store") ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.
@@ -1102,7 +1162,9 @@ export async function acquire(
     : null;
   if (readiness) openingForMods.set(app.id, readiness);
   const opening =
-    request === "storeOpen" && !isNativeApp(app) ? { id: app.id, name: app.name } : null;
+    request === "storeOpen" && !beforeOpen && !isNativeApp(app)
+      ? { id: app.id, name: app.name }
+      : null;
   patch({ busy: app.id, error: "", ...(opening && { opening }) });
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
@@ -1159,8 +1221,17 @@ export async function acquire(
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
     const stockStatus =
-      sourceEditable && !modId && (action === "get" || (action === "open" && !app.url))
-        ? await source({ action: "editorStatus", id: app.id }).catch(() => null)
+      sourceEditable &&
+      !modId &&
+      // Get with optional extensions opens a website-backed editor right away, so its first
+      // Open is a Get too.
+      (action === "get" ||
+        (action === "open" && (!app.url || (!old && releaseStockApps.has(app.id)))))
+        ? // Fetches the pinned release build when there is one. A failed download stops
+          // here with Retry: it never falls back to the website or to source setup.
+          await source({ action: "editorStock", id: app.id }).catch(() => {
+            throw new Error(m(msg("Could not download {name}"), { name: app.name }));
+          })
         : null;
     const stockReady = !!stockStatus?.editionUrl;
     if (!stockReady && action === "get" && app.id === posthogApp.id) {
@@ -1196,9 +1267,15 @@ export async function acquire(
       }
       if (!prepared.workspace) throw new Error(m(msg("Could not set up this app. Try again.")));
     }
-    const waitForChoice = () => {
+    const waitForChoice = async () => {
       readiness?.resolve(!guest || (!!guest.version && !guest.setupIssue));
-      return requestedFrom === selection ? beforeOpen?.() : undefined;
+      if (requestedFrom !== selection || !beforeOpen) return;
+      patch({ choosing: app.id });
+      try {
+        await beforeOpen();
+      } finally {
+        if (session.choosing === app.id) patch({ choosing: null });
+      }
     };
     // A hosted editor is ready immediately. A mod can finish while the picker
     // is open, before there is a tab to notify, so choose the edition at Open.

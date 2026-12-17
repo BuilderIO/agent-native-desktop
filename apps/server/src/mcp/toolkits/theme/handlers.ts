@@ -6,6 +6,7 @@ import * as Struct from "effect/Struct";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { requireHostTarget } from "../../appTurn.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { unavailable } from "../../threadAccess.ts";
 import { ThemeToolkit } from "./tools.ts";
@@ -62,7 +63,7 @@ export const layer = McpToolAccess.toLayer(ThemeToolkit, {
       const themes = yield* EnvironmentTheme.EnvironmentThemeService;
       const set = Effect.gen(function* () {
         // The turn may have ended, or the thread's modes changed, while this waited for the lock.
-        yield* check;
+        yield* requireHostTarget(yield* check);
         yield* themes.apply(input).pipe(
           Effect.catchTags({
             EnvironmentThemeRefusedError: (error) =>

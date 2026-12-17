@@ -1,3 +1,4 @@
+import { compactAppName } from "@agent-native/shell/appNames";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -44,8 +45,8 @@ export function AppTile(props: {
       <View className="size-14 items-center justify-center">
         <AppArtwork id={app.app} icon={app.icon} size={54} />
       </View>
-      <Text className="text-2xs font-t3-medium text-foreground" numberOfLines={1}>
-        {app.name}
+      <Text className="text-center text-2xs font-t3-medium text-foreground" numberOfLines={2}>
+        {compactAppName(app.name, app.workspaceId)}
       </Text>
       {app.preview ? <Chip size="small" label={gt("Preview")} /> : null}
     </Pressable>

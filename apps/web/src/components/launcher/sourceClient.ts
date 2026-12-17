@@ -1,8 +1,9 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
-import type { LocalWebModState } from "./localWebClient";
+import type { LocalWebEditState, LocalWebModState } from "./localWebClient";
 import type { GitDesktopStatus } from "./gitDesktopClient";
 import type { GitDesktopSourceStatus } from "./gitSourceClient";
 import type { MailspringStatus } from "./mailspringClient";
@@ -175,6 +176,7 @@ type Request = {
     | "styleDiscard"
     | "styleEnable"
     | "editorStatus"
+    | "editorStock"
     | "editorPrepare"
     | "editorInstall"
     | "editorReview"
@@ -238,6 +240,8 @@ type Request = {
     | "localWebMods"
     | "localWebSetMod"
     | "localWebRemove"
+    | "localWebEditWorkspace"
+    | "localWebEditStatus"
     | "blenderStatus"
     | "blenderInstall"
     | "blenderLaunch"
@@ -436,6 +440,7 @@ type Reply = Partial<SourceStatus> & {
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   localWebMods?: readonly LocalWebModState[];
+  localWebEdit?: LocalWebEditState;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
   git?: GitDesktopStatus;
@@ -468,6 +473,9 @@ const bridge = (
       t3ShortcutSupported?: boolean;
       source?: (request: Request, onPreparing?: () => void) => Promise<Reply>;
       onAppTabStopped?: (listener: (id: string, feedback?: string) => void) => () => void;
+      onLocalWebSelection?: (
+        listener: (event: { id: LocalWebId; action: string; selection: string }) => void,
+      ) => () => void;
       onT3Update?: (listener: (phase: "running" | "succeeded" | "failed") => void) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
     };
@@ -478,6 +486,11 @@ export const hasT3 = hasSource && bridge?.t3Supported !== false;
 export const hasT3Shortcut = hasT3 && bridge?.t3ShortcutSupported === true;
 export function subscribeToTabStop(listener: (id: string, feedback?: string) => void) {
   return bridge?.onAppTabStopped?.(listener);
+}
+export function onLocalWebSelection(
+  listener: (event: { id: LocalWebId; action: string; selection: string }) => void,
+) {
+  return bridge?.onLocalWebSelection?.(listener);
 }
 export function subscribeToT3Update(listener: (phase: "running" | "succeeded" | "failed") => void) {
   return bridge?.onT3Update?.(listener);

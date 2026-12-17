@@ -9,6 +9,7 @@ import { LauncherSurface } from "./LauncherSurface";
 import {
   activeEditor,
   closeEditor,
+  editors,
   rememberNativeInstall,
   removeEditor,
   selectLauncherPage,
@@ -36,7 +37,7 @@ vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
 
 it.each([
   ["hyperframes", "HyperFrames", "0.10.42"],
-  ["t3", "T3", "0.1.16"],
+  ["t3", "T3 Code", "0.1.16"],
 ] as const)(
   "shows the %s destination immediately and restores the scrolled Apps list after launch",
   async (appId, name, version) => {
@@ -126,7 +127,7 @@ it.each([
       // An installed tab resumes its search. Removing the app invalidates that return.
       const search = screen.getByRole("searchbox", { name: "Search" });
       await search.fill(name);
-      const reopen = screen.getByRole("button", { name: "Open T3", exact: true }).first();
+      const reopen = screen.getByRole("button", { name: "Open T3 Code", exact: true }).first();
       await reopen.click();
       expect(activeEditor()).toBe(appId);
       await act(() => setEditor(null));
@@ -135,6 +136,81 @@ it.each([
       expect(opens).toBe(1);
       await act(() => removeEditor(t3App));
       await expect.element(search).toHaveValue("");
+    }
+  },
+);
+
+it.each([
+  ["hyperframes", "HyperFrames", false],
+  ["super-productivity", "Super Productivity", true],
+] as const)(
+  "restores the scrolled Apps list after a first Get of %s opens it",
+  async (appId, name, offersMods) => {
+    await page.viewport(1024, 520);
+    const app = editors.find((entry) => entry.id === appId)!;
+    source.mockImplementation(async ({ id, action }) => {
+      if (id === appId && action === "open") return { version: "0.10.42" };
+      if (action === "editorPrepare") return { workspace: `/workspace/${appId}` };
+      if (action === "editorStatus")
+        return { prepared: true, version: "1", editionUrl: `t3code://${appId}.artcraft.invalid/` };
+      const items = offersMods
+        ? [
+            {
+              id: `${appId}:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692`,
+              appId,
+              name: "All Tasks",
+              description: "",
+              installed: false,
+              canUndo: false,
+              phase: "idle",
+            },
+          ]
+        : [];
+      return {
+        apps: [],
+        listings: [],
+        mods: [],
+        reviewedStatus: { items, busy: false, canRetry: false },
+      };
+    });
+    await removeEditor(app);
+    selectLauncherPage("store");
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <TooltipProvider>
+            <div className="h-screen">
+              <LauncherSurface>
+                <LauncherLanding />
+              </LauncherSurface>
+            </div>
+          </TooltipProvider>
+        </GTProvider>,
+      );
+      const apps = screen.getByRole("tab", { name: "Apps", exact: true });
+      await apps.click();
+      const get = screen.getByRole("button", { name: `Get ${name}`, exact: true }).last();
+      await expect.element(get).toBeVisible();
+      get.element().scrollIntoView({ block: "center", behavior: "instant" });
+      const main = screen.getByRole("main");
+      const top = main.element().scrollTop;
+      expect(top).toBeGreaterThan(0);
+      await get.click();
+      if (offersMods) {
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+      }
+      await vi.waitFor(() => expect(activeEditor()).toBe(appId));
+      await act(() => {
+        closeEditor(appId);
+        selectLauncherPage("store");
+        setEditor(null);
+      });
+      await expect.element(apps).toHaveAttribute("aria-selected", "true");
+      expect(main.element().scrollTop).toBe(top);
+    } finally {
+      closeEditor(appId);
+      await removeEditor(app);
     }
   },
 );

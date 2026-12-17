@@ -1,3 +1,4 @@
+import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { SharingWaitlist } from "../launcher/SharingWaitlist";
 import { StoreHighlights } from "../launcher/StoreHighlights";
 import { T, useGT, useMessages } from "gt-react";
@@ -88,7 +89,8 @@ export function ModsStore({
   const [app, setApp] = useState("all");
   const reviewed = useReviewedMods(hasSource);
   const local = reviewed.items.filter((item) => item.installed || item.canUndo);
-  const apps = new Map(catalog.map((mod) => [mod.appCatalogId, m(mod.appName)]));
+  const appName = (mod: StarterModOption) => firstPartyAppName(mod.appCatalogId, m(mod.appName));
+  const apps = new Map(catalog.map((mod) => [mod.appCatalogId, appName(mod)]));
   for (const { appId } of local) {
     apps.set(appId, editors.find((editor) => editor.id === appId)?.name ?? appId);
   }
@@ -195,7 +197,7 @@ export function ModsStore({
                   <li key={mod.id} className="px-4">
                     <ModCard
                       name={m(mod.title)}
-                      summary={m(mod.appName)}
+                      summary={appName(mod)}
                       promoId={mod.id}
                       compact
                       fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}

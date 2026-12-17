@@ -37,7 +37,7 @@ it("offers reviewed editor mods on Intel without loading or displaying the T3 ca
   );
   await expect.element(screen.getByRole("button", { name: "Get Narration" })).toBeEnabled();
   await expect
-    .element(screen.getByRole("button", { name: "Refresh T3 mods" }))
+    .element(screen.getByRole("button", { name: "Refresh T3 Code mods" }))
     .not.toBeInTheDocument();
   expect(source).toHaveBeenCalledWith({ action: "reviewedList", ids: [] });
   expect(source).not.toHaveBeenCalledWith({ action: "catalog" });

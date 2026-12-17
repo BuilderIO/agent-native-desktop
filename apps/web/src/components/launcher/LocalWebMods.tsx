@@ -35,7 +35,29 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Journal shortcut"),
       gt("Press Option J in a note to add today's journal tag."),
     ],
+    "sync-summary": [
+      gt("Sync summary"),
+      gt("Show how many folders are up to date, working or need attention."),
+    ],
+    "sync-help": [
+      gt("Sync help"),
+      gt(
+        "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs.",
+      ),
+    ],
     "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
+    "prompt-preflight": [
+      gt("Prompt Preflight & Action Guard"),
+      gt(
+        "Show live token estimates, flag high-impact actions before sending, and insert plan-first or read-only prompt scaffolds (Option+Shift+P).",
+      ),
+    ],
+    "session-brief-export": [
+      gt("Redacted Session Brief"),
+      gt(
+        "Copy visible turns as a secret-redacted Markdown brief for handing off to another Agent Native workspace (Option+Shift+E).",
+      ),
+    ],
     custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],
   };
   const mods: NativeMod[] = (state ?? []).map((mod) => ({

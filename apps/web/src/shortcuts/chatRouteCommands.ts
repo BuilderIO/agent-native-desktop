@@ -1,3 +1,7 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { setEditor } from "../components/launcher/library";
+import { launchTab } from "../components/launcher/appThread";
+import { editableAppProject, startFreshEditableChat } from "../lib/editableAppProject";
 import { newSideChatOptions } from "../chatSidebarTabs";
 import { threadAppKeyForRoute } from "../appChatStore";
 import { IS_AGENT_NATIVE } from "../branding";
@@ -142,11 +146,27 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       const environmentId = scratch.scratchEnvironmentId(null);
       if (environmentId !== null) {
         const target = besideApp ? readRouteTarget() : null;
-        await scratch.startScratchThread(environmentId, {
-          fresh: true,
-          originApp,
-          ...(target ? newSideChatOptions(threadAppKeyForRoute(target), environmentId) : {}),
-        });
+        const fromKey = target ? threadAppKeyForRoute(target) : null;
+        const sideChat = target ? newSideChatOptions(fromKey, environmentId) : {};
+        const tab = fromKey ? launchTab(fromKey) : undefined;
+        if (tab) {
+          // An editable local app keeps its next chat in the app's own project, resolved once.
+          const started = await startFreshEditableChat(environmentId, tab, async () => {
+            const bound = await editableAppProject(environmentId, tab);
+            if (!bound) return false;
+            const { project, workspace } = bound;
+            await handleNewThread(scopeProjectRef(project.environmentId, project.id), {
+              fresh: true,
+              originApp,
+              ...sideChat,
+            });
+            if (workspace && tab.startsWith("editor:"))
+              setEditor(tab.slice("editor:".length), true, { source: workspace });
+            return true;
+          });
+          if (started !== false) return;
+        }
+        await scratch.startScratchThread(environmentId, { fresh: true, originApp, ...sideChat });
       } else if (IS_AGENT_NATIVE) {
         await router.navigate({ to: "/", search: { newThread: true } });
       }

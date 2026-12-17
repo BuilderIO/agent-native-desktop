@@ -63,6 +63,6 @@ it.each([
 it.each(["Team Chat", "Tasks"])("still lists %s in My Apps", async (name) => {
   await using home = await render_("home");
   await expect
-    .element(home.getByRole("button", { name: new RegExp(`^${name}`) }).first())
+    .element(home.getByRole("button", { name: `Agent-Native ${name}`, exact: true }).first())
     .toBeVisible();
 });

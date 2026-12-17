@@ -1,3 +1,4 @@
+import { workspaceAppName } from "@agent-native/shell/appNames";
 import { expect, it, vi } from "vite-plus/test";
 import { cloneElement, type ReactElement } from "react";
 import "../index.css";
@@ -57,11 +58,11 @@ it("lists pinned apps first, in pin order, with their workspace in the tooltip",
     );
     const apps = [...screen.container.querySelectorAll<HTMLElement>("[data-app-id]")];
     expect(apps.slice(0, 2).map((app) => app.getAttribute("aria-label"))).toEqual([
-      second!.displayName,
-      first!.displayName,
+      workspaceAppName(second!),
+      workspaceAppName(first!),
     ]);
     expect(apps[0]!.getAttribute("data-tooltip")).toBe(
-      `${second!.displayName} · ${second!.workspaceName}`,
+      `${workspaceAppName(second!)} · ${second!.workspaceName}`,
     );
     // A pinned app leaves its workspace list, so no mark repeats.
     expect(new Set(apps.map((app) => app.getAttribute("data-app-id"))).size).toBe(apps.length);

@@ -699,7 +699,11 @@ it.each(["excalidraw", "squoosh"])(
     await opening;
     expect(library.activeEditor()).toBe(id);
     expect(saved().installed[id].version).toBe("1.0");
-    expect(source).toHaveBeenCalledExactlyOnceWith({ action: "editorStatus", id });
+    // Squoosh's Get checks for its release build first. Excalidraw has none.
+    expect(source.mock.calls).toEqual([
+      ...(id === "squoosh" ? [[{ action: "editorStock", id }]] : []),
+      [{ action: "editorStatus", id }],
+    ]);
   },
 );
 
@@ -723,23 +727,26 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
   expect(ensure).not.toHaveBeenCalled();
 });
 
-it("keeps Get hidden for a local web app until it can be edited, and still opens and removes it", async () => {
-  setup();
-  const source = vi.fn(async () => ({ version: "26.11.3" }));
-  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
-  const library = await import("./library");
-  const memos = library.editors.find((app) => app.id === "memos")!;
-  expect(memos).toBeDefined();
-  expect(library.isAppTab(memos.id)).toBe(true);
-  expect(library.canLaunch(memos)).toBe(true);
-  expect(library.canGet(memos)).toBe(false);
-  await library.acquire(memos, "open");
-  expect(source.mock.calls).toEqual([[{ action: "open", id: "memos" }]]);
-  library.closeEditor(memos.id);
-  expect(source).toHaveBeenLastCalledWith({ action: "close", id: "memos" });
-  await library.removeEditor(memos);
-  expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "memos" });
-});
+it.each(["memos", "syncthing", "openclaw"])(
+  "keeps Get hidden for local web app %s until it can be edited, and still opens and removes it",
+  async (id) => {
+    setup();
+    const source = vi.fn(async () => ({ version: "1" }));
+    vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === id)!;
+    expect(app).toBeDefined();
+    expect(library.isAppTab(app.id)).toBe(true);
+    expect(library.canLaunch(app)).toBe(true);
+    expect(library.canGet(app)).toBe(false);
+    await library.acquire(app, "open");
+    expect(source.mock.calls).toEqual([[{ action: "open", id }]]);
+    library.closeEditor(app.id);
+    expect(source).toHaveBeenLastCalledWith({ action: "close", id });
+    await library.removeEditor(app);
+    expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id });
+  },
+);
 
 it("offers Intel Mac tabs independently of the ARM-only guest and native bundles", async () => {
   setup();
@@ -1266,4 +1273,94 @@ it("counts a reloaded change as loaded only after its frame paints, never in a c
   } finally {
     untrack();
   }
+});
+
+it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
+  const { saved, ensure } = setup();
+  const source = vi.fn(async () => ({}));
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source });
+  const library = await import("./library");
+  const jspaint = library.editors.find((app) => app.id === "jspaint")!;
+  expect(jspaint.web).toBeUndefined();
+  expect(library.canImportEditor(jspaint)).toBe(false);
+  expect(library.opensWebsite(jspaint)).toBe(true);
+  expect(library.canGet(jspaint)).toBe(false);
+  // Other GitHub listings keep the import.
+  expect(library.canImportEditor(library.editors.find((app) => app.id === "mermaid")!)).toBe(true);
+
+  await library.acquire(jspaint, "storeOpen");
+  expect(library.activeEditor()).toBe("jspaint");
+  expect(saved().installed.jspaint.version).toBe("web");
+  expect(source).not.toHaveBeenCalled();
+  expect(ensure).not.toHaveBeenCalled();
+  library.closeEditor("jspaint");
+
+  const pinned = {
+    ...jspaint,
+    web: { version: "1.1.0", url: "https://example.invalid/jspaint.zip", sha256: "0".repeat(64) },
+  };
+  expect(library.opensWebsite(pinned)).toBe(false);
+  expect(library.canImportEditor(pinned)).toBe(false);
+  expect(library.canGet(pinned)).toBe(true);
+  await library.acquire(pinned, "get");
+  expect(ensure).toHaveBeenCalledWith("jspaint", "weekly");
+  expect(source).not.toHaveBeenCalled();
+});
+
+// A mod Get needs its app open first. Another app's open or status check holds the launcher
+// meanwhile; the second Get must wait its turn, not fail into Retry.
+it.each([
+  { held: "t3", mod: "excalidraw", hold: "open" },
+  { held: "excalidraw", mod: "t3", hold: "editorStatus" },
+])(
+  "acquireForMod waits for $held's open and then prepares $mod without failing",
+  async ({ held, mod, hold }) => {
+    const { ensure, saved } = setup();
+    const gate = Promise.withResolvers<void>();
+    const source = vi.fn(async (request: { action: string }) => {
+      if (request.action === hold) await gate.promise;
+      if (request.action === "editorStatus") return { editionUrl: "https://edition.invalid/" };
+      return { version: "1" };
+    });
+    vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    const library = await import("./library");
+    const app = (id: string) =>
+      id === "t3" ? library.t3App : library.editors.find((entry) => entry.id === id)!;
+    const first = library.acquire(app(held), "open");
+    const second = vi.fn();
+    const pick = library.acquireForMod(app(mod), new AbortController().signal).then(second);
+    await Promise.resolve();
+    expect(second).not.toHaveBeenCalled();
+    const sentForMod = () => source.mock.calls.filter(([request]) => request.action !== hold);
+    expect(sentForMod()).toHaveLength(0);
+    gate.resolve();
+    await first;
+    await pick;
+    expect(second).toHaveBeenCalledWith(true);
+    expect(saved().installed[mod]).toBeDefined();
+    expect(library.activeEditor()).not.toBe(mod);
+  },
+);
+
+it("acquireForMod stops waiting for another app's open when cancelled", async () => {
+  const { ensure } = setup();
+  const gate = Promise.withResolvers<void>();
+  const source = vi.fn(async () => {
+    await gate.promise;
+    return { version: "1" };
+  });
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const board = library.editors.find((entry) => entry.id === "excalidraw")!;
+  const first = library.acquire(library.t3App, "open");
+  const controller = new AbortController();
+  const pick = library.acquireForMod(board, controller.signal);
+  controller.abort();
+  await expect(pick).resolves.toBe(false);
+  expect(source).toHaveBeenCalledOnce();
+  gate.resolve();
+  await first;
+  expect(source).toHaveBeenCalledOnce();
 });

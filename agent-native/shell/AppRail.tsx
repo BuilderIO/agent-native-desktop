@@ -1,3 +1,4 @@
+import { workspaceAppName } from "./appNames";
 import {
   IconMessage,
   IconPlus,
@@ -35,7 +36,7 @@ const DEFAULT_LABELS: WorkspaceAppRailLabels = {
   searchTooltip: "Search",
   chats: "Chats",
   settings: "Settings",
-  app: (entry) => `${entry.displayName} · ${entry.workspaceName}`,
+  app: (entry) => `${workspaceAppName(entry)} · ${entry.workspaceName}`,
 };
 
 /** Live wins over unread, as on the expanded list's rows. */
@@ -195,7 +196,7 @@ export function WorkspaceAppRail({
                         labels.app(entry),
                         <button
                           type="button"
-                          aria-label={entry.displayName}
+                          aria-label={workspaceAppName(entry)}
                           aria-current={active ? "page" : undefined}
                           data-app-id={entry.catalogId ?? entry.appId}
                           data-workspace-id={entry.workspaceId}
