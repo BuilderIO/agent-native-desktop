@@ -2912,8 +2912,6 @@ export const stageEditorResources = Effect.fn("stageEditorResources")(function* 
   return staged;
 });
 
-export const AD_HOC_BUNDLE_NAME = "Agent-Native Dev";
-
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -3007,11 +3005,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
       extendInfo: {
-        // Electron derives the macOS Safe Storage Keychain service from CFBundleName at
-        // native startup (before any JS), so ad-hoc builds need their own name or they
-        // share "Agent-Native Safe Storage" with signed production under a different
-        // signature. The .app, executable and display name stay put for QA and updater paths.
-        ...(!signed ? { CFBundleName: AD_HOC_BUNDLE_NAME } : {}),
         ...(localCompanionBundled ? { AgentNativeLocalCompanionProtocol: 1 } : {}),
         ...(backgroundProof
           ? { LSUIElement: true, CFBundleIdentifier: "com.agentnative.nativeproof" }

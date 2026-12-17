@@ -2280,7 +2280,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
   );
 
-  it.effect("gives only ad-hoc macOS builds their own Safe Storage bundle name", () =>
+  it.effect("marks only ad-hoc macOS stage configs for the dev product name", () =>
     Effect.gen(function* () {
       const adHoc = yield* createBuildConfig(
         "mac",
@@ -2295,13 +2295,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         entitlementsPath: "/stage/entitlements.mac.plist",
         provisioningProfilePath: undefined,
       });
-      const info = (config: { readonly mac?: unknown }) =>
-        (config.mac as { extendInfo: Record<string, unknown> }).extendInfo;
-      assert.equal(info(adHoc).CFBundleName, "Agent-Native Dev");
-      assert.notProperty(info(signed), "CFBundleName");
+      assert.equal((adHoc.mac as { identity?: string }).identity, "-");
+      assert.notProperty(signed.mac as object, "identity");
       for (const config of [adHoc, signed]) {
         assert.equal(config.appId, "com.agentnative.app");
-        assert.equal(config.productName, "Agent-Native");
+        assert.notProperty((config.mac as { extendInfo: object }).extendInfo, "CFBundleName");
       }
     }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
   );
