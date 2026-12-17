@@ -60,7 +60,6 @@ async function saveSourceDraft(
   noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
-  toastManager.add({ type: "success", title: m(msg("Saved")) });
   return { changeId };
 }
 

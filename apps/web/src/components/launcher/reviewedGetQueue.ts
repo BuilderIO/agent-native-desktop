@@ -5,10 +5,9 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { requestConnectAi } from "~/lib/connectAi";
 import { acquireForMod, activeEditor, editors, noteModChanges, pendingAppSetup } from "./library";
-import { currentModAppChat, openModChat } from "./modAppChat";
 import { classifyFailure, errorDetail, modJobStore } from "./modJobs";
 import { consumePrerequisiteError, syncInstalledSourceApp } from "./modPrerequisite";
-import { applyReviewedGet, captureChat, connected } from "./reviewedGet";
+import { applyReviewedGet, connected } from "./reviewedGet";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
 
@@ -205,39 +204,28 @@ export function enqueueGet(input: {
   refresh: () => Promise<void>;
   latest: () => ReviewedMod | undefined;
 }) {
-  const { item, host, router } = input;
+  const { item, host } = input;
   const { id, appId } = item;
   const existing = entries.get(id);
   if (existing && pending(existing)) return existing.done;
   const inApp = input.appId === appId && activeEditor() === appId;
-  const owned = inApp ? currentModAppChat(appId) : null;
-  // Capture the destination and open the existing panel at the click, before
-  // any setup or queue delay. A completion never navigates.
-  const ref = owned?.ref;
+  // A Get never joins the conversation the user is in. Its recovery work gets a chat of its own.
   // The opening tab may still be resolving its thread when the user retries
   // from the Store. Keep its exact job, even after setup has been dismissed.
   // Cancelled attempts can still be draining and always need a new identity.
-  const retry =
-    !ref && existing?.phase === "failed" ? modJobStore.resume([id], existing.jobId) : undefined;
+  const retry = existing?.phase === "failed" ? modJobStore.resume([id], existing.jobId) : undefined;
   const job = retry ?? modJobStore.begin([id], input.catalog);
   if (!job) return Promise.resolve();
-  const opening = pendingAppSetup(appId, !ref && input.appId === appId ? job.id : undefined);
+  const opening = pendingAppSetup(appId, input.appId === appId ? job.id : undefined);
   const controller = new AbortController();
   const { signal } = controller;
-  const previous = [...active].filter(
-    (other) =>
-      other.item.appId === appId ||
-      (ref &&
-        ref.threadId === other.chat?.threadId &&
-        ref.environmentId === other.chat.environmentId),
-  );
+  const previous = [...active].filter((other) => other.item.appId === appId);
   const entry: Entry = {
     item,
     jobId: job.id,
     controller,
     phase: "waiting",
     done: Promise.resolve(),
-    ...(ref && { chat: ref }),
   };
   entries.set(id, entry);
   active.add(entry);
@@ -249,20 +237,14 @@ export function enqueueGet(input: {
     modJobStore.patch(job.id, (j) => ({ ...j, thread, asked, chat: "ready" }));
     notify();
   };
-  const target = ref ? captureChat(ref) : null;
-  const agentReady = inApp ? !!target && connected(host, target) : connected(host, null);
+  const target = null;
+  const agentReady = connected(host, null);
   // The installer combines compatible patches that arrive while the first
   // Excalidraw checkout is preparing. Keep agent turns and warm builds serial.
   if (appId === "excalidraw" && item.setupGB && !item.canAdapt)
     entry.submitted = Promise.withResolvers<void>();
-  if (ref) {
-    bind(ref, false);
-    if (item.canAdapt && agentReady) void openModChat(router, ref).catch(() => undefined);
-  } else {
-    // Unbound stock installs need no scratch thread. Open chat and Ask
-    // can still attach one explicitly, even after a reload.
-    modJobStore.patch(job.id, (value) => (value.thread ? value : { ...value, chat: "on-demand" }));
-  }
+  // Stock installs need no scratch thread. Open chat and Ask can still attach one explicitly.
+  modJobStore.patch(job.id, (value) => (value.thread ? value : { ...value, chat: "on-demand" }));
   notify();
   async function execute() {
     await Promise.all(
@@ -325,7 +307,6 @@ export function enqueueGet(input: {
       });
       throw new Error("Connect AI to continue.");
     }
-    if (ref) void openModChat(router, ref).catch(() => undefined);
     await applyReviewedGet(
       host,
       item,
