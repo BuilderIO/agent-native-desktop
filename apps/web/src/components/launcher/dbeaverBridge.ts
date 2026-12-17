@@ -1,7 +1,7 @@
 import * as Shell from "@agent-native/shell";
 import { decodeAlwaysOnDiscussionMention, type EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { m } from "~/i18n/messages";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { uniqueBlenderAssistants, type BlenderMentionTarget } from "./blenderBridge";
@@ -176,6 +176,12 @@ export async function deliverDBeaverMention(
   return ok;
 }
 
+function rosterKey(
+  assistants: readonly { readonly handle: string; readonly name: string }[] | undefined,
+): string {
+  return JSON.stringify((assistants ?? []).map(({ handle, name }) => [handle, name]));
+}
+
 /** While DBeaver runs with the assistant on: keeps its assistant list current and delivers its questions. */
 export function useDBeaverBridge(
   status: DBeaverStatus | null,
@@ -189,7 +195,9 @@ export function useDBeaverBridge(
     status.bridge.modVersion === DBEAVER_SUPPORTED_ASSISTANT_VERSION,
   );
   const handleStatus = useEffectEvent(onStatus);
-  const lastRoster = useRef("");
+  // What DBeaver itself reports holding. A restarted DBeaver starts empty, so the roster is re-sent
+  // whenever this stops matching instead of trusting that an earlier push still stands.
+  const bridgeRoster = rosterKey(status?.bridge?.assistants);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribes to the external shell assistant registry and mirrors the roster into DBeaver.
   useEffect(() => {
@@ -199,18 +207,15 @@ export function useDBeaverBridge(
       const next = uniqueBlenderAssistants(target?.assistants);
       setAssistants(next);
       if (!active) return;
-      const key = JSON.stringify(next);
-      if (key === lastRoster.current) return;
-      lastRoster.current = key;
+      if (rosterKey(next) === bridgeRoster) return;
       void dbeaverAction("sync_assistants", { assistants: next }).catch(() => {});
     };
     push();
     const unsubscribe = apis.subscribeWorkspaceAppAssistantMentions?.(push);
     return () => {
       unsubscribe?.();
-      if (!active) lastRoster.current = "";
     };
-  }, [active]);
+  }, [active, bridgeRoster]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the live loopback bridge for explicit questions while DBeaver is open.
   useEffect(() => {
