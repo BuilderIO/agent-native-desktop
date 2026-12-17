@@ -11,7 +11,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { PreviewFailure } from "./boot.ts";
 
 const t3Repository = "pingdotgg/t3code";
-const projects = [t3Repository, "BuilderIO/agent-native"];
+const projects = [t3Repository, "BuilderIO/agent-native", "blender/blender"];
 
 const serialize = Schema.encodeEffect(
   Schema.fromJsonString(
@@ -42,6 +42,7 @@ export const refreshStars = Effect.fn("launcher.refreshStars")(function* () {
   const sources = [
     path.join(root, "agent-native/shell/artcraftCatalog.ts"),
     path.join(launcher, "openApps.ts"),
+    path.join(launcher, "nativeExternalClient.ts"),
     path.join(launcher, "library.ts"),
   ];
 

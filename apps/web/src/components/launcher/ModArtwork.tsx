@@ -1,7 +1,7 @@
 import reviewProgress from "../../../../../agent-native/mods/github-desktop/review-progress/mod.json" with { type: "json" };
 import askAgent from "../../../../../agent-native/mods/github-desktop/ask-agent/mod.json" with { type: "json" };
 import reviewSince from "../../../../../agent-native/mods/github-desktop/review-since/mod.json" with { type: "json" };
-import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
 import { descriptionFor } from "./storeDescriptions";
@@ -105,12 +105,16 @@ const summaries = new Map([
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
+  ["openslide-comments", msg("Ask @Claude about a slide.")],
+  ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
+  ["openslide", "openslide-comments"],
+  ["openpencil", "openpencil-comments"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
@@ -119,6 +123,7 @@ const nativeKeys = new Map([
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
+  ["openpencil:comments", "openpencil-comments"],
 ]);
 
 function keyFor(id: string) {
@@ -128,6 +133,8 @@ function keyFor(id: string) {
     return id;
   const [app, tool, extra] = id.split(":");
   if (!app || extra !== undefined) return undefined;
+  const packagedMod = tool && packageForPatch(app, tool);
+  if (packagedMod) return packagedMod.id;
   if (tool === "agent-mentions" && (app === "figcraft" || app === "photocraft")) return tool;
   if (tool === "independent-theme") return tool;
   if (app === "figcraft" && tool === "original-tabs") return tool;
