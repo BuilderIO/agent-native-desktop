@@ -1,15 +1,22 @@
 import {
+  type AppAcquireRequest,
+  type AppAcquireResult,
   AppActionReceipt,
   EditorChartReadResult,
+  type EditorBackgroundRequest,
   type EditorContentRequest,
+  type EditorSceneReadRequest,
+  type EditorSceneUpdateRequest,
   type EditorSelectionRequest,
   GitContextResult,
   AppUpdateSuggestion,
+  isRuntimeModeAbove,
   resolveWorkspaceAppPath,
   workspaceAppLocationMatches,
   type WorkspaceAppPaneResult,
   type WorkspaceAppTabClaimResult,
 } from "@t3tools/contracts";
+import * as NodeUtil from "node:util";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
@@ -50,7 +57,7 @@ import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import {
   AgentNativeAppsToolkit,
-  AppScreenshotToolkit,
+  AppImageToolkit,
   LivePaneView,
   PosthogChartToolkit,
 } from "./tools.ts";
@@ -905,50 +912,32 @@ const isAppScreenshot = Schema.is(
   }),
 );
 
-export const layerScreenshot = McpToolAccess.toLayer(AppScreenshotToolkit, {
-  agent_native_screenshot: McpToolAccess.readsAsCaller(() =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
-        Effect.mapError(
-          () =>
-            new OrchestratorMcpFailure({
-              code: "capability_denied",
-              message: "This thread cannot access the Desktop app pane.",
-            }),
-        ),
-      );
-      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-      const result = yield* broker
-        .invoke<unknown>({
-          scope,
-          operation: "workspaceApp",
-          input: { operation: "captureVisibleApp" },
-          timeoutMs: 10000,
-          updateCurrentTab: false,
-        })
-        .pipe(Effect.option);
-      if (Option.isSome(result) && isAppScreenshot(result.value)) {
-        const { data, width, height } = result.value;
-        const png = Buffer.from(data, "base64");
-        const dimensions = readImageDimensions(png);
-        if (
-          png.length <= maxScreenshotBytes &&
-          png.subarray(0, pngHeader.length).equals(pngHeader) &&
-          png.subarray(-pngEnd.length).equals(pngEnd) &&
-          png.toString("base64") === data &&
-          dimensions?.width === width &&
-          dimensions.height === height
-        ) {
-          return { screenshot: { mimeType: "image/png" as const, data, width, height } };
-        }
-      }
-      return yield* new OrchestratorMcpFailure({
-        code: "provider_unavailable",
-        message:
-          "No app screenshot is available. Only the visible app beside this Desktop chat can be captured.",
-      });
-    }),
-  ),
+// The visible app beside this chat, as a PNG that is checked before the model sees it.
+const captureVisibleApp = Effect.fn("AgentNativeApps.captureVisibleApp")(function* (
+  scope: McpInvocationContext.McpThreadInvocationScope,
+) {
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: { operation: "captureVisibleApp" },
+      timeoutMs: 10000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.option);
+  if (Option.isNone(result) || !isAppScreenshot(result.value)) return Option.none();
+  const { data, width, height } = result.value;
+  const png = Buffer.from(data, "base64");
+  const dimensions = readImageDimensions(png);
+  return png.length <= maxScreenshotBytes &&
+    png.subarray(0, pngHeader.length).equals(pngHeader) &&
+    png.subarray(-pngEnd.length).equals(pngEnd) &&
+    png.toString("base64") === data &&
+    dimensions?.width === width &&
+    dimensions.height === height
+    ? Option.some({ mimeType: "image/png" as const, data, width, height })
+    : Option.none();
 });
 
 const decodeGitContext = Schema.decodeUnknownOption(GitContextResult);
@@ -984,7 +973,10 @@ export const readGitContext = Effect.fn("AgentNativeAppsToolkit.readGitContext")
 const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   input:
     | Omit<typeof EditorSelectionRequest.Type, "confirm">
-    | Omit<typeof EditorContentRequest.Type, "confirm">,
+    | Omit<typeof EditorContentRequest.Type, "confirm">
+    | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
+    | Omit<typeof EditorBackgroundRequest.Type, "confirm">
+    | typeof EditorSceneReadRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
@@ -1019,16 +1011,164 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
-  return asRecord(result)?.applied === true;
+  return asRecord(result);
+});
+
+// The renderer's build error: drop its IPC wrapper and color codes and keep the end, where compilers report.
+const buildFailureDetail = (detail: unknown) => {
+  if (typeof detail !== "string") return undefined;
+  const text = NodeUtil.stripVTControlCharacters(detail)
+    .replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "")
+    .trim();
+  return text === "" ? undefined : text.slice(-1500);
+};
+
+// Builds and saves the visible side chat's edited checkout within the turn, then reports whether
+// the open app has loaded it. A build runs a compiler, so allow it well past the broker's default wait.
+const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Building app source is unavailable in plan mode.",
+    });
+  // Auto and full access build in the turn; stricter modes leave the edits for the user to review.
+  if (
+    isRuntimeModeAbove("auto", limits.runtimeMode) ||
+    isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
+  )
+    return {
+      applied: false,
+      message:
+        "Not applied: this chat's permissions need the user's approval below this reply before the app changes.",
+    };
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = asRecord(
+    yield* broker
+      .invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: { operation: "applySource" },
+        timeoutMs: 600_000,
+        updateCurrentTab: false,
+      })
+      .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" }))),
+  );
+  if (result?.applied === true && result.loaded === true) {
+    // The agent sees the reloaded app before it replies, so it can fix a miss in this chat.
+    const screenshot = yield* captureVisibleApp(scope);
+    if (Option.isSome(screenshot))
+      return {
+        applied: true,
+        loaded: true,
+        screenshot: screenshot.value,
+        message:
+          "Saved, and the open app reloaded the new build. The attached image is the app now: check the requested change in it and fix anything wrong in this chat before telling the user it is done.",
+      };
+  }
+  if (result?.applied === true)
+    return result.loaded === true
+      ? {
+          applied: true,
+          loaded: true,
+          message:
+            "Saved, and the open app reloaded the new build. Check the requested change with agent_native_screenshot before telling the user it is done.",
+        }
+      : {
+          applied: true,
+          loaded: false,
+          message:
+            "Saved, but the app has not shown the new build yet. Check with agent_native_screenshot; until the change is visible, tell the user it is saved, not done. Never call this tool again for the same edits.",
+        };
+  const detail = buildFailureDetail(result?.detail);
+  return {
+    applied: false,
+    message:
+      result?.reason === "clean"
+        ? "No source changes found in this app's checkout."
+        : result?.reason === "changed"
+          ? "The source changed during the build. Call this tool again once your edits are done."
+          : result?.reason === "rejected"
+            ? "Not saved: the source changed while this edit was building (another chat or a later edit), and the app keeps that newer change. Re-read the files you edited, redo your change on top of the current version without undoing the other change, then call this tool again."
+            : detail !== undefined
+              ? `The build failed, so the app still runs its previous version. Fix these errors, then call this tool again:\n${detail}`
+              : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
+  };
+});
+
+export const layerImages = McpToolAccess.toLayer(AppImageToolkit, {
+  agent_native_screenshot: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "This thread cannot access the Desktop app pane.",
+            }),
+        ),
+      );
+      const screenshot = yield* captureVisibleApp(scope);
+      if (Option.isSome(screenshot)) return { screenshot: screenshot.value };
+      return yield* new OrchestratorMcpFailure({
+        code: "provider_unavailable",
+        message:
+          "No app screenshot is available. Only the visible app beside this Desktop chat can be captured.",
+      });
+    }),
+  ),
+  agent_native_apply_source: McpToolAccess.actsAsCaller(() => applySource()),
+});
+
+const acquireApp = Effect.fn("AgentNativeApps.acquireApp")(function* (
+  input: Omit<typeof AppAcquireRequest.Type, "operation">,
+) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Getting or opening apps is unavailable in plan mode.",
+    });
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: { ...input, operation: "acquireApp" },
+      // Installs download and build; the launcher reports its own progress.
+      timeoutMs: 600000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })));
+  const record = asRecord(result);
+  const status = (record?.status as typeof AppAcquireResult.Type.status) ?? "failed";
+  const detail = typeof record?.detail === "string" ? record.detail : "";
+  const message =
+    status === "opened"
+      ? `${detail || "The app"} is open.`
+      : status === "busy"
+        ? "Another app is installing. Try again shortly."
+        : status === "unavailable"
+          ? `That app cannot be ${input.action === "get" ? "installed" : "opened"} here, or this chat is not visible.`
+          : detail || "The launcher could not finish. Use Try again in the launcher.";
+  return { status, message };
 });
 
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
+  agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied = yield* editCanvas({ ...input, operation: "createContent" });
+      const applied =
+        (yield* editCanvas({ ...input, operation: "createContent" }))?.applied === true;
       return {
         applied,
         message: applied
@@ -1039,13 +1179,51 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   agent_native_edit_selection: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied = yield* editCanvas({ ...input, operation: "editSelection" });
+      const applied =
+        (yield* editCanvas({ ...input, operation: "editSelection" }))?.applied === true;
       return {
         applied,
         message: applied
           ? "Edited the selection. Use Undo in the editor to revert."
           : "Edit not confirmed. Check the visible selection and approval before trying again.",
       };
+    }),
+  ),
+  agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const applied =
+        (yield* editCanvas({ ...input, operation: "updateElements" }))?.applied === true;
+      return {
+        applied,
+        message: applied
+          ? "Updated the elements. Use Undo in the editor to revert."
+          : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
+      };
+    }),
+  ),
+  agent_native_set_canvas_background: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const applied =
+        (yield* editCanvas({ ...input, operation: "setBackground" }))?.applied === true;
+      return {
+        applied,
+        message: applied
+          ? "Changed the canvas background. Use Undo in the editor to revert."
+          : "Background change not confirmed. Check the visible board and approval before trying again.",
+      };
+    }),
+  ),
+  agent_native_read_elements: McpToolAccess.actsAsCaller(() =>
+    Effect.gen(function* () {
+      const result = yield* editCanvas({ operation: "readElements" });
+      const elements = Array.isArray(result?.elements) ? result.elements : undefined;
+      return elements
+        ? {
+            available: true,
+            ...(typeof result?.background === "string" ? { background: result.background } : {}),
+            elements,
+          }
+        : { available: false, elements: [] };
     }),
   ),
   agent_native_apps: McpToolAccess.reads(() =>

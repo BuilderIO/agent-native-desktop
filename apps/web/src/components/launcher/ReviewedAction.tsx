@@ -7,6 +7,8 @@ import { openModChat } from "./modAppChat";
 import { classifyFailure } from "./modJobs";
 import { useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
+import { StoreActionButton } from "./StoreActionButton";
+import { ModManageMenu } from "./ModManageMenu";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
 // The installer reports one app-wide preview lock on every reviewed item.
@@ -117,16 +119,15 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
           {gt("Connect AI")}
         </InlineButton>
       )}
-      <Button
-        size="sm-pill"
-        variant="secondary"
+      <StoreActionButton
+        installed={false}
         className="min-w-14 shrink-0"
         aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
         disabled={!action.adapt && !!item.disabledReason}
         onClick={action.run}
       >
         {action.label}
-      </Button>
+      </StoreActionButton>
     </>
   );
 }
@@ -137,13 +138,13 @@ function PendingAction({ action, name }: { action: ModActionState; name: string 
   const chat = action.chat;
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs font-medium">
-      {chat && (
-        <InlineButton onClick={() => void openModChat(router, chat)}>
-          {gt("Open chat")}
-        </InlineButton>
-      )}
       {action.queued && action.label}
       <ReviewedProgress label={action.label} name={name} onCancel={action.cancel} />
+      {chat && (
+        <InlineButton onClick={() => void openModChat(router, chat)}>
+          {gt("See progress")}
+        </InlineButton>
+      )}
     </span>
   );
 }
@@ -211,22 +212,23 @@ export function ReviewedAction({
       role="status"
     >
       {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
-      {(!management || item.installed || item.phase !== "idle") && (
+      {(!management || item.installed || item.phase !== "idle") &&
+      !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />
-      )}
-      {!action.pending && !action.adapt && singleUndo ? (
-        <InlineButton disabled={disabled} onClick={() => void controller.undo(item.appId)}>
-          {gt("Undo")}
-        </InlineButton>
       ) : null}
-      {item.installed && !action.pending && !action.adapt ? (
-        <InlineButton
-          aria-label={gt("Remove {name}", { name: item.name })}
+      {(item.installed || singleUndo) && !action.pending && !action.adapt && !action.connectAI ? (
+        <ModManageMenu
+          name={item.name}
           disabled={disabled}
-          onClick={() => void controller.remove(item.id)}
-        >
-          {gt("Remove")}
-        </InlineButton>
+          items={[
+            ...(singleUndo
+              ? [{ label: gt("Undo"), onSelect: () => void controller.undo(item.appId) }]
+              : []),
+            ...(item.installed
+              ? [{ label: gt("Remove"), onSelect: () => void controller.remove(item.id) }]
+              : []),
+          ]}
+        />
       ) : null}
     </div>
   );

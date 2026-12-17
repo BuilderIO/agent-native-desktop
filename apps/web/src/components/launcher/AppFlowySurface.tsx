@@ -4,9 +4,8 @@ import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
-import { useNativeDockVisibility } from "./nativeWindowClient";
 import { rememberNativeInstall } from "./library";
-import { useAppFlowyBridge } from "./appflowyBridge";
+import { useAppFlowyBridge, useAppFlowySelection } from "./appflowyBridge";
 import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
 import {
   appflowyLaunch,
@@ -265,7 +264,6 @@ function AppFlowyCards({
 }
 
 export function AppFlowySurface({ visible = true }: { readonly visible?: boolean } = {}) {
-  useNativeDockVisibility("AppFlowy", visible);
   const gt = useGT();
   const externalCaptureReason = gt("AppFlowy runs in its own window and cannot be captured here.");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- report truthfully that the native AppFlowy window is not captured via Electron.
@@ -286,6 +284,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const { assistants } = useAppFlowyBridge(state, setState);
+  useAppFlowySelection(visible && Boolean(state?.running));
 
   async function refresh() {
     const [next, nextSource] = await Promise.all([

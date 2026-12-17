@@ -4,6 +4,14 @@ export const CustomAppId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   Schema.isMaxLength(80),
 );
+/**
+ * Custom apps whose source lives in the public agent-native repo under `templates/<id>`. They clone,
+ * preview, edit and mod with no GitHub sign-in and never touch the private Labs repo; every other
+ * custom app keeps Labs as its source and needs Labs access. This is the one place an app graduates:
+ * add its id here once `templates/<id>` exists in the public repo. Empty means every app uses Labs.
+ */
+export const PUBLIC_CUSTOM_APP_IDS: readonly string[] = [];
+export const customAppUsesLabs = (appId: string): boolean => !PUBLIC_CUSTOM_APP_IDS.includes(appId);
 export const CustomAppModTrailer = Schema.String.check(
   Schema.isPattern(/^[a-z0-9-]+(?:\/[a-z0-9-]+)?(?:@[A-Za-z0-9._-]+)?$/),
   Schema.isMaxLength(120),
@@ -91,6 +99,25 @@ export const CustomAppRevertModResult = Schema.Struct({
   record: Schema.optionalKey(CustomAppRecord),
 });
 export type CustomAppRevertModResult = typeof CustomAppRevertModResult.Type;
+export const CustomAppCheckpointsInput = Schema.Struct({ appId: CustomAppId });
+export const CustomAppCheckpoint = Schema.Struct({
+  /** A commit on the app's branch, or "original" for where it started. */
+  id: Schema.String,
+  title: Schema.String,
+  /** Seconds since the epoch. */
+  at: Schema.optionalKey(Schema.Number),
+  current: Schema.Boolean,
+});
+export type CustomAppCheckpoint = typeof CustomAppCheckpoint.Type;
+export const CustomAppCheckpointsResult = Schema.Struct({
+  checkpoints: Schema.Array(CustomAppCheckpoint),
+  dirty: Schema.Boolean,
+});
+export type CustomAppCheckpointsResult = typeof CustomAppCheckpointsResult.Type;
+export const CustomAppRestoreCheckpointInput = Schema.Struct({
+  appId: CustomAppId,
+  checkpointId: Schema.String.check(Schema.isPattern(/^(?:original|[0-9a-f]{40})$/)),
+});
 export const CustomAppForkResult = Schema.Struct({
   path: Schema.String,
   appPath: Schema.String,
@@ -264,7 +291,7 @@ export const CustomAppGithubSignIn = Schema.Struct({
   url: Schema.String,
 });
 export type CustomAppGithubSignIn = typeof CustomAppGithubSignIn.Type;
-export const CUSTOM_APP_SIGN_IN_PROMPT = "Sign in to GitHub to make your own version";
+const CUSTOM_APP_SIGN_IN_PROMPT = "Sign in to GitHub to make your own version";
 
 export class CustomAppError extends Schema.TaggedError<CustomAppError>()("CustomAppError", {
   operation: Schema.String,
@@ -313,7 +340,7 @@ export class CustomAppError extends Schema.TaggedError<CustomAppError>()("Custom
       case "github_not_signed_in":
         return `${CUSTOM_APP_SIGN_IN_PROMPT}. Ask the user to sign in from the app menu; never ask for a token in chat. Retry once they have.`;
       case "labs_access_denied":
-        return "This GitHub account does not have access to the Labs repository.";
+        return "You don't have access to the private repository for this app, so you can't customize its code or install mods.";
       case "unknown_mod":
         return "No curated mod has that id. Call custom_app_list_mods to see the recipes.";
       case "local_editing_disabled":
@@ -351,6 +378,8 @@ export const CUSTOM_APPS_WS_METHODS = {
   customAppsTransferMod: "customApps.transferMod",
   customAppsListMods: "customApps.listMods",
   customAppsRevertMod: "customApps.revertMod",
+  customAppsCheckpoints: "customApps.checkpoints",
+  customAppsRestoreCheckpoint: "customApps.restoreCheckpoint",
   customAppsGithubAuth: "customApps.githubAuth",
   customAppsGithubSignIn: "customApps.githubSignIn",
 } as const;

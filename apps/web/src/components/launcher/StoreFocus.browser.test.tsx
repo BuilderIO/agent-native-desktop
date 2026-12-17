@@ -94,7 +94,7 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
       <StoreMods query="" onManage={vi.fn()} />
     </GTProvider>,
   );
-  const pause = screen.getByRole("button", { name: "Pause Focus Blocks" });
+  const pause = screen.getByRole("button", { name: "Manage Focus Blocks" });
   await expect.element(pause).toBeEnabled();
   const row = screen.getByRole("button", { name: "Priority Inbox", exact: true });
   const top = row.element().getBoundingClientRect().top;
@@ -212,12 +212,12 @@ it.each([
       expect(apply).toHaveBeenCalledTimes(2);
       expect(apply).toHaveBeenLastCalledWith("focus-test", [{ id, enabled: true }]);
     }
-    const pause = screen.getByRole("button", { name: "Pause " + title });
+    const pause = screen.getByRole("button", { name: "Manage " + title });
     await expect.element(pause).toBeEnabled();
     expect(persist).toHaveBeenCalledTimes(1);
     if (mode !== "return") {
       expect(row.contains(pause.element())).toBe(true);
-      expect(row.textContent).toContain("Installed");
+      expect(row.textContent).toContain("Manage");
       expect(main.scrollTop).toBe(top);
     }
   } finally {
@@ -255,8 +255,8 @@ it("workspace Get queues distinct rows, cancels only the waiting choice and keep
     await act(async () =>
       held.resolve([{ status: "applied", id: "calendar-focus-blocks", enabled: true }]),
     );
-    await expect.element(button("Pause Focus Blocks")).toBeEnabled();
-    await expect.element(button("Pause Pre-Meeting Briefs")).toBeEnabled();
+    await expect.element(button("Manage Focus Blocks")).toBeEnabled();
+    await expect.element(button("Manage Pre-Meeting Briefs")).toBeEnabled();
     expect(apply).toHaveBeenCalledTimes(2);
     expect(apply).toHaveBeenLastCalledWith("focus-test", [
       { id: "calendar-meeting-briefs", enabled: true },

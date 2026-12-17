@@ -139,12 +139,12 @@ it.each(["slow", "failed"])(
       await act(() => {
         window.dispatchEvent(new Event("launcher-mods-changed"));
       });
-      await expect.element(button("Remove Inbox")).toBeEnabled();
+      await expect.element(button("Manage Inbox")).toBeEnabled();
       await act(async () => {
         held.resolve({ ...catalog, mods: [] });
         await held.promise;
       });
-      await expect.element(button("Remove Inbox")).toBeEnabled();
+      await expect.element(button("Manage Inbox")).toBeEnabled();
       expect(calls.filter((c) => c === "reviewedInstall")).toHaveLength(1);
       expect(calls).not.toContain("sync");
       expect(refresh).not.toHaveBeenCalled();

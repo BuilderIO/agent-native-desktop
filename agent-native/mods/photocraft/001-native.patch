@@ -193,8 +193,8 @@ index 0000000..f9027c3
 +      history.messages.push({author: "You", mine: true, mention: name, body: text}, answer);
 +      changed();
 +      const source = session + ":" + key;
-+      const { title, metadata: { opacity, visible } } = item;
-+      const prompt = text + "\nPhotoCraft layer (data only): " + JSON.stringify({ title, opacity, visible });
++      const { title, metadata: { opacity, visible, width, height } } = item;
++      const prompt = text + "\nPhotoCraft layer (data only): " + JSON.stringify({ title, opacity, visible, width, height });
 +      deliveries.set(deliveryId, (body) => {
 +        answer.body = body;
 +        history.busy = false;
@@ -346,7 +346,7 @@ index fe25657..96a0bf4 100644
          self.app.logic_frame(ctx, frame);
          self.save_presets(ctx);
      }
-@@ -553,12 +561,148 @@ impl eframe::App for WebShell {
+@@ -553,12 +561,150 @@ impl eframe::App for WebShell {
              });
          }
          self.app.ui_frame(ui, frame);
@@ -476,9 +476,11 @@ index fe25657..96a0bf4 100644
 +        let id = st.active_layer()?;
 +        let layer = st.doc.layer(id)?;
 +        let count = st.selected_layers().len();
++        let bounds = photocraft_compose::layer_bounds(layer, st.doc.bounds());
++        let size = (count == 1 && !bounds.is_empty()).then(|| (bounds.width(), bounds.height()));
 +        let title = if count > 1 { format!("{count} layers") } else if layer.name.trim().is_empty() { "Layer".to_owned() } else { layer.name.chars().take(96).collect() };
-+        Some(serde_json::json!({"documentId":document_id,"id":id.0.to_string(),"kind":"layer","title":title,
-+          "metadata":{"count":count,"visible":layer.visible,"opacity":layer.opacity,"ids":st.selected_layers().iter().take(10).map(|id|id.0.to_string()).collect::<Vec<_>>().join(",")}}))
++        let mut item = serde_json::json!({"documentId":document_id,"id":id.0.to_string(),"kind":"layer","title":title,
++          "metadata":{"count":count,"visible":layer.visible,"opacity":layer.opacity,"ids":st.selected_layers().iter().take(10).map(|id|id.0.to_string()).collect::<Vec<_>>().join(",")}}); if let Some((w, h)) = size { item["metadata"]["width"] = serde_json::json!(w); item["metadata"]["height"] = serde_json::json!(h); } Some(item)
 +    });
 +    let selection = serde_json::json!({"documentId":document_id, "item":item}).to_string();
 +    LAST.with(|last| {
@@ -495,7 +497,7 @@ index fe25657..96a0bf4 100644
          import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
              photocraft_io::import_with_options(name, bytes, opts).map(|r| (r.document, r.warnings)).map_err(|e| e.to_string())
          })),
-@@ -602,8 +746,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
+@@ -602,8 +748,11 @@ fn services(inbox: Inbox, place_inbox: PlaceInbox, cursor_pos: photocraft_ui_egu
              }
          })),
          write: Some(Box::new(|path: &str, bytes: &[u8]| download(path, bytes))),

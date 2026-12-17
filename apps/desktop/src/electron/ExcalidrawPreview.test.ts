@@ -19,6 +19,7 @@ function drawing(url: string, isLoading = false) {
   const elements: Array<{ id: string; fileId?: string; type?: string; text?: string }> = [];
   const link = { click: vi.fn() };
   const storage = new Map<string, string>();
+  const focus = { field: false };
   const insert = vi.fn((options: { elements: typeof elements }) =>
     elements.push(...options.elements),
   );
@@ -42,7 +43,12 @@ function drawing(url: string, isLoading = false) {
     location: { href: url },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null },
     document: {
-      querySelector: (selector: string) => (selector === ".excalidraw" ? root : null),
+      querySelector: (selector: string) =>
+        selector === ".excalidraw"
+          ? root
+          : focus.field && selector.includes("input:focus")
+            ? {}
+            : null,
       createElement: (tag: string) => (tag === "a" ? link : null),
     },
     crypto,
@@ -84,6 +90,7 @@ function drawing(url: string, isLoading = false) {
     probe,
     link,
     storage,
+    focus,
     announced: parent.postMessage,
   };
 }
@@ -247,14 +254,15 @@ it.each(["new edit", "shell abort", "page hide", "resize", "unsaved"])(
   },
 );
 
-it("stops waiting if a gesture outlasts the activation window", () => {
+it("reloads once a field focused for longer than the save window loses focus", () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   const local = drawing(preview);
-  local.state.isResizing = true;
+  local.focus.field = true;
   local.probe(shell, "excalidraw:reload-saved");
-  vi.advanceTimersByTime(6000);
-  local.state.isResizing = false;
-  vi.advanceTimersByTime(1000);
+  vi.advanceTimersByTime(20000);
   expect(local.link.click).not.toHaveBeenCalled();
+  local.focus.field = false;
+  vi.advanceTimersByTime(1000);
+  expect(local.link.click).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
 });

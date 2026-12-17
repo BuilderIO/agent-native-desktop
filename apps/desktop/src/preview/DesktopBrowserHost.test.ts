@@ -10,6 +10,11 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeEvents from "node:events";
 
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
+import { createRelayProof } from "./RelayProof.ts";
+
+const relayProof = Effect.acquireRelease(Effect.sync(createRelayProof), (proof) =>
+  Effect.sync(proof.dispose),
+).pipe(Effect.map((proof) => proof.previewRelay));
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(DesktopBrowserEvent));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -110,6 +115,7 @@ const makeDebuggee = (
   let destroyed = false;
   let nativeCaptures = 0;
   const webContents = Object.assign(new NodeEvents.EventEmitter(), {
+    id: 42,
     capturePage: () => {
       nativeCaptures += 1;
       if (options.capturesStall?.()) return new Promise(() => {});
@@ -1431,8 +1437,136 @@ describe("DesktopBrowserHost", () => {
     }),
   );
 
+  it.effect("counts only matched viewer ACKs and native stops in isolated relay proof", () =>
+    Effect.gen(function* () {
+      const proof = yield* relayProof;
+      const host = yield* makeDrawnHost;
+      const debuggee = makeDebuggee({ answer: () => ({}) });
+      host.attach(key, debuggee.tab);
+      const replies = yield* watchReplies(host);
+      const raw = (message: Record<string, unknown>) =>
+        host.handleCommandLine(encodeJson({ type: "cdp", ...key, message: encodeJson(message) }));
+      yield* raw({ id: 1, method: "Target.setAutoAttach", params: { autoAttach: true } });
+      expect(yield* Queue.take(replies)).toBe(1);
+      yield* command(host, 2, "Page.startScreencast");
+      expect(yield* Queue.take(replies)).toBe(2);
+      debuggee.emit("Page.screencastFrame", { data: "private", sessionId: 7 });
+      const ack = (id: number, frame: number) =>
+        raw({
+          id,
+          method: "Page.screencastFrameAck",
+          sessionId: "t3-preview-page",
+          params: { sessionId: frame },
+        });
+      yield* ack(3, 8);
+      expect(yield* Queue.take(replies)).toBe(3);
+      expect(proof.snapshot()).toEqual([]);
+      yield* ack(4, 7);
+      expect(yield* Queue.take(replies)).toBe(4);
+      const beforeStop = proof.snapshot();
+      yield* ack(5, 7);
+      expect(yield* Queue.take(replies)).toBe(5);
+      yield* command(host, 6, "Page.stopScreencast");
+      expect(yield* Queue.take(replies)).toBe(6);
+      yield* host.handleCommandLine(encodeJson({ type: "release", ...key }));
+      expect(beforeStop).toEqual([
+        {
+          guestId: 42,
+          acceptedAcks: 1,
+          queuedPresses: 0,
+          rejectedQueuedPresses: 0,
+          nativeStops: 0,
+        },
+      ]);
+      expect(proof.snapshot()).toEqual([{ ...beforeStop[0], nativeStops: 1 }]);
+    }),
+  );
+
+  it.effect.each([1, 2])(
+    "stops the shared screencast once on relay release with %i active sessions",
+    (viewers) =>
+      Effect.gen(function* () {
+        const proof = yield* relayProof;
+        const host = yield* makeDrawnHost;
+        const debuggee = makeDebuggee();
+        host.attach(key, debuggee.tab);
+        const replies = yield* watchReplies(host);
+        const raw = (message: Record<string, unknown>) =>
+          host.handleCommandLine(encodeJson({ type: "cdp", ...key, message: encodeJson(message) }));
+
+        for (let viewer = 1; viewer <= viewers; viewer++) {
+          yield* raw({
+            id: viewer,
+            method: "Target.attachToTarget",
+            params: { targetId: "GUEST" },
+          });
+          expect(yield* Queue.take(replies)).toBe(viewer);
+          yield* raw({
+            id: viewer + 2,
+            method: "Page.startScreencast",
+            sessionId: `t3-preview-page-${viewer}`,
+          });
+          yield* settle;
+          debuggee.release();
+          expect(yield* Queue.take(replies)).toBe(viewer + 2);
+        }
+
+        yield* host.handleCommandLine(encodeJson({ type: "release", ...key }));
+        yield* host.handleCommandLine(encodeJson({ type: "release", ...key }));
+        expect(proof.snapshot()).toMatchObject([{ nativeStops: 1 }]);
+        expect(debuggee.methods.filter((method) => method === "Page.stopScreencast")).toHaveLength(
+          1,
+        );
+      }),
+  );
+
+  it.effect.each(["relay release", "viewer detach"])(
+    "drops a queued pointer press after %s without blocking later input",
+    (disconnect) =>
+      Effect.gen(function* () {
+        const proof = yield* relayProof;
+        const host = yield* makeDrawnHost;
+        const debuggee = makeDebuggee();
+        host.attach(key, debuggee.tab);
+        host.setShown(key, true);
+        const replies = yield* watchReplies(host);
+        const raw = (message: Record<string, unknown>) =>
+          host.handleCommandLine(encodeJson({ type: "cdp", ...key, message: encodeJson(message) }));
+        const viewer = "t3-preview-page-1";
+        const pointer = (id: number, sessionId: string, type: string) =>
+          raw({
+            id,
+            method: "Input.dispatchMouseEvent",
+            sessionId,
+            params: { id, type, x: id, y: 1 },
+          });
+
+        yield* raw({ id: 1, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
+        expect(yield* Queue.take(replies)).toBe(1);
+        yield* pointer(2, viewer, "mouseMoved");
+        yield* pointer(3, viewer, "mousePressed");
+        yield* settle;
+        expect(debuggee.sent).toEqual([2]);
+        expect(proof.snapshot()).toMatchObject([{ queuedPresses: 1, rejectedQueuedPresses: 0 }]);
+
+        if (disconnect === "relay release") {
+          yield* host.handleCommandLine(encodeJson({ type: "release", ...key }));
+        } else {
+          yield* raw({ id: 4, method: "Target.detachFromTarget", params: { sessionId: viewer } });
+          expect(yield* Queue.take(replies)).toBe(4);
+        }
+        yield* pointer(5, "t3-preview-page", "mouseMoved");
+        debuggee.release();
+        yield* settle;
+        expect(debuggee.sent).toEqual([2, 5]);
+        expect(proof.snapshot()).toMatchObject([{ queuedPresses: 1, rejectedQueuedPresses: 1 }]);
+        debuggee.release();
+      }),
+  );
+
   it.effect("stops a guest's screencast once its last streaming session detaches", () =>
     Effect.gen(function* () {
+      const proof = yield* relayProof;
       const host = yield* DesktopBrowserHost.make;
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
@@ -1456,6 +1590,7 @@ describe("DesktopBrowserHost", () => {
         params: { sessionId: "t3-preview-page-1" },
       });
       yield* settle;
+      expect(proof.snapshot()).toEqual([]);
       expect(nativeStops(), "stopped the screencast another session still streams").toBe(0);
       yield* raw({
         id: 6,
@@ -1467,6 +1602,7 @@ describe("DesktopBrowserHost", () => {
       expect(answered.toSorted()).toEqual([3, 4, 5, 6]);
       yield* settle;
       expect(nativeStops()).toBe(1);
+      expect(proof.snapshot()).toMatchObject([{ nativeStops: 1 }]);
     }),
   );
 

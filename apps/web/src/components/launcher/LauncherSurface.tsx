@@ -36,6 +36,7 @@ import {
   isGitDesktopApp,
   isNativeApp,
   setPickerOpen,
+  isChatShown,
   setTabEdition,
   useLibrary,
 } from "./library";
@@ -255,6 +256,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     sideChat,
     library,
     panel,
+    modsBesideChat,
     pickerOpen,
     appPaneHidden,
     proposalMessage,
@@ -380,8 +382,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const show =
     enabled &&
     ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
-  const split = !!opening || sideChat;
-  const chatHidden = opening ? !opening.chat : panel !== "chat";
+  const split = opening ? opening.chat !== undefined : sideChat;
+  const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
       enabled &&
@@ -400,7 +402,10 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     [allowControl],
   );
   return (
-    <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]">
+    <div
+      data-launcher-surface=""
+      className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]"
+    >
       {enabled && <ModNotifications />}
       <LauncherChatPane split={show && split} hidden={show && chatHidden}>
         <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
@@ -433,7 +438,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 )}
               >
                 {pendingMods?.size ? (
-                  <ReviewedActivation appId={app.id} pending={pendingMods} />
+                  <ReviewedActivation
+                    appId={app.id}
+                    pending={pendingMods}
+                    onReload={() => void reloadEdition(app.id)}
+                  />
                 ) : null}
                 {isLocalApp(app) ? (
                   <LocalAppEditor
@@ -442,7 +451,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     app={app}
                     url={url}
                     visible={show && !listing && active === app.id}
-                    chatVisible={active === app.id && panel === "chat"}
+                    chatVisible={active === app.id && isChatShown({ panel, modsBesideChat })}
                   />
                 ) : isGitDesktopApp(app) ? (
                   <GitDesktopSurface visible={show && !listing && active === app.id} />

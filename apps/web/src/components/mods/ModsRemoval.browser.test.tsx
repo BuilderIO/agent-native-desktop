@@ -53,12 +53,16 @@ it("keeps Undo for a removed mod without listing unrelated uninstalled mods", as
       <ModsStore state={{ enabledStarterMods: [], pausedStarterMods: [] }} change={vi.fn()} />
     </GTProvider>,
   );
-  const remove = screen.getByRole("button", { name: "Remove Code window" });
+  const remove = screen.getByRole("button", { name: "Manage Code window" });
   await expect.element(remove).toBeEnabled();
   await remove.click();
-  await expect.element(remove).not.toBeInTheDocument();
-  const undo = screen.getByRole("button", { name: "Undo", exact: true });
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await remove.click();
+  const undo = page.getByRole("menuitem", { name: "Undo", exact: true });
   await expect.element(undo).toBeEnabled();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Remove", exact: true }))
+    .not.toBeInTheDocument();
   await expect.element(screen.getByText("Not installed", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Unrelated")).not.toBeInTheDocument();
   await expect

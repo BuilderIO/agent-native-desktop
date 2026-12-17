@@ -128,6 +128,33 @@ describe("CodexAdapterV2 context usage", () => {
   });
 });
 
+describe("CodexAdapterV2 PostHog sign-in", () => {
+  it("points Codex at Desktop's PostHog proxy only when Desktop is signed in", () => {
+    const url = "http://127.0.0.1:4321/run-secret/mcp";
+    assert.deepEqual(
+      CodexAdapterV2.codexThreadRuntimeParams({
+        threadId: null,
+        mcpSession: undefined,
+        posthogMcpUrl: url,
+      }).config["mcp_servers.posthog"],
+      { url },
+    );
+    assert.isUndefined(
+      CodexAdapterV2.codexThreadRuntimeParams({ threadId: null, mcpSession: undefined }).config[
+        "mcp_servers.posthog"
+      ],
+    );
+    assert.isUndefined(
+      CodexAdapterV2.codexThreadRuntimeParams({
+        threadId: null,
+        mcpSession: undefined,
+        posthogMcpUrl: url,
+        desktopSmoke: true,
+      }).config["mcp_servers.posthog"],
+    );
+  });
+});
+
 describe("CodexAdapterV2 desktop smoke isolation", () => {
   it("disables account connectors and external stdio MCP servers while retaining T3 MCP", () => {
     const params = CodexAdapterV2.codexThreadRuntimeParams({
@@ -4385,6 +4412,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 : [],
             );
           });
+        assert.deepEqual(
+          yield* replay("hello there", [login("posthog"), transport("agent-human-alerts")]),
+          [],
+        );
         assert.deepEqual(
           yield* replay("use example_mcp", [transport("example_mcp"), login("login_mcp")]),
           [["MCP server example_mcp failed to start", null]],

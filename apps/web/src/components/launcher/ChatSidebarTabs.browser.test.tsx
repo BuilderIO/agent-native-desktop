@@ -20,7 +20,6 @@ it("labels tabs with the generated title, falls back to New chat, and closes onl
     <ChatSidebarTabs
       tabs={[key("one"), key("two")]}
       activeKey={key("one")}
-      appearance="claude"
       onSelect={onSelect}
       onClose={onClose}
     />,
@@ -30,6 +29,7 @@ it("labels tabs with the generated title, falls back to New chat, and closes onl
   await expect
     .element(view.getByRole("button", { name: /Plan the launch/ }).first())
     .toHaveAttribute("aria-current", "page");
+  expect(view.container.querySelectorAll("[data-chat-sidebar-tab] svg")).toHaveLength(0);
   await userEvent.click(view.getByText("New chat"));
   expect(onSelect).toHaveBeenCalledWith(key("two"));
   await userEvent.click(view.getByRole("button", { name: "Close New chat" }), { force: true });
@@ -39,7 +39,6 @@ it("labels tabs with the generated title, falls back to New chat, and closes onl
     <ChatSidebarTabs
       tabs={[key("one")]}
       activeKey={key("one")}
-      appearance="claude"
       onSelect={onSelect}
       onClose={onClose}
     />,

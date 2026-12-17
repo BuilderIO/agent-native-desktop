@@ -1,0 +1,404 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { Atom, AsyncResult } from "effect/reactivity";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
+import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
+import { startEditorFeature } from "./editorFeatureRequest";
+import { acquire, closeEditor, posthogApp, setEditor, useLibrary } from "./library";
+import type { SourceTurn } from "./requestedSourceEdit";
+import { rememberSourceDraft, sourceBaseline } from "./sourceTurn";
+import { SourceTurnStatus } from "./SourceTurnStatus";
+import "~/index.css";
+
+const source = vi.hoisted(() => vi.fn());
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  hasSource: true,
+  hasT3: true,
+  source,
+}));
+vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+vi.mock("~/state/queries", async (original) => ({
+  ...(await original<typeof import("~/state/queries")>()),
+  useTurnItemDetail: () => ({ isSuccess: false }),
+}));
+const pending = vi.hoisted(() => ({ requests: undefined as unknown }));
+const commands = vi.hoisted(() => vi.fn(async () => ({ _tag: "Success", value: undefined })));
+vi.mock("@t3tools/client-runtime/state/runtime", async (original) => ({
+  ...(await original<typeof import("@t3tools/client-runtime/state/runtime")>()),
+  runAtomCommand: commands,
+}));
+vi.mock("~/state/preview", () => ({
+  previewEnvironment: {
+    workspaceAppRequests: () => pending.requests,
+    workspaceAppRespond: "respond",
+  },
+}));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
+
+const environmentId = EnvironmentId.make("local");
+const app = "excalidraw";
+const checkout = "/managed/excalidraw";
+const patch = (file: string, line: string) =>
+  `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old\n+${line}\n`;
+const earlier = patch("earlier.ts", "earlier edit");
+const added = patch("view.ts", "Share file");
+const sameLine = patch("earlier.ts", "later edit");
+const rejected =
+  "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.";
+
+async function sha(text: string) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function finished(messageId: string, threadId: string) {
+  const run = { id: messageId, status: "completed", userMessageId: messageId, threadId };
+  return {
+    environmentId,
+    run,
+    projection: {
+      thread: { id: threadId, runtimeMode: "auto", interactionMode: "default" },
+      attempts: [{ runId: messageId, startedModes: { runtimeMode: "auto" } }],
+      runs: [run],
+      nodes: [],
+      runtimeRequests: [],
+      turnItems: [],
+    },
+  } as unknown as SourceTurn;
+}
+
+const status = (messageId: string, threadId: string) => (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <SourceTurnStatus
+      workspace="/chat"
+      messageId={messageId}
+      completed
+      settled
+      pending={false}
+      failed={false}
+      turn={finished(messageId, threadId)}
+    />
+  </GTProvider>
+);
+
+// A managed checkout whose first editing chat was prepared clean. Saving clears its edits.
+async function preparedChat() {
+  const digests = new Map([["", ""]]);
+  for (const text of [earlier, added, earlier + added, sameLine])
+    digests.set(text, await sha(text));
+  const host = {
+    dirty: "",
+    patches: [] as string[],
+    hold: undefined as Promise<void> | undefined,
+    lock: undefined as Promise<void> | undefined,
+    // When set, a save checks the checkout again after its build, like the real build does.
+    recheck: false,
+  };
+  source.mockReset().mockImplementation(async (input: Record<string, string>) => {
+    if (input.action === "editorPrepare") return { workspace: checkout };
+    if (input.workspace !== checkout) throw new Error("Unexpected workspace");
+    if (input.action === "sourceDraft") {
+      await host.lock;
+      return { draftDigest: digests.get(host.dirty) };
+    }
+    if (input.action === "editorReview") return { patch: host.dirty };
+    if (input.action === "editorApplyDraft") {
+      if (input.reviewedPatch !== host.dirty) throw new Error("Stale patch");
+      if (host.recheck) {
+        await host.hold;
+        if (input.reviewedPatch !== host.dirty)
+          throw new Error("The draft changed during the build.");
+      }
+      host.patches.push(input.reviewedPatch);
+      host.dirty = "";
+      if (!host.recheck) await host.hold;
+      return { applied: true };
+    }
+    throw new Error(`Unexpected ${input.action}`);
+  });
+  setEditor(app, true);
+  const started = await startEditorFeature(
+    { appId: app, prompt: "Change the Share button to read Share file" } as never,
+    () => true,
+    async (request) => {
+      await rememberSourceDraft(request.workspace, "prepare", request.appId, request.baseline);
+      return null as never;
+    },
+  );
+  expect(started).toBe("started");
+  return host;
+}
+
+async function applySource(visibleThreadId: string, threadId: string, requestId: string) {
+  using _bridge = stubGlobal("desktopBridge", {});
+  commands.mockClear();
+  pending.requests = Atom.make(
+    AsyncResult.success({
+      type: "request",
+      connectionId: "connection",
+      request: { requestId, threadId, input: { operation: "applySource" } },
+    }),
+  );
+  await using _view = await render(
+    <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={visibleThreadId} />,
+  );
+  // Keep the automation mounted until it answers: a save can wait for the open app to reload.
+  return await vi.waitFor(() => {
+    const calls = commands.mock.calls as unknown as unknown[][];
+    const response = calls
+      .map((call) => (call[2] as { input?: { requestId: string; result: unknown } })?.input)
+      .find((input) => input?.requestId === requestId)?.result;
+    if (!response) throw new Error("No response yet");
+    return response as { applied: boolean };
+  });
+}
+
+it.each(["tool", "completion"])(
+  "keeps Review when the %s turn started on earlier unsaved edits",
+  async (flow) => {
+    const host = await preparedChat();
+    try {
+      host.dirty = earlier;
+      await rememberSourceDraft("/chat", flow);
+      expect(sourceBaseline(flow, app, checkout)?.digest).toBe(await sha(earlier));
+      host.dirty = earlier + added;
+      if (flow === "tool") {
+        expect(await applySource("chat", "chat", flow)).toEqual({
+          applied: false,
+          reason: "changed",
+        });
+      } else {
+        await using screen = await render(status(flow, "chat"));
+        await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
+      }
+      expect(host.patches).toEqual([]);
+      expect(host.dirty).toBe(earlier + added);
+    } finally {
+      setEditor(null);
+    }
+  },
+);
+
+it.each(["tool", "completion"])(
+  "does not reuse a prepared checkout in a second conversation (%s)",
+  async (flow) => {
+    const messageId = `second-${flow}`;
+    const host = await preparedChat();
+    try {
+      setEditor(null);
+      setEditor(app, true);
+      await rememberSourceDraft("/other-chat", messageId);
+      expect(sourceBaseline(messageId, app, checkout)).toBeNull();
+      host.dirty = earlier;
+      if (flow === "tool") {
+        expect((await applySource("second", "second", messageId)).applied).toBe(false);
+      } else {
+        using _timers = fakeTimers();
+        await using screen = await render(status(messageId, "second"));
+        await act(() => vi.advanceTimersByTimeAsync(300));
+        expect(screen.container.textContent).toBe("");
+      }
+      expect(host.patches).toEqual([]);
+    } finally {
+      setEditor(null);
+    }
+  },
+);
+
+it("builds a distinct follow-up edit after the running build instead of joining it", async () => {
+  const host = await preparedChat();
+  const saved = Promise.withResolvers<void>();
+  try {
+    host.hold = saved.promise;
+    host.dirty = earlier;
+    await using screen = await render(status("prepare", "chat"));
+    await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
+    await rememberSourceDraft("/chat", "follow");
+    expect(sourceBaseline("follow", app, checkout)?.digest).toBe("");
+    host.dirty = added;
+    await screen.rerender(status("follow", "chat"));
+    await expect.element(screen.getByText("Building preview…")).toBeVisible();
+    host.hold = undefined;
+    saved.resolve();
+    await expect.element(screen.getByText("Installed")).toBeVisible();
+    expect(host.patches).toEqual([earlier, added]);
+  } finally {
+    saved.resolve();
+    setEditor(null);
+  }
+});
+
+// Every turn of one chat, rendered together as the thread shows them.
+const chat = (...ids: string[]) => (
+  <>
+    {ids.map((id) => (
+      <div key={id} data-testid={id}>
+        {status(id, "chat")}
+      </div>
+    ))}
+  </>
+);
+
+it("gives a no-op turn no receipt for a slow save, then queues its same-line edit after it", async () => {
+  const host = await preparedChat();
+  const saved = Promise.withResolvers<void>();
+  const unlocked = Promise.withResolvers<void>();
+  try {
+    host.hold = saved.promise;
+    host.dirty = earlier;
+    await using screen = await render(chat("prepare"));
+    await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
+    // The checkout stays busy past the 1.5 s baseline read, so the no-op turn's baseline is unknown.
+    host.lock = unlocked.promise;
+    await rememberSourceDraft("/chat", "noop");
+    expect(sourceBaseline("noop", app, checkout)?.digest).toBeNull();
+    host.lock = undefined;
+    unlocked.resolve();
+    await screen.rerender(chat("prepare", "noop"));
+    host.hold = undefined;
+    saved.resolve();
+    await expect.element(screen.getByTestId("prepare").getByText("Installed")).toBeVisible();
+    await expect
+      .element(screen.getByTestId("noop").getByText("No source changes found."))
+      .toBeVisible();
+    expect(screen.getByTestId("noop").element().textContent).not.toMatch(/Installed|Saved/);
+
+    await rememberSourceDraft("/chat", "edit");
+    expect(sourceBaseline("edit", app, checkout)?.digest).toBe("");
+    host.dirty = sameLine;
+    await screen.rerender(chat("prepare", "noop", "edit"));
+    await expect.element(screen.getByTestId("edit").getByText("Installed")).toBeVisible();
+    expect(host.patches).toEqual([earlier, sameLine]);
+    expect(host.dirty).toBe("");
+    expect(screen.getByTestId("noop").element().textContent).not.toMatch(/Installed|Saved/);
+    await expect.element(screen.getByTestId("prepare").getByText("Installed")).toBeVisible();
+  } finally {
+    unlocked.resolve();
+    saved.resolve();
+    setEditor(null);
+  }
+});
+
+// Two chats on one checkout, each opened on a clean checkout, rendered side by side.
+const chats = (...turns: [string, string][]) => (
+  <>
+    {turns.map(([id, thread]) => (
+      <div key={id} data-testid={id}>
+        {status(id, thread)}
+      </div>
+    ))}
+  </>
+);
+
+it.each(["no-op", "same-line"])(
+  "credits only the chat whose own edits saved when another chat's save is slow (%s)",
+  async (mode) => {
+    const host = await preparedChat();
+    const saved = Promise.withResolvers<void>();
+    const [first, second] = [`first-${mode}`, `second-${mode}`];
+    try {
+      host.recheck = true;
+      for (const [id, thread] of [
+        [first, "chat-a"],
+        [second, "chat-b"],
+      ] as const) {
+        await rememberSourceDraft(checkout, id, app, { digest: "", stamp: undefined }, thread);
+        expect(sourceBaseline(id, app, checkout)?.digest).toBe("");
+      }
+      host.hold = saved.promise;
+      host.dirty = earlier;
+      await using screen = await render(chats([first, "chat-a"]));
+      await vi.waitFor(() => expect(host.dirty).toBe(earlier));
+      // The second chat rewrites the line the first chat's held save is building.
+      if (mode === "same-line") host.dirty = sameLine;
+      await screen.rerender(chats([first, "chat-a"], [second, "chat-b"]));
+      host.hold = undefined;
+      saved.resolve();
+      if (mode === "no-op") {
+        await expect.element(screen.getByTestId(first).getByText("Installed")).toBeVisible();
+        await expect
+          .element(screen.getByTestId(second).getByText("No source changes found."))
+          .toBeVisible();
+        expect(screen.getByTestId(second).element().textContent).not.toMatch(/Installed|Saved/);
+        expect(host.patches).toEqual([earlier]);
+      } else {
+        await expect.element(screen.getByTestId(second).getByText("Installed")).toBeVisible();
+        expect(host.patches).toEqual([sameLine]);
+        // The first chat's save lost to the newer line: it says so instead of claiming a no-op.
+        await expect.element(screen.getByTestId(first).getByText(rejected)).toBeVisible();
+        expect(screen.getByTestId(first).element().textContent).not.toMatch(
+          /Installed|Saved|No source changes found/,
+        );
+      }
+      // Remounting either turn, as a thread switch does, keeps each receipt with its own chat.
+      await screen.rerender(chats());
+      await screen.rerender(chats([first, "chat-a"], [second, "chat-b"]));
+      const [credited, other] = mode === "no-op" ? [first, second] : [second, first];
+      await vi.waitFor(() =>
+        expect(screen.getByTestId(credited).element().textContent).toMatch(/Installed|Saved/),
+      );
+      expect(screen.getByTestId(other).element().textContent).not.toMatch(/Installed|Saved/);
+      if (mode === "same-line")
+        await expect.element(screen.getByTestId(other).getByText(rejected)).toBeVisible();
+      expect(host.patches).toHaveLength(1);
+    } finally {
+      saved.resolve();
+      setEditor(null);
+    }
+  },
+);
+
+function PendingTab() {
+  const tab = useLibrary().tabs.find((item) => item.app.id === posthogApp.id);
+  return <output data-pending={tab?.pendingMods?.size ?? 0} />;
+}
+
+it("reports a save as not yet loaded while the open app still shows the old build", async () => {
+  const workspace = "/managed/posthog";
+  let dirty = "";
+  let saves = 0;
+  const digest = await sha(added);
+  source.mockReset().mockImplementation(async (input: Record<string, string>) => {
+    if (input.action === "editorPrepare") return { workspace };
+    if (input.action === "editorStatus")
+      return { editionUrl: "https://posthog.invalid/", saved: true, activeVersion: "old" };
+    if (input.action === "sourceDraft") return { draftDigest: dirty ? digest : "" };
+    if (input.action === "editorReview") return { patch: dirty };
+    if (input.action === "editorApplyDraft" && dirty && input.reviewedPatch === dirty) {
+      saves += 1;
+      dirty = "";
+      return { applied: true };
+    }
+    return {};
+  });
+  try {
+    await acquire(posthogApp, "open");
+    setEditor(posthogApp.id, true);
+    await rememberSourceDraft(
+      workspace,
+      "save",
+      posthogApp.id,
+      { digest: "", stamp: undefined },
+      "qa",
+    );
+    await using tab = await render(<PendingTab />);
+    dirty = added;
+    using _timers = fakeTimers();
+    const reply = applySource("qa", "qa", "save");
+    await vi.waitFor(() => expect(saves).toBe(1));
+    await vi.waitFor(() =>
+      expect(tab.container.querySelector("output")?.dataset.pending).toBe("1"),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(await reply).toEqual({ applied: true, loaded: false });
+    expect(saves).toBe(1);
+  } finally {
+    closeEditor(posthogApp.id);
+    setEditor(null);
+  }
+});

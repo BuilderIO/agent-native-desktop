@@ -243,6 +243,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     minRustMinor: 100,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
+    additionalReviewedPatches: [
+      {
+        name: "Darkroom Layout",
+        description:
+          "Open on a Mac-style photo editor layout: Layers on the left, tools and Properties on the right, in graphite.",
+        sha256: "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+      },
+    ],
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],
   },
@@ -276,8 +284,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       {
         name: "Fixed Dark Mode",
         description:
-          "Follow Desktop’s theme and keep ink and uploaded images true to their original colors.",
-        sha256: "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+          "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
+        sha256: "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
       },
     ],
     webDir: "excalidraw-app",

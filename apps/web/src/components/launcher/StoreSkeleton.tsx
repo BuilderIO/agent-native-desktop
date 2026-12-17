@@ -71,3 +71,17 @@ export function CommunitySkeleton() {
     </div>
   );
 }
+
+export function ModRowsSkeleton() {
+  const gt = useGT();
+  return (
+    <div role="status">
+      <span className="sr-only">{gt("Loading mods…")}</span>
+      <div aria-hidden className="grid gap-x-9 @2xl:grid-cols-2">
+        {["first", "second", "third", "fourth"].map((slot) => (
+          <Row key={slot} />
+        ))}
+      </div>
+    </div>
+  );
+}
