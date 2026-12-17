@@ -256,6 +256,7 @@ export function createLocalWebApp(
   const tab = createAppTab({
     id: manifest.id,
     name: manifest.name,
+    ...(manifest.assistant ? { actions: manifest.assistant.actions } : {}),
     start: async (signal) => {
       const root = await directory(base);
       const { tool, folder: runtime } = await install(

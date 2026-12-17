@@ -14,6 +14,7 @@
     "./appProfile": "./appProfile.ts",
     "./artcraftCatalog": "./artcraftCatalog.ts",
     "./skylineSource": "./skylineSource.ts",
+    "./jspaintSource": "./jspaintSource.ts",
     "./launcherControl": "./launcherControl.ts",
     "./t3Guest": "./t3Guest.ts",
     "./appUrlOverrides": "./appUrlOverrides.ts",

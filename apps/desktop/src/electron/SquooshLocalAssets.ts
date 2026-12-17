@@ -26,9 +26,13 @@ const EMBIND_INVOKER =
 //    ...argTypes(argc), ...(this|argN)Wired_dtor]
 const EMBIND_INVOKER_BUILDER = String.raw`(function(names,values,src){var argc=+/arguments\.length !== (\d+)/.exec(src)[1],label=/throwBindingError\('function (.*?) called with/.exec(src)[1],fname=/return function ([^(]+)\(/.exec(src)[1],hasThis=src.indexOf("var thisWired")>=0,needD=src.indexOf("var destructors = [];")>=0,hasRet=src.indexOf("var rv = ")>=0,tbe=values[0],invoker=values[1],fn=values[2],runD=values[3],retType=values[4],classParam=values[5],argTypes=values.slice(6,6+argc),dtors={};for(var k=6+argc;k<names.length;k++)dtors[names[k]]=values[k];return Object.defineProperty(function(){if(arguments.length!==argc)tbe("function "+label+" called with "+arguments.length+" arguments, expected "+argc+" args!");var d=needD?[]:null,args=[fn],wired=[],thisWired,i;if(hasThis){thisWired=classParam.toWireType(d,this);args.push(thisWired)}for(i=0;i<argc;i++){wired[i]=argTypes[i].toWireType(d,arguments[i]);args.push(wired[i])}var rv=invoker.apply(void 0,args);if(needD)runD(d);else{if(hasThis&&dtors.thisWired_dtor)dtors.thisWired_dtor(thisWired);for(i=0;i<argc;i++){var dtor=dtors["arg"+i+"Wired_dtor"];if(dtor)dtor(wired[i])}}if(hasRet)return retType.fromWireType(rv)},"name",{value:fname})})`;
 
-/** Drops Google Analytics from index.html or a chunk. Idempotent. */
+// Squoosh still calls ga("send", ...) from install and download handlers. A no-op keeps those
+// calls from throwing while nothing is queued, loaded or sent.
+const GA_NOOP = "window.ga=window.ga||function(){}";
+
+/** Drops Google Analytics from index.html or a chunk and leaves a no-op ga. Idempotent. */
 export function stripSquooshAnalytics(source: string): string {
-  return source.replace(GA_STATEMENT, "void 0");
+  return source.replace(GA_STATEMENT, GA_NOOP);
 }
 
 /** Replaces embind's `new Function` sites with eval-free closures. Idempotent. */

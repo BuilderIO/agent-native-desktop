@@ -1,7 +1,11 @@
 import * as Electron from "electron";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
-import { LAUNCHER_TAB_STOPPED_CHANNEL } from "../ipc/channels.ts";
+import {
+  LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL,
+  LAUNCHER_TAB_STOPPED_CHANNEL,
+} from "../ipc/channels.ts";
+import type { LocalWebAssistantAction } from "./LocalWebManifest.ts";
 import {
   createDrawDBTab,
   drawDBUrl,
@@ -30,6 +34,7 @@ type TabApp =
   | {
       id: LocalWebId;
       name: string;
+      actions?: readonly LocalWebAssistantAction[];
       start: (signal: AbortSignal) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
@@ -116,6 +121,28 @@ export function createAppTab(app: TabApp) {
           tab.view.setVisible(false);
         }
         resume({});
+      });
+    }
+    if ("actions" in app && app.actions?.length) {
+      // The selection comes from the host, never from the page. The shell shows it and asks first.
+      contents.on("context-menu", (_event, params) => {
+        const selection = params.selectionText.trim().slice(0, 8_000);
+        if (!selection || current !== session || session.owner.isDestroyed()) return;
+        Electron.Menu.buildFromTemplate([
+          { role: "copy" },
+          { type: "separator" },
+          ...app.actions!.map((action) => ({
+            label: action.label,
+            click: () => {
+              if (current === session && !session.owner.isDestroyed())
+                session.owner.send(LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, {
+                  id: app.id,
+                  action: action.id,
+                  selection,
+                });
+            },
+          })),
+        ]).popup();
       });
     }
     void server?.exited.then((result) => stopped(typeof result === "string" ? result : undefined));

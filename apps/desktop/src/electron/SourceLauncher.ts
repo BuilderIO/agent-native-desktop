@@ -5,6 +5,7 @@ import {
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
+import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
@@ -281,48 +282,14 @@ function resolveBundledEditorDir(
   });
 }
 
-// Release CI writes stock.json beside a source-only app's production build: its pinned
-// version and the sha256 of every file. Get opens that build without a checkout, and each
-// served file must match its hash. A manifest for another version serves nothing.
-type BundledStock = {
-  readonly dir: string;
-  readonly id: "default";
-  readonly verifyAsset: (name: string, data: Uint8Array) => boolean;
-};
-const stockManifests = new Map<string, { readonly stamp: string; readonly files: unknown }>();
-async function bundledStock(id: string): Promise<BundledStock | null | undefined> {
+// A release stock build (see EditorStock.ts) when one ships for this app. null means a
+// stock.json for another release: serve nothing rather than unchecked files.
+function bundledStock(id: string): (BundledStock & { readonly id: string }) | null | undefined {
   const dir = resolveBundledEditorDir("editor-defaults", id);
   const spec = editorSourceById(id);
   if (!dir || !spec) return undefined;
-  const file = NodePath.join(dir, "stock.json");
-  const info = await NodeFS.promises.stat(file).catch(() => undefined);
-  if (!info) return undefined;
-  const stamp = `${info.mtimeMs}:${info.size}`;
-  let cached = stockManifests.get(file);
-  if (cached?.stamp !== stamp) {
-    const manifest = await NodeFS.promises
-      .readFile(file, "utf8")
-      .then((text): unknown => JSON.parse(text))
-      .catch(() => undefined);
-    const valid =
-      !!manifest &&
-      typeof manifest === "object" &&
-      "version" in manifest &&
-      "files" in manifest &&
-      manifest.version === spec.version &&
-      !!manifest.files &&
-      typeof manifest.files === "object";
-    cached = { stamp, files: valid ? manifest.files : undefined };
-    stockManifests.set(file, cached);
-  }
-  const files = cached.files as Readonly<Record<string, unknown>> | undefined;
-  if (!files || typeof files["index.html"] !== "string") return null;
-  return {
-    dir,
-    id: "default",
-    verifyAsset: (name, data) =>
-      Object.hasOwn(files, name) && files[name] === NodeCrypto.hash("sha256", data),
-  };
+  const stock = readBundledStock(dir, spec);
+  return stock && { ...stock, id: "default" };
 }
 
 const text = Schema.String.check(Schema.isMaxLength(4194304));
@@ -389,6 +356,7 @@ export const sourceRequest = Schema.Struct({
     "styleDiscard",
     "styleEnable",
     "editorStatus",
+    "editorStock",
     "editorPrepare",
     "editorInstall",
     "editorReview",
@@ -750,11 +718,20 @@ export function createSourceLauncher(
       })
       .finally(() => warned.delete(name));
   }
+  const stockDownloads = createStockDownloads(NodePath.join(root, "editor-stock"));
+  // The pinned release stock fetched on Get, else a build shipped inside the app.
+  function releaseStock(id: string) {
+    const spec = editorSourceById(id);
+    const fetched = spec && stockDownloads.resolve(spec);
+    return fetched ? { ...fetched, id: "stock" } : bundledStock(id);
+  }
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
     bundledStock: (id) => {
+      const stock = releaseStock(id);
+      if (stock !== undefined) return stock ?? undefined;
       const dir = resolveBundledEditorDir("editor-defaults", id);
-      return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? dir : undefined;
+      return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? { dir } : undefined;
     },
     onFallback: reportFallback,
     onStage: reportGetStage,
@@ -2321,8 +2298,7 @@ export function createSourceLauncher(
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (id === "hyperframes" || id === "opencode") return reply;
-        const active =
-          (await editorEditions.activeDist(id!)) ?? (await bundledStock(id!).catch(() => null));
+        const active = (await editorEditions.activeDist(id!)) ?? releaseStock(id!);
         return {
           ...reply,
           ...(active ? { editionUrl: `${editionScheme}//${id}.artcraft.invalid/` } : {}),
@@ -2332,6 +2308,13 @@ export function createSourceLauncher(
         case "editorStatus":
           void editorEditions.ensureOriginal(id!).catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
+        case "editorStock": {
+          // Fetches the release build pinned for this app. A kept edition stays in use.
+          const spec = editorSourceById(id!);
+          if (spec?.stock && !(await editorEditions.activeDist(id!)))
+            await stockDownloads.ensure(spec);
+          return withEditionUrl(await editorEditions.status(id));
+        }
         case "editorPrepare":
           return prepareEditorSource();
         case "editorInstall": {
@@ -3044,7 +3027,7 @@ export function createSourceLauncher(
       if (packageVersion && spec && packageVersion !== spec.version) {
         return undefined;
       }
-      const stock = await bundledStock(id).catch(() => null);
+      const stock = releaseStock(id);
       if (stock !== undefined) return stock ?? undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
