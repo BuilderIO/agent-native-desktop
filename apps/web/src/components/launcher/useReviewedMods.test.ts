@@ -221,3 +221,36 @@ it.each([true, false])(
     }
   },
 );
+
+it("notes an updated mod as a change for the open app, since it stays installed", async () => {
+  const row: ReviewedMod = {
+    id: "excalidraw:code",
+    appId: "excalidraw",
+    name: "Code window",
+    description: "Code window",
+    phase: "installed",
+    installed: true,
+    updateAvailable: true,
+    canUndo: false,
+  };
+  source.mockReset().mockImplementation(async ({ action }) => ({
+    reviewedStatus: {
+      items: [{ ...row, ...(action === "reviewedUpdate" ? { updateAvailable: false } : {}) }],
+      busy: false,
+      canRetry: false,
+    },
+  }));
+  const { noteModChanges } = await import("./library");
+  vi.mocked(noteModChanges).mockClear();
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().update(row.id);
+    expect(noteModChanges).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: row.id, appId: "excalidraw" }),
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
