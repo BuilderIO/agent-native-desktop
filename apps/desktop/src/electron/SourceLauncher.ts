@@ -275,8 +275,12 @@ async function confirmEditorSetup(
     defaultId: 0,
     cancelId: 1,
   };
-  // A sheet on a hidden or background window is never seen, so bring its window forward first.
   if (parent && !parent.isDestroyed()) {
+    // A window that cannot take focus, or one that is hidden rather than minimized, was kept out
+    // of sight on purpose. Showing a sheet for it would bring the whole app to the front, so
+    // decline: nothing is installed without the user seeing and approving this prompt.
+    if (!parent.isFocusable() || (!parent.isVisible() && !parent.isMinimized())) return false;
+    // A sheet on a minimized or background window is never seen, so bring its window forward first.
     if (parent.isMinimized()) parent.restore();
     parent.show();
     parent.focus();
