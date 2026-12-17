@@ -70,6 +70,7 @@ const ideas = new Map(
       },
       {
         name: msg("Darkroom Layout"),
+        capture: "photocraft-darkroom" as const,
         patchSha256: "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
         patchSummary: msg(
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",

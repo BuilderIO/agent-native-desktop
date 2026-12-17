@@ -3,6 +3,11 @@ App Store screenshot credits
 These WebP files show product interfaces. Names and third-party marks belong to
 their respective owners and identify the pictured software. No endorsement is implied.
 
+PhotoCraft Darkroom Layout screenshots, captured in PhotoCraft 0.24.6.
+Photographs used under the Unsplash License (https://unsplash.com/license).
+Moraine Lake by Andrew Svk, https://unsplash.com/photos/00VPCxkLBbo
+Kingfisher by Boris Smokrovic, https://unsplash.com/photos/Ori_JWlqVpc
+
 Blender is a registered trademark of Blender Foundation.
 The unmodified application icon identifies Blender. https://www.blender.org/about/logo/
 https://github.com/blender/blender/blob/65e671d5b7e7198bdb40477437bfc4c13d74ef59/release/freedesktop/icons/scalable/apps/blender.svg
