@@ -917,23 +917,44 @@ function installDrawing(origin: string, url: string) {
       bound.add(label);
     }
 
-    // Shapes are filled with their own color, so text drawn over one must stay legible against it.
-    const luminance = (hex: string) => {
+    // Shapes are filled with their own color, so text drawn over one must stay legible against it in both themes.
+    const rgb = (hex: string) => {
       const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
       if (!m?.[1]) return;
       const full = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
-      const [r = 0, g = 0, b = 0] = [0, 2, 4].map((i) => {
-        const v = parseInt(full.slice(i, i + 2), 16) / 255;
-        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-      });
+      return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255);
+    };
+    // Dark mode renders the canvas through invert(93%) hue-rotate(180deg), which shifts hues too.
+    const inDarkMode = ([r = 0, g = 0, b = 0]: number[]) =>
+      [
+        [-0.574, 1.43, 0.144],
+        [0.426, 0.43, 0.144],
+        [0.426, 1.43, -0.856],
+      ].map(([x = 0, y = 0, z = 0]) =>
+        Math.min(
+          1,
+          Math.max(0, x * (0.93 - 0.86 * r) + y * (0.93 - 0.86 * g) + z * (0.93 - 0.86 * b)),
+        ),
+      );
+    const luminance = (channels: number[]) => {
+      const [r = 0, g = 0, b = 0] = channels.map((v) =>
+        v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+      );
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const contrast = (a: number[], b: number[]) => {
+      const [x, y] = [luminance(a), luminance(b)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    const worstContrast = (ink: number[], back: number[]) =>
+      Math.min(contrast(ink, back), contrast(inDarkMode(ink), inDarkMode(back)));
     const onFill = (text: Item, fill: string | undefined) => {
-      const ink = luminance(text.color);
-      const back = fill === undefined ? undefined : luminance(fill);
-      if (ink === undefined || back === undefined || contrast(ink, back) >= 3) return text.color;
-      return contrast(1, back) >= contrast(luminance("#1e1e1e") ?? 0, back) ? "#ffffff" : "#1e1e1e";
+      const ink = rgb(text.color);
+      const back = fill === undefined ? undefined : rgb(fill);
+      if (!ink || !back || worstContrast(ink, back) >= 3) return text.color;
+      const score = (ink: string) => worstContrast(rgb(ink) ?? [], back);
+      const best = score("#ffffff") >= score("#1e1e1e") ? "#ffffff" : "#1e1e1e";
+      return score(best) < 3 && score("#000000") > score(best) ? "#000000" : best;
     };
     const shapeBehind = (text: Item) => {
       const cx = text.x + text.width / 2;

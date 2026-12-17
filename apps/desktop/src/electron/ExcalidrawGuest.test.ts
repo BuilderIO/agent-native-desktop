@@ -390,6 +390,20 @@ it("keeps created text readable on the shapes it sits over and leaves readable c
     ).label.strokeColor;
   expect(labelOn(dark)).toBe("#ffffff");
   expect(labelOn("#fde68a")).toBe(dark);
+  for (const fill of ["#f08c00", "#00ff00"]) {
+    expect(labelOn(fill)).toBe("#000000");
+    const loose = paste(box(0, fill), word("Go", 50)).find(
+      (e: { type: string }) => e.type === "text",
+    );
+    expect(loose.strokeColor).toBe("#000000");
+  }
+  for (const fill of ["#1971c2", "#c92a2a", "#e03131"]) {
+    expect(labelOn(fill)).toBe("#ffffff");
+    const loose = paste(box(0, fill), word("Go", 50)).find(
+      (e: { type: string }) => e.type === "text",
+    );
+    expect(loose.strokeColor).toBe("#ffffff");
+  }
 
   const colors = paste(
     box(0, "#ffffff"),
