@@ -322,16 +322,21 @@ async function confirmEditorSetup(
   return showSetupDialog(options, owner, signal);
 }
 
-function resolveBundledEditorDir(
+export function resolveBundledEditorDir(
   kind: "editor-mods" | "editor-defaults",
   id: string,
+  moduleDir = import.meta.dirname,
 ): string | undefined {
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  const desktopDir = NodePath.resolve(
+    moduleDir,
+    NodePath.basename(moduleDir) === "dist-electron" ? ".." : "../..",
+  );
   const candidates = [
     ...(resources ? [NodePath.join(resources, kind, id)] : []),
-    ...(kind === "editor-mods"
-      ? [NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods", id)]
-      : [NodePath.resolve(import.meta.dirname, "../../prod-resources/editor-defaults", id)]),
+    kind === "editor-mods"
+      ? NodePath.resolve(desktopDir, "../../agent-native/mods", id)
+      : NodePath.join(desktopDir, "prod-resources", kind, id),
   ];
   return candidates.find((dir) => {
     try {

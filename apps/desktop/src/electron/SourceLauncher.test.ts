@@ -29,7 +29,7 @@ import sidebarV6 from "./reviewed-t3/simple-sidebar-v6.json" with { type: "json"
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { checkBundledStock, writeStockManifest } from "./EditorStock.ts";
-import { createSourceLauncher, sourceRequest } from "./SourceLauncher.ts";
+import { createSourceLauncher, resolveBundledEditorDir, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
 const desktop = vi.hoisted(() => ({
@@ -1119,6 +1119,22 @@ it("warns once and serves the verified earlier build across status, document and
     await app.dispose();
   }
 });
+
+it.each(["src/electron", "dist-electron"])(
+  "finds editor mods and stock builds from %s",
+  async (layout) => {
+    await using repo = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editors-"));
+    const desktopDir = NodePath.join(repo.path, "apps/desktop");
+    const moduleDir = NodePath.join(desktopDir, layout);
+    const mods = NodePath.join(repo.path, "agent-native/mods/squoosh");
+    const stock = NodePath.join(desktopDir, "prod-resources/editor-defaults/squoosh");
+    await NodeFSP.mkdir(mods, { recursive: true });
+    await NodeFSP.mkdir(stock, { recursive: true });
+
+    expect(resolveBundledEditorDir("editor-mods", "squoosh", moduleDir)).toBe(mods);
+    expect(resolveBundledEditorDir("editor-defaults", "squoosh", moduleDir)).toBe(stock);
+  },
+);
 
 it("opens a verified release build before any source setup and refuses a mismatched one", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stock-"));
