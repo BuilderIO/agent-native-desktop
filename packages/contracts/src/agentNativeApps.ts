@@ -1,7 +1,14 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
-import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
 
 const TURN_GRANT_APPS = [
   { app: "calendar", basePath: "/calendar-2" },
@@ -546,6 +553,16 @@ export const EditorContentRequest = Schema.Struct({
 
 /** Asks the visible side chat to build its edited source checkout and reload the running app. */
 export const EditorApplySourceRequest = Schema.Struct({ operation: Schema.Literal("applySource") });
+
+// The server resolves these identifiers from the current user turn. The tool accepts no target.
+export const EditorPrepareSourceRequest = Schema.Struct({
+  operation: Schema.Literal("prepareSource"),
+  appId: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  runId: RunId,
+  messageId: MessageId,
+});
+export type EditorPrepareSourceRequest = typeof EditorPrepareSourceRequest.Type;
 const SceneColor = Schema.String.check(Schema.isPattern(/^(#[0-9a-fA-F]{6}|transparent)$/));
 const SceneElementId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,100}$/));
 
@@ -588,7 +605,7 @@ export const AppImportRequest = Schema.Struct({
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
 export const AppAcquireResult = Schema.Struct({
-  status: Schema.Literals(["opened", "busy", "unavailable", "failed"]),
+  status: Schema.Literals(["opened", "busy", "unavailable", "declined", "superseded", "failed"]),
   message: Schema.String,
 });
 

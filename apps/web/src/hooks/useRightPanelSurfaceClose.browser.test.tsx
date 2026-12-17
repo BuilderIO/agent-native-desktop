@@ -39,9 +39,11 @@ vi.mock("../state/entities", () => ({
   readThreadShell: () => null,
 }));
 vi.mock("../state/terminalSessions", () => ({ useKnownTerminalSessions: () => null }));
-vi.mock("../composerDraftStore", async () => {
+vi.mock("../composerDraftStore", async (importOriginal) => {
   const Schema = await import("effect/Schema");
+  const actual = await importOriginal<typeof import("../composerDraftStore")>();
   return {
+    ...actual,
     useComposerDraftStore: () => null,
     composerDraftHasUserContent: () => false,
     DraftId: Schema.String.pipe(Schema.brand("DraftId")),

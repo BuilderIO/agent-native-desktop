@@ -354,6 +354,22 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const PrepareSourceTool = Tool.make("agent_native_prepare_source", {
+  ...shared,
+  description:
+    "Prepare only the attached Desktop app for a requested change to its UI or behavior, including follow-ups. Call before looking for files. No arguments. For document, drawing or data edits use the app's content tools instead. If preparation stops, do not try other tools or request more access.",
+  parameters: Tool.EmptyParams,
+  success: Schema.Struct({
+    prepared: Schema.Boolean,
+    workspace: Schema.optional(Schema.String),
+    message: Schema.String,
+  }),
+})
+  .annotate(Tool.Title, "Prepare app source")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const UpdateElementsTool = Tool.make("agent_native_update_elements", {
   ...shared,
   description:
@@ -460,6 +476,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   CreateContentTool,
   GitContextTool,
   EditSelectionTool,
+  PrepareSourceTool,
   UpdateElementsTool,
   SetCanvasBackgroundTool,
   ReadElementsTool,
