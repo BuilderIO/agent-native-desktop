@@ -106,8 +106,12 @@ import {
   type SourceModAppId,
   type SourceModPackage,
 } from "./SourceModPackage.ts";
-import { createEditorModFile } from "./EditorModFile.ts";
-import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
+import {
+  createEditorModFile,
+  createSourceModStore,
+  validate,
+  type SourceMod,
+} from "./SourceModStore.ts";
 import {
   standaloneAppPath,
   standaloneDataRoot,
@@ -370,7 +374,6 @@ export const sourceRequest = Schema.Struct({
     "reviewedAdapt",
     "reviewedApply",
     "reviewedInspect",
-    "reviewedStage",
     "reviewedDiscard",
     "reviewedList",
     "reviewedInstall",
@@ -422,7 +425,6 @@ export const sourceRequest = Schema.Struct({
     "editorInstall",
     "editorReview",
     "sourceDraft",
-    "editorStageReviewed",
     "editorApplyDraft",
     "applyDraft",
     "editorPreview",
@@ -1758,7 +1760,6 @@ export function createSourceLauncher(
       action === "reviewedAdapt" ||
       action === "reviewedApply" ||
       action === "reviewedInspect" ||
-      action === "reviewedStage" ||
       action === "reviewedDiscard"
     ) {
       if (!owner || owner.isDestroyed() || !id || adapting.has(id))
@@ -1877,15 +1878,15 @@ export function createSourceLauncher(
             new Set(rows.filter((row) => row.appId === "t3" && row.installed).map((row) => row.id)),
           );
         }
-        if ((result.staged || result.applied) && previous) {
-          installer.clearFailure(result.applied ? [id] : selected);
+        if (result.applied && previous) {
+          installer.clearFailure([id]);
           candidates.delete(id);
           await NodeFS.promises
             .rm(previous.copy.workspace, { recursive: true, force: true })
             .catch(() => undefined);
         }
         if (result.applied) return { applied: true };
-        return { patch: result.patch, staged: result.staged, workspace: result.workspace };
+        return { patch: result.patch };
       } finally {
         adapting.delete(id);
       }
@@ -2556,11 +2557,6 @@ export function createSourceLauncher(
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
           return withEditionUrl(await editorEditions.installBase(id!));
-        }
-        case "editorStageReviewed": {
-          const ready = await prepareEditorSource();
-          if (ready.setupIssue) return ready;
-          return { patch: await editorEditions.stageReviewed(id) };
         }
         case "editorReview": {
           if (await editorEditions.reviewNeedsTools(id)) {

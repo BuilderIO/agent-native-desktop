@@ -138,7 +138,6 @@ type Request = {
     | "cancelApproval"
     | "reviewedAdapt"
     | "reviewedInspect"
-    | "reviewedStage"
     | "reviewedDiscard"
     | "reviewedList"
     | "reviewedInstall"
@@ -187,7 +186,6 @@ type Request = {
     | "editorInstall"
     | "editorReview"
     | "sourceDraft"
-    | "editorStageReviewed"
     | "editorApplyDraft"
     | "applyDraft"
     | "editorPreview"
@@ -432,7 +430,6 @@ type Reply = Partial<SourceStatus> & {
   listing?: AppListing;
   submission?: { repo: string; status: "pending" };
   prompt?: string;
-  staged?: boolean;
   applied?: boolean;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;

@@ -18,7 +18,6 @@ const collections = [
       "syncthing",
       "calendar-2",
       "content-2",
-      "tasks-2",
       "openslide",
       "super-productivity",
       "stackedit",
@@ -34,14 +33,13 @@ const collections = [
   {
     id: "communication",
     title: msg("Communication"),
-    apps: ["mail-2", "slack-2", "clips", "mailcraft"],
+    apps: ["mail-2", "clips", "mailcraft"],
   },
   {
     id: "development",
     title: msg("Developer tools"),
     apps: [
       "code-server",
-      "merge-2",
       "zed",
       "ghostty",
       "opencode",
