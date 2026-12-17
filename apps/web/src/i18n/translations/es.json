@@ -15165,5 +15165,19 @@
   "5f59ac8b7e5772df": "Pulsa Option G para añadir un grafo de imágenes listo para ejecutar que no necesita ningún modelo.",
   "1621647be7ad7e67": "Tiempo de ejecución",
   "f566bd20f25a64aa": "Muestra cuánto tardó tu última ejecución.",
-  "7810d54298dc35ed": "Diseño"
+  "7810d54298dc35ed": "Diseño",
+  "9ba40da98bb747b6": "Mantén las carpetas sincronizadas con tus otros dispositivos, en privado y solo cuando decidas conectar uno.",
+  "b362270fa69f733d": "Syncthing mantiene las carpetas sincronizadas entre tus propios dispositivos, sin ninguna nube de por medio. Empieza en privado: no se comparte, anuncia ni descubre nada en la red hasta que tú añadas una carpeta y un dispositivo. Cada Mac guarda su propia copia de los ajustes de Syncthing en una carpeta de la app. Esta es una edición no oficial: Agent Native ejecuta en tu Mac la versión publicada de Syncthing.",
+  "8055dd934a3a70af": "Tus dispositivos, sin nube",
+  "607fadba6e1e4001": "Las carpetas se copian directamente entre tus propios dispositivos, cifradas por el camino.",
+  "68a197b47e03024f": "Elige qué compartir y qué puede cambiar cada dispositivo.",
+  "030c146051a18211": "Privado hasta que tú digas",
+  "b0ac3dd16ac1862b": "Una copia nueva no comparte nada, y no hay descubrimiento, relé ni informe de uso activados.",
+  "0a372293bfb5ea57": "Activa cada uno desde los propios ajustes de Syncthing cuando quieras.",
+  "bb7d0fc0cceb616a": "El mod Ayuda de sincronización copia un estado breve, sin nombres ni rutas, para un asistente.",
+  "149d92596fb0ae8a": "El mod Resumen de sincronización muestra arriba de la página cuántas carpetas están al día.",
+  "c69e15a88f7079e4": "Resumen de sincronización",
+  "a425697a20004974": "Muestra cuántas carpetas están al día, trabajando o necesitan atención.",
+  "5d95bf102ef30498": "Ayuda de sincronización",
+  "c9797f925ae8387f": "Añade un botón que copia un estado de sincronización breve para un asistente, sin nombres de carpetas, rutas ni ID de dispositivos."
 }

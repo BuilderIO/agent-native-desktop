@@ -17,7 +17,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenCode } from "./OpenCode.ts";
-import { createLocalWebApps } from "./localWeb/index.ts";
+import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
 import {
@@ -452,6 +452,8 @@ export const sourceRequest = Schema.Struct({
     "localWebMods",
     "localWebSetMod",
     "localWebRemove",
+    "localWebEditWorkspace",
+    "localWebEditStatus",
     "blenderStatus",
     "blenderInstall",
     "blenderLaunch",
@@ -2245,6 +2247,8 @@ export function createSourceLauncher(
       }
       return styles.status(id, release);
     }
+    if (isLocalWebEditAction(id, action))
+      return localWeb.edit(action, id, { workspace: expectedWorkspace, reviewedPatch });
     // A passive turn check must never enter Review's tool setup or approval flow.
     // The supplied path is only a guard against a stale chat, never a checkout to open.
     if (action === "sourceDraft") {

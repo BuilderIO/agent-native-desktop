@@ -3,6 +3,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeVM from "node:vm";
 import { createLocalWebApp, installLocalWebRuntime } from "../LocalWebApp.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 
@@ -58,6 +59,70 @@ export function gatewayClient(app: OpenApp): GatewayClient {
         status: result.status,
         json: async () => JSON.parse(result.text),
       };
+    },
+  };
+}
+
+// Runs a mod's page script against a stand-in document whose fetch goes to the real app. Every
+// request it starts is awaited without clocks, so the result is read once the script is idle.
+export async function runModScript(
+  script: string,
+  client: GatewayClient,
+  page: Record<string, unknown> = {},
+) {
+  const pending: Promise<unknown>[] = [];
+  const track = <T>(value: Promise<T>) => {
+    pending.push(value.catch(() => undefined));
+    return value;
+  };
+  const elements: Record<string, unknown>[] = [];
+  const handlers: Record<string, () => Promise<void> | void> = {};
+  const document = {
+    hidden: false,
+    readyState: "complete",
+    body: { firstChild: null, insertBefore: () => {}, appendChild: () => {} },
+    createElement: () => {
+      const element: Record<string, unknown> = {
+        textContent: "",
+        isConnected: false,
+        style: {},
+        setAttribute: () => {},
+        addEventListener: (type: string, handler: () => Promise<void> | void) => {
+          handlers[type] = handler;
+        },
+      };
+      elements.push(element);
+      return element;
+    },
+    addEventListener: () => {},
+    ...page,
+  };
+  let copied = "";
+  NodeVM.runInNewContext(script, {
+    document,
+    fetch: (path: string) => track(client.fetch(path)),
+    navigator: { clipboard: { writeText: async (text: string) => (copied = text) } },
+    setInterval: () => 0,
+    Promise,
+    Object,
+    Set,
+    Error,
+    String,
+    encodeURIComponent,
+  });
+  const settle = async () => {
+    for (let turn = 0; turn < 200; turn++) {
+      await Promise.resolve();
+      if (pending.length > 0) await Promise.allSettled(pending.splice(0));
+    }
+  };
+  await settle();
+  return {
+    elements,
+    copied: () => copied,
+    click: async () => {
+      await handlers.click?.();
+      await settle();
     },
   };
 }

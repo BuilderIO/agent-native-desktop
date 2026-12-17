@@ -216,14 +216,17 @@ const CUSTOM_LIMIT = 256 * 1024;
 
 // Changes the person asked an assistant to make live in <app folder>/custom as mod.css and mod.js.
 // They load like any other mod: off until turned on, removable without touching the app's own data.
-async function customMod(root: string): Promise<LocalWebMod | undefined> {
+async function customMod(root: string, stylesOnly: boolean): Promise<LocalWebMod | undefined> {
   async function read(name: string) {
     const file = NodePath.join(root, "custom", name);
     const info = await NodeFSP.lstat(file).catch(() => undefined);
     if (!info?.isFile() || info.size > CUSTOM_LIMIT) return undefined;
     return NodeFSP.readFile(file, "utf8");
   }
-  const [style, script] = await Promise.all([read("mod.css"), read("mod.js")]);
+  const [style, script] = await Promise.all([
+    read("mod.css"),
+    stylesOnly ? undefined : read("mod.js"),
+  ]);
   if (style === undefined && script === undefined) return undefined;
   return {
     id: "custom",
@@ -235,7 +238,7 @@ async function customMod(root: string): Promise<LocalWebMod | undefined> {
 }
 
 async function modsFor(root: string, manifest: LocalWebManifest) {
-  const custom = await customMod(root);
+  const custom = await customMod(root, manifest.stylesOnly === true);
   return [...(manifest.mods ?? []), ...(custom ? [custom] : [])];
 }
 

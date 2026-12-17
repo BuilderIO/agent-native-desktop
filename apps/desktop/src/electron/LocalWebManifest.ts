@@ -87,4 +87,9 @@ export interface LocalWebManifest {
   // A fix for the app's own page that is always added. It is not a mod: the person cannot turn it off.
   readonly pageFix?: string;
   readonly mods?: readonly LocalWebMod[];
+  // What the assistant needs to know to restyle or extend this app, such as its page structure.
+  readonly promptHint?: string;
+  // Changes a person asks an assistant for may change styles only. A script is refused before it is
+  // published and ignored when the app starts, for apps where a page script could reach settings.
+  readonly stylesOnly?: boolean;
 }

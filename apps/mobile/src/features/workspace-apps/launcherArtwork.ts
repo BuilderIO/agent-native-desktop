@@ -7,6 +7,7 @@ import artsvgedit from "../../../assets/launcher/svgedit.png";
 import artstackedit from "../../../assets/launcher/stackedit.png";
 import artsquoosh from "../../../assets/launcher/squoosh.png";
 import artmemos from "../../../assets/launcher/memos.png";
+import artsyncthing from "../../../assets/launcher/syncthing.png";
 import artopenwebui from "../../../assets/launcher/open-webui.png";
 import artcomfyui from "../../../assets/launcher/comfyui.png";
 import artopencode from "../../../assets/launcher/opencode.png";
@@ -100,6 +101,7 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   mermaid: artmermaid,
   opencut: artopencut,
   memos: artmemos,
+  syncthing: artsyncthing,
   "open-webui": artopenwebui,
   comfyui: artcomfyui,
   opencode: artopencode,

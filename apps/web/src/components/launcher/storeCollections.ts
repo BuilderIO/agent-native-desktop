@@ -15,6 +15,7 @@ const collections = [
       "appflowy",
       "memos",
       "open-webui",
+      "syncthing",
       "calendar-2",
       "content-2",
       "tasks-2",
