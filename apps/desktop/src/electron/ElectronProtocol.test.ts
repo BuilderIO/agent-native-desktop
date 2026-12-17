@@ -32,6 +32,19 @@ describe("ElectronProtocol", () => {
       "preview",
     );
   });
+  it("opens the ordinary launcher only for a validated QA profile, never for smoke", () => {
+    const qa = {
+      AGENT_NATIVE_PROOF_MODE: "1",
+      AGENT_NATIVE_ISOLATED: "1",
+      AGENT_NATIVE_QA_LAUNCHER: "1",
+    };
+    assert.equal(ElectronProtocol.launcherMode(qa), "default");
+    assert.equal(ElectronProtocol.launcherMode({ ...qa, AGENT_NATIVE_DESKTOP_SMOKE: "1" }), "off");
+    assert.equal(
+      ElectronProtocol.launcherMode({ AGENT_NATIVE_PROOF_MODE: "1", AGENT_NATIVE_ISOLATED: "1" }),
+      "off",
+    );
+  });
   beforeEach(() => {
     handleMock.mockReset();
     netFetchMock.mockReset();

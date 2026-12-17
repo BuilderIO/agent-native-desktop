@@ -22,7 +22,14 @@ import { source, subscribeToT3Window, type SourceMod, type SourceStatus } from "
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { formatLauncherError, isT3StartFailure, splitLauncherError } from "./launcherError";
 import { modDetails } from "./modDetails";
-import { didReloadT3, selectSourceMod, setEditor, t3App, useLibrary } from "./library";
+import {
+  didReloadT3,
+  selectSourceMod,
+  setEditor,
+  showModsDrawer,
+  t3App,
+  useLibrary,
+} from "./library";
 import { SeparateWindowCard } from "./SeparateWindowCard";
 import {
   InstalledMod,
@@ -145,6 +152,21 @@ export function T3Editor({
       setStatus((prev) => (prev.reopenRequired ? { ...prev, reopenRequired: false } : prev));
     };
   }, [visible, drawer, refresh]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The ... menu needs the save and review state even while the drawer, and its catalog, stay closed.
+  useEffect(() => {
+    if (!visible || drawer) return;
+    let live = true;
+    source({ action: "status" }).then(
+      (state) => {
+        // The reopen prompt belongs to the open drawer, which reads it fresh.
+        if (live) setStatus({ ...state, reopenRequired: false });
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [visible, drawer]);
   async function run(label: string, work: () => Promise<void>, failure?: string) {
     if (busy) return;
     setError("");
@@ -317,7 +339,10 @@ export function T3Editor({
         : gt("Could not build this preview. Check your changes with your agent and try again."),
     );
   }
-  const reviewChanges = useStableCallback(() => void inspect());
+  const reviewChanges = useStableCallback(() => {
+    showModsDrawer();
+    void inspect();
+  });
   const restorePrevious = useStableCallback(() => void change("rollback"));
   const canUpdate = !!status.updatePending && !status.previewing;
   const canReview = !!status.prepared || !!status.previewing;

@@ -536,7 +536,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                       appId={app.id}
                       name={app.name}
                       version={version}
-                      visible={show && active === app.id && drawer}
+                      visible={show && active === app.id}
+                      drawer={drawer}
                       pendingSwitch={
                         pendingSwitches[app.id]?.urlAtDecision === url
                           ? pendingSwitches[app.id]

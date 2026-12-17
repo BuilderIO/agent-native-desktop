@@ -21,6 +21,7 @@ async function boot(
     inspectorUrl?: string;
     onInspectorClose?: () => void;
     qaQuarantined?: boolean;
+    existsSync?: (path: string) => boolean;
   },
 ) {
   const source = await NodeFSP.readFile(
@@ -34,6 +35,7 @@ async function boot(
   let harness = false;
   let activationPolicy: string | undefined;
   let focusable = true;
+  const shortcut = { register: (): boolean => true };
   let inspectorCloseCount = 0;
   const switches = new Map<string, string>();
   for (const argument of argv) {
@@ -68,6 +70,7 @@ async function boot(
     require(id: string) {
       if (id === "electron")
         return {
+          globalShortcut: shortcut,
           app: {
             commandLine,
             setPath() {},
@@ -114,7 +117,7 @@ async function boot(
           mkdirSync: options?.mkdirSync ?? (() => {}),
           lstatSync: options?.lstatSync,
           realpathSync: options?.realpathSync ?? ((path: string) => path),
-          existsSync: () => false,
+          existsSync: options?.existsSync ?? (() => false),
         };
       // boot validates a proof-project flag through this module before the harness loads. The
       // sandbox has no such flag, so the faithful stub is "no project" rather than a missing export.
@@ -144,7 +147,7 @@ async function boot(
       return {};
     },
   });
-  return { env, harness, switches, inspectorCloseCount, activationPolicy, focusable };
+  return { env, harness, switches, inspectorCloseCount, activationPolicy, focusable, shortcut };
 }
 
 NodeTest.test(
@@ -1030,3 +1033,139 @@ NodeTest.test(
     NodeAssert.equal(harness, false);
   },
 );
+
+const qaTmp = "/private/tmp";
+const qaLauncherRoot = `${qaTmp}/t3-qa-launcher-0f8c2d4e-1a2b-4c3d-8e9f-0123456789ab`;
+const qaLauncherArgv = [
+  "--agent-native-proof-qa",
+  `--agent-native-proof-root=${qaLauncherRoot}`,
+  "--agent-native-proof-profile=qa-launcher",
+  "--agent-native-background-proof",
+  "--agent-native-proof-no-shortcut",
+  "--use-mock-keychain",
+];
+
+NodeTest.test(
+  "ordinary QA launch gets a fresh isolated hidden profile with no shortcuts",
+  async () => {
+    const { env, harness, activationPolicy, focusable, shortcut } = await boot(
+      [...qaLauncherArgv],
+      "/private/test-user",
+      { env: { AGENT_NATIVE_LAUNCHER: "1", AGENT_NATIVE_QA_LAUNCHER: "0" } },
+    );
+    const profile = `${qaLauncherRoot}/.agent-native-desktop-proof/qa-launcher`;
+    NodeAssert.equal(env.AGENT_NATIVE_QA_LAUNCHER, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_DESKTOP_SMOKE, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_LAUNCHER, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
+    for (const key of [
+      "T3CODE_HOME",
+      "XDG_CONFIG_HOME",
+      "CLAUDE_CONFIG_DIR",
+      "CODEX_HOME",
+      "TMPDIR",
+    ])
+      NodeAssert.ok(env[key]?.startsWith(profile + "/"), key);
+    NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_BACKGROUND_PROOF, "1");
+    NodeAssert.equal(activationPolicy, "accessory");
+    NodeAssert.equal(focusable, false);
+    NodeAssert.equal(shortcut.register(), false);
+    NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test("ordinary QA launch refuses a reused root before creating anything", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaLauncherArgv], "/private/test-user", {
+      existsSync: (path) => path.endsWith("/.agent-native-desktop-proof"),
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /already used/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+for (const [label, argv, pattern] of [
+  [
+    "missing background proof",
+    qaLauncherArgv.filter((a) => a !== "--agent-native-background-proof"),
+    /required flag/,
+  ],
+  [
+    "missing no-shortcut",
+    qaLauncherArgv.filter((a) => a !== "--agent-native-proof-no-shortcut"),
+    /required flag/,
+  ],
+  [
+    "missing mock keychain",
+    qaLauncherArgv.filter((a) => a !== "--use-mock-keychain"),
+    /required flag/,
+  ],
+  [
+    "missing root",
+    qaLauncherArgv.filter((a) => !a.startsWith("--agent-native-proof-root=")),
+    /own proof root/,
+  ],
+  [
+    "missing profile",
+    qaLauncherArgv.filter((a) => !a.startsWith("--agent-native-proof-profile=")),
+    /own proof root/,
+  ],
+  [
+    "non-qa profile",
+    qaLauncherArgv.map((a) =>
+      a.startsWith("--agent-native-proof-profile=")
+        ? "--agent-native-proof-profile=daily-driver"
+        : a,
+    ),
+    /own proof root/,
+  ],
+  [
+    "fixed root name",
+    qaLauncherArgv.map((a) =>
+      a.startsWith("--agent-native-proof-root=")
+        ? `--agent-native-proof-root=${qaTmp}/t3-qa-launcher-fixed`
+        : a,
+    ),
+    /fresh t3-qa-launcher/,
+  ],
+  [
+    "root outside tmp",
+    qaLauncherArgv.map((a) =>
+      a.startsWith("--agent-native-proof-root=")
+        ? "--agent-native-proof-root=/private/test-user/t3-qa-launcher-0f8c2d4e-1a2b-4c3d-8e9f-0123456789ab"
+        : a,
+    ),
+    /fresh t3-qa-launcher/,
+  ],
+  ["duplicate flag", [...qaLauncherArgv, "--agent-native-proof-qa"], /Duplicate QA/],
+  ["with update", [...qaLauncherArgv, "--agent-native-proof-update"], /cannot combine/],
+  ["with verify", [...qaLauncherArgv, "--agent-native-verify"], /cannot combine/],
+  ["with smoke", [...qaLauncherArgv, "--agent-native-desktop-smoke"], /Desktop smoke requires/],
+] as const) {
+  NodeTest.test(`ordinary QA launch fails closed: ${label}`, async () => {
+    let created = 0;
+    await NodeAssert.rejects(
+      boot([...argv], "/private/test-user", {
+        mkdirSync: () => {
+          created++;
+        },
+      }),
+      pattern,
+    );
+    NodeAssert.equal(created, 0);
+  });
+}
+
+NodeTest.test("the QA launcher marker never survives a normal or smoke boot", async () => {
+  const normal = await boot([], "/private/test-user", { env: { AGENT_NATIVE_QA_LAUNCHER: "1" } });
+  NodeAssert.equal(normal.env.AGENT_NATIVE_QA_LAUNCHER, undefined);
+  NodeAssert.equal(normal.shortcut.register(), true);
+  NodeAssert.equal(normal.focusable, true);
+});
