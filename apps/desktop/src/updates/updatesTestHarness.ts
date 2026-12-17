@@ -73,7 +73,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let quitAndInstallCount = 0;
   let downloadCount = 0;
   let allowDowngrade = false;
+  let autoDownload = false;
   const checkAllowedDowngrade: boolean[] = [];
+  const checkAutoDownload: boolean[] = [];
   let fullChangelog = false;
   const feedUrls: ElectronUpdater.ElectronUpdaterFeedUrl[] = [];
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
@@ -102,8 +104,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       Effect.sync(() => {
         feedUrls.push(options);
       }),
+    autoDownload: Effect.sync(() => autoDownload),
     setAutoDownload: (value) =>
       Effect.sync(() => {
+        autoDownload = value;
         autoDownloadValues.push(value);
       }),
     setAutoInstallOnAppQuit: (value) => options.setAutoInstallOnAppQuit?.(value) ?? Effect.void,
@@ -122,6 +126,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     checkForUpdates: Effect.sync(() => {
       checkCount += 1;
       checkAllowedDowngrade.push(allowDowngrade);
+      checkAutoDownload.push(autoDownload);
     }).pipe(Effect.andThen(options.checkForUpdates ?? Effect.void)),
     downloadUpdate: Effect.sync(() => {
       downloadCount += 1;
@@ -399,6 +404,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     fullChangelog: () => fullChangelog,
     /** Whether each feed check could offer an older release, and the flag now. */
     checkAllowedDowngrade,
+    /** Whether the updater would have downloaded an offer by itself during each feed check. */
+    checkAutoDownload,
     allowDowngrade: () => allowDowngrade,
     listenerCount: () =>
       Array.from(listeners.values()).reduce(

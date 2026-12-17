@@ -61,6 +61,27 @@ function pendingMacInstall(platform: NodeJS.Platform) {
   });
 }
 
+// MacUpdater never clears squirrelDownloadedUpdate after the first download, so a later download
+// looks staged while Squirrel.Mac still replaces the old bundle and an install relaunches the old
+// version. Clear it when the file is handed to Squirrel; Squirrel's own event sets it again.
+// First in line, so no other listener starts an install against the stale flag.
+const trackSquirrelRestaging = Effect.acquireRelease(
+  Effect.sync(() => {
+    const mac = autoUpdater as unknown as {
+      squirrelDownloadedUpdate?: boolean;
+      prependListener: (eventName: string, listener: () => void) => void;
+      removeListener: (eventName: string, listener: () => void) => void;
+    };
+    if (!("squirrelDownloadedUpdate" in mac)) return undefined;
+    const restage = () => {
+      mac.squirrelDownloadedUpdate = false;
+    };
+    mac.prependListener("update-downloaded", restage);
+    return () => mac.removeListener("update-downloaded", restage);
+  }),
+  (release) => Effect.sync(() => release?.()),
+);
+
 function schedulePlatformInstallFallback(
   platform: NodeJS.Platform,
   pending: Effect.Effect<void> | undefined,
@@ -180,6 +201,7 @@ export class ElectronUpdater extends Context.Service<
   ElectronUpdater,
   {
     readonly setFeedURL: (options: ElectronUpdaterFeedUrl) => Effect.Effect<void>;
+    readonly autoDownload: Effect.Effect<boolean>;
     readonly setAutoDownload: (value: boolean) => Effect.Effect<void>;
     readonly setAutoInstallOnAppQuit: (value: boolean) => Effect.Effect<void>;
     readonly setChannel: (channel: string) => Effect.Effect<void>;
@@ -210,6 +232,7 @@ export const make = ElectronUpdater.of({
       return Effect.void;
     });
   }),
+  autoDownload: Effect.sync(() => autoUpdater.autoDownload),
   setAutoDownload: Effect.fn("ElectronUpdater.setAutoDownload")(function (value) {
     return Effect.suspend(() => {
       autoUpdater.autoDownload = value;
@@ -334,6 +357,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const platform = yield* HostProcess.Platform;
     const arch = yield* HostProcess.Architecture;
+    if (platform === "darwin") yield* trackSquirrelRestaging;
     if (platform !== "darwin" || arch !== "x64" || Electron.app.runningUnderARM64Translation) {
       return make;
     }
