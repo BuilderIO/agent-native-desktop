@@ -15279,5 +15279,9 @@
   "b03a247948dcc0c4": "Divisez votre terminal en volets.",
   "30fa0542dba7800d": "Synchronisez vos dossiers directement entre appareils.",
   "bcfa2cc4ee1b069f": "Discutez avec des modèles sur votre Mac.",
-  "3bc0954e94c01686": "Modifiez plusieurs fichiers dans une même vue."
+  "3bc0954e94c01686": "Modifiez plusieurs fichiers dans une même vue.",
+  "39a784ec84bca402": "Installation des outils (première fois uniquement)",
+  "874f353a72c54122": "Compilation en cours (première fois uniquement). Cela peut prendre quelques minutes.",
+  "aca70c3ef7194be2": "Compilation en cours (première fois uniquement)",
+  "00637e117631b004": "Téléchargement du code source et des outils. La première compilation peut prendre quelques minutes."
 }

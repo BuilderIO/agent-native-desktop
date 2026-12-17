@@ -15275,5 +15275,9 @@
   "b03a247948dcc0c4": "Divide la terminal en paneles.",
   "30fa0542dba7800d": "Sincroniza carpetas directamente entre dispositivos.",
   "bcfa2cc4ee1b069f": "Chatea con modelos que se ejecutan en tu Mac.",
-  "3bc0954e94c01686": "Edita varios archivos en una sola vista."
+  "3bc0954e94c01686": "Edita varios archivos en una sola vista.",
+  "39a784ec84bca402": "Instalando herramientas (solo la primera vez)",
+  "874f353a72c54122": "Compilando (solo la primera vez). Puede tardar unos minutos.",
+  "aca70c3ef7194be2": "Compilando (solo la primera vez)",
+  "00637e117631b004": "Descargando código fuente y herramientas. La primera compilación puede tardar unos minutos."
 }

@@ -15279,5 +15279,9 @@
   "b03a247948dcc0c4": "Divida o terminal em painéis.",
   "30fa0542dba7800d": "Sincronize pastas diretamente entre dispositivos.",
   "bcfa2cc4ee1b069f": "Converse com modelos que rodam no seu Mac.",
-  "3bc0954e94c01686": "Edite vários arquivos em uma só tela."
+  "3bc0954e94c01686": "Edite vários arquivos em uma só tela.",
+  "39a784ec84bca402": "Instalando ferramentas (apenas na primeira vez)",
+  "874f353a72c54122": "Compilando (apenas na primeira vez). Isso pode levar alguns minutos.",
+  "aca70c3ef7194be2": "Compilando (apenas na primeira vez)",
+  "00637e117631b004": "Baixando o código-fonte e as ferramentas. A primeira compilação pode levar alguns minutos."
 }

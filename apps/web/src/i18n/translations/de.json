@@ -15281,5 +15281,9 @@
   "b03a247948dcc0c4": "Teile dein Terminal in Bereiche auf.",
   "30fa0542dba7800d": "Synchronisiere Ordner direkt zwischen Geräten.",
   "bcfa2cc4ee1b069f": "Chatte mit Modellen auf deinem Mac.",
-  "3bc0954e94c01686": "Bearbeite mehrere Dateien in einer Ansicht."
+  "3bc0954e94c01686": "Bearbeite mehrere Dateien in einer Ansicht.",
+  "39a784ec84bca402": "Tools werden installiert (nur beim ersten Mal)",
+  "874f353a72c54122": "Wird erstellt (nur beim ersten Mal). Das kann einige Minuten dauern.",
+  "aca70c3ef7194be2": "Wird erstellt (nur beim ersten Mal)",
+  "00637e117631b004": "Quellcode und Tools werden geladen. Der erste Build kann einige Minuten dauern."
 }

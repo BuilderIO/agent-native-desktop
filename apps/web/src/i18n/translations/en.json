@@ -15287,5 +15287,9 @@
   "b03a247948dcc0c4": "Split your terminal into panes.",
   "30fa0542dba7800d": "Sync folders directly between your devices.",
   "bcfa2cc4ee1b069f": "Chat with models you run on your Mac.",
-  "3bc0954e94c01686": "Edit several files in a single view."
+  "3bc0954e94c01686": "Edit several files in a single view.",
+  "39a784ec84bca402": "Installing tools (first time only)",
+  "874f353a72c54122": "Building (first time only). This can take a few minutes.",
+  "aca70c3ef7194be2": "Building (first time only)",
+  "00637e117631b004": "Downloading source and tools. First build can take a few minutes."
 }
