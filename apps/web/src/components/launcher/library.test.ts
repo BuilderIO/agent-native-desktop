@@ -1618,3 +1618,48 @@ it("acquireForMod stops waiting for another app's open when cancelled", async ()
   await first;
   expect(source).toHaveBeenCalledOnce();
 });
+
+it.each(["posthog", "super-productivity"] as const)(
+  "acquireForMod skips redundant modal base build for source-only %s when no stock archive exists, and syncInstalledSourceApp records it after install",
+  async (id) => {
+    const { saved } = setup();
+    const calls: string[] = [];
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      calls.push(action);
+      if (action === "editorStock") return {};
+      if (action === "editorStatus") {
+        return { editionUrl: `t3code://${id}.artcraft.invalid/`, activeVersion: "2026-12-15" };
+      }
+      return {};
+    });
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    const library = await import("./library");
+    const { syncInstalledSourceApp } = await import("./modPrerequisite");
+    const app = library.editors.find((entry) => entry.id === id)!;
+
+    await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
+    expect(calls).toEqual(["editorStock"]);
+    expect(saved()?.installed?.[id]).toBeUndefined();
+
+    await syncInstalledSourceApp(id);
+    expect(saved()?.installed?.[id]?.version).toBe("2026-12-15");
+  },
+);
+
+it("acquireForMod returns false and preserves the prerequisite error when editorStock fails", async () => {
+  const { saved } = setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "editorStock") throw new Error("fetch failed");
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const { consumePrerequisiteError } = await import("./modPrerequisite");
+  const posthog = library.editors.find((entry) => entry.id === "posthog")!;
+
+  await expect(library.acquireForMod(posthog, new AbortController().signal)).resolves.toBe(false);
+  expect(saved()?.installed?.posthog).toBeUndefined();
+  expect(consumePrerequisiteError("posthog")).toMatch(/Could not download PostHog/i);
+});
