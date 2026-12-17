@@ -19,7 +19,7 @@ afterEach(() => {
 
 type Frame = { id: string; title: string; unsaved: string | null };
 type Reply = Frame[] | "reject" | "hang" | "malformed";
-const figcraft = (unsaved: string | null = null): Frame => ({
+const figcraft = (unsaved: string | null = "false"): Frame => ({
   id: "figcraft",
   title: "FigCraft",
   unsaved,
@@ -64,7 +64,7 @@ const choose = (response: number) => {
 const asked = (box: ReturnType<typeof choose>) => box.mock.calls[0]![1];
 
 describe("quit with unsaved editors", () => {
-  it("quits at once with no dialog when FigCraft is clean and no PhotoCraft tab is open", async () => {
+  it("quits at once with no dialog when FigCraft reports clean and no PhotoCraft tab is open", async () => {
     host([figcraft()]);
     const box = choose(1);
     expect(await confirmQuit()).toBe(true);
@@ -95,6 +95,7 @@ describe("quit with unsaved editors", () => {
   it.each([
     ["an active PhotoCraft tab", [photocraft()]],
     ["a background PhotoCraft tab", [figcraft(), photocraft()]],
+    ["stock FigCraft that reports nothing", [figcraft(null)]],
     ["an active photo copy", [copy()]],
     ["a background photo copy", [figcraft(), photocraft("false"), copy()]],
   ] as const)("warns that %s may have unsaved changes", async (_name, frames) => {
@@ -220,6 +221,7 @@ describe("window close with unsaved editors", () => {
   it.each([
     ["an active PhotoCraft tab", [photocraft()]],
     ["a background photo copy", [figcraft(), copy()]],
+    ["stock FigCraft that reports nothing", [figcraft(null)]],
     ["a dirty FigCraft document", [figcraft("true")]],
   ] as const)(
     "keeps the window with %s on Cancel and closes it after Discard",

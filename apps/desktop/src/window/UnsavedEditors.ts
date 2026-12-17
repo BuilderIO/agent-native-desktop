@@ -3,7 +3,7 @@ import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "el
 /**
  * Editors such as PhotoCraft, FigCraft and a PhotoCraft copy run as frames inside the host window, so
  * Electron's guest beforeunload veto never sees them. A frame reports its documents through
- * `data-unsaved-changes` ("true" or "false"). PhotoCraft and its copies report nothing yet, so an
+ * `data-unsaved-changes` ("true" or "false"). Stock FigCraft, PhotoCraft and its copies report nothing, so an
  * open one, active or in the background, is treated as possibly unsaved rather than as clean.
  */
 const EDITOR_FRAMES_SCRIPT = `Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null }))`;
@@ -11,8 +11,9 @@ const QUERY_TIMEOUT_MS = 1_000;
 
 type EditorProtection = { readonly title: string; readonly known: boolean };
 
+/** Editors that may hold work without telling the host: stock FigCraft, PhotoCraft and its copies. */
 function reportsNothing(id: string) {
-  return id === "photocraft" || id.startsWith("photo-copy-");
+  return id === "figcraft" || id === "photocraft" || id.startsWith("photo-copy-");
 }
 
 /** Null when the page's answer cannot be read; a clean page answers with an empty list. */

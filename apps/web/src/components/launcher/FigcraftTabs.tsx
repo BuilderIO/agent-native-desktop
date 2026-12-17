@@ -346,9 +346,14 @@ export function EditorFrame({
           title={name}
           data-launcher-app-frame=""
           data-editor-id={editorId}
-          // The documents are FigCraft's; flagging every frame would make an untouched editor look unsaved.
+          // The documents are FigCraft's, and only the unified strip reports them. Absent means this
+          // frame reports nothing (stock FigCraft), which the desktop treats as possibly unsaved.
           data-unsaved-changes={
-            editorId === "figcraft" && tabs?.documents.some((doc) => doc.dirty) ? "true" : undefined
+            editorId === "figcraft" && tabs
+              ? tabs.documents.some((doc) => doc.dirty)
+                ? "true"
+                : "false"
+              : undefined
           }
           data-figcraft-tabs={clipped ? "unified" : undefined}
           className={
