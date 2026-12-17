@@ -284,7 +284,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
-  const reloadEdition = async (id: string) => {
+  const reloadEditionNow = async (id: string) => {
     if (id === "hyperframes" || id === "opencode" || isLocalWebId(id)) {
       try {
         await source({ action: "close", id });
@@ -387,6 +387,33 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       setTabEdition(id, currentTab.url);
     }
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+  };
+  // A second reload that closes the app while the first is still starting aborts that start, and
+  // the failed start would close the whole pane. Reload one at a time per app, and let a reload
+  // queued behind a running one serve every later request, because it reads the latest folder.
+  const reloadSlots = useRef(
+    new Map<string, { running?: Promise<void> | undefined; queued?: Promise<void> | undefined }>(),
+  );
+  const reloadEdition = (id: string): Promise<void> => {
+    const slot = reloadSlots.current.get(id) ?? {};
+    reloadSlots.current.set(id, slot);
+    if (slot.queued) return slot.queued;
+    const start = () => {
+      const run = reloadEditionNow(id)
+        .catch(() => {})
+        .finally(() => {
+          if (slot.running === run) slot.running = undefined;
+        });
+      slot.running = run;
+      return run;
+    };
+    if (!slot.running) return start();
+    const queued = slot.running.then(() => {
+      slot.queued = undefined;
+      return start();
+    });
+    slot.queued = queued;
+    return queued;
   };
   const tab = tabs.find((t) => t.app.id === active);
   // Keep the workspace mounted when the first editor opens or the last one closes.
