@@ -15,6 +15,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   PinIcon,
+  SearchIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
@@ -900,9 +901,29 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const searchApps = query ? [...localApps, ...builtin, ...available, ...savedSites] : [];
   const emptySearch =
     query && !searchApps.some(match) ? (
-      <p className="text-muted-foreground">
-        <T>No apps found.</T>
-      </p>
+      hasSource && inStore ? (
+        <div className="flex flex-col items-center px-4 py-16 text-center">
+          <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-muted">
+            <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground" />
+          </div>
+          <h2 className="text-lg font-semibold tracking-tight">
+            <T>No apps found.</T>
+          </h2>
+          <p className="mt-1 mb-5 text-sm text-muted-foreground">
+            {gt("You can add an app using its GitHub URL.")}
+          </p>
+          <GitHubImport
+            label={gt("Import from GitHub")}
+            search={search}
+            showInstaller={setDetail}
+            disabled={creating || !!busy}
+          />
+        </div>
+      ) : (
+        <p className="text-muted-foreground">
+          <T>No apps found.</T>
+        </p>
+      )
     ) : null;
   const workspace = builtin.filter(isWorkspaceApp);
   const groups = inStore ? storeCollections(available, workspace) : [];
