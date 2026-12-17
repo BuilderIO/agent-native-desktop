@@ -329,7 +329,7 @@ it("shows no busy indicator while the ready choice waits, and still blocks a sec
     [...document.body.querySelectorAll("[role='status'], [role='progressbar']")]
       .map((node) => node.textContent ?? "")
       .filter((text) => /Preparing/.test(text));
-  const get = screen.getByRole("button", { name: "Get T3", exact: true }).first();
+  const get = screen.getByRole("button", { name: "Get T3 Code", exact: true }).first();
   await get.click();
   await expect.element(dialog(), { timeout: 3000 }).toBeVisible();
   // The app is still preparing: real work shows its progress.
@@ -338,15 +338,15 @@ it("shows no busy indicator while the ready choice waits, and still blocks a sec
     job.opening.resolve({ version: "1" });
     await job.opening.promise;
   });
-  await expect.element(action("Open T3")).toBeVisible();
+  await expect.element(action("Open T3 Code")).toBeVisible();
   // Nothing runs now; only the user's choice is pending.
   await vi.waitFor(() => expect(busyText()).toEqual([]));
   expect(document.body.textContent).not.toMatch(/Preparing/);
-  const button = document.querySelector<HTMLButtonElement>('button[aria-label="Get T3"]')!;
+  const button = document.querySelector<HTMLButtonElement>('button[aria-label="Get T3 Code"]')!;
   expect(button.disabled).toBe(true);
   act(() => button.click());
   expect(job.actions.filter((name) => name === "open")).toHaveLength(1);
-  await action("Open T3").click();
+  await action("Open T3 Code").click();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
 });
 
