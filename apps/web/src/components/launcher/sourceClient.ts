@@ -133,6 +133,7 @@ type Request = {
     | "nativeSelection"
     | "windowWidth"
     | "cancelOpen"
+    | "cancelApproval"
     | "reviewedAdapt"
     | "reviewedInspect"
     | "reviewedStage"

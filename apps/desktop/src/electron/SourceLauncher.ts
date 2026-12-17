@@ -235,7 +235,11 @@ async function confirmGitDesktopSetup(owner?: Electron.WebContents) {
   return result.response === 0 && !owner?.isDestroyed();
 }
 
-async function confirmEditorSetup(plan: EditorSetupPlan, owner?: Electron.WebContents) {
+async function confirmEditorSetup(
+  plan: EditorSetupPlan,
+  owner?: Electron.WebContents,
+  signal?: AbortSignal,
+) {
   const [{ BrowserWindow, dialog }, { m }] = await Promise.all([
     import("electron"),
     import("../i18n/messages.ts"),
@@ -271,10 +275,23 @@ async function confirmEditorSetup(plan: EditorSetupPlan, owner?: Electron.WebCon
     defaultId: 0,
     cancelId: 1,
   };
-  const result = await (parent
-    ? dialog.showMessageBox(parent, options)
-    : dialog.showMessageBox(options));
-  return result.response === 0 && !owner?.isDestroyed();
+  // A sheet on a hidden or background window is never seen, so bring its window forward first.
+  if (parent && !parent.isDestroyed()) {
+    if (parent.isMinimized()) parent.restore();
+    parent.show();
+    parent.focus();
+  }
+  if (signal?.aborted) return false;
+  const aborted = new Promise<false>((resolve) =>
+    signal?.addEventListener("abort", () => resolve(false), { once: true }),
+  );
+  const shown = (
+    parent
+      ? dialog.showMessageBox(parent, { ...options, ...(signal ? { signal } : {}) })
+      : dialog.showMessageBox(options)
+  ).then((result) => result.response === 0 && !owner?.isDestroyed());
+  // The native box can outlive the request where it does not honour the signal.
+  return Promise.race([shown, aborted]);
 }
 
 function resolveBundledEditorDir(
@@ -321,6 +338,7 @@ export const sourceRequest = Schema.Struct({
   action: Schema.Literals([
     "productionBuild",
     "cancelOpen",
+    "cancelApproval",
     "reviewedAdapt",
     "reviewedApply",
     "reviewedInspect",
@@ -919,6 +937,8 @@ export function createSourceLauncher(
   let updating = false;
   let updateError: string | undefined;
   let disposed = false;
+  // The pending setup approval per app, so the card can cancel a prompt nobody can see.
+  const approvals = new Map<string, AbortController>();
   let view: ReturnType<typeof createT3View> | undefined;
   let previewing = false;
   // The installer describes the saved edition. Keep the open guest's original
@@ -1482,6 +1502,10 @@ export function createSourceLauncher(
       requesters.set(requestApp, owner);
     }
     if (request.action === "cancelOpen") return gets.cancel(request.requestId, owner);
+    if (request.action === "cancelApproval") {
+      if (request.id) approvals.get(request.id)?.abort();
+      return {};
+    }
     if (isBackgroundOpen) {
       const { id, requestId } = request;
       if (disposed || !request.background || !requestId || !owner)
@@ -2360,11 +2384,16 @@ export function createSourceLauncher(
               (action === "editorInstall" || (action === "editorPrepare" && !requestId));
             // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the prompt.
             const startedAt = Date.now();
+            let approval: AbortController | undefined;
             if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
             try {
-              const approved = !disposed && (await confirmEditorSetup(plan, owner));
+              approval = new AbortController();
+              approvals.set(plan.appId, approval);
+              const approved =
+                !disposed && (await confirmEditorSetup(plan, owner, approval.signal));
               cancelled = !approved || disposed;
             } finally {
+              if (approvals.get(plan.appId) === approval) approvals.delete(plan.appId);
               if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
             }
             if (!cancelled) reportPreparing();
