@@ -15,7 +15,7 @@ import {
 } from "~/hooks/useTheme";
 import { wcagContrast } from "culori/fn";
 import { GTProvider } from "gt-react";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
@@ -24,8 +24,6 @@ import { LauncherHome } from "./LauncherHome";
 import { acquire, activeEditor, closeEditor, editors, removeEditor, t3App } from "./library";
 
 const { source, ensure, remove } = vi.hoisted(() => {
-  // Other browser test files save installed apps under this key in the same origin.
-  localStorage.removeItem("agent-native:launcher-library:v1");
   const ensure = vi.fn();
   const remove = vi.fn();
   vi.stubGlobal("launcherPackages", { ensure, remove });
@@ -48,12 +46,6 @@ vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmRemoval }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 // The library captures its runtime during import. Restore the global before any tests.
 vi.unstubAllGlobals();
-
-// A queued mockReturnValueOnce that a failed test never consumed must not reach the next test.
-beforeEach(() => {
-  ensure.mockReset();
-  remove.mockReset();
-});
 
 it("retries the same editor after a failed first download without installing extra mods", async () => {
   const app = editors.find((editor) => editor.id === "figcraft")!;
