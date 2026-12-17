@@ -24,14 +24,21 @@ it.each([
   "/_agent-native/actions/get-mod-data?modId=pin&collection=items&itemId=logo.png",
   "/api/messages/attachment.svg?inline=1",
   "/mcp/files/notes.js",
+  "/api/files/demo.wasm",
+  "/_agent-native/files/model.tflite",
   "/inbox?search=avatar.png",
 ])("keeps a hosted request on Labs even when it looks like a client asset: %s", (path) => {
   expect(isLocalPreviewAsset(path)).toBe(false);
 });
 
-it.each(["/@vite/client", "/app/routes/inbox.tsx?t=1", "/theme.css?direct", "/icons/mail.svg"])(
-  "loads the edited frontend locally: %s",
-  (path) => {
-    expect(isLocalPreviewAsset(path)).toBe(true);
-  },
-);
+it.each([
+  "/@vite/client",
+  "/app/routes/inbox.tsx?t=1",
+  "/theme.css?direct",
+  "/icons/mail.svg",
+  "/mediapipe/wasm/vision_wasm_internal.js",
+  "/mediapipe/wasm/vision_wasm_internal.wasm",
+  "/mediapipe/selfie_segmenter.tflite",
+])("loads the edited frontend locally: %s", (path) => {
+  expect(isLocalPreviewAsset(path)).toBe(true);
+});
