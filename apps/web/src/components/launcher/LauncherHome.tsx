@@ -6,7 +6,7 @@ import { StoreActionButton } from "./StoreActionButton";
 import { AppGet } from "./AppGet";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
-import type { ShellAppEntry } from "@agent-native/shell";
+import { workspaceAppArtwork, type ShellAppEntry } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { T, useGT, useMessages } from "gt-react";
@@ -54,7 +54,7 @@ import { ModArtwork } from "./ModArtwork";
 import { isCraft, mixCraft } from "./storeMix";
 import { storeCollections } from "./storeCollections";
 import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
-import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
+import { desktopPromoIds, emptyDiscoverIds, homeFeaturedIds, featuredPitch } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
 import { StoreShare, StoreDetailHeader, useStoreCopy } from "./StoreShare";
 import { AppDetailTabs } from "./AppDetailTabs";
@@ -757,16 +757,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   );
   const savedSites = editors.filter(
     (app) =>
+      (!inStore || app.id !== t3App.id) &&
       !canGet(app) &&
       !opensWebsite(app) &&
       (!inStore || !isNativeApp(app)) &&
       library.installed[app.id] &&
       canLaunch(app),
   );
-  const available = listed.filter(canLaunch).sort((a, b) => {
-    const diff = appSort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
-    return diff || a.name.localeCompare(b.name);
-  });
+  const available = listed
+    .filter((app) => (!inStore || app.id !== t3App.id) && canLaunch(app))
+    .sort((a, b) => {
+      const diff = appSort === "stars" ? (starCount(b) ?? -1) - (starCount(a) ?? -1) : 0;
+      return diff || a.name.localeCompare(b.name);
+    });
 
   const subtitle = useWorkspaceSubtitle();
   const query = search
@@ -794,7 +797,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const builtin = entries
     .filter(
       (a) =>
-        a.appId !== "browser" && !(inStore && hiddenFromStore(a.catalogId) && isWorkspaceApp(a)),
+        a.appId !== "browser" &&
+        !(
+          inStore &&
+          isWorkspaceApp(a) &&
+          (hiddenFromStore(a.catalogId) || a.catalogId === "merge-2" || a.catalogId === "content-2")
+        ),
     )
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const installed = editors.filter((a) => library.installed[a.id]);
@@ -902,25 +910,21 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     sort === "category" ? builtin.filter((app) => !isWorkspaceApp(app)) : builtin;
   const category = detail ? groups.find(({ items }) => items.includes(detail))?.title : undefined;
   const selected = groups.find(({ id }) => id === collection);
-  const featuredIds: readonly string[] =
-    !inStore || (!workspace.length && tab === "discover")
-      ? emptyDiscoverIds
-      : tab === "apps"
-        ? ["calendar-2", "excalidraw", "content-2", "t3"]
-        : ["t3", "excalidraw", "content-2", "photocraft", "hyperframes", "figcraft"];
+  const featuredIds: readonly string[] = !inStore
+    ? homeFeaturedIds
+    : tab === "apps"
+      ? ["calendar-2", "excalidraw"]
+      : emptyDiscoverIds;
   const promoIds = [
     ...new Set([
       ...featuredIds,
       "mail-2",
       "calendar-2",
-      "content-2",
       "photocraft",
       "figcraft",
       "hyperframes",
       "clips",
       "design",
-      "slack-2",
-      "merge-2",
       ...desktopPromoIds,
     ]),
   ];
@@ -1041,17 +1045,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             : [];
         });
   const modTiles =
-    tab === "apps" ? [] : modPromos.map((mod) => ({ kind: "mod" as const, key: mod.key, mod }));
+    tab === "mods" ? modPromos.map((mod) => ({ kind: "mod" as const, key: mod.key, mod })) : [];
   // Keep the editorial lead visible on Mods while the rest of the rail rotates.
-  const lead = tab === "mods" ? modTiles.shift() : undefined;
-  const rotating = useShuffled(
-    Array.from({ length: Math.max(appPromos.length, modTiles.length) }, (_, index) => [
-      appPromos[index],
-      modTiles[index],
-    ])
-      .flat()
-      .filter((promo) => !!promo),
-  );
+  const lead = modTiles.shift();
+  const rotating = useShuffled([...appPromos, ...modTiles]);
   const promos = mixCraft(lead ? [lead, ...rotating] : rotating, (tile) =>
     tile.kind === "mod" ? tile.mod.id : tile.id,
   );
@@ -1062,10 +1059,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     scroller.current?.scrollTo({ top: 0 });
   };
   function modPromo(mod: (typeof modPromos)[number]) {
+    const editor = editors.find((app) => app.id === mod.appId);
     return (
       <PromoCard
         key={mod.key}
-        mod
+        modIcon={
+          editor ? (
+            <AppTile app={editor} small />
+          ) : (
+            <img src={workspaceAppArtwork(mod.appId)} alt="" />
+          )
+        }
         id={mod.id}
         name={mod.name}
         pitch={mod.pitch}
@@ -1370,47 +1374,48 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ) : tab === "discover" ? (
               <>
                 {featured}
-                {discovery[0] && categorySection(discovery[0])}
-                {modPromos.length ? (
-                  <section aria-label={gt("Featured mods")} className="space-y-1">
-                    <Title>
-                      <T>Featured mods</T>
-                    </Title>
-                    <div className="grid gap-x-9 @2xl:grid-cols-2">
-                      {mixCraft(modPromos.slice(0, 6), (mod) => mod.id).map((mod) => (
-                        <div key={mod.key} className="border-b border-border/65">
-                          <ModListing
-                            name={mod.name}
-                            summary={mod.pitch}
-                            icon={<ModArtwork id={mod.id} small />}
-                            onSelect={() => viewMod(mod.search)}
-                            action={
-                              <Button
-                                size="sm-pill"
-                                variant="secondary"
-                                className="min-w-14 shrink-0"
-                                aria-label={gt("View {name}", { name: mod.name })}
-                                onClick={() => viewMod(mod.search)}
-                              >
-                                {gt("View")}
-                              </Button>
-                            }
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                ) : null}
+                <div className="space-y-8">{discovery.map(categorySection)}</div>
                 <StoreListings>
-                  {hasT3 ? (
-                    <div className="-mt-3 flex justify-end">
-                      <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
-                        {gt("View all mods")}
-                        <ChevronRightIcon />
-                      </Button>
-                    </div>
+                  {modPromos.length ? (
+                    <FeaturedRail
+                      label={gt("Popular mods")}
+                      title={gt("Popular mods")}
+                      autoplay={false}
+                      action={
+                        <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
+                          {gt("View all mods")}
+                          <ChevronRightIcon />
+                        </Button>
+                      }
+                      below={
+                        <div className="grid gap-x-9 @2xl:grid-cols-2">
+                          {mixCraft(modPromos.slice(0, 6), (mod) => mod.id).map((mod) => (
+                            <div key={mod.key} className="border-b border-border/65">
+                              <ModListing
+                                name={mod.name}
+                                summary={mod.pitch}
+                                icon={<ModArtwork id={mod.id} small />}
+                                onSelect={() => viewMod(mod.search)}
+                                action={
+                                  <Button
+                                    size="sm-pill"
+                                    variant="secondary"
+                                    className="min-w-14 shrink-0"
+                                    aria-label={gt("View {name}", { name: mod.name })}
+                                    onClick={() => viewMod(mod.search)}
+                                  >
+                                    {gt("View")}
+                                  </Button>
+                                }
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      }
+                    >
+                      {mixCraft(modPromos, (mod) => mod.id).map(modPromo)}
+                    </FeaturedRail>
                   ) : null}
-                  <div className="space-y-8">{discovery.slice(1).map(categorySection)}</div>
                 </StoreListings>
                 {hasSource ? (
                   <CommunityApps query={query} sort={appSort} actions={communityActions} />

@@ -10,15 +10,17 @@ import { hasPendingGets } from "./reviewedGetQueue";
 import { source } from "./sourceClient";
 import type { ReviewedMod } from "./useReviewedMods";
 
-export function ModReopenNotice({
-  appId,
-  items,
-  reopenRequired,
-}: {
+type Props = {
   appId: string;
   items?: readonly ReviewedMod[];
   reopenRequired?: boolean | undefined;
-}) {
+};
+
+export function ModReopenNotice(props: Props) {
+  return useModReopenNotice(props);
+}
+
+export function useModReopenNotice({ appId, items, reopenRequired }: Props) {
   const gt = useGT();
   const router = useRouter();
   const { tabs } = useLibrary();

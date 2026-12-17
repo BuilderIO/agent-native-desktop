@@ -271,7 +271,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Clips is a screen recorder for sharing walkthroughs, demos and feedback. Record what’s happening on screen as you explain it, then give teammates a link they can watch on their own time. A searchable transcript makes it easy to find a moment without replaying the entire video.",
   ),
   design: msg(
-    "Design turns a written idea, visual reference or existing HTML page into a working web prototype. Explore several directions before committing to one, then refine the result on the canvas or through conversation. The design stays in HTML so you can try it in a browser.",
+    "Build apps on an infinite canvas in Agent-Native Studio. Start with a prompt, a visual reference or an HTML page. Compare ideas side by side, then refine your app on the canvas or in chat.",
   ),
   "local-assistant-mentions": msg(
     "Type @ in a Docs comment or Team Chat thread and choose a desktop assistant. Posting the mention opens a discussion with that assistant and prepares a reply for you to review.",

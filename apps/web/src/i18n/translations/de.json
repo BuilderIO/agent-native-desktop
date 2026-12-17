@@ -3263,7 +3263,6 @@
   "36432edd4485ea02": "Die Verknüpfung mit T3 Chat konnte nicht gestartet werden.",
   "3647d568e852c86d": "Mobile Clients",
   "364d160e3fb7d011": "Der lokale Verbindungskatalog konnte nicht gespeichert werden: {cause}",
-  "36583a2a04bfddac": "Featured mods",
   "3658553aac6b9fe5": "Messwerte",
   "365e975eb7d1e4b7": "Einrichtungs-Prompt für Claude / ChatGPT kopieren",
   "365fb6b3d701d6ff": "Beziehungen",
@@ -4543,7 +4542,6 @@
   "4b3549c105c8a822": "{count, plural, one {{formatted} Zeile} other {{formatted} Zeilen}}",
   "4b397764b5592274": "Wird erstellt...",
   "4b3fc098d5a08a66": "Windows-Pfade werden nur unter Windows unterstützt.",
-  "4b3fcc177e27c8d1": "Design verwandelt eine schriftliche Idee, eine visuelle Referenz oder eine vorhandene HTML-Seite in einen funktionierenden Webprototyp. Erkunden Sie mehrere Richtungen, bevor Sie sich für eine entscheiden, und verfeinern Sie das Ergebnis dann auf der Zeichenfläche oder im Gespräch. Das Design bleibt in HTML, sodass Sie es im Browser ausprobieren können.",
   "4b45a10b734ce998": "Fahre bei OpenAI als {email} fort.",
   "4b45ac8cb8df04a4": "{count, plural, one {Versucht, eine Vorschau für {count} HTML-Seite anzuzeigen} other {Versucht, eine Vorschau für {count} HTML-Seiten anzuzeigen}}",
   "4b46043fd3700c17": "Skills im Slash-Menü anzeigen",
@@ -5464,7 +5462,6 @@
   "5bd0ec9bb1f399ed": "Einrichtung des Tastenkürzels abschließen",
   "5bda64bd514640e3": "Archiveinträge",
   "5bde91110c65afca": "{label}. In der Befehlspalette suchen.",
-  "5be9d77c88b022cb": "Featured mods",
   "5bee53e8f73ed9c6": "Der Anmeldelink konnte nicht kopiert werden.",
   "5c04103935c5510c": "Datei öffnen",
   "5c05b24be2880672": "Aufnahme",
@@ -8281,7 +8278,6 @@
   "8a6c4a16bbe525fd": "Push-Benachrichtigungen sind aktiviert, aber keine Hinweistypen ausgewählt.",
   "8a716fa4339878b4": "Z. {start} (vorher)",
   "8a7175868df6f15e": "{count, plural, one {Projekte {count}-mal aufgelistet} other {Projekte {count}-mal aufgelistet}}",
-  "8a75e2b205b09881": "Verwandle eine Idee in einen interaktiven Prototyp.",
   "8a795e9e7df9e275": "Agentenzugriff",
   "8a79c29136eccfc5": "Fragen zum Nachdenken",
   "8a7ee5752bb91550": "Kopieren fehlgeschlagen. Gib stattdessen {command} ein.",
@@ -15353,5 +15349,9 @@
   "30fa0542dba7800d": "Synchronisiere Ordner direkt zwischen Geräten.",
   "bcfa2cc4ee1b069f": "Chatte mit Modellen auf deinem Mac.",
   "3bc0954e94c01686": "Bearbeite mehrere Dateien in einer Ansicht.",
-  "49329bb9b1ba40ec": "Die letzte Änderung konnte nicht rückgängig gemacht werden. Versuche es erneut."
+  "49329bb9b1ba40ec": "Die letzte Änderung konnte nicht rückgängig gemacht werden. Versuche es erneut.",
+  "878410a57184c685": "Beliebte Mods",
+  "12266a53f6c985f1": "Erstelle Apps auf einer unendlichen Leinwand.",
+  "a84db7bed0fa5e2d": "Erstelle Apps auf einer unendlichen Leinwand in Agent-Native Studio. Beginne mit einer Beschreibung, einer Bildvorlage oder einer HTML-Seite. Vergleiche Ideen nebeneinander und verfeinere deine App auf der Leinwand oder im Chat.",
+  "7055112c72873ed9": "Zur App"
 }
