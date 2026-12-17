@@ -2398,7 +2398,11 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus":
-          void editorEditions.ensureOriginal(id!).catch(() => undefined);
+          // The original is built once, after any pending native patch refresh, so it matches
+          // the base the app will serve. A skipped or failed refresh still gets one.
+          void refreshStale(id!)
+            .then(() => (disposed ? undefined : editorEditions.ensureOriginal(id!)))
+            .catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorStock": {
           // Fetches the release build pinned for this app. A kept edition stays in use.
@@ -3034,17 +3038,34 @@ export function createSourceLauncher(
       checkingUpdate = false;
     }
   }
-  // Rebuild kept editions made against an older bundled native patch, once per launch, so
-  // they get the guest fixes this release ships. The update replays the user's edits and
-  // mods onto the new base. A failure leaves the last good edition serving, and Mods keeps
-  // offering the update.
+  // Rebuild kept editions made on an older bundled native patch, once per launch, replaying the
+  // user's edits and mods onto the new base. A failure keeps the last good edition serving and
+  // Mods keeps offering the update. Opening the app starts it early; a skipped one may run later.
+  // Resolves true when the refresh was skipped for now and may run later.
+  async function refreshStaleEdition(id: string) {
+    if (disposed) return false;
+    if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) return false;
+    if (installer.active(id) || (await builds.paused(id))) return true;
+    if (!(await editorEditions.nativeBaseChanged(id).catch(() => false)) || disposed) return false;
+    await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
+    return false;
+  }
+  const staleRefreshes = new Map<string, Promise<void>>();
+  function refreshStale(id: string) {
+    let refresh = staleRefreshes.get(id);
+    if (!refresh) {
+      refresh = refreshStaleEdition(id).then(
+        (skipped) => void (skipped && staleRefreshes.delete(id)),
+        () => void staleRefreshes.delete(id),
+      );
+      staleRefreshes.set(id, refresh);
+    }
+    return refresh;
+  }
   async function refreshStaleEditions() {
     for (const { id } of editorSourceSpecs) {
       if (disposed) return;
-      if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) continue;
-      if (installer.active(id) || (await builds.paused(id))) continue;
-      if (!(await editorEditions.nativeBaseChanged(id).catch(() => false))) continue;
-      await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
+      await refreshStale(id);
     }
   }
   // @effect-diagnostics-next-line globalTimers:off -- The launcher owns this one-shot timer and clears it on disposal.

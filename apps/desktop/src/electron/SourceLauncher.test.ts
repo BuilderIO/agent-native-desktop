@@ -155,8 +155,26 @@ vi.mock("./T3Shortcut.ts", () => ({
 vi.mock("./SourceEditions.ts", () => ({
   createSourceEditions: () => desktop,
 }));
+type EditorEditions = ReturnType<
+  typeof import("./EditorSourceEditions.ts").createEditorSourceEditions
+>;
+// Lets a test stand in for parts of the real editor editions.
+const editorHooks = vi.hoisted(() => ({
+  wrap: undefined as ((editions: EditorEditions) => EditorEditions) | undefined,
+}));
+vi.mock("./EditorSourceEditions.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./EditorSourceEditions.ts")>();
+  return {
+    ...real,
+    createEditorSourceEditions: (...args: Parameters<typeof real.createEditorSourceEditions>) => {
+      const editions = real.createEditorSourceEditions(...args);
+      return editorHooks.wrap?.(editions) ?? editions;
+    },
+  };
+});
 beforeEach(() => {
   vi.clearAllMocks();
+  editorHooks.wrap = undefined;
 });
 async function fixture(openExternal?: (url: string) => Promise<void>) {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
@@ -3353,4 +3371,106 @@ it("persists the production build pause per app and publishes a manual rebuild o
   } finally {
     await cold.dispose();
   }
+});
+
+// An Excalidraw kept on an older bundled native patch. Records the automatic update and each
+// original build, with the base the original would be built on.
+function keptOnOldNativePatch(due: boolean, update: () => Promise<void>) {
+  const id = "excalidraw";
+  const events: string[] = [];
+  let base = "old";
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    nativeBaseChanged: async (app) =>
+      app === id ? due && base === "old" : editions.nativeBaseChanged(app),
+    upgrade: async (app, automatic) => {
+      if (app !== id) return editions.upgrade(app, automatic);
+      events.push(`update ${automatic ? "automatic" : "manual"}`);
+      await update();
+      base = "new";
+    },
+    ensureOriginal: async (app) => {
+      if (app === id) events.push(`original on ${base} base`);
+      else await editions.ensureOriginal(app);
+    },
+  });
+  return { id, events };
+}
+
+it("builds the original only after a pending native patch update, on the new base", async () => {
+  let finish = () => {};
+  const kept = keptOnOldNativePatch(true, () => new Promise<void>((done) => (finish = done)));
+  await using app = await fixture();
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic"]));
+  await app.handle({ action: "editorStatus", id: kept.id });
+  expect(kept.events).toEqual(["update automatic"]);
+  finish();
+  await vi.waitFor(() =>
+    expect(kept.events).toEqual([
+      "update automatic",
+      "original on new base",
+      "original on new base",
+    ]),
+  );
+  // The update runs once per launch.
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toHaveLength(4));
+  expect(kept.events.slice(1)).toEqual(Array(3).fill("original on new base"));
+});
+
+it("builds the original right away when no native patch update is due", async () => {
+  const kept = keptOnOldNativePatch(false, async () => {});
+  await using app = await fixture();
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["original on old base"]));
+});
+
+it("still builds the original when the native patch update fails, as for unsaved edits", async () => {
+  const kept = keptOnOldNativePatch(true, async () => {
+    throw new Error("Save or discard your edits first.");
+  });
+  await using app = await fixture();
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic", "original on old base"]));
+});
+
+it("builds the original while automatic builds are paused and updates once they resume", async () => {
+  const kept = keptOnOldNativePatch(true, async () => {});
+  await using app = await fixture();
+  const decode = Schema.decodeUnknownSync(sourceRequest);
+  const build = (command: string) => decode({ action: "productionBuild", id: kept.id, command });
+  await app.handle(build("pause"));
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["original on old base"]));
+  await app.handle(build("resume"));
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() =>
+    expect(kept.events).toEqual([
+      "original on old base",
+      "update automatic",
+      "original on new base",
+    ]),
+  );
+});
+
+it("builds no original once Desktop closes during a pending native patch update", async () => {
+  let stop = () => {};
+  const kept = keptOnOldNativePatch(
+    true,
+    () =>
+      new Promise<void>(
+        (_, fail) => (stop = () => fail(new Error("Desktop closed during the build."))),
+      ),
+  );
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "quit-"));
+  const app = createSourceLauncher(root.path);
+  await app.handle({ action: "editorStatus", id: kept.id });
+  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic"]));
+  const closing = app.dispose();
+  stop();
+  await closing;
+  // Let the stopped update's continuation run before checking that it started nothing.
+  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+  expect(kept.events).toEqual(["update automatic"]);
 });
