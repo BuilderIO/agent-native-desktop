@@ -13,6 +13,7 @@ import { trackLocalModRefresh } from "./localModRefresh";
 import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
+import { connectPhotocraftDirty, isPhotocraftEditor } from "./photocraftDirty";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { msg } from "gt-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -306,6 +307,12 @@ export function EditorFrame({
     if (!load || !guest || !local || !unified) return;
     return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId));
   }, [load, local, origin, unified, editorId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the dirty-state probe to the loaded PhotoCraft iframe and detach it without reloading the editor
+  useLayoutEffect(() => {
+    const guestOrigin = originOf(url);
+    if (!load || !frame.current || !isPhotocraftEditor(editorId) || !guestOrigin) return;
+    return connectPhotocraftDirty(window, frame.current, guestOrigin);
+  }, [load, editorId, url]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only the clipped visible container rect so unified FigCraft never leaks top shell chrome.
   useLayoutEffect(() => {
     if (!visible) return;
