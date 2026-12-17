@@ -854,7 +854,10 @@ function installDrawing(origin: string, url: string) {
   // Use only relationships within the requested batch. Excalidraw remaps these
   // temporary ids and creates both sides of each binding in the same paste.
   function drawingElements(elements: Batch) {
-    const nodes = elements.filter((e) => e.type === "rectangle" || e.type === "ellipse");
+    const nodes = elements.filter(
+      (e) => e.type === "rectangle" || e.type === "ellipse" || e.type === "diamond",
+    );
+    const filled = elements.filter((e) => e.type === "triangle" || nodes.includes(e));
     const connections = new Map<Item, { start: { id: string }; end: { id: string } }>();
     const ids = new Map<Item, string>();
     const reference = (node: Item) => {
@@ -959,9 +962,15 @@ function installDrawing(origin: string, url: string) {
     const shapeBehind = (text: Item) => {
       const cx = text.x + text.width / 2;
       const cy = text.y + text.height / 2;
-      return nodes.findLast(
-        (n) => cx >= n.x && cx <= n.x + n.width && cy >= n.y && cy <= n.y + n.height,
-      );
+      return filled.findLast((n) => {
+        const dx = Math.abs(cx - n.x - n.width / 2);
+        const dy = cy - n.y;
+        if (dy < 0 || dy > n.height || dx > n.width / 2) return false;
+        if (n.type === "triangle") return dx <= (dy / n.height) * (n.width / 2);
+        if (n.type === "diamond")
+          return dx / (n.width / 2) + Math.abs(dy - n.height / 2) / (n.height / 2) <= 1;
+        return true;
+      });
     };
     const textStyle = (item: Item, fill = shapeBehind(item)?.color) => ({
       text: item.text,
@@ -996,6 +1005,23 @@ function installDrawing(origin: string, url: string) {
           };
         }
         if (type === "text") return { ...base, ...textStyle(element) };
+        if (type === "triangle") {
+          return {
+            ...base,
+            type: "line",
+            polygon: true,
+            width,
+            height,
+            backgroundColor: color,
+            fillStyle: "solid",
+            points: [
+              [width / 2, 0],
+              [width, height],
+              [0, height],
+              [width / 2, 0],
+            ],
+          };
+        }
         const label = labels.get(element);
         return {
           ...base,

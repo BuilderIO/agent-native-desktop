@@ -179,7 +179,11 @@ export async function createVisibleContent(
   if (!bridge || !bridge.canvas || !bridge.grant) return false;
   if (
     id !== "excalidraw" &&
-    (input.placement || input.elements.some((element) => element.type === "arrow"))
+    (input.placement ||
+      input.elements.some(
+        (element) =>
+          element.type === "arrow" || element.type === "diamond" || element.type === "triangle",
+      ))
   )
     return false;
   const groups = groupFrames(input.elements);
