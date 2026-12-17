@@ -111,7 +111,7 @@ it.each(["slow", "failed"])(
       await screen.rerender(view("home"));
       delay = true;
       await screen.rerender(view("mods"));
-      await expect.element(button("Refresh T3 mods")).toBeVisible();
+      await expect.element(button("Refresh T3 Code mods")).toBeVisible();
       await expect
         .element(screen.getByRole("progressbar", { name: "Installing… Inbox" }))
         .toBeVisible();
@@ -121,16 +121,16 @@ it.each(["slow", "failed"])(
       await filter("Squoosh");
       await expect.element(button("Get Batch compression")).toBeEnabled();
       await expect.element(login).not.toBeInTheDocument();
-      await filter("Mail");
+      await filter("Agent-Native Mail");
       await expect.element(login).toBeVisible();
-      await filter("T3");
+      await filter("T3 Code");
       await expect.element(login).not.toBeInTheDocument();
       await expect.element(button("Cancel Inbox")).toBeVisible();
       if (mode === "failed") {
-        const failure = screen.getByText(/Could not load T3 mods/);
+        const failure = screen.getByText(/Could not load T3 Code mods/);
         await expect.element(failure).toBeVisible();
         delay = false;
-        await button("Refresh T3 mods").click();
+        await button("Refresh T3 Code mods").click();
         await expect.element(failure).not.toBeInTheDocument();
         await expect.element(button("Cancel Inbox")).toBeVisible();
       }

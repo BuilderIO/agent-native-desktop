@@ -53,6 +53,7 @@ import {
 } from "../launcher/editorBridge";
 import {
   AppAcquireRequest,
+  ChatTabsRequest,
   AppImportRequest,
   EditorApplySourceRequest,
   EditorPrepareSourceRequest,
@@ -67,6 +68,8 @@ import {
   WorkspaceAppPaneInput,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { runChatTabAction } from "../chat/chatTabControl";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
@@ -77,6 +80,7 @@ import { previewEnvironment } from "~/state/preview";
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
+    ChatTabsRequest,
     AppImportRequest,
     EditorContentRequest,
     EditorSelectionRequest,
@@ -228,6 +232,19 @@ export function WorkspaceAppAutomation({
               response = isVisible(request.threadId)
                 ? await acquireById(input.app, input.action)
                 : { status: "unavailable" };
+            } else if (input.operation === "tabs") {
+              response = isVisible(request.threadId)
+                ? await runChatTabAction(
+                    scopedThreadKey(scopeThreadRef(environmentId, request.threadId as ThreadId)),
+                    input,
+                  )
+                : {
+                    status: "unavailable",
+                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                    message: "This chat is not visible.",
+                    activeId: null,
+                    tabs: [],
+                  };
             } else if (input.operation === "importGithubApp") {
               response = isVisible(request.threadId)
                 ? await new Promise((settle) => {

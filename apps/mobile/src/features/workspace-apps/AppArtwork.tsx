@@ -1,3 +1,4 @@
+import { connectedAppArtwork } from "@agent-native/shell/workspaceArtwork";
 import { Image } from "expo-image";
 
 import { AppGlyph } from "./AppGlyph";
@@ -9,7 +10,11 @@ export function AppArtwork(props: {
   readonly icon?: string;
   readonly size: number;
 }) {
-  const source = launcherArtwork[props.id];
+  const separator = props.id.indexOf(":");
+  const source =
+    separator < 0
+      ? launcherArtwork[props.id]
+      : connectedAppArtwork(props.icon, props.id.slice(separator + 1));
   if (!source) {
     return (
       <AppGlyph

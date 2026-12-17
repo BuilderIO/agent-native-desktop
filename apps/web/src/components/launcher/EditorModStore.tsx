@@ -78,7 +78,7 @@ export function EditorModStore(props: Props) {
       ? [
           {
             id: "original-tabs" as const,
-            name: gt("Use Agent Native tabs"),
+            name: gt("Use Agent-Native tabs"),
             summary: gt("Open each file in a tab at the top of the launcher."),
             inverted: true,
           },

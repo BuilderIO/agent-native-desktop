@@ -45,7 +45,7 @@ function setup(props: { onOpenHere?: () => void } = {}) {
 
 it("says where the app is and that chat still works", async () => {
   await using _view = await setup();
-  await expect.element(page.getByText("T3 is open in a separate window")).toBeVisible();
+  await expect.element(page.getByText("T3 Code is open in a separate window")).toBeVisible();
   await expect.element(page.getByText("You can still chat with it here.")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Open here" })).not.toBeInTheDocument();
 });
