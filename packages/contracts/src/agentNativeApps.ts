@@ -449,7 +449,7 @@ const LABEL_EXAMPLE = JSON.stringify({
 });
 
 const CanvasElement = Schema.Struct({
-  type: Schema.Literals(["rectangle", "ellipse", "text", "arrow", "frame"]),
+  type: Schema.Literals(["rectangle", "ellipse", "diamond", "triangle", "text", "arrow", "frame"]),
   name: EditorSelectionEdit.fields.name,
   imageRef: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
   x: CanvasPosition,
@@ -482,7 +482,7 @@ const CanvasElement = Schema.Struct({
 export const EditorContent = Schema.Struct({
   placement: Schema.optionalKey(
     Schema.Struct({
-      anchor: Schema.Literals(["arrow", "rectangle", "ellipse"]),
+      anchor: Schema.Literals(["arrow", "rectangle", "ellipse", "diamond", "triangle"]),
       side: Schema.Literals(["above", "below", "left", "right"]),
     }),
   ),
@@ -511,6 +511,8 @@ export const EditorContent = Schema.Struct({
             (!frame || (item.type !== "rectangle" && item.type !== "ellipse"))
           )
             return "An imageRef needs a rectangle or ellipse inside a FigCraft frame.";
+          if ((item.type === "diamond" || item.type === "triangle") && items[0]?.type === "frame")
+            return `A ${item.type} is only for Excalidraw drawings. Remove the frame. ${DRAWING_HINT}`;
           if (item.type === "frame") {
             if (!frame && item !== items[0])
               return `Move the frame to the start of the batch. ${SCREEN_HINT} ${DRAWING_HINT}`;

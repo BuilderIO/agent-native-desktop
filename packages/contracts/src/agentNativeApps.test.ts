@@ -123,3 +123,13 @@ it("says why a drawing batch was rejected, so the next call can differ", () => {
 
   expect(() => decode({ target, elements: [box, arrow] })).not.toThrow();
 });
+
+it("accepts diamonds and triangles in a drawing but not beside a FigCraft frame", () => {
+  const decode = Schema.decodeUnknownSync(EditorContent);
+  const target = "12345678-abcd-4000-8012-123456789012";
+  const shape = (type: string) => ({ type, x: 0, y: 0, width: 80, height: 60, color: "#a5d8ff" });
+  const shapes = ["rectangle", "ellipse", "diamond", "triangle"].map(shape);
+  expect(decode({ target, elements: shapes }).elements).toHaveLength(4);
+  const frame = { ...shape("frame"), name: "Home", width: 400, height: 300 };
+  expect(() => decode({ target, elements: [frame, shape("diamond")] })).toThrow();
+});
