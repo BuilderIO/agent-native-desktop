@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { EllipsisIcon, EyeIcon, PanelLeftIcon, RotateCcwIcon, SaveIcon } from "lucide-react";
+import { EllipsisIcon, PanelLeftIcon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -9,8 +9,8 @@ import { setEditor, toggleEditorChat, useLibrary } from "./library";
 import { localWebEdit, localWebEditWorkspace, type LocalWebEditState } from "./localWebClient";
 import { useSourceChat } from "./useSourceChat";
 
-// Change a local web app from a prompt. The agent edits files in its own folder, and the app only
-// shows them after the person previews them. Save keeps them and undo brings the last save back.
+// Change a local web app from a prompt. The agent edits files in its own folder and the app applies
+// them when the turn ends. Discard drops edits that are not applied, and undo brings the last save back.
 export function LocalWebEditMenu({
   appId,
   name,
@@ -60,33 +60,24 @@ export function LocalWebEditMenu({
   async function edit() {
     if (attached) return toggleEditorChat();
     const { workspace, prompt } = await localWebEditWorkspace(appId);
+    // The agent's finished edits are applied by the same source-chat steps as every edited app.
     await chat(workspace, prompt);
-    setEditor(appId, true);
+    setEditor(appId, true, { source: workspace });
   }
 
-  // Keep the same tab until the change is on the host, then reopen it so the app shows the result.
-  function step(kind: "Preview" | "Keep" | "Discard" | "Rollback", failure: string) {
+  function step(kind: "Discard" | "Rollback", failure: string) {
     return run(async () => {
-      if (
-        kind === "Discard" &&
-        !(await requestConfirmDialog(gt("Discard changes and restore the saved app?"), {
-          variant: "destructive",
-        }))
-      )
-        return;
-      if (
-        kind === "Rollback" &&
-        !(await requestConfirmDialog(gt("Restore the previous version of {name}?", { name }), {
-          variant: "destructive",
-        }))
-      )
-        return;
+      const question =
+        kind === "Discard"
+          ? gt("Discard changes and restore the saved app?")
+          : gt("Restore the previous version of {name}?", { name });
+      if (!(await requestConfirmDialog(question, { variant: "destructive" }))) return;
       setState(await localWebEdit(appId, kind));
-      if (kind !== "Keep") await reload();
+      // A restored version changes what the app shows. Discarded edits were never shown.
+      if (kind === "Rollback") await reload();
     }, failure);
   }
 
-  const idle = !state?.changed && !state?.previewing;
   return (
     visible &&
     actionsHost &&
@@ -113,30 +104,9 @@ export function LocalWebEditMenu({
               <PanelLeftIcon />
               {attached ? gt("Hide chat") : gt("Edit with agent")}
             </MenuItem>
-            <MenuItem
-              disabled={!state?.changed}
-              onClick={() =>
-                void step(
-                  "Preview",
-                  gt("Couldn’t finish this step. Try again or review your changes."),
-                )
-              }
-            >
-              <EyeIcon />
-              {gt("Preview")}
-            </MenuItem>
-            <MenuItem
-              disabled={!state?.previewing || state.changed}
-              onClick={() =>
-                void step("Keep", gt("Could not save this version. Preview your changes again."))
-              }
-            >
-              <SaveIcon />
-              {gt("Save changes")}
-            </MenuItem>
             <MenuSeparator />
             <MenuItem
-              disabled={idle}
+              disabled={!state?.changed}
               onClick={() =>
                 void step(
                   "Discard",
@@ -148,7 +118,7 @@ export function LocalWebEditMenu({
               {gt("Discard changes")}
             </MenuItem>
             <MenuItem
-              disabled={!state?.canUndo || !idle}
+              disabled={!state?.canUndo || state.changed}
               onClick={() =>
                 void step(
                   "Rollback",

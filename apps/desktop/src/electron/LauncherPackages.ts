@@ -16,7 +16,9 @@ import {
 import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
+import { framePaintScript } from "@t3tools/shared/framePaint";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
+import { editorAgentScript } from "./EditorAgentGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import {
   listBundledExcalidrawAssistantFonts,
@@ -1067,7 +1069,9 @@ export function createLauncherPackages(
         else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =
           editorStylesScript(origin) +
+          framePaintScript(origin) +
           theme +
+          (app ? editorAgentScript(url, app, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;

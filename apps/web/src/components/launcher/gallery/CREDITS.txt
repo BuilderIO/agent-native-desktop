@@ -1257,3 +1257,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Syncthing (MPL-2.0), copyright (c) the Syncthing Authors. Syncthing is a trademark of its authors.
+The Store icon is original Agent Native artwork (a folder with exchange arrows). It does not use the
+Syncthing logo, which its maintainers ask commercial apps to avoid.
+Agent Native downloads and runs the published release binary unchanged: https://github.com/syncthing/syncthing/releases/tag/v2.2.0
+The Source Code Form of Syncthing is available at https://github.com/syncthing/syncthing/tree/v2.2.0 and its license text at
+https://github.com/syncthing/syncthing/blob/v2.2.0/LICENSE

@@ -83,9 +83,14 @@ export function useEditorChat(id: string | undefined, figcraftDocument: number |
         current.figcraftDocument !== figcraftDocument) ||
       (key && current.key && current.key !== key)
     ) {
-      attached.current = null;
+      // A copy opens on Home once, where its conversation starts. Hiding and showing the chat
+      // clears the binding, and bouncing to Home on each return never settled.
+      const first = !conversations.has(id);
+      const chats = conversations.get(id) ?? new Map<string, ThreadRouteTarget>();
+      conversations.set(id, chats);
+      attached.current = { id, chats, key, environment, figcraftDocument };
       setEditor(id);
-      void router.navigate({ to: "/", search: {}, replace: true });
+      if (first || current) void router.navigate({ to: "/", search: {}, replace: true });
       return;
     }
     if (current.key === null) current.key = key;
