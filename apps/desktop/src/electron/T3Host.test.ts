@@ -412,6 +412,7 @@ it("upgrades cleanly while preserving user data and falls back to the verified p
     download.mockResolvedValueOnce(new Response(new Uint8Array(v2.tarball)));
     const url2 = await host2.open();
     expect(url2).toContain("#token=0.1.16");
+    expect(new URL(url2).origin).toBe(new URL(url1).origin);
     expect(host2.activeVersion()).toBe("0.1.16");
     expect(await NodeFSP.readFile(userSettings, "utf8")).toBe('{"theme":"dark"}');
     expect(await NodeFSP.readFile(userNote, "utf8")).toBe("important user work");
@@ -437,6 +438,7 @@ it("upgrades cleanly while preserving user data and falls back to the verified p
     download.mockResolvedValueOnce(new Response(new Uint8Array(v3Broken.tarball)));
     const fallbackUrl2 = await host3Crash.open(keptClient);
     expect(fallbackUrl2).toContain("#token=0.1.16-kept");
+    expect(new URL(fallbackUrl2).origin).toBe(new URL(url1).origin);
     expect(host3Crash.activeVersion()).toBe("0.1.16");
     expect(await NodeFSP.readFile(userSettings, "utf8")).toBe('{"theme":"dark"}');
     expect(await NodeFSP.readFile(userNote, "utf8")).toBe("important user work");

@@ -54,7 +54,12 @@ const mocks = await vi.hoisted(async () => {
     webContents = Object.assign(this.events, {
       send: vi.fn(),
       setWindowOpenHandler: vi.fn<Electron.WebContents["setWindowOpenHandler"]>(),
-      session: { fetch, setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn() },
+      session: {
+        fetch,
+        clearStorageData: vi.fn(async () => {}),
+        setPermissionCheckHandler: vi.fn(),
+        setPermissionRequestHandler: vi.fn(),
+      },
       getZoomFactor: () => 1.25,
       loadURL: vi.fn(async (target: string) => {
         this.url = target;
@@ -81,6 +86,14 @@ const mocks = await vi.hoisted(async () => {
       off: vi.fn(),
     },
     session: {
+      fromPath: vi.fn((_path: string) => ({
+        setPermissionCheckHandler: vi.fn(),
+        setPermissionRequestHandler: vi.fn(),
+        on: vi.fn(),
+        off: vi.fn(),
+        clearCache: vi.fn(async () => {}),
+        webRequest: { onBeforeRequest: vi.fn(), onBeforeSendHeaders: vi.fn() },
+      })),
       fromPartition: () => ({
         setPermissionCheckHandler: vi.fn(),
         setPermissionRequestHandler: vi.fn(),
@@ -110,9 +123,49 @@ function setup() {
   mocks.mounted.mockReset().mockResolvedValue(true);
   mocks.entry.mockReset();
   mocks.fetch.mockReset().mockImplementation(async () => Response.json({ authenticated: true }));
-  const t3 = createT3View({ bind: async () => {} });
+  const t3 = createT3View({ bind: async () => {} }, "/fixture/t3-host/electron");
   return { ...t3, [Symbol.dispose]: t3.dispose };
 }
+
+it("allows attachment previews only from the current T3 origin in the saved profile", async () => {
+  using t3 = setup();
+  await t3.load(url);
+  const session = mocks.electron.session.fromPath.mock.results.at(-1)!;
+  if (session.type !== "return") throw new Error("Missing saved profile");
+  const guard = session.value.webRequest.onBeforeRequest.mock.calls.at(-1)![0] as (
+    request: { url: string; method: string; resourceType: string },
+    answer: (response: { cancel: boolean }) => void,
+  ) => void;
+  for (const [port, cancel] of [
+    [4000, false],
+    [4001, true],
+  ] as const) {
+    const answer = vi.fn();
+    guard(
+      { url: `blob:http://127.0.0.1:${port}/attachment`, method: "GET", resourceType: "image" },
+      answer,
+    );
+    expect(answer).toHaveBeenCalledWith({ cancel });
+  }
+});
+
+it("keeps the T3 browser profile across edition changes and resets only transient authentication", async () => {
+  mocks.electron.session.fromPath.mockClear();
+  using t3 = setup();
+  t3.bounds(owner, rect);
+  await t3.load(url);
+  await t3.load(url.replace("fixture", "next"));
+  expect(mocks.electron.session.fromPath.mock.calls).toEqual([
+    ["/fixture/t3-host/electron"],
+    ["/fixture/t3-host/electron"],
+  ]);
+  const [view] = mocks.owner.contentView.children;
+  await t3.load(url.replace("fixture", "preview"), undefined, { preview: true });
+  expect(mocks.electron.session.fromPath).toHaveBeenCalledTimes(2);
+  expect(view!.webContents.session.clearStorageData).toHaveBeenCalledWith({
+    storages: ["cookies", "serviceworkers", "cachestorage"],
+  });
+});
 
 it("rejects a stale document after a successful navigation and accepts the matching entry on retry", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
@@ -229,7 +282,7 @@ it("keeps one live guest across standalone activation, zoomed embedding and moda
 
 it("lets the previous T3 document finish its draft write before binding the next edition", async () => {
   const bind = vi.fn(async () => {});
-  const t3 = createT3View({ bind });
+  const t3 = createT3View({ bind }, "/fixture/t3-host/electron");
   t3.bounds(owner, rect);
   await t3.load(url);
   const [old] = mocks.owner.contentView.children;
@@ -351,9 +404,9 @@ it("never replays pairing on denial", async () => {
   using t3 = setup();
   mocks.fetch.mockResolvedValueOnce(Response.json({ authenticated: false }));
   const propose = vi.fn();
-  await expect(t3.load(url, undefined, { authorized: () => true, propose })).rejects.toThrow(
-    "Unable to open local T3",
-  );
+  await expect(
+    t3.load(url, undefined, { recovery: { authorized: () => true, propose } }),
+  ).rejects.toThrow("Unable to open local T3");
   expect(mocks.fetch).toHaveBeenCalledTimes(1);
   expect(mocks.navigate).not.toHaveBeenCalled();
   expect(propose).not.toHaveBeenCalled();

@@ -16,8 +16,12 @@ import { hostAppearance, type GuestTheme } from "./T3Appearance.ts";
 import type { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createT3GuestPreview } from "./T3GuestPreview.ts";
 
-function createGuest(origin: string) {
-  const tab = createLocalTab(origin, NodePath.join(__dirname, "t3-appearance-preload.cjs"));
+function createGuest(origin: string, storage: string | undefined) {
+  const tab = createLocalTab(
+    origin,
+    NodePath.join(__dirname, "t3-appearance-preload.cjs"),
+    storage ? { storage, headers: {} } : undefined,
+  );
   const contents = tab.view.webContents;
   configureGuestWrites(contents, origin);
   contents.setWindowOpenHandler(({ url }) => {
@@ -51,7 +55,10 @@ async function pair(
     throw new Error("T3 pairing failed.");
 }
 
-export function createT3View(appearance: Pick<ReturnType<typeof createT3AppearanceStore>, "bind">) {
+export function createT3View(
+  appearance: Pick<ReturnType<typeof createT3AppearanceStore>, "bind">,
+  storage: string,
+) {
   let guest:
     | {
         url: string;
@@ -120,7 +127,14 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
 
   return {
     closeForReopen: closeGuest,
-    async load(url: string, expectedClient?: string, recovery?: GuestRecovery): Promise<void> {
+    async load(
+      url: string,
+      expectedClient?: string,
+      {
+        recovery,
+        preview: temporary = false,
+      }: { recovery?: GuestRecovery; preview?: boolean } = {},
+    ): Promise<void> {
       if (disposed) throw new Error("T3 view is closed.");
       const origin = localAppOrigin(url);
       const parsed = URL.parse(url);
@@ -133,7 +147,7 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         if (!(await closeGuest()) || disposed) throw new Error("Unable to close local T3.");
       }
       const opening = new AbortController();
-      const tab = createGuest(origin);
+      const tab = createGuest(origin, temporary ? undefined : storage);
       const { view } = tab;
       preview.bind(view.webContents, origin);
       // Chromium resets the guest's zoom when the first document commits.
@@ -149,6 +163,13 @@ export function createT3View(appearance: Pick<ReturnType<typeof createT3Appearan
         .then(async () => {
           if (guest?.tab.view !== view || view.webContents.isDestroyed()) return;
           const { signal } = opening;
+          // Keep IndexedDB and local storage, but never reuse another server's browser session.
+          await tab.ready;
+          if (!temporary)
+            await view.webContents.session.clearStorageData({
+              storages: ["cookies", "serviceworkers", "cachestorage"],
+            });
+          signal.throwIfAborted();
           await pair(view.webContents, origin, credential, signal);
           let expectedEntry: string | undefined;
           if (expectedClient) {
