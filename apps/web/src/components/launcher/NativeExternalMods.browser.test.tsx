@@ -1,6 +1,7 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 
@@ -117,11 +118,12 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
   const getMod = screen.getByRole("button", { name: "Get Focused editor defaults" });
   await getMod.click();
   await expect
-    .element(screen.getByRole("button", { name: "Remove Focused editor defaults" }))
+    .element(screen.getByRole("button", { name: "Manage Focused editor defaults" }))
     .toBeEnabled();
   expect(rememberNativeInstall).toHaveBeenCalledWith("zed", "1.33.0");
 
-  await screen.getByRole("button", { name: "Remove Focused editor defaults" }).click();
+  await screen.getByRole("button", { name: "Manage Focused editor defaults" }).click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   await expect.element(getMod).toBeEnabled();
 
   await screen.getByRole("button", { name: "Customize with a prompt" }).click();
