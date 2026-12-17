@@ -1,0 +1,343 @@
+import * as DateTime from "effect/DateTime";
+import { firstPartyAppName } from "@agent-native/shell/appNames";
+import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import {
+  editorSourceSpecs,
+  isSourceEditableEditor,
+  univerStoreEnabled,
+} from "@agent-native/shell/editorSources";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { isLocalWebEditable } from "@t3tools/shared/localWebApps";
+
+export interface StoreApp {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly tagline: string;
+  readonly mods: readonly string[];
+}
+
+export interface GitHubCandidate {
+  readonly repo: string;
+  readonly stars: number;
+  readonly license: string | null;
+  readonly pushedAt: string;
+  readonly description: string;
+  readonly importHint: string;
+}
+
+// Mirrors apps/web/src/components/launcher/{storeHidden,LauncherHome}.ts so hidden apps stay out of chat discovery.
+const HIDDEN_STORE_IDS: ReadonlySet<string> = new Set([
+  "slack-2",
+  "tasks-2",
+  "merge-2",
+  "content-2",
+  "dispatch",
+  "t3",
+]);
+
+const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline: string]>> = {
+  "mail-2": ["Communication", "Fully customizable email that syncs with Gmail."],
+  "calendar-2": ["Productivity", "Fully customizable calendar that syncs with Google Calendar."],
+  clips: ["Communication", "Record your screen and share a walkthrough."],
+  design: ["Design", "Build apps on an infinite canvas."],
+  "forms-2": ["Data", "Build a form for a survey, signup or request."],
+};
+
+const workspaceMods: Readonly<Record<string, readonly string[]>> = {
+  "mail-2": [
+    "Priority Inbox: See the conversations that need your attention first.",
+    "Split Reading Pane: Keep your inbox list open on the left while reading an email.",
+    "Docked Compose: Keep your inbox in view while writing a new message.",
+    "Unanswered questions: Check every question in a message before you reply.",
+  ],
+  "calendar-2": [
+    "Focus Blocks: Find two-hour openings and review a focus block before saving it.",
+    "Pre-Meeting Briefs: Generate a private prep brief directly from a calendar event.",
+    "Conflict Preview: See overlapping events and preview a new time before you save.",
+  ],
+};
+
+type BaseStoreApp = Omit<StoreApp, "mods">;
+
+const toBaseApps = (
+  rows: ReadonlyArray<readonly [string, string, string, string]>,
+): readonly BaseStoreApp[] =>
+  rows.map(([id, name, category, tagline]) => ({ id, name, category, tagline }));
+
+// English copy for live non-ArtCraft Store listings. Gated/retired/bookmark-only apps stay excluded.
+const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
+  ["excalidraw", "Excalidraw", "Drawing", "Sketch diagrams and whiteboards."],
+  [
+    "appflowy",
+    "AppFlowy",
+    "Documents",
+    "Write and organize notes and docs on this Mac. No account needed.",
+  ],
+  [
+    "dbeaver",
+    "DBeaver",
+    "Developer tools",
+    "Browse and query databases, and ask an assistant about selected SQL.",
+  ],
+  ["hyperframes", "HyperFrames", "Video", "Edit a video on a timeline and preview it locally."],
+  [
+    "plannotator",
+    "Plannotator",
+    "Developer tools",
+    "Review a local Markdown plan and copy your notes.",
+  ],
+  [
+    "posthog",
+    "PostHog",
+    "Analytics",
+    "Explore product analytics and dashboards from your PostHog Cloud project.",
+  ],
+  [
+    "opencode",
+    "OpenCode",
+    "Developer tools",
+    "Connect your own AI provider and let OpenCode work on a local project.",
+  ],
+  [
+    "super-productivity",
+    "Super Productivity",
+    "Productivity",
+    "Plan tasks, block out time and track what you finish.",
+  ],
+  ["squoosh", "Squoosh", "Photography", "Compress images and compare quality side by side."],
+  ["drawdb", "drawDB", "Developer tools", "Model database tables and generate SQL from a diagram."],
+  [
+    "mermaid",
+    "Mermaid Live Editor",
+    "Diagrams",
+    "Turn text into flowcharts and sequence diagrams.",
+  ],
+  ["jsoncrack", "JSON Crack", "Data", "Explore JSON as an interactive graph."],
+  ["stackedit", "StackEdit", "Writing", "Write Markdown with a live preview."],
+  ["svgedit", "SVG-Edit", "Drawing", "Draw vector icons and edit SVG files."],
+  ["jspaint", "JS Paint", "Drawing", "Paint with pixel brushes and a classic toolbox."],
+  ["graphviz", "Graphviz Online", "Diagrams", "Render DOT graphs and export diagrams."],
+]);
+
+const gatedLocalWebApps: readonly BaseStoreApp[] = toBaseApps([
+  [
+    "memos",
+    "Memos",
+    "Productivity",
+    "Capture quick notes and thoughts in a private notebook on this Mac.",
+  ],
+  [
+    "code-server",
+    "Code OSS",
+    "Developer tools",
+    "Edit a local project in Code OSS with Open VSX extensions and a private profile.",
+  ],
+  [
+    "syncthing",
+    "Syncthing",
+    "Productivity",
+    "Keep folders in step with your other devices, privately.",
+  ],
+  [
+    "openclaw",
+    "OpenClaw",
+    "Developer tools",
+    "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
+  ],
+  [
+    "open-webui",
+    "Open WebUI",
+    "Productivity",
+    "Chat with AI models you connect, in a private workspace on this Mac.",
+  ],
+  ["comfyui", "ComfyUI", "Design", "Build image workflows from nodes, running on this Mac."],
+]).filter((app) => isLocalWebEditable(app.id));
+
+const univerStoreApps: readonly BaseStoreApp[] = univerStoreEnabled
+  ? toBaseApps([
+      [
+        "univer",
+        "Univer Sheets",
+        "Spreadsheets",
+        "Build spreadsheets that save on this Mac and ask your agent about selected cells.",
+      ],
+    ])
+  : [];
+
+const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps ?? []).flatMap(
+  (app) => {
+    const id = app.catalogId;
+    if (!id || HIDDEN_STORE_IDS.has(id)) return [];
+    const meta = workspaceMeta[id];
+    const [category, tagline] = meta ?? ["Workspace", app.description ?? ""];
+    return [{ id, name: firstPartyAppName(id, app.displayName), category, tagline }];
+  },
+);
+
+const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
+  .filter(
+    (app) => !HIDDEN_STORE_IDS.has(app.id) && Boolean(app.web || isSourceEditableEditor(app.id)),
+  )
+  .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
+
+function modsFor(id: string): readonly string[] {
+  const seen = new Set<string>();
+  const mods: string[] = [];
+  const add = (title: string, summary: string) => {
+    const key = title.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    mods.push(`${title}: ${summary}`);
+  };
+  for (const pkg of Object.values(sourcePackages)) {
+    if (pkg.manifest.app === id) add(pkg.manifest.title, pkg.manifest.summary);
+  }
+  const spec = editorSourceSpecs.find((entry) => entry.id === id);
+  for (const patch of spec?.additionalReviewedPatches ?? []) {
+    add(patch.name, patch.description);
+  }
+  for (const mod of workspaceMods[id] ?? []) {
+    const [title = mod, ...rest] = mod.split(": ");
+    add(title, rest.join(": "));
+  }
+  return mods;
+}
+
+const dedupedBaseApps: BaseStoreApp[] = [];
+const seenIds = new Set<string>();
+for (const app of [
+  ...liveArtcraftApps,
+  ...curatedExtraApps,
+  ...univerStoreApps,
+  ...gatedLocalWebApps,
+  ...liveWorkspaceApps,
+]) {
+  if (HIDDEN_STORE_IDS.has(app.id) || seenIds.has(app.id)) continue;
+  seenIds.add(app.id);
+  dedupedBaseApps.push(app);
+}
+
+const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
+  ...app,
+  mods: modsFor(app.id),
+}));
+
+// Plain words people use for a job that the tagline words do not cover.
+const synonyms: Readonly<Record<string, string>> = {
+  psd: "photo image edit photoshop",
+  photoshop: "photo image edit",
+  word: "docx document write",
+  docx: "document write",
+  pdf: "document",
+  excel: "xlsx spreadsheet formulas",
+  spreadsheet: "xlsx formulas",
+  diagram: "diagrams flowchart whiteboard sketch",
+  notes: "note markdown write",
+  slides: "presentation deck",
+  figma: "design interface prototype",
+  sql: "database tables query",
+  gmail: "email mail inbox",
+};
+
+const STOP_WORDS: ReadonlySet<string> = new Set([
+  "a",
+  "an",
+  "the",
+  "for",
+  "to",
+  "of",
+  "in",
+  "on",
+  "with",
+  "and",
+  "or",
+  "my",
+  "me",
+  "i",
+  "app",
+  "apps",
+  "tool",
+  "tools",
+  "mod",
+  "mods",
+  "store",
+]);
+
+const tokens = (text: string) => text.toLowerCase().match(/[a-z0-9.+#]+/g) ?? [];
+
+const tokenMatches = (haystack: readonly string[], word: string) =>
+  haystack.some((token) =>
+    word.length <= 2 ? token === word : token === word || token.startsWith(word),
+  );
+
+export function searchStoreApps(query: string | undefined, category: string | undefined) {
+  const wanted = category?.trim().toLowerCase();
+  const pool = wanted
+    ? storeApps.filter((app) => app.category.toLowerCase() === wanted)
+    : storeApps;
+  const raw = tokens(query ?? "");
+  if (raw.length === 0) return pool;
+  const meaningful = raw.filter((word) => !STOP_WORDS.has(word));
+  if (meaningful.length === 0) return pool;
+  const words = meaningful.flatMap((word) => [word, ...tokens(synonyms[word] ?? "")]);
+  return pool
+    .map((app) => {
+      const nameTokens = tokens(app.name);
+      const restTokens = tokens(`${app.id} ${app.tagline} ${app.category} ${app.mods.join(" ")}`);
+      const score = words.reduce(
+        (sum, word) =>
+          sum + (tokenMatches(nameTokens, word) ? 3 : 0) + (tokenMatches(restTokens, word) ? 1 : 0),
+        0,
+      );
+      return { app, score };
+    })
+    .filter((hit) => hit.score > 0)
+    .toSorted((a, b) => b.score - a.score)
+    .map((hit) => hit.app);
+}
+
+interface GitHubSearchResponse {
+  readonly items?: ReadonlyArray<{
+    readonly full_name: string;
+    readonly stargazers_count: number;
+    readonly license: { readonly spdx_id: string | null } | null;
+    readonly pushed_at: string;
+    readonly description: string | null;
+    readonly archived?: boolean;
+    readonly fork?: boolean;
+  }>;
+}
+
+/** Active, well-starred open-source repos for the request, newest push first among equals. */
+export async function searchGitHubApps(
+  query: string,
+  fetchImpl: typeof fetch,
+  nowMs: number,
+): Promise<readonly GitHubCandidate[]> {
+  const since = DateTime.formatIsoDate(DateTime.makeUnsafe(nowMs - 365 * 24 * 60 * 60 * 1000));
+  const q = `${query} in:name,description,readme stars:>200 pushed:>${since} archived:false fork:false`;
+  const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=5`;
+  const response = await fetchImpl(url, {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "agent-native-desktop" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) return [];
+  const body = (await response.json()) as GitHubSearchResponse;
+  return (body.items ?? [])
+    .filter(
+      (item) =>
+        !item.archived &&
+        !item.fork &&
+        Boolean(item.license?.spdx_id && item.license.spdx_id !== "NOASSERTION"),
+    )
+    .map((item) => ({
+      repo: item.full_name,
+      stars: item.stargazers_count,
+      license: item.license?.spdx_id ?? null,
+      pushedAt: item.pushed_at.slice(0, 10),
+      description: (item.description ?? "").slice(0, 160),
+      importHint: `Import from GitHub in the Store: ${item.full_name}`,
+    }));
+}

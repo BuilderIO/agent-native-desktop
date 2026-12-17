@@ -1139,6 +1139,30 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect(
+    "searches live Store apps and mods via store_find_apps without touching hidden apps",
+    () =>
+      run([], (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("store_find_apps", { query: "edit a PSD" });
+          expect(result.isError).not.toBe(true);
+          const content = result.structuredContent as {
+            apps: ReadonlyArray<{ id: string; name: string; mods: readonly string[] }>;
+          };
+          expect(content.apps[0]?.id).toBe("photocraft");
+          expect(content.apps[0]?.mods.join()).toContain("Darkroom Layout");
+
+          const all = yield* call("store_find_apps", {});
+          const allIds = (
+            all.structuredContent as { apps: ReadonlyArray<{ id: string }> }
+          ).apps.map((app) => app.id);
+          expect(allIds).not.toContain("merge-2");
+          expect(allIds).not.toContain("content-2");
+          expect(allIds).not.toContain("t3");
+        }),
+      ),
+  );
+
   it.effect("reopens a Recent item by description through the launcher and relays choices", () =>
     run(
       ["preview"],
