@@ -1,0 +1,76 @@
+// A local web app is data: where to get it, how to start it, and what to add. The runner in
+// LocalWebApp.ts owns download, verification, the private profile, the private socket, the
+// token gateway and the isolated tab, so a new app adds one manifest and no new plumbing.
+import type { LocalWebId } from "@t3tools/shared/localWebApps";
+
+type LocalWebArch = "arm64" | "x64";
+
+export interface LocalWebRelease {
+  readonly url: string;
+  readonly bytes: number;
+  readonly sha256: string;
+  // Paths inside the archive to extract. `entry` must be one of them.
+  readonly extract: readonly string[];
+  // The file to run after extraction (relative to the staged folder).
+  readonly entry: string;
+  // Expected digest of `entry`. The runner re-checks it before every launch.
+  readonly entrySha256: string;
+  // Set only when the vendor signs with an Apple team. Unsigned builds rely on the pinned hashes.
+  readonly teamId?: string;
+}
+
+export interface LocalWebLaunchContext {
+  // Private Unix socket the app must listen on. Nothing opens a TCP port for the app itself.
+  readonly socket: string;
+  // The app's private profile. Everything it writes lives here and nowhere else.
+  readonly profile: string;
+  // A per-launch random secret, for apps that need a credential of their own.
+  readonly secret: string;
+  // The folder the person picked, for apps that work on a project. Undefined when none applies.
+  readonly project?: string;
+}
+
+export interface LocalWebMod {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  // Served from the gateway and added to the app's HTML pages while the mod is on.
+  readonly style?: string;
+  readonly script?: string;
+}
+
+export interface LocalWebManifest {
+  readonly id: LocalWebId;
+  readonly name: string;
+  readonly version: string;
+  readonly repo: string;
+  readonly license: string;
+  readonly release: Record<LocalWebArch, LocalWebRelease>;
+  readonly run: {
+    readonly args: (context: LocalWebLaunchContext) => readonly string[];
+    // Layered over a clean environment whose home, config, cache and temp folders sit in the profile.
+    readonly env?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
+    // Folders to create inside the profile before the first start.
+    readonly folders?: readonly string[];
+    // Files to seed in the profile at first setup, by simple relative path. A file that already
+    // exists is never touched, so the person's edits survive every later launch.
+    readonly files?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
+    // The app is ready when this path answers 200 over the socket.
+    readonly ready: string;
+    // The gateway adds these request headers on every upstream call, so the page never holds the
+    // credential. A `cookie` value is merged into the page's own cookies.
+    readonly upstreamHeaders?: (context: LocalWebLaunchContext) => Readonly<Record<string, string>>;
+    // Cookies the gateway owns. The page never sends them and never receives them.
+    readonly hiddenCookies?: readonly string[];
+    // Where the tab opens, as a path and query on the gateway. Defaults to the front page.
+    readonly startPath?: (context: LocalWebLaunchContext) => string;
+    // Forward WebSocket upgrades (editors need them; note apps do not).
+    readonly websockets?: boolean;
+  };
+  // Extra reach for the isolated tab. Without it the tab loads only its own gateway.
+  readonly guest?: {
+    readonly allowedReadOrigins?: readonly string[];
+    readonly blobUrls?: boolean;
+  };
+  readonly mods?: readonly LocalWebMod[];
+}

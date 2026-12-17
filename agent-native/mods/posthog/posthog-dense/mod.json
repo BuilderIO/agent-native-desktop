@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "posthog-dense",
+  "app": "posthog",
+  "title": "Dense dashboards",
+  "description": "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
+  "summary": "Fit more charts on each dashboard.",
+  "base": "91bf421c3992a75773e7b2a5194978f76b57fa22",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/promo.svg",
+  "screenshots": ["assets/preview-1.svg"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Make dashboards denser so more charts fit on one screen. Use shorter rows and tighter gaps between tiles without changing what a chart shows. Verify that dragging and resizing a tile still work and that the layout returns to stock when the change is off.",
+    "illustration": true
+  }
+}

@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import { directory, readJson } from "./SourceModStore.ts";
+import { directory, readSourceModFile } from "./SourceModStore.ts";
 import { validateSourceModPackage, type SourceModPackage } from "./SourceModPackage.ts";
 
 const suffix = ".t3mod.json";
@@ -59,8 +59,7 @@ export function createEditorModFile(picker: Partial<typeof dialogs> = {}) {
     async importFile(id: string) {
       const file = await open();
       if (!file) return;
-      await directory(NodePath.dirname(file));
-      return validateSourceModPackage(await readJson(file), {
+      return validateSourceModPackage(await readSourceModFile(file), {
         expectedApp: id as SourceModPackage["app"],
       });
     },

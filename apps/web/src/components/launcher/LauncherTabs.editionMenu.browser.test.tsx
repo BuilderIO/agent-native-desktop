@@ -1,0 +1,191 @@
+import "~/index.css";
+import {
+  DESKTOP_ORIGIN_ALLOWLIST,
+  DESKTOP_WORKSPACES,
+  resolveWorkspaceApps,
+  type ShellAppEntry,
+} from "@agent-native/shell";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
+import { render } from "../../../test/render";
+import { TooltipProvider } from "../ui/tooltip";
+import { AppPanePicker } from "./AppPanePicker";
+import { LauncherTabs } from "./LauncherTabs";
+import { editors, setPickerOpen, useLibrary } from "./library";
+import { tabKey } from "./useLauncherTabOrder";
+
+const bridge = vi.hoisted(() => ({
+  selected: null as ShellAppEntry | null,
+  guests: [] as ShellAppEntry[],
+  source: vi.fn(),
+  change: vi.fn(),
+  resolved: true,
+}));
+vi.mock("@agent-native/shell", async (original) => ({
+  ...(await original<typeof import("@agent-native/shell")>()),
+  useWorkspaceApp: () => bridge.selected,
+  useWorkspaceAppMode: () => "panel",
+  useWorkspaceAppCache: () => bridge.guests.map((entry) => ({ entry, lastUsed: 1 })),
+  useWorkspaceAppEntries: () => entries,
+  useInstalledWorkspaceAppEntries: () => [mail],
+}));
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  hasSource: true,
+  source: bridge.source,
+}));
+vi.mock("./modJobGateway", () => ({
+  resumeModJobs: vi.fn(),
+  modJobGateway: { createThread: async () => null },
+}));
+vi.mock("../mods/useStarterModInstaller", () => ({
+  useStarterModInstaller: () => ({
+    state: {
+      enabledStarterMods: ["mail-priority-inbox"],
+      pausedStarterMods: ["mail-compose-dock"],
+    },
+    ready: true,
+    resolved: bridge.resolved,
+    available: [],
+    change: bridge.change,
+    queueInstall: (id: string) => bridge.change(id, "installed"),
+  }),
+}));
+vi.mock("~/hooks/useThreadRouteTarget", () => ({
+  useThreadRouteTarget: () => ({ kind: "server", threadRef }),
+}));
+vi.mock("~/lib/appLauncher", async (original) => ({
+  ...(await original<typeof import("~/lib/appLauncher")>()),
+  useLauncherPreview: () => true,
+}));
+vi.mock("./sideTools", async (original) => ({
+  ...(await original<typeof import("./sideTools")>()),
+  useOfferedSideTools: () => ["browser", "terminal"],
+}));
+vi.mock("./library", async (original) => {
+  const lib = await original<typeof import("./library")>();
+  return {
+    ...lib,
+    activeEditor: () => editor.id,
+    useLibrary() {
+      const state = lib.useLibrary();
+      return {
+        ...state,
+        active: editor.id,
+        tabs: [{ app: editor, url: editor.url, version: "1" }],
+        library: { installed: { excalidraw: {} }, pins: [], recent: [] },
+      };
+    },
+  };
+});
+
+const threadRef = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
+const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+const mail = entries.find((entry) => entry.catalogId === "mail-2")!;
+const editor = editors.find((app) => app.id === "excalidraw")!;
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+function order(...tabs: LauncherTabKey[]) {
+  const active = tabKey(bridge.selected ?? editor);
+  useLauncherThreads.setState(
+    new Map([[scopedThreadKey(threadRef), { tabs, active, chat: true }]]),
+    true,
+  );
+}
+function Pane() {
+  const { pickerOpen } = useLibrary();
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <div className="flex h-screen flex-col bg-background text-foreground">
+          <LauncherTabs />
+          {pickerOpen && <AppPanePicker onDismiss={() => setPickerOpen(false)} />}
+          <input aria-label="Draft" defaultValue="Keep this draft" />
+        </div>
+      </TooltipProvider>
+    </GTProvider>
+  );
+}
+
+it("switches between the original and the user's version from the ... menu without rebuilding", async () => {
+  bridge.selected = null;
+  bridge.guests = [];
+  let viewing = false;
+  bridge.source.mockReset().mockImplementation(async ({ action, enabled }) => {
+    if (action === "editorViewOriginal") viewing = enabled === true;
+    if (action === "editorStatus" || action === "editorViewOriginal")
+      return { saved: true, canViewOriginal: true, ...(viewing ? { viewingOriginal: true } : {}) };
+    return {};
+  });
+  setPickerOpen(false);
+  order(tabKey(editor));
+  await using _ = await render(<Pane />);
+  const menu = button("Drawing options");
+  const item = (name: string) => page.getByRole("menuitem", { name });
+  for (let round = 0; round < 2; round++) {
+    await menu.click();
+    await item("View original").click();
+    await expect.poll(() => viewing).toBe(true);
+    await expect.poll(() => menu.element().querySelector("[data-original-mark]")).not.toBeNull();
+    await menu.click();
+    await item("Back to my version").click();
+    await expect.poll(() => viewing).toBe(false);
+    await expect.poll(() => menu.element().querySelector("[data-original-mark]")).toBeNull();
+  }
+  const actions = bridge.source.mock.calls.map(([request]) => request.action);
+  expect(actions.filter((action) => action === "editorViewOriginal")).toHaveLength(4);
+  // Comparing only selects an existing build: nothing is prepared, previewed, kept or rebuilt.
+  for (const build of ["editorPrepare", "editorPreview", "editorSave", "editorInstall", "rebuild"])
+    expect(actions).not.toContain(build);
+});
+
+it("offers no original when only one version is on this computer", async () => {
+  bridge.selected = null;
+  bridge.guests = [];
+  bridge.source
+    .mockReset()
+    .mockImplementation(async ({ action }) => (action === "editorStatus" ? { saved: true } : {}));
+  setPickerOpen(false);
+  order(tabKey(editor));
+  await using _ = await render(<Pane />);
+  await button("Drawing options").click();
+  await expect.element(page.getByRole("menuitem", { name: "History" })).toBeVisible();
+  await expect
+    .element(page.getByRole("menuitem", { name: "View original" }))
+    .not.toBeInTheDocument();
+});
+
+it("opens History from the app's own ... menu and restores a version from it", async () => {
+  bridge.selected = null;
+  bridge.guests = [];
+  const checkpoints = [
+    { id: "a".repeat(40), title: "Added dark canvas", at: 1, current: true },
+    { id: "original", title: "Original", current: false },
+  ];
+  bridge.source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "editorCheckpoints") return { checkpoints, dirty: false };
+    if (action === "editorCheckpointRestore") return { saved: true };
+    return {};
+  });
+  setPickerOpen(false);
+  order(tabKey(editor));
+  await using _ = await render(<Pane />);
+  await expect.element(button("History")).not.toBeInTheDocument();
+  // Excalidraw already has a ... menu, so History joins it instead of adding a second one.
+  await expect.element(button("More")).not.toBeInTheDocument();
+  await button("Drawing options").click();
+  await page.getByRole("menuitem", { name: "History" }).click();
+  await expect.element(page.getByText("Added dark canvas")).toBeVisible();
+  expect(bridge.source).toHaveBeenCalledWith({ action: "editorCheckpoints", id: editor.id });
+  await userEvent.hover(page.getByRole("listitem").nth(1));
+  await button("Restore").click();
+  expect(bridge.source).toHaveBeenCalledWith({
+    action: "editorCheckpointRestore",
+    id: editor.id,
+    checkpointId: "original",
+  });
+});
