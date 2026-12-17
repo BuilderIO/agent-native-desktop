@@ -1,5 +1,5 @@
 import { IconDeviceFloppy, IconPencil, IconTrash, IconX } from "@tabler/icons-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export interface RegionGuideRect {
   id: string;
@@ -268,6 +268,50 @@ export function RegionGuideEditor({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  const deleteSelected = useCallback(() => {
+    if (!selectedId) return;
+    setRects((current) => current.filter((rect) => rect.id !== selectedId));
+    setSelectedId(null);
+    setDirty(true);
+    setMessage(null);
+  }, [selectedId]);
+
+  const closeEditor = useCallback(() => {
+    onCancel();
+  }, [onCancel]);
+
+  const releasePointerCapture = useCallback((pointerId: number) => {
+    try {
+      const surface = surfaceRef.current;
+      if (surface?.hasPointerCapture(pointerId)) {
+        surface.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // coercion-ok: pointer capture release is best-effort during cancellation.
+      // ignore — pointer capture is best-effort here.
+    }
+  }, []);
+
+  const cancelInteraction = useCallback(() => {
+    const interaction = interactionRef.current;
+    if (!interaction) return;
+
+    interactionRef.current = null;
+    if (interaction.kind === "draw") {
+      setRects(interaction.previousRects);
+      setSelectedId(interaction.previousSelectedId);
+      setDirty(interaction.dirtyBefore);
+    } else {
+      setRects((current) =>
+        current.map((rect) => (rect.id === interaction.id ? interaction.origin : rect)),
+      );
+      setDirty(interaction.dirtyBefore);
+    }
+    setDraft(null);
+    setMessage(null);
+    releasePointerCapture(interaction.pointerId);
+  }, [releasePointerCapture]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -285,19 +329,11 @@ export function RegionGuideEditor({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedId]);
+  }, [cancelInteraction, closeEditor, deleteSelected, selectedId]);
 
   function updateRect(nextRect: RegionGuideRect | null) {
     if (!nextRect) return;
     setRects((current) => current.map((rect) => (rect.id === nextRect.id ? nextRect : rect)));
-    setDirty(true);
-    setMessage(null);
-  }
-
-  function deleteSelected() {
-    if (!selectedId) return;
-    setRects((current) => current.filter((rect) => rect.id !== selectedId));
-    setSelectedId(null);
     setDirty(true);
     setMessage(null);
   }
@@ -338,42 +374,6 @@ export function RegionGuideEditor({
     } finally {
       setSaving(false);
     }
-  }
-
-  function closeEditor() {
-    onCancel();
-  }
-
-  function releasePointerCapture(pointerId: number) {
-    try {
-      const surface = surfaceRef.current;
-      if (surface?.hasPointerCapture(pointerId)) {
-        surface.releasePointerCapture(pointerId);
-      }
-    } catch {
-      // coercion-ok: pointer capture release is best-effort during cancellation.
-      // ignore — pointer capture is best-effort here.
-    }
-  }
-
-  function cancelInteraction() {
-    const interaction = interactionRef.current;
-    if (!interaction) return;
-
-    interactionRef.current = null;
-    if (interaction.kind === "draw") {
-      setRects(interaction.previousRects);
-      setSelectedId(interaction.previousSelectedId);
-      setDirty(interaction.dirtyBefore);
-    } else {
-      setRects((current) =>
-        current.map((rect) => (rect.id === interaction.id ? interaction.origin : rect)),
-      );
-      setDirty(interaction.dirtyBefore);
-    }
-    setDraft(null);
-    setMessage(null);
-    releasePointerCapture(interaction.pointerId);
   }
 
   function startDrawing(event: React.PointerEvent<HTMLDivElement>) {
