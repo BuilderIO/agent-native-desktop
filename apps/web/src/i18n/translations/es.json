@@ -12168,6 +12168,7 @@
   "ccb3210828c51d7a": "No se pudo fusionar esta {term, select, mr {merge request} cr {solicitud de cambios} other {pull request}}",
   "ccb5a865ecbb3095": "¿Restaurar {name} a la versión {version}? Se conservará la configuración de tus mods. Usa «Buscar ahora» para volver a instalar esta actualización.",
   "ccbe48efc8e30c52": "¿Eliminar el chat lateral \"{title}\"?",
+  "ccc4ba455fd825ff": "Importar {name}",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} se quedó sin uso",
   "ccd5fc4db08374d7": "{count, plural, one {{count} archivo de prueba oculto} other {{count} archivos de prueba ocultos}}",

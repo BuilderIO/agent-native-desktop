@@ -12180,6 +12180,7 @@
   "ccb3210828c51d7a": "无法合并此 {term, select, mr {MR} cr {change request} other {PR}}",
   "ccb5a865ecbb3095": "将 {name} 恢复到 {version} 吗？系统会保留你的模组设置。选择“立即检查”即可重新安装此更新。",
   "ccbe48efc8e30c52": "删除侧聊“{title}”？",
+  "ccc4ba455fd825ff": "导入 {name}",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} 用量已用完",
   "ccd5fc4db08374d7": "{count, plural, other {已隐藏 {count} 个测试文件}}",

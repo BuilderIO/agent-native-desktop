@@ -12180,6 +12180,7 @@
   "ccb3210828c51d7a": "Could not merge this {term, select, mr {merge request} cr {change request} other {pull request}}",
   "ccb5a865ecbb3095": "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
   "ccbe48efc8e30c52": "Delete side chat \"{title}\"?",
+  "ccc4ba455fd825ff": "Import {name}",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} is out of usage",
   "ccd5fc4db08374d7": "{count, plural, one {{count} test file hidden} other {{count} test files hidden}}",

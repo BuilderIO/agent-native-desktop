@@ -12171,6 +12171,7 @@
   "ccb3210828c51d7a": "Impossible de fusionner cette {term, select, mr {merge request} cr {demande de modification} other {pull request}}",
   "ccb5a865ecbb3095": "Restaurer {name} à la version {version} ? Vos réglages de mods seront conservés. Utilisez « Vérifier maintenant » pour réinstaller cette mise à jour.",
   "ccbe48efc8e30c52": "Supprimer la discussion annexe « {title} » ?",
+  "ccc4ba455fd825ff": "Importer {name}",
   "ccc709f3893424b4": "Could not update voice dictation. Try again.",
   "cccadb36964066a4": "{provider} a épuisé son quota",
   "ccd5fc4db08374d7": "{count, plural, one {{count} fichier de test masqué} other {{count} fichiers de test masqués}}",

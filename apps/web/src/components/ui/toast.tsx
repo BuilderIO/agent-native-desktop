@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { recordStarPromptFriction } from "~/lib/starPromptFriction";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -93,6 +94,10 @@ function createBufferedToastManager(): BaseToastManager {
   });
   return {
     ...manager,
+    add(options) {
+      if (options.type === "error") recordStarPromptFriction();
+      return manager.add(options);
+    },
     " subscribe"(listener) {
       listeners.add(listener);
       for (const event of pending.splice(0)) listener(event);

@@ -19,11 +19,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
+import { observeResize } from "~/lib/observeResize";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { readThreadShell, useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { recordPositiveMoment, recordStarPromptFriction } from "../GitHubStarPrompt";
 import { toastManager } from "../ui/toast";
 import { Badge } from "../ui/badge";
 import {
@@ -41,24 +45,140 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import {
   closeEditor,
   forgetLocalApp,
-  localAppUrl,
+  localAppEdition,
   liveTab,
   readLocalApps,
   revealBuiltApp,
   setEditor,
+  subscribeVerifiedLocalPreview,
   toggleEditorChat,
   updateLocalApp,
   useLibrary,
   type LocalApp,
+  type LocalAppEdition,
 } from "./library";
+import { formatLauncherError } from "./launcherError";
 import { source } from "./sourceClient";
 import { useSourceChat } from "./useSourceChat";
 
 type Change = "localSave" | "localDiscard" | "localRollback" | "localRemove";
 
+const hostPathPattern = /(?:^|[\s("'])(?:\/[\w.-]+\/|[A-Za-z]:\\)/;
+
+function safeLocalError(error: unknown, fallback: string): string {
+  const cleaned = formatLauncherError(error, "");
+  if (!cleaned || hostPathPattern.test(cleaned)) return fallback;
+  return cleaned;
+}
+
+function LocalAppIsolatedView({
+  id,
+  url,
+  visible,
+  onReady,
+  onFailure,
+}: {
+  id: string;
+  url: string;
+  visible: boolean;
+  onReady?: (() => void) | undefined;
+  onFailure: (error: unknown) => void;
+}) {
+  const slot = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState(false);
+  const readyCallback = useStableCallback(() => onReady?.());
+  const failedCallback = useStableCallback(onFailure);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Opens and disposes the top-level cross-origin-isolated WebContentsView for this local app edition.
+  useEffect(() => {
+    let cancelled = false;
+    void source({ action: "localViewOpen", id, reviewedUrl: url }).then(
+      () => {
+        if (cancelled) return;
+        setOpened(true);
+        readyCallback();
+      },
+      (error) => {
+        if (!cancelled) failedCallback(error);
+      },
+    );
+    return () => {
+      cancelled = true;
+      void source({ action: "localViewClose", id }).catch(() => {});
+    };
+  }, [id, url, readyCallback, failedCallback]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronizes the native WebContentsView bounds with the layout slot and yields to shell overlays.
+  useLayoutEffect(() => {
+    const node = slot.current;
+    if (!node || !visible || !opened) return;
+    let previous = "";
+    let shown = false;
+    let turn = 0;
+    const picture = (still: string) => {
+      node.style.backgroundImage = still && `url("${still}")`;
+      node.style.backgroundSize = still && "100% 100%";
+    };
+    const place = (rect: { x: number; y: number; width: number; height: number } | null) => {
+      shown = rect !== null;
+      return source({ action: "localViewBounds", id, rect }).catch(() => {});
+    };
+    const layout = () => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      const blocked = Array.from(
+        document.querySelectorAll(
+          '[role="dialog"],[role="alertdialog"],[aria-modal="true"],[role="menu"]',
+        ),
+      ).some((item) => item.getClientRects().length > 0);
+      const rect = blocked || !width || !height ? null : { x, y, width, height };
+      const key = JSON.stringify(rect);
+      if (key === previous) return;
+      previous = key;
+      turn = turn + 1;
+      const current = turn;
+      if (rect || !blocked || !shown) {
+        void place(rect).then(() => {
+          if (current === turn) picture("");
+        });
+        return;
+      }
+      void source({ action: "localViewBounds", id, still: true })
+        .then(
+          ({ still }) => {
+            if (current === turn && still) picture(still);
+          },
+          () => undefined,
+        )
+        .then(() => {
+          if (current === turn) void place(null);
+        });
+    };
+    const stopResize = observeResize(node, layout);
+    const overlays = new MutationObserver(layout);
+    overlays.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "aria-modal", "role", "data-open", "data-closed"],
+    });
+    layout();
+    return () => {
+      turn = turn + 1;
+      picture("");
+      stopResize();
+      overlays.disconnect();
+      void source({ action: "localViewBounds", id, rect: null }).catch(() => {});
+    };
+  }, [id, visible, opened]);
+
+  return <div ref={slot} data-launcher-coi-view={id} className="min-h-0 w-full flex-1" />;
+}
+
 export function LocalAppEditor({
   app,
   url,
+  crossOriginIsolated = false,
+  downloads = false,
   buildDraft,
   actionsHost,
   visible = true,
@@ -66,6 +186,8 @@ export function LocalAppEditor({
 }: {
   app: LocalApp;
   url: string;
+  crossOriginIsolated?: boolean | undefined;
+  downloads?: boolean | undefined;
   buildDraft?: DraftId | undefined;
   actionsHost: HTMLDivElement | null;
   visible?: boolean;
@@ -92,6 +214,8 @@ export function LocalAppEditor({
   const [rename, setRename] = useState<string | null>(null);
   const [listing, showListing] = useState(false);
   const [preview, setPreview] = useState("");
+  const [previewCoi, setPreviewCoi] = useState(false);
+  const [previewDownloads, setPreviewDownloads] = useState(false);
   const [canSave, setCanSave] = useState(false);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -129,27 +253,40 @@ export function LocalAppEditor({
     thread?.latestRun?.status === "completed"
       ? thread.latestRun.runId
       : null;
-  const requested = useRef<{ run: string; url: Promise<string> } | null>(null);
-  const [ready, setReady] = useState<{ run: string; url: string } | null>(null);
+  const requested = useRef<{ run: string; edition: Promise<LocalAppEdition> } | null>(null);
+  const [ready, setReady] = useState<{ run: string; edition: LocalAppEdition } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Snapshot the local workspace once per settled build turn, even across route changes.
   useEffect(() => {
     if (!buildRun) return;
     let current = true;
     if (requested.current?.run !== buildRun)
-      requested.current = { run: buildRun, url: localAppUrl("localPreview", id) };
-    void requested.current.url.then(
-      (url) => {
-        if (current) setReady({ run: buildRun, url });
+      requested.current = { run: buildRun, edition: localAppEdition("localPreview", id) };
+    void requested.current.edition.then(
+      (edition) => {
+        if (current) {
+          setError("");
+          setReady({ run: buildRun, edition });
+        }
       },
-      () => {}, // No index yet. The next completed turn can try again.
+      (err) => {
+        if (!current) return;
+        const cleaned = safeLocalError(err, "");
+        // No index yet (e.g. a question or plan turn): wait for the next turn without alerting.
+        if (!cleaned || /Create public\/index\.html/i.test(cleaned)) return;
+        recordStarPromptFriction();
+        setError(cleaned);
+      },
     );
     return () => {
       current = false;
     };
   }, [buildRun, id]);
-  const staged = buildDraft && ready?.run === buildRun ? ready.url : "";
-  function acceptPreview(nextUrl: string) {
-    setPreview(nextUrl);
+  const staged = buildDraft && ready?.run === buildRun ? ready.edition : null;
+  function acceptPreview(next: LocalAppEdition) {
+    setError("");
+    setPreview(next.url);
+    setPreviewCoi(next.crossOriginIsolated);
+    setPreviewDownloads(next.downloads);
     setCanSave(true);
     if (app.saved) return;
     void readLocalApps().then(
@@ -157,12 +294,30 @@ export function LocalAppEditor({
         const draft = apps.find((item) => item.localId === id);
         if (!draft || draft.saved || draft.name === app.name || liveTab(app.id)?.app !== app)
           return;
-        updateLocalApp(draft, url);
+        updateLocalApp(draft, url, {
+          crossOriginIsolated: next.crossOriginIsolated,
+          downloads: next.downloads,
+        });
         syncTitle(draft.name);
       },
       () => {},
     );
   }
+  const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
+    acceptPreview(next);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Stage verified previews created by agent_native_app_verify_import directly in this editor.
+  useEffect(
+    () =>
+      subscribeVerifiedLocalPreview(id, (stagedPreview) => {
+        acceptVerifiedPreview({
+          url: stagedPreview.url,
+          crossOriginIsolated: stagedPreview.crossOriginIsolated,
+          downloads: Boolean(stagedPreview.downloads),
+        });
+      }),
+    [id, acceptVerifiedPreview],
+  );
   function revealPreview() {
     if (!buildDraft || !staged || !revealBuiltApp(app.id, buildDraft)) return;
     acceptPreview(staged);
@@ -194,8 +349,9 @@ export function LocalAppEditor({
     setBusy(true);
     try {
       await work();
-    } catch {
-      setError(failure);
+    } catch (err) {
+      recordStarPromptFriction();
+      setError(safeLocalError(err, failure));
     }
     setBusy(false);
   }
@@ -225,7 +381,7 @@ export function LocalAppEditor({
     return run(
       async () => {
         setCanSave(false);
-        acceptPreview(await localAppUrl("localPreview", id));
+        acceptPreview(await localAppEdition("localPreview", id));
       },
       preview
         ? gt("Could not build this preview. Check your changes with your agent and try again.")
@@ -235,18 +391,24 @@ export function LocalAppEditor({
 
   async function reopen() {
     // The change is committed even if fetching the saved frame fails. Never offer to save it again.
-    const refreshed = await Promise.all([localAppUrl("localOpen", id), readLocalApps()]).catch(
+    const refreshed = await Promise.all([localAppEdition("localOpen", id), readLocalApps()]).catch(
       () => null,
     );
     const saved = refreshed?.[1].find((item) => item.localId === id);
     if (!refreshed || !saved?.saved) {
+      recordStarPromptFriction();
       closeEditor(app.id, gt("Could not reopen this app. Try again from My Apps."));
       if (chatVisible) await router.navigate({ to: "/", search: {} });
       return;
     }
-    updateLocalApp(saved, refreshed[0]);
+    updateLocalApp(saved, refreshed[0].url, {
+      crossOriginIsolated: refreshed[0].crossOriginIsolated,
+      downloads: refreshed[0].downloads,
+    });
     syncTitle(saved.name);
     setPreview("");
+    setPreviewCoi(false);
+    setPreviewDownloads(false);
     setRevision((value) => value + 1);
     return saved;
   }
@@ -277,11 +439,14 @@ export function LocalAppEditor({
     const failure = gt(
       "Could not build this preview. Check your changes with your agent and try again.",
     );
-    void localAppUrl("localPreview", id)
-      .then((reviewedUrl) => source({ action: "localSave", id, reviewedUrl }))
+    void localAppEdition("localPreview", id)
+      .then((edition) => source({ action: "localSave", id, reviewedUrl: edition.url }))
       .then(
         ({ changed }) => (changed ? reopen() : undefined),
-        () => setError(failure),
+        (err) => {
+          recordStarPromptFriction();
+          setError(safeLocalError(err, failure));
+        },
       );
   }, [writing, settledRun, autoSave, id, gt, reopen]);
 
@@ -337,8 +502,10 @@ export function LocalAppEditor({
           return;
         }
         const saved = await reopen();
-        if (action === "localSave" && saved && !app.saved)
-          toastManager.add({ type: "success", title: gt("Saved to My Apps") });
+        if (action === "localSave" && saved) {
+          if (!app.saved) toastManager.add({ type: "success", title: gt("Saved to My Apps") });
+          void recordPositiveMoment(threadRef?.environmentId ?? readPrimaryEnvironmentId());
+        }
       },
       action === "localSave"
         ? gt("Could not save this version. Preview your changes again.")
@@ -348,7 +515,13 @@ export function LocalAppEditor({
     );
   }
 
-  const activeUrl = staged || preview || url;
+  const activeUrl = staged?.url || preview || url;
+  const activeCoi = staged
+    ? staged.crossOriginIsolated
+    : preview
+      ? previewCoi
+      : crossOriginIsolated;
+  const activeDownloads = staged ? staged.downloads : preview ? previewDownloads : downloads;
   const showDraft = !app.saved && !!activeUrl;
   const viewingListing = listing && chatVisible && !writing;
   const emptyReason = gt("Preview the app before capturing its screen.");
@@ -365,6 +538,16 @@ export function LocalAppEditor({
         unsupportedReason: emptyReason,
       });
     }
+    if (activeCoi) {
+      return registerAppCaptureTarget({
+        key: "editor:" + app.id,
+        appId: app.id,
+        appName: app.name,
+        kind: "app-tab",
+        routeKind: "local",
+        token: `${app.id}:${activeUrl}:${revision}`,
+      });
+    }
     return registerAppCaptureTarget({
       key: "editor:" + app.id,
       appId: app.id,
@@ -375,7 +558,7 @@ export function LocalAppEditor({
       token: `${app.id}:${activeUrl}:${revision}`,
       getElement: () => frameRef.current,
     });
-  }, [visible, app.id, app.name, activeUrl, revision, emptyReason, viewingListing]);
+  }, [visible, app.id, app.name, activeUrl, activeCoi, revision, emptyReason, viewingListing]);
 
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
@@ -548,18 +731,35 @@ export function LocalAppEditor({
           </p>
         ) : null}
         {activeUrl ? (
-          <iframe
-            ref={frameRef}
-            key={revision}
-            title={app.name}
-            data-launcher-app-frame=""
-            className="min-h-0 w-full flex-1 border-0"
-            // oxlint-disable-next-line react/iframe-missing-sandbox -- Desktop serves each local app and each preview on a separate isolated origin.
-            sandbox="allow-scripts allow-same-origin allow-forms"
-            referrerPolicy="no-referrer"
-            src={activeUrl}
-            onLoad={staged ? revealPreview : undefined}
-          />
+          activeCoi ? (
+            <LocalAppIsolatedView
+              key={`${activeUrl}:${revision}`}
+              id={id}
+              url={activeUrl}
+              visible={visible && !viewingListing}
+              onReady={staged ? revealPreview : undefined}
+              onFailure={(err) => {
+                recordStarPromptFriction();
+                setError(safeLocalError(err, gt("Could not open this app. Try again.")));
+              }}
+            />
+          ) : (
+            <iframe
+              ref={frameRef}
+              key={revision}
+              title={app.name}
+              data-launcher-app-frame=""
+              className="min-h-0 w-full flex-1 border-0"
+              sandbox={
+                activeDownloads
+                  ? "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
+                  : "allow-scripts allow-same-origin allow-forms allow-modals"
+              }
+              referrerPolicy="no-referrer"
+              src={activeUrl}
+              onLoad={staged ? revealPreview : undefined}
+            />
+          )
         ) : (
           <div className="flex min-h-0 flex-1 overflow-y-auto">
             <Empty>
