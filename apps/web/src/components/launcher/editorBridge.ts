@@ -25,7 +25,7 @@ import {
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
-import { isEditorMentionApp, isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { plainTextReply } from "./editorReply";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
@@ -359,6 +359,12 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
   }
 }
 
+const craftNames: Record<string, string> = {
+  wordcraft: "WordCraft",
+  deckcraft: "DeckCraft",
+  gridcraft: "GridCraft",
+};
+
 async function sceneRequest(
   input: SceneRequest,
   visible: () => boolean,
@@ -366,13 +372,19 @@ async function sceneRequest(
   summary: string,
 ) {
   const id = activeEditorChat();
-  if (id !== "excalidraw" || !visible()) return { ok: false };
+  if (!id) return { ok: false };
+  // Documents, decks and sheets take reads and text edits; only the drawing board also takes colors.
+  if (
+    !(id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground")) ||
+    !visible()
+  )
+    return { ok: false };
   const bridge = editors.get(id);
   const frame = visibleEditorFrame("editor:" + id);
   if (!bridge || !frame || !bridge.canvas) return { ok: false };
   if (confirm) {
     const expires = Date.now() + 50000;
-    const approved = await requestConfirmDialog("Excalidraw\n" + summary);
+    const approved = await requestConfirmDialog((craftNames[id] ?? "Excalidraw") + "\n" + summary);
     if (!approved || Date.now() > expires) return { ok: false };
   }
   if (
@@ -437,7 +449,13 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const drawing = isDrawingFrame(app, url);
   if (
     !drawing &&
-    (!isEditorMentionApp(app) ||
+    ((app !== "figcraft" &&
+      app !== "photocraft" &&
+      app !== "posthog" &&
+      app !== "wordcraft" &&
+      app !== "deckcraft" &&
+      app !== "gridcraft" &&
+      app !== "univer") ||
       url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;

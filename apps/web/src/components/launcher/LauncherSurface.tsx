@@ -57,6 +57,7 @@ import { useLocalTab } from "./useLocalTab";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { LocalWebEditMenu } from "./LocalWebEditMenu";
+import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
@@ -256,6 +257,7 @@ function AppTab({
 }
 
 export function LauncherSurface({ children }: { readonly children: ReactNode }) {
+  useLocalWebEditableProject();
   const {
     tabs,
     active,

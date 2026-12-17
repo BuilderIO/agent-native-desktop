@@ -15129,5 +15129,19 @@
   "0bb5a55fa97ce715": "Den första registreringen skapar ägarkontot enbart för den här kopian. Välj valfritt namn och lösenord.",
   "8ce0932784bbb0de": "Slå på dagboksgenvägen i Mods för att starta dagens anteckning med Option J.",
   "e90b89937ff730e5": "Fånga snabba anteckningar och tankar i ett privat block på den här Macen.",
-  "226f28ff193dcdee": "Memos är ett öppen källkod-block för snabba tankar. Skriv en anteckning på en rad eller två, tagga den med #ämnen, bifoga bilder och filer och hitta den igen med sökning. Varje Mac har sin egen privata kopia i en lokal databas, så det finns ingen server att drifta och inget konto att skapa någon annanstans. Det här är en inofficiell utgåva: Agent Native kör den publicerade Memos-versionen på din Mac."
+  "226f28ff193dcdee": "Memos är ett öppen källkod-block för snabba tankar. Skriv en anteckning på en rad eller två, tagga den med #ämnen, bifoga bilder och filer och hitta den igen med sökning. Varje Mac har sin egen privata kopia i en lokal databas, så det finns ingen server att drifta och inget konto att skapa någon annanstans. Det här är en inofficiell utgåva: Agent Native kör den publicerade Memos-versionen på din Mac.",
+  "9ba40da98bb747b6": "Håll mappar synkade med dina andra enheter, privat och bara när du väljer att ansluta en.",
+  "b362270fa69f733d": "Syncthing håller mappar synkade mellan dina egna enheter, utan något moln emellan. Det startar privat: inget delas, annonseras eller upptäcks i nätverket förrän du själv lägger till en mapp och en enhet. Varje Mac har sin egen kopia av Syncthings inställningar i en appmapp. Det här är en inofficiell utgåva: Agent Native kör den publicerade Syncthing-versionen på din Mac.",
+  "8055dd934a3a70af": "Dina enheter, inget moln",
+  "607fadba6e1e4001": "Mappar kopieras direkt mellan dina egna enheter, krypterade på vägen.",
+  "68a197b47e03024f": "Välj vad som delas och vad varje enhet får ändra.",
+  "030c146051a18211": "Privat tills du säger till",
+  "b0ac3dd16ac1862b": "En ny kopia delar ingenting, och varken upptäckt, relä eller användningsrapport är påslagna.",
+  "0a372293bfb5ea57": "Slå på var och en i Syncthings egna inställningar när du vill.",
+  "bb7d0fc0cceb616a": "Modden Synkhjälp kopierar en kort status, utan namn eller sökvägar, åt en assistent.",
+  "149d92596fb0ae8a": "Modden Synköversikt visar högst upp på sidan hur många mappar som är uppdaterade.",
+  "c69e15a88f7079e4": "Synköversikt",
+  "a425697a20004974": "Visar hur många mappar som är uppdaterade, arbetar eller behöver uppmärksamhet.",
+  "5d95bf102ef30498": "Synkhjälp",
+  "c9797f925ae8387f": "Lägger till en knapp som kopierar en kort synkstatus åt en assistent, utan mappnamn, sökvägar eller enhets-ID."
 }

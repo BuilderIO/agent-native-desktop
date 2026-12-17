@@ -15124,5 +15124,19 @@
   "0bb5a55fa97ce715": "Die erste Registrierung legt das Inhaberkonto nur für diese Kopie an. Wähle einen beliebigen Namen und ein Passwort.",
   "8ce0932784bbb0de": "Aktiviere unter Mods die Journal-Tastenkombination, um die heutige Notiz mit Option J zu beginnen.",
   "e90b89937ff730e5": "Halte Notizen und Gedanken in einem privaten Notizbuch auf diesem Mac fest.",
-  "226f28ff193dcdee": "Memos ist ein Open-Source-Notizbuch für schnelle Gedanken. Schreibe eine Notiz in ein oder zwei Zeilen, versieh sie mit #Themen, hänge Bilder und Dateien an und finde sie per Suche wieder. Jeder Mac behält seine eigene private Kopie in einer lokalen Datenbank, also gibt es keinen Server zu betreiben und kein Konto anderswo anzulegen. Dies ist eine inoffizielle Ausgabe: Agent Native führt die veröffentlichte Memos-Version auf deinem Mac aus."
+  "226f28ff193dcdee": "Memos ist ein Open-Source-Notizbuch für schnelle Gedanken. Schreibe eine Notiz in ein oder zwei Zeilen, versieh sie mit #Themen, hänge Bilder und Dateien an und finde sie per Suche wieder. Jeder Mac behält seine eigene private Kopie in einer lokalen Datenbank, also gibt es keinen Server zu betreiben und kein Konto anderswo anzulegen. Dies ist eine inoffizielle Ausgabe: Agent Native führt die veröffentlichte Memos-Version auf deinem Mac aus.",
+  "9ba40da98bb747b6": "Halte Ordner mit deinen anderen Geräten synchron, privat und erst, wenn du ein Gerät verbinden möchtest.",
+  "b362270fa69f733d": "Syncthing hält Ordner zwischen deinen eigenen Geräten synchron, ganz ohne Cloud dazwischen. Es startet privat: Nichts wird geteilt, angekündigt oder im Netzwerk gefunden, bis du selbst einen Ordner und ein Gerät hinzufügst. Jeder Mac behält seine eigene Kopie der Syncthing-Einstellungen in einem App-Ordner. Dies ist eine inoffizielle Ausgabe: Agent Native führt die veröffentlichte Syncthing-Version auf deinem Mac aus.",
+  "8055dd934a3a70af": "Deine Geräte, keine Cloud",
+  "607fadba6e1e4001": "Ordner werden direkt zwischen deinen eigenen Geräten kopiert, unterwegs verschlüsselt.",
+  "68a197b47e03024f": "Wähle, was geteilt wird und was jedes Gerät ändern darf.",
+  "030c146051a18211": "Privat, bis du es willst",
+  "b0ac3dd16ac1862b": "Eine neue Kopie teilt nichts, und weder Erkennung, Relay noch Nutzungsbericht sind eingeschaltet.",
+  "0a372293bfb5ea57": "Schalte jedes davon in den eigenen Einstellungen von Syncthing ein, wenn du es möchtest.",
+  "bb7d0fc0cceb616a": "Der Mod „Sync-Hilfe“ kopiert einen kurzen Status ohne Namen oder Pfade für einen Assistenten.",
+  "149d92596fb0ae8a": "Der Mod „Sync-Übersicht“ zeigt oben auf der Seite, wie viele Ordner auf dem neuesten Stand sind.",
+  "c69e15a88f7079e4": "Sync-Übersicht",
+  "a425697a20004974": "Zeigt an, wie viele Ordner aktuell sind, gerade arbeiten oder Aufmerksamkeit brauchen.",
+  "5d95bf102ef30498": "Sync-Hilfe",
+  "c9797f925ae8387f": "Fügt eine Schaltfläche hinzu, die einen kurzen Sync-Status für einen Assistenten kopiert, ohne Ordnernamen, Pfade oder Geräte-IDs."
 }

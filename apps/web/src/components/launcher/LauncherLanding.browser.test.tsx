@@ -561,3 +561,27 @@ it("shows the optional installs in the first editor chat without creating anothe
     useLauncherThreads.setState(new Map(), true);
   }
 });
+
+// A PhotoCraft copy keeps its chat under PhotoCraft. Each visit to Home for the copy must find that
+// chat; one click on Edit copy once started a new persisted thread on every visit.
+it("opens the same chat on every Home visit for a PhotoCraft copy", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  enableLauncherPreview();
+  try {
+    const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    const copy = await appThread(scratch, "editor:photo-copy-9", "Selection.png", null);
+    for (let visit = 0; visit < 3; visit++)
+      expect(await appThread(scratch, "editor:photo-copy-9", "Selection.png", null)).toEqual(copy);
+    expect(await appThread(scratch, "editor:photocraft", "PhotoCraft", null)).toEqual(copy);
+  } finally {
+    localStorage.removeItem("agent-native:launcher-preview");
+    useLauncherThreads.setState(new Map(), true);
+  }
+});
