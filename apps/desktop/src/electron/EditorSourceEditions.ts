@@ -1235,7 +1235,7 @@ export function createEditorSourceEditions(
       );
     }
 
-    function checkout(ref: Checkout) {
+    function checkout(ref: Checkout, indexName = "draft.index") {
       const workspace = NodePath.join(paths.appDir, ref.id);
       const webDir = NodePath.join(workspace, spec.webDir);
       const entryFile = NodePath.join(
@@ -1246,7 +1246,7 @@ export function createEditorSourceEditions(
             ? "src/index.html"
             : "index.html",
       );
-      const index = NodePath.join(workspace, ".git", "draft.index");
+      const index = NodePath.join(workspace, ".git", indexName);
       const basePatchCache = NodePath.join(workspace, ".agent-native-base-patches");
 
       const git = (args: string[], input?: string) =>
@@ -2115,11 +2115,23 @@ export function createEditorSourceEditions(
     async function batchPatch(digest?: string) {
       const text = await loadReviewedPatch(spec, basePatchesDir(id), digest);
       if (!text) return;
+      const published = () => NodeFSP.readFile(paths.stateFile, "utf8").catch(() => undefined);
+      const before = await published();
       const state = await read();
       // A bundled change doesn't invalidate a reviewed patch on the same revision.
       // Match against the saved checkout's own base. Listing mods must never build.
       const mismatch = state && state.active.revision !== spec.revision;
       let installed = false;
+      // Listing runs beside queued builds, so its checks stage in a private index.
+      const indexName = `list-${NodeCrypto.randomUUID()}.index`;
+      await using _ = {
+        [Symbol.asyncDispose]: async () => {
+          if (!state) return;
+          await NodeFSP.rm(NodePath.join(paths.appDir, state.active.id, ".git", indexName), {
+            force: true,
+          });
+        },
+      };
       if (state?.saved) {
         await verify(state.saved);
         const records = await readAdapted(paths.dir(state.saved));
@@ -2128,9 +2140,9 @@ export function createEditorSourceEditions(
         );
         const actual = receipt?.patch ?? (mismatch ? undefined : text);
         if (actual) {
-          installed = (await matchesReviewed(checkout(state.active), state.saved, [actual])).has(
-            actual,
-          );
+          installed = (
+            await matchesReviewed(checkout(state.active, indexName), state.saved, [actual])
+          ).has(actual);
         }
       }
       // An older release of this mod can be installed. Offer an Update on the current card
@@ -2147,13 +2159,18 @@ export function createEditorSourceEditions(
           const oldText = await loadReviewedPatch(spec, basePatchesDir(id), prior);
           if (
             oldText &&
-            (await matchesReviewed(checkout(state.active), state.saved, [oldText])).has(oldText)
+            (await matchesReviewed(checkout(state.active, indexName), state.saved, [oldText])).has(
+              oldText,
+            )
           ) {
             older = { text: oldText };
             break;
           }
         }
       }
+      // Listing runs outside the build queue. A publish during the checks can retire what
+      // they read, so the caller retries in the queue.
+      if ((await published()) !== before) throw new Error("The saved edition changed.");
       return {
         text: older?.text ?? text,
         installed: installed || !!older,
@@ -3604,8 +3621,11 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).ensureTools(confirm, true)),
     adapt: (id: string, request: AdaptationRequest) =>
       serial(id, () => appManager(id).adapt(request)),
+    // Listing reads only published state, so it never waits behind a queued build.
     batchPatch: (id: string, digest?: string) =>
-      serial(id, () => appManager(id).batchPatch(digest)),
+      appManager(id)
+        .batchPatch(digest)
+        .catch(() => serial(id, () => appManager(id).batchPatch(digest))),
     applyReviewed: (id: string, change: ReviewedChange) =>
       serial(id, () => appManager(id).applyReviewed(change)),
     async reviewedIds() {
