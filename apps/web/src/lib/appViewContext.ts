@@ -54,6 +54,10 @@ const SOURCE_WORKSPACE_NOTE =
   "This turn targets the prepared mod workspace. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard. After editing files in this app's source checkout, ALWAYS call agent_native_apply_source so the user immediately sees the live change in the running app - never leave changes unbuilt or write a standalone .patch file!";
 const PHOTOCRAFT_CREATION_NOTE =
   "For a PhotoCraft design, send elements back to front in a new document. The outer layer edges set the canvas size. For a solid background, start with a rectangle at (0, 0) covering the requested size. Use only rectangle, ellipse and text. Give each editable title or caption its own text box with room for the full text. Leave out name and fontSize. The user can save the result as a layered PSD. ";
+// These editors' guest takes only agent_native_read_elements and agent_native_update_elements.
+const READ_UPDATE_EDITORS = new Set(["wordcraft", "deckcraft", "gridcraft"]);
+const READ_UPDATE_NOTE =
+  "To read or change existing content here, call agent_native_read_elements, then agent_native_update_elements with its ids. This app takes no new content from the agent; never call agent_native_create_content. ";
 const NO_SELECTION_NOTE =
   "No editable selection is attached. Do not claim canvas changes. Only a selection with editTarget supports edits to existing objects.";
 const SELECTED_ITEM_NOTE =
@@ -108,7 +112,9 @@ function appViewNote(
         ? "Source setup is unavailable for this turn. Do not search for files or change permissions. "
         : editor
           ? APP_FEATURE_NOTE
-          : "") + creation;
+          : "") +
+    (editor && READ_UPDATE_EDITORS.has(editor.id) ? READ_UPDATE_NOTE : "") +
+    creation;
   if (!item) return guidance + (creation ? "" : NO_SELECTION_NOTE);
   if (item.metadata.editTool !== "agent_native_edit_selection" || !item.metadata.editTarget) {
     if (editor?.id === "figcraft" && createTarget && item.metadata.imageRefs)
@@ -263,7 +269,7 @@ export function appViewContextForSend(
   );
   if (restored) return null;
   const creation =
-    editor && !editor.source && !editor.modWorkspace
+    editor && !editor.source && !editor.modWorkspace && !READ_UPDATE_EDITORS.has(editor.id)
       ? editor.prepareCreateTarget?.(item)
       : undefined;
   const createTarget = creation?.target;

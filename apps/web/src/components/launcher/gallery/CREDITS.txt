@@ -7,6 +7,29 @@ AppFlowy: the project's welcome document, from its desktop listing on Flathub.
 https://flathub.org/apps/io.appflowy.AppFlowy
 https://github.com/AppFlowy-IO/AppFlowy/blob/main/doc/imgs/welcome.png
 
+OpenPencil (MIT), copyright (c) 2026 Danila Poyarkov and OpenPencil contributors.
+OpenPencil is a trademark of its authors. No endorsement or trademark license is implied.
+The unmodified app-icon SVG identifies OpenPencil and is generated from assets/brand/mark.svg at commit c67206c77864d0c4cf45d5852e217cc20943f676:
+https://openpencil.dev/brand/app-icon.svg
+https://github.com/open-pencil/open-pencil/blob/c67206c77864d0c4cf45d5852e217cc20943f676/assets/brand/mark.svg
+Screenshots (trimmed of outer window drop shadows and converted to WebP) are official upstream captures from commit c67206c77864d0c4cf45d5852e217cc20943f676:
+https://raw.githubusercontent.com/open-pencil/open-pencil/c67206c77864d0c4cf45d5852e217cc20943f676/packages/docs/public/screenshot.png
+https://raw.githubusercontent.com/open-pencil/open-pencil/c67206c77864d0c4cf45d5852e217cc20943f676/packages/docs/public/guide/ai-chat/reply/dark.webp
+https://raw.githubusercontent.com/open-pencil/open-pencil/c67206c77864d0c4cf45d5852e217cc20943f676/packages/docs/public/guide/specs/code/light.webp
+Unofficial local build from upstream MIT source; not made or endorsed by OpenPencil's authors.
+The MIT license text appears below under "MIT License".
+
+Open Slide (MIT), copyright (c) 2026 Yiwei Ho.
+Open Slide is a trademark of its authors. No endorsement or trademark license is implied.
+The unmodified application icon identifies Open Slide and is apps/web/public/open-slide.svg at commit 94bd950352398dff9066ef6962dc7b26428fdf9b:
+https://github.com/open-slide/open-slide/blob/94bd950352398dff9066ef6962dc7b26428fdf9b/apps/web/public/open-slide.svg
+Screenshots 1 and 3 (scaled to 1600px wide WebP) are official upstream captures from commit 94bd950352398dff9066ef6962dc7b26428fdf9b:
+https://raw.githubusercontent.com/open-slide/open-slide/94bd950352398dff9066ef6962dc7b26428fdf9b/apps/web/public/assets/screenshots/editor.webp
+Screenshot 2 shows Product Launch Brief in our local build of the same revision.
+https://raw.githubusercontent.com/open-slide/open-slide/94bd950352398dff9066ef6962dc7b26428fdf9b/apps/web/public/assets/screenshots/presenter.webp
+Unofficial local build from upstream MIT source; not made or endorsed by Open Slide's authors.
+The MIT license text appears below under "MIT License".
+
 PostHog: the HogFlix demo dashboard from PostHog's dashboard documentation.
 https://posthog.com/docs/product-analytics/dashboards
 https://res.cloudinary.com/dmukukwp6/image/upload/dashboard_light_61b3bab3b6.png
@@ -257,6 +280,8 @@ Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors
 Copyright (c) 2026 StencilCraft contributors
 Copyright (c) 2009-2022 by SVG-edit authors (see AUTHORS file)
 Copyright (c) 2026 T3 Tools Inc.
+Copyright (c) 2026 Danila Poyarkov and OpenPencil contributors
+Copyright (c) 2026 Yiwei Ho
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -2109,3 +2134,10 @@ https://coder.com/docs/code-server/assets/screenshot-1.png
 ComfyUI (workflow tutorials)
 https://mintcdn.com/dripart/Y1vvksJIVhyGxEpl/images/tutorial/gettingstarted/result.png
 https://mintcdn.com/dripart/OltlUSVBSNcJsDMs/images/tutorial/basic/text-image-workflow.jpg
+
+agent-native/mods/openpencil/openpencil-comments/assets/preview.webp
+  Captured from the local OpenPencil build with Canvas comments enabled.
+  Sample design and simulated assistant response, no account data.
+
+agent-native/mods/openslide/openslide-comments/assets/preview.webp
+  Local Open Slide build with Slide comments enabled and a simulated reply.

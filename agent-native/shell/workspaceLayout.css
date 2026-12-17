@@ -17,7 +17,7 @@
   inset-block: 0;
   width: 9px;
   z-index: 30;
-  cursor: col-resize;
+  cursor: ew-resize;
   touch-action: none;
   -webkit-app-region: no-drag;
 }
@@ -44,7 +44,7 @@
   position: absolute;
   inset: 0;
   z-index: 20;
-  cursor: col-resize;
+  cursor: ew-resize;
 }
 
 /* Chat tools belong to the chat's positioned root, never the window corner

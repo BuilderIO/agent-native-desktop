@@ -605,6 +605,8 @@ it("keeps the editor chat pane resizable by keyboard within its limits and remem
     // The editor keeps at least 320px, so the chat never grows over it.
     const limit = () => Math.max(300, Math.min(640, pane().parentElement!.clientWidth - 320));
     await expect.element(handle).toBeVisible();
+    // The same resize cursor as the sidebar divider, so both dividers read alike.
+    expect(getComputedStyle(handle.element()).cursor).toBe("ew-resize");
     const start = width();
     expect(start).toBeGreaterThanOrEqual(300);
     expect(start).toBeLessThanOrEqual(limit());

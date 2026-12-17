@@ -70,6 +70,18 @@ const toBaseApps = (
 const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
   ["excalidraw", "Excalidraw", "Drawing", "Sketch diagrams and whiteboards."],
   [
+    "openpencil",
+    "OpenPencil",
+    "Design",
+    "Turn Figma files into editable layouts, refine components and export React code.",
+  ],
+  [
+    "openslide",
+    "Open Slide",
+    "Presentations",
+    "Build interactive decks in React, refine individual slides and present from the same project.",
+  ],
+  [
     "appflowy",
     "AppFlowy",
     "Documents",

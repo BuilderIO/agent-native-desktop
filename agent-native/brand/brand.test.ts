@@ -6,7 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { transformStage } from "./transform.ts";
 import { scan } from "./scan.ts";
-import { brand } from "./brand.ts";
+import { adHocProductName, brand } from "./brand.ts";
 
 NodeTest.test("launcher branding preserves the T3 Code catalog entry", async () => {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-launcher-"));
@@ -311,5 +311,62 @@ NodeTest.test("preserves a verified embedded ad-hoc companion seal", async () =>
     });
   } finally {
     await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+async function stagedIdentity(build: Record<string, unknown>) {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-identity-"));
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({ productName: "T3 Code", build }),
+    );
+    await transformStage(dir);
+    return JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"));
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+}
+
+NodeTest.test("ad-hoc stages get a coherent Agent-Native Dev product name", async () => {
+  const pkg = await stagedIdentity({
+    appId: "com.agentnative.app",
+    productName: "Agent-Native",
+    extraMetadata: { productName: "Agent-Native" },
+    mac: { identity: "-", extendInfo: {} },
+  });
+  NodeAssert.equal(adHocProductName, "Agent-Native Dev");
+  NodeAssert.equal(pkg.productName, "Agent-Native Dev");
+  NodeAssert.equal(pkg.build.productName, "Agent-Native Dev");
+  NodeAssert.equal(pkg.build.extraMetadata.productName, "Agent-Native Dev");
+  NodeAssert.equal(pkg.build.appId, "com.agentnative.app");
+  NodeAssert.equal(pkg.build.mac.executableName, "Agent-Native");
+  NodeAssert.equal(pkg.build.mac.extendInfo.CFBundleName, undefined);
+  NodeAssert.equal(pkg.build.protocols[0].name, "Agent-Native");
+  // electron-builder names the helpers from productName and Electron probes
+  // "<CFBundleName> Helper", so the derived names must line up with the bundle name.
+  const helpers = ["", " (GPU)", " (Plugin)", " (Renderer)"].map(
+    (suffix) => `${pkg.build.productName} Helper${suffix}`,
+  );
+  NodeAssert.deepEqual(helpers, [
+    "Agent-Native Dev Helper",
+    "Agent-Native Dev Helper (GPU)",
+    "Agent-Native Dev Helper (Plugin)",
+    "Agent-Native Dev Helper (Renderer)",
+  ]);
+});
+
+NodeTest.test("signed, proof and launcher stages keep the production product name", async () => {
+  for (const build of [
+    { appId: "com.agentnative.app", mac: {} },
+    { appId: "com.agentnative.app", mac: { identity: "Developer ID Application" } },
+    { appId: "com.agentnative.nativeproof", mac: { identity: "-" } },
+    { appId: "com.agentnative.launcher.preview", mac: { identity: "-" } },
+  ]) {
+    const pkg = await stagedIdentity(build);
+    NodeAssert.equal(pkg.productName, "Agent-Native");
+    NodeAssert.equal(pkg.build.productName, "Agent-Native");
+    NodeAssert.equal(pkg.build.extraMetadata.productName, "Agent-Native");
+    NodeAssert.equal(pkg.build.mac.executableName, undefined);
   }
 });

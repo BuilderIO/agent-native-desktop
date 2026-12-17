@@ -2280,6 +2280,30 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
   );
 
+  it.effect("marks only ad-hoc macOS stage configs for the dev product name", () =>
+    Effect.gen(function* () {
+      const adHoc = yield* createBuildConfig(
+        "mac",
+        "dir",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const signed = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+        entitlementsPath: "/stage/entitlements.mac.plist",
+        provisioningProfilePath: undefined,
+      });
+      assert.equal((adHoc.mac as { identity?: string }).identity, "-");
+      assert.notProperty(signed.mac as object, "identity");
+      for (const config of [adHoc, signed]) {
+        assert.equal(config.appId, "com.agentnative.app");
+        assert.notProperty((config.mac as { extendInfo: object }).extendInfo, "CFBundleName");
+      }
+    }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  );
+
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {
       const signedWinConfig = (hostPlatform: string) =>

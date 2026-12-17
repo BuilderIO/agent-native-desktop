@@ -19,6 +19,7 @@ import * as Yauzl from "yauzl";
 import { framePaintScript } from "@t3tools/shared/framePaint";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
+import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import {
@@ -1074,6 +1075,7 @@ export function createLauncherPackages(
           framePaintScript(origin) +
           theme +
           (app ? editorAgentScript(url, app, origin) : "") +
+          (app ? editorDirtyScript(url, app, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
