@@ -21,6 +21,10 @@ export function launchTab(key: string): LauncherTabKey | undefined {
   return "editor" in app ? `editor:${app.editor}` : `workspace:${shellAppKey(app.workspace)}`;
 }
 
+// A PhotoCraft copy keeps its chat under PhotoCraft, so a lookup must use the same id or it never
+// finds that chat and every visit to Home starts another one.
+const launchEditor = (id: string) => (id.startsWith("photo-copy-") ? "photocraft" : id);
+
 // The guest is already open. A double click or another activation while the
 // local server acknowledges creation must land on the same conversation.
 export function appThread(
@@ -45,7 +49,7 @@ async function findOrCreate(
 ) {
   const { environmentId } = project;
   const store = useComposerDraftStore.getState();
-  const editor = tab.slice("editor:".length);
+  const editor = launchEditor(tab.slice("editor:".length));
   const originApp = entry && shellAppKey(entry);
   const match = resolveAppShortcutThread({
     source: "launcher",
@@ -95,7 +99,7 @@ async function findOrCreate(
       },
     });
   } else {
-    rememberAppLaunch(key, { editor: editor.startsWith("photo-copy-") ? "photocraft" : editor });
+    rememberAppLaunch(key, { editor });
   }
   if (draft) finalizePromotedDraftThreadByRef(ref);
   // Acknowledgement can precede the shell stream. Keep concurrent opens joined until it catches up.
