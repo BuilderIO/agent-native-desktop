@@ -610,20 +610,21 @@ it("keeps My Apps outside the Store tabs", async () => {
   expect(screen.container.querySelector('[role="tab"]')).toBeNull();
 });
 
-it("keeps each Store listing free of badges and its limits on its page, on both tabs", async () => {
-  await using screen = await renderStore("store");
-  for (const [tab, name, scope, note] of [
-    ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
-    [
-      "Discover",
-      /^HyperFrames View app/,
-      /^Preview motion graphics/,
-      /Rendering and export aren’t available/,
-    ],
-    ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local web build/],
-    ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
-    ["Apps", /^FilmCraft (?!View app)/, null, /Use the original app/],
-  ] as const) {
+it.each([
+  ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
+  [
+    "Discover",
+    /^HyperFrames View app/,
+    /^Preview motion graphics/,
+    /Rendering and export aren’t available/,
+  ],
+  ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local web build/],
+  ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
+  ["Apps", /^FilmCraft (?!View app)/, null, /Use the original app/],
+] as const)(
+  "keeps the %s listing %s free of badges and shows limits on both detail tabs",
+  async (tab, name, scope, note) => {
+    await using screen = await renderStore("store");
     await screen.getByRole("tab", { name: tab }).click();
     const listing = screen.getByRole("button", { name }).first();
     // Rows carry no capability badge. Each app's limits stay on its page.
@@ -640,8 +641,8 @@ it("keeps each Store listing free of badges and its limits on its page, on both 
     await expect.element(screen.getByText(note)).toBeVisible();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await expect.element(listing).toBeVisible();
-  }
-});
+  },
+);
 
 it("keeps app rows stable when the local mod section is slow to load", async () => {
   const initial = Promise.withResolvers<void>();
