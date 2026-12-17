@@ -12,7 +12,7 @@ import {
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { requestStoreDetail } from "./library";
+import { recordLaunch, requestStoreDetail } from "./library";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherTabs } from "./LauncherTabs";
@@ -38,11 +38,16 @@ const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIS
 const listing = (name: string) =>
   page.getByRole("button", { name: new RegExp(`^(Agent-Native )?${name}(?! View app)( |$)`) });
 const open = vi.fn();
-function store(apps = entries) {
+function store(apps = entries, initialPage: "store" | "home" = "store") {
   return (
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
-        <LauncherHome initialPage="store" entries={apps} onOpenApp={open} onOpenMods={vi.fn()} />
+        <LauncherHome
+          initialPage={initialPage}
+          entries={apps}
+          onOpenApp={open}
+          onOpenMods={vi.fn()}
+        />
       </TooltipProvider>
     </GTProvider>
   );
@@ -82,6 +87,7 @@ it("filters live workspace additions before discovery, categories and search", a
       apps: [
         { path: "/mail-2", name: "Mail" },
         { path: "/meeting-notes-2", name: "Meetings" },
+        { path: "/decks-2", name: "Slides" },
         { path: "/forms-2", name: "Forms" },
         { path: "/future-2", name: "Future" },
       ],
@@ -89,10 +95,13 @@ it("filters live workspace additions before discovery, categories and search", a
     true,
   )!;
   const live = resolveWorkspaceApps([workspace], DESKTOP_ORIGIN_ALLOWLIST).entries;
-  expect(live).toHaveLength(4);
+  expect(live).toHaveLength(5);
+  const slides = live.find((app) => app.catalogId === "decks-2")!;
+  expect(slides.appId).toBe("slides");
+  recordLaunch(slides);
   await page.viewport(480, 720);
   await using screen = await render(store(live));
-  const excluded = /Agent-Native (Meetings|Forms|Future)/;
+  const excluded = /Agent-Native (Meetings|Slides|Decks|Forms|Future)/;
   const discovery = screen.container.textContent;
   await screen.getByRole("tab", { name: "Apps" }).click();
   await expect.element(listing("Mail")).toBeVisible();
@@ -100,10 +109,21 @@ it("filters live workspace additions before discovery, categories and search", a
   await expect.element(listing("Mail")).toBeVisible();
   expect(discovery).not.toMatch(excluded);
   expect(screen.container.textContent).not.toMatch(excluded);
-  for (const name of ["Meetings", "Forms", "Future"]) {
+  for (const name of ["Meetings", "Slides", "Decks", "Forms", "Future"]) {
     await screen.getByRole("searchbox").fill("Agent-Native " + name);
     await expect.element(screen.getByText("No apps found.")).toBeVisible();
   }
+  for (const request of [
+    "decks-2",
+    { tab: "apps", app: "slides" },
+    { tab: "apps", app: "decks" },
+  ] as const) {
+    await act(() => requestStoreDetail(request));
+    await expect.element(screen.getByRole("searchbox")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(excluded);
+  }
+  await screen.rerender(store(live, "home"));
+  await expect.element(listing("Slides").first()).toBeVisible();
 });
 
 it("keeps excluded apps and their mods closed even on direct Store requests", async () => {

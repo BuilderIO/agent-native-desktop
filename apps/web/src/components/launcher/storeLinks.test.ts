@@ -7,6 +7,7 @@ it("maps published aliases both ways without exposing private IDs or accepting g
   expect(appLink("excalidraw")).toBe(base + "store/excalidraw/");
   expect(storeDestination({ tab: "apps", app: "excalidraw" }).appId).toBe("excalidraw");
   expect(modLink("agent-inbox")).toBe(base + "?tab=mods&mod=inbox");
+  expect(modLink("excalidraw-slides")).toBe(base + "?tab=mods&mod=excalidraw-slides");
   expect(storeDestination({ tab: "mods", mod: "inbox" }).modId).toBe("agent-inbox");
   expect(storeDestination({ tab: "mods", mod: "dbeaver-assistant" })).toMatchObject({
     appId: "dbeaver",
@@ -55,6 +56,9 @@ it.each([
   ["tasks-2", "tasks"],
   ["forms-2", "forms"],
   ["meeting-notes-2", "meetings"],
+  ["decks-2", "slides"],
+  ["decks-2", "decks"],
+  ["slides", "slides"],
   ["dispatch", "agent-native"],
   ["future-2", "future"],
 ])("drops %s from public details and filters, preserving search", (id, slug) => {

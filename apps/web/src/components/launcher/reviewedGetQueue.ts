@@ -1,8 +1,16 @@
+import { selectedWorkspaceAppKey } from "@agent-native/shell";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { readPrimaryEnvironmentId } from "~/state/environments";
+import { showThreadTab, threadSelection } from "~/launcherThreadTabs";
+import { isEditableFocused } from "~/lib/editableFocus";
+import { attachModJobChat } from "./modJobChat";
+import { modJobGateway } from "./modJobGateway";
+import { openModChat } from "./modAppChat";
 import { requestConnectAi } from "~/lib/connectAi";
 import {
   acquireForMod,
@@ -13,7 +21,7 @@ import {
   pendingAppSetup,
   syncInstalledSourceApp,
 } from "./library";
-import { classifyFailure, errorDetail, modJobStore } from "./modJobs";
+import { MOD_JOB_FAILURE_TEXT, classifyFailure, errorDetail, modJobStore } from "./modJobs";
 import { applyReviewedGet, connected } from "./reviewedGet";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
@@ -31,6 +39,7 @@ type Entry = {
   hostFailure?: ReviewedMod["failure"];
   native?: PromiseWithResolvers<ReviewedMod>;
   submittedToHost?: boolean;
+  attemptId?: string;
   submitted?: PromiseWithResolvers<void>;
   done: Promise<void>;
 };
@@ -104,9 +113,10 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
     const { error: _error, disabledReason: _disabled, ...available } = item;
     return available;
   }
-  const { error: _error, failure: _failure, disabledReason: _disabled, ...base } = item;
+  const { error: _error, failure: _failure, disabledReason: _disabled, attempt, ...base } = item;
   return {
     ...base,
+    ...(entry.submittedToHost && attempt && { attempt }),
     phase:
       entry.native && (item.phase === "waiting" || item.phase === "building")
         ? item.phase
@@ -114,20 +124,24 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
     ...(entry.phase === "building" && !entry.native && { applying: true }),
     operation: "install",
     canAdapt: false,
-    ...(entry.asked && entry.chat && { adaptationChat: entry.chat }),
+    ...(entry.chat && (entry.asked || entry.phase === "failed") && { adaptationChat: entry.chat }),
     ...(entry.connectAI
       ? { connectAI: true, error: m(msg("Connect AI")) }
       : entry.phase === "failed" && {
           ...(entry.hostFailure && { failure: entry.hostFailure }),
-          error: entry.failure ?? m(msg("The install did not finish.")),
+          error: entry.failure ?? m(MOD_JOB_FAILURE_TEXT.unknown),
         }),
   };
 }
 
 // True when the user cancelled this Get while its request was still on its way to the host.
-export function markGetSubmitted(id: string) {
+export function markGetSubmitted(id: string, attemptId?: string) {
   const entry = entries.get(id);
-  if (entry) entry.submittedToHost = true;
+  if (entry) {
+    entry.submittedToHost = true;
+    if (attemptId) entry.attemptId = attemptId;
+    notify();
+  }
   return !!entry?.native && entry.controller.signal.aborted;
 }
 
@@ -143,8 +157,22 @@ export function rejectGetSubmission(id: string, error?: string) {
 // click from this renderer, never a historical failure or a card mounting.
 export function observeGets(status: ReviewedStatus) {
   for (const entry of entries.values()) {
-    if (!entry.native) continue;
+    if (status.snapshot && !entry.submittedToHost) continue;
     const row = status.items.find((item) => item.id === entry.item.id);
+    // A retry in another window owns its own outcome and any recovery chat.
+    if (entry.attemptId && row?.attempt && entry.attemptId !== row.attempt.id) {
+      if (entry.native) {
+        entry.controller.abort();
+        entry.native.reject(new Error("The install was superseded."));
+        fail(entry);
+      }
+      if (!pending(entry)) {
+        entries.delete(entry.item.id);
+        notify();
+      }
+      continue;
+    }
+    if (!entry.native) continue;
     if (
       row &&
       (row.canAdapt ||
@@ -171,7 +199,10 @@ function fail(entry: Entry) {
   delete entry.native;
   const failure =
     phase === "failed" ? (entry.hostFailure?.kind ?? classifyFailure(entry.failure)) : undefined;
-  const detail = phase === "failed" ? errorDetail(entry.failure) : undefined;
+  const detail =
+    phase === "failed"
+      ? errorDetail(entry.connectAI ? "Connect AI to continue." : entry.failure)
+      : undefined;
   modJobStore.patch(entry.jobId, (j) => ({
     ...j,
     status: phase,
@@ -220,6 +251,17 @@ export function enqueueGet(input: {
   if (existing && pending(existing)) return existing.done;
   const inApp = input.appId === appId && activeEditor() === appId;
   const origin = captureAgentChatOrigin(appId);
+  const location = input.router.state?.location;
+  const editor = activeEditor();
+  const fresh =
+    !threadSelection.current && !selectedWorkspaceAppKey() && (inApp || (!input.appId && !editor));
+  const environment = origin
+    ? parseScopedThreadKey(origin.from)?.environmentId
+    : fresh
+      ? readPrimaryEnvironmentId()
+      : null;
+  const focus = typeof document === "undefined" ? null : document.activeElement;
+  const surface = focus?.closest("main");
   // A Get never joins the conversation the user is in. Its recovery work gets a chat of its own.
   // The opening tab may still be resolving its thread when the user retries
   // from the Store. Keep its exact job, even after setup has been dismissed.
@@ -240,14 +282,79 @@ export function enqueueGet(input: {
   };
   entries.set(id, entry);
   active.add(entry);
-  const bind = (thread: ScopedThreadRef, asked: boolean) => {
-    if (entries.get(id) !== entry || !pending(entry)) return;
-    entry.chat = thread;
-    if (asked) entry.asked = true;
-    addAgentChatTab(thread, origin);
-    modJobStore.patch(job.id, (j) => ({ ...j, thread, asked, chat: "ready" }));
-    notify();
+  const reveal = (thread: ScopedThreadRef) => {
+    if (
+      thread.environmentId !== environment ||
+      readPrimaryEnvironmentId() !== environment ||
+      activeEditor() !== editor ||
+      input.router.state?.location !== location ||
+      surface?.isConnected === false
+    )
+      return;
+    if (origin) {
+      if (!inApp || captureAgentChatOrigin(appId)?.from !== origin.from) return;
+    } else if (!fresh || threadSelection.current || selectedWorkspaceAppKey()) return;
+    if (
+      typeof document !== "undefined" &&
+      (document.hidden ||
+        isEditableFocused() ||
+        (document.activeElement !== document.body && document.activeElement !== focus))
+    )
+      return;
+    // A fresh editor has no strip to copy. Keep its canvas beside the first conversation.
+    if (!origin && inApp) showThreadTab(scopedThreadKey(thread), `editor:${appId}`, true);
+    void openModChat(input.router, thread).catch(() => {});
   };
+  const bind = (
+    thread: ScopedThreadRef,
+    asked: boolean,
+    repairMessageId?: string,
+    repairRequestId?: string,
+  ) => {
+    if (entries.get(id) !== entry || !pending(entry)) return;
+    const firstTurn = asked && !entry.asked;
+    entry.chat = thread;
+    if (asked) {
+      entry.asked = true;
+      entry.phase = "preparing";
+    }
+    if (firstTurn) addAgentChatTab(thread, origin);
+    modJobStore.patch(job.id, (j) => ({
+      ...j,
+      thread,
+      asked,
+      chat: "ready",
+      repairMessageId,
+      repairRequestId,
+    }));
+    notify();
+    // Watch the first repair only while the originating app is still in front.
+    // A follow-up in the same chat must never reopen a tab the person left.
+    if (firstTurn) reveal(thread);
+  };
+  // A blocked explicit Get can still be discussed without dispatching a model
+  // turn. Use the same in-flight conversation as the toast and never reopen on reload.
+  async function showBlocker() {
+    if (entry.phase !== "failed" || entry.asked || entries.get(id) !== entry) return;
+    const blocked = modJobStore.get(entry.jobId);
+    if (
+      !blocked ||
+      blocked.failure === "disk-space" ||
+      blocked.failure === "network" ||
+      blocked.failure === "stale-revision" ||
+      blocked.failure === "operation-unavailable"
+    )
+      return;
+    const existingThread = blocked.thread;
+    const thread =
+      existingThread ?? (await attachModJobChat(modJobStore, entry.jobId, modJobGateway, "get"));
+    if (!thread || entries.get(id) !== entry || entry.phase !== "failed") return;
+    const ref = thread as ScopedThreadRef;
+    entry.chat = ref;
+    if (!existingThread) addAgentChatTab(ref, origin);
+    notify();
+    if (!existingThread) reveal(ref);
+  }
   const target = null;
   const agentReady = connected(host, null);
   // The installer combines compatible patches that arrive while the first
@@ -349,6 +456,7 @@ export function enqueueGet(input: {
       },
       () => {
         fail(entry);
+        void showBlocker();
       },
     )
     .finally(() => {

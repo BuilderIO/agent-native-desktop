@@ -4,8 +4,7 @@ import { useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { AppTile } from "./StoreArt";
 import { setAppPaneHidden, useLibrary } from "./library";
-import { nativeProcessName, useNativeWindowMode } from "./nativeWindowClient";
-import { source } from "./sourceClient";
+import { nativeLauncher, useNativeWindowMode } from "./nativeWindowClient";
 import { useEditorChat } from "./useEditorChat";
 import { shrinkWindowByPane } from "./windowWidth";
 
@@ -75,12 +74,13 @@ export function SeparateWindowCard({
 /** Covers a native app's tab while the desktop leaves its window separate; the tab stays mounted beneath. */
 export function NativeSeparateWindow({ app }: { readonly app: ArtcraftApp }) {
   const [mode, setMode] = useNativeWindowMode();
-  if (!nativeProcessName(app.id) || mode !== "off") return null;
+  const launch = nativeLauncher(app.id);
+  if (!launch || mode !== "off") return null;
   return (
     <div className="absolute inset-0 z-10 overflow-auto bg-background">
       <SeparateWindowCard
         app={app}
-        onBringToFront={() => source({ action: "open", id: app.id })}
+        onBringToFront={launch}
         onOpenHere={() => setMode("side-by-side")}
       />
     </div>

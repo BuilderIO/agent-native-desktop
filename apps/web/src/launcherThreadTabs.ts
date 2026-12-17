@@ -18,13 +18,19 @@ export type LauncherThread = {
 // Live references can include window-local documents, unlike the saved layout.
 export const useLauncherThreads = create<ReadonlyMap<string, LauncherThread>>(() => new Map());
 
-export function showThreadTab(key: string, tab: LauncherTabKey, chat: boolean, name?: string) {
+export function showThreadTab(
+  key: string,
+  tab: LauncherTabKey,
+  chat: boolean,
+  name?: string,
+  initialTabs: readonly LauncherTabKey[] = [],
+) {
   const threads = useLauncherThreads.getState();
   const previous = threads.get(key);
   const updateName =
     name && name !== previous?.name && (!previous?.name || previous.nameSource === tab);
   if (previous?.active === tab && previous.chat === chat && !updateName) return;
-  const tabs = previous?.tabs ?? [];
+  const tabs = previous?.tabs ?? initialTabs;
   useLauncherThreads.setState(
     new Map(threads).set(key, {
       ...previous,
@@ -108,9 +114,11 @@ export function forgetThreadTab(key: string, tab: LauncherTabKey) {
 // The route lifecycle and lazy layout share one live selection across split modules.
 export const threadSelection: {
   current: string | null;
+  fromHome: string | null;
   shortcut: string | null;
   restore: string | null;
 } = {
+  fromHome: null,
   restore: null,
   current: null,
   shortcut: null,

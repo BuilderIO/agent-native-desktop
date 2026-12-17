@@ -6,7 +6,7 @@ import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
+import { IconBrandGithub } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -280,7 +280,9 @@ function AgentSetup({
               {gt("Connected agent")}
               <Select
                 value={selected?.selection.instanceId ?? ""}
-                onValueChange={(v) => setAccount(v ?? "")}
+                onValueChange={(v) => {
+                  if (v) setAccount(v);
+                }}
                 disabled={busy}
               >
                 <SelectTrigger size="sm" aria-label={gt("Connected agent")}>
@@ -331,8 +333,8 @@ function AgentSetup({
               onClick={() =>
                 requestConnectAi({
                   context: gt("Connect AI to continue"),
-                  onConnected: (connected) => {
-                    setAccount("");
+                  onConnected: (connected, selection, instanceIdWithoutModel) => {
+                    setAccount(selection?.instanceId ?? instanceIdWithoutModel ?? "");
                     setPlan(connected);
                   },
                 })
@@ -419,11 +421,7 @@ export function GitHubImport({
           disabled={disabled}
           onClick={() => setOpen(true)}
         >
-          {label ? (
-            <IconBrandGithubFilled aria-hidden="true" />
-          ) : (
-            <IconBrandGithub aria-hidden="true" />
-          )}
+          <IconBrandGithub aria-hidden="true" />
           {label ?? gt("Import")}
         </Button>
       )}
@@ -548,14 +546,14 @@ export function AppPublishing({
         <>
           {(status?.update || status?.pending || status?.retryUpdate) && (
             <MenuItem disabled={disabled} onClick={() => setOpen("update")}>
-              <IconBrandGithubFilled />
+              <IconBrandGithub aria-hidden="true" />
               {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
             </MenuItem>
           )}
           {!status?.isPrivate && (
             <MenuItem disabled={disabled} onClick={onPublish}>
               <UploadIcon />
-              {gt("Publish to Store")}
+              {gt("Submit for review")}
             </MenuItem>
           )}
         </>,

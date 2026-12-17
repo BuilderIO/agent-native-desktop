@@ -180,3 +180,10 @@ openslide.png
 The official Open Slide application icon (MIT, Copyright (c) 2026 Yiwei Ho),
 resized to 256 pixels from apps/web/public/open-slide.png at commit 94bd950352398dff9066ef6962dc7b26428fdf9b without other changes.
 See "Store screenshots and app icons" in the desktop credits for full provenance and notices.
+
+zen.png
+Zen Browser icon from https://zen-browser.app/favicon.svg, rasterized at 256px.
+
+brave.png
+Brave Browser icon from https://brave.com/static-assets/images/cropped-brave_appicon_release-192x192.png.
+Browser names and marks belong to their respective owners.

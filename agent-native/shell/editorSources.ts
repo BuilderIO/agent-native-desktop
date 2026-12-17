@@ -204,9 +204,6 @@ export const skylineEditorSpec: NpmViteEditorSourceSpec = {
   ],
 };
 
-// Univer stays out of the Store until its checks pass on a signed build.
-export const univerStoreEnabled: boolean = false;
-
 export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
   kind: "pnpm-vite",
   id: "univer",
@@ -496,7 +493,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     distDir: "dist",
   },
   ...(skylineRelease ? [skylineEditorSpec] : []),
-  ...(univerStoreEnabled ? [univerEditorSpec] : []),
+  univerEditorSpec,
 ];
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {

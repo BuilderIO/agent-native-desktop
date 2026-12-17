@@ -79,7 +79,7 @@ it("keeps source setup for an app with no release build", async () => {
   const actions = desktop(false);
   try {
     await act(() => acquire(app, "get").catch(() => undefined));
-    expect(actions).toContain("editorPrepare");
+    expect(actions).toContain("editorInstall");
   } finally {
     closeEditor(app.id);
     await removeEditor(app);

@@ -25,7 +25,13 @@ it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
     }
 
     const primary = spec.reviewedPatchSha256!;
-    expect(packageForPatch(spec.id, primary)?.manifest.base).toBe(spec.revision);
+    // Univer ships its primary patch directly under the pinned revision.
+    if (spec.id === "univer") {
+      const raw = NodeFS.readFileSync(NodePath.join(root, "reviewed", spec.revision + ".patch"));
+      expect(NodeCrypto.hash("sha256", raw)).toBe(primary);
+    } else {
+      expect(packageForPatch(spec.id, primary)?.manifest.base).toBe(spec.revision);
+    }
 
     // Additional reviewed patches can ship before their package is registered.
     using tmp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "reviewed-patches-"));

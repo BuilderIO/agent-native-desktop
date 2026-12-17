@@ -8,9 +8,11 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
+  NATIVE_BROWSER_APP_IDS,
   NATIVE_EXTERNAL_APP_MANIFESTS,
   createNativeExternalApps,
   isNativeExternalAppId,
+  supportsLocalWebExtensionLaunch,
   type NativeExternalAppId,
   type NativeExternalRunner,
 } from "./NativeExternalApp.ts";
@@ -61,14 +63,14 @@ function makeRunner(
         };
       }
       if (file === "/usr/bin/ditto") {
-        const dest = args[1]!;
+        const dest = args[args.length - 1]!;
         await createFakeBundle(dest, id);
       }
       return { stdout: "", stderr: "" };
     },
     spawn: () => ({ pid: process.pid }),
     fetchImpl: async () => new Response("not mocked", { status: 500 }),
-    systemSearchPaths: { zed: [], ghostty: [] },
+    systemSearchPaths: { zed: [], ghostty: [], zen: [], brave: [] },
     ...overrides,
   };
 }
@@ -1284,5 +1286,787 @@ describe("createNativeExternalApps", () => {
     expect(lines[1]!.note).toBe("--version");
     expect(lines[1]!.excerpt.length).toBe(16000);
     expect(lines[1]!.excerpt).toBe(latestSuffix);
+  });
+
+  it("pins verified HTTPS Mac artifacts, checksums, signing identities, Zen-first order and clean sibling layout workspace for Zen and Brave", () => {
+    expect(NATIVE_BROWSER_APP_IDS).toEqual(["zen", "brave"]);
+    expect(isNativeExternalAppId("zen")).toBe(true);
+    expect(isNativeExternalAppId("brave")).toBe(true);
+    expect(supportsLocalWebExtensionLaunch("brave")).toBe(true);
+    expect(supportsLocalWebExtensionLaunch("zen")).toBe(false);
+    expect(supportsLocalWebExtensionLaunch("zed")).toBe(false);
+    expect(supportsLocalWebExtensionLaunch("ghostty")).toBe(false);
+
+    const zen = NATIVE_EXTERNAL_APP_MANIFESTS.zen;
+    expect(zen.version).toBe("1.26b");
+    expect(zen.bundleId).toBe("app.zen-browser.zen");
+    expect(zen.teamId).toBe("9V5K9TP787");
+    expect(zen.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(zen.urls[0]).toBe(
+      "https://github.com/zen-browser/desktop/releases/download/1.26b/zen.macos-universal.dmg",
+    );
+    expect(zen.mods.map((m) => m.id)).toEqual(["compact-sidebar", "right-sidebar", "dual-toolbar"]);
+    expect(zen.editableRelativeDir).toBe("../layout");
+    expect(zen.editableFiles).toEqual(["layout.json"]);
+    expect(zen.editableDirs).toBeUndefined();
+
+    const brave = NATIVE_EXTERNAL_APP_MANIFESTS.brave;
+    expect(brave.version).toBe("1.101.66");
+    expect(brave.bundleId).toBe("com.brave.Browser");
+    expect(brave.teamId).toBe("KL8N8XSYF4");
+    expect(brave.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(brave.urls[0]).toBe(
+      "https://github.com/brave/brave-browser/releases/download/v1.101.66/Brave-Browser-arm64.dmg",
+    );
+    expect(brave.mods.map((m) => m.id)).toEqual([
+      "vertical-tabs",
+      "clean-toolbar",
+      "compact-chrome",
+    ]);
+    expect(brave.editableRelativeDir).toBe("../layout");
+    expect(brave.editableFiles).toEqual(["layout.json"]);
+    expect(brave.editableDirs).toBeUndefined();
+  });
+
+  it("extracts Zen and Brave DMGs with quarantine-preserving ditto (--qtn) and enforces Gatekeeper + codesign verification", async () => {
+    for (const id of ["zen", "brave"] as const) {
+      const root = await makeTempDir();
+      const payload = Buffer.from(`${id}-official-dmg`);
+      const digest = NodeCrypto.createHash("sha256").update(payload).digest("hex");
+      const manifests = {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        [id]: { ...NATIVE_EXTERNAL_APP_MANIFESTS[id], sha256: digest },
+      };
+      const execCalls: Array<{ file: string; args: readonly string[] }> = [];
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        makeRunner(id, {
+          fetchImpl: async () => new Response(payload, { status: 200 }),
+          execFile: async (file, args) => {
+            execCalls.push({ file, args });
+            if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+              return {
+                stdout: "",
+                stderr: `Identifier=${manifests[id].bundleId}\nTeamIdentifier=${manifests[id].teamId}\n`,
+              };
+            }
+            if (file === "/usr/bin/ditto") {
+              await createFakeBundle(
+                args[args.length - 1]!,
+                id,
+                id === "brave" ? "159.1.101.66" : "1.26b",
+              );
+            }
+            return { stdout: "", stderr: "" };
+          },
+        }),
+        manifests,
+      );
+
+      const installed = await apps.install(id);
+      expect(installed.installed).toBe(true);
+      expect(installed.source).toBe("managed");
+      expect(installed.verified).toBe(true);
+      expect(installed.version).toBe(id === "brave" ? "1.101.66" : "1.26b");
+      expect(installed.pinnedVersion).toBe(id === "brave" ? "1.101.66" : "1.26b");
+
+      const dittoCall = execCalls.find((c) => c.file === "/usr/bin/ditto");
+      expect(dittoCall?.args.slice(0, 3)).toEqual(["--norsrc", "--noextattr", "--qtn"]);
+      expect(
+        execCalls.some(
+          (c) =>
+            c.file === "/usr/sbin/spctl" &&
+            c.args[0] === "--assess" &&
+            c.args[1] === "--type" &&
+            c.args[2] === "execute",
+        ),
+      ).toBe(true);
+
+      // Gatekeeper rejection must fail install and leave no managed bundle behind.
+      const failRoot = await makeTempDir();
+      const rejected = createNativeExternalApps(
+        failRoot,
+        true,
+        makeRunner(id, {
+          fetchImpl: async () => new Response(payload, { status: 200 }),
+          execFile: async (file, args) => {
+            if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+              return {
+                stdout: "",
+                stderr: `Identifier=${manifests[id].bundleId}\nTeamIdentifier=${manifests[id].teamId}\n`,
+              };
+            }
+            if (file === "/usr/bin/ditto") {
+              await createFakeBundle(
+                args[args.length - 1]!,
+                id,
+                id === "brave" ? "159.1.101.66" : "1.26b",
+              );
+            }
+            if (file === "/usr/sbin/spctl") {
+              throw new Error("rejected by Gatekeeper");
+            }
+            return { stdout: "", stderr: "" };
+          },
+        }),
+        manifests,
+      );
+      await expect(rejected.install(id)).rejects.toThrow(/Apple Developer ID verification/);
+      expect(
+        await NodeFSP.stat(NodePath.join(failRoot, id, manifests[id].bundleName)).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("rejects incompatible older system Zen (1.25b/1.26a) and Brave (120.1.60.110) and installs verified managed bundles", async () => {
+    const zenRoot = await makeTempDir();
+    const zenSysDir = await makeTempDir();
+    const oldZen = NodePath.join(zenSysDir, "Zen.app");
+    await createFakeBundle(oldZen, "zen", "1.25b");
+    const zenPayload = Buffer.from("zen-1.26b");
+    const zenManifests = {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      zen: {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS.zen,
+        sha256: NodeCrypto.createHash("sha256").update(zenPayload).digest("hex"),
+      },
+    };
+    const zenApps = createNativeExternalApps(
+      zenRoot,
+      true,
+      makeRunner("zen", {
+        systemSearchPaths: { zed: [], ghostty: [], zen: [oldZen], brave: [] },
+        fetchImpl: async () => new Response(zenPayload, { status: 200 }),
+      }),
+      zenManifests,
+    );
+    expect((await zenApps.status("zen")).installed).toBe(false);
+    const zenInstalled = await zenApps.install("zen");
+    expect(zenInstalled.source).toBe("managed");
+    expect(zenInstalled.version).toBe("1.26b");
+
+    const braveRoot = await makeTempDir();
+    const braveSysDir = await makeTempDir();
+    const oldBrave = NodePath.join(braveSysDir, "Brave Browser.app");
+    await createFakeBundle(oldBrave, "brave", "120.1.60.110");
+    const bravePayload = Buffer.from("brave-1.101.66");
+    const braveManifests = {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      brave: {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS.brave,
+        sha256: NodeCrypto.createHash("sha256").update(bravePayload).digest("hex"),
+      },
+    };
+    const braveApps = createNativeExternalApps(
+      braveRoot,
+      true,
+      makeRunner("brave", {
+        systemSearchPaths: { zed: [], ghostty: [], zen: [], brave: [oldBrave] },
+        fetchImpl: async () => new Response(bravePayload, { status: 200 }),
+      }),
+      braveManifests,
+    );
+    expect((await braveApps.status("brave")).installed).toBe(false);
+    const braveInstalled = await braveApps.install("brave");
+    expect(braveInstalled.source).toBe("managed");
+    expect(braveInstalled.version).toBe("1.101.66");
+    expect(
+      await NodeFSP.readFile(NodePath.join(oldBrave, "Contents", "Info.plist"), "utf8"),
+    ).toContain("120.1.60.110");
+  });
+
+  it("isolates Zen launches, applies reversible layout mods + sibling layout.json without exposing raw profile, and preserves browsing data on Undo/remove", async () => {
+    const root = await makeTempDir();
+    const managedZen = NodePath.join(root, "zen", "Zen.app");
+    await createFakeBundle(managedZen, "zen", "1.26b");
+
+    const spawned: Array<{ file: string; args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
+    let isRunning = false;
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      makeRunner("zen", {
+        spawn: (file, args, env) => {
+          spawned.push({ file, args, env });
+          isRunning = true;
+          return { pid: process.pid };
+        },
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${NATIVE_EXTERNAL_APP_MANIFESTS.zen.bundleId}\nTeamIdentifier=${NATIVE_EXTERNAL_APP_MANIFESTS.zen.teamId}\n`,
+            };
+          }
+          if (file === "/bin/ps" && isRunning) {
+            return {
+              stdout: `S ${managedZen}/Contents/MacOS/zen --new-instance --no-remote --profile ${apps.profileDir("zen")}/zen-profile\n`,
+              stderr: "",
+            };
+          }
+          return { stdout: "", stderr: "" };
+        },
+      }),
+    );
+
+    const profileDir = apps.profileDir("zen");
+    const zenProfileDir = NodePath.join(profileDir, "zen-profile");
+    const layoutDir = NodePath.join(root, "zen", "layout");
+    const layoutJsonPath = NodePath.join(layoutDir, "layout.json");
+    const userJsPath = NodePath.join(zenProfileDir, "user.js");
+    const prefsJsPath = NodePath.join(zenProfileDir, "prefs.js");
+    const historyDb = NodePath.join(zenProfileDir, "places.sqlite");
+    const cookiesDb = NodePath.join(zenProfileDir, "cookies.sqlite");
+
+    // Seed personal browsing data and existing prefs in the isolated profile.
+    await NodeFSP.mkdir(zenProfileDir, { recursive: true });
+    await NodeFSP.writeFile(historyDb, "history-bytes");
+    await NodeFSP.writeFile(cookiesDb, "cookie-bytes");
+    await NodeFSP.writeFile(
+      prefsJsPath,
+      [
+        'user_pref("browser.startup.homepage", "https://example.com");',
+        'user_pref("zen.tabs.vertical.right-side", false);',
+        "",
+      ].join("\n"),
+    );
+
+    // 1. Starter mods apply reversibly and NEVER hide browser security toolbar.
+    await apps.setMod("zen", "compact-sidebar", true);
+    await apps.setMod("zen", "right-sidebar", true);
+    const userJsWithMods = await NodeFSP.readFile(userJsPath, "utf8");
+    expect(userJsWithMods).toContain('user_pref("zen.view.compact.enable-at-startup", true);');
+    expect(userJsWithMods).toContain('user_pref("zen.view.compact.hide-toolbar", false);');
+    expect(userJsWithMods).toContain('user_pref("zen.tabs.vertical.right-side", true);');
+
+    // Simulate Zen copying user.js prefs into prefs.js during a session.
+    await NodeFSP.writeFile(
+      prefsJsPath,
+      [
+        'user_pref("browser.startup.homepage", "https://example.com");',
+        'user_pref("zen.tabs.vertical.right-side", true);',
+        'user_pref("zen.view.compact.enable-at-startup", true);',
+        'user_pref("zen.view.compact.hide-toolbar", false);',
+        "",
+      ].join("\n"),
+    );
+
+    // 2. prepareEdit exposes ONLY clean sibling layout/ (never raw zen-profile or cookies/history).
+    const session = await apps.prepareEdit("zen");
+    expect(session.workspace).toBe(layoutDir);
+    expect(session.workspace.startsWith(profileDir)).toBe(false);
+    expect(session.prompt).toContain("layout.json");
+    expect(session.prompt).toContain("not full Zen source code");
+    // Backup must contain ONLY manifest.json (no cookies/history/prefs.js).
+    const backupEntries = await NodeFSP.readdir(NodePath.join(root, "zen", "edit-backup"));
+    expect(backupEntries).toEqual(["manifest.json"]);
+
+    // 3. Reject non-allowlisted, security, default-browser, CSS/JS or out-of-range keys in layout.json.
+    await NodeFSP.writeFile(
+      layoutJsonPath,
+      JSON.stringify({ hideToolbar: true, "security.tls.version.min": 1 }),
+    );
+    await expect(apps.launch("zen")).rejects.toThrow(/unsupported key/i);
+    await NodeFSP.writeFile(layoutJsonPath, JSON.stringify({ sidebarMaxWidth: 9999 }));
+    await expect(apps.launch("zen")).rejects.toThrow(/integer between 200 and 600/i);
+
+    // 4. Write valid allowlisted layout.json, launch isolated Zen, verify args & applied prefs.
+    await NodeFSP.writeFile(
+      layoutJsonPath,
+      JSON.stringify({ singleToolbar: false, showFullUrl: true, sidebarMaxWidth: 360 }, null, 2),
+    );
+    const launched = await apps.launch("zen");
+    expect(launched.running).toBe(true);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.file).toBe(NodePath.join(managedZen, "Contents", "MacOS", "zen"));
+    expect(spawned[0]!.args).toEqual(["--new-instance", "--no-remote", "--profile", zenProfileDir]);
+    expect(spawned[0]!.env.MOZ_NO_REMOTE).toBe("1");
+    expect(spawned[0]!.env.MOZ_LEGACY_PROFILES).toBe("1");
+    expect(spawned[0]!.env.XDG_CONFIG_HOME).toBe(NodePath.join(profileDir, "xdg"));
+
+    const userJsAfterLayout = await NodeFSP.readFile(userJsPath, "utf8");
+    expect(userJsAfterLayout).toContain('user_pref("zen.view.use-single-toolbar", false);');
+    expect(userJsAfterLayout).toContain('user_pref("zen.browser-toolbar.full-url", true);');
+    expect(userJsAfterLayout).toContain('user_pref("zen.view.sidebar-expanded.max-width", 360);');
+
+    // Simulate Zen persisting layout prefs + new browsing history while running, then quitting.
+    isRunning = false;
+    await NodeFSP.writeFile(historyDb, "updated-history-bytes");
+    await NodeFSP.writeFile(
+      prefsJsPath,
+      [
+        'user_pref("browser.startup.homepage", "https://example.com");',
+        'user_pref("zen.tabs.vertical.right-side", true);',
+        'user_pref("zen.view.compact.enable-at-startup", true);',
+        'user_pref("zen.view.compact.hide-toolbar", false);',
+        'user_pref("zen.view.use-single-toolbar", false);',
+        'user_pref("zen.browser-toolbar.full-url", true);',
+        'user_pref("zen.view.sidebar-expanded.max-width", 360);',
+        "",
+      ].join("\n"),
+    );
+
+    // 5. Undo (rollbackEdit) restores ONLY layout.json and reverts ONLY the undone layout keys.
+    const afterUndo = await apps.rollbackEdit("zen");
+    expect(afterUndo.canRollbackEdit).toBe(false);
+    expect(
+      await NodeFSP.stat(layoutJsonPath).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    const userJsAfterUndo = await NodeFSP.readFile(userJsPath, "utf8");
+    expect(userJsAfterUndo).not.toContain("zen.view.use-single-toolbar");
+    expect(userJsAfterUndo).not.toContain("zen.view.sidebar-expanded.max-width");
+    expect(userJsAfterUndo).toContain('user_pref("zen.tabs.vertical.right-side", true);');
+    const prefsAfterUndo = await NodeFSP.readFile(prefsJsPath, "utf8");
+    expect(prefsAfterUndo).not.toContain("zen.view.use-single-toolbar");
+    expect(prefsAfterUndo).toContain(
+      'user_pref("browser.startup.homepage", "https://example.com");',
+    );
+    expect(await NodeFSP.readFile(historyDb, "utf8")).toBe("updated-history-bytes");
+    expect(await NodeFSP.readFile(cookiesDb, "utf8")).toBe("cookie-bytes");
+
+    // 6. Removal reverts remaining managed layout prefs, deletes managed Zen.app, preserves browsing data.
+    await apps.remove("zen");
+    expect(
+      await NodeFSP.stat(managedZen).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    expect(
+      await NodeFSP.stat(userJsPath).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    const prefsAfterRemove = await NodeFSP.readFile(prefsJsPath, "utf8");
+    expect(prefsAfterRemove).toContain('user_pref("zen.tabs.vertical.right-side", false);');
+    expect(prefsAfterRemove).not.toContain("zen.view.compact.enable-at-startup");
+    expect(prefsAfterRemove).toContain(
+      'user_pref("browser.startup.homepage", "https://example.com");',
+    );
+    expect(await NodeFSP.readFile(historyDb, "utf8")).toBe("updated-history-bytes");
+    expect(await NodeFSP.readFile(cookiesDb, "utf8")).toBe("cookie-bytes");
+  });
+
+  it("isolates Brave launches, applies reversible layout mods + sibling layout.json without exposing Default profile, and preserves data on Undo/remove", async () => {
+    const root = await makeTempDir();
+    const managedBrave = NodePath.join(root, "brave", "Brave Browser.app");
+    await createFakeBundle(managedBrave, "brave", "159.1.101.66");
+
+    const spawned: Array<{ file: string; args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
+    let isRunning = false;
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      makeRunner("brave", {
+        spawn: (file, args, env) => {
+          spawned.push({ file, args, env });
+          isRunning = true;
+          return { pid: process.pid };
+        },
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${NATIVE_EXTERNAL_APP_MANIFESTS.brave.bundleId}\nTeamIdentifier=${NATIVE_EXTERNAL_APP_MANIFESTS.brave.teamId}\n`,
+            };
+          }
+          if (file === "/bin/ps" && isRunning) {
+            return {
+              stdout: `S ${managedBrave}/Contents/MacOS/Brave Browser --user-data-dir=${apps.profileDir("brave")}/user-data\n`,
+              stderr: "",
+            };
+          }
+          return { stdout: "", stderr: "" };
+        },
+      }),
+    );
+
+    const profileDir = apps.profileDir("brave");
+    const defaultProfileDir = NodePath.join(profileDir, "user-data", "Default");
+    const prefsPath = NodePath.join(defaultProfileDir, "Preferences");
+    const bookmarksPath = NodePath.join(defaultProfileDir, "Bookmarks");
+    const cookiesPath = NodePath.join(defaultProfileDir, "Cookies");
+    const layoutDir = NodePath.join(root, "brave", "layout");
+    const layoutJsonPath = NodePath.join(layoutDir, "layout.json");
+
+    await NodeFSP.mkdir(defaultProfileDir, { recursive: true });
+    await NodeFSP.writeFile(bookmarksPath, '{"roots":{}}');
+    await NodeFSP.writeFile(cookiesPath, "brave-cookies");
+    await NodeFSP.writeFile(
+      prefsPath,
+      JSON.stringify(
+        {
+          safebrowsing: { enabled: true },
+          browser: { show_home_button: true, custom_user_pref: "keep-me" },
+        },
+        null,
+        2,
+      ),
+    );
+
+    await apps.setMod("brave", "vertical-tabs", true);
+    await apps.setMod("brave", "clean-toolbar", true);
+    const prefsWithMods = JSON.parse(await NodeFSP.readFile(prefsPath, "utf8")) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(prefsWithMods.safebrowsing?.enabled).toBe(true);
+    expect((prefsWithMods.brave?.tabs as Record<string, unknown>)?.vertical_tabs_enabled).toBe(
+      true,
+    );
+    expect(prefsWithMods.brave?.show_brave_rewards_button).toBe(false);
+    expect((prefsWithMods.brave?.ai_chat as Record<string, unknown>)?.show_toolbar_button).toBe(
+      false,
+    );
+
+    // prepareEdit exposes ONLY clean sibling layout/ (never user-data/Default or cookies/history).
+    const session = await apps.prepareEdit("brave");
+    expect(session.workspace).toBe(layoutDir);
+    expect(session.workspace.startsWith(profileDir)).toBe(false);
+    expect(session.prompt).toContain("layout.json");
+    expect(session.prompt).toContain("not full Brave source code");
+    const backupEntries = await NodeFSP.readdir(NodePath.join(root, "brave", "edit-backup"));
+    expect(backupEntries).toEqual(["manifest.json"]);
+
+    // Reject non-allowlisted security/raw pref keys in layout.json.
+    await NodeFSP.writeFile(layoutJsonPath, JSON.stringify({ "safebrowsing.enabled": false }));
+    await expect(apps.launch("brave")).rejects.toThrow(/unsupported key/i);
+
+    // Write valid allowlisted layout.json and launch isolated Brave.
+    await NodeFSP.writeFile(
+      layoutJsonPath,
+      JSON.stringify({ verticalTabsOnRight: true, showBookmarkBar: true }, null, 2),
+    );
+    const launched = await apps.launch("brave");
+    expect(launched.running).toBe(true);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.file).toBe(
+      NodePath.join(managedBrave, "Contents", "MacOS", "Brave Browser"),
+    );
+    expect(spawned[0]!.args).toEqual([
+      `--user-data-dir=${NodePath.join(profileDir, "user-data")}`,
+      `--disk-cache-dir=${NodePath.join(profileDir, "cache")}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+    ]);
+    // Default launch must NOT attach --load-extension.
+    expect(spawned[0]!.args.some((a) => a.startsWith("--load-extension"))).toBe(false);
+
+    // Verify allowlisted layout overrides were applied while preserving user prefs & bookmarks.
+    const prefsAfterLayout = JSON.parse(await NodeFSP.readFile(prefsPath, "utf8")) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect((prefsAfterLayout.brave?.tabs as Record<string, unknown>)?.vertical_tabs_on_right).toBe(
+      true,
+    );
+    expect(prefsAfterLayout.bookmark_bar?.show_on_all_tabs).toBe(true);
+    expect(prefsAfterLayout.browser?.custom_user_pref).toBe("keep-me");
+
+    // Simulate user updating unrelated browser preference during the session, then quitting.
+    isRunning = false;
+    prefsAfterLayout.browser!.custom_user_pref = "updated-by-user";
+    await NodeFSP.writeFile(prefsPath, JSON.stringify(prefsAfterLayout, null, 2));
+
+    // Undo restores layout.json and reverts ONLY the undone layout keys, keeping user data intact.
+    await apps.rollbackEdit("brave");
+    const prefsAfterUndo = JSON.parse(await NodeFSP.readFile(prefsPath, "utf8")) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect((prefsAfterUndo.brave?.tabs as Record<string, unknown>)?.vertical_tabs_on_right).toBe(
+      false,
+    );
+    expect(prefsAfterUndo.bookmark_bar).toBeUndefined();
+    expect(prefsAfterUndo.browser?.custom_user_pref).toBe("updated-by-user");
+    expect(await NodeFSP.readFile(bookmarksPath, "utf8")).toBe('{"roots":{}}');
+    expect(await NodeFSP.readFile(cookiesPath, "utf8")).toBe("brave-cookies");
+
+    // Removal reverts managed layout prefs, removes managed app, and preserves browsing data.
+    await apps.remove("brave");
+    expect(
+      await NodeFSP.stat(managedBrave).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    const prefsAfterRemove = JSON.parse(await NodeFSP.readFile(prefsPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(prefsAfterRemove).toEqual({
+      safebrowsing: { enabled: true },
+      browser: { show_home_button: true, custom_user_pref: "updated-by-user" },
+    });
+    expect(await NodeFSP.readFile(bookmarksPath, "utf8")).toBe('{"roots":{}}');
+    expect(await NodeFSP.readFile(cookiesPath, "utf8")).toBe("brave-cookies");
+  });
+
+  it("supports opt-in local WebExtension launch on Brave with validation and rejects unsupported/running launches honestly", async () => {
+    const root = await makeTempDir();
+    const managedBrave = NodePath.join(root, "brave", "Brave Browser.app");
+    const managedZen = NodePath.join(root, "zen", "Zen.app");
+    await createFakeBundle(managedBrave, "brave", "159.1.101.66");
+    await createFakeBundle(managedZen, "zen", "1.26b");
+
+    const extDir = await makeTempDir();
+    await NodeFSP.writeFile(
+      NodePath.join(extDir, "manifest.json"),
+      JSON.stringify({ manifest_version: 3, name: "Local Dev Helper", version: "0.1.0" }),
+    );
+    const realExtDir = await NodeFSP.realpath(extDir);
+
+    const spawned: Array<{ file: string; args: readonly string[] }> = [];
+    let psRunning = false;
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      makeRunner("brave", {
+        spawn: (file, args) => {
+          spawned.push({ file, args });
+          psRunning = true;
+          return { pid: process.pid };
+        },
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            const target = args[args.length - 1]!;
+            const isZen = target.includes("Zen.app");
+            const m = isZen
+              ? NATIVE_EXTERNAL_APP_MANIFESTS.zen
+              : NATIVE_EXTERNAL_APP_MANIFESTS.brave;
+            return { stdout: "", stderr: `Identifier=${m.bundleId}\nTeamIdentifier=${m.teamId}\n` };
+          }
+          if (file === "/bin/ps" && psRunning) {
+            return {
+              stdout: `S ${managedBrave}/Contents/MacOS/Brave Browser --user-data-dir=${apps.profileDir("brave")}/user-data\n`,
+              stderr: "",
+            };
+          }
+          return { stdout: "", stderr: "" };
+        },
+      }),
+    );
+
+    // 1. Brave accepts valid opt-in unpacked extension directory via --load-extension without disabling other extensions.
+    await apps.launch("brave", { localExtensionDirs: [extDir, extDir] });
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.args).toContain(`--load-extension=${realExtDir}`);
+    expect(spawned[0]!.args.some((a) => a.startsWith("--disable-extensions-except"))).toBe(false);
+
+    // 2. Launching with opt-in local WebExtensions while isolated Brave is already running rejects clearly (never silently drops flag via open -a).
+    psRunning = true;
+    await expect(apps.launch("brave", { localExtensionDirs: [extDir] })).rejects.toThrow(
+      /Quit the running isolated Brave Browser/i,
+    );
+    psRunning = false;
+
+    // 3. Invalid extension dirs (missing manifest, invalid manifest_version, comma in path) are rejected before spawn.
+    const emptyExt = await makeTempDir();
+    await expect(apps.launch("brave", { localExtensionDirs: [emptyExt] })).rejects.toThrow(
+      /missing manifest\.json/i,
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(emptyExt, "manifest.json"),
+      JSON.stringify({ manifest_version: 99, name: "Bad" }),
+    );
+    await expect(apps.launch("brave", { localExtensionDirs: [emptyExt] })).rejects.toThrow(
+      /manifest_version 2 or 3/i,
+    );
+    await expect(
+      apps.launch("brave", { localExtensionDirs: ["/tmp/bad,comma/ext"] }),
+    ).rejects.toThrow(/commas or control characters/i);
+
+    // 4. Zen rejects CLI local WebExtension launch honestly.
+    await expect(apps.launch("zen", { localExtensionDirs: [extDir] })).rejects.toThrow(
+      /about:debugging/i,
+    );
+  });
+
+  it("rejects symlinked browser layout directory or layout.json on prepareEdit and launch", async () => {
+    const root = await makeTempDir();
+    const managedZen = NodePath.join(root, "zen", "Zen.app");
+    await createFakeBundle(managedZen, "zen", "1.26b");
+    const outside = await makeTempDir();
+    await NodeFSP.writeFile(NodePath.join(outside, "layout.json"), '{"compactSidebar": true}');
+
+    const apps = createNativeExternalApps(root, true, makeRunner("zen"));
+    const layoutDir = NodePath.join(root, "zen", "layout");
+    await NodeFSP.symlink(outside, layoutDir);
+
+    await expect(apps.prepareEdit("zen")).rejects.toThrow(/real directory/i);
+    await expect(apps.launch("zen")).rejects.toThrow(/real directory/i);
+
+    await NodeFSP.rm(layoutDir, { force: true });
+    await NodeFSP.mkdir(layoutDir, { recursive: true });
+    await NodeFSP.symlink(
+      NodePath.join(outside, "layout.json"),
+      NodePath.join(layoutDir, "layout.json"),
+    );
+    await expect(apps.prepareEdit("zen")).rejects.toThrow(/regular file/i);
+    await expect(apps.launch("zen")).rejects.toThrow(/regular file/i);
+  });
+
+  it("blocks live profile writes while Zen/Brave is running and prevents duplicate isolated launches on repeated Open for both managed and system apps", async () => {
+    for (const id of ["zen", "brave"] as const) {
+      const root = await makeTempDir();
+      const systemDir = await makeTempDir();
+      const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+      const systemApp = NodePath.join(systemDir, manifest.bundleName);
+      await createFakeBundle(systemApp, id, id === "brave" ? "159.1.101.66" : "1.26b");
+
+      const spawned: Array<{ file: string; args: readonly string[] }> = [];
+      const openCalls: string[][] = [];
+      let isRunning = false;
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        makeRunner(id, {
+          systemSearchPaths: {
+            zed: [],
+            ghostty: [],
+            zen: id === "zen" ? [systemApp] : [],
+            brave: id === "brave" ? [systemApp] : [],
+          },
+          spawn: (file, args) => {
+            spawned.push({ file, args });
+            isRunning = true;
+            return { pid: process.pid };
+          },
+          execFile: async (file, args) => {
+            if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+              return {
+                stdout: "",
+                stderr: `Identifier=${manifest.bundleId}\nTeamIdentifier=${manifest.teamId}\n`,
+              };
+            }
+            if (file === "/usr/bin/open") {
+              openCalls.push([...args]);
+            }
+            if (file === "/bin/ps" && isRunning) {
+              return {
+                stdout: `S ${systemApp}/Contents/MacOS/${manifest.executableName} ${apps.profileDir(id)}\n`,
+                stderr: "",
+              };
+            }
+            return { stdout: "", stderr: "" };
+          },
+        }),
+      );
+
+      // Prepare backup before launch so we can verify rollbackEdit is blocked while running.
+      await apps.prepareEdit(id);
+      const firstLaunch = await apps.launch(id);
+      expect(firstLaunch.running).toBe(true);
+      expect(firstLaunch.source).toBe("system");
+      expect(spawned).toHaveLength(1);
+
+      const layoutPath = NodePath.join(root, id, "layout", "layout.json");
+      await NodeFSP.writeFile(
+        layoutPath,
+        JSON.stringify(id === "zen" ? { sidebarOnRight: true } : { verticalTabs: true }),
+      );
+      const liveProfileFile =
+        id === "zen"
+          ? NodePath.join(apps.profileDir(id), "zen-profile", "user.js")
+          : NodePath.join(apps.profileDir(id), "user-data", "Default", "Preferences");
+
+      // Repeated Open on a running system browser must NOT spawn a duplicate run, must NOT call `open -a`
+      // (which could focus a personal browser), and must NOT write layout.json into the live profile.
+      const secondLaunch = await apps.launch(id);
+      expect(secondLaunch.running).toBe(true);
+      expect(spawned).toHaveLength(1);
+      expect(openCalls).toHaveLength(0);
+      expect(
+        await NodeFSP.stat(liveProfileFile).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
+
+      // Live profile mutations are rejected while running, while prepareEdit still snapshots layout/ without racing live profile.
+      const firstMod = manifest.mods[0]!.id;
+      await expect(apps.setMod(id, firstMod, true)).rejects.toThrow(/Quit the running isolated/i);
+      await expect(apps.rollbackEdit(id)).rejects.toThrow(/Quit the running isolated/i);
+      await expect(apps.remove(id)).rejects.toThrow(/Quit the running isolated/i);
+      await apps.install(id);
+      await apps.prepareEdit(id);
+      expect(
+        await NodeFSP.stat(liveProfileFile).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
+
+      // After the browser quits, layout edits apply cleanly on next launch.
+      isRunning = false;
+      const relaunched = await apps.launch(id);
+      expect(relaunched.running).toBe(true);
+      expect(spawned).toHaveLength(2);
+      expect(
+        await NodeFSP.stat(liveProfileFile).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(true);
+    }
+
+    // Managed Zen Open-twice activates managed bundle via `open -a` without spawning or racing live profile.
+    const managedRoot = await makeTempDir();
+    const managedZen = NodePath.join(managedRoot, "zen", "Zen.app");
+    await createFakeBundle(managedZen, "zen", "1.26b");
+    const managedSpawned: string[] = [];
+    const managedOpens: string[][] = [];
+    let managedRunning = false;
+    const managedApps = createNativeExternalApps(
+      managedRoot,
+      true,
+      makeRunner("zen", {
+        spawn: (file) => {
+          managedSpawned.push(file);
+          managedRunning = true;
+          return { pid: process.pid };
+        },
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${NATIVE_EXTERNAL_APP_MANIFESTS.zen.bundleId}\nTeamIdentifier=${NATIVE_EXTERNAL_APP_MANIFESTS.zen.teamId}\n`,
+            };
+          }
+          if (file === "/usr/bin/open") managedOpens.push([...args]);
+          if (file === "/bin/ps" && managedRunning) {
+            return {
+              stdout: `S ${managedZen}/Contents/MacOS/zen --profile ${managedApps.profileDir("zen")}/zen-profile\n`,
+              stderr: "",
+            };
+          }
+          return { stdout: "", stderr: "" };
+        },
+      }),
+    );
+    await managedApps.launch("zen");
+    await NodeFSP.writeFile(
+      NodePath.join(managedRoot, "zen", "layout", "layout.json"),
+      JSON.stringify({ sidebarOnRight: true }),
+    );
+    await managedApps.launch("zen");
+    expect(managedSpawned).toHaveLength(1);
+    expect(managedOpens).toEqual([["-a", managedZen]]);
+    expect(
+      await NodeFSP.stat(
+        NodePath.join(managedApps.profileDir("zen"), "zen-profile", "user.js"),
+      ).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
   });
 });

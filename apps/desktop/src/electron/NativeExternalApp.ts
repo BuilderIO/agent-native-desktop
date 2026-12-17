@@ -9,10 +9,25 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import {
+  NATIVE_BROWSER_APP_IDS,
+  NATIVE_BROWSER_MANIFESTS,
+  resolveBrowserLaunchOptions,
+  supportsLocalWebExtensionLaunch,
+  type NativeBrowserAppId,
+  type ResolvedNativeExternalLaunchOptions,
+} from "./NativeBrowserSupport.ts";
+
+export { NATIVE_BROWSER_APP_IDS, supportsLocalWebExtensionLaunch, type NativeBrowserAppId };
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
-export type NativeExternalAppId = "zed" | "ghostty";
+export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
+
+export interface NativeExternalLaunchOptions {
+  /** Opt-in unpacked local WebExtension directories for this isolated launch (disabled by default). */
+  readonly localExtensionDirs?: readonly string[] | undefined;
+}
 
 export interface NativeExternalModSpec {
   readonly id: string;
@@ -44,34 +59,39 @@ export interface NativeExternalEditSession {
   readonly prompt: string;
 }
 
-interface ManagedJsonKeyRecord {
+export interface ManagedJsonKeyRecord {
   readonly value: unknown;
   readonly hadPrevious: boolean;
   readonly previous?: unknown;
 }
 
-interface ManagedJsonParentRecord {
+export interface ManagedJsonParentRecord {
   readonly existed: boolean;
   readonly wasNonRecord: boolean;
   readonly previous?: unknown;
 }
 
-interface StoredState {
+export interface NativeExternalStoredState {
   enabledMods: string[];
   managedKeys?: Record<string, ManagedJsonKeyRecord> | undefined;
   managedParents?: Record<string, ManagedJsonParentRecord> | undefined;
   managedTasks?: Record<string, unknown> | undefined;
   tasksFileCreated?: boolean | undefined;
+  managedFileCreated?: boolean | undefined;
   canRollbackEdit?: boolean | undefined;
   installedAt?: number | undefined;
   source?: "managed" | "system" | undefined;
   version?: string | undefined;
 }
 
-interface ProfileCleanupResult {
-  readonly state: StoredState;
+type StoredState = NativeExternalStoredState;
+
+export interface NativeExternalProfileCleanupResult {
+  readonly state: NativeExternalStoredState;
   readonly errors: readonly string[];
 }
+
+type ProfileCleanupResult = NativeExternalProfileCleanupResult;
 
 export interface NativeExternalManifest {
   readonly id: NativeExternalAppId;
@@ -79,6 +99,7 @@ export interface NativeExternalManifest {
   readonly version: string;
   /** Minimum version required to support isolated profile launch flags (e.g. Zed --user-data-dir). */
   readonly minCompatibleVersion: string;
+  readonly normalizeVersion?: ((rawVersion: string | null) => string | null) | undefined;
   readonly sha256: string;
   readonly bytes: number;
   readonly maxDownloadBytes: number;
@@ -90,6 +111,14 @@ export interface NativeExternalManifest {
   readonly license: string;
   readonly sourceUrl: string;
   readonly systemAppNames: readonly string[];
+  /** Strip HFS+ FinderInfo detritus when extracting DMG bundles while keeping quarantine (`--qtn`). */
+  readonly stripCopyMetadataPreserveQuarantine?: boolean | undefined;
+  /** Require macOS Gatekeeper assessment (`spctl --assess --type execute`) in addition to codesign. */
+  readonly verifyGatekeeper?: boolean | undefined;
+  /** Keep live managed layout tracking when rolling back a sibling layout file rather than raw prefs. */
+  readonly preserveLiveManagedStateOnRollback?: boolean | undefined;
+  /** Refuse live profile writes and duplicate isolated spawns while the browser profile is running. */
+  readonly guardWhileRunning?: boolean | undefined;
   readonly mods: readonly NativeExternalModSpec[];
   readonly editableRelativeDir: string;
   readonly editableFiles: readonly string[];
@@ -108,6 +137,7 @@ export interface NativeExternalManifest {
   readonly buildLaunch: (
     profileDir: string,
     baseEnv: NodeJS.ProcessEnv,
+    options?: ResolvedNativeExternalLaunchOptions,
   ) => { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv };
 }
 
@@ -1752,6 +1782,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     }),
   },
+  ...NATIVE_BROWSER_MANIFESTS,
 };
 
 export function isNativeExternalAppId(id: string): id is NativeExternalAppId {
@@ -1793,6 +1824,9 @@ async function verifyCodeSignature(
       return { verified: false, teamId };
     }
     await runner.execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
+    if (manifest.verifyGatekeeper) {
+      await runner.execFile("/usr/sbin/spctl", ["--assess", "--type", "execute", appPath]);
+    }
     return { verified: true, teamId };
   } catch {
     return { verified: false, teamId: null };
@@ -1809,16 +1843,18 @@ function parseSemver(version: string | null): {
   readonly major: number;
   readonly minor: number;
   readonly patch: number;
-  readonly prerelease: boolean;
+  readonly prerelease: string | null;
 } | null {
   if (!version) return null;
-  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?/.exec(version.trim());
+  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:(?:-([0-9A-Za-z.-]+))|([a-zA-Z]+(?:\d+)?))?$/.exec(
+    version.trim(),
+  );
   if (!match) return null;
   return {
     major: Number(match[1]),
     minor: Number(match[2]),
     patch: match[3] ? Number(match[3]) : 0,
-    prerelease: Boolean(match[4]),
+    prerelease: match[4] ?? match[5] ?? null,
   };
 }
 
@@ -1829,7 +1865,9 @@ function isVersionAtLeast(actual: string | null, minimum: string): boolean {
   if (a.major !== b.major) return a.major > b.major;
   if (a.minor !== b.minor) return a.minor > b.minor;
   if (a.patch !== b.patch) return a.patch > b.patch;
-  return !a.prerelease || b.prerelease;
+  if (!a.prerelease) return true;
+  if (!b.prerelease) return false;
+  return a.prerelease.toLowerCase() >= b.prerelease.toLowerCase();
 }
 
 type StartupOutcome =
@@ -1993,6 +2031,8 @@ function createSingleNativeExternalApp(
           : undefined,
         tasksFileCreated:
           typeof parsed.tasksFileCreated === "boolean" ? parsed.tasksFileCreated : undefined,
+        managedFileCreated:
+          typeof parsed.managedFileCreated === "boolean" ? parsed.managedFileCreated : undefined,
         canRollbackEdit: parsed.canRollbackEdit === true,
         installedAt: typeof parsed.installedAt === "number" ? parsed.installedAt : undefined,
         source:
@@ -2025,14 +2065,17 @@ function createSingleNativeExternalApp(
     for (const candidate of candidates) {
       const meta = await readAppMetadata(candidate.path, manifest.executableName);
       if (!meta || meta.bundleId !== manifest.bundleId) continue;
-      if (!isVersionAtLeast(meta.version, manifest.minCompatibleVersion)) continue;
+      const normalizedVersion = manifest.normalizeVersion
+        ? manifest.normalizeVersion(meta.version)
+        : meta.version;
+      if (!isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion)) continue;
       const sig = await verifyCached(candidate.path, meta.mtimeMs);
       if (sig.verified) {
         return {
           source: candidate.source,
           appPath: candidate.path,
           execPath: meta.execPath,
-          version: meta.version,
+          version: normalizedVersion,
           verified: true,
           teamId: sig.teamId,
         };
@@ -2176,6 +2219,9 @@ function createSingleNativeExternalApp(
       const state = await readState();
       const existing = await detectInstall();
       if (existing) {
+        if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+          return statusImpl();
+        }
         const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
         await writeState({
           ...synced,
@@ -2204,10 +2250,16 @@ function createSingleNativeExternalApp(
           dmgPath,
         ]);
         mounted = true;
-        await runner.execFile("/usr/bin/ditto", [
-          NodePath.join(mountPoint, manifest.bundleName),
-          stagedApp,
-        ]);
+        const dittoArgs = manifest.stripCopyMetadataPreserveQuarantine
+          ? [
+              "--norsrc",
+              "--noextattr",
+              "--qtn",
+              NodePath.join(mountPoint, manifest.bundleName),
+              stagedApp,
+            ]
+          : [NodePath.join(mountPoint, manifest.bundleName), stagedApp];
+        await runner.execFile("/usr/bin/ditto", dittoArgs);
         await runner.execFile("/usr/bin/hdiutil", ["detach", mountPoint]);
         mounted = false;
 
@@ -2258,6 +2310,11 @@ function createSingleNativeExternalApp(
       throw new Error(`Unknown ${manifest.name} mod.`);
     }
     return serialize(async () => {
+      if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+        throw new Error(
+          `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
+        );
+      }
       const state = await readState();
       const nextMods = enabled
         ? [...new Set([...state.enabledMods, modId])]
@@ -2277,11 +2334,23 @@ function createSingleNativeExternalApp(
     }
     return serialize(async () => {
       const state = await readState();
+      if (manifest.preserveLiveManagedStateOnRollback) {
+        await inspectDirectoryRoot(editableWorkspace, `${manifest.name} layout`);
+      }
       // Validate all existing editable snapshots and directory roots before any mutation.
       const preflightFiles: Array<{ readonly file: string; readonly content: string | undefined }> =
         [];
       for (const file of manifest.editableFiles) {
         const src = NodePath.join(editableWorkspace, file);
+        if (manifest.preserveLiveManagedStateOnRollback) {
+          const fileStat = await NodeFSP.lstat(src).catch((error) => {
+            if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return undefined;
+            throw error;
+          });
+          if (fileStat && (fileStat.isSymbolicLink() || !fileStat.isFile())) {
+            throw new Error(`${manifest.name} ${file} must be a regular file, not a symlink.`);
+          }
+        }
         const content = await NodeFSP.readFile(src, "utf8").catch((error) => {
           if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return undefined;
           throw error;
@@ -2296,7 +2365,10 @@ function createSingleNativeExternalApp(
         await inspectDirectoryRoot(src, `${manifest.name} ${name}`);
       }
 
-      const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+      const running = manifest.guardWhileRunning ? await readRunningLaunch() : null;
+      const synced = running
+        ? state
+        : await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
       await NodeFSP.mkdir(editableWorkspace, { recursive: true, mode: 0o700 });
       const dirKinds: Array<{ readonly name: string; readonly kind: "dir" | "missing" }> = [];
       for (const name of manifest.editableDirs ?? []) {
@@ -2389,6 +2461,11 @@ function createSingleNativeExternalApp(
       throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
     }
     return serialize(async () => {
+      if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+        throw new Error(
+          `Quit the running isolated ${manifest.name} instance before undoing layout edits.`,
+        );
+      }
       const raw = await NodeFSP.readFile(backupManifestPath, "utf8").catch(() => undefined);
       if (!raw) throw new Error(`No saved ${manifest.name} snapshot to restore.`);
       const parsed = JSON.parse(raw) as {
@@ -2399,6 +2476,9 @@ function createSingleNativeExternalApp(
         managedTasks?: Record<string, unknown>;
         tasksFileCreated?: boolean;
       };
+      if (manifest.preserveLiveManagedStateOnRollback) {
+        await inspectDirectoryRoot(editableWorkspace, `${manifest.name} layout`);
+      }
       const files = Array.isArray(parsed.files) ? parsed.files : [];
       const fileRestores: Array<{
         readonly target: string;
@@ -2505,14 +2585,23 @@ function createSingleNativeExternalApp(
           }
         }
         const state = await readState();
-        const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), {
-          ...state,
-          managedKeys: parsed.managedKeys,
-          managedParents: parsed.managedParents,
-          managedTasks: parsed.managedTasks,
-          tasksFileCreated: parsed.tasksFileCreated,
-          canRollbackEdit: false,
-        });
+        const synced = await manifest.syncProfile(
+          profileDir,
+          new Set(state.enabledMods),
+          manifest.preserveLiveManagedStateOnRollback
+            ? {
+                ...state,
+                canRollbackEdit: false,
+              }
+            : {
+                ...state,
+                managedKeys: parsed.managedKeys,
+                managedParents: parsed.managedParents,
+                managedTasks: parsed.managedTasks,
+                tasksFileCreated: parsed.tasksFileCreated,
+                canRollbackEdit: false,
+              },
+        );
         await writeState({ ...synced, canRollbackEdit: false });
       } catch (error) {
         for (const live of prevLiveFiles) {
@@ -2549,33 +2638,51 @@ function createSingleNativeExternalApp(
     });
   }
 
-  async function launch(): Promise<NativeExternalAppStatus> {
+  async function launch(options?: NativeExternalLaunchOptions): Promise<NativeExternalAppStatus> {
     if (!supported) {
       throw new Error(`${manifest.name} requires an Apple silicon Mac.`);
     }
     return serialize(async () => {
+      const resolvedOptions = await resolveBrowserLaunchOptions(
+        manifest.id,
+        manifest.name,
+        options,
+      );
       const detected = await detectInstall();
       if (!detected) {
         throw new Error(`Install ${manifest.name} before opening it.`);
       }
+
+      // Check running state before syncing profile so live browser writes never race a running
+      // instance, and a second Open on a system browser never spawns a duplicate profile run.
+      const running = await readRunningLaunch();
+      if (
+        running &&
+        resolvedOptions.localExtensionDirs &&
+        resolvedOptions.localExtensionDirs.length > 0
+      ) {
+        throw new Error(
+          `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
+        );
+      }
+      if (running && running.source === "managed" && running.appPath === detected.appPath) {
+        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        return statusImpl();
+      }
+      if (running && manifest.guardWhileRunning) {
+        return statusImpl();
+      }
+
       const state = await readState();
       const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
       if (synced !== state) {
         await writeState(synced);
       }
 
-      // Only activate an already-running managed bundle with `open -a`; never call `open -a` on a
-      // system bundle because macOS would focus a personal instance outside the isolated profile.
-      const running = await readRunningLaunch();
-      if (running && running.source === "managed" && running.appPath === detected.appPath) {
-        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
-        return statusImpl();
-      }
-
       await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
 
-      const { args, env } = manifest.buildLaunch(profileDir, process.env);
+      const { args, env } = manifest.buildLaunch(profileDir, process.env, resolvedOptions);
       const child = runner.spawn(detected.execPath, args, env);
       const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
       if (startup.kind === "error") {
@@ -2616,6 +2723,9 @@ function createSingleNativeExternalApp(
 
   async function remove(): Promise<NativeExternalAppStatus> {
     return serialize(async () => {
+      if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+        throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
+      }
       const state = await readState();
       let cleanupErrors: readonly string[] = [];
       let remainingState: StoredState = { enabledMods: [] };
@@ -2623,7 +2733,8 @@ function createSingleNativeExternalApp(
         state.enabledMods.length > 0 ||
         state.managedKeys ||
         state.managedParents ||
-        state.managedTasks
+        state.managedTasks ||
+        state.managedFileCreated
       ) {
         if (manifest.cleanupProfile) {
           const result = await manifest.cleanupProfile(profileDir, state);
@@ -2703,7 +2814,8 @@ export function createNativeExternalApps(
   return {
     status: (id: NativeExternalAppId) => resolve(id).status(),
     install: (id: NativeExternalAppId) => resolve(id).install(),
-    launch: (id: NativeExternalAppId) => resolve(id).launch(),
+    launch: (id: NativeExternalAppId, options?: NativeExternalLaunchOptions) =>
+      resolve(id).launch(options),
     setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>
       resolve(id).setMod(modId, enabled),
     prepareEdit: (id: NativeExternalAppId) => resolve(id).prepareEdit(),

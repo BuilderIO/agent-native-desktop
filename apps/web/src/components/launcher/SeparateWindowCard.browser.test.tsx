@@ -3,8 +3,8 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
-import { SeparateWindowCard } from "./SeparateWindowCard";
-import { setAppPaneHidden, t3App, useLibrary } from "./library";
+import { NativeSeparateWindow, SeparateWindowCard } from "./SeparateWindowCard";
+import { editors, setAppPaneHidden, t3App, useLibrary } from "./library";
 import { restoreWindowWidth } from "./windowWidth";
 
 const mocks = vi.hoisted(() => ({
@@ -74,4 +74,30 @@ it("brings the window to the front and offers Open here when the app can embed",
   expect(mocks.call).toHaveBeenCalledWith({ action: "pop" });
   await page.getByRole("button", { name: "Open here" }).click();
   expect(onOpenHere).toHaveBeenCalledOnce();
+});
+
+it("brings the selected native app forward without opening T3", async () => {
+  vi.clearAllMocks();
+  mocks.call.mockImplementation(async () => ({
+    nativeWindowMode: "off",
+    appflowy: { running: true },
+    dbeaver: { running: true },
+    git: { running: true },
+  }));
+  const card = (id: string) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeSeparateWindow app={editors.find((app) => app.id === id)!} />
+    </GTProvider>
+  );
+  await using view = await render(card("appflowy"));
+  for (const [id, action] of [
+    ["appflowy", "appflowyLaunch"],
+    ["dbeaver", "dbeaverLaunch"],
+    ["agent-native-git", "gitLaunch"],
+  ] as const) {
+    await view.rerender(card(id));
+    await page.getByRole("button", { name: "Bring to front" }).click();
+    expect(mocks.call).toHaveBeenLastCalledWith({ action });
+  }
+  expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
 });

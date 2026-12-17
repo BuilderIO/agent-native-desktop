@@ -1,3 +1,4 @@
+import type { ReviewedCommand } from "@t3tools/contracts";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
@@ -127,6 +128,7 @@ type Request = {
   /** A Get, or a chat edit in Auto mode, prepares an editor's source without a setup prompt. */
   authorized?: boolean;
   requestId?: string;
+  attemptId?: string;
   deferMacAgents?: boolean;
   ids?: readonly string[];
   action:
@@ -139,20 +141,15 @@ type Request = {
     | "reviewedAdapt"
     | "reviewedInspect"
     | "reviewedDiscard"
-    | "reviewedList"
-    | "reviewedInstall"
+    | ReviewedCommand
     | "reviewedApply"
-    | "reviewedUpdate"
-    | "reviewedRemove"
-    | "reviewedUndo"
-    | "reviewedCancel"
-    | "reviewedRetry"
     | "updates"
     | "localList"
     | "localWorkspace"
     | "localPreview"
     | "localOpen"
     | "localSave"
+    | "localRename"
     | "localDiscard"
     | "localRollback"
     | "localRemove"
@@ -340,6 +337,7 @@ type Request = {
   cancel?: boolean;
   /** editorViewOriginal: hold the editor's views in other windows still for `switchId`. */
   hold?: boolean;
+  displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;

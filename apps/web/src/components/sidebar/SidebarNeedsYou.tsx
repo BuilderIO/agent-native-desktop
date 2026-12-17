@@ -3,7 +3,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 import { memo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 
@@ -11,6 +11,7 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { cn } from "~/lib/utils";
+import { modCommandSummary } from "../launcher/approvalPaths";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -48,6 +49,10 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
 }) {
   const { request, onOpen, onDismiss } = props;
   const gt = useGT();
+  const m = useMessages();
+  const summary = request.projectCommand
+    ? (modCommandSummary(request.summary, props.project?.workspaceRoot, m) ?? request.summary)
+    : request.summary;
   const actionLabel = request.kind === "question" ? gt("Answer") : gt("Review");
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     if ((event.target as HTMLElement).closest("button")) return;
@@ -109,12 +114,12 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
           >
             {request.title}
           </div>
-          {request.summary ? (
+          {summary ? (
             <div
               className="mt-0.5 truncate text-start text-xs text-muted-foreground"
-              dir={markdownProseDirection(request.summary)}
+              dir={markdownProseDirection(summary)}
             >
-              {request.summary}
+              {summary}
             </div>
           ) : null}
         </div>

@@ -16,11 +16,10 @@ import {
   editorSourceById,
   isSourceEditableEditor,
   releaseStockApps,
-  univerStoreEnabled,
 } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
-import { isLocalWebEditable, isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -343,7 +342,7 @@ export const editors = [
   plannotator,
   posthogApp,
   ...designApps,
-  ...(univerStoreEnabled ? [univerApp] : []),
+  univerApp,
   skylineApp,
   opencodeApp,
   openclawApp,
@@ -394,8 +393,7 @@ export function canGet(app: ArtcraftApp) {
     return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  if (isLocalWebId(app.id))
-    return isLocalWebEditable(app.id) && hasMacTools && (!needsAppleSilicon(app.id) || hasT3);
+  if (isLocalWebId(app.id)) return canLaunch(app);
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
@@ -1491,7 +1489,12 @@ export async function acquire(
       patch({ busy: null });
       return;
     }
-    if (!stockReady && action === "get" && isLocalBuild(app)) {
+    // A plain Get without a release build builds the editable local edition, also for an editor
+    // with a website: such a Get never ends on the website, which is no edition of the app. A Get
+    // that adds a mod only prepares source; the mod's own build makes the edition.
+    const buildsEdition = action === "get" && (isLocalBuild(app) || (sourceEditable && !modId));
+    let installedEdition: Awaited<ReturnType<typeof source>> | null = null;
+    if (!stockReady && buildsEdition) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({
         action: "editorInstall",
@@ -1514,6 +1517,7 @@ export async function acquire(
             { name: app.name },
           ),
         );
+      installedEdition = installed;
     } else if (
       !stockReady &&
       sourceEditable &&
@@ -1547,13 +1551,28 @@ export async function acquire(
     const hostedEditor = sourceEditable && !!app.url;
     if (beforeOpen && hostedEditor) await waitForChoice();
     // A mod can finish while a hosted editor's picker is open, so read the status again.
+    // A status that could not be read is not "no edition": it never sends a hosted editor to its
+    // website. Only a status that answers without an edition keeps Open on the website.
+    let statusFailed = false;
+    const readStatus = async () => {
+      const status = await source({ action: "editorStatus", id: app.id }).catch(() => {
+        statusFailed = true;
+        return null;
+      });
+      return status?.editionUrl ? status : (installedEdition ?? status);
+    };
     const managedSourceEdition =
       action !== "check" && sourceEditable
         ? stockReady && !(beforeOpen && hostedEditor)
           ? stockStatus
-          : await source({ action: "editorStatus", id: app.id }).catch(() => null)
+          : await readStatus()
         : null;
-    if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
+    if (
+      action !== "check" &&
+      sourceEditable &&
+      (!app.url || buildsEdition || statusFailed) &&
+      !managedSourceEdition?.editionUrl
+    ) {
       throw new Error(m(msg("Could not open this app. Try again.")));
     }
     const result = guest

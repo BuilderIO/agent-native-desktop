@@ -18,7 +18,7 @@ export async function uninstallApp(
     gt("Uninstall {name}?", { name: app.name }) +
       "\n" +
       gt(
-        "This removes the app and its mods from this device, including its local files. Your own projects and documents are kept.",
+        "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
       ),
     { variant: "destructive", confirmLabel: gt("Uninstall") },
   );

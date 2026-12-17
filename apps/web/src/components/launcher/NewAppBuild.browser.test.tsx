@@ -48,7 +48,10 @@ vi.mock("./sourceClient", async (original) => ({
     if (action === "localOpen") return { url: "data:text/html,<h1>Saved reading list</h1>" };
     if (action === "localList")
       return {
-        apps: mock.saved ? [{ id: "reading", name: "Reading list", canRollback: false }] : [],
+        apps:
+          mock.saved || mock.preview.mock.calls.length
+            ? [{ id: "reading", name: "Reading list", canRollback: false, draft: !mock.saved }]
+            : [],
       };
     return {};
   },
@@ -83,6 +86,9 @@ it("starts a new app with just chat, opens the first working preview and respect
   await expect.element(button("Build a reading list")).toBeVisible();
   const heading = page.getByRole("heading", { name: "What would you like to build?" });
   await expect.element(heading).toBeVisible();
+  await expect
+    .element(page.getByText("Private on this Mac. Saves to My Apps when you keep it."))
+    .toBeVisible();
   expect(app.container.querySelectorAll("h1")).toHaveLength(1);
   const stack = app.container.querySelector("[data-chat-composer-stack]")!.getBoundingClientRect();
   const surface = app.container
@@ -134,10 +140,19 @@ it("starts a new app with just chat, opens the first working preview and respect
   await checkStrip();
   const frame = app.container.querySelector("[data-style-tab] iframe");
   expect(frame?.getAttribute("src")).toContain("Reading list");
+  await expect.element(button("Keep")).toBeEnabled();
+  await expect
+    .element(
+      page
+        .getByRole("navigation", { name: "Open apps" })
+        .getByRole("button", { name: "Reading list", exact: true }),
+    )
+    .toBeVisible();
+  await expect.element(button("Discard")).toBeEnabled();
+  await expect.element(page.getByText("Draft", { exact: true })).toBeVisible();
   await options.click();
-  await expect.element(item("Keep in My Apps")).toBeEnabled();
   expect(item("Preview").query()).toBeNull();
-  expect(item("Publish to Store").query()).toBeNull();
+  expect(item("Submit for review").query()).toBeNull();
   await userEvent.keyboard("{Escape}");
   await close.click();
   await vi.waitFor(() => expect(close.query()).toBeNull());
@@ -154,14 +169,14 @@ it("starts a new app with just chat, opens the first working preview and respect
   await button("Open app pane").click();
   await checkStrip();
   expect(app.container.querySelector("[data-style-tab] iframe")).toBe(frame);
-  await options.click();
-  await item("Keep in My Apps").click();
+  await button("Keep").click();
   await vi.waitFor(() =>
     expect(app.container.querySelector("[data-style-tab] iframe")?.getAttribute("src")).toContain(
       "Saved reading list",
     ),
   );
   await expect.element(page.getByText("Saved to My Apps")).toBeVisible();
+  expect(button("Keep").query()).toBeNull();
   expect(page.getByText("Enjoying Agent-Native?")).not.toBeInTheDocument();
   const rename = await vi.waitFor(() => {
     const command = dispatchedCommands().find(
@@ -184,14 +199,19 @@ it("starts a new app with just chat, opens the first working preview and respect
     await page.viewport(width, 800);
     await checkStrip();
     await options.click();
-    await expect.element(item("Publish to Store")).toBeEnabled();
+    await expect.element(item("Submit for review")).toBeEnabled();
     await expect.element(item("Hide chat")).toBeEnabled();
+    await expect.element(item("Export source folder…")).toBeEnabled();
+    await expect.element(item("Rename…")).toBeEnabled();
     expect(item("Preview").query()).toBeNull();
     expect(item("Save changes").query()).toBeNull();
     await userEvent.keyboard("{Escape}");
   }
   await options.click();
-  await item("Publish to Store").click();
+  await item("Submit for review").click();
+  await expect
+    .element(page.getByText(/Publishing after review creates a public GitHub repository/))
+    .toBeVisible();
   await button("Close listing").click();
   await checkStrip();
 

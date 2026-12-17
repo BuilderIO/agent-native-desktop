@@ -4,13 +4,13 @@ import { IconAppWindow, IconTrash } from "@tabler/icons-react";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 import { formatLauncherError } from "../launcher/launcherError";
-import { nativeProcessName } from "../launcher/nativeWindowClient";
+import { nativeLauncher } from "../launcher/nativeWindowClient";
 import { hasT3Shortcut, source } from "../launcher/sourceClient";
 import { toastManager } from "../ui/toast";
 
 /** Native Mac apps and T3 already have their own Mac app; every other app gets a Dock shortcut. */
 const supportsMacAppShortcut = (entry: ShellAppEntry) =>
-  hasT3Shortcut && entry.appId !== "t3" && !nativeProcessName(entry.appId);
+  hasT3Shortcut && entry.appId !== "t3" && !nativeLauncher(entry.appId);
 
 export function useMacAppMenu(entry: ShellAppEntry) {
   const gt = useGT();

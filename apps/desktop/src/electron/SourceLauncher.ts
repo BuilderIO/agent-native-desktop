@@ -125,8 +125,11 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
+import { reviewedCommands } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
+
+const isReviewedCommand = Schema.is(Schema.Literals(reviewedCommands));
 
 // A version that no longer fits is an answer the History list shows, not a failure.
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
@@ -319,16 +322,21 @@ async function confirmEditorSetup(
   return showSetupDialog(options, owner, signal);
 }
 
-function resolveBundledEditorDir(
+export function resolveBundledEditorDir(
   kind: "editor-mods" | "editor-defaults",
   id: string,
+  moduleDir = import.meta.dirname,
 ): string | undefined {
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  const desktopDir = NodePath.resolve(
+    moduleDir,
+    NodePath.basename(moduleDir) === "dist-electron" ? ".." : "../..",
+  );
   const candidates = [
     ...(resources ? [NodePath.join(resources, kind, id)] : []),
-    ...(kind === "editor-mods"
-      ? [NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods", id)]
-      : [NodePath.resolve(import.meta.dirname, "../../prod-resources/editor-defaults", id)]),
+    kind === "editor-mods"
+      ? NodePath.resolve(desktopDir, "../../agent-native/mods", id)
+      : NodePath.join(desktopDir, "prod-resources", kind, id),
   ];
   return candidates.find((dir) => {
     try {
@@ -355,6 +363,7 @@ export const sourceRequest = Schema.Struct({
   /** The user already authorized this source setup: a Get, or a chat edit in Auto mode. */
   authorized: Schema.optional(Schema.Boolean),
   requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
+  attemptId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
   slug: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
@@ -370,13 +379,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedApply",
     "reviewedInspect",
     "reviewedDiscard",
-    "reviewedList",
-    "reviewedInstall",
-    "reviewedUpdate",
-    "reviewedRemove",
-    "reviewedUndo",
-    "reviewedCancel",
-    "reviewedRetry",
+    ...reviewedCommands,
     "teamList",
     "teamSubmit",
     "teamInstall",
@@ -391,6 +394,7 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "localRename",
     "modProposal",
     "modSubmit",
     "modPublish",
@@ -581,6 +585,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   listingEdit: Schema.optional(
@@ -1673,6 +1678,7 @@ export function createSourceLauncher(
       authorized,
       background,
       requestId,
+      attemptId,
       repo,
       revision,
       slug,
@@ -1688,6 +1694,7 @@ export function createSourceLauncher(
       retryStartup,
       reviewedPatch,
       reviewedUrl,
+      displayName,
       frequency,
       id,
       modId,
@@ -1921,15 +1928,7 @@ export function createSourceLauncher(
         environmentId: teamEnv,
       });
     }
-    if (
-      action === "reviewedList" ||
-      action === "reviewedInstall" ||
-      action === "reviewedUpdate" ||
-      action === "reviewedRemove" ||
-      action === "reviewedUndo" ||
-      action === "reviewedCancel" ||
-      action === "reviewedRetry"
-    ) {
+    if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
       if (
         action === "reviewedInstall" ||
@@ -1944,7 +1943,7 @@ export function createSourceLauncher(
           if (appId && !gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
         }
       }
-      const { reviewedStatus } = await installer.handle(action, ids);
+      const { reviewedStatus } = await installer.handle(action, ids, attemptId);
       // Report successful activation even while a later build holds the edition lock.
       // Missing pending metadata alone cannot prove the requested client loaded.
       const t3Current =
@@ -1958,12 +1957,13 @@ export function createSourceLauncher(
         reviewedStatus: {
           ...reviewedStatus,
           ...(t3Current && { t3Current: true }),
-          ...(running && {
-            items: reviewedStatus.items.map((item) =>
-              item.appId === "t3" && running.has(item.id) !== item.installed
-                ? { ...item, reopenRequired: true }
-                : item,
-            ),
+          items: reviewedStatus.items.map((item) => {
+            if (item.appId !== "t3") return item;
+            if (running && running.has(item.id) !== item.installed)
+              return { ...item, reopenRequired: true };
+            if (t3Current && item.attempt?.phase === "committed")
+              return { ...item, attempt: { ...item.attempt, phase: "activated" as const } };
+            return item;
           }),
         },
       };
@@ -2388,6 +2388,9 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localRename":
+          await apps.rename(id, displayName ?? "");
+          break;
         case "localExport": {
           const parent = await chooseFolder("Export app", "Export here", owner, true);
           return parent ? { path: await apps.export(id, parent) } : {};

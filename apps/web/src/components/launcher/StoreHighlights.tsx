@@ -929,6 +929,40 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Roll back to the official app at any time."),
     ],
   ],
+  zen: [
+    [
+      msg("Workspaces"),
+      msg("Group tabs by project in the vertical sidebar."),
+      msg("Switch between projects without closing a page."),
+    ],
+    [
+      msg("Split View and Glance"),
+      msg("Keep a source and your notes side by side."),
+      msg("Open a link over the current page and dismiss it when you’re done."),
+    ],
+    [
+      msg("A separate browser profile"),
+      msg("Start with a fresh set of bookmarks and tabs."),
+      msg("Customize the layout here without changing your regular Zen profile."),
+    ],
+  ],
+  brave: [
+    [
+      msg("Shields"),
+      msg("Block ads and cross-site trackers by default."),
+      msg("Adjust protection for a single site from the address bar."),
+    ],
+    [
+      msg("Ask Leo"),
+      msg("Summarize an article or translate a passage in Brave’s sidebar."),
+      msg("Leo is Brave’s own assistant and uses its own settings."),
+    ],
+    [
+      msg("A separate browser profile"),
+      msg("Keep research tabs apart from your everyday browsing."),
+      msg("Change this layout without changing your regular Brave profile."),
+    ],
+  ],
   zed: [
     [
       msg("Native speed in its own window"),
