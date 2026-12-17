@@ -297,3 +297,40 @@ it("hides the build actions when the app has no saved edition to rebuild", async
   await userEvent.keyboard("{Escape}");
   await menuClosed();
 });
+
+it("starts FigCraft's menu with an item, not a separator, when there is nothing to rebuild", async () => {
+  await using _view = await setup("figcraft", undefined, true);
+  mocks.build.mockResolvedValueOnce({ paused: false, building: false, rebuildable: false });
+  await page.getByRole("button", { name: "App options" }).click();
+  await expect.element(item("View original")).toBeVisible();
+  expect(item("View original").element().previousElementSibling?.getAttribute("role")).not.toBe(
+    "separator",
+  );
+});
+
+it("adds no extra Drawing options separators when there is nothing to rebuild", async () => {
+  publishExcalidrawEditionControls({
+    onWebsite: false,
+    canCopy: false,
+    copying: false,
+    showWebsite: vi.fn(),
+    showLocal: vi.fn(),
+    copy: vi.fn(),
+  });
+  const separators = async (rebuildable: boolean) => {
+    await using _view = await setup("excalidraw", undefined, true);
+    mocks.build.mockResolvedValueOnce({ paused: false, building: false, rebuildable });
+    await page.getByRole("button", { name: "Drawing options" }).click();
+    await expect.element(item("View original")).toBeVisible();
+    const count = page.getByRole("separator").elements().length;
+    await userEvent.keyboard("{Escape}");
+    await menuClosed();
+    return count;
+  };
+  try {
+    const withBuild = await separators(true);
+    expect(await separators(false)).toBe(withBuild - 1);
+  } finally {
+    publishExcalidrawEditionControls(null);
+  }
+});

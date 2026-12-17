@@ -1303,6 +1303,7 @@ it("recovers from failure between writes and protects legacy mismatched profiles
       toVersion: "0.19.0",
     });
     expect(tx).toBeDefined();
+    expect((await s1.editions.status(app.id)).rebuildable).toBe(true);
     await tx!.commit();
     expect(
       await s1.editions.reconcilePackageRollback(app.id, {
@@ -1310,7 +1311,10 @@ it("recovers from failure between writes and protects legacy mismatched profiles
         toVersion: "0.19.0",
       }),
     ).toBe("completed");
+    // The earlier saved edition returns with its changes, so it is still rebuildable.
+    expect((await s1.editions.status(app.id)).rebuildable).toBe(true);
     await tx!.revert();
+    expect((await s1.editions.status(app.id)).rebuildable).toBe(true);
     expect(
       await s1.editions.reconcilePackageRollback(app.id, {
         fromVersion: "0.20.0",

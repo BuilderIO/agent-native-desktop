@@ -152,6 +152,8 @@ export interface EditorSourceStatus {
   readonly prepared: boolean;
   readonly hasReviewedPatch?: boolean;
   readonly saved: boolean;
+  /** The saved edition carries changes to republish. A stock install and a rollback to stock have none. */
+  readonly rebuildable?: boolean;
   readonly canRollback: boolean;
   readonly rollbackUnavailableReason?: string;
   readonly preview: boolean;
@@ -3335,10 +3337,14 @@ export function createEditorSourceEditions(
       const coldBuild = job ? job.cold : await isColdBuild();
       const activeVersion = state ? checkoutVersion(state.active) : undefined;
       const rb = await rollbackTargetHealth(state);
+      const savedChanges = state?.saved
+        ? await NodeFSP.readFile(paths.changes(state.saved), "utf8").catch(() => "")
+        : "";
       return {
         prepared,
         ...((await reviewedPatchFor(state, base.digest)) ? { hasReviewedPatch: true } : {}),
         saved: !!state?.saved,
+        ...(savedChanges.trim() ? { rebuildable: true } : {}),
         canRollback: rb.canRollback,
         ...(rb.reason ? { rollbackUnavailableReason: rb.reason } : {}),
         preview: !!state?.preview,

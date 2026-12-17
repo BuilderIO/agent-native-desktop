@@ -3690,7 +3690,9 @@ it("persists the production build pause per app and publishes a manual rebuild o
     expect(desktop.upgrade).not.toHaveBeenCalled();
     expect(desktop.rebuild).not.toHaveBeenCalled();
     expect(desktop.ensureTools).not.toHaveBeenCalled();
-    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
+    // The rebuild is allowed, then dispatched, then reported: three reads of the saved edition.
+    for (let read = 0; read < 3; read++)
+      desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
     const start = Promise.withResolvers<void>();
     const release = Promise.withResolvers<string>();
     desktop.rebuild.mockImplementationOnce(() => {
@@ -3799,6 +3801,39 @@ it("reports whether T3 has a saved edition that a rebuild could republish", asyn
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: true });
   desktop.status.mockResolvedValueOnce({ saved: false, updatePending: false });
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
+});
+
+it("refuses a T3 rebuild with nothing saved without failing", async () => {
+  await using app = await fixture();
+  desktop.status.mockResolvedValueOnce({ saved: false, updatePending: false });
+  const rebuild = Schema.decodeSync(sourceRequest)({
+    action: "productionBuild",
+    id: "t3",
+    command: "rebuild",
+  });
+  await expect(app.handle(rebuild)).resolves.toMatchObject({
+    rebuildable: false,
+    building: false,
+  });
+  expect(desktop.rebuild).not.toHaveBeenCalled();
+});
+
+it("counts an editor app as rebuildable only when its saved edition has changes", async () => {
+  const saved = { value: { saved: true } as { saved: boolean; rebuildable?: boolean } };
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    status: async (id: string) => ({ ...(await editions.status(id)), ...saved.value }),
+  });
+  await using app = await fixture();
+  const status = Schema.decodeSync(sourceRequest)({
+    action: "productionBuild",
+    id: "figcraft",
+    command: "status",
+  });
+  // A stock install or a rollback to stock is saved, but has nothing to republish.
+  await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
+  saved.value = { saved: true, rebuildable: true };
+  await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: true });
 });
 
 it("builds the original while automatic builds are paused and updates once they resume", async () => {
