@@ -985,6 +985,59 @@ it("moves keyboard focus onto Retry when the active pane's guest keeps crashing"
   }
 });
 
+it.each([
+  [
+    "the chat composer",
+    () => {
+      const editor = document.createElement("div");
+      editor.setAttribute("data-testid", "composer-editor");
+      editor.setAttribute("contenteditable", "true");
+      editor.tabIndex = 0;
+      return editor;
+    },
+  ],
+  [
+    "an open dialog",
+    () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      const field = document.createElement("button");
+      dialog.append(field);
+      return dialog;
+    },
+  ],
+])("leaves keyboard focus in %s when the guest keeps crashing", async (_name, build) => {
+  installBridge();
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  Object.assign(guest, { reload: vi.fn() });
+  await readyGuest(screen.container, mail);
+  const owner = build();
+  document.body.append(owner);
+  const target = owner.getAttribute("role") === "dialog" ? owner.querySelector("button")! : owner;
+  target.focus();
+  expect(document.activeElement).toBe(target);
+  try {
+    await act(async () => {
+      crashGuest(guest);
+      crashGuest(guest);
+    });
+    expect(
+      appSurface(screen.container, mail).querySelector('[role="alert"] button')?.textContent,
+    ).toBe("Retry");
+    expect(document.activeElement).toBe(target);
+  } finally {
+    owner.remove();
+  }
+});
+
 it("does not take focus for a crashed pane that is behind another app", async () => {
   installBridge();
   const mail = entries[0]!;

@@ -3901,7 +3901,8 @@ export function WorkspaceAppSurface({
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const focusRetry = viewError?.key === key && viewError.crashed === true && active && visible;
   useEffect(() => {
-    if (focusRetry) retryButtonRef.current?.focus();
+    // The composer, a text field and an open dialog or menu keep the keyboard, as they do for the app.
+    if (focusRetry && appFocusBlock(document) === null) retryButtonRef.current?.focus();
   }, [focusRetry]);
   const errorMessage =
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
