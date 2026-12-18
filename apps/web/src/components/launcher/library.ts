@@ -385,7 +385,12 @@ export function isAppTab(id: string) {
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
 }
-export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
+const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
+export function supportsStoreMods(appId: string) {
+  if (appId === immichApp.id) return canLaunch(immichApp);
+  return hasMacTools || (appId === posthogApp.id && canLaunch(posthogApp));
+}
+
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === immichApp.id) return hasSource && runtime?.immichSupported === true;
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;

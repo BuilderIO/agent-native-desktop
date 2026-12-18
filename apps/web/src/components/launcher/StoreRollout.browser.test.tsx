@@ -1,4 +1,5 @@
 import "~/index.css";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
@@ -71,6 +72,7 @@ it("finds VS Code (Open Source) via VS Code aliases and installs it from Store s
 it.each([
   ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
   ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
+  ["open-webui", "compare-answers", "Compare answers", "collect-code", "Collect code"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
   ["syncthing", "sync-help", "Copy a sync report", "test-ignores", "Test ignores"],
   ["code-server", "route-comments", "Route comments", "ask-selection", "Ask about selected code"],
@@ -211,6 +213,45 @@ it("opens Test ignores from its Store link with the saved toggle", async () => {
     await expect
       .element(screen.getByRole("tab", { name: "Mods" }))
       .toHaveAttribute("aria-selected", "true");
+  } finally {
+    requestStoreDetail(null);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it.each([
+  ["deckcraft-estimate-pacing", "Estimate pacing", "DeckCraft"],
+  ["deckcraft-flag-overflow", "Flag overflow", "DeckCraft"],
+  ["wordcraft-find-repeats", "Find repeats", "WordCraft"],
+  ["wordcraft-check-acronyms", "Check acronyms", "WordCraft"],
+] as const)("opens %s from a Store link without installing it", async (mod, title, app) => {
+  const { manifest, patchId } = sourcePackages[mod];
+  const item = {
+    appId: manifest.app,
+    id: manifest.app + ":" + patchId,
+    name: manifest.title,
+    description: manifest.description,
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  };
+  source.mockClear();
+  source.mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? { reviewedStatus: { items: [item], busy: false, canRetry: false } }
+      : { apps: [], base: manifest.base, mods: [], editorPatches: [manifest.app] },
+  );
+  requestStoreDetail({ tab: "mods", mod });
+  try {
+    await using screen = await renderStore();
+    const card = page.getByRole("article", { name: title, exact: true });
+    await expect.element(card.getByRole("heading", { name: title })).toBeVisible();
+    await expect.element(card.getByText("for " + app)).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "Get " + title })).toBeEnabled();
+    await expect
+      .element(screen.getByRole("tab", { name: "Mods" }))
+      .toHaveAttribute("aria-selected", "true");
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorInstall" }));
   } finally {
     requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
