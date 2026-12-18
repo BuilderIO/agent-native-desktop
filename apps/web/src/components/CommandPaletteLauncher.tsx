@@ -168,7 +168,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
   const gt = useGT();
   const navigate = useNavigateToLauncher();
   const { installedApps } = useInstalledApps(true);
-  const { busy } = useLibrary();
+  const { busy, getting } = useLibrary();
   const entries = useWorkspaceAppEntries();
   const describeApp = useDescribeApp();
   const mods = useAvailableMods();
@@ -203,7 +203,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
     icon,
     searchTerms: [],
     run,
-    disabled: !!busy,
+    disabled: !!busy || (id.startsWith("app:") && getting.includes(id.slice(4))),
     titleTrailingContent: (
       <>
         {detail && (

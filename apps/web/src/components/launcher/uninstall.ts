@@ -121,7 +121,10 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
       confirm: gt("Uninstall"),
     });
     if (!confirmed) return;
-    if (!("appId" in app)) return removeEditor(app);
+    if (!("appId" in app)) {
+      if (await removeEditor(app)) forgetAppGets(app.id);
+      return;
+    }
     if (!(await closeWorkspaceAppTab(app)) || !setWorkspaceInstalled(app, false)) return;
     for (const owner of useLauncherThreads.getState().keys()) {
       forgetThreadTab(owner, `workspace:${shellAppKey(app)}`);
