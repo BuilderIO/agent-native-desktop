@@ -22,6 +22,7 @@ import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
+import { createPireel } from "./PireelApp.ts";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
@@ -509,6 +510,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverSetAssistant",
     "dbeaverSetStudio",
     "dbeaverSetMermaid",
+    "dbeaverSetCompare",
     "dbeaverAction",
     "dbeaverRemove",
     "dbeaverSourceStatus",
@@ -818,6 +820,10 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    tabs.set(
+      "pireel",
+      createPireel(NodePath.join(root, "pireel"), () => editorEditions.activeDist("pireel")),
+    );
     tabs.set(
       "opendaw",
       createOpenDaw({
@@ -2201,7 +2207,13 @@ export function createSourceLauncher(
       if (!appflowyAction) throw new Error("Choose an AppFlowy action.");
       return { appflowyResult: await appflowy.action(appflowyAction, appflowyParams) };
     }
-    if (action === "appflowyRemove") return { appflowy: await appflowy.remove() };
+    if (action === "appflowyRemove") {
+      return withLocalModWork(async () => {
+        await appflowy.remove();
+        await appflowySource.remove();
+        return { appflowy: await appflowy.status() };
+      });
+    }
     if (action === "appflowySourceStatus") return { appflowySource: await appflowySource.status() };
     if (action === "appflowySourcePrepare")
       return localSetup(
@@ -2269,6 +2281,8 @@ export function createSourceLauncher(
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
       return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverSetCompare")
+      return { dbeaver: await dbeaver.setCompare(enabled === true) };
     if (action === "dbeaverSetMermaid")
       return { dbeaver: await dbeaver.setMermaid(enabled === true) };
     if (action === "dbeaverSetStudio")
@@ -2277,7 +2291,13 @@ export function createSourceLauncher(
       if (!dbeaverAction) throw new Error("Choose a DBeaver action.");
       return { dbeaverResult: await dbeaver.action(dbeaverAction, dbeaverParams) };
     }
-    if (action === "dbeaverRemove") return { dbeaver: await dbeaver.remove() };
+    if (action === "dbeaverRemove") {
+      return withLocalModWork(async () => {
+        await dbeaver.remove();
+        await dbeaverSource.remove();
+        return { dbeaver: await dbeaver.status() };
+      });
+    }
     if (action === "dbeaverSourceStatus") return { dbeaverSource: await dbeaverSource.status() };
     if (action === "dbeaverSourcePrepare")
       return localSetup(
@@ -3492,6 +3512,16 @@ export function createSourceLauncher(
   return {
     handle,
     serve: (request: Request) => apps.serve(request),
+    async beforeEditorRemove(id: string) {
+      if (!editorEditions.supported(id)) {
+        await styles.remove(id);
+        return;
+      }
+      await installer.removeApp(id, async () => {
+        await styles.remove(id);
+        await editorEditions.remove(id);
+      });
+    },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {
       if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return;

@@ -96,6 +96,7 @@ export function createReviewedInstaller(driver: {
     { attempt: ReviewedAttempt; installed: boolean; patch: string }
   >();
   const tasks = new Map<string, Task>();
+  const removing = new Set<string>();
   const running = new Map<string, Batch>();
   const idleWaiters = new Map<string, Array<() => void>>();
   function settleIdle(appId: string) {
@@ -619,6 +620,7 @@ export function createReviewedInstaller(driver: {
                 : "install";
       if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
+      if (removing.has(row.appId)) throw new Error("Wait for this app to finish.");
       if (operation === "update" && (!row.installed || !row.replacement))
         throw reviewedBlock("stale-revision");
       const previous = tasks.get(id);
@@ -664,6 +666,26 @@ export function createReviewedInstaller(driver: {
   return {
     handle,
     claimDiagnosis,
+    async removeApp(appId: string, remove: () => Promise<void>) {
+      await refresh();
+      if (running.has(appId) || removing.has(appId))
+        throw new Error("Wait for the mod changes to finish.");
+      removing.add(appId);
+      try {
+        await remove();
+        for (const row of items) {
+          if (row.appId !== appId) continue;
+          tasks.delete(row.id);
+          committed.delete(row.id);
+          row.installed = false;
+          row.canUndo = false;
+          delete row.replacement;
+        }
+        await save();
+      } finally {
+        removing.delete(appId);
+      }
+    },
     busy,
     // Resolve progress recipients from the same catalog used by handle. Re-scanning the
     // workspaces here can queue a warm Get behind the very build it should join.

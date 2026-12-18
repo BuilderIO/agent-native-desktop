@@ -69,6 +69,8 @@ it("resolves every public group against Desktop listings without granting Get", 
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
+    expect(restricted.supportsStoreMods("posthog")).toBe(true);
+    expect(restricted.supportsStoreMods("opencode")).toBe(false);
     for (const slug of ["zen", "brave", "zed", "ghostty"]) {
       const { appId } = storeDestination(readStoreLink(protocol + "app/" + slug));
       const app = restricted.editors.find((entry) => entry.id === appId)!;
@@ -87,6 +89,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["comfyui:trace-inputs", "comfyui-trace-inputs"],
     ["comfyui:compare-workflows", "comfyui-compare-workflows"],
     ["agent-inbox", "inbox"],
+    ["syncthing:test-ignores", "syncthing-test-ignores"],
     ["figcraft-classic", "figcraft-classic-tools"],
     ["photocraft-history", "photocraft-history-wipe"],
     ["pdfcraft-ocr", "pdfcraft-compare-ocr"],
@@ -94,6 +97,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
     ["code-server:route-comments", "code-server-route-comments"],
+    ["dbeaver:compare-results", "dbeaver-compare-results"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["memos:carry-unfinished", "memos-carry-unfinished"],
     ["memos:split-headings", "memos-split-headings"],
@@ -109,8 +113,10 @@ it("round-trips public mod aliases and nested details", () => {
   ] as const;
   const direct = [
     "hyperframes-copy-chapters",
+    "hyperframes-zoom-clicks",
     "univer-agent-mentions",
     "univer-quick-pivot",
+    "univer-keep-latest",
     "univer-highlight-duplicates",
     "simple-sidebar",
     "squoosh-crop-freely",
@@ -132,11 +138,24 @@ it("round-trips public mod aliases and nested details", () => {
     "excalidraw-insert-equation",
     "excalidraw-dark",
     "last-project",
+    "posthog-pin-baseline",
     "opendaw-strip-silence",
+    "openslide-speaker-teleprompter",
     "openpencil-agent-mentions",
+    "posthog-rotate-dashboards",
     "opencode-review",
+    "pireel-import-captions",
+    "pireel-correct-all",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
+    "deckcraft-estimate-pacing",
+    "deckcraft-flag-overflow",
+    "wordcraft-find-repeats",
+    "wordcraft-check-acronyms",
+    "designcraft-size-cover",
+    "designcraft-weigh-copies",
+    "cadcraft-total-paths",
+    "cadcraft-group-circles",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "vectorcraft-compare-gaps",
@@ -172,6 +191,15 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   ).toBeUndefined();
   expect(collectionLink("installed", "personal", null)).toBe(base + "?tab=apps");
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
+});
+
+it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", (id) => {
+  const modId = "open-webui:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=open-webui-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/open-webui-" + id))).toMatchObject({
+    appId: "open-webui",
+    modId,
+  });
 });
 
 it.each([
@@ -218,10 +246,10 @@ it.each([
   expect(destination.query).toBe("tasks");
 });
 
-it("only publishes starter mods for the Store's Mail and Calendar listings", () => {
+it("only publishes starter mods for first-party Store listings", () => {
   for (const { id, appCatalogId } of STARTER_MODS) {
     const destination = storeDestination({ tab: "mods", mod: id });
-    if (appCatalogId === "mail-2" || appCatalogId === "calendar-2") {
+    if (["mail-2", "calendar-2", "clips", "design"].includes(appCatalogId)) {
       expect(modLink(id)).toBe("https://www.agent-native.com/apps/?tab=mods&mod=" + id);
       expect(destination.modId).toBe(id);
     } else {
@@ -230,4 +258,13 @@ it("only publishes starter mods for the Store's Mail and Calendar listings", () 
       expect(destination.appId).toBeUndefined();
     }
   }
+});
+
+it.each(["rank-sharpness", "compare-details"])("opens the Immich %s listing", (id) => {
+  const modId = "immich:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=immich-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/immich-" + id))).toMatchObject({
+    appId: "immich",
+    modId,
+  });
 });

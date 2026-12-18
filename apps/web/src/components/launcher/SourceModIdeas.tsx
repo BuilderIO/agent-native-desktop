@@ -22,6 +22,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
+  PinIcon,
   PlayIcon,
   MoonIcon,
   MessageCircleIcon,
@@ -122,6 +123,15 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-simulate-colorblindness"].manifest.metadata.intent,
       },
       {
+        name: msg("Check tap zones", { $context: "FigCraft Dev Mode Measurements command" }),
+        patchSha256: sourcePackages["figcraft-check-tap-zones"].patchId,
+        patchSummary: msg(
+          "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
+        ),
+        icon: ScanLineIcon,
+        instructions: sourcePackages["figcraft-check-tap-zones"].manifest.metadata.intent,
+      },
+      {
         name: msg("Linked SVG refresh"),
         icon: RefreshCwIcon,
         instructions:
@@ -150,6 +160,15 @@ const ideas = new Map(
         ),
         icon: LayersIcon,
         instructions: sourcePackages["photocraft-separate-texture"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
+        patchSha256: sourcePackages["photocraft-check-fringes"].patchId,
+        patchSummary: msg(
+          "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
+        ),
+        icon: EyeIcon,
+        instructions: sourcePackages["photocraft-check-fringes"].manifest.metadata.intent,
       },
       {
         name: msg("Darkroom Layout"),
@@ -202,6 +221,100 @@ const ideas = new Map(
         ),
         icon: FileSearchIcon,
         instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Interleave scans"),
+        capture: "pdfcraft-interleave-scans" as const,
+        patchSha256: sourcePackages["pdfcraft-interleave-scans"].patchId,
+        patchSummary: msg(
+          "Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF.",
+        ),
+        icon: LayersIcon,
+        instructions: sourcePackages["pdfcraft-interleave-scans"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Split spreads"),
+        capture: "pdfcraft-split-spreads" as const,
+        patchSha256: sourcePackages["pdfcraft-split-spreads"].patchId,
+        patchSummary: msg(
+          "Turn a scan with two book pages per image into individually readable pages in order.",
+        ),
+        icon: Columns2Icon,
+        instructions: sourcePackages["pdfcraft-split-spreads"].manifest.metadata.intent,
+      },
+    ],
+    deckcraft: [
+      {
+        name: msg("Estimate pacing"),
+        capture: "deckcraft-estimate-pacing" as const,
+        patchSummary: msg(
+          "Spot slides whose speaker notes take longer to read than the time you set.",
+        ),
+        icon: PlayIcon,
+        instructions: editorPatchIntents.deckcraft,
+      },
+      {
+        name: msg("Flag overflow"),
+        capture: "deckcraft-flag-overflow" as const,
+        patchSha256: sourcePackages["deckcraft-flag-overflow"].patchId,
+        patchSummary: msg("Jump to text boxes that still spill past their edges after auto-fit."),
+        icon: EyeIcon,
+        instructions: sourcePackages["deckcraft-flag-overflow"].manifest.metadata.intent,
+      },
+    ],
+    wordcraft: [
+      {
+        name: msg("Find repeats"),
+        capture: "wordcraft-find-repeats" as const,
+        patchSummary: msg("Jump between copies of the same paragraph in your document."),
+        icon: CopyIcon,
+        instructions: editorPatchIntents.wordcraft,
+      },
+      {
+        name: msg("Check acronyms"),
+        capture: "wordcraft-check-acronyms" as const,
+        patchSha256: sourcePackages["wordcraft-check-acronyms"].patchId,
+        patchSummary: msg("Find acronyms used before you spell them out."),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["wordcraft-check-acronyms"].manifest.metadata.intent,
+      },
+    ],
+    designcraft: [
+      {
+        name: msg("Size cover"),
+        capture: "designcraft-size-cover" as const,
+        patchSummary: msg(
+          "Calculate the spine, folds and full cover size for a perfect-bound book.",
+        ),
+        icon: RulerIcon,
+        instructions: editorPatchIntents.designcraft,
+      },
+      {
+        name: msg("Weigh copies"),
+        capture: "designcraft-weigh-copies" as const,
+        patchSha256: sourcePackages["designcraft-weigh-copies"].patchId,
+        patchSummary: msg("Estimate the paper weight of one copy or a whole print run."),
+        icon: PrinterIcon,
+        instructions: sourcePackages["designcraft-weigh-copies"].manifest.metadata.intent,
+      },
+    ],
+    cadcraft: [
+      {
+        name: msg("Total paths"),
+        capture: "cadcraft-total-paths" as const,
+        patchSummary: msg(
+          "Add up path lengths by layer and copy the totals for a cutting estimate.",
+        ),
+        icon: SigmaIcon,
+        instructions: editorPatchIntents.cadcraft,
+      },
+      {
+        name: msg("Group circles"),
+        capture: "cadcraft-group-circles" as const,
+        patchSha256: sourcePackages["cadcraft-group-circles"].patchId,
+        patchSummary: msg("Compare circle diameters and copy center coordinates by layer."),
+        icon: ApertureIcon,
+        instructions: sourcePackages["cadcraft-group-circles"].manifest.metadata.intent,
       },
     ],
     gridcraft: [
@@ -286,6 +399,26 @@ const ideas = new Map(
         instructions: sourcePackages["hyperframes-copy-chapters"].manifest.metadata.intent,
       },
     ],
+    posthog: [
+      {
+        name: msg("Pin baseline"),
+        capture: "posthog-pin-baseline" as const,
+        patchSummary: msg(
+          "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
+        ),
+        icon: PinIcon,
+        instructions: editorPatchIntents.posthog,
+      },
+      {
+        name: msg("Rotate dashboards"),
+        patchSha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+        patchSummary: msg(
+          "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+        ),
+        icon: RepeatIcon,
+        instructions: sourcePackages["posthog-rotate-dashboards"].manifest.metadata.intent,
+      },
+    ],
     opendaw: [
       {
         name: msg("Strip silence"),
@@ -303,6 +436,23 @@ const ideas = new Map(
         ),
         icon: AudioLinesIcon,
         instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
+      },
+    ],
+    pireel: [
+      {
+        name: msg("Import captions"),
+        patchSummary: msg("Bring an SRT file onto the timeline as editable captions."),
+        icon: TypeIcon,
+        instructions: editorPatchIntents.pireel,
+      },
+      {
+        name: msg("Find and replace"),
+        patchSha256: sourcePackages["pireel-correct-all"].patchId,
+        patchSummary: msg(
+          "Correct a name or phrase across captions without changing their timing.",
+        ),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["pireel-correct-all"].manifest.metadata.intent,
       },
     ],
     openpencil: [
@@ -339,6 +489,15 @@ const ideas = new Map(
         ),
         icon: TypeIcon,
         instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Preview breakpoints"),
+        patchSha256: sourcePackages["openpencil-preview-breakpoints"].patchId,
+        patchSummary: msg(
+          "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+        ),
+        icon: PanelsTopLeftIcon,
+        instructions: sourcePackages["openpencil-preview-breakpoints"].manifest.metadata.intent,
       },
       {
         name: msg("Simulate colorblindness"),
@@ -408,6 +567,15 @@ const ideas = new Map(
         ),
         icon: RepeatIcon,
         instructions: sourcePackages["openslide-loop-slides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Speaker teleprompter"),
+        patchSha256: sourcePackages["openslide-speaker-teleprompter"].patchId,
+        patchSummary: msg(
+          "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
+        ),
+        icon: ScanTextIcon,
+        instructions: sourcePackages["openslide-speaker-teleprompter"].manifest.metadata.intent,
       },
     ],
     univer: [
@@ -484,6 +652,14 @@ const ideas = new Map(
         patchSummary: msg("Turn a sales sheet into totals by region and month in one click."),
         icon: TableIcon,
         instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Keep latest"),
+        capture: "univer-keep-latest" as const,
+        patchSha256: sourcePackages["univer-keep-latest"].patchId,
+        patchSummary: msg("Keep the newest row for each ID and save older rows for reference."),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-keep-latest"].manifest.metadata.intent,
       },
       {
         name: msg("Highlight duplicates"),

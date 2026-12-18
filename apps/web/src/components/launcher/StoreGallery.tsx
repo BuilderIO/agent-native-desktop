@@ -14,6 +14,8 @@ import mentionReply from "../../../../../agent-native/mods/univer/univer-agent-m
 import mentionQuestion from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
 import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import zoomClicks1 from "../../../../../agent-native/mods/hyperframes/hyperframes-zoom-clicks/assets/preview-1.webp";
+import zoomClicks2 from "../../../../../agent-native/mods/hyperframes/hyperframes-zoom-clicks/assets/preview-2.webp";
 import chapters1 from "../../../../../agent-native/mods/hyperframes/hyperframes-copy-chapters/assets/preview-1.webp";
 import chapters2 from "../../../../../agent-native/mods/hyperframes/hyperframes-copy-chapters/assets/preview-2.webp";
 import narrationDetail from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-1.webp";
@@ -26,14 +28,36 @@ import univerCompareSheets1 from "../../../../../agent-native/mods/univer/univer
 import univerCompareSheets2 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-2.webp";
 import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-1.webp";
 import univerQuickPivot1 from "../../../../../agent-native/mods/univer/univer-quick-pivot/assets/preview-1.webp";
+import univerKeepLatest1 from "../../../../../agent-native/mods/univer/univer-keep-latest/assets/preview-1.webp";
 import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
 import univerQuickPivot2 from "../../../../../agent-native/mods/univer/univer-quick-pivot/assets/preview-2.webp";
+import univerKeepLatest2 from "../../../../../agent-native/mods/univer/univer-keep-latest/assets/preview-2.webp";
 import univerHighlightDuplicates1 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-1.webp";
 import univerHighlightDuplicates2 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-2.webp";
 import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
 import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
+import interleaveDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp";
+import interleaveMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp";
+import splitSpreadsDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp";
+import splitSpreadsResult from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp";
+import deckcraftEstimatePacing1 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-1.webp";
+import deckcraftEstimatePacing2 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-2.webp";
+import deckcraftFlagOverflow1 from "../../../../../agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-1.webp";
+import deckcraftFlagOverflow2 from "../../../../../agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-2.webp";
+import wordcraftFindRepeats1 from "../../../../../agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-1.webp";
+import wordcraftFindRepeats2 from "../../../../../agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-2.webp";
+import wordcraftCheckAcronyms1 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-1.webp";
+import wordcraftCheckAcronyms2 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-2.webp";
+import designcraftSizeCover1 from "../../../../../agent-native/mods/designcraft/designcraft-size-cover/assets/preview-1.webp";
+import designcraftSizeCover2 from "../../../../../agent-native/mods/designcraft/designcraft-size-cover/assets/preview-2.webp";
+import designcraftWeighCopies1 from "../../../../../agent-native/mods/designcraft/designcraft-weigh-copies/assets/preview-1.webp";
+import designcraftWeighCopies2 from "../../../../../agent-native/mods/designcraft/designcraft-weigh-copies/assets/preview-2.webp";
+import cadcraftTotalPaths1 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-1.webp";
+import cadcraftTotalPaths2 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-2.webp";
+import cadcraftGroupCircles1 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-1.webp";
+import cadcraftGroupCircles2 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-2.webp";
 import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
@@ -61,9 +85,20 @@ const galleries = new Map<string, string[]>([
   ["openpencil-remap-fonts", [remapDetail, remapPage]],
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["hyperframes-zoom-clicks", [zoomClicks1, zoomClicks2]],
   ["hyperframes-copy-chapters", [chapters1, chapters2]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
+  ["pdfcraft-interleave-scans", [interleaveDialog, interleaveMenu]],
+  ["pdfcraft-split-spreads", [splitSpreadsDialog, splitSpreadsResult]],
+  ["deckcraft-estimate-pacing", [deckcraftEstimatePacing1, deckcraftEstimatePacing2]],
+  ["deckcraft-flag-overflow", [deckcraftFlagOverflow1, deckcraftFlagOverflow2]],
+  ["wordcraft-find-repeats", [wordcraftFindRepeats1, wordcraftFindRepeats2]],
+  ["wordcraft-check-acronyms", [wordcraftCheckAcronyms1, wordcraftCheckAcronyms2]],
+  ["designcraft-size-cover", [designcraftSizeCover1, designcraftSizeCover2]],
+  ["designcraft-weigh-copies", [designcraftWeighCopies1, designcraftWeighCopies2]],
+  ["cadcraft-total-paths", [cadcraftTotalPaths1, cadcraftTotalPaths2]],
+  ["cadcraft-group-circles", [cadcraftGroupCircles1, cadcraftGroupCircles2]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
   ["vectorcraft-compare-gaps", [vectorCompareGaps1, vectorCompareGaps2]],
@@ -75,6 +110,7 @@ const galleries = new Map<string, string[]>([
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
   ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
   ["univer-quick-pivot", [univerQuickPivot1, univerQuickPivot2]],
+  ["univer-keep-latest", [univerKeepLatest1, univerKeepLatest2]],
   ["univer-highlight-duplicates", [univerHighlightDuplicates1, univerHighlightDuplicates2]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
@@ -284,6 +320,7 @@ const focus = new Map<string, Focus>([
   ["calendar-conflict-preview", [1.6, 100, 40]],
   ["content-promise-checklist", [1.6, 50, 15]],
   ["merge-review-draft-tray", [1.8, 100, 0]],
+  ["posthog-rotate-dashboards", [1, 50, 50]],
   ["opencode-review", [1, 100, 0]],
   ["opencode-diff-bookmarks", [1, 50, 50]],
   ["mailspring:keyboard-palette", [1, 50, 50]],

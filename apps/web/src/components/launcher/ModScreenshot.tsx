@@ -7,6 +7,7 @@ const captures = [
   "univer-compare-sheets",
   "univer-split-rows",
   "univer-quick-pivot",
+  "univer-keep-latest",
   "univer-highlight-duplicates",
   "univer-formula-auditor",
   "univer-unpivot-columns",
@@ -20,12 +21,24 @@ const captures = [
   "figcraft-classic",
   "photocraft-history",
   "photocraft-darkroom",
+  "hyperframes-zoom-clicks",
   "hyperframes-copy-chapters",
   "hyperframes-narration",
+  "posthog-pin-baseline",
   "excalidraw-code",
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "pdfcraft-find-blanks",
+  "pdfcraft-interleave-scans",
+  "pdfcraft-split-spreads",
+  "deckcraft-estimate-pacing",
+  "deckcraft-flag-overflow",
+  "wordcraft-find-repeats",
+  "wordcraft-check-acronyms",
+  "designcraft-size-cover",
+  "designcraft-weigh-copies",
+  "cadcraft-total-paths",
+  "cadcraft-group-circles",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
   "vectorcraft-compare-gaps",
@@ -53,8 +66,13 @@ const supported = new Set<string>([
 // Most archived sets start with a stock QA control. Only show the mod in use.
 export function modScreenshots(id: string): readonly string[] {
   if (
+    id === "clips-copy-chapters" ||
+    id === "clips-loop-selection" ||
+    id === "design-stress-text" ||
+    id === "design-check-tap-zones" ||
     id === "pdfcraft-agent-mentions" ||
     id === "pdfcraft-ocr" ||
+    id === "posthog-pin-baseline" ||
     id === "squoosh-presets" ||
     id === "super-productivity-quick-capture" ||
     id === "super-productivity-focus3"
@@ -73,8 +91,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-compare-sheets" ||
     id === "univer-split-rows" ||
     id === "univer-quick-pivot" ||
+    id === "univer-keep-latest" ||
     id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
+    id === "hyperframes-zoom-clicks" ||
     id === "hyperframes-copy-chapters" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
@@ -82,6 +102,16 @@ export function modScreenshots(id: string): readonly string[] {
     id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
     id === "pdfcraft-find-blanks" ||
+    id === "pdfcraft-interleave-scans" ||
+    id === "pdfcraft-split-spreads" ||
+    id === "deckcraft-estimate-pacing" ||
+    id === "deckcraft-flag-overflow" ||
+    id === "wordcraft-find-repeats" ||
+    id === "wordcraft-check-acronyms" ||
+    id === "designcraft-size-cover" ||
+    id === "designcraft-weigh-copies" ||
+    id === "cadcraft-total-paths" ||
+    id === "cadcraft-group-circles" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
     id === "vectorcraft-compare-gaps" ||

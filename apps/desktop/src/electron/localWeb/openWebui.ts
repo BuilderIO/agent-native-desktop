@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The manifest joins paths inside the app's private profile.
 import * as NodePath from "node:path";
+import { answerMods } from "./openWebuiMods.ts";
 import { pythonRuntimeEnv } from "../LocalWebPython.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 
@@ -63,6 +64,7 @@ export const openWebui: LocalWebManifest = {
       sha256: "0d00b4a6b5225f84743d2a45f98876fbb882aacdb1e1d51034373e250b53beab",
     },
   },
+  mods: answerMods,
   run: {
     args: ({ socket }) => ["-c", bootstrap, socket],
     // Open WebUI keeps its own sign-in. These only set the first-run defaults: a model connection

@@ -43,6 +43,7 @@ function scope(app: Listing) {
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
   if (app.id === "opendaw") return "opendaw";
+  if (app.id === "pireel") return "pireel";
   if (app.url && !localPackage(app)) {
     if (canOpenSourceEdition(app) && (app.id === "excalidraw" || app.id === "squoosh"))
       return "switch";
@@ -165,6 +166,10 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "opendaw":
         return gt(
           "Runs locally in a cross-origin-isolated studio tab with private project storage. The first build needs Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
+        );
+      case "pireel":
+        return gt(
+          "Runs locally in its own tab with private project storage. Editing and MP4 export work offline. There is no hosted AI or transcription, uploads are limited to 100 MiB each, and some fonts and sound effects are unavailable.",
         );
       case "stock":
         return gt("Use the original app. Source editing isn’t available here.");

@@ -3640,7 +3640,13 @@ export function createEditorSourceEditions(
       edition: Edition,
       fallback = false,
     ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
-      if (id !== "posthog" && id !== "openpencil" && id !== "openslide" && id !== "opendaw") {
+      if (
+        id !== "posthog" &&
+        id !== "openpencil" &&
+        id !== "openslide" &&
+        id !== "opendaw" &&
+        id !== "pireel"
+      ) {
         if (!fallback) {
           await verify(edition);
           return {};
@@ -4097,6 +4103,13 @@ export function createEditorSourceEditions(
   }
 
   return {
+    remove: (id: string) =>
+      serial(id, async () => {
+        await NodeFSP.rm(appPaths(id).appDir, { recursive: true, force: true });
+        previewing.delete(id);
+        showingOriginal.delete(id);
+        verifiedAssets.delete(id);
+      }),
     supported: (id: string) => !!resolveSpec(id),
     building: (id: string) => activeJobs.has(id),
     blocked: (id: string) =>

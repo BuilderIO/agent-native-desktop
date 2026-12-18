@@ -1,5 +1,6 @@
+import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
-import { hasMacTools } from "./library";
+import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
@@ -9,11 +10,30 @@ import type { MessageResolver } from "~/i18n/messages";
 
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
 const picks = [
+  ...immichModListings.map((mod) => ({
+    id: mod.promoId,
+    listingId: "immich:" + mod.id,
+    appId: mod.appId,
+    name: mod.name,
+    search: mod.id.replace("-", " "),
+  })),
   {
     id: "photocraft-darkroom",
     appId: "photocraft",
     name: msg("Darkroom Layout"),
     search: "darkroom",
+  },
+  {
+    id: "posthog-pin-baseline",
+    appId: "posthog",
+    name: msg("Pin baseline"),
+    search: "pin baseline",
+  },
+  {
+    id: "hyperframes-zoom-clicks",
+    appId: "hyperframes",
+    name: msg("Zoom clicks"),
+    search: "zoom clicks",
   },
   {
     id: "hyperframes-copy-chapters",
@@ -26,6 +46,66 @@ const picks = [
     appId: "pdfcraft",
     name: msg("Find blanks"),
     search: "find blanks",
+  },
+  {
+    id: "pdfcraft-interleave-scans",
+    appId: "pdfcraft",
+    name: msg("Interleave scans"),
+    search: "interleave scans",
+  },
+  {
+    id: "pdfcraft-split-spreads",
+    appId: "pdfcraft",
+    name: msg("Split spreads"),
+    search: "split spreads",
+  },
+  {
+    id: "deckcraft-estimate-pacing",
+    appId: "deckcraft",
+    name: msg("Estimate pacing"),
+    search: "estimate pacing timing rehearsal speaking time presenter notes budget",
+  },
+  {
+    id: "deckcraft-flag-overflow",
+    appId: "deckcraft",
+    name: msg("Flag overflow"),
+    search: "flag overflow clipped text box slide sorter cut off layout",
+  },
+  {
+    id: "wordcraft-find-repeats",
+    appId: "wordcraft",
+    name: msg("Find repeats"),
+    search: "find repeats duplicate paragraphs repeated text proofread",
+  },
+  {
+    id: "wordcraft-check-acronyms",
+    appId: "wordcraft",
+    name: msg("Check acronyms"),
+    search: "check acronyms undefined abbreviations initials first use definitions",
+  },
+  {
+    id: "designcraft-size-cover",
+    appId: "designcraft",
+    name: msg("Size cover"),
+    search: "size cover book spine cover wrap bleed perfect binding folds trim",
+  },
+  {
+    id: "designcraft-weigh-copies",
+    appId: "designcraft",
+    name: msg("Weigh copies"),
+    search: "weigh copies paper mass gsm duplex print run shipping weight",
+  },
+  {
+    id: "cadcraft-total-paths",
+    appId: "cadcraft",
+    name: msg("Total paths"),
+    search: "total paths layer length takeoff cutting path totals perimeter polyline arcs",
+  },
+  {
+    id: "cadcraft-group-circles",
+    appId: "cadcraft",
+    name: msg("Group circles"),
+    search: "group circles diameter drill hole schedule radius centers count layers",
   },
   {
     id: "gridcraft-unpivot-columns",
@@ -74,6 +154,12 @@ const picks = [
     appId: "opendaw",
     name: msg("Strip silence"),
     search: "strip silence",
+  },
+  {
+    id: "posthog-rotate-dashboards",
+    appId: "posthog",
+    name: msg("Rotate dashboards"),
+    search: "rotate dashboards",
   },
   {
     id: "opencode-diff-bookmarks",
@@ -164,6 +250,18 @@ const picks = [
     search: "compare selected tabs",
   },
   {
+    id: "pireel-import-captions",
+    appId: "pireel",
+    name: msg("Import captions"),
+    search: "import captions srt subtitles",
+  },
+  {
+    id: "pireel-correct-all",
+    appId: "pireel",
+    name: msg("Find and replace"),
+    search: "find and replace captions",
+  },
+  {
     id: "opendaw-select-alternates",
     appId: "opendaw",
     name: msg("Select alternates"),
@@ -192,6 +290,12 @@ const picks = [
     appId: "openpencil",
     name: msg("Stress test text"),
     search: "stress test text",
+  },
+  {
+    id: "openpencil-preview-breakpoints",
+    appId: "openpencil",
+    name: msg("Preview breakpoints"),
+    search: "preview breakpoints",
   },
   {
     id: "appflowy-agent-mentions",
@@ -249,6 +353,12 @@ const picks = [
     appId: "univer",
     name: msg("Quick pivot"),
     search: "quick pivot",
+  },
+  {
+    id: "univer-keep-latest",
+    appId: "univer",
+    name: msg("Keep latest"),
+    search: "keep latest",
   },
   {
     id: "univer-highlight-duplicates",
@@ -331,6 +441,20 @@ const picks = [
     search: "quick dev server presets",
   },
   {
+    id: "open-webui-compare-answers",
+    listingId: "open-webui:compare-answers",
+    appId: "open-webui",
+    name: msg("Compare answers"),
+    search: "compare answers",
+  },
+  {
+    id: "open-webui-collect-code",
+    listingId: "open-webui:collect-code",
+    appId: "open-webui",
+    name: msg("Collect code"),
+    search: "collect code",
+  },
+  {
     id: "storybook-story-jump",
     listingId: "storybook:story-jump",
     appId: "storybook",
@@ -357,6 +481,12 @@ const picks = [
     name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
     search: "stress test text",
   },
+  {
+    id: "figcraft-check-tap-zones",
+    appId: "figcraft",
+    name: msg("Check tap zones", { $context: "FigCraft Dev Mode Measurements command" }),
+    search: "check tap zones",
+  },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },
   { id: "simple-sidebar", appId: "t3", name: msg("Simple Sidebar"), search: "sidebar" },
@@ -367,6 +497,12 @@ const picks = [
     search: "element",
   },
   { id: "photocraft-history", appId: "photocraft", name: msg("History wipe"), search: "history" },
+  {
+    id: "photocraft-check-fringes",
+    appId: "photocraft",
+    name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
+    search: "check fringes",
+  },
   {
     id: "mail-priority-inbox",
     appId: "mail-2",
@@ -416,7 +552,7 @@ export function featuredMods(
     // An unresolved starter can already be enabled by default in the workspace.
     if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
     const image = modImages(pick.id)[0];
-    const runnable = "starter" in pick ? starter.has(pick.id) : hasMacTools;
+    const runnable = "starter" in pick ? starter.has(pick.id) : supportsStoreMods(pick.appId);
     return image && runnable
       ? [
           {

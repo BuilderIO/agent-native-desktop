@@ -1,3 +1,4 @@
+import compareResults from "../../../../../agent-native/mods/dbeaver/dbeaver-compare-results/mod.json";
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
@@ -10,7 +11,10 @@ import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/
 import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
+import musescoreFindParallels from "../../../../../agent-native/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
+import musescoreCheckPageTurns from "../../../../../agent-native/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
+import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { galleryImages } from "./StoreGallery";
@@ -48,11 +52,14 @@ packaged.set(splitInbox.id, splitInbox);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
+packaged.set(compareResults.id, compareResults);
 packaged.set(appFlowyMentions.id, appFlowyMentions);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedCursorMode.id, zedCursorMode);
 packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
+packaged.set(musescoreFindParallels.id, musescoreFindParallels);
+packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -111,8 +118,10 @@ const summaries = new Map([
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
   ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
+  ["figcraft-check-tap-zones", msg("Audit tap target sizes and hit-area overlaps in Dev Mode.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
+  ["photocraft-check-fringes", msg("Spot white and dark matte halo fringes in Select and Mask.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-agent-mentions", msg("Get a second opinion on a clause in the same comment thread.")],
   ["pdfcraft-ocr", msg("Check what changed and replace only the words you choose.")],
@@ -120,6 +129,38 @@ const summaries = new Map([
     "pdfcraft-find-blanks",
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
+  [
+    "pdfcraft-interleave-scans",
+    msg("Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF."),
+  ],
+  [
+    "pdfcraft-split-spreads",
+    msg("Turn a scan with two book pages per image into individually readable pages in order."),
+  ],
+  [
+    "posthog-pin-baseline",
+    msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
+  ],
+  [
+    "deckcraft-estimate-pacing",
+    msg("Spot slides whose speaker notes take longer to read than the time you set."),
+  ],
+  [
+    "deckcraft-flag-overflow",
+    msg("Jump to text boxes that still spill past their edges after auto-fit."),
+  ],
+  ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
+  ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
+  [
+    "designcraft-size-cover",
+    msg("Calculate the spine, folds and full cover size for a perfect-bound book."),
+  ],
+  ["designcraft-weigh-copies", msg("Estimate the paper weight of one copy or a whole print run.")],
+  [
+    "cadcraft-total-paths",
+    msg("Add up path lengths by layer and copy the totals for a cutting estimate."),
+  ],
+  ["cadcraft-group-circles", msg("Compare circle diameters and copy center coordinates by layer.")],
   [
     "gridcraft-unpivot-columns",
     msg(
@@ -132,6 +173,7 @@ const summaries = new Map([
       "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
     ),
   ],
+  ["hyperframes-zoom-clicks", msg("Zoom in on clicked controls using a recording’s click log.")],
   [
     "vectorcraft-compare-gaps",
     msg("Mark the one uneven gap in a row of selected shapes right on the canvas."),
@@ -167,6 +209,11 @@ const summaries = new Map([
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
   ],
+  ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
+  [
+    "pireel-correct-all",
+    msg("Correct a name or phrase across captions without changing their timing."),
+  ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
     "squoosh-crop-freely",
@@ -192,6 +239,12 @@ const summaries = new Map([
     "super-productivity-quick-capture",
     msg("Type a task, date, #project and duration in one line. Press Enter to save."),
   ],
+  [
+    "posthog-rotate-dashboards",
+    msg(
+      "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+    ),
+  ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
     "opencode-diff-bookmarks",
@@ -204,6 +257,10 @@ const summaries = new Map([
   ["mail-priority-inbox", msg("Show important conversations first.")],
   ["mail-split-pane", msg("Read mail beside your inbox.")],
   ["mail-compose-dock", msg("Write a draft while browsing your inbox.")],
+  ["clips-copy-chapters", msg("Preview and copy edited chapters as YouTube timestamps.")],
+  ["clips-loop-selection", msg("Replay a selected transcript passage until you press Escape.")],
+  ["design-stress-text", msg("Expand labels by 35% without changing the design.")],
+  ["design-check-tap-zones", msg("Highlight small or overlapping touch targets.")],
   ["mail-unanswered-questions", msg("Spot questions your draft hasn’t answered.")],
   ["content-promise-checklist", msg("Turn promises in your note into a checklist.")],
   ["local-assistant-mentions", msg("Mention an assistant in a Docs comment.")],
@@ -258,6 +315,7 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
+  [compareResults.id, msg("Find added, removed and changed cells across two open SQL results.")],
   [copyMermaid.id, msg("Paste an editable database relationship diagram straight into a README.")],
   ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],
   ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
@@ -305,6 +363,7 @@ const summaries = new Map([
     ),
   ],
   ["univer-quick-pivot", msg("Turn a sales sheet into totals by region and month in one click.")],
+  ["univer-keep-latest", msg("Keep the newest row for each ID and save older rows for reference.")],
   [
     "univer-highlight-duplicates",
     msg("Spot repeated values or rows and copy clean data to a new sheet."),
@@ -341,6 +400,10 @@ const summaries = new Map([
     "openslide-loop-slides",
     msg("Let a product demo repeat on a booth screen while the opening slides play only once."),
   ],
+  [
+    "openslide-speaker-teleprompter",
+    msg("Read scrolling speaker notes while keeping the next slide and elapsed time in view."),
+  ],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   [
@@ -350,6 +413,12 @@ const summaries = new Map([
   [
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
+  [
+    "openpencil-preview-breakpoints",
+    msg(
+      "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+    ),
   ],
   [
     "openpencil-simulate-colorblindness",
@@ -373,6 +442,7 @@ const summaries = new Map([
     "zen-snooze-tabs",
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
+  ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   [
     "memos-carry-unfinished",
@@ -386,6 +456,14 @@ const summaries = new Map([
   [
     "comfyui-trace-inputs",
     msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+  ],
+  [
+    "open-webui-compare-answers",
+    msg("See which words or lines changed between two replies to the same prompt."),
+  ],
+  [
+    "open-webui-collect-code",
+    msg("Download every code block in a reply as one Markdown file, in order."),
   ],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
@@ -416,20 +494,31 @@ const summaries = new Map([
       "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
     ),
   ],
+  [
+    "musescore-find-parallels",
+    msg("Step through parallel 5ths and octaves between two parts using native selection."),
+  ],
+  [
+    "musescore-check-page-turns",
+    msg("Jump to part page breaks with too little rest to turn the page."),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
   ["immich:library-shortcuts", "immich-library-shortcuts"],
+  ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["openslide", "openslide-agent-mentions"],
+  ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],
   ["appflowy:agent-mentions", appFlowyMentions.id],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
+  ["dbeaver:compare-results", compareResults.id],
   ["dbeaver:copy-mermaid", copyMermaid.id],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
@@ -451,6 +540,7 @@ const nativeKeys = new Map([
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:route-comments", "code-server-route-comments"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["syncthing:test-ignores", "syncthing-test-ignores"],
   ["memos:carry-unfinished", "memos-carry-unfinished"],
   ["memos:split-headings", "memos-split-headings"],
   ["comfyui:compare-workflows", "comfyui-compare-workflows"],
@@ -471,6 +561,8 @@ const nativeKeys = new Map([
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
+  ["open-webui:compare-answers", "open-webui-compare-answers"],
+  ["open-webui:collect-code", "open-webui-collect-code"],
   ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
   ["openclaw:session-brief-export", "openclaw-session-brief-export"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
@@ -478,6 +570,8 @@ const nativeKeys = new Map([
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
   ["storybook:story-jump", "storybook-story-jump"],
   ["storybook:viewport-bar", "storybook-viewport-bar"],
+  ["musescore:find-parallels", "musescore-find-parallels"],
+  ["musescore:check-page-turns", "musescore-check-page-turns"],
 ]);
 
 function keyFor(id: string) {
