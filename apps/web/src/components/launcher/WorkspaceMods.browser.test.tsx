@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import {
   DESKTOP_WORKSPACES,
@@ -36,7 +37,7 @@ vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 
 const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
 const listing = (name: string) =>
-  page.getByRole("button", { name: new RegExp(`^(Agent-Native )?${name}(?! View app)( |$)`) });
+  page.getByRole("button", { name: new RegExp(`^(Agent-Native )?${name}( |$)`) });
 const open = vi.fn();
 function store(apps = entries, initialPage: "store" | "home" = "store") {
   return (
@@ -56,6 +57,8 @@ function store(apps = entries, initialPage: "store" | "home" = "store") {
 it("lists workspace apps without a badge and opens them directly from the Store", async () => {
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
+  await screen.getByRole("combobox", { name: "Sort by" }).click();
+  await page.getByRole("option", { name: "Name", exact: true }).click();
   for (const entry of entries) {
     if (!["mail-2", "calendar-2", "clips", "design"].includes(entry.catalogId ?? "")) {
       await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
@@ -248,7 +251,10 @@ it("opens Calendar directly once per launch and keeps mods available on demand",
   await screen.getByRole("button", { name: "Get Agent-Native Calendar" }).click();
   expect(open).toHaveBeenCalledExactlyOnceWith(calendar);
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-  await launch.click();
+  await expect.element(launch).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("progressbar", { name: /Preparing.*Calendar/ }))
+    .toBeVisible();
   expect(open).toHaveBeenCalledTimes(1);
   pending.resolve();
   await pending.promise;

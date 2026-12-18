@@ -1018,7 +1018,6 @@ export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 const editorResources = [
   { from: MOD_AUTHORING_SKILL_DIR, to: MOD_AUTHORING_SKILL_DIR },
   { from: "agent-native/mods", to: "editor-mods" },
-  { from: "apps/desktop/prod-resources/editor-defaults", to: "editor-defaults" },
 ] as const;
 type EditorResource = (typeof editorResources)[number];
 
@@ -1030,6 +1029,9 @@ const macConnector = {
 
 export const DESKTOP_FILE_EXCLUSIONS = [
   `!${macConnector.from}`,
+  // Exclude stale local builds as well as the release workflow's standalone editor downloads.
+  "!apps/desktop/prod-resources/editor-defaults",
+  "!apps/desktop/prod-resources/editor-defaults/**/*",
   ...editorResources.flatMap(({ from }) => [`!${from}`, `!${from}/**/*`]),
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
   "!**/node_modules/@cursor/sdk-*/**/*",

@@ -143,8 +143,11 @@ it("shows unified starter batch outcomes while keeping paused items outside the 
   );
   await expect.element(screen.getByText("1 installed · 1 needs attention")).toBeVisible();
   await screen.getByRole("button", { name: "Show mods" }).click();
-  await expect.element(screen.getByRole("list", { name: "Mods in this batch" })).toBeVisible();
-  await expect
-    .element(screen.getByRole("list", { name: "Mods in this batch" }).getByText("Paused"))
-    .toBeVisible();
+  const batch = screen.getByRole("list", { name: "Mods in this batch" });
+  await expect.element(batch.getByText("Paused")).toBeVisible();
+  const mod = batch.getByRole("button", { name: "Editorial SEO Suite" });
+  await mod.click();
+  await expect.element(screen.getByText("Compatible app versions")).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(mod).toHaveFocus();
 });

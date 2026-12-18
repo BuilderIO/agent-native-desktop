@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   EMPTY_THREAD_HISTORY_META,
+  threadFamilyRead,
   type EnvironmentThreadStatus,
   type ThreadHistoryMeta,
 } from "@t3tools/client-runtime/state/threads";
@@ -40,7 +41,7 @@ import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
 } from "./shell";
-import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
 import { m } from "../i18n/messages";
 
@@ -367,6 +368,29 @@ export function readThreadTurnItems(ref: ScopedThreadRef) {
 
 export function readThreadShell(ref: ScopedThreadRef): EnvironmentThreadShell | null {
   return appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+}
+
+/** Partial shells omit older conversations. Only a settled family can prove absence (null). */
+export async function resolveAppChatThread(ref: ScopedThreadRef) {
+  const existing = readThreadShell(ref);
+  if (existing) return existing;
+  const { environmentId, threadId } = ref;
+  const release = threadFamilies.mount(appAtomRegistry, environmentId, threadId);
+  try {
+    const atom = threadFamilies.familyAtom(environmentId, threadId);
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      predicate: (result) => threadFamilyRead(result) !== "pending",
+      timeoutMs: 5000,
+    });
+    return (
+      readThreadShell(ref) ??
+      (threadFamilyRead(appAtomRegistry.get(atom)) === "settled" ? null : undefined)
+    );
+  } finally {
+    release();
+  }
 }
 
 export function waitForThreadShell(ref: ScopedThreadRef, timeoutMs = 5_000): Promise<boolean> {

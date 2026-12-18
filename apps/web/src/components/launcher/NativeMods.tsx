@@ -1,7 +1,9 @@
 import { useGT } from "gt-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { pendingAppSetup } from "./library";
+import { useRouter } from "@tanstack/react-router";
+import { pendingAppSetup, waitForAppSetup } from "./library";
+import { runModInstall } from "./modInstall";
 import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { NativeReloadBar, canReloadNativeApp } from "./NativeReloadBar";
 
@@ -54,7 +56,7 @@ interface Request {
   id: string;
   abort: AbortController;
   phase: "waiting" | "running" | "saving";
-  run: () => Promise<void>;
+  done: Promise<void>;
 }
 type Queue = { jobs: readonly Request[]; errors: Readonly<Record<string, string>> };
 const queues = new Map<string, Queue>();
@@ -71,22 +73,14 @@ function update(id: string, queue: Queue) {
   queues.set(id, queue);
   for (const listener of listeners) listener();
 }
-async function drain(app: string) {
-  let job = snapshot(app).jobs[0];
-  while (job) {
-    await job.run();
-    const current = snapshot(app);
-    update(app, { ...current, jobs: current.jobs.slice(1) });
-    job = snapshot(app).jobs[0];
-  }
-}
-
 export function NativeModCard({
   appId,
   mod,
   busy = false,
   appName,
   compact = false,
+  sidebar = false,
+  installedStatus,
   error,
 }: {
   appId: string;
@@ -94,9 +88,12 @@ export function NativeModCard({
   busy?: boolean;
   appName?: string;
   compact?: boolean;
+  sidebar?: boolean;
+  installedStatus?: ReactNode;
   error?: string | undefined;
 }) {
   const gt = useGT();
+  const router = useRouter();
   const { jobs, errors } = useSyncExternalStore(subscribe, () => snapshot(appId));
 
   function change(enable: boolean) {
@@ -111,35 +108,52 @@ export function NativeModCard({
         jobs: active.jobs.map((item) => (item.abort === abort ? { ...item, phase } : item)),
       });
     };
-    const job: Request = {
-      id: mod.id,
-      abort,
-      phase: "waiting",
-      async run() {
-        try {
-          if (opening && !(await opening)) return;
-          if (abort.signal.aborted) return;
-          if (enable && mod.consent && !(await requestConfirmDialog(mod.consent))) return;
-          if (abort.signal.aborted) return;
-          setPhase(enable ? "running" : "saving");
-          if (enable) await mod.get(abort.signal, () => setPhase("saving"));
-          else await mod.remove();
-        } catch (cause) {
-          if (abort.signal.aborted) return;
-          const latest = snapshot(appId);
-          update(appId, {
-            ...latest,
-            errors: {
-              ...latest.errors,
-              [mod.id]:
-                cause instanceof Error ? cause.message : gt("Something went wrong. Try again."),
-            },
-          });
-        }
-      },
-    };
+    const previous = current.jobs.at(-1)?.done;
+    const completion = Promise.withResolvers<void>();
+    const job: Request = { id: mod.id, abort, phase: "waiting", done: completion.promise };
     update(appId, { jobs: [...current.jobs, job], errors: { ...current.errors, [mod.id]: "" } });
-    if (!current.jobs.length) void drain(appId);
+
+    async function apply(signal: AbortSignal) {
+      if (previous) await previous;
+      if (signal.aborted || (opening && !(await waitForAppSetup(opening, signal)))) return false;
+      if (mod.consent && !(await requestConfirmDialog(mod.consent))) return false;
+      if (signal.aborted) return false;
+      setPhase("running");
+      const outcome = await mod.get(signal, () => setPhase("saving"));
+      return !signal.aborted && outcome !== "cancelled";
+    }
+
+    async function changeSelection() {
+      try {
+        if (enable) {
+          await runModInstall(appId, mod.id, mod.name, router, apply, {
+            signal: abort.signal,
+            cancel: () => abort.abort(),
+          });
+        } else {
+          if (previous) await previous;
+          if (abort.signal.aborted) return;
+          setPhase("saving");
+          await mod.remove();
+        }
+      } catch (cause) {
+        if (enable || abort.signal.aborted) return;
+        const latest = snapshot(appId);
+        update(appId, {
+          ...latest,
+          errors: {
+            ...latest.errors,
+            [mod.id]:
+              cause instanceof Error ? cause.message : gt("Something went wrong. Try again."),
+          },
+        });
+      }
+    }
+    void changeSelection().finally(() => {
+      const latest = snapshot(appId);
+      update(appId, { ...latest, jobs: latest.jobs.filter((item) => item.abort !== abort) });
+      completion.resolve();
+    });
   }
 
   const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
@@ -174,6 +188,8 @@ export function NativeModCard({
       {...common}
       appName={appName}
       compact={compact}
+      sidebar={sidebar}
+      installedStatus={!job && installedStatus}
       installed={mod.installed}
       pending={!!job}
       onCancel={

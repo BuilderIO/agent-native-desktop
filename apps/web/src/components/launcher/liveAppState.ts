@@ -1,3 +1,5 @@
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { isInstallThread } from "./installSession";
 import type {
   AppControlRequest,
   AppControlResult,
@@ -13,13 +15,13 @@ import {
   appModFlags,
   editors,
   isNativeApp,
+  isAppInstalled,
   liveTab,
   readLocalApps,
   showModListing,
-  toggleMod,
   visibleChatEditor,
 } from "./library";
-import { changeHostMod } from "./hostMods";
+import { changeHostMod, changeRuntimeMod } from "./hostMods";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { manageApp } from "./manageApp";
@@ -44,7 +46,7 @@ export type AppControlContext = {
   readonly threadId: string;
   readonly threadKey: string;
   /** Queues Store Gets with the launcher's own router and adaptation host. */
-  readonly installReviewed: (ids: readonly string[]) => void;
+  readonly installReviewed: (ids: readonly string[]) => boolean | void;
 };
 
 const seconds = (since: number | undefined, now: number) =>
@@ -102,14 +104,15 @@ function reviewedJobs(appId: string, rows: readonly ReviewedMod[], now: number):
 }
 
 function runtimeModRows(appId: string): LiveAppMod[] {
+  const installed = isAppInstalled(appId);
   const flags = appModFlags(appId);
   return Object.values(runtimeMods)
     .filter((mod) => mod.supports(appId))
     .map((mod) => ({
       id: mod.id,
       title: mod.id,
-      installed: true,
-      enabled: runtimeModEnabled(mod, flags),
+      installed,
+      enabled: installed && runtimeModEnabled(mod, flags),
     }));
 }
 
@@ -301,8 +304,7 @@ async function setMods(
   for (const id of ids) {
     const runtime = Object.values(runtimeMods).find((mod) => mod.id === id && mod.supports(appId));
     if (runtime) {
-      toggleMod(appId, id, install !== runtime.inverted);
-      (runtimeModEnabled(runtime, appModFlags(appId)) === install ? done : refused).push(id);
+      ((await changeRuntimeMod(appId, id, install)) ? done : refused).push(id);
       continue;
     }
     if (
@@ -324,7 +326,8 @@ async function setMods(
       done.push(id);
     }
   }
-  if (queued.length) context.installReviewed(queued);
+  if (queued.length && context.installReviewed(queued) === false)
+    return result("unavailable", "This installation is no longer pending.", current);
   const after = await snapshot(appId, context.threadId);
   const parts = [
     queued.length
@@ -335,11 +338,7 @@ async function setMods(
       ? `Not changed: ${refused.join(", ")} (busy, unavailable here, or the app is not installed).`
       : "",
   ].filter(Boolean);
-  return result(
-    refused.length && !queued.length && !done.length ? "busy" : "ok",
-    parts.join(" "),
-    after ?? current,
-  );
+  return result(refused.length ? "busy" : "ok", parts.join(" "), after ?? current);
 }
 
 async function rebuild(current: Snapshot, threadId: string): Promise<AppControlResult> {
@@ -466,6 +465,12 @@ async function control(
   input: Omit<AppControlRequest, "operation">,
   context: AppControlContext,
 ): Promise<AppControlResult> {
+  // Scoped selections must be claimed by the registered tool before reaching general chat.
+  if (input.action === "installMod") {
+    const thread = parseScopedThreadKey(context.threadKey);
+    if (thread && isInstallThread(thread))
+      return result("unavailable", "This installation is no longer pending.");
+  }
   if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
   const app = input.app?.toLowerCase() === "t3" ? "t3" : (input.app ?? chatApp(context.threadKey));
   if (!app) return result("failed", "This chat belongs to no app. Pass app.");

@@ -644,7 +644,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("stages editor trees and create-mod for electron-builder", () =>
+  it.effect("stages editor patches and create-mod without embedding editor builds", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -682,7 +682,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           from: "agent-native/mods",
           to: "editor-mods",
         });
-        assert.deepInclude(config.extraResources, { from: defaults, to: "editor-defaults" });
+        assert.notDeepInclude(config.extraResources, { from: defaults, to: "editor-defaults" });
+        assert.isFalse(yield* fs.exists(`${stage}/${defaults}`));
         assert.deepInclude(config.extraResources, { from: skill, to: skill });
         const packaged = `${root}/Resources`;
         yield* fs.makeDirectory(`${packaged}/skills`, { recursive: true });
@@ -702,7 +703,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             yield* fs.readFileString(`${stage}/agent-native/mods/${id}/001-native.patch`),
             id,
           );
-          assert.equal(yield* fs.readFileString(`${stage}/${defaults}/${id}/editor.wasm`), id);
         }
       }),
     ),
@@ -2070,18 +2070,16 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("rejects a packaged Mac app missing staged editor defaults", () =>
+  it.effect("rejects a packaged Mac app missing staged editor patches", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { stageDistDir } = yield* makePackagedAppFixture({});
         const error = yield* validateMacPackagedPayload({
           stageDistDir,
-          stagedEditors: [
-            { from: "apps/desktop/prod-resources/editor-defaults", to: "editor-defaults" },
-          ],
+          stagedEditors: [{ from: "agent-native/mods", to: "editor-mods" }],
         }).pipe(Effect.flip);
         assert.instanceOf(error, BuildCommandFailedError);
-        assert.include(error.message, "editor-defaults");
+        assert.include(error.message, "editor-mods");
       }),
     ),
   );
