@@ -320,6 +320,7 @@ async function dispatch(
       shell.source.latestRunStopRequested ||
       latest?.userMessageId !== messageId ||
       !["running", "waiting"].includes(latest.status) ||
+      globalThis.navigator?.onLine === false ||
       exploringWithoutAI() ||
       readPrimaryEnvironmentId() !== environmentId
     )

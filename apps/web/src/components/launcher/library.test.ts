@@ -651,6 +651,15 @@ it("never restores an open, changed, missing or failed archive over saved state"
   expect(rollback).not.toHaveBeenCalled();
   await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
   expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id, "0.19.0");
+  rollback.mockImplementationOnce(async () => {
+    status.mockRejectedValueOnce(new Error("Readback interrupted"));
+    return { version: "0.19.0", checkedAt: 1000 };
+  });
+  const interrupted = await library.applyPackageChange(app, new AbortController().signal, {
+    version: "0.19.0",
+  });
+  expect(interrupted.status).toBe("failed");
+  expect(rollback).toHaveBeenCalledTimes(2);
   expect(saved()).toEqual(before);
   await library.acquire(app, "open");
   expect(library.activeEditor()).toBe(app.id);

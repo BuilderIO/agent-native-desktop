@@ -2714,7 +2714,7 @@ export async function applyPackageChange(
         error: /^(Keep or discard |Could not merge saved |Source editing is pinned )/.test(detail)
           ? detail
           : restore
-            ? m(msg("Could not restore the previous version. Your installed app is unchanged."))
+            ? m(msg("Could not restore this version."))
             : m(msg("Couldn’t update {name}"), { name: app.name }),
         retry: undefined,
       });

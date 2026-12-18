@@ -171,6 +171,15 @@ it("does not grant a stopped, offline, or superseded action and retains a verifi
     vi.unstubAllGlobals();
   }
   fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+    vi.stubGlobal("navigator", { onLine: false });
+    try {
+      expect((await update(ref, "draw")).status).toBe("unavailable");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  expect((await runBackgroundAction(request)).status).toBe("failed");
+  fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
     controller.abort();
     expect((await update(ref, "draw")).status).toBe("unavailable");
   });
