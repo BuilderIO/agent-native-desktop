@@ -264,10 +264,10 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
         ["tab-cleanup", "Archive idle tabs"],
         ["snooze-tabs", "Snooze tabs"],
         ["link-scrolling", "Link scrolling"],
-        ["smart-history", "Smart History"],
+        ["smart-history", "Find a past visit"],
       ],
     ],
-    ["brave", "Brave Browser", [["ask-my-tabs", "Ask My Tabs"]]],
+    ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
   ] as const) {
     source.mockReset();
     const enabled = new Set<string>();

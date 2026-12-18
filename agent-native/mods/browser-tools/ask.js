@@ -535,6 +535,8 @@
     container.appendChild(actionsRow);
     root.appendChild(container);
 
+    questionInput.focus();
+
     let eligibleTabs = [];
     const selectedIds = new Set();
     const checkboxesById = new Map();
@@ -692,7 +694,7 @@
 
     submitBtn.addEventListener("click", handleSubmit);
     questionInput.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && !submitBtn.disabled) {
+      if (event.key === "Enter" && !event.isComposing && !submitBtn.disabled) {
         event.preventDefault();
         void handleSubmit();
       }

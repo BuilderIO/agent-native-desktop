@@ -33,6 +33,10 @@ describe("store search", () => {
     ["screen recorder", "clips"],
     ["snooze tabs", "zen"],
     ["link scrolling", "zen"],
+    ["smart history", "zen"],
+    ["compare selected tabs", "brave"],
+    ["prompt preflight", "openclaw"],
+    ["redacted summary", "openclaw"],
     ["edit .xlsx", "gridcraft"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);
