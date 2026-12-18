@@ -149,8 +149,10 @@ it("starts a new mod from the Store Mods header", async () => {
   await screen.getByRole("tab", { name: "Mods" }).click();
   await screen.getByRole("button", { name: "Make a mod" }).click();
   await expect.element(page.getByText("Choose an app")).toBeVisible();
-  await page.getByRole("menuitem", { name: t3App.name }).click();
-  expect(openEditorMods).toHaveBeenCalledWith(t3App);
+  const item = page.getByRole("menuitem", { name: new RegExp(t3App.name) });
+  await expect.element(item.getByText("Download required")).toBeVisible();
+  await item.click();
+  expect(openEditorMods).toHaveBeenCalledWith(t3App, "compose");
 });
 
 it("keeps My Apps personal and recommends only Store apps below it", async () => {

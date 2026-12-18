@@ -16,7 +16,9 @@ export const runtimeModeConfig: Record<
 > = {
   "approval-required": {
     label: msg("Supervised", { $context: "permission mode, agent asks before acting" }),
-    description: msg("Ask before commands and file changes."),
+    description: msg(
+      "Ask before running commands or changing files. Review mods before applying them.",
+    ),
     icon: LockIcon,
   },
   "auto-accept-edits": {
@@ -26,7 +28,7 @@ export const runtimeModeConfig: Record<
   },
   auto: {
     label: msg("Auto", { $context: "permission mode, provider approves routine actions" }),
-    description: msg("Supported providers approve routine actions; others still ask."),
+    description: msg("Apply mods automatically. Some providers still ask before running commands."),
     icon: ShieldCheckIcon,
   },
   "full-access": {
