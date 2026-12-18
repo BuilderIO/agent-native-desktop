@@ -81,7 +81,7 @@ import {
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
-import { installMacApp, macAppStatus, removeMacApp } from "./MacAppShortcuts.ts";
+import { installMacApp, macAppStatus, pinMacApp, removeMacApp } from "./MacAppShortcuts.ts";
 import {
   buildT3Standalone,
   hostElectronApp,
@@ -452,6 +452,7 @@ export const sourceRequest = Schema.Struct({
     "nativeSelection",
     "windowWidth",
     "shortcut",
+    "macAppPin",
     "macAppStatus",
     "macAppInstall",
     "macAppRemove",
@@ -2121,6 +2122,15 @@ export function createSourceLauncher(
     }
     if (action === "standaloneStatus") {
       return standaloneStatus();
+    }
+    if (action === "macAppPin") {
+      if (!id) throw new Error("Choose an installed app.");
+      if (isNativeExternalAppId(id)) {
+        const current = await nativeExternalApps.status(id);
+        if (!current.installed || !current.verified)
+          throw new Error("Get the app before pinning it.");
+      }
+      return pinMacApp(id, macApp);
     }
     if (action === "macAppStatus" || action === "macAppInstall" || action === "macAppRemove") {
       if (!macApp) throw new Error("Choose an app.");

@@ -66,8 +66,11 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Minimal focus workspace: Hide tabs, breadcrumbs and extra panels for focused editing.",
   ],
   ghostty: [
-    "Assistant scrollback & screen handoff: Binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
-    "macOS comfort & quick terminal: Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
+    "Suggest commands: natural-language-terminal opens AI chat for shell commands with ⌘I. ⌘K still clears the terminal.",
+    "Fix errors: fix-this-error opens help for a selected error with ⇧⌘I.",
+    "Toggle tabs: toggle-tabs switches between the two most recent tabs with ⌘B.",
+    "Assistant scrollback & screen handoff: assistant-handoff binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
+    "macOS comfort & quick terminal: macos-comfort sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
   ],
   lapce: [
     "Focused editor defaults: Enables autosave, format on save, colored bracket pairs and whitespace guides in Lapce's isolated profile.",

@@ -232,6 +232,7 @@ type Request = {
     | "dock"
     | "shortcut"
     | "desktopShortcut"
+    | "macAppPin"
     | "macAppStatus"
     | "macAppInstall"
     | "macAppRemove"

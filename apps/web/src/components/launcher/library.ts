@@ -1,4 +1,8 @@
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
+import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
+import { macAppIcon } from "./macAppIcon";
+import { openAppArtwork } from "./openAppIcons";
+import { artcraftIcons } from "./icons";
 import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
@@ -32,7 +36,7 @@ import {
 } from "./nativeExternalClient";
 import { openApps } from "./openApps";
 import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
-import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
+import { hasSource, hasT3, hasT3Shortcut, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
 export type Schedule = "weekly" | "daily" | "manual";
@@ -1453,10 +1457,29 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
 }
 
 /** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
-export async function acquireById(id: string, action: "get" | "open") {
+export async function acquireById(id: string, action: "get" | "open" | "pin_to_dock") {
   const app = editors.find((entry) => entry.id === id);
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
+  if (action === "pin_to_dock") {
+    if (!hasT3Shortcut || (id !== "t3" && !session.library.installed[id]))
+      return { status: "unavailable" as const };
+    try {
+      const icon =
+        id === "t3" ? undefined : await macAppIcon(openAppArtwork(id) ?? artcraftIcons[id]);
+      const result = await source({
+        action: "macAppPin",
+        id,
+        ...(id === "t3"
+          ? {}
+          : { macApp: { name: app.name, url: editorShortcutHref(id), ...(icon ? { icon } : {}) } }),
+      });
+      if (result.enabled) return { status: "pinned" as const, detail: app.name };
+      return { status: "failed" as const };
+    } catch (cause) {
+      return { status: "failed" as const, detail: cause instanceof Error ? cause.message : "" };
+    }
+  }
   if (session.busy) return { status: "busy" as const };
   const startedAt = selection;
   await acquire(app, action);
