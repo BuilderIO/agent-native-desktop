@@ -19,6 +19,7 @@ import {
   getRow,
   hasGet,
   markGetSubmitted,
+  observeGetCancel,
   observeGets,
   rejectGetSubmission,
   subscribeToGets,
@@ -29,6 +30,8 @@ export type ReviewedMod = {
   diagnosisThread?: ScopedThreadRef;
   connectAI?: boolean;
   applying?: boolean;
+  stopping?: boolean;
+  finalCancellation?: true;
   id: string;
   appId: string;
   name: string;
@@ -304,6 +307,8 @@ async function request(
     });
     let { reviewedStatus } = reply;
     if (reviewedStatus) onAccepted?.(reviewedStatus);
+    if (action === "reviewedCancel" && reviewedStatus && ids[0])
+      observeGetCancel(ids[0], reviewedStatus);
     if (action === "reviewedInstall" && !reviewedStatus) {
       // An empty acknowledgement cannot identify a host attempt.
       for (const id of ids) rejectGetSubmission(id, "The install status could not be verified.");
@@ -323,7 +328,10 @@ async function request(
           ids: cancelled,
           ...(attemptId && { attemptId }),
         }).catch(() => undefined);
-        reviewedStatus = cancellation?.reviewedStatus ?? reviewedStatus;
+        if (cancellation?.reviewedStatus) {
+          reviewedStatus = cancellation.reviewedStatus;
+          observeGetCancel(cancelled[0]!, reviewedStatus);
+        }
       }
     }
     // IPC arrival order and request order can both differ from the order Electron sampled.
@@ -766,6 +774,12 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
     items,
     install,
     cancel: async (id?: string) => {
+      if (
+        id &&
+        queue.has(id) &&
+        queue.get(id)?.controller !== getQueueSnapshot().get(id)?.controller
+      )
+        return;
       if (id && current.hostUpdates) {
         const shown = current.items.find((row) => row.id === id);
         if (shown?.operation === "update") {

@@ -7,7 +7,7 @@ import type { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { modStatus, storeStarterMods } from "../mods/modState";
 import type { MessageResolver } from "~/i18n/messages";
 
-// The Store's own mod picks. `search` narrows the Mods tab to the mod.
+// Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
 const picks = [
   {
     id: "photocraft-darkroom",
@@ -22,6 +22,18 @@ const picks = [
     search: "find blanks",
   },
   {
+    id: "zed-open-workspace",
+    appId: "zed",
+    name: msg("Open workspace"),
+    search: "open workspace",
+  },
+  {
+    id: "opendaw-strip-silence",
+    appId: "opendaw",
+    name: msg("Strip silence"),
+    search: "strip silence",
+  },
+  {
     id: "opencode-diff-bookmarks",
     appId: "opencode",
     name: msg("Diff bookmarks"),
@@ -32,7 +44,7 @@ const picks = [
     appId: "agent-native-git",
     name: msg("Pre-push checks"),
     search: "pre-push checks",
-    openDetail: true,
+    listingId: "agent-native-git:github-desktop-pr-checklist",
   },
   {
     id: "mailspring-palette",
@@ -46,67 +58,95 @@ const picks = [
     appId: "mailspring",
     name: msg("Follow-up nudges"),
     search: "follow-up nudges",
-    openDetail: true,
+    listingId: "mailspring:mailspring-smart-followups",
   },
   {
     id: "zen-agent-split-view",
+    listingId: "zen:agent-split-view",
     appId: "zen",
     name: msg("Agent Split View"),
     search: "agent split view",
   },
   {
     id: "zen-ask-my-tabs",
+    listingId: "zen:ask-my-tabs",
     appId: "zen",
     name: msg("Ask across tabs"),
     search: "ask across tabs",
   },
   {
     id: "zen-command-center",
+    listingId: "zen:command-center",
     appId: "zen",
     name: msg("Browser Command Center"),
     search: "command center",
   },
   {
     id: "zen-website-redesign",
+    listingId: "zen:website-redesign",
     appId: "zen",
     name: msg("Site reading styles"),
     search: "site reading styles",
   },
   {
     id: "zen-little-browser",
+    listingId: "zen:little-browser",
     appId: "zen",
     name: msg("Little Browser"),
     search: "little browser",
   },
   {
     id: "zen-tab-cleanup",
+    listingId: "zen:tab-cleanup",
     appId: "zen",
     name: msg("Archive idle tabs"),
     search: "archive idle tabs",
   },
   {
     id: "zen-smart-history",
+    listingId: "zen:smart-history",
     appId: "zen",
     name: msg("Smart History"),
     search: "smart history",
   },
   {
     id: "brave-ask-my-tabs",
+    listingId: "brave:ask-my-tabs",
     appId: "brave",
     name: msg("Ask My Tabs"),
     search: "brave ask my tabs",
   },
   {
     id: "brave-command-center",
+    listingId: "brave:command-center",
     appId: "brave",
     name: msg("Browser Command Center"),
     search: "brave command center",
+  },
+  {
+    id: "openpencil-agent-mentions",
+    appId: "openpencil",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
   },
   {
     id: "openpencil-spacing-guides",
     appId: "openpencil",
     name: msg("Compare gaps"),
     search: "compare gaps",
+  },
+  {
+    id: "openpencil-stress-test-text",
+    appId: "openpencil",
+    name: msg("Stress test text"),
+    search: "stress test text",
+  },
+  {
+    id: "univer-agent-mentions",
+    appId: "univer",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
   },
   {
     id: "univer-formula-auditor",
@@ -128,24 +168,28 @@ const picks = [
   },
   {
     id: "chrome-devtools-responsive-bar",
+    listingId: "chrome-devtools:responsive-bar",
     appId: "chrome-devtools",
     name: msg("Responsive Viewport Bar"),
     search: "chrome devtools responsive viewport",
   },
   {
     id: "chrome-devtools-quick-ports",
+    listingId: "chrome-devtools:quick-ports",
     appId: "chrome-devtools",
     name: msg("Quick Dev Server Presets"),
     search: "quick dev server presets",
   },
   {
     id: "storybook-story-jump",
+    listingId: "storybook:story-jump",
     appId: "storybook",
     name: msg("Quick Story Jump"),
     search: "quick story jump",
   },
   {
     id: "storybook-viewport-bar",
+    listingId: "storybook:viewport-bar",
     appId: "storybook",
     name: msg("Responsive Viewport Bar"),
     search: "storybook responsive viewport",
@@ -221,7 +265,7 @@ export function featuredMods(
             pitch: modSummary(pick.id, resolve),
             image,
             search: pick.search,
-            openDetail: "openDetail" in pick && pick.openDetail === true,
+            listingId: "listingId" in pick ? pick.listingId : pick.id,
           },
         ]
       : [];

@@ -2,6 +2,9 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
+import { createAppTab } from "../AppTab.ts";
+import { createImmichApp } from "../ImmichApp.ts";
+import { installImmich } from "../ImmichRuntime.ts";
 import {
   createLocalWebApp,
   installLocalWebRuntime,
@@ -41,11 +44,12 @@ const editActions = new Set([
 export type LocalWebAction = "localWebMods" | "localWebSetMod" | "localWebRemove";
 
 export const isLocalWebEditAction = (id: string | undefined, action: string) =>
-  isLocalWebId(id) && editActions.has(action);
+  isLocalWebId(id) && id !== "immich" && editActions.has(action);
 
 export function createLocalWebApps(
   root: (id: string) => string,
   options?: Partial<Record<LocalWebId, LocalWebAppOptions>>,
+  immichOptions?: { modsRoot: string | undefined },
 ) {
   const apps = new Map(
     localWebManifests.map((manifest) => [
@@ -53,6 +57,8 @@ export function createLocalWebApps(
       createLocalWebApp(root(manifest.id), manifest, options?.[manifest.id]),
     ]),
   );
+  const immich = immichOptions && createImmichApp(root("immich"), immichOptions);
+  if (immich) apps.set(immich.id, { ...immich, tab: createAppTab(immich) });
   // Assistant changes sit beside the app folders, never inside one next to the app's notes.
   const edits = new Map(
     localWebManifests.map((manifest) => {
@@ -77,8 +83,8 @@ export function createLocalWebApps(
   };
   return {
     tabs: new Map([...apps].map(([id, entry]) => [id, entry.tab] as const)),
-    installs: new Map(
-      localWebManifests.map(
+    installs: new Map([
+      ...localWebManifests.map(
         (manifest) =>
           [
             manifest.id,
@@ -86,7 +92,8 @@ export function createLocalWebApps(
               installLocalWebRuntime(manifest, base, signal, beforePublish),
           ] as const,
       ),
-    ),
+      ...(immich ? [[immich.id, installImmich] as const] : []),
+    ]),
     async edit(
       action: string,
       id: string | undefined,

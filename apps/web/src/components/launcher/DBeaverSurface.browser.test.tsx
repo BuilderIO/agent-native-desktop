@@ -67,7 +67,7 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   expect(calls).toEqual(["dbeaverStatus", "dbeaverInstall", "dbeaverSetAssistant"]);
   expect(rememberNativeInstall).toHaveBeenCalledWith("dbeaver", "26.3.0");
   await screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(get).toBeEnabled();
   expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetAssistant", enabled: false });
   expect(confirm).not.toHaveBeenCalled();
@@ -93,7 +93,7 @@ it("turns the dark query studio on and off without touching the assistant", asyn
     .toBeEnabled();
   expect(source).toHaveBeenCalledWith({ action: "dbeaverSetStudio", enabled: true });
   await screen.getByRole("button", { name: "Manage Dark query studio" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Dark query studio" })).toBeEnabled();
   expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetStudio", enabled: false });
 });

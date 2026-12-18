@@ -67,7 +67,16 @@ it("offers T3 prompts in its source checkout and keeps the draft through a canva
     await screen.rerender(surface("/test/other"));
     await expect.element(t3Heading).toBeVisible();
     expect(activeSourceChat(root)).toBeNull();
-    await act(() => setEditor("t3", true));
+    await act(() => setEditor(canvas.id, true, { source: root }));
+    expect(screen.getByRole("group").query()).toBeNull();
+    await screen.rerender(surface(root));
+    await expect.element(screen.getByText("What would you change in Draw?")).toBeVisible();
+    await screen.getByRole("button", { name: "Make the layout more compact" }).click();
+    expect(store.getComposerDraft(target)?.prompt).toBe("Make the layout more compact");
+    await act(() => {
+      setEditor("t3", true);
+      store.setPrompt(target, "");
+    });
     await screen.rerender(surface(null));
     await expect
       .element(screen.getByRole("button", { name: "Pin favorite projects" }))
@@ -81,7 +90,7 @@ it("offers T3 prompts in its source checkout and keeps the draft through a canva
       button.click();
     });
     expect(store.getComposerDraft(target)?.prompt).toBe("Keep this draft");
-    expect(pick).toHaveBeenCalledTimes(2);
+    expect(pick).toHaveBeenCalledTimes(3);
   } finally {
     store.setPrompt(target, "");
     closeEditor(t3App.id);

@@ -2,8 +2,6 @@ import { IS_AGENT_NATIVE } from "../../branding";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import { useQuietThreadShells } from "~/state/entities";
 import { ConnectAgentSettingsSection } from "./ConnectAgentSettingsSection";
 import { NotificationSettings } from "./NotificationSettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
@@ -47,10 +45,7 @@ import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
   canCheckForUpdate,
-  getDesktopUpdateActionError,
-  getDesktopUpdateButtonTooltip,
   getDesktopUpdateDisabledReason,
-  installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
@@ -133,7 +128,8 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
-import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
+import { desktopUpdateTooltip, readyWhenIdle } from "../desktopUpdate.toast";
+import { downloadLocalUpdate, restartLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
@@ -176,7 +172,6 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
 
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 function AboutVersionSection() {
-  const threads = useQuietThreadShells();
   const setting = useSearchableSetting();
   const gt = useGT();
   const messages = useMessages();
@@ -238,42 +233,9 @@ function AboutVersionSection() {
     if (action === "install") {
       if (isUpdateActionPending) return;
       setIsUpdateActionPending(true);
-      // One click starts the update, with no confirmation step. A working turn is the exception:
-      // installing stops the backends, which kills the turn mid-flight, so ask before doing that.
-      if (threads.some((thread) => isThreadWorking(thread))) {
-        const stopIt = await ensureLocalApi()
-          .dialogs.confirm(gt("A turn is still running. Stop it and start the update now?"))
-          .catch(() => false);
-        if (!stopIt) {
-          setIsUpdateActionPending(false);
-          return;
-        }
-      }
-      void installDesktopUpdate(bridge)
-        .then((result) => {
-          const actionError = getDesktopUpdateActionError(result);
-          if (!actionError) return;
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: gt("Could not install update"),
-              description: actionError,
-            }),
-          );
-        })
-        .catch((error: unknown) => {
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: gt("Could not install update"),
-              description:
-                error instanceof Error
-                  ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-                  : gt("Install failed."),
-            }),
-          );
-        })
-        .finally(() => setIsUpdateActionPending(false));
+      void restartLocalUpdate(bridge, updateState?.downloadedVersion ?? null).finally(() =>
+        setIsUpdateActionPending(false),
+      );
       return;
     }
 
@@ -310,13 +272,16 @@ function AboutVersionSection() {
   };
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
-  const buttonTooltip = updateState ? getDesktopUpdateButtonTooltip(updateState, messages) : null;
+  const buttonTooltip = updateState ? desktopUpdateTooltip(updateState, messages) : null;
   const buttonDisabled =
     action === "none"
       ? !canCheckForUpdate(updateState)
       : isDesktopUpdateButtonDisabled(updateState);
 
-  const actionLabel: Record<string, string> = { download: gt("Download"), install: gt("Install") };
+  const actionLabel: Record<string, string> = {
+    download: gt("Download"),
+    install: gt("Restart now"),
+  };
   const statusLabel: Record<string, string> = {
     checking: gt("Checking…"),
     downloading: gt("Downloading…"),
@@ -330,10 +295,12 @@ function AboutVersionSection() {
       ? updateState.message?.trim()
       : undefined;
   const description =
-    action === "download" || action === "install"
-      ? gt("Update available.")
-      : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ??
-        gt("Current version of the application."));
+    updateState && readyWhenIdle(updateState)
+      ? gt("Ready to install when idle")
+      : action !== "none" || updateState?.status === "downloading"
+        ? buttonTooltip
+        : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ??
+          gt("Current version of the application."));
 
   return (
     <>

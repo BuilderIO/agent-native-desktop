@@ -1,12 +1,14 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, type ProjectId } from "@t3tools/contracts";
+import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render, stubGlobal } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { EditorSourceMod } from "./EditorSourceMod";
-import { setEditor, selectSourceMod } from "./library";
+import { MakeModButton } from "./MakeModButton";
+import { closeEditor, setEditor, selectSourceMod } from "./library";
 import { useSourceChat } from "./useSourceChat";
 
 const fixtures = vi.hoisted(() => ({
@@ -61,6 +63,7 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => fixtures.
 
 vi.mock(import("./sourceClient"), async (original) => ({
   ...(await original()),
+  hasSource: true,
   source: async ({ action, id }) => {
     if (action !== "editorPrepare") return { patch: "", prepared: true };
     fixtures.preparing();
@@ -98,7 +101,7 @@ const stale = vi.fn();
 const chosen = vi.fn();
 const adapted = vi.fn();
 
-it("creates the managed project once, reuses it for fresh unsent local drafts and leaves other drafts intact", async () => {
+it("resumes the unsent mod for the same managed project while ordinary chats stay fresh", async () => {
   using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -140,19 +143,17 @@ it("creates the managed project once, reuses it for fresh unsent local drafts an
   expect(screen.router?.state.location.pathname).toBe("/draft/" + first);
   store.setPrompt(first, "Keep these notes");
   await open.click();
-  await vi.waitFor(() => expect(draft()?.draftId).not.toBe(first));
-  const next = draft()!.draftId;
-  cleanup.defer(() => store.clearDraftThread(next));
+  await vi.waitFor(() => expect(fixtures.preparing).toHaveBeenCalledTimes(2));
   expect(fixtures.create).toHaveBeenCalledTimes(1);
+  expect(draft()?.draftId).toBe(first);
   expect(store.getComposerDraft(first)?.prompt).toBe("Keep these notes");
-  expect(store.getComposerDraft(next)?.prompt ?? "").toBe("");
   await screen.getByRole("button", { name: "Blank chat" }).click();
-  await vi.waitFor(() => expect(draft()?.draftId).not.toBe(next));
+  await vi.waitFor(() => expect(draft()?.draftId).not.toBe(first));
   const blank = draft()!.draftId;
   cleanup.defer(() => store.clearDraftThread(blank));
   expect(store.getComposerDraft(blank)?.prompt ?? "").toBe("");
   expect(store.getComposerDraft(blank)?.appViewContexts ?? []).toEqual([]);
-  expect(store.getComposerDraft(next)?.prompt ?? "").toBe("");
+  expect(store.getComposerDraft(first)?.prompt).toBe("Keep these notes");
 });
 
 it("keeps the newest project when workspace creation finishes out of order", async () => {
@@ -196,6 +197,7 @@ it("opens one source draft when the connection recovers during preparation witho
   fixtures.preparing.mockClear();
   const view = () => (
     <GTProvider translations={{ en: {} }} locale="en">
+      <MakeModButton active="" />
       <aside data-style-controls="excalidraw" />
       <EditorSourceMod
         appId="excalidraw"
@@ -208,7 +210,8 @@ it("opens one source draft when the connection recovers during preparation witho
   );
   try {
     await using screen = await render(view());
-    await screen.getByRole("button", { name: "Create a mod" }).click();
+    await screen.getByRole("button", { name: "Make a mod" }).click();
+    await page.getByRole("menuitem", { name: /Excalidraw/ }).click();
     await vi.waitFor(() => expect(fixtures.preparing).toHaveBeenCalledOnce());
     fixtures.connected = true;
     await screen.rerender(view());
@@ -234,6 +237,7 @@ it("opens one source draft when the connection recovers during preparation witho
     gate.resolve();
     fixtures.connected = true;
     fixtures.prepare = undefined;
+    closeEditor("excalidraw");
     setEditor(null);
   }
 });

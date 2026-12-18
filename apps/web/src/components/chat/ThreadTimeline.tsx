@@ -12,6 +12,7 @@ import {
 import { AppUpdateSuggestionProvider } from "./AppUpdateSuggestion";
 import { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { SourceMessageTarget } from "./sourceMessageTarget";
 import { ModMatchProvider } from "./ModMatchChips";
 import { MessageAppsContext, messageAppsUsed } from "./UserMessageAppChips";
 
@@ -29,10 +30,12 @@ export function ThreadTimeline({
   syncing,
   detailLoading,
   onSendAppUpdate,
+  sourceMessage = null,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
-  /** Null until the thread's detail may load; see resolveThreadDetailRef. */
+  sourceMessage?: React.ContextType<typeof SourceMessageTarget>;
   onSendAppUpdate?: (prompt: string) => Promise<void>;
+  /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
   entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems">;
   /** A local draft's optimistic rows; null for a server thread. */
@@ -73,11 +76,13 @@ export function ThreadTimeline({
     <MessageAppsContext value={messageAppsUsed(displayedEntries)}>
       <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
         <ModMatchProvider latestUserMessageId={latestUserMessageId}>
-          <MessagesTimeline
-            {...timelineProps}
-            syncing={syncing}
-            timelineEntries={displayedEntries}
-          />
+          <SourceMessageTarget value={sourceMessage}>
+            <MessagesTimeline
+              {...timelineProps}
+              syncing={syncing}
+              timelineEntries={displayedEntries}
+            />
+          </SourceMessageTarget>
         </ModMatchProvider>
       </AppUpdateSuggestionProvider>
     </MessageAppsContext>
