@@ -271,7 +271,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
           <PuzzleIcon className={ITEM_ICON_CLASS} />,
           () => get("mods", mod.name, mod.id),
           false,
-          mod.appName,
+          mod.name.includes(mod.appName) ? undefined : mod.appName,
         ),
       );
     return [
