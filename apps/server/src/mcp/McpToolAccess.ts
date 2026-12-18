@@ -435,7 +435,6 @@ const linksUnavailable = new OrchestratorMcpFailure({
 
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
-  McpInvocationContext.hiddenUnlessGitReview,
   McpInvocationContext.mainAssistantOnly,
   McpInvocationContext.hiddenWithoutBackgroundWait,
   McpInvocationContext.hiddenWithoutComputerUse,

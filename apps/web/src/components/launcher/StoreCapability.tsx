@@ -8,7 +8,6 @@ import { msg, useGT, useMessages } from "gt-react";
 import {
   canLaunch,
   canOpenSourceEdition,
-  isGitDesktopApp,
   isNativeApp,
   localPackage,
   posthogApp,
@@ -29,7 +28,6 @@ function scope(app: Listing) {
   if (app.id === "opencode") return "reviewed";
   if (isDeveloperToolApp(app.id)) return app.id;
   if (isLocalWebId(app.id)) return "local";
-  if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
     if (app.id === "zen" || app.id === "brave") return "browser";
     if (app.id === "zed") return "zed";
@@ -154,8 +152,6 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
             "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
           );
         return gt("Runs locally in a private folder on this Mac.");
-      case "git":
-        return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":
         return gt(
           "AppFlowy is built on this Mac, then opens separately with its own local workspace.",

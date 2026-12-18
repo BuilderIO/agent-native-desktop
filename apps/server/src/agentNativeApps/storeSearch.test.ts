@@ -200,7 +200,6 @@ describe("store search", () => {
       "dispatch",
       "mixxx",
       "mailspring",
-      "agent-native-git",
       "skyline",
       "pixelorama",
       "readest",
