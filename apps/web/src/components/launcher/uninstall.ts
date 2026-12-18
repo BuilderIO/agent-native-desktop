@@ -8,6 +8,7 @@ import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { source } from "./sourceClient";
+import { forgetAppGets } from "./reviewedGetQueue";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 
@@ -128,7 +129,7 @@ export async function uninstallApp(app: ArtcraftApp, gt: ReturnType<typeof useGT
     items: names,
     confirm: gt("Uninstall"),
   });
-  if (confirmed) await removeEditor(app);
+  if (confirmed && (await removeEditor(app))) forgetAppGets(app.id);
 }
 
 /** The My Apps right-click menu: Open and Share for every app, Hide for built-in apps, Uninstall when it can be removed. */

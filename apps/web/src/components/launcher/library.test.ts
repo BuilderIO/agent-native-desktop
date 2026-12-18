@@ -1312,6 +1312,35 @@ it.each([
   },
 );
 
+it("does not remember PhotoCraft after Cancel during its parent download, even on a late success", async () => {
+  const { ensure, saved } = setup();
+  const pending = Promise.withResolvers<{ version: string }>();
+  const source = vi.fn(({ action }: { action: string; requestId?: string }) =>
+    action === "open" ? pending.promise : Promise.resolve({}),
+  );
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find(({ id }) => id === "photocraft")!;
+  const controller = new AbortController();
+  const acquiring = library.acquireForMod(app, controller.signal);
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "open", id: app.id, background: true }),
+    ),
+  );
+  controller.abort();
+  expect(source).toHaveBeenCalledWith({
+    action: "cancelOpen",
+    requestId: source.mock.calls[0]![0].requestId,
+  });
+  pending.resolve({ version: "1" });
+  await expect(acquiring).resolves.toBe(false);
+  expect(saved().installed?.photocraft).toBeUndefined();
+  expect(ensure).not.toHaveBeenCalled();
+  await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
+  expect(saved().installed.photocraft.version).toBe("1");
+});
+
 it("acquireForMod returns false with no phantom install on cancelled, failed or versionless replies, with a fresh UUID per attempt", async () => {
   const { ensure, saved } = setup();
   const source = vi
@@ -1747,7 +1776,7 @@ it("installs JS Paint from managed static source on desktop, falls back to websi
 });
 
 it("runs distinct Gets concurrently, keeps the newest selection and retries only the failed app", async () => {
-  const { ensure, saved } = setup();
+  const { ensure, saved, remove } = setup();
   const first = Promise.withResolvers<Awaited<ReturnType<typeof ensure>>>();
   const second = Promise.withResolvers<Awaited<ReturnType<typeof ensure>>>();
   ensure.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
@@ -1756,6 +1785,9 @@ it("runs distinct Gets concurrently, keeps the newest selection and retries only
   const a = get("figcraft");
   const b = get("photocraft");
   expect(await get("figcraft")).toMatchObject({ status: "busy" });
+  const figcraft = library.editors.find((app) => app.id === "figcraft")!;
+  expect(await library.removeEditor(figcraft)).toBe(false);
+  expect(remove).not.toHaveBeenCalled();
   expect(ensure.mock.calls.map(([id]) => id)).toEqual(["figcraft", "photocraft"]);
   second.reject(new Error("offline"));
   expect(await b).toMatchObject({ status: "failed" });

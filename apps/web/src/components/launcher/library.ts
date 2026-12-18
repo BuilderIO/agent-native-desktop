@@ -1725,6 +1725,8 @@ export async function acquire(
         );
       }
     }
+    // A mod owns its initial package download. Use the same cancellable Get as guest apps.
+    const rustPackage = prerequisite && app.web && editorSourceById(app.id)?.kind === "rust-trunk";
     const guest =
       !stillHere() && isolatedSourceTabs.has(app.id)
         ? {
@@ -1734,7 +1736,8 @@ export async function acquire(
             skippedOpen: true,
           }
         : prerequisite &&
-            (app.id === "hyperframes" ||
+            (rustPackage ||
+              app.id === "hyperframes" ||
               app.id === "opencode" ||
               usesLocalWeb(app.id) ||
               app.id === "plannotator" ||
@@ -1750,6 +1753,7 @@ export async function acquire(
                 })
               : null;
     if (
+      (rustPackage && prerequisite?.aborted) ||
       guest?.cancelled ||
       guest?.setupIssue === "cancelled" ||
       (prerequisite && guest && (guest.setupIssue || !guest.version))
@@ -1841,7 +1845,7 @@ export async function acquire(
       recordLaunch(app.id);
       return;
     }
-    const sourceEditable = canOpenSourceEdition(app);
+    const sourceEditable = !rustPackage && canOpenSourceEdition(app);
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
     const stockStatus =
@@ -2310,7 +2314,7 @@ export async function restorePackage(app: ArtcraftApp, version: string, sourceVe
 }
 
 export async function removeEditor(app: ArtcraftApp) {
-  if (session.busy || session.getting.includes(app.id)) return;
+  if (session.busy || session.getting.includes(app.id)) return false;
   closeEditor(app.id);
   patch({ busy: app.id, error: "" });
   try {
@@ -2338,11 +2342,13 @@ export async function removeEditor(app: ArtcraftApp) {
       },
     });
     window.dispatchEvent(new Event("launcher-mods-changed"));
+    return true;
   } catch (error) {
     patch({
       busy: null,
       error: error instanceof Error ? error.message : m(msg("Could not remove this app.")),
     });
+    return false;
   }
 }
 
