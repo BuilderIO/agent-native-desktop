@@ -78,6 +78,8 @@ const mods = new Map([
     "squoosh-presets",
     "openpencil-spacing-guides",
     "univer-formula-auditor",
+    "univer-unpivot-columns",
+    "univer-match-names",
     "openslide-speaker-notes",
     "photocraft-darkroom",
     "opencode-review",

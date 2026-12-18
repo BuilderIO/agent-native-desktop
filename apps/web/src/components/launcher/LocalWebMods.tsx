@@ -31,6 +31,14 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
 
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
+    "modern-workbench": [
+      gt("Modern Workbench"),
+      gt("Give code more room with a compact toolbar above the sidebar and softer tabs."),
+    ],
+    "vertical-tabs": [
+      gt("Vertical Tabs"),
+      gt("Search open files by editor group in a sidebar you can toggle with Option+Shift+V."),
+    ],
     "journal-shortcut": [
       gt("Journal shortcut"),
       gt("Press Option J in a note to add today's journal tag."),

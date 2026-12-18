@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
+import { codeServerDesignMods } from "./codeServerDesign.ts";
 
 export const CODE_SERVER_VERSION = "4.150.0";
 const releaseBase = `https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}`;
@@ -294,5 +295,6 @@ export const codeServer: LocalWebManifest = {
       style: focusWorkbenchStyle,
       script: focusWorkbenchScript,
     },
+    ...codeServerDesignMods,
   ],
 };

@@ -245,6 +245,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-formula-auditor": msg(
     "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
   ),
+  "univer-unpivot-columns": msg(
+    "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+  ),
+  "univer-match-names": msg(
+    "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+  ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),
@@ -868,7 +874,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built-in Git diffs and folder-scoped project access"),
     msg("Community extensions from the Open VSX registry"),
     msg("Isolated profile with telemetry and update checks disabled"),
-    msg("Reversible mods for assistant handoff and focused layout"),
+    msg("Optional vertical tabs and a softer workbench in your current theme"),
   ],
   opencode: [
     msg("Live code reading, editing and command execution"),
