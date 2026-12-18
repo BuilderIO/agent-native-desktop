@@ -96,7 +96,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Jump to the busiest spans and see which visible layers overlap.",
   ),
   "gridcraft-unpivot-columns": msg(
-    "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+    "Turn columns into rows on a new sheet. Keep the original intact.",
   ),
   "gridcraft-compare-sheets": msg(
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
