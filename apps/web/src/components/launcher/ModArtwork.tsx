@@ -444,19 +444,13 @@ const summaries = new Map([
   ],
   ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
-  [
-    "memos-carry-unfinished",
-    msg("Start a linked draft with only the unchecked tasks from a memo."),
-  ],
+  ["memos-carry-unfinished", msg("Copy unchecked tasks into a new memo linked to the original.")],
   ["memos-split-headings", msg("Review and create a linked memo for each Markdown heading.")],
   [
     "comfyui-compare-workflows",
     msg("Open Workflow to compare seeds, steps, samplers and links with another JSON file."),
   ],
-  [
-    "comfyui-trace-inputs",
-    msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
-  ],
+  ["comfyui-trace-inputs", msg("Right-click a node to select all the nodes that feed into it.")],
   [
     "open-webui-compare-answers",
     msg("See which words or lines changed between two replies to the same prompt."),
@@ -464,6 +458,14 @@ const summaries = new Map([
   [
     "open-webui-collect-code",
     msg("Download every code block in a reply as one Markdown file, in order."),
+  ],
+  [
+    "plannotator-check-overlaps",
+    msg("Jump between edits that touch the same words before you send feedback."),
+  ],
+  [
+    "plannotator-check-anchors",
+    msg("Jump from a link that goes nowhere to its place in the Markdown."),
   ],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
@@ -561,6 +563,8 @@ const nativeKeys = new Map([
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
+  ["plannotator:check-overlaps", "plannotator-check-overlaps"],
+  ["plannotator:check-anchors", "plannotator-check-anchors"],
   ["open-webui:compare-answers", "open-webui-compare-answers"],
   ["open-webui:collect-code", "open-webui-collect-code"],
   ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
