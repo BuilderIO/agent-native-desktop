@@ -138,6 +138,7 @@ export function NativeModCard({
         if (enable) {
           await runModInstall(appId, mod.id, mod.name, router, apply, {
             fromEditor: sidebar,
+            nativeMod: true,
             signal: abort.signal,
             cancel: () => abort.abort(),
           });

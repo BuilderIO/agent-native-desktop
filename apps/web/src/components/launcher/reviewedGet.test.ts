@@ -92,7 +92,9 @@ function makeHost(cancelled = true) {
   const cancelQueued = vi.fn(async () =>
     cancelled ? { _tag: "Success" as const } : { _tag: "Failure" as const },
   );
+  const interrupt = vi.fn(async () => ({ _tag: "Success" as const }));
   const host = {
+    interrupt,
     platform: "darwin",
     local: { ready: true },
     localId: "local",
@@ -100,7 +102,7 @@ function makeHost(cancelled = true) {
     source,
     cancelQueued,
   } as unknown as ReturnType<typeof useAdaptationHost>;
-  return { host, source, cancelQueued };
+  return { host, source, cancelQueued, interrupt };
 }
 
 const actions = (source: ReturnType<typeof makeHost>["source"]) =>
@@ -481,4 +483,71 @@ it("does not switch a pinned diagnostic thread to a reconnected account", async 
     ),
   ).rejects.toMatchObject({ kind: "needs-account" });
   expect(mocks.follow).not.toHaveBeenCalled();
+});
+
+it.each(["running", "queued", "waiting"])(
+  "interrupts only the %s recovery on sidebar cancellation even before projection",
+  async (status) => {
+    const { applyReviewedGet } = await import("./reviewedGet");
+    const { host, source, interrupt, cancelQueued } = makeHost();
+    const cancel = new AbortController();
+    const own = (userMessageId: string, status: string) => ({
+      id: "repair",
+      userMessageId,
+      status,
+    });
+    mocks.runs = [
+      (id) => [own(id, status)],
+      (id) => [own(id, "running")],
+      (id) => [own(id, "waiting")],
+      (id) => [own(id, "interrupted")],
+    ];
+    await expect(
+      applyReviewedGet(host, item, null, cancel.signal, () => cancel.abort(), vi.fn()),
+    ).rejects.toThrow();
+    const command = { environmentId: "local", input: { threadId: "get", runId: "repair" } };
+    if (status === "queued") expect(cancelQueued).toHaveBeenCalledExactlyOnceWith(command);
+    else expect(cancelQueued).not.toHaveBeenCalled();
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(command);
+    expect(actions(source)).toEqual(["reviewedAdapt", "reviewedDiscard"]);
+  },
+);
+
+it("interrupts the running writer on abort and never publishes a racing completion", async () => {
+  const { applyReviewedGet } = await import("./reviewedGet");
+  const { host, source, interrupt } = makeHost();
+  const cancel = new AbortController();
+  mocks.runs = [
+    (userMessageId) => [{ id: "writer", userMessageId, status: "running" }],
+    (userMessageId) => {
+      cancel.abort();
+      expect(interrupt).toHaveBeenCalledExactlyOnceWith({
+        environmentId: "local",
+        input: { threadId: "get", runId: "writer" },
+      });
+      return [{ id: "writer", userMessageId, status: "completed" }];
+    },
+  ];
+  await expect(
+    applyReviewedGet(host, item, null, cancel.signal, vi.fn(), vi.fn()),
+  ).rejects.toThrow();
+  expect(actions(source)).toEqual(["reviewedAdapt", "reviewedDiscard"]);
+});
+
+it("leaves a subsequent ordinary turn and its work alone on late cancellation", async () => {
+  const { applyReviewedGet } = await import("./reviewedGet");
+  const { host, source, interrupt, cancelQueued } = makeHost();
+  const cancel = new AbortController();
+  mocks.runs = [
+    (userMessageId) => [
+      { id: "old", userMessageId, status: "completed" },
+      { id: "user", userMessageId: "ordinary", status: "running" },
+    ],
+  ];
+  await expect(
+    applyReviewedGet(host, item, null, cancel.signal, () => cancel.abort(), vi.fn()),
+  ).rejects.toThrow();
+  expect(interrupt).not.toHaveBeenCalled();
+  expect(cancelQueued).not.toHaveBeenCalled();
+  expect(actions(source)).toEqual(["reviewedAdapt"]);
 });

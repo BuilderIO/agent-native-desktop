@@ -133,19 +133,29 @@ it.each(["mention", "ready", "retry", "stopped", "dismiss", "reconnect", "cancel
       const prompt = JSON.stringify(context);
       if (prompt.includes("agent_native_app_get"))
         return acquireFromChat(ref, "excalidraw", "get", () => false);
-      const mod = names
+      const mods = names
         .map((_, i) => app.id + ":" + outcome + i)
-        .find((id) => prompt.includes(id))!;
+        .filter((id) => prompt.includes(id));
       const input = {
         operation: "appControl",
         action: "installMod",
         app: app.id,
-        mods: [mod],
+        mods,
       } as const;
       const result = await claimModTool(ref, input);
       if (result?.status === "ok") {
-        claimed.push(mod);
-        receipts.push({ message: result.message, installed: installed.includes(mod) });
+        claimed.push(...mods);
+        for (const mod of mods)
+          receipts.push({
+            message:
+              mods.length === 1
+                ? result.message
+                : (result.message
+                    .split("\n")
+                    .find((line) => line.startsWith(mod + ": "))
+                    ?.slice(mod.length + 2) ?? ""),
+            installed: installed.includes(mod),
+          });
       }
       expect((await claimModTool(ref, input))?.status).toBe("unavailable");
     });
@@ -263,7 +273,16 @@ it.each(["mention", "ready", "retry", "stopped", "dismiss", "reconnect", "cancel
           })),
         );
         expect(createThread).toHaveBeenCalledOnce();
-        expect(sendTurn).toHaveBeenCalledTimes(expected.length + (connecting ? 0 : 1));
+        const requested = sendTurn.mock.calls.filter(([, , context]) =>
+          JSON.stringify(context).includes("app_install_mod"),
+        );
+        expect(requested).toHaveLength(1);
+        expect(
+          requested.flatMap(([, , context]) =>
+            expected.filter((id) => JSON.stringify(context).includes(id)),
+          ),
+        ).toEqual(expected);
+        expect(sendTurn).toHaveBeenCalledTimes(requested.length + (connecting ? 0 : 1));
       }
       if (outcome === "dismiss") {
         expect(claimed).toEqual([]);

@@ -9,9 +9,14 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 /** The Store and the conversation follow the same agent, including requests for input. */
-export function useRepairPhase(chat: ScopedThreadRef | undefined, applying: boolean) {
+export function useRepairPhase(
+  chat: ScopedThreadRef | undefined,
+  applying: boolean,
+  stopping = false,
+) {
   const gt = useGT();
-  const shell = useQuietThreadShell(chat ?? null);
+  const shell = useQuietThreadShell(stopping ? null : (chat ?? null));
+  if (stopping) return gt("Stopping…");
   if (!chat) return;
   if (shell?.hasPendingApprovals) return gt("Waiting for approval");
   if (shell?.hasPendingUserInput) return gt("Waiting for your answer");

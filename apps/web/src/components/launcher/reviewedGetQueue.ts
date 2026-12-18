@@ -193,7 +193,11 @@ function accepted(entry: Readonly<Entry>) {
   return entry.attempt?.phase !== "submitting" ? entry.attempt : undefined;
 }
 
-function pending(entry: Entry) {
+export function isStoppingGet(entry: Readonly<Entry>) {
+  return pending(entry) && entry.controller.signal.aborted && !entry.publishing;
+}
+
+function pending(entry: Readonly<Entry>) {
   return entry.phase !== "failed" && entry.phase !== "cancelled";
 }
 
@@ -293,7 +297,7 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
         ? item.phase
         : entry.phase,
     ...((entry.publishing || (entry.phase === "building" && !entry.native)) && { applying: true }),
-    ...(entry.native && entry.controller.signal.aborted && !entry.publishing && { stopping: true }),
+    ...(isStoppingGet(entry) && { stopping: true }),
     operation: entry.item.installed ? "update" : "install",
     canAdapt: false,
     ...(entry.chat && (entry.asked || entry.phase === "failed") && { adaptationChat: entry.chat }),
@@ -453,7 +457,8 @@ export function cancelGet(id: string) {
   }
   if (entry.phase === "building") return true;
   entry.controller.abort();
-  fail(entry);
+  if (entry.shared) notify();
+  else fail(entry);
   return true;
 }
 
@@ -697,6 +702,7 @@ export function enqueueGet(input: GetInput) {
     entry.session = startModInstall(appId, id, item.name, input.router, {
       fromEditor: inApp,
       sourceMod: true,
+      batchable: !!entry.submitted && item.canBatch === true && !input.update,
       cancel,
       signal,
     });
@@ -930,6 +936,7 @@ export function enqueueGet(input: GetInput) {
       ).catch((error: unknown) => {
         throw repairFailure(error);
       });
+      combined.throwIfAborted();
       await input.refresh();
       if (bound) {
         const updated = input.latest();

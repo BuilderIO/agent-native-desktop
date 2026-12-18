@@ -338,3 +338,18 @@ export const OrchestrationMessageContext = Schema.Struct({
     ),
 });
 export type OrchestrationMessageContext = typeof OrchestrationMessageContext.Type;
+
+/** A Store selection may be cancelled, but its reserved targets cannot follow an edit or steer. */
+export function isStoreInstallContext(context: OrchestrationMessageContext | undefined) {
+  const record = context?.records[0];
+  if (record?.kind !== "app-view" || !("payload" in record)) return false;
+  const data = record.payload;
+  return (
+    !!data &&
+    typeof data === "object" &&
+    "mod" in data &&
+    data.mod === true &&
+    "installAppId" in data &&
+    typeof data.installAppId === "string"
+  );
+}
