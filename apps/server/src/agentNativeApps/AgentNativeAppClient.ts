@@ -323,10 +323,22 @@ async function rpc(
   if (response.status === 401)
     throw appError("unauthorized", "The app's sign-in expired or was revoked.");
   if (response.status === 403) throw appError("forbidden", "The app denied access (HTTP 403).");
-  if (!response.ok) throw appError("unavailable", `The app returned HTTP ${response.status}.`);
+  if (!response.ok)
+    throw new AgentNativeAppError({
+      kind: "unavailable",
+      message: `The app returned HTTP ${response.status}.`,
+      ...(method === "tools/call" && response.status >= 500 ? { outcomeUnknown: true } : {}),
+    });
   const reply = redactTurnGrant(
     await readJson(response).catch((error: unknown) => {
-      throw transportError(error);
+      const failure = transportError(error);
+      if (method === "tools/call")
+        throw new AgentNativeAppError({
+          kind: failure.kind,
+          message: failure.message,
+          outcomeUnknown: true,
+        });
+      throw failure;
     }),
     turnGrant,
   ) as {
@@ -338,8 +350,18 @@ async function rpc(
       "protocol",
       typeof reply.error.message === "string" ? reply.error.message : "The app returned an error.",
     );
-  if (reply === null || !("result" in reply))
-    throw appError("protocol", "The app returned no result.");
+  if (
+    reply === null ||
+    typeof reply !== "object" ||
+    !("result" in reply) ||
+    (method === "tools/call" &&
+      (reply.result === null || typeof reply.result !== "object" || Array.isArray(reply.result)))
+  )
+    throw new AgentNativeAppError({
+      kind: "protocol",
+      message: "The app returned no result.",
+      ...(method === "tools/call" ? { outcomeUnknown: true } : {}),
+    });
   return reply.result;
 }
 
