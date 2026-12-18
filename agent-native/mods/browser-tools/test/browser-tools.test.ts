@@ -44,6 +44,14 @@ NodeTest.test("stages deterministic Firefox and Chromium MV3 bundles cleanly", a
     NodeAssert.match(CHROMIUM_BROWSER_TOOLS_ID, /^[a-p]{32}$/);
 
     const crPopup = await NodeFSP.readFile(NodePath.join(crDir, "popup.html"), "utf8");
+    NodeAssert.equal(crPopup.includes("tab-tools.js"), false);
+    for (const permission of ["alarms", "sessions"]) {
+      NodeAssert.ok(ffManifest.permissions.includes(permission));
+      NodeAssert.ok(!(crManifest.permissions as string[]).includes(permission));
+    }
+    for (const script of ffManifest.background.scripts) {
+      NodeAssert.ok(await NodeFSP.stat(NodePath.join(ffDir, script)));
+    }
     NodeAssert.equal(crPopup.includes("little.js"), false);
     NodeAssert.equal(crPopup.includes("organize.js"), false);
     NodeAssert.equal(crPopup.includes("lasso.js"), false);
@@ -55,7 +63,7 @@ NodeTest.test("stages deterministic Firefox and Chromium MV3 bundles cleanly", a
   }
 });
 
-NodeTest.test("registers all seven browserTools modules without colliding globals", async () => {
+NodeTest.test("registers all browserTools modules without colliding globals", async () => {
   const ctx: Record<string, unknown> = {
     URL,
     Date,
@@ -77,12 +85,30 @@ NodeTest.test("registers all seven browserTools modules without colliding global
   ctx.globalThis = ctx;
   ctx.window = ctx;
   NodeVM.createContext(ctx);
-  for (const file of ["init.js", "ask.js", "lasso.js", "redesign.js", "little.js", "organize.js"]) {
+  for (const file of [
+    "init.js",
+    "ask.js",
+    "lasso.js",
+    "redesign.js",
+    "little.js",
+    "organize.js",
+    "tab-tools.js",
+  ]) {
     const src = await NodeFSP.readFile(NodePath.join(BROWSER_TOOLS_ROOT, file), "utf8");
     NodeVM.runInContext(src, ctx, { filename: file });
   }
   const tools = ctx.browserTools as Record<string, unknown>;
-  for (const key of ["ask", "lasso", "handle", "redesign", "little", "cleanup", "history"]) {
+  for (const key of [
+    "ask",
+    "lasso",
+    "handle",
+    "redesign",
+    "little",
+    "cleanup",
+    "history",
+    "snooze",
+    "linkScrolling",
+  ]) {
     NodeAssert.equal(
       typeof tools[key],
       "function",
@@ -391,3 +417,212 @@ NodeTest.test("reading styles only apply and reset on the requested origin", asy
   NodeAssert.equal(controller.getState().config.fontScale, 100);
   NodeAssert.equal(controller.getState().config.theme, "original");
 });
+
+function listener<T extends unknown[]>() {
+  let run: (...args: T) => unknown;
+  return {
+    addListener(fn: typeof run) {
+      run = fn;
+    },
+    fire(...args: T) {
+      return Promise.resolve(run(...args));
+    },
+  };
+}
+
+function tabRuntime() {
+  const onMessage = listener<[object, object]>();
+  const runtime = {
+    id: "test",
+    getURL: (path: string) => "moz-extension://test/" + path,
+    onMessage,
+    onStartup: listener<[]>(),
+    onInstalled: listener<[]>(),
+  };
+  const data: Record<string, unknown> = {};
+  const store = {
+    get: async () => data,
+    set: async (obj: object) => Object.assign(data, obj),
+    remove: async (key: string) => delete data[key],
+  };
+  const storage = { local: store, session: store };
+  const popup = (message: object) =>
+    onMessage.fire(message, { id: runtime.id, url: runtime.getURL("popup.html") });
+  return { runtime, storage, popup };
+}
+
+NodeTest.test(
+  "snooze persists before close, re-arms on restart and restores the session once",
+  async () => {
+    const { runtime, storage, popup } = tabRuntime();
+    const onAlarm = listener<[{ name: string }]>();
+    const scheduled = new Set<string>();
+    const restored: string[] = [];
+    const tab = { id: 9, active: true, windowId: 8, url: "https://example.org/notes" };
+    const closed: object[] = [];
+    const reopened: { url: string; windowId: number }[] = [];
+    let reject = true;
+    const browser = {
+      storage,
+      runtime,
+      alarms: {
+        onAlarm,
+        create: (name: string) => scheduled.add(name),
+        clear: (name: string) => scheduled.delete(name),
+      },
+      windows: { getAll: async () => [{ id: 8, incognito: true }, { id: 12 }] },
+      tabs: {
+        get: async () => tab,
+        create: async ({ url, windowId }: { url: string; windowId: number }) =>
+          reopened.push({ url, windowId }),
+        query: async () => [tab, { id: 10 }],
+        remove: async () => {
+          NodeAssert.equal(scheduled.size, 1);
+          if (reject) throw new Error("Close failed");
+          closed.push({ tab: { ...tab, sessionId: "workspace-tab" } });
+        },
+      },
+      sessions: {
+        getRecentlyClosed: async () => closed,
+        restore: async (id: string) => restored.push(id),
+      },
+    };
+    NodeVM.runInNewContext(
+      await NodeFSP.readFile(NodePath.join(BROWSER_TOOLS_ROOT, "snooze.js"), "utf8"),
+      { browser, crypto, URL },
+    );
+    const request = { type: "snooze", tabId: 9, url: tab.url, when: Date.UTC(2099, 0, 1) };
+    await NodeAssert.rejects(popup(request), /Close failed/);
+    NodeAssert.equal(scheduled.size, 0);
+    reject = false;
+    await popup(request);
+    const [entry] = (await popup({ type: "snoozed" })) as { id: string }[];
+    scheduled.clear();
+    await runtime.onStartup.fire();
+    const [name] = scheduled;
+    NodeAssert.ok(name);
+    await Promise.all([onAlarm.fire({ name }), popup({ type: "wake", id: entry!.id })]);
+    NodeAssert.deepEqual(restored, ["workspace-tab"]);
+    NodeAssert.equal(scheduled.size, 0);
+
+    closed.length = 0;
+    await popup(request);
+    closed.length = 0;
+    const [fallback] = scheduled;
+    NodeAssert.ok(fallback);
+    await onAlarm.fire({ name: fallback });
+    NodeAssert.deepEqual(reopened, [{ url: tab.url, windowId: 12 }]);
+  },
+);
+
+NodeTest.test(
+  "linked pages relay proportions in both directions, ignore echoes and disconnect",
+  async () => {
+    const { runtime, storage, popup } = tabRuntime();
+    const urls = ["https://example.org/a", "https://example.org/b"];
+    const pages = urls.map((url, id) => {
+      const receive = new Set<(message: object) => void>();
+      let scrolled: (() => void) | undefined;
+      const range = id === 0 ? 600 : 900;
+      const root = {
+        clientHeight: 100,
+        scrollHeight: range + 100,
+        scrollTop: id === 0 ? 300 : 0,
+        scrollTo({ top }: { top: number }) {
+          this.scrollTop = Math.round(top);
+        },
+      };
+      const messages: Promise<unknown>[] = [];
+      const context = {
+        document: { scrollingElement: root as typeof root | null },
+        window: {
+          addEventListener(type: string, fn: () => void) {
+            if (type === "scroll") scrolled = fn;
+          },
+          removeEventListener(type: string) {
+            if (type === "scroll") scrolled = undefined;
+          },
+        },
+        browser: {
+          runtime: {
+            onMessage: {
+              addListener: receive.add.bind(receive),
+              removeListener: receive.delete.bind(receive),
+            },
+            sendMessage(message: object) {
+              const sent = runtime.onMessage.fire(message, {
+                id: runtime.id,
+                tab: { id },
+                frameId: 0,
+              });
+              messages.push(sent);
+              return sent;
+            },
+          },
+        },
+        requestAnimationFrame(fn: () => void) {
+          fn();
+        },
+        cancelAnimationFrame() {},
+      };
+      return { url, id, root, context, receive, messages, scroll: () => scrolled?.() };
+    });
+    const browser = {
+      storage,
+      runtime,
+      tabs: {
+        get: async (id: number) => pages[id],
+        onRemoved: listener<[number]>(),
+        sendMessage: async (id: number, message: object) =>
+          pages[id]!.receive.forEach((fn) => fn(message)),
+      },
+      scripting: {
+        executeScript: async ({
+          target,
+          func,
+          args,
+        }: {
+          target: { tabId: number };
+          func: () => void;
+          args: string[];
+        }) => [
+          {
+            result: NodeVM.runInNewContext(
+              "(" + func.toString() + ")",
+              pages[target.tabId]!.context,
+            )(...args),
+          },
+        ],
+      },
+    };
+    NodeVM.runInNewContext(
+      await NodeFSP.readFile(NodePath.join(BROWSER_TOOLS_ROOT, "link-scrolling.js"), "utf8"),
+      { browser, crypto, URL },
+    );
+    await popup({ type: "link", ids: [0, 1], urls });
+    const a = pages[0]!,
+      b = pages[1]!;
+    NodeAssert.equal(b.root.scrollTop, 450);
+    b.scroll();
+    NodeAssert.equal(b.messages.length, 0);
+    b.root.scrollTop = 225;
+    b.scroll();
+    await Promise.all(b.messages);
+    NodeAssert.equal(a.root.scrollTop, 150);
+    await popup({ type: "unlink" });
+    a.root.scrollTop = 500;
+    a.scroll();
+    NodeAssert.equal(a.messages.length, 0);
+    NodeAssert.equal(b.receive.size, 0);
+
+    await popup({ type: "link", ids: [0, 1], urls });
+    await browser.tabs.onRemoved.fire(1);
+    NodeAssert.equal(await popup({ type: "linked" }), undefined);
+    NodeAssert.equal(a.receive.size, 0);
+
+    b.context.document.scrollingElement = null;
+    await NodeAssert.rejects(popup({ type: "link", ids: [0, 1], urls }), /Can’t link/);
+    NodeAssert.equal(a.receive.size, 0);
+    NodeAssert.equal(await popup({ type: "linked" }), undefined);
+  },
+);
