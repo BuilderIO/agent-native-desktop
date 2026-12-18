@@ -233,6 +233,9 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ["immich:library-shortcuts", "immich-library-shortcuts"],
+  ["immich:selection-focus", "immich-selection-focus"],
+  ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
   ["openslide", "openslide-comments"],

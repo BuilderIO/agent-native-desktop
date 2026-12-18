@@ -2201,6 +2201,10 @@ brave-1.webp and brave-3.webp from /leo/images/demo.png and /leo/images/easy-to-
 Brave icon from /static-assets/images/cropped-brave_appicon_release-192x192.png.
 These upstream images identify the original browsers. Leo is Brave's own assistant.
 
+Immich, https://immich.app/
+Immich gallery and mod screenshots show the local v3.4.3 web app with generated sample images.
+The Store app and mod icons are original Agent-Native artwork.
+
 MuseScore Studio 4.7.8, https://github.com/musescore/MuseScore (GPL-3.0-only)
 musescore-1.webp: Captured from the verified official Apple silicon MuseScore 4.app
   running with the New score on launch mod enabled (--session-type start-with-new).

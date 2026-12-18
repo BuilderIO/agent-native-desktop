@@ -48,6 +48,7 @@ const apps = new Map([
     "zen",
     "brave",
     "syncthing",
+    "immich",
     "open-webui",
     "worldmonitor",
   ].map((id) => [id, id] as const),
