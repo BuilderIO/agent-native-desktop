@@ -228,6 +228,16 @@ const summaries = new Map([
     msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
   ],
   [
+    "univer-compare-sheets",
+    msg("See exactly which prices changed between two versions of a quote."),
+  ],
+  [
+    "univer-split-rows",
+    msg(
+      "Turn a comma-separated guest list into one row per person with the event details copied down.",
+    ),
+  ],
+  [
     "univer-formula-auditor",
     msg("Trace a formula step by step and highlight the cells it uses and affects."),
   ],

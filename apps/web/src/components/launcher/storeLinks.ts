@@ -95,6 +95,8 @@ const mods = new Map([
     "openpencil-simulate-colorblindness",
     "openpencil-merge-shades",
     "univer-agent-mentions",
+    "univer-compare-sheets",
+    "univer-split-rows",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",
