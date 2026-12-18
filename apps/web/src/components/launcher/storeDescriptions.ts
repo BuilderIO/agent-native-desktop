@@ -409,7 +409,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "OpenCode is an open-source coding agent that reads, edits and runs code in your local projects while showing every step live. Connect your own AI provider API key and keep all keys and reviewable sessions in a private local profile.",
   ),
   "code-server": msg(
-    "Code OSS is a full open-source code editor, an alternative to Visual Studio Code powered by code-server, with file navigation, integrated terminal and Git tools. It runs locally in a private profile with Open VSX extensions and no Microsoft account or telemetry.",
+    "Open-source VS Code editor powered by code-server. Work in a local folder, run commands in the terminal and review Git changes in a private profile with Open VSX extensions.",
   ),
   openclaw: msg(
     "OpenClaw is an open-source AI agent gateway and control interface for chatting with agents, inspecting tool runs and managing local sessions. It runs in a private folder on your Mac with external channels, cron jobs and discovery off by default.",
@@ -945,7 +945,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built-in Git diffs and folder-scoped project access"),
     msg("Community extensions from the Open VSX registry"),
     msg("Isolated profile with telemetry and update checks disabled"),
-    msg("Optional vertical tabs and a softer workbench in your current theme"),
+    msg("Optional vertical tabs and inline agent prompts for selected code"),
   ],
   opencode: [
     msg("Live code reading, editing and command execution"),

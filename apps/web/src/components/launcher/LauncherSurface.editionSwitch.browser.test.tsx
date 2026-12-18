@@ -867,7 +867,7 @@ it.each([
   },
 );
 
-it("keeps the Code OSS pane when a second folder is picked while the first restart is still starting", async () => {
+it("keeps the VS Code (Open Source) pane when a second folder is picked while the first restart is still starting", async () => {
   vi.clearAllMocks();
   const codeServer = editors.find((app) => app.id === "code-server")!;
   // Mirrors the host: closing an app aborts a start that is still in flight.
@@ -907,7 +907,7 @@ it("keeps the Code OSS pane when a second folder is picked while the first resta
           if (settled) return;
           settled = true;
           aborted += 1;
-          reject(new Error("Could not start Code OSS. Try again."));
+          reject(new Error("Could not start VS Code (Open Source). Try again."));
         };
       });
       const start = { promise, release, abort };
@@ -947,7 +947,7 @@ it("keeps the Code OSS pane when a second folder is picked while the first resta
   }
 });
 
-it("keeps the Code OSS pane when a bounds update fails with App is closed during a restart", async () => {
+it("keeps the VS Code (Open Source) pane when a bounds update fails with App is closed during a restart", async () => {
   vi.clearAllMocks();
   const codeServer = editors.find((app) => app.id === "code-server")!;
   let live = false;

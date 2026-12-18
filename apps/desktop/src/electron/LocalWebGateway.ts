@@ -18,6 +18,7 @@ export interface LocalWebGatewayOptions {
   // Cookies the gateway owns: the page neither sends nor receives them.
   readonly hiddenCookies?: readonly string[];
   // Read on every page load, so turning a mod on or off applies at the next reload.
+  readonly onCodeDraft?: (selection: string) => boolean;
   readonly mods?: () => readonly LocalWebMod[];
 }
 
@@ -126,6 +127,24 @@ export async function startLocalWebGateway(
     res.end(body);
   }
 
+  function receiveDraft(req: NodeHttp.IncomingMessage, res: NodeHttp.ServerResponse) {
+    const accept = options.onCodeDraft;
+    if (!accept) return reply(res, 404, "not found");
+    if (req.method !== "POST") return reply(res, 405, "method not allowed");
+    if (req.headers.origin !== origin || req.headers["content-type"] !== "application/json")
+      return reply(res, 403, "forbidden");
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => {
+      if (res.writableEnded) return;
+      if (body.length + chunk.length > 8000) return reply(res, 413, "too large");
+      body += chunk;
+    });
+    req.on("end", () => {
+      if (!res.writableEnded) reply(res, body && accept(body) ? 204 : 409, "");
+    });
+  }
+
   function serveMod(res: NodeHttp.ServerResponse, pathname: string, method: string) {
     if (method !== "GET" && method !== "HEAD") return reply(res, 405, "method not allowed");
     const match = /^([a-z0-9-]+)\.(css|js)$/.exec(pathname.slice(LOCAL_WEB_MOD_PREFIX.length));
@@ -210,6 +229,7 @@ export async function startLocalWebGateway(
       if (!allowed(req)) return reply(res, 403, "forbidden");
       if (req.url?.startsWith("//")) return reply(res, 404, "not found");
       const pathname = new URL(req.url ?? "/", origin).pathname;
+      if (pathname === LOCAL_WEB_MOD_PREFIX + "code-draft") return receiveDraft(req, res);
       if (pathname.startsWith(LOCAL_WEB_MOD_PREFIX))
         return serveMod(res, pathname, req.method ?? "GET");
       proxy(req, res);

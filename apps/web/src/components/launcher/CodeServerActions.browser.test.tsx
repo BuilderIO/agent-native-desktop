@@ -5,6 +5,11 @@ import { render } from "../../../test/render";
 import { CodeServerActions } from "./CodeServerActions";
 import { source } from "./sourceClient";
 
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
+
 const mocks = vi.hoisted(() => {
   let next = 0;
   return { toast: vi.fn(() => "toast-" + ++next), close: vi.fn() };
@@ -82,4 +87,97 @@ it("keeps one rejection toast and dismisses it when the next pick starts", async
   );
   expect(mocks.toast).toHaveBeenCalledTimes(2);
   host.remove();
+});
+
+it("opens a removable selection in Agents and only sends to the chosen recipient on confirmation", async () => {
+  const { registerWorkspaceAppAssistantMentions } = await import("@agent-native/shell");
+  const { EnvironmentId, ProviderInstanceId } = await import("@t3tools/contracts");
+  const id = EnvironmentId.make("local");
+  const deliver = vi.fn(
+    async (
+      _app: string,
+      _key: string,
+      mention: { response?: { send: (text: string) => void } },
+    ) => {
+      mention.response?.send("Use a guard before division.");
+      return true;
+    },
+  );
+  const unregister = registerWorkspaceAppAssistantMentions({
+    environmentId: id,
+    assistants: [],
+    editorRecipients: [
+      { name: "Codex", handle: "first", editorProvider: ProviderInstanceId.make("codex") },
+      { name: "Claude", handle: "second", editorProvider: ProviderInstanceId.make("claudeAgent") },
+    ],
+    deliver,
+  });
+  let emit: ((event: { id: string; action: string; selection: string }) => void) | undefined;
+  vi.stubGlobal("launcherPackages", {
+    onLocalWebSelection: (fn: typeof emit) => {
+      emit = fn;
+      return () => {
+        emit = undefined;
+      };
+    },
+  });
+  vi.mocked(source).mockResolvedValue({ path: "/work/atlas" });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <CodeServerActions actionsHost={null} visible modern onReload={vi.fn()} />
+      </GTProvider>,
+    );
+    const open = () =>
+      emit?.({
+        id: "code-server",
+        action: "inline",
+        selection: JSON.stringify({
+          location: "route.ts:2-3",
+          question: "Check this",
+          code: "  if (!n)\n    return;",
+        }),
+      });
+    open();
+    await expect.element(screen.getByText("@route.ts:2-3")).toBeVisible();
+    await screen.getByRole("button", { name: "Remove" }).click();
+    expect(screen.container.textContent).not.toContain("return;");
+    await screen.getByRole("button", { name: "Close" }).click();
+    expect(deliver).not.toHaveBeenCalled();
+    open();
+    await screen.getByRole("button", { name: "Agents" }).click();
+    const panel = screen.container.querySelector("[data-code-agents]")!;
+    expect(panel.getAttribute("data-code-mode")).toBe("agents");
+    expect(panel.getAttribute("data-provider")).toBe("codex");
+    await screen.getByRole("button", { name: /Claude/ }).click();
+    expect(panel.getAttribute("data-provider")).toBe("claudeAgent");
+    await vi.waitFor(() =>
+      expect(panel.querySelectorAll("pre span[style]").length).toBeGreaterThan(1),
+    );
+    await screen.getByRole("button", { name: "IDE" }).click();
+    expect(panel.getAttribute("data-code-mode")).toBe("ide");
+    await screen.getByRole("button", { name: "Agents" }).click();
+    await screen.getByRole("textbox", { name: "New chat" }).fill("Review");
+    await screen.getByRole("button", { name: "Send" }).click();
+    await vi.waitFor(() =>
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(
+        "code-server",
+        "editor:code-server",
+        expect.objectContaining({
+          handle: "second",
+          prompt: expect.stringContaining(
+            "Review\n\nroute.ts:2-3\n```\n  if (!n)\n    return;\n```",
+          ),
+        }),
+      ),
+    );
+    await expect.element(screen.getByText("Use a guard before division.")).toBeVisible();
+    expect(panel.querySelector("pre")?.textContent).toContain("return;");
+    await screen.getByRole("button", { name: /Codex/ }).click();
+    expect(panel.querySelector("pre")).toBeNull();
+    expect(panel.textContent).not.toContain("Use a guard before division.");
+  } finally {
+    unregister();
+    vi.unstubAllGlobals();
+  }
 });

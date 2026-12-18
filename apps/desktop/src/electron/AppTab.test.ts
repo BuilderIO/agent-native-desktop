@@ -207,3 +207,29 @@ it("rejects a changed origin before inspecting or reloading its document", async
   expect(contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
   expect(propose).not.toHaveBeenCalled();
 });
+
+it("only forwards code drafts from the visible, loaded tab to its current owner", async () => {
+  const { owner, server, ready } = fixture();
+  let draft: ((selection: string) => boolean) | undefined;
+  const app = createAppTab({
+    id: "code-server",
+    name: "VS Code (Open Source)",
+    start: async (_signal, forward) => {
+      draft = forward;
+      return server;
+    },
+    remove: async () => {},
+  });
+  ready.resolve();
+  await app.open(owner);
+  expect(draft?.("hidden")).toBe(false);
+  app.bounds(owner, { x: 0, y: 0, width: 900, height: 600 });
+  expect(draft?.("visible")).toBe(true);
+  expect(owner.send).toHaveBeenCalledExactlyOnceWith("desktop:launcher-local-web-selection", {
+    id: "code-server",
+    action: "inline",
+    selection: "visible",
+  });
+  await app.close();
+  expect(draft?.("stale")).toBe(false);
+});

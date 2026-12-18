@@ -62,7 +62,7 @@ describe("codeServerMention", () => {
         editorProvider: "claude-personal-1",
         source: {
           conversationId: "code-server:demo-repo",
-          label: "Code OSS · Claude",
+          label: "VS Code (Open Source) · Claude",
         },
         prompt: 'Working in Code OSS project "demo-repo":\n\nReview the diff in auth.ts',
       }),

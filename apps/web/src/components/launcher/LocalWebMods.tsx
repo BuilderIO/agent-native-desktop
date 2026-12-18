@@ -33,7 +33,7 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
   const copy: Record<string, readonly [string, string]> = {
     "modern-workbench": [
       gt("Modern Workbench"),
-      gt("Give code more room with a compact toolbar above the sidebar and softer tabs."),
+      gt("Move the toolbar above the sidebar and press Cmd+K on selected code to ask an agent."),
     ],
     "vertical-tabs": [
       gt("Vertical Tabs"),

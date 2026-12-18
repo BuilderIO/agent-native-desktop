@@ -35,7 +35,7 @@ type TabApp =
       id: LocalWebId;
       name: string;
       actions?: readonly LocalWebAssistantAction[];
-      start: (signal: AbortSignal) => Promise<LocalServer>;
+      start: (signal: AbortSignal, draft: (selection: string) => boolean) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
   | {
@@ -93,7 +93,25 @@ export function createAppTab(app: TabApp) {
   async function launch(session: TabSession, recovery?: GuestRecovery) {
     const { signal } = session.controller;
     signal.throwIfAborted();
-    const server = "start" in app ? await app.start(signal) : undefined;
+    function draft(selection: string) {
+      if (
+        app.id !== "code-server" ||
+        current !== session ||
+        !session.loaded ||
+        !session.rect ||
+        session.hidden ||
+        session.owner.isDestroyed()
+      )
+        return false;
+      // Guest text can only open an editable draft. The host owns recipient choice and Send.
+      session.owner.send(LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, {
+        id: app.id,
+        action: "inline",
+        selection,
+      });
+      return true;
+    }
+    const server = "start" in app ? await app.start(signal, draft) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
     const tab =

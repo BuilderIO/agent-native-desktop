@@ -790,7 +790,8 @@ export function createSourceLauncher(
   });
   const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
     NodePath.join(root, "code-server"),
-    (target) => chooseFolder("Choose a project folder for Code OSS", "Open Folder", target),
+    (target) =>
+      chooseFolder("Choose a project folder for VS Code (Open Source)", "Open Folder", target),
   );
   const immichSupported = immichSupportedOnHost();
   const localWeb = createLocalWebApps(
