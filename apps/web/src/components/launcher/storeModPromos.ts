@@ -16,6 +16,26 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "opencode-diff-bookmarks",
+    appId: "opencode",
+    name: msg("Diff bookmarks"),
+    search: "diff bookmarks",
+  },
+  {
+    id: "github-desktop-pr-checklist",
+    appId: "agent-native-git",
+    name: msg("Pre-push checks"),
+    search: "pre-push checks",
+    openDetail: true,
+  },
+  {
+    id: "mailspring-smart-followups",
+    appId: "mailspring",
+    name: msg("Follow-up nudges"),
+    search: "follow-up nudges",
+    openDetail: true,
+  },
+  {
     id: "zen-agent-split-view",
     appId: "zen",
     name: msg("Agent Split View"),
@@ -24,8 +44,8 @@ const picks = [
   {
     id: "zen-ask-my-tabs",
     appId: "zen",
-    name: msg("Ask My Tabs"),
-    search: "ask my tabs",
+    name: msg("Ask across tabs"),
+    search: "ask across tabs",
   },
   {
     id: "zen-command-center",
@@ -36,8 +56,8 @@ const picks = [
   {
     id: "zen-website-redesign",
     appId: "zen",
-    name: msg("Website Redesign"),
-    search: "website redesign",
+    name: msg("Site reading styles"),
+    search: "site reading styles",
   },
   {
     id: "zen-little-browser",
@@ -48,8 +68,8 @@ const picks = [
   {
     id: "zen-tab-cleanup",
     appId: "zen",
-    name: msg("Tab Cleanup"),
-    search: "tab cleanup",
+    name: msg("Archive idle tabs"),
+    search: "archive idle tabs",
   },
   {
     id: "zen-smart-history",
@@ -68,6 +88,12 @@ const picks = [
     appId: "brave",
     name: msg("Browser Command Center"),
     search: "brave command center",
+  },
+  {
+    id: "openpencil-spacing-guides",
+    appId: "openpencil",
+    name: msg("Compare gaps"),
+    search: "compare gaps",
   },
   {
     id: "univer-formula-auditor",
@@ -170,6 +196,7 @@ export function featuredMods(
             pitch: modSummary(pick.id, resolve),
             image,
             search: pick.search,
+            openDetail: "openDetail" in pick && pick.openDetail === true,
           },
         ]
       : [];

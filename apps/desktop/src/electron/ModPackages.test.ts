@@ -130,3 +130,33 @@ it("validates spacing guide and speaker notes patches against their editor path 
     }
   }
 });
+
+it("validates Flagship Mod Pack 3 patches against their app path policies", () => {
+  const opencodeEntry = sourcePackages["opencode-diff-bookmarks"];
+  const opencodeSpec = editorSourceById("opencode")!;
+  const opencodePkg = readModPackage(NodePath.join(root, "opencode", "opencode-diff-bookmarks"));
+  expect(validEditorPatch(opencodeSpec, opencodePkg.patch)).toBe(true);
+
+  const ghdPkg = readModPackage(
+    NodePath.join(root, "github-desktop", "github-desktop-pr-checklist"),
+  );
+  expect(ghdPkg.manifest.base).toBe(githubDesktopSource.revision);
+  expect(ghdPkg.manifest.screenshots).toHaveLength(2);
+
+  const msPkg = readModPackage(NodePath.join(root, "mailspring", "mailspring-smart-followups"));
+  expect(msPkg.manifest.kind).toBe("extension");
+  expect(msPkg.manifest.screenshots).toHaveLength(2);
+
+  for (const [id, pkg] of [
+    ["opencode-diff-bookmarks", opencodePkg],
+    ["github-desktop-pr-checklist", ghdPkg],
+    ["mailspring-smart-followups", msPkg],
+  ] as const) {
+    const additions = pkg.patch
+      .split("\n")
+      .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+      .join("\n");
+    expect(additions, id).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
+  }
+  expect(opencodeEntry.manifest.screenshots).toHaveLength(2);
+});

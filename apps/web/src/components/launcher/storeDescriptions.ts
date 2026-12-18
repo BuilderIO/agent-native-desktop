@@ -48,14 +48,24 @@ const descriptions: Readonly<Record<string, string>> = {
   "opendaw-count-in": msg(
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),
-  "squoosh-batch": msg(
-    "Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.",
-  ),
+  "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
   "squoosh-presets": msg(
     "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
+  ),
+  "opencode-diff-bookmarks": msg(
+    "Pin diff hunks to revisit and track reviewed files across your workspace.",
+  ),
+  "github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "agent-native-git:github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "mailspring-smart-followups": msg(
+    "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
@@ -90,9 +100,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-comments": msg(
     "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
   ),
-  "openpencil-spacing-guides": msg(
-    "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
-  ),
+  "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
@@ -418,15 +426,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-command-center": msg(
     "Press one keyboard shortcut in Zen Browser, an open-source alternative to Arc and Chrome, to switch tabs, jump workspaces and launch Agent Native browser workflows. A floating command palette keeps navigation fast without hunting through crowded toolbars.",
   ),
-  "zen-ask-my-tabs": msg(
-    "Pick specific open tabs in Zen Browser to compare pricing, documentation or research threads inside Agent Native. Private tabs are excluded, query parameters are stripped and you inspect and edit the exact context before copying or pasting into chat.",
-  ),
-  "zen-website-redesign": msg(
-    "Restyle any website in Zen Browser with clean reader presets, custom fonts, contrast adjustments or per-domain CSS stored locally in your isolated profile. Hide distracting banners with a click, ask Agent Native to draft a custom stylesheet and reset any site cleanly whenever you like.",
-  ),
-  "zen-tab-cleanup": msg(
-    "Spot duplicate pages and inactive tabs across your Zen Browser window while automatically protecting pinned, active and audible tabs. Every tab is saved to a local recovery archive before closing, so you can restore individual pages or an entire sweep in one click.",
-  ),
+  "zen-ask-my-tabs": msg("Choose pages and edit exactly what goes to your assistant."),
+  "zen-website-redesign": msg("Save a type size and contrast setting for one site."),
+  "zen-tab-cleanup": msg("Close duplicate and idle tabs in one pass and restore them later."),
   "zen-little-browser": msg(
     "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
   ),
