@@ -48,6 +48,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "opendaw-count-in": msg(
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),
+  "opendaw-strip-silence": msg(
+    "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+  ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
   "squoosh-crop-freely": msg(
     "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
