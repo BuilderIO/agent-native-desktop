@@ -120,7 +120,8 @@ export const sourcePackages = {
   },
   "squoosh-presets": {
     manifest: squooshPresets,
-    patchId: "9796c6ae69c49144edb593a595d683748fce2ed2220e9608031f468f502ee62a",
+    patchId: "ca04b135b92120e7d68c91e74ae2748e503c2bb2c5c5251fb3ff493f212b88b6",
+    previousPatchIds: ["9796c6ae69c49144edb593a595d683748fce2ed2220e9608031f468f502ee62a"],
   },
   "opencode-review": {
     manifest: opencodeReview,
@@ -166,7 +167,8 @@ export const sourcePackages = {
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,
-    patchId: "a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+    patchId: "2aaa80a8a7cc08788f693aede1a67d5c06a8f8052edca2650baf839692194d80",
+    previousPatchIds: ["a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c"],
   },
   "super-productivity-alltasks": {
     manifest: superProductivityAlltasks,
