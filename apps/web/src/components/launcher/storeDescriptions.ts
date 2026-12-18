@@ -99,9 +99,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-comments": msg(
     "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
   ),
-  "openpencil-spacing-guides": msg(
-    "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
-  ),
+  "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
   "openslide-speaker-notes": msg(
     "Add a toggleable speaker notes drawer and live presentation timer bar per slide in Open Slide, the open-source alternative to PowerPoint, Keynote and Pitch. Track total talk time, per-slide elapsed time, pacing targets, speaking duration estimates and quick presenter cues locally.",
   ),

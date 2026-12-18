@@ -65,7 +65,7 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
 it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
-    ["openpencil", "openpencil-spacing-guides", "Smart Spacing & Redline Guides"],
+    ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openslide", "openslide-speaker-notes", "Presenter Speaker Notes & Timer"],
     ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {

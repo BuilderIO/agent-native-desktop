@@ -69,6 +69,12 @@ const picks = [
     name: msg("Browser Command Center"),
     search: "brave command center",
   },
+  {
+    id: "openpencil-spacing-guides",
+    appId: "openpencil",
+    name: msg("Compare gaps"),
+    search: "compare gaps",
+  },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },

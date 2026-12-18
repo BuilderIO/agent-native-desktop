@@ -168,11 +168,9 @@ const ideas = new Map(
         instructions: editorPatchIntents.openpencil,
       },
       {
-        name: msg("Smart Spacing & Redline Guides"),
+        name: msg("Compare gaps"),
         patchSha256: sourcePackages["openpencil-spacing-guides"].patchId,
-        patchSummary: msg(
-          "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
-        ),
+        patchSummary: msg("Spot the one uneven gap in a row of cards."),
         icon: RulerIcon,
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
       },

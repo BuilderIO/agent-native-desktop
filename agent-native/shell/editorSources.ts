@@ -194,6 +194,7 @@ export type EditorSourceSpec = (
       readonly name: string;
       readonly description: string;
       readonly sha256: string;
+      readonly previousPatchIds?: readonly string[];
     }[];
   };
 
@@ -531,9 +532,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
     additionalReviewedPatches: [
       {
-        name: "Smart Spacing & Redline Guides",
+        name: "Compare gaps",
         description: sourcePackages["openpencil-spacing-guides"].manifest.description,
         sha256: sourcePackages["openpencil-spacing-guides"].patchId,
+        previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
     ],
     webDir: ".",
