@@ -300,7 +300,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
   ),
   "univer-formula-auditor": msg(
-    "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+    "Trace a formula step by step and highlight the cells it uses and affects.",
   ),
   "univer-unpivot-columns": msg(
     "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",

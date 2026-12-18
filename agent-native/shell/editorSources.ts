@@ -268,6 +268,7 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       name: sourcePackages["univer-formula-auditor"].manifest.title,
       description: sourcePackages["univer-formula-auditor"].manifest.description,
       sha256: sourcePackages["univer-formula-auditor"].patchId,
+      previousPatchIds: sourcePackages["univer-formula-auditor"].previousPatchIds,
     },
     {
       name: sourcePackages["univer-unpivot-columns"].manifest.title,

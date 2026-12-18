@@ -109,7 +109,8 @@ export const sourcePackages = {
   },
   "univer-formula-auditor": {
     manifest: univerFormulaAuditor,
-    patchId: "028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8",
+    patchId: "725c2ece9ef99ed69fb663fa55c9a14c02fcea5edc83bda3081fcffc406cf605",
+    previousPatchIds: ["028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8"],
   },
   "univer-unpivot-columns": {
     manifest: univerUnpivotColumns,
