@@ -33,20 +33,27 @@ export async function writeAdapted(dir: string, mods: readonly AdaptedMod[]) {
 }
 export async function carryAdapted(
   saved: readonly AdaptedMod[],
-  repo: {
-    indexed(args: string[], input?: string): Promise<string>;
-    tree(): Promise<string>;
-  },
+  repo: Index,
   tree: string,
+  previous?: string,
 ): Promise<AdaptedMod[]> {
   if (!saved.length) return [];
   const kept: AdaptedMod[] = [];
   for (const mod of saved) {
     try {
-      await repo.indexed(["read-tree", tree]);
-      await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "--reverse", "-"], mod.patch);
-      await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], mod.patch);
-      if ((await repo.tree()) === tree) kept.push(mod);
+      const removed = await applyTo(repo, tree, mod.patch, true).catch(patchMismatch);
+      if (removed) {
+        if ((await applyTo(repo, removed, mod.patch)) === tree) kept.push(mod);
+      } else if (previous) {
+        const absent = await applyTo(repo, previous, mod.patch, true);
+        const without = await mergeIndependent(repo, previous, tree, absent);
+        if (without)
+          kept.push({
+            ...mod,
+            patch: await repo.patch(without, tree),
+            standalone: mod.standalone ?? mod.patch,
+          });
+      }
     } catch {
       // Overlapping edits invalidate an adapted receipt; drop it so removal never reverts user work.
     }
@@ -132,6 +139,17 @@ export async function mergeChange(repo: Index, base: string, current: string, ta
       throw error;
     return merged;
   }
+}
+
+// Removing the incoming change must recover the exact edits that preceded it.
+export async function mergeIndependent(repo: Index, base: string, current: string, target: string) {
+  const merged = await mergeChange(repo, base, current, target).catch(patchMismatch);
+  if (
+    merged &&
+    merged !== current &&
+    (await mergeChange(repo, target, merged, base).catch(patchMismatch)) === current
+  )
+    return merged;
 }
 
 async function onBase(repo: Index, base: string, current: string, patch: string) {
