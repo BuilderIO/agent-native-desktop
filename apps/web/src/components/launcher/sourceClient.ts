@@ -5,8 +5,6 @@ import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
 import type { LocalWebEditState, LocalWebModState } from "./localWebClient";
-import type { GitDesktopStatus } from "./gitDesktopClient";
-import type { GitDesktopSourceStatus } from "./gitSourceClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
 import type { NativeExternalAppStatus } from "./nativeExternalClient";
@@ -260,20 +258,6 @@ type Request = {
     | "blenderSetMod"
     | "blenderAction"
     | "blenderRemove"
-    | "gitStatus"
-    | "gitInstall"
-    | "gitLaunch"
-    | "gitAction"
-    | "gitRemove"
-    | "gitLaunchPreview"
-    | "gitSourceStatus"
-    | "gitSourcePrepare"
-    | "gitSourceReview"
-    | "gitSourceMod"
-    | "gitSourcePreview"
-    | "gitSourceSave"
-    | "gitSourceDiscard"
-    | "gitSourceRollback"
     | "appflowyStatus"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
@@ -351,10 +335,6 @@ type Request = {
   checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
-  gitAction?: string;
-  gitParams?: Record<string, unknown>;
-  gitRepo?: string;
-  gitMod?: string;
   nativeWindowMode?: "side-by-side" | "off";
   nativeProcess?: string;
   windowWidth?: number;
@@ -482,9 +462,6 @@ type Reply = Partial<SourceStatus> & {
   localWebEdit?: LocalWebEditState;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
-  git?: GitDesktopStatus;
-  gitSource?: GitDesktopSourceStatus;
-  gitResult?: Record<string, unknown>;
   appflowy?: AppFlowyStatus;
   appflowySource?: AppFlowySourceStatus;
   appflowyResult?: Record<string, unknown>;

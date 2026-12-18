@@ -40,13 +40,6 @@ const picks = [
     search: "diff bookmarks",
   },
   {
-    id: "github-desktop-pr-checklist",
-    appId: "agent-native-git",
-    name: msg("Pre-push checks"),
-    search: "pre-push checks",
-    listingId: "agent-native-git:github-desktop-pr-checklist",
-  },
-  {
     id: "mailspring-palette",
     appId: "mailspring",
     name: msg("Mail commands"),

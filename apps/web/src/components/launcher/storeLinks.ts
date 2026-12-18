@@ -104,7 +104,6 @@ const mods = new Map([
     "photocraft-separate-texture",
     "opencode-review",
     "opencode-diff-bookmarks",
-    "github-desktop-pr-checklist",
     "mailspring-smart-followups",
     "posthog-dense",
     "super-productivity-focus3",

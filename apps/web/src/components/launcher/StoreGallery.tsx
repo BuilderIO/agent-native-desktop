@@ -252,8 +252,6 @@ const focus = new Map<string, Focus>([
   ["merge-review-draft-tray", [1.8, 100, 0]],
   ["opencode-review", [1, 100, 0]],
   ["opencode-diff-bookmarks", [1, 50, 50]],
-  ["github-desktop-pr-checklist", [1, 50, 50]],
-  ["agent-native-git:github-desktop-pr-checklist", [1, 50, 50]],
   ["mailspring:keyboard-palette", [1, 50, 50]],
   ["mailspring-palette", [1, 50, 50]],
   ["mailspring-smart-followups", [1, 50, 50]],
