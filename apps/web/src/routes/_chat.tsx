@@ -49,7 +49,7 @@ import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
-import { setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
+import { isChatShown, setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
 import { showAppMention } from "~/components/launcher/modAppChat";
 import { restoreThreadTab } from "~/components/launcher/ThreadTabs";
 import {
@@ -248,7 +248,16 @@ function ChatRouteLayout() {
   const navigate = useNavigate();
   const workspaceApp = useWorkspaceApp();
   // An editor's side chat is only a chat: never the launcher, My Apps or a nested app.
-  const { sideChat, pickerOpen, active, tabs, panel, styleWorkspace, appPaneHidden } = useLibrary();
+  const {
+    sideChat,
+    pickerOpen,
+    active,
+    tabs,
+    panel,
+    modsBesideChat,
+    styleWorkspace,
+    appPaneHidden,
+  } = useLibrary();
   const editorChatOpen = sideChat && launcher;
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
@@ -408,7 +417,7 @@ function ChatRouteLayout() {
       : null;
   const selectedName =
     workspaceApp?.displayName ?? tabs.find((tab) => tab.app.id === active)?.app.name;
-  const chatVisible = workspaceApp ? appMode === "panel" : panel === "chat";
+  const chatVisible = workspaceApp ? appMode === "panel" : isChatShown({ panel, modsBesideChat });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- record the committed guest only for its current route, including picker and keyboard opens
   useLayoutEffect(() => {
     if (
@@ -653,7 +662,11 @@ function ChatRouteLayout() {
           <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
         ) : null}
         {/* One host keeps every opened guest mounted; only visibility toggles. */}
-        <LauncherSurface>
+        <LauncherSurface
+          thread={
+            visiblePaneThread?.environmentId === primaryEnvironmentId ? visiblePaneThread : null
+          }
+        >
           <WorkspaceAppLayout compactChat={launcher}>
             <div
               // The chat pane beside an app keys its composer gaps to its own width (index.css), so
@@ -820,11 +833,14 @@ function handleThreadRouteSelection(
       restoreThreadTab(key, null, true);
       return;
     }
-    // Sibling chats share the live pane, including an open picker and unsaved editor state.
+    // Siblings share a live guest until one chat switches apps. Its selection
+    // must not overwrite the other chat's saved app on the way back.
     if (previous && chatTabsFor(useChatSidebarTabs.getState().groups, previous).includes(key)) {
       const pane = useLauncherThreads.getState().get(previous);
-      if (pane) visitThreadTabs(key, { ...pane, chat: true });
-      return;
+      if (pane && (!saved || saved.active === pane.active)) {
+        visitThreadTabs(key, { ...pane, chat: true });
+        return;
+      }
     }
     const tab = saved ? saved.active : launchTab(key);
     if (

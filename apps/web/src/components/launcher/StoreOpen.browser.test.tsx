@@ -1,4 +1,9 @@
-import "../../../test/storeAgent";
+import { Atom } from "effect/reactivity";
+import { useLocation } from "@tanstack/react-router";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadSelection } from "~/launcherThreadTabs";
+import { claimModTool } from "./modInstall";
+import { sessionForThread } from "./installSession";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -40,6 +45,60 @@ vi.mock("~/lib/appLauncher", async (load) => ({
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
+
+vi.mock("~/state/environments", async (load) => ({
+  ...(await load<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
+vi.mock("~/state/server", async (load) => ({
+  ...(await load<typeof import("~/state/server")>()),
+  environmentServerConfigsAtom: Atom.make(new Map([["local", { settings: {} }]])),
+}));
+vi.mock("./sourceAgent", async (load) => ({
+  ...(await load<typeof import("./sourceAgent")>()),
+  preferredAppChoice: () => ({ selection: { instanceId: "codex", model: "test" } }),
+}));
+vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+vi.mock("./modAppChat", async (load) => ({
+  ...(await load<typeof import("./modAppChat")>()),
+  openModChat: async (router: import("@tanstack/react-router").AnyRouter, ref: typeof thread) => {
+    threadSelection.current = scopedThreadKey(ref);
+    await router.navigate({ to: "/local/" + ref.threadId });
+  },
+}));
+vi.mock("./modJobGateway", () => ({
+  resumeModJobs: vi.fn(),
+  modJobGateway: {
+    createThread: async () => ({ ...thread, threadId: ThreadId.make(crypto.randomUUID()) }),
+    sendTurn: async (ref: typeof thread) => {
+      const session = sessionForThread(ref)!;
+      const mod = session.active?.modId;
+      if (mod)
+        return claimModTool(ref, {
+          operation: "appControl",
+          action: "installMod",
+          app: session.appId,
+          mods: [mod],
+        });
+      return acquireFromChat(
+        ref,
+        session.appId,
+        "get",
+        () => threadSelection.current === scopedThreadKey(ref),
+      );
+    },
+  },
+}));
+
+function Shopping() {
+  const path = useLocation({ select: (location) => location.pathname });
+  const ref = path === "/" ? null : { ...thread, threadId: ThreadId.make(path.slice(7)) };
+  return (
+    <LauncherSurface thread={ref}>
+      {ref ? <textarea aria-label="Chat draft" /> : <LauncherLanding />}
+    </LauncherSurface>
+  );
+}
 
 const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
 
@@ -269,9 +328,7 @@ it.each([
         <GTProvider translations={{ en: {} }} locale="en">
           <TooltipProvider>
             <div className="h-screen">
-              <LauncherSurface>
-                <LauncherLanding />
-              </LauncherSurface>
+              <Shopping />
             </div>
           </TooltipProvider>
         </GTProvider>,
@@ -285,6 +342,7 @@ it.each([
       const top = main.element().scrollTop;
       expect(top).toBeGreaterThan(0);
       await get.click();
+      await expect.element(screen.getByLabelText("Chat draft")).toBeVisible();
       // Get opens the app on its own; no extensions sheet waits for a dismissal.
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
       await vi.waitFor(() => expect(activeEditor()).toBe(appId));
@@ -312,6 +370,7 @@ it.each([
         selectLauncherPage("store");
         setEditor(null);
       });
+      await act(() => screen.router!.navigate({ to: "/" }));
       await expect.element(apps).toHaveAttribute("aria-selected", "true");
       expect(main.element().scrollTop).toBe(top);
     } finally {
@@ -375,9 +434,7 @@ it.each(["select", "finish", "dismiss"])(
         <GTProvider translations={{ en: {} }} locale="en">
           <TooltipProvider>
             <div className="h-screen">
-              <LauncherSurface>
-                <LauncherLanding />
-              </LauncherSurface>
+              <Shopping />
             </div>
           </TooltipProvider>
         </GTProvider>,
@@ -386,6 +443,9 @@ it.each(["select", "finish", "dismiss"])(
       await screen.getByRole("tab", { name: "Apps", exact: true }).click();
       await screen.getByRole("searchbox", { name: "Search" }).fill("Excalidraw");
       await button("Get Excalidraw").first().click();
+      const draft = screen.getByLabelText("Chat draft");
+      await draft.fill("Keep my unsent question");
+      await expect.element(screen.getByRole("tab", { name: "Apps" })).not.toBeInTheDocument();
       await expect.element(button("Get Code window")).toBeEnabled();
       expect(activeEditor()).toBeNull();
       if (choice === "dismiss") await button("Close mods").click();
@@ -397,6 +457,8 @@ it.each(["select", "finish", "dismiss"])(
       expect(installed).toEqual([]);
       await act(() => stock.resolve());
       await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+      await expect.element(draft).toBeVisible();
+      await expect.element(draft).toHaveValue("Keep my unsent question");
       if (choice !== "dismiss") {
         await vi.waitFor(() => expect(installed).toEqual([items[0]!.id]));
         await expect

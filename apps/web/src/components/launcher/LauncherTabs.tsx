@@ -16,6 +16,7 @@ import { MenuItem, MenuSeparator } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { appLink } from "./storeLinks";
 import { canUninstall, uninstallApp } from "./uninstall";
+import { hasLocalWebMods } from "./LocalWebMods";
 import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
@@ -167,7 +168,7 @@ export function LauncherTabs({
     !activeTab.photo &&
     (current.id === "t3" ||
       canMatchTheme(activeTab) ||
-      (hasSource && isSourceEditableEditor(current.id)) ||
+      (hasSource && (isSourceEditableEditor(current.id) || hasLocalWebMods(current.id))) ||
       (current.web &&
         (hasSource || current.id === "figcraft") &&
         activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));

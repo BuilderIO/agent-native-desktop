@@ -1,3 +1,5 @@
+import { hasLocalWebMods, useLocalWebModCards } from "./LocalWebMods";
+import { NativeModCard } from "./NativeMods";
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
 import { cn } from "~/lib/utils";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -11,15 +13,7 @@ import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "../ui/button";
-import {
-  t3App,
-  editors,
-  canMatchTheme,
-  toggleDrawer,
-  dismissStoreOffer,
-  toggleMod,
-  useLibrary,
-} from "./library";
+import { t3App, editors, canMatchTheme, toggleDrawer, toggleMod, useLibrary } from "./library";
 import { modSummary } from "./ModArtwork";
 import { hasPendingGets } from "./reviewedGetQueue";
 import { ModCard, ModCollection } from "./ModCard";
@@ -39,7 +33,7 @@ function useAppearanceMod() {
 
 type Props =
   | { tab: Parameters<typeof canMatchTheme>[0]; onGoToApp?: () => void }
-  | { preparing: Parameters<typeof canMatchTheme>[0]["app"] }
+  | { preparing: Parameters<typeof canMatchTheme>[0]["app"]; onDismiss?: () => void }
   | {
       t3: {
         requested: SourceMod | null;
@@ -55,7 +49,7 @@ export function EditorModStore(props: Props) {
   const t3 = "t3" in props ? props.t3 : null;
   const tab = "tab" in props ? props.tab : null;
   const preparing = "preparing" in props ? props.preparing : null;
-  const dismiss = preparing ? dismissStoreOffer : toggleDrawer;
+  const dismiss = "preparing" in props ? props.onDismiss : toggleDrawer;
   const gt = useGT();
   const m = useMessages();
   const { library } = useLibrary();
@@ -77,6 +71,8 @@ export function EditorModStore(props: Props) {
       : []),
     ...(t3 || (tab && !tab.photo && canMatchTheme(tab)) ? [theme] : []),
   ];
+  const local = hasSource && hasLocalWebMods(app.id);
+  const host = useLocalWebModCards(app.id, local);
   const available = hasSource && (!!t3 || isSourceEditableEditor(app.id));
   const reviewed = useReviewedMods(available, app.id);
   const listings = reviewed.items.filter((item) => item.appId === app.id).map(sidebarListing);
@@ -103,6 +99,9 @@ export function EditorModStore(props: Props) {
   const results = listings.filter(({ item, summary, promoId }) =>
     matches(item.name, summary, promoId),
   );
+  const hostResults = local
+    ? host.mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id))
+    : [];
   const options = mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id));
   const requested =
     t3?.requested && !t3.privateMod
@@ -161,9 +160,11 @@ export function EditorModStore(props: Props) {
           <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">
             {custom ? gt("Custom mods") : title}
           </h2>
-          <Button variant="ghost" size="icon-xs" aria-label={gt("Close mods")} onClick={dismiss}>
-            <XIcon />
-          </Button>
+          {dismiss && (
+            <Button variant="ghost" size="icon-xs" aria-label={gt("Close mods")} onClick={dismiss}>
+              <XIcon />
+            </Button>
+          )}
         </div>
         {browsing && (
           <InputGroup>
@@ -212,9 +213,14 @@ export function EditorModStore(props: Props) {
       )}
       <div hidden={!browsing} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <ModCollection>
-          {available && reviewed.loading && !listings.length ? (
+          {local && host.error ? (
+            <p role="alert" className="py-3 text-destructive">
+              {host.error}
+            </p>
+          ) : (local && host.loading) || (available && reviewed.loading && !listings.length) ? (
             <ModRowsSkeleton />
           ) : (
+            !hostResults.length &&
             !results.length &&
             !options.length &&
             !agentMentions &&
@@ -233,6 +239,9 @@ export function EditorModStore(props: Props) {
                 mods={reviewed}
                 onSelect={() => select(row.item.id)}
               />
+            ))}
+            {hostResults.map((mod) => (
+              <NativeModCard key={mod.id} sidebar appId={app.id} mod={mod} />
             ))}
             {agentMentions && <AgentMentionsMod sidebar appId={app.id} />}
             {results.some(({ item }) => item.canUndo) && (
