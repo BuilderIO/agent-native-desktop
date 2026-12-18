@@ -16,6 +16,7 @@ import { watchPath } from "../../darwinWatchBackend.ts";
 
 import type * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
 import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneration.ts";
+import { makeCodexTerminalAssist } from "../../textGeneration/CodexTerminalAssist.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
@@ -337,6 +338,11 @@ export const CodexDriver: ProviderDriver<
       processEnv,
       snapshot.getSnapshot.pipe(Effect.map((value) => value.models)),
     );
+    const streamTerminalAssist = yield* makeCodexTerminalAssist(
+      effectiveConfig,
+      processEnv,
+      snapshot.getSnapshot.pipe(Effect.map((value) => value.models)),
+    );
     const probeSkills = yield* makeCodexSkillsProbe(codexHelper).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
@@ -445,6 +451,7 @@ export const CodexDriver: ProviderDriver<
       consumeResetCredit,
       orchestrationAdapter,
       textGeneration,
+      streamTerminalAssist,
     } satisfies ProviderInstance;
   }),
 };

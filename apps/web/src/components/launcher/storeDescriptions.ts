@@ -123,6 +123,18 @@ const descriptions: Readonly<Record<string, string>> = {
   "lightcraft-blink-compare": msg(
     "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
   ),
+  "solidcraft-check-bed-fit": msg(
+    "Test a solid in all six axis orientations against your printer volume and edge clearance.",
+  ),
+  "solidcraft-compare-blanks": msg(
+    "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
+  ),
+  "texturecraft-check-seams": msg(
+    "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
+  ),
+  "texturecraft-budget-maps": msg(
+    "Estimate delivery memory by set and channel with mip levels, comparing full and half resolution formats.",
+  ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "posthog-pin-baseline": msg(
     "Pin the numbers on a dashboard and see how much each one changes after a refresh.",

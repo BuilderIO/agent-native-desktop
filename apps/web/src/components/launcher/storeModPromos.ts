@@ -228,6 +228,30 @@ const picks = [
     search: "blink compare",
   },
   {
+    id: "solidcraft-check-bed-fit",
+    appId: "solidcraft",
+    name: msg("Check bed fit"),
+    search: "check bed fit",
+  },
+  {
+    id: "solidcraft-compare-blanks",
+    appId: "solidcraft",
+    name: msg("Compare blanks"),
+    search: "compare blanks",
+  },
+  {
+    id: "texturecraft-check-seams",
+    appId: "texturecraft",
+    name: msg("Check seams"),
+    search: "check seams",
+  },
+  {
+    id: "texturecraft-budget-maps",
+    appId: "texturecraft",
+    name: msg("Budget maps"),
+    search: "budget maps",
+  },
+  {
     id: "zed-open-workspace",
     appId: "zed",
     name: msg("Open workspace"),

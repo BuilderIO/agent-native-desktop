@@ -231,6 +231,42 @@ it("maps VectorCraft and LightCraft source patches to their own distinct cards",
   }
 });
 
+it("maps SolidCraft source patches to their own distinct cards", () => {
+  const bedFit = sourcePackages["solidcraft-check-bed-fit"];
+  const primary = editorPatchIdea("solidcraft");
+  expect(primary).not.toBeNull();
+  expect(primary!.name).toBe("Check bed fit");
+  expect(primary!.patchSummary).toBe(bedFit.manifest.description);
+  expect(primary!.instructions).toBe(bedFit.manifest.metadata.intent);
+
+  const blanks = sourcePackages["solidcraft-compare-blanks"];
+  const additional = editorPatchIdea("solidcraft", blanks.patchId);
+  expect(additional).not.toBeNull();
+  expect(additional!.name).toBe("Compare blanks");
+  expect(additional!.patchSummary).toBe(blanks.manifest.description);
+  expect(additional!.instructions).toBe(blanks.manifest.metadata.intent);
+
+  expect(editorPatchIdea("solidcraft", "unknown")).toBeNull();
+});
+
+it("maps TextureCraft source patches to their own distinct cards", () => {
+  const seams = sourcePackages["texturecraft-check-seams"];
+  const primary = editorPatchIdea("texturecraft");
+  expect(primary).not.toBeNull();
+  expect(primary!.name).toBe("Check seams");
+  expect(primary!.patchSummary).toBe(seams.manifest.description);
+  expect(primary!.instructions).toBe(seams.manifest.metadata.intent);
+
+  const budget = sourcePackages["texturecraft-budget-maps"];
+  const additional = editorPatchIdea("texturecraft", budget.patchId);
+  expect(additional).not.toBeNull();
+  expect(additional!.name).toBe("Budget maps");
+  expect(additional!.patchSummary).toBe(budget.manifest.description);
+  expect(additional!.instructions).toBe(budget.manifest.metadata.intent);
+
+  expect(editorPatchIdea("texturecraft", "unknown")).toBeNull();
+});
+
 it.each([
   ["filmcraft", "filmcraft-copy-chapters", "filmcraft-zoom-clicks"],
   ["soundcraft", "soundcraft-select-alternates", "soundcraft-strum-chords"],

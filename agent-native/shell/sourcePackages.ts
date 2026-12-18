@@ -71,6 +71,10 @@ import vectorcraftCompareGaps from "../mods/vectorcraft/vectorcraft-compare-gaps
 import vectorcraftFlagFractionalEdges from "../mods/vectorcraft/vectorcraft-flag-fractional-edges/mod.json" with { type: "json" };
 import lightcraftFocusPeaking from "../mods/lightcraft/lightcraft-focus-peaking/mod.json" with { type: "json" };
 import lightcraftBlinkCompare from "../mods/lightcraft/lightcraft-blink-compare/mod.json" with { type: "json" };
+import solidcraftCheckBedFit from "../mods/solidcraft/solidcraft-check-bed-fit/mod.json" with { type: "json" };
+import solidcraftCompareBlanks from "../mods/solidcraft/solidcraft-compare-blanks/mod.json" with { type: "json" };
+import texturecraftCheckSeams from "../mods/texturecraft/texturecraft-check-seams/mod.json" with { type: "json" };
+import texturecraftBudgetMaps from "../mods/texturecraft/texturecraft-budget-maps/mod.json" with { type: "json" };
 import hyperframesZoomClicks from "../mods/hyperframes/hyperframes-zoom-clicks/mod.json" with { type: "json" };
 import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
@@ -414,6 +418,22 @@ export const sourcePackages = {
   "lightcraft-blink-compare": {
     manifest: lightcraftBlinkCompare,
     patchId: "6c59f6b81c89948ec8aef6a83b0b8e6f4ad43c13f15d2cd37a57c2f3498c927c",
+  },
+  "solidcraft-check-bed-fit": {
+    manifest: solidcraftCheckBedFit,
+    patchId: "d06fc7e11a5db3d3593c2c4d9a4d5fa06bd8c8a43e8f5abe2d23905a3c123ee2",
+  },
+  "solidcraft-compare-blanks": {
+    manifest: solidcraftCompareBlanks,
+    patchId: "50e0b54eaa26d176d21885a3febb0ea9954210c60eb5eb943dab2dbd183e9789",
+  },
+  "texturecraft-check-seams": {
+    manifest: texturecraftCheckSeams,
+    patchId: "df17c3097534d43311e759eba16742a419a96d816ca8dffdb534c7931efc6845",
+  },
+  "texturecraft-budget-maps": {
+    manifest: texturecraftBudgetMaps,
+    patchId: "e609f9db18d2ae9788efb346447ca881558e6826b07f147907cfe5eeaceec5d5",
   },
   "hyperframes-zoom-clicks": {
     manifest: hyperframesZoomClicks,

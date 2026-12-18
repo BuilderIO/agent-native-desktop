@@ -59,6 +59,10 @@ const captures = [
   "vectorcraft-flag-fractional-edges",
   "lightcraft-focus-peaking",
   "lightcraft-blink-compare",
+  "solidcraft-check-bed-fit",
+  "solidcraft-compare-blanks",
+  "texturecraft-check-seams",
+  "texturecraft-budget-maps",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -146,6 +150,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "vectorcraft-flag-fractional-edges" ||
     id === "lightcraft-focus-peaking" ||
     id === "lightcraft-blink-compare" ||
+    id === "solidcraft-check-bed-fit" ||
+    id === "solidcraft-compare-blanks" ||
+    id === "texturecraft-check-seams" ||
+    id === "texturecraft-budget-maps" ||
     id === "photocraft-darkroom"
   )
     return images;

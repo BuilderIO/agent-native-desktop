@@ -586,6 +586,63 @@ describe("createNativeExternalApps", () => {
     expect(ghosttyTabs.stop).toHaveBeenCalledTimes(2);
   });
 
+  it("attaches the floating Ghostty HUD helper only to the isolated process and detaches on disable or removal", async () => {
+    const root = await makeTempDir();
+    const app = NodePath.join(root, "ghostty", "Ghostty.app");
+    await createFakeBundle(app, "ghostty");
+    const ghosttyHud = {
+      prepare: vi.fn(async () => ({ file: "/hud-helper", args: [] })),
+      sync: vi.fn(async () => {}),
+      stop: vi.fn(),
+    };
+    const runner = makeRunner("ghostty");
+    let command = "";
+    const apps = createNativeExternalApps(root, true, {
+      ...runner,
+      ghosttyHud,
+      spawn: (file, args) => {
+        command = [file, ...args].join(" ");
+        return { pid: process.pid };
+      },
+      execFile: async (file, args) =>
+        file === "/bin/ps"
+          ? { stdout: "S    " + command, stderr: "" }
+          : runner.execFile(file, args),
+    });
+    await apps.launch("ghostty");
+    expect(ghosttyHud.sync).not.toHaveBeenCalled();
+    ghosttyHud.prepare.mockRejectedValueOnce(new Error("Grant Accessibility access"));
+    await expect(apps.setMod("ghostty", "natural-language-terminal", true)).rejects.toThrow(
+      "Accessibility",
+    );
+    expect((await apps.status("ghostty")).enabledMods).toEqual([]);
+    await apps.setMod("ghostty", "natural-language-terminal", true);
+    expect(ghosttyHud.sync).toHaveBeenCalledWith(
+      process.pid,
+      app,
+      ["natural-language-terminal"],
+      apps.profileDir("ghostty"),
+    );
+    await apps.setMod("ghostty", "fix-this-error", true);
+    expect(ghosttyHud.sync).toHaveBeenLastCalledWith(
+      process.pid,
+      app,
+      ["natural-language-terminal", "fix-this-error"],
+      apps.profileDir("ghostty"),
+    );
+    await apps.setMod("ghostty", "natural-language-terminal", false);
+    expect(ghosttyHud.sync).toHaveBeenLastCalledWith(
+      process.pid,
+      app,
+      ["fix-this-error"],
+      apps.profileDir("ghostty"),
+    );
+    await apps.setMod("ghostty", "fix-this-error", false);
+    expect(ghosttyHud.stop).toHaveBeenCalledOnce();
+    await apps.remove("ghostty");
+    expect(ghosttyHud.stop).toHaveBeenCalledTimes(2);
+  });
+
   it("isolates Ghostty config with XDG marker + --config-default-files=false and reversible mod layers", async () => {
     const root = await makeTempDir();
     const managedApp = NodePath.join(root, "ghostty", "Ghostty.app");
@@ -634,9 +691,10 @@ describe("createNativeExternalApps", () => {
     expect(modsContent).toContain("write_scrollback_file:copy");
     expect(modsContent).toContain("macos-option-as-alt = true");
     expect(modsContent).toContain("toggle_quick_terminal");
-    expect(modsContent).toContain("keybind = super+i=");
-    expect(modsContent).toContain("keybind = super+shift+i=");
-    expect(modsContent).not.toMatch(/keybind\s*=\s*super\+(?:k|alt\+i)=/);
+    // Floating HUD mods use per-PID native key interception with zero shell hooks or CSI keybinds.
+    expect(modsContent).not.toMatch(/keybind\s*=\s*super\+(?:i|shift\+i|k|alt\+i)=/);
+    expect(spawned[0]!.env.ZDOTDIR).toBeUndefined();
+    expect(spawned[0]!.env.AGENT_NATIVE_GHOSTTY_AGENT_HELPER).toBeUndefined();
     const overrides = await NodeFSP.readFile(entryConfig, "utf8");
     expect(overrides.indexOf("?user.ghostty")).toBeGreaterThan(overrides.indexOf("?mods.ghostty"));
     const ghosttyHelper = NodePath.join(profileDir, "bin", "an-ghostty-handoff.sh");
