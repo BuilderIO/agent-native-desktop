@@ -483,12 +483,6 @@ async function main() {
           if (!(await tabsVisible()))
             throw new Error("Shortcut did not restore the native tab strip");
 
-          await page.keyboard.press("Alt+Shift+KeyZ");
-          const focusActive = await page.evaluate(() =>
-            document.documentElement.classList.contains("an-code-focus"),
-          );
-          if (!focusActive)
-            throw new Error("Focus Workbench starter mod did not toggle an-code-focus");
           await page.screenshot({ path: NodePath.join(evidenceDir, "02-mods-on.png") });
           await browserContext.close();
 
@@ -574,10 +568,6 @@ async function main() {
               .count()
           )
             throw new Error("Editor redesign still present after undo");
-          const focusStillActive = await reopenedPage.evaluate(() =>
-            document.documentElement.classList.contains("an-code-focus"),
-          );
-          if (focusStillActive) throw new Error("Focus Workbench class persisted after undo");
           await reopenedPage.screenshot({ path: NodePath.join(evidenceDir, "03-reverted.png") });
           await reopenedContext.close();
 

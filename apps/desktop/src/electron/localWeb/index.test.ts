@@ -79,6 +79,27 @@ it("answers the edit steps only for local web apps", () => {
   expect(isLocalWebEditAction(undefined, "sourceDraft")).toBe(false);
 });
 
+it("ignores retired starter mods from older local app profiles", async () => {
+  await using root = await temp();
+  const apps = createLocalWebApps((id) => join(root.path, id));
+  for (const [id, enabled] of [
+    ["code-server", ["focus-workbench", "modern-workbench"]],
+    ["open-webui", ["prompt-starters", "answer-style"]],
+  ] as const) {
+    await NodeFSP.mkdir(join(root.path, id));
+    await NodeFSP.writeFile(join(root.path, id, "mods.json"), JSON.stringify(enabled));
+  }
+
+  expect(await apps.handle("localWebMods", "code-server")).toEqual({
+    localWebMods: [
+      expect.objectContaining({ id: "ask-selection", enabled: false }),
+      expect.objectContaining({ id: "modern-workbench", enabled: true }),
+      expect.objectContaining({ id: "vertical-tabs", enabled: false }),
+    ],
+  });
+  expect(await apps.handle("localWebMods", "open-webui")).toEqual({ localWebMods: [] });
+});
+
 it("ignores a script in a style-only app's changes when it starts", async () => {
   await using root = await temp();
   const base = join(root.path, "memos");
