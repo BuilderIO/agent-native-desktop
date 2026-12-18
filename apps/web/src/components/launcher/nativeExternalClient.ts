@@ -170,7 +170,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.26b",
     source: "https://github.com/zen-browser/desktop",
     website: "https://zen-browser.app/",
-    summary: msg("Browse in workspaces with vertical tabs and split views."),
+    summary: msg("A Firefox-based browser with workspaces and split views."),
     category: msg("Browser"),
     storeEnabled: true,
     mods: [
@@ -241,7 +241,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.101.66",
     source: "https://github.com/brave/brave-browser",
     website: "https://brave.com/",
-    summary: msg("Block trackers and ask Leo about the page you’re reading."),
+    summary: msg("Block ads and trackers for faster, more private browsing."),
     category: msg("Browser"),
     storeEnabled: true,
     mods: [
@@ -275,7 +275,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.33.0",
     source: "https://github.com/zed-industries/zed",
     website: "https://zed.dev/",
-    summary: msg("Edit code in a native GPU-accelerated editor with an isolated profile."),
+    summary: msg("Edit code in a high-performance editor with an isolated profile."),
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
@@ -327,7 +327,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.4.0",
     source: "https://github.com/ghostty-org/ghostty",
     website: "https://ghostty.org/",
-    summary: msg("Run a fast native macOS terminal with an isolated Agent-Native config."),
+    summary: msg("A fast, GPU-accelerated terminal with a native interface."),
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
