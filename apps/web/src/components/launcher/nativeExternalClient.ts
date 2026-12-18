@@ -168,24 +168,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
       {
         id: "ask-my-tabs",
-        name: msg("Ask My Tabs"),
-        summary: msg(
-          "Choose open tabs to compare or summarize in Agent Native after reviewing what is shared.",
-        ),
+        name: msg("Ask across tabs"),
+        summary: msg("Choose pages and edit exactly what goes to your assistant."),
       },
       {
         id: "website-redesign",
-        name: msg("Website Redesign"),
-        summary: msg(
-          "Customize fonts, contrast and per-domain CSS on any site with one-click reset.",
-        ),
+        name: msg("Site reading styles"),
+        summary: msg("Save a type size and contrast setting for one site."),
       },
       {
         id: "tab-cleanup",
-        name: msg("Tab Cleanup"),
-        summary: msg(
-          "Review duplicate and inactive tabs, archive them safely before closing and restore anytime.",
-        ),
+        name: msg("Archive idle tabs"),
+        summary: msg("Close duplicate and idle tabs in one pass and restore them later."),
       },
       {
         id: "little-browser",

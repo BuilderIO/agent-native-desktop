@@ -53,9 +53,9 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   zen: [
     "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
     "Browser Command Center: Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
-    "Ask My Tabs: Choose open tabs to compare or summarize in Agent Native after reviewing what is shared.",
-    "Website Redesign: Customize fonts, contrast and per-domain CSS on any site with one-click reset.",
-    "Tab Cleanup: Review duplicate and inactive tabs, archive them safely before closing and restore anytime.",
+    "Ask across tabs: Choose pages and edit exactly what goes to your assistant.",
+    "Site reading styles: Save a type size and contrast setting for one site.",
+    "Archive idle tabs: Close duplicate and idle tabs in one pass and restore them later.",
     "Little Browser: Preview external links in a lightweight floating window and promote keepers to a full tab.",
     "Smart History: Search local browsing history by topic, site or date range without uploading data.",
     "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
