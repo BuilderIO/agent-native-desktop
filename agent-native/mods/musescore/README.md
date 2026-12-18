@@ -2,6 +2,15 @@
 
 The Store targets the standalone [MuseScore Studio 4.7.8 release](https://github.com/musescore/MuseScore/releases/tag/v4.7.8) and its [GPLv3 source](https://github.com/musescore/MuseScore/tree/f40e076428f6d549a05bb20cba7ac155c449a057). It downloads only the upstream disk image. The integration supplies no sounds, plug-ins, scores or MuseHub installer. The Store checks the download digest, bundle and Developer ID, deep signature and Gatekeeper assessment. [Installomator](https://github.com/Installomator/Installomator/blob/main/fragments/labels/musescore.sh) provides the expected team ID.
 
+## Mods
+
+Two optional, independent QML plug-ins can be toggled from the Store inside the isolated MuseScore Studio profile (`Documents/MuseScore4/Plugins/` and `Library/Application Support/MuseScore/MuseScore4/extensions/config.json`):
+
+- **Find parallels** (`Plugins > Find parallels`): analyzes two selected monophonic parts at shared note attacks for parallel 5ths, octaves and unisons and steps through suspect pairs using native selection without writing colors into the score.
+- **Check page turns** (`Plugins > Check page turns`): inspects laid-out page boundaries and jumps native selection to page breaks with too little trailing and leading rest (or notes tied across the break).
+
+Disabling either mod removes its managed QML file and `extensions/config.json` entry cleanly while leaving scores, recovery data and personal plug-ins untouched.
+
 ## Startup
 
 The editable file is `startup.json`. Use `{}` for the app default, `{"session":"start-empty"}` for Home or `{"session":"start-with-new"}` for the wizard. Quit and reopen from the Store after changing it. Undo restores that file alone.

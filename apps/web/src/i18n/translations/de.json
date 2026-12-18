@@ -15625,5 +15625,12 @@
   "fff9316cf5e449b4": "Ein Issue erstellen",
   "fff9b7f838279ee3": "Kein Reset-Guthaben mehr.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}",
+  "08d3a5b4deef1f46": "Parallelen finden",
+  "45a7e26916db7f06": "Seitenwechsel prüfen",
+  "5fef86b403f5be12": "Parallele Quinten und Oktaven zwischen zwei Stimmen mit der nativen Auswahl durchgehen.",
+  "166fc824e7d983b1": "Zu Seitenumbrüchen in Stimmen springen, an denen zu wenig Pause zum Umblättern bleibt.",
+  "012ef422d8cdbb6b": "Analysiert zwei ausgewählte einstimmige Stimmen an gemeinsamen Noteneinsätzen auf parallele Quinten, Oktaven und Einklänge, ohne Farben oder Text in die Partitur zu schreiben. Öffne Plugins > Find parallels, um jedes verdächtige Paar mit Vorherige und Nächste über die native Notenauswahl von MuseScore durchzugehen. Deaktiviere die Mod jederzeit, um das QML-Plugin sauber zu entfernen.",
+  "aa0000ba16fcfb74": "Prüft gesetzte Seitengrenzen in deiner Partitur oder Einzelstimme und markiert jeden Seitenwechsel ohne ausreichende Pause davor und danach (oder mit übergebundener Note). Öffne Plugins > Check page turns, wähle die Mindestpause in Schlägen und springe per nativer Auswahl direkt zu jedem knappen Umbruch, ohne die Partitur zu verändern. Deaktiviere die Mod jederzeit, um das QML-Plugin sauber zu entfernen.",
+  "73f64f9e5ddd091f": "Optionale QML-Mods für parallele Quinten/Oktaven und knappe Seitenwechsel"
 }
