@@ -661,6 +661,12 @@ export function createReviewedInstaller(driver: {
     if (driver.jobs) await save();
     return status();
   }
+  function idle(appId: string) {
+    if (!running.has(appId) || closed) return Promise.resolve();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    idleWaiters.set(appId, [...(idleWaiters.get(appId) ?? []), resolve]);
+    return promise;
+  }
   return {
     handle,
     claimDiagnosis,
@@ -719,18 +725,36 @@ export function createReviewedInstaller(driver: {
     },
     active: (id: string) => running.has(id),
     // Resolves once no batch is running for the app, including any queued batch that follows it.
-    idle(appId: string) {
-      if (!running.has(appId) || closed) return Promise.resolve();
-      const { promise, resolve } = Promise.withResolvers<void>();
-      idleWaiters.set(appId, [...(idleWaiters.get(appId) ?? []), resolve]);
-      return promise;
-    },
+    idle,
     // A batch commits its rows together only after the saved edition succeeds.
     activePatches(appId: string) {
       if (!running.has(appId)) return;
       return new Map(
         items.filter((row) => row.appId === appId).map((row) => [row.patch, row.installed]),
       );
+    },
+    async removeApp(appId: string) {
+      const belongs = (id: string, task?: Task) =>
+        find(id)?.appId === appId || task?.update?.appId === appId || id.startsWith(`${appId}:`);
+      for (const [id, task] of tasks) {
+        if (belongs(id, task)) tasks.delete(id);
+      }
+      const activeBatch = running.get(appId);
+      if (activeBatch) activeBatch.controller.abort();
+      await idle(appId);
+      for (const [id, task] of tasks) {
+        if (belongs(id, task)) tasks.delete(id);
+      }
+      for (const id of committed.keys()) {
+        if (belongs(id)) committed.delete(id);
+      }
+      for (const row of items) {
+        if (row.appId !== appId) continue;
+        row.installed = false;
+        row.canUndo = false;
+        delete row.replacement;
+      }
+      if (driver.jobs) await save();
     },
     close() {
       closed = true;

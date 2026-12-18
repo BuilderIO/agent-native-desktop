@@ -230,3 +230,25 @@ it("retries the editing chat for the same new app after the launcher remounts", 
     "/projects/app-one/workspace",
   ]);
 });
+
+it("notifies installed mod views when an app is uninstalled", async () => {
+  const app = editors.find((item) => item.id === "photocraft")!;
+  ensure.mockResolvedValue({
+    url: "t3code://photocraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  let notifications = 0;
+  const onModsChanged = () => {
+    notifications += 1;
+  };
+  window.addEventListener("launcher-mods-changed", onModsChanged);
+  try {
+    await act(() => acquire(app, "get"));
+    await act(() => closeEditor(app.id));
+    await act(() => removeEditor(app));
+    expect(notifications).toBe(1);
+  } finally {
+    window.removeEventListener("launcher-mods-changed", onModsChanged);
+  }
+});

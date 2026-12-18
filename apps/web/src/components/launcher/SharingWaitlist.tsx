@@ -2,6 +2,10 @@ import { CheckIcon } from "lucide-react";
 import { T } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  readPrimaryEnvironmentTarget,
+  resolvePrimaryEnvironmentHttpUrl,
+} from "../../environments/primary";
 import { trackDesktopEvent } from "../../lib/analytics";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -29,6 +33,12 @@ function updatePendingSignup(email: string, offline: boolean) {
   } catch {
     return false;
   }
+}
+
+function resolveWaitlistUrl(): string {
+  return readPrimaryEnvironmentTarget()
+    ? resolvePrimaryEnvironmentHttpUrl("/api/mod-sharing-waitlist")
+    : "/api/mod-sharing-waitlist";
 }
 
 // Opens from the My Apps Share menu item.
@@ -96,7 +106,7 @@ export function SharingWaitlist({
               waitlistRequest.current = request;
               setWaitlistState("submitting");
               try {
-                const response = await fetch("/api/mod-sharing-waitlist", {
+                const response = await fetch(resolveWaitlistUrl(), {
                   method: "POST",
                   signal: request.signal,
                   headers: { "content-type": "application/json" },

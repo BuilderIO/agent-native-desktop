@@ -975,3 +975,80 @@ it("ignores corrupt, oversized and linked recovery files", async () => {
   expect(await jobs.read()).toEqual([{ id: "t3:b", phase: "preparing" }]);
   expect(await NodeFSP.readFile(other, "utf8")).toContain("t3:a");
 });
+
+it("removeApp cancels active work and clears installed mods only for the removed app", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-remove-app-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  const items: ReviewedItem[] = [
+    {
+      id: "photocraft:history-wipe",
+      appId: "photocraft",
+      name: "History wipe",
+      description: "Wipe history.",
+      patch: "history-wipe",
+      installed: true,
+      canUndo: true,
+    },
+    {
+      id: "photocraft:quick-crop",
+      appId: "photocraft",
+      name: "Quick crop",
+      description: "Crop quickly.",
+      patch: "quick-crop",
+      installed: false,
+      canUndo: false,
+    },
+    {
+      id: "figcraft:classic-ui",
+      appId: "figcraft",
+      name: "Classic UI",
+      description: "Classic chrome.",
+      patch: "classic-ui",
+      installed: true,
+      canUndo: true,
+    },
+  ];
+  const prepared = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  const installer = createReviewedInstaller({
+    jobs,
+    catalog: async () => items,
+    prepare: async (_appId, signal) => {
+      prepared.resolve();
+      await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          aborted.resolve();
+          reject(new Error("aborted"));
+        });
+      });
+    },
+    apply: async () => {},
+    freeBytes: async () => 10_000_000_000,
+  });
+  try {
+    await installer.handle("reviewedList");
+    await installer.handle("reviewedInstall", ["photocraft:quick-crop"]);
+    await prepared.promise;
+    await installer.removeApp("photocraft");
+    await aborted.promise;
+
+    const after = (await installer.handle("reviewedList")).reviewedStatus.items;
+    expect(after.find((row) => row.id === "photocraft:history-wipe")).toMatchObject({
+      installed: false,
+      canUndo: false,
+    });
+    expect(after.find((row) => row.id === "photocraft:quick-crop")).toMatchObject({
+      installed: false,
+      phase: "idle",
+    });
+    expect(after.find((row) => row.id === "figcraft:classic-ui")).toMatchObject({
+      installed: true,
+      canUndo: true,
+    });
+    expect(await jobs.read()).toEqual([]);
+  } finally {
+    await installer.close();
+  }
+});

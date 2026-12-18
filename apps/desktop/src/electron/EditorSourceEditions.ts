@@ -4223,6 +4223,16 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
+    remove: (id: string) => {
+      if (!resolveSpec(id)) return Promise.resolve();
+      return serial(id, async () => {
+        originalAttempts.delete(id);
+        lastBuilds.delete(id);
+        swept.delete(id);
+        const { appDir } = appPaths(id);
+        await NodeFSP.rm(appDir, { recursive: true, force: true });
+      });
+    },
     activeDist: (id: string) => appManager(id).activeDist(),
   };
 }

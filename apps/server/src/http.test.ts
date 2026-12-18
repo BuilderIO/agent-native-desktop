@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { describe, vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1125,5 +1127,74 @@ describe("desktop update idle route", () => {
       expect(yield* send("DELETE")).toBe(204);
       expect(cancelled).toEqual(["lease"]);
     }),
+  );
+
+  it.effect("accepts cross-origin desktop renderer mod-sharing waitlist signups", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE mod_sharing_waitlist (email TEXT PRIMARY KEY, created_at TEXT NOT NULL)`;
+      const { handler } = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            Layer.mergeAll(
+              ServerHttp.layerBrowserApiCors,
+              ServerHttp.layerModSharingWaitlistRoute,
+            ).pipe(
+              Layer.provideMerge(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provideMerge(
+                ServerConfig.layerTest(process.cwd(), { prefix: "http-waitlist-test-" }),
+              ),
+              Layer.provide(NodeServices.layer),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        ({ dispose }) => Effect.promise(() => dispose()),
+      );
+
+      for (const origin of ["agentnative-app://app", "agent-native-proof://app"]) {
+        const preflight = yield* Effect.promise(() =>
+          handler(
+            new Request("http://127.0.0.1:3773/api/mod-sharing-waitlist", {
+              method: "OPTIONS",
+              headers: {
+                origin,
+                "access-control-request-method": "POST",
+                "access-control-request-headers": "content-type",
+              },
+            }),
+          ),
+        );
+        expect(preflight.status).toBe(204);
+        expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+
+        const res = yield* Effect.promise(() =>
+          handler(
+            new Request("http://127.0.0.1:3773/api/mod-sharing-waitlist", {
+              method: "POST",
+              headers: { origin, "content-type": "application/json" },
+              body: JSON.stringify({ email: "Tester@Example.Test" }),
+            }),
+          ),
+        );
+        expect(res.status).toBe(200);
+        expect(res.headers.get("access-control-allow-origin")).toBe(origin);
+        expect(yield* Effect.promise(() => res.json())).toEqual({ ok: true });
+      }
+
+      const invalid = yield* Effect.promise(() =>
+        handler(
+          new Request("http://127.0.0.1:3773/api/mod-sharing-waitlist", {
+            method: "POST",
+            headers: { origin: "agentnative-app://app", "content-type": "application/json" },
+            body: JSON.stringify({ email: "not-an-email" }),
+          }),
+        ),
+      );
+      expect(invalid.status).toBe(400);
+
+      const rows = yield* sql<{ email: string }>`SELECT email FROM mod_sharing_waitlist`;
+      expect(rows).toEqual([{ email: "tester@example.test" }]);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });

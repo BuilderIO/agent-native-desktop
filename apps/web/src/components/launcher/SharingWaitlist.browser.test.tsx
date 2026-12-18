@@ -1,4 +1,5 @@
 import "~/index.css";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -47,12 +48,44 @@ it("submits an email to the app sharing waitlist", async () => {
   await join.click();
   await expect.element(dialog.getByRole("status")).toHaveTextContent("You're on the list");
   expect(fetchSpy).toHaveBeenCalledWith(
-    "/api/mod-sharing-waitlist",
+    new URL("/api/mod-sharing-waitlist", window.location.origin).toString(),
     expect.objectContaining({
       method: "POST",
       body: JSON.stringify({ email: "another@example.test" }),
     }),
   );
+});
+
+it("posts waitlist signups to the primary desktop server origin in Electron", async () => {
+  using _bridge = stubGlobal("desktopBridge", {
+    getLocalEnvironmentEnabled: () => true,
+    getLocalEnvironmentBootstraps: () => [
+      {
+        id: PRIMARY_LOCAL_ENVIRONMENT_ID,
+        httpBaseUrl: "http://127.0.0.1:41234",
+        wsBaseUrl: "ws://127.0.0.1:41234",
+      },
+    ],
+  });
+  using fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response("error", { status: 500 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+  await using screen = await render(<Harness email="tester@example.test" />);
+
+  await screen.getByRole("button", { name: "Share" }).click();
+  const dialog = page.getByRole("dialog", { name: "App sharing is coming soon" });
+  const join = dialog.getByRole("button", { name: "Join waitlist" });
+  await join.click();
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("Couldn't save your signup. Please try again.");
+  await join.click();
+  await expect.element(dialog.getByRole("status")).toHaveTextContent("You're on the list");
+  expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual([
+    "http://127.0.0.1:41234/api/mod-sharing-waitlist",
+    "http://127.0.0.1:41234/api/mod-sharing-waitlist",
+  ]);
 });
 
 it("closes the waitlist on account change and retries only the current offline signup", async () => {

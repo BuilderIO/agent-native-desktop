@@ -96,6 +96,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition: LauncherPackageHooks["resolveEdition"];
   let beforeEditorUpgrade: LauncherPackageHooks["onBeforeUpgrade"];
+  let removeEditorSource: LauncherPackageHooks["onRemove"];
   let beforeEditorRollback:
     | ((context: {
         readonly id: string;
@@ -171,6 +172,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     posthogHost: createPosthogHost(posthogAuth, { gate: posthogRequestGate }),
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
+    onRemove: (id) => removeEditorSource?.(id) ?? Promise.resolve(),
     onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),
     onBeforeRollback: (context) => beforeEditorRollback?.(context) ?? Promise.resolve(undefined),
     reconcileRollback: (context) =>
@@ -331,6 +333,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       teamServiceFor,
     );
     resolveEditorEdition = launcher.editorEdition;
+    removeEditorSource = launcher.removeEditor;
     beforeEditorUpgrade = launcher.beforeEditorUpgrade;
     beforeEditorRollback = launcher.beforeEditorRollback;
     reconcileEditorRollback = launcher.reconcileEditorRollback;

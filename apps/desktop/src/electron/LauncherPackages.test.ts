@@ -6,7 +6,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
+import * as NodeFS from "node:fs";
 import { createLauncherPackages } from "./LauncherPackages.ts";
+import { createEditorSourceEditions } from "./EditorSourceEditions.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
   ...(await original<typeof import("node:fs/promises")>()),
@@ -1339,6 +1341,45 @@ it("updates a closed package only while the reviewed request is still authorized
       canRollback: true,
     });
     expect(download).toHaveBeenCalledTimes(2);
+  } finally {
+    packages.close();
+  }
+});
+
+it("removes installed source editions and mods when uninstalling source-editable web apps", async () => {
+  await using tmp = await tempCache();
+  const pkgRoot = NodePath.join(tmp.path, "launcher-packages");
+  const sourceRoot = NodePath.join(tmp.path, "editor-sources");
+  const editions = createEditorSourceEditions(sourceRoot);
+  const sample = zip({ "index.html": "ok" });
+  const appIds = ["photocraft", "figcraft", "excalidraw"] as const;
+  const catalog = appIds.map((id) => ({ id, web: pin(sample, "1.0.0") }));
+  for (const id of appIds) {
+    await NodeFSP.mkdir(NodePath.join(pkgRoot, id), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(pkgRoot, id, "active.json"), "{}");
+    await NodeFSP.mkdir(NodePath.join(sourceRoot, id, "edition-abc123"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(sourceRoot, id, "editions.json"),
+      JSON.stringify({
+        active: { id: "workspace" },
+        saved: { id: "edition-abc123", reviewed: ["history-wipe"] },
+      }),
+    );
+  }
+  const packages = createLauncherPackages(pkgRoot, origin, catalog, Date.now, {
+    onRemove: (id) => editions.remove(id),
+  });
+  try {
+    await packages.remove("photocraft");
+    expect(NodeFS.existsSync(NodePath.join(pkgRoot, "photocraft"))).toBe(false);
+    expect(NodeFS.existsSync(NodePath.join(sourceRoot, "photocraft"))).toBe(false);
+    // Sibling apps retain their installed editions until they are uninstalled.
+    expect(NodeFS.existsSync(NodePath.join(sourceRoot, "figcraft", "editions.json"))).toBe(true);
+    expect(NodeFS.existsSync(NodePath.join(sourceRoot, "excalidraw", "editions.json"))).toBe(true);
+
+    await packages.remove("figcraft");
+    expect(NodeFS.existsSync(NodePath.join(sourceRoot, "figcraft"))).toBe(false);
+    expect(NodeFS.existsSync(NodePath.join(sourceRoot, "excalidraw", "editions.json"))).toBe(true);
   } finally {
     packages.close();
   }

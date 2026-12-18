@@ -99,6 +99,7 @@ export interface LauncherPackageHooks {
     id: string,
     packageVersion: string,
   ) => Promise<LauncherEditionOverride | undefined>;
+  readonly onRemove?: (id: string) => void | Promise<void>;
   readonly posthogHost?: PosthogHost;
 }
 
@@ -675,9 +676,11 @@ export function createLauncherPackages(
           if (error.path === directory && error.code === "EEXIST")
             throw new Error(
               `A file named "${id}" blocks installation. Move it out of launcher-packages and try again.`,
+              { cause: error },
             );
           throw new Error(
             "Check for conflicting files or folders in launcher-packages and try again.",
+            { cause: error },
           );
         case "ENOSPC":
         case "EDQUOT":
@@ -1009,6 +1012,7 @@ export function createLauncherPackages(
         served.delete(id);
         // Removing the app ends its PostHog session instead of leaving a token behind.
         if (id === "posthog") await hooks?.posthogHost?.signOut();
+        await hooks?.onRemove?.(id);
         await NodeFSP.rm(directory, { recursive: true, force: true });
       });
     },

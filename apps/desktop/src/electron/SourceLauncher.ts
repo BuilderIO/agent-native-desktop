@@ -3577,6 +3577,18 @@ export function createSourceLauncher(
       }
       return undefined;
     },
+    async removeEditor(id: string) {
+      for (const [key, candidate] of candidates) {
+        if (key === id || key.startsWith(`${id}:`)) {
+          candidates.delete(key);
+          await NodeFS.promises
+            .rm(candidate.copy.workspace, { recursive: true, force: true })
+            .catch(() => undefined);
+        }
+      }
+      await installer.removeApp(id);
+      if (editorEditions.supported(id)) await editorEditions.remove(id);
+    },
     captureSources: {
       appTab: (tabId: string, targetOwner: Electron.WebContents) =>
         tabs.get(tabId)?.capture(targetOwner) ?? captureLocalAppView(tabId, targetOwner),
