@@ -447,7 +447,7 @@ export function canImportEditor(app: ArtcraftApp) {
 // JS Paint opens its website when desktop source editing is unavailable and no release package
 // is pinned. It must work with no AI connection, so it never goes through the GitHub import.
 export function opensWebsite(app: ArtcraftApp) {
-  return app.id === jspaintSource.id && !app.web && !!app.url && !canOpenSourceEdition(app);
+  return app.id === jspaintSource.id && !app.web && !!app.url;
 }
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
 type Library = {

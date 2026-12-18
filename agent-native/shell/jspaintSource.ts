@@ -29,5 +29,5 @@ export interface JspaintRelease {
   readonly sha256: string;
 }
 
-// Unset until release CI's archive is published. Until then JS Paint opens its website.
+// Unset until release CI's archive is published.
 export const jspaintRelease: JspaintRelease | undefined = undefined;

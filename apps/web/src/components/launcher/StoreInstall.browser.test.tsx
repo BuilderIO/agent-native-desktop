@@ -643,6 +643,7 @@ it.each([
   ],
   ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
+  ["Apps", /^JS Paint (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^FilmCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^SoundCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^EffectCraft (?!View app)/, null, /Mods run in a local copy of the web app/],

@@ -1707,6 +1707,7 @@ it("installs JS Paint from managed static source on desktop, falls back to websi
   const library = await import("./library");
   const jspaint = library.editors.find((app) => app.id === "jspaint")!;
   expect(jspaint.web).toBeUndefined();
+  expect(jspaint.url).toBe("");
   expect(library.canOpenSourceEdition(jspaint)).toBe(true);
   expect(library.canImportEditor(jspaint)).toBe(false);
   expect(library.opensWebsite(jspaint)).toBe(false);
