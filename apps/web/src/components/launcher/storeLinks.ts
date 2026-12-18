@@ -1,3 +1,4 @@
+import { staticEditorListings } from "./developerToolsCatalog";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { firstPartyStoreApps, type StoreLink } from "@t3tools/shared/storeLink";
 import { storeStarterMods } from "../mods/modState";
@@ -58,6 +59,7 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.appId] as const),
   ["immich:compare-details", "immich"],
   ["immich:rank-sharpness", "immich"],
   ["memos:carry-unfinished", "memos"],
@@ -144,6 +146,8 @@ const mods = new Map([
     "pdfcraft-find-blanks",
     "pdfcraft-interleave-scans",
     "pdfcraft-split-spreads",
+    "jspaint-mirror-brush",
+    "jspaint-tile-preview",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
@@ -152,8 +156,24 @@ const mods = new Map([
     "designcraft-weigh-copies",
     "cadcraft-total-paths",
     "cadcraft-group-circles",
+    "filmcraft-copy-chapters",
+    "filmcraft-zoom-clicks",
+    "soundcraft-select-alternates",
+    "soundcraft-strum-chords",
+    "materialcraft-find-dead-ends",
+    "materialcraft-trace-impact",
+    "effectcraft-find-gaps",
+    "effectcraft-find-busy-frames",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
     "texturecraft-check-seams",

@@ -4,6 +4,8 @@ import {
   type AppManageRequest,
   AppManageResult,
   type AppRecentRequest,
+  type AppControlRequest,
+  AppControlResult,
   type DBeaverScriptRequest,
   type AppAcquireResult,
   AppVerifyImportResult,
@@ -1022,9 +1024,15 @@ const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
 // instead of pointing it at an approval that never happened.
 const EDITOR_BUSY = "The editor is busy right now. Wait a moment, then try again.";
 
+// Preparation can queue behind a cold install before the editor starts its own build.
+const SOURCE_BUILD_TIMEOUT_MS = 60 * 60 * 1000;
+
 // A provider session can span several apps. Resolve the active user turn each
 // time, never a previously observed pane or a target supplied by the model.
-const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
+const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
+  /** Set by app_switch_to_dev_mode: the app it named must be the one this turn attached. */
+  expectedApp?: string,
+) {
   const failure = openFailure({ name: "Editor", url: "side chat" });
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(failure),
@@ -1074,6 +1082,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
   const payload = views.length === 1 ? views[0] : undefined;
   if (payload?.sourceEditor !== "attached" || typeof payload.appId !== "string") return unavailable;
   const editorId = payload.appId;
+  if (expectedApp !== undefined && expectedApp !== editorId) return unavailable;
   if (
     ordered
       .slice(1)
@@ -1099,7 +1108,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* () {
           runId,
           messageId: latest.id,
         },
-        timeoutMs: 600_000,
+        timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
         updateCurrentTab: false,
       })
       .pipe(Effect.mapError(failure)),
@@ -1189,7 +1198,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
         scope,
         operation: "workspaceApp",
         input: { operation: "applySource" },
-        timeoutMs: 600_000,
+        timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
         updateCurrentTab: false,
       })
       .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" }))),
@@ -1274,7 +1283,7 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
   if (limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message: "Getting, opening or importing apps is unavailable in plan mode.",
+      message: "Getting, opening, pinning or importing apps is unavailable in plan mode.",
     });
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker
@@ -1283,7 +1292,7 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
       operation: "workspaceApp",
       input,
       // Installs download and build; the launcher reports its own progress.
-      timeoutMs: 600000,
+      timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })));
@@ -1299,6 +1308,21 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
           : [];
       })
     : [];
+  if (input.operation === "acquireApp" && input.action === "pin_to_dock") {
+    if (status === "pinned") {
+      const app = input.app === "t3" ? "T3 (Custom)" : detail || input.app;
+      return { status, message: app + " is pinned to the Dock." };
+    }
+    if (status === "unavailable")
+      return {
+        status,
+        message: "Pinning requires an installed app and a visible chat on this Mac.",
+      };
+    return {
+      status: "failed" as const,
+      message: detail || "Could not confirm a Dock pin on this desktop.",
+    };
+  }
   if (input.operation === "dbeaverScript") {
     return {
       status,
@@ -1467,10 +1491,149 @@ const manageApp = Effect.fn("AgentNativeApps.manageApp")(function* (
 const writeDBeaverScript = (input: Omit<typeof DBeaverScriptRequest.Type, "operation">) =>
   launcherRequest({ ...input, operation: "dbeaverScript" });
 
+const decodeAppControlResult = Schema.decodeUnknownOption(AppControlResult);
+const APP_CONTROL_TIMEOUT_MS = {
+  state: 15_000,
+  listMods: 15_000,
+  installMod: 60_000,
+  removeMod: 120_000,
+  dev: 600_000,
+  // A rebuild compiles the app's saved changes before it reloads.
+  rebuild: 600_000,
+  publish: 30_000,
+} as const;
+
+/**
+ * Store and launcher app tools run the launcher's own actions on the connected desktop. They name
+ * an app, not a chat on screen, so they work whether or not the chat is visible there.
+ */
+const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
+  app,
+  action,
+  mods,
+}: {
+  readonly app?: string | undefined;
+  readonly action: AppControlRequest["action"];
+  readonly mods?: AppControlRequest["mods"] | undefined;
+}) {
+  const input: AppControlRequest = {
+    operation: "appControl",
+    action,
+    ...(app === undefined ? {} : { app }),
+    ...(mods === undefined ? {} : { mods }),
+  };
+  const failure = openFailure({ name: app ?? "App", url: "desktop launcher" });
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(failure),
+  );
+  if (input.action !== "state" && input.action !== "listMods") {
+    const { limits } = yield* loadCaller();
+    if (limits.interactionMode !== "default")
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "Changing apps is unavailable in plan mode.",
+      });
+  }
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const ask = (request: AppControlRequest) =>
+    broker
+      .invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: request,
+        timeoutMs: APP_CONTROL_TIMEOUT_MS[request.action],
+        updateCurrentTab: false,
+      })
+      .pipe(
+        Effect.map((result) =>
+          Option.getOrElse(decodeAppControlResult(result), (): AppControlResult => ({
+            status: "unavailable",
+            message: "This desktop cannot manage apps from chat yet. Update Agent-Native Desktop.",
+          })),
+        ),
+      );
+  // A change the desktop accepted keeps running past this deadline or a desktop restart, so its
+  // outcome is read from the app's state rather than reported as a failure.
+  const unsettled = (cause: string) =>
+    ask({ operation: "appControl", action: "state", ...(app === undefined ? {} : { app }) }).pipe(
+      Effect.map((now): AppControlResult => ({
+        status: "busy",
+        message: `${cause} The change may still be running: check activeJobs and installedMods with app_get_state before you retry.`,
+        ...(now.state === undefined ? {} : { state: now.state }),
+      })),
+      Effect.orElseSucceed((): AppControlResult => ({
+        status: "busy",
+        message: `${cause} Check app_get_state before you retry; the desktop has not answered yet.`,
+      })),
+    );
+  const reads = action === "state" || action === "listMods";
+  return yield* ask(input).pipe(
+    Effect.catchTags({
+      PreviewAutomationTimeoutError: (error) =>
+        reads
+          ? Effect.fail(error)
+          : unsettled(
+              `The desktop is still working after ${APP_CONTROL_TIMEOUT_MS[action] / 1000}s.`,
+            ),
+      PreviewAutomationClientDisconnectedError: (error) =>
+        reads ? Effect.fail(error) : unsettled("The desktop restarted or disconnected meanwhile."),
+    }),
+    Effect.mapError(failure),
+  );
+});
+
+const switchToDevMode = Effect.fn("AgentNativeApps.switchToDevMode")(function* (input: {
+  readonly app?: string | undefined;
+}) {
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Switching an app to dev mode is unavailable in plan mode.",
+    });
+  const app = { app: input.app };
+  const before = yield* appControl({ ...app, action: "state" });
+  // A separate-window native app edits its profile workspace, with no source build of its own.
+  if (before.state?.kind === "native-external") {
+    const native = yield* appControl({ ...app, action: "dev" });
+    return {
+      prepared: native.status === "ok" && native.workspace !== undefined,
+      message: native.message,
+      ...(native.workspace === undefined ? {} : { workspace: native.workspace }),
+      ...(native.state === undefined ? {} : { state: native.state }),
+    };
+  }
+  const prepared = yield* prepareSource(before.state?.appId ?? input.app);
+  const after = yield* appControl({ ...app, action: "state" }).pipe(
+    Effect.orElseSucceed(() => before),
+  );
+  return { ...prepared, ...(after.state === undefined ? {} : { state: after.state }) };
+});
+
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
+  app_get_state: McpToolAccess.readsAsCaller((input) => appControl({ ...input, action: "state" })),
+  app_list_mods: McpToolAccess.readsAsCaller((input) =>
+    appControl({ ...input, action: "listMods" }),
+  ),
+  app_install_mod: McpToolAccess.actsAsCaller((input) =>
+    appControl({ ...input, action: "installMod" }),
+  ),
+  app_remove_mod: McpToolAccess.actsAsCaller((input) =>
+    appControl({ ...input, action: "removeMod" }),
+  ),
+  app_rebuild_and_reload: McpToolAccess.actsAsCaller((input) =>
+    appControl({ ...input, action: "rebuild" }),
+  ),
+  app_open_publish_mod: McpToolAccess.actsAsCaller((input) =>
+    appControl({ ...input, action: "publish" }),
+  ),
+  app_switch_to_dev_mode: McpToolAccess.actsAsCaller(switchToDevMode),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
+  agent_native_app_pin_to_dock: McpToolAccess.actsAsCaller(({ app }) =>
+    acquireApp({ app, action: "pin_to_dock" }),
+  ),
   agent_native_tabs: McpToolAccess.actsAsCaller(chatTabs),
   agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),
   agent_native_app_verify_import: McpToolAccess.actsAsCaller(verifyImportApp),

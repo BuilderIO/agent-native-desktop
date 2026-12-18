@@ -80,9 +80,14 @@ export async function downloadPinned(
   spec: { title: string; url: string; bytes: number; hash: string },
   destination: string,
   signal: AbortSignal,
+  headers?: Record<string, string>,
 ) {
   // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned binaries independent of Electron sessions.
-  const response = await fetch(spec.url, { credentials: "omit", signal });
+  const response = await fetch(spec.url, {
+    credentials: "omit",
+    signal,
+    ...(headers && { headers }),
+  });
   if (!response.ok || !response.body) throw new Error(`Could not download ${spec.title}.`);
   let bytes = 0;
   await NodeStreamPromises.pipeline(

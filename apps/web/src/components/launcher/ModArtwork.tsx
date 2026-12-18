@@ -1,3 +1,4 @@
+import { staticEditorListings } from "./developerToolsCatalog";
 import compareResults from "../../../../../agent-native/mods/dbeaver/dbeaver-compare-results/mod.json";
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
@@ -68,6 +69,7 @@ function asset(manifest: { app: string; id: string }, path: string) {
 }
 
 const summaries = new Map([
+  ...staticEditorListings.map((m) => [m.promoId, m.summary] as const),
   [
     "excalidraw-slides",
     msg("Use the arrow keys to move between frames and Esc to return to your canvas."),
@@ -138,6 +140,14 @@ const summaries = new Map([
     msg("Turn a scan with two book pages per image into individually readable pages in order."),
   ],
   [
+    "jspaint-mirror-brush",
+    msg("Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring."),
+  ],
+  [
+    "jspaint-tile-preview",
+    msg("Preview seamless patterns in a live 3x3 grid while painting the center tile."),
+  ],
+  [
     "posthog-pin-baseline",
     msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
   ],
@@ -151,6 +161,16 @@ const summaries = new Map([
   ],
   ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
   ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
+  ["materialcraft-find-dead-ends", msg("Jump to branches that never reach a material output.")],
+  [
+    "materialcraft-trace-impact",
+    msg("See the shortest path from a selected node to each output it affects."),
+  ],
+  ["effectcraft-find-gaps", msg("Jump to frames in the work area with no enabled visual layer.")],
+  [
+    "effectcraft-find-busy-frames",
+    msg("Jump to the busiest spans and see which visible layers overlap."),
+  ],
   [
     "designcraft-size-cover",
     msg("Calculate the spine, folds and full cover size for a perfect-bound book."),
@@ -161,6 +181,22 @@ const summaries = new Map([
     msg("Add up path lengths by layer and copy the totals for a cutting estimate."),
   ],
   ["cadcraft-group-circles", msg("Compare circle diameters and copy center coordinates by layer.")],
+  [
+    "filmcraft-copy-chapters",
+    msg("Preview timeline markers as YouTube chapters and copy the timestamps."),
+  ],
+  [
+    "filmcraft-zoom-clicks",
+    msg("Turn recorded clicks into editable zoom keyframes on a video clip."),
+  ],
+  [
+    "soundcraft-select-alternates",
+    msg("Select every other hit of each MIDI pitch to adjust its velocity."),
+  ],
+  [
+    "soundcraft-strum-chords",
+    msg("Stagger MIDI chord notes from low to high or high to low in one edit."),
+  ],
   [
     "gridcraft-unpivot-columns",
     msg(
@@ -174,6 +210,50 @@ const summaries = new Map([
     ),
   ],
   ["hyperframes-zoom-clicks", msg("Zoom in on clicked controls using a recording’s click log.")],
+  [
+    "notecraft-show-backlinks",
+    msg(
+      "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+    ),
+  ],
+  [
+    "notecraft-find-broken-links",
+    msg(
+      "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+    ),
+  ],
+  [
+    "mailcraft-split-inbox",
+    msg(
+      "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+    ),
+  ],
+  [
+    "mailcraft-check-audience",
+    msg(
+      "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
+    ),
+  ],
+  [
+    "vectorcraft-compare-gaps",
+    msg("Mark the one uneven gap in a row of selected shapes right on the canvas."),
+  ],
+  [
+    "vectorcraft-flag-fractional-edges",
+    msg(
+      "List shapes whose edges land between whole pixels at your export scale before you export.",
+    ),
+  ],
+  [
+    "lightcraft-focus-peaking",
+    msg("Highlight in-focus edges directly on your photo to judge sharpness at a glance."),
+  ],
+  [
+    "lightcraft-blink-compare",
+    msg(
+      "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+    ),
+  ],
   [
     "solidcraft-check-bed-fit",
     msg(
@@ -546,6 +626,7 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.promoId] as const),
   ["immich:library-shortcuts", "immich-library-shortcuts"],
   ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
   ["immich:selection-focus", "immich-selection-focus"],

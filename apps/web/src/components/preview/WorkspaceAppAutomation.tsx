@@ -47,6 +47,9 @@ import {
   settledSourceTurns,
 } from "../launcher/sourceTurn";
 import { writeDBeaverScript } from "../launcher/dbeaverClient";
+import { appControl } from "../launcher/liveAppState";
+import { useAdaptationHost } from "../launcher/useAdaptationHost";
+import { reviewedModsForAgent } from "../launcher/useReviewedMods";
 import { manageApp } from "../launcher/manageApp";
 import {
   createVisibleContent,
@@ -58,6 +61,7 @@ import {
 } from "../launcher/editorBridge";
 import {
   AppAcquireRequest,
+  AppControlRequest,
   AppRecentRequest,
   ChatTabsRequest,
   AppImportRequest,
@@ -89,6 +93,7 @@ import { previewEnvironment } from "~/state/preview";
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
+    AppControlRequest,
     AppRecentRequest,
     ChatTabsRequest,
     AppImportRequest,
@@ -141,6 +146,10 @@ export function WorkspaceAppAutomation({
   const router = useRouter();
   const openThread = useEffectEvent((params: { environmentId: EnvironmentId; threadId: string }) =>
     router.navigate({ to: "/$environmentId/$threadId", params }),
+  );
+  const host = useAdaptationHost(null);
+  const installReviewed = useEffectEvent((ids: readonly string[]) =>
+    reviewedModsForAgent.install(ids, { router, host }),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
   useEffect(() => {
@@ -246,6 +255,16 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "appControl") {
+              // App state and controls belong to the app, not to a chat on screen, so a hidden or
+              // background chat reaches them too.
+              response = await appControl(input, {
+                threadId: request.threadId,
+                threadKey: scopedThreadKey(
+                  scopeThreadRef(environmentId, request.threadId as ThreadId),
+                ),
+                installReviewed,
+              });
             } else if (input.operation === "acquireApp") {
               response = await acquireFromChat(
                 scopeThreadRef(environmentId, ThreadId.make(request.threadId)),

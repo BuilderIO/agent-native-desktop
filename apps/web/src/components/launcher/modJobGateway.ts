@@ -37,7 +37,7 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
  * until the user asks.
  */
 export const modJobGateway: ModJobGateway = {
-  async createThread(title, origin = captureAgentChatOrigin()) {
+  async createThread(title, origin = captureAgentChatOrigin(), install) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return null;
     // Keep job chats in the app's scratch workspace, never in the user's active repo.
@@ -47,7 +47,14 @@ export const modJobGateway: ModJobGateway = {
       { environmentId, input: {} },
       options,
     );
-    if (opened._tag === "Failure") return null;
+    if (
+      opened._tag === "Failure" ||
+      (install &&
+        (install.signal.aborted ||
+          environmentId !== install.environmentId ||
+          readPrimaryEnvironmentId() !== environmentId))
+    )
+      return null;
     const project = opened.value;
     const threadId = newThreadId();
     settle(
@@ -61,6 +68,7 @@ export const modJobGateway: ModJobGateway = {
             projectId: project.id,
             title,
             ...launcherThreadDefaults(project),
+            ...(install && { modelSelection: install.modelSelection }),
             interactionMode: "default",
             branch: null,
             worktreePath: null,

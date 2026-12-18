@@ -6,13 +6,12 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadShells } from "~/state/threads";
 import {
   acquireById,
-  acquireCatalogApp,
   activeEditor,
   currentSelection,
-  editors,
   isAppTab,
   revealEditorChat,
   visibleChatEditor,
+  type AppAcquireAction,
   type ContinueInstall,
 } from "./library";
 import { isExternalNativeApp } from "./nativeExternalClient";
@@ -77,18 +76,13 @@ export async function dispatchInstall(
 export async function acquireFromChat(
   thread: ScopedThreadRef,
   app: string,
-  action: "get" | "open",
+  action: AppAcquireAction,
   visible: () => boolean,
 ) {
   const handoff = pending.get(scopedThreadKey(thread));
   const claim = action === "get" && handoff?.app === app ? handoff.claim : undefined;
   if (!claim && !visible()) return { status: "unavailable" as const };
-  const entry = editors.find((item) => item.id === app);
-  const result = claim
-    ? await claim(visible)
-    : entry
-      ? await acquireCatalogApp(entry, action, visible)
-      : await acquireById(app, action);
+  const result = claim ? await claim(visible) : await acquireById(app, action, visible);
   if (result.status !== "opened" || isExternalNativeApp({ id: app })) return result;
 
   const id = activeEditor();

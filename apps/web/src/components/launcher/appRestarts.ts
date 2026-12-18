@@ -1,10 +1,15 @@
 // While a local app restarts, the host answers shell requests for it with "App is closed."
 // That is not a stop. The shell must not close the tab over it.
-const active = new Map<string, number>();
+const active = new Map<string, { count: number; startedAt: number }>();
 const listeners = new Set<(id: string) => void>();
 
 export function isAppRestarting(id: string) {
-  return (active.get(id) ?? 0) > 0;
+  return active.has(id);
+}
+
+/** When the oldest restart still running for `id` began. */
+export function appRestartStartedAt(id: string) {
+  return active.get(id)?.startedAt;
 }
 
 export function onAppRestarted(listener: (id: string) => void) {
@@ -15,15 +20,33 @@ export function onAppRestarted(listener: (id: string) => void) {
 }
 
 export async function trackAppRestart<T>(id: string, run: () => Promise<T>): Promise<T> {
-  active.set(id, (active.get(id) ?? 0) + 1);
+  const entry = active.get(id);
+  active.set(id, { count: (entry?.count ?? 0) + 1, startedAt: entry?.startedAt ?? Date.now() });
   try {
     return await run();
   } finally {
-    const left = (active.get(id) ?? 1) - 1;
-    if (left > 0) active.set(id, left);
+    const left = active.get(id);
+    if (left && left.count > 1) active.set(id, { ...left, count: left.count - 1 });
     else {
       active.delete(id);
       for (const listener of listeners) listener(id);
     }
   }
+}
+
+// The mounted launcher owns each open app's reload (edition, tab and frames); agent tools reach it here.
+let reloader: ((id: string) => Promise<void>) | null = null;
+
+export function handleAppReloads(run: (id: string) => Promise<void>) {
+  reloader = run;
+  return () => {
+    if (reloader === run) reloader = null;
+  };
+}
+
+/** False when no launcher is mounted here, so no open app could reload. */
+export async function reloadApp(id: string) {
+  if (!reloader) return false;
+  await reloader(id);
+  return true;
 }

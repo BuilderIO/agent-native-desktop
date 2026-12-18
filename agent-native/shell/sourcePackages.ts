@@ -53,8 +53,24 @@ import designcraftSizeCover from "../mods/designcraft/designcraft-size-cover/mod
 import designcraftWeighCopies from "../mods/designcraft/designcraft-weigh-copies/mod.json" with { type: "json" };
 import cadcraftTotalPaths from "../mods/cadcraft/cadcraft-total-paths/mod.json" with { type: "json" };
 import cadcraftGroupCircles from "../mods/cadcraft/cadcraft-group-circles/mod.json" with { type: "json" };
+import filmcraftCopyChapters from "../mods/filmcraft/filmcraft-copy-chapters/mod.json" with { type: "json" };
+import filmcraftZoomClicks from "../mods/filmcraft/filmcraft-zoom-clicks/mod.json" with { type: "json" };
+import soundcraftSelectAlternates from "../mods/soundcraft/soundcraft-select-alternates/mod.json" with { type: "json" };
+import soundcraftStrumChords from "../mods/soundcraft/soundcraft-strum-chords/mod.json" with { type: "json" };
+import materialcraftFindDeadEnds from "../mods/materialcraft/materialcraft-find-dead-ends/mod.json" with { type: "json" };
+import materialcraftTraceImpact from "../mods/materialcraft/materialcraft-trace-impact/mod.json" with { type: "json" };
+import effectcraftFindGaps from "../mods/effectcraft/effectcraft-find-gaps/mod.json" with { type: "json" };
+import effectcraftFindBusyFrames from "../mods/effectcraft/effectcraft-find-busy-frames/mod.json" with { type: "json" };
 import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
 import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
+import notecraftShowBacklinks from "../mods/notecraft/notecraft-show-backlinks/mod.json" with { type: "json" };
+import notecraftFindBrokenLinks from "../mods/notecraft/notecraft-find-broken-links/mod.json" with { type: "json" };
+import mailcraftSplitInbox from "../mods/mailcraft/mailcraft-split-inbox/mod.json" with { type: "json" };
+import mailcraftCheckAudience from "../mods/mailcraft/mailcraft-check-audience/mod.json" with { type: "json" };
+import vectorcraftCompareGaps from "../mods/vectorcraft/vectorcraft-compare-gaps/mod.json" with { type: "json" };
+import vectorcraftFlagFractionalEdges from "../mods/vectorcraft/vectorcraft-flag-fractional-edges/mod.json" with { type: "json" };
+import lightcraftFocusPeaking from "../mods/lightcraft/lightcraft-focus-peaking/mod.json" with { type: "json" };
+import lightcraftBlinkCompare from "../mods/lightcraft/lightcraft-blink-compare/mod.json" with { type: "json" };
 import solidcraftCheckBedFit from "../mods/solidcraft/solidcraft-check-bed-fit/mod.json" with { type: "json" };
 import solidcraftCompareBlanks from "../mods/solidcraft/solidcraft-compare-blanks/mod.json" with { type: "json" };
 import texturecraftCheckSeams from "../mods/texturecraft/texturecraft-check-seams/mod.json" with { type: "json" };
@@ -83,6 +99,8 @@ import excalidrawTidyDiagram from "../mods/excalidraw/excalidraw-tidy-diagram/mo
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
 import superProductivityQuickCapture from "../mods/super-productivity/super-productivity-quick-capture/mod.json" with { type: "json" };
+import jspaintMirrorBrush from "../mods/jspaint/jspaint-mirror-brush/mod.json" with { type: "json" };
+import jspaintTilePreview from "../mods/jspaint/jspaint-tile-preview/mod.json" with { type: "json" };
 import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
@@ -329,6 +347,38 @@ export const sourcePackages = {
     manifest: cadcraftGroupCircles,
     patchId: "794e9d3d018ee83fd131ac85d918052ae85d3eee288cbfa7ee36fb6eddbc2edc",
   },
+  "filmcraft-copy-chapters": {
+    manifest: filmcraftCopyChapters,
+    patchId: "8f3a623124e53d34c31b833055b0850e5de408ad8deb1f28e28f5e7e75536c7c",
+  },
+  "filmcraft-zoom-clicks": {
+    manifest: filmcraftZoomClicks,
+    patchId: "4eb35635e449b748167be4f4e5dbbb6d1717577dd2e541c8826e665888233a3d",
+  },
+  "soundcraft-select-alternates": {
+    manifest: soundcraftSelectAlternates,
+    patchId: "4f4f89a4cbe80a474e3fcd7d2519360cd879b10b193cb1c1113c12e70f2abf55",
+  },
+  "soundcraft-strum-chords": {
+    manifest: soundcraftStrumChords,
+    patchId: "1dc3c7cb7908366c673ef48a502ec48ca2cef7e19cbac5b37c35dd5bfb6944ee",
+  },
+  "materialcraft-find-dead-ends": {
+    manifest: materialcraftFindDeadEnds,
+    patchId: "ebd93f2c02d8f9622b827c4741bf593e4d9d29cc97b95df32f6fd3e0476eb839",
+  },
+  "materialcraft-trace-impact": {
+    manifest: materialcraftTraceImpact,
+    patchId: "a6516dd345293e7bdda71b0c26097d2a898f8dcad71329c5f503a24106f4373a",
+  },
+  "effectcraft-find-gaps": {
+    manifest: effectcraftFindGaps,
+    patchId: "e803fd92dc214affaa75a4b1baf7257ee5d4f6bcc5919dadb505352b5f1d7a3b",
+  },
+  "effectcraft-find-busy-frames": {
+    manifest: effectcraftFindBusyFrames,
+    patchId: "752ad58f46e650d27a911345a833beca870d80ffaab7c9062aec3858d8f7eaec",
+  },
   "gridcraft-unpivot-columns": {
     manifest: gridcraftUnpivotColumns,
     patchId: "26836960c1b3d22deda351f6b32181a716a0d8592a1ae565b5ff9c40a72a76bc",
@@ -336,6 +386,38 @@ export const sourcePackages = {
   "gridcraft-compare-sheets": {
     manifest: gridcraftCompareSheets,
     patchId: "ecf5efba5565c7a1ca232ca3e2f9e58a253f835ecaabc9f16d6d6a4f6e5d6376",
+  },
+  "notecraft-show-backlinks": {
+    manifest: notecraftShowBacklinks,
+    patchId: "62e4d21ea55fb05a1c07c34b884d2d1232b49c37595cb99890cb9220412bf15f",
+  },
+  "notecraft-find-broken-links": {
+    manifest: notecraftFindBrokenLinks,
+    patchId: "4916df6043c5dc2fc48c6898e540caabbedd4cb9d950f838310078ba67d0cf75",
+  },
+  "mailcraft-split-inbox": {
+    manifest: mailcraftSplitInbox,
+    patchId: "d1289fb176461c0d4f8b5b618154fd2592e23b23d40b21d198fb124f4ab508ea",
+  },
+  "mailcraft-check-audience": {
+    manifest: mailcraftCheckAudience,
+    patchId: "be4b805c0934307f5affab6c80afb87e9755dc55b4d0102690f990f473171e24",
+  },
+  "vectorcraft-compare-gaps": {
+    manifest: vectorcraftCompareGaps,
+    patchId: "634aa3797c7c1f51448a55bc040df9dcce5d41d7acdc2757aa5a27eda3146c08",
+  },
+  "vectorcraft-flag-fractional-edges": {
+    manifest: vectorcraftFlagFractionalEdges,
+    patchId: "3c863ed767d9cd2503b8c6209eb0a0592dd0d6377f797529ecf85e146eb9b5bf",
+  },
+  "lightcraft-focus-peaking": {
+    manifest: lightcraftFocusPeaking,
+    patchId: "626ca74dcf678de137c876b5c301abd1c59b538c6fda2df5235e9f5749ad26d3",
+  },
+  "lightcraft-blink-compare": {
+    manifest: lightcraftBlinkCompare,
+    patchId: "6c59f6b81c89948ec8aef6a83b0b8e6f4ad43c13f15d2cd37a57c2f3498c927c",
   },
   "solidcraft-check-bed-fit": {
     manifest: solidcraftCheckBedFit,
@@ -468,6 +550,14 @@ export const sourcePackages = {
   "super-productivity-quick-capture": {
     manifest: superProductivityQuickCapture,
     patchId: "8bedc0ce1074adf9db6072c6a30958265efbd24b3db55759dc279406ce7d0d44",
+  },
+  "jspaint-mirror-brush": {
+    manifest: jspaintMirrorBrush,
+    patchId: "7d3936b20e5479b3710302a0e153188d7943b8db88ea864b8dd6a519e9fc4357",
+  },
+  "jspaint-tile-preview": {
+    manifest: jspaintTilePreview,
+    patchId: "5c117be2ea20f9b1a69d83bf1aefb9b0481fd101d7285be945ffc7030e75a681",
   },
   "last-project": {
     manifest: lastProject,

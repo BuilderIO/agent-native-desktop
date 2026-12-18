@@ -8,6 +8,7 @@ import type { LocalWebEditState, LocalWebModState } from "./localWebClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
 import type { NativeExternalAppStatus } from "./nativeExternalClient";
+import type { NativeReloadStatus } from "./nativeReloadClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
 
@@ -108,7 +109,7 @@ export type SourceStatus = {
   buildStartedAt?: number;
   coldBuild?: boolean;
   lastBuild?: {
-    outcome: "succeeded" | "failed";
+    outcome: "succeeded" | "failed" | "cancelled";
     durationMs: number;
     message?: string;
   };
@@ -146,6 +147,7 @@ type Request = {
     | "reviewedApply"
     | "updates"
     | "localList"
+    | "cliOpen"
     | "localWorkspace"
     | "localPreview"
     | "localOpen"
@@ -197,6 +199,7 @@ type Request = {
     | "editorCheckpoints"
     | "editorCheckpointSave"
     | "editorCheckpointRestore"
+    | "editorEnsureOriginal"
     | "editorViewOriginal"
     | "editorUpgrade"
     | "editorShare"
@@ -232,6 +235,7 @@ type Request = {
     | "dock"
     | "shortcut"
     | "desktopShortcut"
+    | "macAppPin"
     | "macAppStatus"
     | "macAppInstall"
     | "macAppRemove"
@@ -303,6 +307,9 @@ type Request = {
     | "nativeExternalStatus"
     | "nativeExternalInstall"
     | "nativeExternalLaunch"
+    | "nativeReloadStatus"
+    | "nativeReload"
+    | "nativeReloadAuto"
     | "nativeExternalSetMod"
     | "nativeExternalPrepareEdit"
     | "nativeExternalRollbackEdit"
@@ -434,7 +441,9 @@ type Reply = Partial<SourceStatus> & {
   nextPage?: boolean;
   id?: string;
   name?: string;
+  opened?: boolean;
   apps?: Array<{
+    cliMods?: readonly { id: string; name: string }[];
     id: string;
     name: string;
     updatedAt: number;
@@ -478,6 +487,7 @@ type Reply = Partial<SourceStatus> & {
   dbeaverResult?: Record<string, unknown>;
   ghosttyPrompt?: string | null;
   nativeExternal?: NativeExternalAppStatus;
+  nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";

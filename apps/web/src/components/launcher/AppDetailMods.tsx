@@ -5,12 +5,11 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
-import { ModCard, ModCollection } from "./ModCard";
+import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
@@ -26,6 +25,7 @@ import {
 } from "./ReviewedAction";
 import {
   canLaunch,
+  usesLocalWeb,
   canMatchTheme,
   isNativeApp,
   localPackage,
@@ -90,15 +90,26 @@ function ReviewedCards({
       {!children && !items.length && !mods.error && !mods.loading && (
         <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>
       )}
-      <div className="grid gap-x-6 gap-y-7 empty:hidden @2xl:grid-cols-2">
-        {items.map((item) => (
-          <ReviewedCard key={item.id} item={item} mods={mods} />
-        ))}
-        {children}
-      </div>
+      <ModGrid
+        items={[
+          ...items.map((item) => ({
+            key: item.id,
+            promo: isPromoTile(reviewedCardProps(item)),
+            node: <ReviewedCard item={item} mods={mods} />,
+          })),
+          ...(children ? [{ key: "included", promo: false, node: children }] : []),
+        ]}
+      />
       <ReviewedGroupUndo controller={mods} appId={app.id} />
     </>
   );
+}
+
+function reviewedCardProps(item: ReviewedMod) {
+  return {
+    promoId: sidebarListing(item).promoId,
+    compact: item.installed || isPending(item) || !!item.reopenRequired,
+  };
 }
 
 export function ReviewedCard({ item, mods }: { item: ReviewedMod; mods: ReviewedMods }) {
@@ -110,7 +121,7 @@ export function ReviewedCard({ item, mods }: { item: ReviewedMod; mods: Reviewed
       summary={listing.summary}
       appId={item.appId}
       promoId={listing.promoId}
-      compact={item.installed || isPending(item) || !!item.reopenRequired}
+      compact={reviewedCardProps(item).compact}
       action={<ReviewedAction item={item} controller={mods} />}
       setupNote={setupNote}
     >
@@ -158,7 +169,7 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
   }
 
   if (
-    (isLocalWebId(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") &&
+    (usesLocalWeb(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") &&
     canLaunch(app)
   )
     return <LocalWebDetailMods appId={app.id} />;

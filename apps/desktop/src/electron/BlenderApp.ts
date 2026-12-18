@@ -687,5 +687,8 @@ export function createBlenderApp(
     setMod,
     action,
     remove,
+    runningPid: async () => (await readBridgeDescriptor())?.pid,
+    /** Changes when the add-on is switched, which Blender loads only at start. */
+    reloadFingerprint: async () => String((await readState()).modEnabled),
   };
 }

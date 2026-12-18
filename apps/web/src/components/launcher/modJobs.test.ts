@@ -673,7 +673,7 @@ it("derives failure recovery copy from whether a repair chat owns recovery", () 
     "This conflicts with another change",
   );
   expect(modFailureMessage("conflict", undefined, { hasChat: false })).toContain(
-    "Retry to resolve",
+    "Retry to have an agent combine them",
   );
   expect(modFailureMessage("operation-unavailable", undefined, { hasChat: false })).toBe(
     "This change can no longer be undone.",

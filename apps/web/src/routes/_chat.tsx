@@ -59,6 +59,7 @@ import {
   useLauncherThreads,
   type LauncherTabKey,
 } from "~/launcherThreadTabs";
+import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { readLauncherPreview, useLauncherPreview } from "~/lib/appLauncher";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { handleAppShortcutOpen } from "~/lib/appShortcutOpen";
@@ -304,7 +305,10 @@ function ChatRouteLayout() {
       ))
       ? workspaceApp
       : null;
-  const showWorkspacePicker = launcher && !!visibleWorkspaceApp && !modalOpen && pickerOpen;
+  const showWorkspacePicker =
+    launcher && pickerOpen && !modalOpen && (!!visibleWorkspaceApp || (!!shownTarget && !active));
+  const paneVisible = (!!visibleWorkspaceApp && !modalOpen) || showWorkspacePicker;
+  const besideChat = paneVisible && (!visibleWorkspaceApp || appMode === "panel");
   // Per-app chats: a draft carries its app until it becomes a thread; a thread carries it for good.
   const chatOriginApp =
     useComposerDraftStore((store) =>
@@ -654,24 +658,18 @@ function ChatRouteLayout() {
             <div
               // The chat pane beside an app keys its composer gaps to its own width (index.css), so
               // a narrow side pane never inherits the wide-window padding.
-              data-app-split-chat={
-                visibleWorkspaceApp && !modalOpen && appMode === "panel" ? "true" : undefined
-              }
+              data-app-split-chat={besideChat ? "true" : undefined}
               // The app this draft/thread belongs to, so the layout and QA can see it without guessing.
               data-chat-origin-app={chatOriginApp ?? undefined}
               className={
-                visibleWorkspaceApp && !modalOpen
-                  ? appMode === "panel"
-                    ? "w-[31%] min-w-0 shrink"
-                    : "hidden"
-                  : "w-full min-w-0"
+                paneVisible ? (besideChat ? "w-[31%] min-w-0 shrink" : "hidden") : "w-full min-w-0"
               }
             >
               {shownTarget ? (
                 <ThreadRouteView
                   target={shownTarget}
                   background={modalOpen || (!!visibleWorkspaceApp && appMode === "fullPage")}
-                  compactComposer={!!visibleWorkspaceApp && appMode === "panel"}
+                  compactComposer={besideChat}
                 />
               ) : modalOpen ? (
                 <SidebarInset className="h-dvh" />
@@ -681,22 +679,25 @@ function ChatRouteLayout() {
             </div>
             <div
               className={
-                visibleWorkspaceApp && !modalOpen
-                  ? appMode === "panel"
+                paneVisible
+                  ? besideChat
                     ? launcher
                       ? "relative flex h-full min-w-0 flex-1 flex-col border-l border-border"
                       : "relative flex h-full min-w-[770px] flex-1 flex-col border-l border-border"
                     : "relative flex h-full min-w-0 flex-1 flex-col"
                   : "pointer-events-none absolute inset-0 flex flex-col overflow-hidden opacity-0"
               }
-              inert={!visibleWorkspaceApp || modalOpen}
+              inert={!paneVisible}
             >
               {/* The right-pane header: app tabs, "+", Mods and the pane close. Library editors mount their own in LauncherSurface, never both. */}
-              {launcher && visibleWorkspaceApp && !modalOpen ? <LauncherTabs /> : null}
+              {launcher && paneVisible ? <LauncherTabs /> : null}
               <div className="relative min-h-0 flex-1">
                 {showWorkspacePicker ? (
                   <div className="absolute inset-0 z-10 bg-background">
-                    <AppPanePicker onDismiss={() => setPickerOpen(false)} />
+                    <AppPanePicker
+                      appsOnly={!visibleWorkspaceApp}
+                      onDismiss={() => setPickerOpen(false)}
+                    />
                   </div>
                 ) : null}
                 <WorkspaceAppHost
@@ -783,7 +784,8 @@ function handleThreadRouteSelection(
     return;
   }
   const key = target ? (threadAppKeyForRoute(target) ?? threadRouteTargetKey(target)) : null;
-  if (threadSelection.current === key) return;
+  const previous = threadSelection.current;
+  if (previous === key) return;
   if (key) threadSelection.fromHome = null;
   threadSelection.current = key;
   threadSelection.restore = null;
@@ -816,6 +818,12 @@ function handleThreadRouteSelection(
     if (!local) {
       if (saved || launchTab(key)) threadSelection.restore = key;
       restoreThreadTab(key, null, true);
+      return;
+    }
+    // Sibling chats share the live pane, including an open picker and unsaved editor state.
+    if (previous && chatTabsFor(useChatSidebarTabs.getState().groups, previous).includes(key)) {
+      const pane = useLauncherThreads.getState().get(previous);
+      if (pane) visitThreadTabs(key, { ...pane, chat: true });
       return;
     }
     const tab = saved ? saved.active : launchTab(key);

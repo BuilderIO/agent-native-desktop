@@ -143,8 +143,11 @@ it("finishes only the requested Get from its own chat after switching, preservin
   const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("setup") };
   const other = { ...thread, threadId: ThreadId.make("writing") };
   const drafts = useComposerDraftStore.getState();
-  const background = (ref: typeof thread, app = "opendaw", action: "get" | "open" = "get") =>
-    acquireFromChat(ref, app, action, () => false);
+  const background = (
+    ref: typeof thread,
+    app = "opendaw",
+    action: "get" | "open" | "pin_to_dock" = "get",
+  ) => acquireFromChat(ref, app, action, () => false);
   createThread.mockResolvedValue(thread);
   source.mockResolvedValue({ saved: true });
   await using screen = await render(<View id="opendaw" />);
@@ -159,6 +162,7 @@ it("finishes only the requested Get from its own chat after switching, preservin
       background({ ...thread, environmentId: EnvironmentId.make("remote") }),
       background(thread, "pireel"),
       background(thread, "opendaw", "open"),
+      background(thread, "opendaw", "pin_to_dock"),
     ]))
       expect(result.status).toBe("unavailable");
     expect(source).not.toHaveBeenCalled();

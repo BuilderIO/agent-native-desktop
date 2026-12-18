@@ -1,0 +1,155 @@
+// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- Exercise real private app folders, the token gateway and the page scripts in a disposable context.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeVM from "node:vm";
+import { expect, it } from "vite-plus/test";
+import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
+import { createStaticEditor, editorFile } from "./staticRuntime.ts";
+import { connectEditor, staticEditors } from "./staticEditors.ts";
+import { diagramKeys, joinOptions, missingIndexes, mods as drawdb } from "./drawdbMods.ts";
+import { indexedEdges, mods as mermaid } from "./mermaidMods.ts";
+import { markdownTable, mods as stackedit } from "./stackeditMods.ts";
+
+const tables = ["customers", 'order"s', "items", "regions"].map((name, id) => ({
+  id,
+  name,
+  fields: ["id", "region", "customer"].map((name, id) => ({ name, id, primary: id === 0 })),
+}));
+const relationships = [
+  {
+    startTableId: 1,
+    endTableId: 0,
+    fields: [
+      { startFieldId: 2, endFieldId: 0 },
+      { startFieldId: 1, endFieldId: 1 },
+    ],
+  },
+  { startTableId: 2, endTableId: 1, startFieldId: 2, endFieldId: 0 },
+];
+const diagram = { tables, relationships, database: "postgresql" };
+
+it("quotes identifiers, preserves composite column order and joins in either direction", () => {
+  const keys = diagramKeys(diagram);
+  expect(joinOptions(keys, tables[0]!, tables[2]!, "postgresql")).toEqual([
+    'FROM "customers"\nJOIN "order""s"\n  ON "order""s"."customer" = "customers"."id" AND "order""s"."region" = "customers"."region"\nJOIN "items"\n  ON "items"."customer" = "order""s"."id"',
+  ]);
+  expect(joinOptions(keys, tables[2]!, tables[0]!, "mysql")[0]).toContain("JOIN `customers`");
+  expect(joinOptions(keys, tables[0]!, tables[3]!, "mysql")).toEqual([]);
+});
+it("returns every tied shortest path, including parallel foreign keys, without walking cycles", () => {
+  const keys = diagramKeys({
+    ...diagram,
+    relationships: [
+      ...relationships,
+      { startTableId: 1, endTableId: 0, startFieldId: 1, endFieldId: 0 },
+      { startTableId: 0, endTableId: 3, startFieldId: 1, endFieldId: 0 },
+      { startTableId: 2, endTableId: 3, startFieldId: 1, endFieldId: 0 },
+    ],
+  });
+  expect(new Set(joinOptions(keys, tables[0]!, tables[2]!, "postgresql")).size).toBe(3);
+  expect(joinOptions(keys, tables[1]!, tables[2]!, "postgresql")).toHaveLength(1);
+});
+it("checks ordered prefixes, primary keys, single-column uniqueness and composite unique indexes", () => {
+  const [multi, single] = diagramKeys(diagram);
+  const check = (fields: string[]) =>
+    missingIndexes([{ ...multi!, child: { ...multi!.child, indices: [{ fields }] } }]);
+  expect(check(["customer", "region", "id"])).toHaveLength(0);
+  expect(check(["region", "customer"])).toHaveLength(1);
+  expect(check(["id", "customer", "region"])).toHaveLength(1);
+  expect(check(["customer"])).toHaveLength(1);
+  expect(
+    missingIndexes([
+      {
+        ...multi!,
+        child: { ...multi!.child, uniqueConstraints: [{ fields: ["customer", "region"] }] },
+      },
+    ]),
+  ).toHaveLength(0);
+  expect(missingIndexes([{ ...single!, columns: ["id"] }])).toHaveLength(0);
+  expect(
+    missingIndexes([
+      {
+        ...single!,
+        child: { ...single!.child, fields: [{ id: 2, name: "customer", unique: true }] },
+      },
+    ]),
+  ).toHaveLength(0);
+  expect(diagramKeys({ ...diagram, tables: [] })).toEqual([]);
+});
+
+it("converts spreadsheet quoting, escaped pipes, markup, line breaks and empty cells", () => {
+  expect(markdownTable('Name\tNote\r\n"One | two"\t"First\n""second"""\r\n<abc>\t\r\n')).toBe(
+    '| Name | Note |\n| --- | --- |\n| One \\| two | First<br>"second" |\n| &lt;abc&gt; |  |',
+  );
+  for (const input of ["abc", "a\tb", "a\tb\nc", 'a\tb\n"x\ty', "\t\n\ttext"])
+    expect(markdownTable(input)).toBeUndefined();
+});
+
+it("orders parsed edges by source even when the renderer reorders a chain and refuses incomplete data", () => {
+  const refs = new Map([
+    ["A>B", { start: 10, end: 17 }],
+    ["B>C", { start: 16, end: 23 }],
+    ["C>A", { start: 24, end: 29 }],
+  ]);
+  const ordered = indexedEdges(["C>A", "B>C", "A>B"], (id) => refs.get(id));
+  expect(ordered.map((e) => e.edge)).toEqual(["A>B", "B>C", "C>A"]);
+  expect(indexedEdges(["A>B", "unknown"], (id) => refs.get(id))).toEqual([]);
+});
+
+it.each(staticEditors)(
+  "keeps $name local with exact build hooks and independent, reversible mod choices",
+  async (editor) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-"));
+    const catalog = { drawdb, mermaid, stackedit }[editor.id];
+    const app = createStaticEditor(editor, root.path);
+    const bundle = editor.hooks.map(([anchor]) => anchor).join("\n");
+    expect(() => connectEditor(editor, bundle + bundle)).toThrow("Unexpected editor build");
+    expect(() => connectEditor(editor, "unknown release")).toThrow("Unexpected editor build");
+    const file = NodePath.join(root.path, editor.bundle);
+    await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+    await NodeFSP.writeFile(file, bundle);
+    await NodeFSP.writeFile(NodePath.join(root.path, editor.page), "<html><head></head></html>");
+    await NodeFSP.writeFile(NodePath.join(root.path, "sw.js"), "old service worker");
+    await expect(app.setMod("unknown", true)).rejects.toThrow("Unknown mod");
+    for (const mask of [0, 1, 3, 2, 0]) {
+      for (const [i, m] of catalog.entries()) await app.setMod(m.id, Boolean(mask & (1 << i)));
+      const saved = await createStaticEditor(editor, root.path).mods();
+      const active = catalog.filter((m, i) => saved[i]?.id === m.id && saved[i].enabled);
+      const token = "fixture-launch";
+      const gateway = await startLocalWebGateway({
+        token,
+        mods: () => active,
+        staticFile: (path) => editorFile(editor, root.path, path, !!active.length),
+      });
+      try {
+        const get = (path: string) =>
+          fetch(gateway.origin + path, { headers: { [LOCAL_WEB_TOKEN_HEADER]: token } });
+        expect((await fetch(gateway.origin + editor.path)).status).toBe(403);
+        expect((await get("/sw.js")).status).toBe(404);
+        expect((await get("/..%2Fmods.json")).status).toBe(404);
+        const html = await (await get(editor.path)).text();
+        const js = await (await get("/" + editor.bundle)).text();
+        expect(js).toBe(mask ? connectEditor(editor, bundle) : bundle);
+        for (const [i, mod] of catalog.entries()) {
+          const enabled = Boolean(mask & (1 << i));
+          const asset = "/__local-web/" + mod.id + ".js";
+          expect(html.includes(asset)).toBe(enabled);
+          const response = await get(asset);
+          expect(response.status).toBe(enabled ? 200 : 404);
+          if (enabled)
+            new NodeVM.Script(await response.text()).runInNewContext({
+              window: { addEventListener() {} },
+              document: { addEventListener() {} },
+            });
+        }
+      } finally {
+        await gateway.close();
+      }
+    }
+    const profile = NodePath.join(root.path, "web");
+    await NodeFSP.mkdir(profile);
+    await app.tab.remove();
+    expect((await NodeFSP.stat(profile)).isDirectory()).toBe(true);
+  },
+);

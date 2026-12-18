@@ -105,7 +105,7 @@ it("opens the requested app's page once, then returns to Discover", async () => 
 });
 
 function Gate({ enabled = true }: { readonly enabled?: boolean }) {
-  return useStorePreview(enabled) ? <StorePreview /> : <output>No preview</output>;
+  return useStorePreview(enabled).showStorePreview ? <StorePreview /> : <output>No preview</output>;
 }
 
 it("shows with only the bundled apps, steps aside after the first install and returns after the last is removed", async () => {
