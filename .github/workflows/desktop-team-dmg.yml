@@ -32,30 +32,7 @@ permissions:
   contents: read
 
 jobs:
-  catalog:
-    runs-on: ubuntu-24.04
-    outputs:
-      apps: ${{ steps.editors.outputs.apps }}
-    steps:
-      - &editor-checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            agent-native/mods
-            agent-native/shell
-      - &editor-node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: "24"
-          package-manager-cache: false
-      - id: editors
-        run: |
-          apps=$(bash agent-native/mods/build.sh --list)
-          echo "apps=$apps" >> "$GITHUB_OUTPUT"
-
   editors:
-    needs: catalog
     concurrency: desktop-editor-${{ github.ref }}-${{ matrix.app }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
@@ -64,38 +41,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.catalog.outputs.apps) }}
+        app: [figcraft, photocraft]
     steps:
-      - *editor-checkout
-      - *editor-node
-      - id: pins
-        env:
-          APP: ${{ matrix.app }}
-        run: |
-          key=$(bash agent-native/mods/build.sh "$APP" --cache-key)
-          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: agent-native/mods
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: dist
         with:
           path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
-          key: editor-v2-${{ matrix.app }}-${{ steps.pins.outputs.key }}-${{ hashFiles('agent-native/mods/build.sh', format('agent-native/mods/{0}/*.patch', matrix.app)) }}
+          key: editor-v1-${{ matrix.app }}-${{ hashFiles('agent-native/mods/build.sh', format('agent-native/mods/{0}/*.patch', matrix.app)) }}
       - if: steps.dist.outputs.cache-hit != 'true'
         run: rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
       - if: steps.dist.outputs.cache-hit != 'true'
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
-          APP: ${{ matrix.app }}
-        run: bash agent-native/mods/build.sh "$APP"
+        run: bash agent-native/mods/build.sh "${{ matrix.app }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: editor-${{ matrix.app }}
-          path: apps/desktop/prod-resources/editor-defaults
+          path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
           if-no-files-found: error
           retention-days: 1
 
   arm64:
     name: dmg (arm64)
-    needs: [catalog, editors]
+    needs: editors
     concurrency: desktop-arm64-${{ github.ref }}
     permissions: &build-permissions
       contents: read
@@ -259,9 +231,12 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: editor-*
-          merge-multiple: true
-          path: apps/desktop/prod-resources/editor-defaults
+          name: editor-figcraft
+          path: apps/desktop/prod-resources/editor-defaults/figcraft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: editor-photocraft
+          path: apps/desktop/prod-resources/editor-defaults/photocraft
       - name: Build DMG
         shell: bash
         env:
@@ -305,8 +280,6 @@ jobs:
           xcrun stapler staple "$dmg"
 
       - name: Verify what a teammate receives
-        env:
-          EDITORS: ${{ join(fromJSON(needs.catalog.outputs.apps), ' ') }}
         if: steps.signing.outputs.signed == 'true'
         shell: bash
         run: |
@@ -321,15 +294,13 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           # Validate the files the installed app reads outside app.asar, including hashed chunks.
           resources="$app/Contents/Resources"
-          for editor in $EDITORS; do
+          for editor in figcraft photocraft; do
             mods="$resources/editor-mods/$editor"
             dist="$resources/editor-defaults/$editor"
+            test -s "$mods/001-native.patch"
             test -s "$dist/index.html"
-            for wasm in "$dist"/*.wasm; do test -s "$wasm"; done
-            if [[ "$editor" == figcraft || "$editor" == photocraft ]]; then
-              test -s "$mods/001-native.patch"
-              test -s "$dist/agent-native.js"
-            fi
+            test -s "$dist/agent-native.js"
+            test -s "$dist"/*.wasm
             diff -rq "agent-native/mods/$editor" "$mods"
             diff -rq "apps/desktop/prod-resources/editor-defaults/$editor" "$dist"
           done
@@ -389,7 +360,7 @@ jobs:
   intel:
     name: dmg (x64)
     if: ${{ !inputs.background_proof }}
-    needs: [catalog, editors]
+    needs: editors
     concurrency: desktop-x64-${{ github.ref }}
     permissions: *build-permissions
     outputs: *build-outputs
@@ -633,9 +604,12 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: editor-*
-          merge-multiple: true
-          path: apps/desktop/prod-resources/editor-defaults
+          name: editor-figcraft
+          path: apps/desktop/prod-resources/editor-defaults/figcraft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: editor-photocraft
+          path: apps/desktop/prod-resources/editor-defaults/photocraft
 
       # No T3CODE_DESKTOP_UPDATE_REPOSITORY: Linux has no update feed yet, so the app reports
       # updates as unavailable and electron-builder keeps its versioned file name.
