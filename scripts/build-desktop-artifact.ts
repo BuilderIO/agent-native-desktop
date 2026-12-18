@@ -1018,7 +1018,6 @@ export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 const editorResources = [
   { from: MOD_AUTHORING_SKILL_DIR, to: MOD_AUTHORING_SKILL_DIR },
   { from: "agent-native/mods", to: "editor-mods" },
-  { from: "apps/desktop/prod-resources/editor-defaults", to: "editor-defaults" },
 ] as const;
 type EditorResource = (typeof editorResources)[number];
 
@@ -1030,6 +1029,9 @@ const macConnector = {
 
 export const DESKTOP_FILE_EXCLUSIONS = [
   `!${macConnector.from}`,
+  // Exclude stale local builds as well as the release workflow's standalone editor downloads.
+  "!apps/desktop/prod-resources/editor-defaults",
+  "!apps/desktop/prod-resources/editor-defaults/**/*",
   ...editorResources.flatMap(({ from }) => [`!${from}`, `!${from}/**/*`]),
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
   "!**/node_modules/@cursor/sdk-*/**/*",
@@ -2975,7 +2977,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     // Disable smart unpack so native packages' JS/metadata stay archived and avoid slowing NSIS with loose files.
     ...(platform === "win"
       ? { asar: { smartUnpack: false }, asarUnpack: [WINDOWS_NATIVE_ASAR_UNPACK_GLOB] }
-      : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
+      : {
+          asarUnpack: [
+            "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
+            // Independent ZIP entries let the Mac updater reuse these assets across ASAR changes.
+            ...(platform === "mac"
+              ? ["apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}"]
+              : []),
+          ],
+        }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
       ...stagedEditors,
