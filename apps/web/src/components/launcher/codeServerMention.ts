@@ -163,7 +163,12 @@ export function readCodeTheme(selection: string) {
   }
 }
 
-export function readCodeDraft(selection: string) {
+export interface CodeReview {
+  readonly requestId: string;
+  readonly provider: "Claude" | "ChatGPT";
+}
+
+export function readCodeDraft(selection: string, review = false) {
   try {
     const draft: unknown = JSON.parse(selection);
     if (
@@ -184,17 +189,51 @@ export function readCodeDraft(selection: string) {
       !code.trim()
     )
       return;
-    return { location, question, code };
+    let route: CodeReview | undefined;
+    if (review) {
+      if (
+        !("requestId" in draft) ||
+        typeof draft.requestId !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(draft.requestId) ||
+        !("provider" in draft) ||
+        (draft.provider !== "Claude" && draft.provider !== "ChatGPT")
+      )
+        return;
+      route = { requestId: draft.requestId, provider: draft.provider };
+    }
+    return { location, question, code, route };
   } catch {
     return;
   }
 }
 
-export function withCodeSelection(question: string, context?: { location: string; code: string }) {
+// Only an unambiguous complete block is a proposal. Plain text, tool output and
+// multiple alternatives remain in chat.
+export function reviewReplacement(answer: string) {
+  const block = /^(`{3,})[^\r\n`]*\r?\n([\s\S]*?)\r?\n\1$/.exec(answer.trim());
+  if (!block || !block[2]?.trim() || /^\s*`{3,}/m.test(block[2])) return "";
+  return block[2];
+}
+
+export function withCodeSelection(
+  question: string,
+  context?: { location: string; code: string; route?: CodeReview | undefined },
+) {
   if (!context) return question;
   const fence = markdownFence(context.code);
   return (
-    question.trim() + "\n\n" + context.location + "\n" + fence + "\n" + context.code + "\n" + fence
+    (context.route
+      ? "Propose an edit only. Do not use tools or edit files. Return exactly one fenced code block replacing the entire excerpt, preserving indentation and removing the addressed review note.\n\n"
+      : "") +
+    question.trim() +
+    "\n\n" +
+    context.location +
+    "\n" +
+    fence +
+    "\n" +
+    context.code +
+    "\n" +
+    fence
   );
 }
 

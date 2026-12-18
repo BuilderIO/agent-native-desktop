@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
+import { reviewExtension, reviewScript } from "./codeServerRouteComments.ts";
 import { codeServerDesignMods } from "./codeServerDesign.ts";
 
 export const CODE_SERVER_VERSION = "4.150.0";
@@ -76,7 +77,20 @@ async function writeExtensionFile(path: string, data: string) {
 }
 
 // Code OSS caches contributions by the profile index. Deleting just the extension leaves a stale command.
-export async function prepareAskSelection(profile: string, enabled: boolean) {
+export function prepareAskSelection(profile: string, enabled: boolean) {
+  return prepareExtension(profile, enabled, extension, extensionScript);
+}
+
+export function prepareRouteComments(profile: string, enabled: boolean) {
+  return prepareExtension(profile, enabled, reviewExtension, reviewScript);
+}
+
+async function prepareExtension(
+  profile: string,
+  enabled: boolean,
+  extension: { publisher: string; name: string; version: string },
+  extensionScript: string,
+) {
   const extensions = NodePath.join(profile, "extensions");
   const id = extension.publisher + "." + extension.name;
   const dir = NodePath.join(extensions, id);
@@ -204,6 +218,13 @@ export const codeServer: LocalWebManifest = {
       description:
         "Copy selected code and its file name for chat from the context menu or Command Palette.",
       prepare: prepareAskSelection,
+    },
+    {
+      id: "route-comments",
+      name: "Route comments",
+      description:
+        "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
+      prepare: prepareRouteComments,
     },
     ...codeServerDesignMods,
   ],
