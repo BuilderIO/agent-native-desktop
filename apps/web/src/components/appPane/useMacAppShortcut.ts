@@ -16,7 +16,7 @@ export type MacAppSpec = {
 /** Install state and the one-click toggle for an app's own Mac app (a Dock and Spotlight shortcut). */
 export function useMacAppShortcut(spec: MacAppSpec | null) {
   const gt = useGT();
-  const [installed, setInstalled] = useState<boolean>();
+  const [installed, setInstalled] = useState<boolean | null>();
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
   if (!spec || !hasT3Shortcut) return null;
@@ -31,12 +31,15 @@ export function useMacAppShortcut(spec: MacAppSpec | null) {
       .then((reply) => reply.macApp)
       .catch(() => undefined)
       .then((status) => {
-        if (id === request.current) setInstalled(status?.supported ? status.installed : undefined);
+        if (id === request.current)
+          setInstalled(
+            status?.supported && typeof status.installed === "boolean" ? status.installed : null,
+          );
       });
   }
 
   function toggle() {
-    if (busy || installed === undefined) return;
+    if (busy || installed == null) return;
     const id = ++request.current;
     const install = !installed;
     setBusy(true);
@@ -48,12 +51,18 @@ export function useMacAppShortcut(spec: MacAppSpec | null) {
         }),
       )
       .then((reply) => {
-        if (id === request.current) setInstalled(reply.macApp?.installed);
+        const status = reply.macApp;
+        if (!status?.supported || status.installed !== install) throw new Error();
+        if (id === request.current) setInstalled(status.installed);
+        if (install)
+          toastManager.add({ type: "success", title: gt("Shortcut added to Applications") });
       })
       .catch((cause) => {
         toastManager.add({
           type: "error",
-          title: install ? gt("Could not install the Mac app") : gt("Could not remove the Mac app"),
+          title: install
+            ? gt("Could not add the Mac shortcut")
+            : gt("Could not remove the Mac shortcut"),
           description: formatLauncherError(cause, ""),
         });
       })
@@ -62,5 +71,5 @@ export function useMacAppShortcut(spec: MacAppSpec | null) {
       });
   }
 
-  return { installed, disabled: busy || installed === undefined, refresh, toggle };
+  return { installed, disabled: busy || installed == null, refresh, toggle };
 }

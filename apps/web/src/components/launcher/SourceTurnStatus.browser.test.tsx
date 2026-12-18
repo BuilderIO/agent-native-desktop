@@ -1,3 +1,5 @@
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { threadSelection } from "~/launcherThreadTabs";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { fakeTimers, render } from "../../../test/render";
@@ -79,16 +81,16 @@ it("waits for settlement and reports an empty diff after approval without invoki
   await expect.element(screen.getByText("Waiting for approval")).toBeVisible();
   expect(source).toHaveBeenCalledTimes(1);
   await screen.rerender(view("read-only"));
-  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  await expect.element(screen.getByText("No changes found.")).toBeVisible();
   expect(source).toHaveBeenCalledTimes(2);
   expect(source).toHaveBeenLastCalledWith({ action: "sourceDraft", id: "figcraft", workspace });
 });
 
 it.each([
-  ["same", "a", "a", "No new source changes. Earlier edits remain."],
-  ["new", "", "b", "Source changes detected. Review before building."],
-  ["updated", "a", "b", "Source changes detected. Review before building."],
-  ["restored", "a", "", "Earlier edits were cleared. No source changes remain."],
+  ["same", "a", "a", "Earlier edits are still here."],
+  ["new", "", "b", "Changes to FigCraft are ready."],
+  ["updated", "a", "b", "Changes to FigCraft are ready."],
+  ["restored", "a", "", "Earlier edits were cleared."],
 ])(
   "compares the actual %s draft with the submitted message",
   async (message, before, after, result) => {
@@ -111,13 +113,11 @@ it("distinguishes a failed turn with partial edits from a failed check and an un
     .mockResolvedValueOnce({ draftDigest: "b" });
   await rememberSourceDraft(workspace, "failed");
   await using screen = await render(view("failed", { failed: true }));
-  await expect
-    .element(screen.getByRole("status"))
-    .toHaveTextContent("Turn failed. Source changes detected. Review before building.");
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Couldn’t update T3 Code");
   await screen.rerender(view("error"));
-  await expect.element(screen.getByText("Could not check source changes.")).toBeVisible();
+  await expect.element(screen.getByText("Couldn’t update T3 Code")).toBeVisible();
   await screen.rerender(view("reopened"));
-  await expect.element(screen.getByText("Source edits available for review.")).toBeVisible();
+  await expect.element(screen.getByText("Changes to T3 Code are ready.")).toBeVisible();
 });
 
 it("names a rejected file in the chat and clears the warning after repair", async () => {
@@ -133,7 +133,7 @@ it("names a rejected file in the chat and clears the warning after repair", asyn
   await using screen = await render(view("unsupported"));
   await expect.element(screen.getByText(/MobileMenu\.test\.tsx\.snap/)).toBeVisible();
   await screen.rerender(view("repaired"));
-  await expect.element(screen.getByText("Source edits available for review.")).toBeVisible();
+  await expect.element(screen.getByText("Changes to Excalidraw are ready.")).toBeVisible();
   expect(screen.getByRole("status").element().textContent).not.toContain(file);
 });
 
@@ -142,12 +142,12 @@ it("ignores a late read after switching threads", async () => {
   const old = Promise.withResolvers<{ draftDigest: string }>();
   source.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ draftDigest: "" });
   await using screen = await render(view("first"));
-  await expect.element(screen.getByText("Checking source changes…")).toBeVisible();
+  await expect.element(screen.getByText("Checking changes to FigCraft…")).toBeVisible();
   await screen.rerender(view("second"));
-  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  await expect.element(screen.getByText("No changes found.")).toBeVisible();
   old.resolve({ draftDigest: "old" });
   await old.promise;
-  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  await expect.element(screen.getByText("No changes found.")).toBeVisible();
 });
 
 it("does not hold a send behind a long build or attribute a late baseline to the turn", async () => {
@@ -171,9 +171,7 @@ it("keeps source changes visible with a new or existing Store listing", async ()
   source.mockResolvedValueOnce(earlier).mockResolvedValueOnce(both);
   await rememberSourceDraft(workspace, "both");
   await using screen = await render(view("both"));
-  await expect
-    .element(screen.getByText("Source changes detected. Review before building."))
-    .toBeVisible();
+  await expect.element(screen.getByText("Changes to FigCraft are ready.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Review mod listing" }).query()).toBeNull();
   showModListing(workspace);
   await expect.element(screen.getByRole("button", { name: "Review mod listing" })).toBeVisible();
@@ -181,21 +179,19 @@ it("keeps source changes visible with a new or existing Store listing", async ()
   source.mockResolvedValue(earlier);
   await rememberSourceDraft(workspace, "unchanged");
   await screen.rerender(view("unchanged"));
-  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  await expect.element(screen.getByText("No changes found.")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Review mod listing" })).toBeVisible();
 
   source.mockRejectedValueOnce(new Error("Unavailable"));
   await rememberSourceDraft(workspace, "unknown");
   await screen.rerender(view("unknown"));
-  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  await expect.element(screen.getByText("No changes found.")).toBeVisible();
 
   await rememberSourceDraft(workspace, "partial");
   source.mockResolvedValue({ ...earlier, draftDigest: "new" });
   await screen.rerender(view("partial", { failed: true }));
   await vi.waitFor(() => {
-    expect(screen.getByRole("status").element().textContent).toContain(
-      "Turn failed. Source changes detected. Review before building.",
-    );
+    expect(screen.getByRole("status").element().textContent).toContain("Couldn’t update FigCraft");
   });
 });
 
@@ -238,7 +234,9 @@ it.each(["t3", "excalidraw"])(
     source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
     await rememberSourceDraft(workspace, "edit");
     await using screen = await render(view("edit", finished("edit")));
-    await expect.element(screen.getByText("Building preview…")).toBeVisible();
+    await expect
+      .element(screen.getByText(id === "t3" ? "Applying to T3 Code…" : "Applying to Excalidraw…"))
+      .toBeVisible();
     expect(build).toHaveBeenCalledWith(id, workspace, "edited", "edit");
     done.resolve({ applied: true, changeId: "change", owner: "edit" });
     await expect.element(screen.getByText("Installed")).toBeVisible();
@@ -254,9 +252,7 @@ it("keeps Review without building for board-only, approval-required and unknown-
   source.mockResolvedValue({ draftDigest: "earlier" });
   await rememberSourceDraft(workspace, "board");
   await using screen = await render(view("board", finished("board")));
-  await expect
-    .element(screen.getByText("No new source changes. Earlier edits remain."))
-    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
 
   source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
   await rememberSourceDraft(workspace, "strict");
@@ -264,7 +260,7 @@ it("keeps Review without building for board-only, approval-required and unknown-
   await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
 
   await screen.rerender(view("unknown", finished("unknown")));
-  await expect.element(screen.getByText("Source edits available for review.")).toBeVisible();
+  await expect.element(screen.getByText("Review changes")).toBeVisible();
   expect(build).not.toHaveBeenCalled();
 });
 
@@ -275,18 +271,56 @@ it("credits only the saving turn when a follow-up joins the first turn's build",
   source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
   await rememberSourceDraft(workspace, "first");
   await using screen = await render(view("first", finished("first")));
-  await expect.element(screen.getByText("Building preview…")).toBeVisible();
+  await expect.element(screen.getByText("Applying to FigCraft…")).toBeVisible();
 
   running.mockReturnValue(Promise.resolve("edited"));
   await rememberSourceDraft(workspace, "follow");
   await screen.rerender(view("follow", finished("follow")));
   await expect.poll(() => build.mock.calls.length).toBe(2);
-  await expect.element(screen.getByText("Building preview…")).toBeVisible();
+  await expect.element(screen.getByText("Applying to FigCraft…")).toBeVisible();
   done.resolve({ applied: true, changeId: "change", owner: "first" });
   // The follow-up saved nothing of its own, so it gets no receipt for the first turn's save.
-  await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+  await expect.element(screen.getByText("No changes found.")).toBeVisible();
   expect(screen.getByText(/Installed|Saved/).query()).toBeNull();
   expect(screen.getByText("Earlier edits remain", { exact: false }).query()).toBeNull();
   await screen.rerender(view("first", finished("first")));
   await expect.element(screen.getByText("Installed")).toBeVisible();
+});
+
+it("offers an unsent fix only in the failed build’s own chat, preserving typing", async () => {
+  using _editor = open();
+  const { turn } = finished("repair");
+  const ref = { environmentId: turn.environmentId, threadId: turn.run.threadId };
+  const store = useComposerDraftStore.getState();
+  const previous = threadSelection.current;
+  try {
+    threadSelection.current = "local:thread";
+    store.setPrompt(ref, "Keep the shortcuts");
+    source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edit" });
+    build.mockResolvedValue({ applied: false, reason: "failed", detail: "Missing icon" });
+    await rememberSourceDraft(workspace, "repair");
+    await using screen = await render(view("repair", { turn, completed: true }));
+    const review = screen.getByRole("button", { name: "Review fix request" });
+    await expect.element(review).toBeVisible();
+    threadSelection.current = "local:other";
+    await review.click();
+    expect(store.getComposerDraft(ref)?.prompt).toBe("Keep the shortcuts");
+    expect(threadSelection.current).toBe("local:other");
+    threadSelection.current = "local:thread";
+    await review.click();
+    await vi.waitFor(() =>
+      expect(JSON.stringify(store.getComposerDraft(ref)?.appViewContexts)).toContain(
+        "Missing icon",
+      ),
+    );
+    expect(store.getComposerDraft(ref)?.prompt).toMatch(
+      /^Keep the shortcuts\n\nFix the last change to FigCraft/,
+    );
+    await review.click();
+    expect(store.getComposerDraft(ref)?.appViewContexts).toHaveLength(1);
+    expect(build).toHaveBeenCalledOnce();
+  } finally {
+    threadSelection.current = previous;
+    store.setPrompt(ref, "");
+  }
 });

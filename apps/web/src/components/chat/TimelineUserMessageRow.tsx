@@ -96,6 +96,7 @@ import {
   MessageAuthorHeading,
   TimelineRowTimestamp,
 } from "./TimelineRowParts";
+import { SourceMessageTarget } from "./sourceMessageTarget";
 import { ModMatchChips } from "./ModMatchChips";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
@@ -273,6 +274,7 @@ function UserVideoAttachment({
 
 export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const source = use(SourceMessageTarget);
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   return (
@@ -282,6 +284,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
       ) : null}
       <UserMessageContent row={row} />
+      {source?.messageId === row.message.id && <div ref={(element) => source.attach(element)} />}
       <div className="flex justify-end">
         <ModMatchChips message={row.message} />
       </div>

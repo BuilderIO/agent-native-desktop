@@ -115,6 +115,7 @@ it("round-trips public mod aliases and nested details", () => {
     "excalidraw-dark",
     "last-project",
     "posthog-dense",
+    "openpencil-agent-mentions",
     "opencode-review",
     "photocraft-darkroom",
     "photocraft-comments",
