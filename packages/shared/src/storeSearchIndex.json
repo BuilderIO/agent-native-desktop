@@ -168,5 +168,7 @@
   "vectorcraft:Compare gaps": "uneven spacing | find odd gap | check equal spacing | distribute objects gap | spacing outlier row shapes | align spacing check",
   "vectorcraft:Flag fractional edges": "blurry export edges | half pixel edges | pixel perfect check | subpixel edges | pixel snapping check | export scale check",
   "lightcraft:Focus peaking": "check sharpness | in focus edges | focus assist | sharp edges overlay | photo focus check | loupe overlay",
-  "lightcraft:Blink compare": "flip between photos | compare two shots | blink comparator | culling same zoom | focus difference check | exposure difference"
+  "lightcraft:Blink compare": "flip between photos | compare two shots | blink comparator | culling same zoom | focus difference check | exposure difference",
+  "jspaint:Mirror brush": "mirror brush | symmetry | symmetrical painting | horizontal vertical mirror | four way brush | pixel art symmetry",
+  "jspaint:Tile preview": "tile preview | seamless pattern | repeating texture | 3x3 grid | sprite tile | wraparound canvas"
 }
