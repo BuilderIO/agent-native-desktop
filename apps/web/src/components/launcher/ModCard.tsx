@@ -70,7 +70,7 @@ type ModCardProps = {
 
 /** Whether a card renders as a big promo tile, rather than a compact row. */
 export function isPromoTile(
-  props: Pick<ModCardProps, "promoId" | "compact" | "installedStatus"> & {
+  props: Pick<ModCardProps, "promoId" | "compact" | "installedStatus" | "sidebar"> & {
     installed?: boolean;
   },
 ) {
@@ -79,14 +79,11 @@ export function isPromoTile(
     !!modImages(props.promoId)[0] &&
     !props.compact &&
     !props.installedStatus &&
-    !props.installed
+    !(props.sidebar && props.installed)
   );
 }
 
-/**
- * Promo tiles first, then a rule and the compact rows. One keyed list, so a card that turns
- * compact once installed moves without remounting and keeps its open detail.
- */
+/** Keep the Store artwork and grid positions stable as Get turns into Manage. */
 export function ModGrid({
   items,
 }: {

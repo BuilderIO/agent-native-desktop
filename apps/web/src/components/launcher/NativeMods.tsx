@@ -5,6 +5,7 @@ import { useRouter } from "@tanstack/react-router";
 import { pendingAppSetup, waitForAppSetup } from "./library";
 import { runModInstall } from "./modInstall";
 import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { NativeReloadBar, canReloadNativeApp } from "./NativeReloadBar";
 
 /** Who the assistant mods talk to, in one line, from the app's bridge. */
@@ -160,12 +161,13 @@ export function NativeModCard({
   const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
   const reason = mod.unavailable;
 
+  const storeProfile = !sidebar && !compact && isExternalNativeApp({ id: appId });
   const common = {
     name: mod.name,
     summary: mod.summary,
     screenshotName: mod.screenshotName,
     requiresApp: job?.phase === "running" ? mod.requiresApp : undefined,
-    feedback: mod.status && (
+    feedback: !storeProfile && mod.status && (
       <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
         {mod.status}
       </p>
@@ -181,6 +183,7 @@ export function NativeModCard({
           {reason}
         </p>
       ) : null}
+      {storeProfile && mod.status && <p className="text-sm text-muted-foreground">{mod.status}</p>}
       {mod.detail}
     </>
   );
@@ -226,7 +229,7 @@ export function NativeMods({
 }) {
   return (
     <ModCollection>
-      {canReloadNativeApp(appId) ? (
+      {!isExternalNativeApp({ id: appId }) && canReloadNativeApp(appId) ? (
         <NativeReloadBar appId={appId} className="justify-start" />
       ) : null}
       {error ? (
