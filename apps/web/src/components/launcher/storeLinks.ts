@@ -79,6 +79,8 @@ const mods = new Map([
     "excalidraw-mermaid-import",
     "openpencil-spacing-guides",
     "univer-formula-auditor",
+    "univer-unpivot-columns",
+    "univer-match-names",
     "openslide-speaker-notes",
     "photocraft-darkroom",
     "opencode-review",

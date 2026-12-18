@@ -5,6 +5,8 @@ import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guide
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
+import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
+import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -60,6 +62,14 @@ export const sourcePackages = {
   "univer-formula-auditor": {
     manifest: univerFormulaAuditor,
     patchId: "028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8",
+  },
+  "univer-unpivot-columns": {
+    manifest: univerUnpivotColumns,
+    patchId: "d07700f016566d98eaf5775f08d04f543ab3cbfeee57286c0e8dc864277d2ea1",
+  },
+  "univer-match-names": {
+    manifest: univerMatchNames,
+    patchId: "965ee05d8c2384f9bb992e459907f313b66633a7bbfeab95b75aa0e1e67c802d",
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
@@ -162,7 +172,7 @@ export const sourcePackages = {
   },
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
-    patchId: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+    patchId: "be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
   },
   "super-productivity-focus-bar": {
     manifest: superProductivityFocusBar,

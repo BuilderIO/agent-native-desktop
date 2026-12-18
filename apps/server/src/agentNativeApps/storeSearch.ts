@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
@@ -31,6 +32,11 @@ const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline
 };
 
 const workspaceMods: Readonly<Record<string, readonly string[]>> = {
+  appflowy: ["Ask an assistant about selected text: Ask about a selection on a page."],
+  dbeaver: [
+    "Ask an assistant about SQL: Ask about selected SQL in the editor.",
+    "Dark query studio: Use a dark theme with line numbers and striped result grids.",
+  ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
     "Split Reading Pane: Keep your inbox list open on the left while reading an email.",
@@ -45,6 +51,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   zed: [
     "Assistant handoff & Git tasks: Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
     "Focused editor defaults: Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
+    "Minimal focus workspace: Hide tabs, breadcrumbs and extra panels for focused editing.",
   ],
   ghostty: [
     "Assistant scrollback & screen handoff: Binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
@@ -79,6 +86,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
     "Right-hand tabs: Move the tab sidebar to the right edge of the window.",
     "Separate address bar: Give the full address its own toolbar above the page.",
+    "Arc-style command bar: Float the address bar and hide the sidebar until needed.",
   ],
   brave: [
     "Browser Command Center: Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
@@ -325,14 +333,14 @@ const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
   .filter((app) => app.web || isSourceEditableEditor(app.id))
   .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
 
-function modsFor(id: string): readonly string[] {
+function modsFor(id: string) {
   const seen = new Set<string>();
-  const mods: string[] = [];
+  const mods: { title: string; summary: string }[] = [];
   const add = (title: string, summary: string) => {
     const key = title.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    mods.push(`${title}: ${summary}`);
+    mods.push({ title, summary });
   };
   for (const pkg of Object.values(sourcePackages)) {
     if (pkg.manifest.app === id) add(pkg.manifest.title, pkg.manifest.summary);
@@ -362,111 +370,31 @@ for (const app of [
   dedupedBaseApps.push(app);
 }
 
-const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
+export const storeSearchCatalog = dedupedBaseApps.map((app) => ({
   ...app,
   mods: modsFor(app.id),
 }));
 
-const searchAliases: Readonly<Record<string, readonly string[]>> = {
-  "code-server": ["VS Code", "vscode", "Visual Studio Code"],
-  "chrome-devtools": [
-    "devtools",
-    "inspector",
-    "chromium",
-    "console",
-    "network",
-    "dom",
-    "css",
-    "localhost",
-  ],
-  storybook: ["stories", "components", "design system", "ui workshop", "csf3", "localhost"],
-  zen: ["Arc", "Aside", "Firefox", "browser"],
-  lapce: ["Vim", "Rust editor", "Sublime Text", "code editor"],
-  codeedit: ["Xcode", "Swift editor", "code editor"],
-  compositor: ["Pixelmator", "zoomable canvas"],
-  rustyfiles: ["Finder", "file manager", "files"],
-  brave: ["Chrome", "Chromium", "browser"],
-  opendaw: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand", "synth", "music studio"],
-  musescore: ["Sibelius", "Finale", "Dorico", "sheet music", "music notation", "score"],
-  helio: ["FL Studio", "piano roll", "MIDI sequencer", "sequencer"],
-  audacity: ["Adobe Audition", "waveform", "audio editor", "podcast editor", "multitrack audio"],
-};
-
-// Plain words people use for a job that the tagline words do not cover.
-const synonyms: Readonly<Record<string, string>> = {
-  psd: "photo image edit photoshop",
-  photoshop: "photo image edit",
-  word: "docx document write",
-  docx: "document write",
-  pdf: "document",
-  excel: "xlsx spreadsheet formulas",
-  spreadsheet: "xlsx formulas",
-  diagram: "diagrams flowchart whiteboard sketch",
-  notes: "note markdown write",
-  slides: "presentation deck",
-  figma: "design interface prototype",
-  sql: "database tables query",
-  gmail: "email mail inbox",
-  daw: "music audio synth studio sequence mix",
-  ableton: "daw music audio studio",
-  garageband: "daw music audio studio",
-};
-
-const STOP_WORDS: ReadonlySet<string> = new Set([
-  "a",
-  "an",
-  "the",
-  "for",
-  "to",
-  "of",
-  "in",
-  "on",
-  "with",
-  "and",
-  "or",
-  "my",
-  "me",
-  "i",
-  "app",
-  "apps",
-  "tool",
-  "tools",
-  "mod",
-  "mods",
-  "store",
-]);
-
-const tokens = (text: string) => text.toLowerCase().match(/[a-z0-9.+#]+/g) ?? [];
-
-const tokenMatches = (haystack: readonly string[], word: string) =>
-  haystack.some((token) =>
-    word.length <= 2 ? token === word : token === word || token.startsWith(word),
-  );
+const listings = storeSearchCatalog.map(({ mods, ...app }) => {
+  const listing: StoreApp = {
+    ...app,
+    mods: mods.map(({ title, summary }) => `${title}: ${summary}`),
+  };
+  return {
+    listing,
+    id: app.id,
+    name: app.name,
+    text: [app.id, app.tagline, app.category, ...listing.mods].join(" "),
+    mods: mods.map((mod) => mod.title),
+  };
+});
 
 export function searchStoreApps(query: string | undefined, category: string | undefined) {
   const wanted = category?.trim().toLowerCase();
   const pool = wanted
-    ? storeApps.filter((app) => app.category.toLowerCase() === wanted)
-    : storeApps;
-  const raw = tokens(query ?? "");
-  if (raw.length === 0) return pool;
-  const meaningful = raw.filter((word) => !STOP_WORDS.has(word));
-  if (meaningful.length === 0) return pool;
-  const words = meaningful.flatMap((word) => [word, ...tokens(synonyms[word] ?? "")]);
-  return pool
-    .map((app) => {
-      const nameTokens = tokens(`${app.name} ${(searchAliases[app.id] ?? []).join(" ")}`);
-      const restTokens = tokens(`${app.id} ${app.tagline} ${app.category} ${app.mods.join(" ")}`);
-      const score = words.reduce(
-        (sum, word) =>
-          sum + (tokenMatches(nameTokens, word) ? 3 : 0) + (tokenMatches(restTokens, word) ? 1 : 0),
-        0,
-      );
-      return { app, score };
-    })
-    .filter((hit) => hit.score > 0)
-    .toSorted((a, b) => b.score - a.score)
-    .map((hit) => hit.app);
+    ? listings.filter(({ listing }) => listing.category.toLowerCase() === wanted)
+    : listings;
+  return rankStore(pool, query ?? "", (row) => row).map((row) => row.listing);
 }
 
 interface GitHubSearchResponse {

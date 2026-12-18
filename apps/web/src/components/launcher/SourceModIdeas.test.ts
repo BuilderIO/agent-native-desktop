@@ -86,3 +86,17 @@ it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card",
   expect(idea!.name).toBe("Diff bookmarks");
   expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
 });
+
+it("maps Univer Unpivot columns and Match names patches to their own distinct cards", () => {
+  for (const [modId, expectedName] of [
+    ["univer-unpivot-columns", "Unpivot columns"],
+    ["univer-match-names", "Match names"],
+  ] as const) {
+    const pkg = sourcePackages[modId];
+    const idea = editorPatchIdea("univer", pkg.patchId);
+    expect(idea, modId).not.toBeNull();
+    expect(idea!.name).toBe(expectedName);
+    expect(idea!.patchSummary).toBe(pkg.manifest.description);
+    expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
+  }
+});

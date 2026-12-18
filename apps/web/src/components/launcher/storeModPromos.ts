@@ -10,16 +10,16 @@ import type { MessageResolver } from "~/i18n/messages";
 // The Store's own mod picks. `search` narrows the Mods tab to the mod.
 const picks = [
   {
-    id: "opendaw-strip-silence",
-    appId: "opendaw",
-    name: msg("Strip silence"),
-    search: "strip silence",
-  },
-  {
     id: "photocraft-darkroom",
     appId: "photocraft",
     name: msg("Darkroom Layout"),
     search: "darkroom",
+  },
+  {
+    id: "opendaw-strip-silence",
+    appId: "opendaw",
+    name: msg("Strip silence"),
+    search: "strip silence",
   },
   {
     id: "opencode-diff-bookmarks",
@@ -32,6 +32,13 @@ const picks = [
     appId: "agent-native-git",
     name: msg("Pre-push checks"),
     search: "pre-push checks",
+    openDetail: true,
+  },
+  {
+    id: "mailspring-palette",
+    appId: "mailspring",
+    name: msg("Mail commands"),
+    search: "mail commands",
     openDetail: true,
   },
   {
@@ -106,6 +113,18 @@ const picks = [
     appId: "univer",
     name: msg("Univer: Formula Auditor & Precedent Highlighter"),
     search: "formula auditor",
+  },
+  {
+    id: "univer-unpivot-columns",
+    appId: "univer",
+    name: msg("Unpivot columns"),
+    search: "unpivot columns",
+  },
+  {
+    id: "univer-match-names",
+    appId: "univer",
+    name: msg("Match names"),
+    search: "match names",
   },
   {
     id: "chrome-devtools-responsive-bar",
