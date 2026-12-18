@@ -114,6 +114,8 @@ it("round-trips public mod aliases and nested details", () => {
     "super-productivity-freshstart",
     "super-productivity-focus3",
     "excalidraw-slides",
+    "excalidraw-paste-table",
+    "excalidraw-insert-equation",
     "excalidraw-dark",
     "last-project",
     "posthog-dense",

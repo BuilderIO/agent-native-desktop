@@ -28,6 +28,7 @@ import {
   ScanTextIcon,
   ScissorsIcon,
   SlidersHorizontalIcon,
+  SigmaIcon,
   StarIcon,
   TableIcon,
   TimerIcon,
@@ -137,9 +138,9 @@ const ideas = new Map(
     ],
     hyperframes: [
       {
-        name: msg("Linked narration"),
+        name: msg("Replace narration"),
         capture: "hyperframes-narration" as const,
-        patchSummary: msg("Audition a new take and replace a caption and its audio together."),
+        patchSummary: msg("Listen to a new take and update the audio and caption together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
       },
@@ -201,9 +202,9 @@ const ideas = new Map(
     ],
     openslide: [
       {
-        name: msg("Slide comments"),
+        name: msg("Agent mentions"),
         patchSummary: msg(
-          "Tag @Claude on a slide to get a second opinion on the headline or layout.",
+          "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
@@ -374,6 +375,24 @@ const ideas = new Map(
         ),
         icon: WorkflowIcon,
         instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Paste table"),
+        patchSha256: sourcePackages["excalidraw-paste-table"].patchId,
+        patchSummary: msg(
+          "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["excalidraw-paste-table"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Insert equation"),
+        patchSha256: sourcePackages["excalidraw-insert-equation"].patchId,
+        patchSummary: msg(
+          "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
+        ),
+        icon: SigmaIcon,
+        instructions: sourcePackages["excalidraw-insert-equation"].manifest.metadata.intent,
       },
       {
         name: msg("Agent mentions"),
