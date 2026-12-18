@@ -1500,6 +1500,9 @@ it.each([
   ["brave", "1.101.66"],
   ["zed", "1.33.0"],
   ["ghostty", "1.4.0"],
+  ["musescore", "4.7.8"],
+  ["helio", "3.18"],
+  ["audacity", "4.0.2"],
 ] as const)(
   "enables Store Get, native open and remove for %s on Apple silicon and hides it on Intel",
   async (id, version) => {
@@ -1585,6 +1588,16 @@ it.each([
     expect(await intel.acquireById(id, "get")).toEqual({ status: "unavailable" });
   },
 );
+
+it("keeps mixxx gated off the Store until app-sandbox nesting is resolved", async () => {
+  setup();
+  vi.stubGlobal("launcherPackages", { source: vi.fn(), t3Supported: true });
+  const library = await import("./library");
+  const mixxx = library.editors.find((item) => item.id === "mixxx")!;
+  expect(mixxx).toBeDefined();
+  expect(library.canGet(mixxx)).toBe(false);
+  expect(await library.acquireById("mixxx", "get")).toEqual({ status: "unavailable" });
+});
 
 it("counts a reloaded change as loaded only after its frame paints, never in a closed tab", async () => {
   setup();

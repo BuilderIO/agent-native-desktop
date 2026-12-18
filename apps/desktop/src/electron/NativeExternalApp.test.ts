@@ -85,6 +85,10 @@ describe("NativeExternalApp manifests", () => {
   it("pins verified HTTPS Mac artifacts, checksums, signing identities and starter mods for Zed and Ghostty", () => {
     expect(isNativeExternalAppId("zed")).toBe(true);
     expect(isNativeExternalAppId("ghostty")).toBe(true);
+    expect(isNativeExternalAppId("musescore")).toBe(true);
+    expect(isNativeExternalAppId("helio")).toBe(true);
+    expect(isNativeExternalAppId("audacity")).toBe(true);
+    expect(isNativeExternalAppId("mixxx")).toBe(true);
     expect(isNativeExternalAppId("unknown")).toBe(false);
 
     for (const id of ["zed", "ghostty"] as const) {

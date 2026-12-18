@@ -74,7 +74,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
     ),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
       {
         id: "new-score",
@@ -95,7 +95,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
     ),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
       {
         id: "custom-scale",
@@ -114,7 +114,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://www.audacityteam.org/",
     summary: msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
       {
         id: "new-project",
