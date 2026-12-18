@@ -11,10 +11,14 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import {
   GHOSTTY_AGENT_MOD_SPECS,
-  ghosttyAgentLaunchEnv,
-  ghosttyAgentModLines,
+  enabledGhosttyAgentModes,
   syncGhosttyAgentMods,
 } from "./GhosttyAgent.ts";
+import {
+  createGhosttyHud,
+  type GhosttyHudBackendBridge,
+  type GhosttyHudController,
+} from "./GhosttyHud.ts";
 import { createGhosttyToggleTabs } from "./GhosttyToggleTabs.ts";
 import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
@@ -216,6 +220,7 @@ export interface NativeExternalSpawnedProcess {
 
 export interface NativeExternalRunner {
   readonly ghosttyTabs?: ReturnType<typeof createGhosttyToggleTabs>;
+  readonly ghosttyHud?: GhosttyHudController;
   readonly execFile: (
     file: string,
     args: readonly string[],
@@ -267,8 +272,14 @@ const defaultRunner: NativeExternalRunner = {
 
 export function defaultNativeExternalRunner(
   onStage?: NativeExternalRunner["onStage"],
+  ghosttyHudBackend?: GhosttyHudBackendBridge,
 ): NativeExternalRunner {
-  return { ...defaultRunner, onStage, ghosttyTabs: createGhosttyToggleTabs() };
+  return {
+    ...defaultRunner,
+    onStage,
+    ghosttyTabs: createGhosttyToggleTabs(),
+    ghosttyHud: createGhosttyHud(ghosttyHudBackend),
+  };
 }
 
 const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
@@ -467,7 +478,7 @@ function ghosttyModLines(profileDir: string, modId: string): readonly string[] |
       "shell-integration-features = cursor,sudo,title",
     ];
   }
-  return ghosttyAgentModLines(profileDir, modId);
+  return undefined;
 }
 
 interface JsoncToken {
@@ -2301,14 +2312,13 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     ],
     syncProfile: syncGhosttyProfile,
-    buildLaunch: (profileDir, baseEnv, _options, enabledMods) => ({
+    buildLaunch: (profileDir, baseEnv) => ({
       args: [
         "--config-default-files=false",
         `--config-file=${NodePath.join(profileDir, "config.ghostty")}`,
       ],
       env: {
         ...baseEnv,
-        ...ghosttyAgentLaunchEnv(profileDir, baseEnv, enabledMods),
         XDG_CONFIG_HOME: NodePath.join(profileDir, "xdg"),
         XDG_DATA_HOME: NodePath.join(profileDir, "data"),
         XDG_STATE_HOME: NodePath.join(profileDir, "state"),
@@ -2539,6 +2549,7 @@ function createSingleNativeExternalApp(
   const runtimeDir = NodePath.join(base, "runtime");
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const ghosttyTabs = manifest.id === "ghostty" ? runner.ghosttyTabs : undefined;
+  const ghosttyHud = manifest.id === "ghostty" ? runner.ghosttyHud : undefined;
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
   const systemSearchPaths =
     runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest);
@@ -2911,6 +2922,7 @@ function createSingleNativeExternalApp(
         ...state,
         enabledMods: nextMods,
       });
+      const isGhosttyHudMod = modId === "natural-language-terminal" || modId === "fix-this-error";
       if (modId === "toggle-tabs" && enabled && ghosttyTabs) {
         await ghosttyTabs.prepare();
         const running = await readRunningLaunch();
@@ -2918,13 +2930,42 @@ function createSingleNativeExternalApp(
           await ghosttyTabs.start(running.pid, running.appPath);
         }
       }
+      if (isGhosttyHudMod && enabled && ghosttyHud) {
+        await ghosttyHud.prepare();
+        const running = await readRunningLaunch();
+        if (running && running.appPath === (await detectInstall())?.appPath) {
+          await ghosttyHud.sync(
+            running.pid,
+            running.appPath,
+            enabledGhosttyAgentModes(nextMods),
+            profileDir,
+          );
+        }
+      }
       try {
         await writeState({ ...synced, enabledMods: nextMods });
       } catch (error) {
         if (modId === "toggle-tabs" && !state.enabledMods.includes(modId)) ghosttyTabs?.stop();
+        if (isGhosttyHudMod && enabled && ghosttyHud) {
+          const prevModes = enabledGhosttyAgentModes(state.enabledMods);
+          if (prevModes.length === 0) ghosttyHud.stop();
+        }
         throw error;
       }
       if (modId === "toggle-tabs" && !enabled) ghosttyTabs?.stop();
+      if (isGhosttyHudMod && !enabled && ghosttyHud) {
+        const remainingModes = enabledGhosttyAgentModes(nextMods);
+        if (remainingModes.length === 0) {
+          ghosttyHud.stop();
+        } else {
+          const running = await readRunningLaunch();
+          if (running && running.appPath === (await detectInstall())?.appPath) {
+            await ghosttyHud
+              .sync(running.pid, running.appPath, remainingModes, profileDir)
+              .catch(() => {});
+          }
+        }
+      }
       return statusImpl();
     });
   }
@@ -3282,8 +3323,13 @@ function createSingleNativeExternalApp(
         );
       }
       if (running && running.source === "managed" && running.appPath === detected.appPath) {
-        if (ghosttyTabs && (await readState()).enabledMods.includes("toggle-tabs")) {
+        const currentState = await readState();
+        if (ghosttyTabs && currentState.enabledMods.includes("toggle-tabs")) {
           await ghosttyTabs.start(running.pid, running.appPath);
+        }
+        const hudModes = enabledGhosttyAgentModes(currentState.enabledMods);
+        if (ghosttyHud && hudModes.length > 0) {
+          await ghosttyHud.sync(running.pid, running.appPath, hudModes, profileDir);
         }
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
@@ -3355,6 +3401,10 @@ function createSingleNativeExternalApp(
         if (synced.enabledMods.includes("toggle-tabs")) {
           await ghosttyTabs?.start(child.pid, detected.appPath);
         }
+        const hudModes = enabledGhosttyAgentModes(synced.enabledMods);
+        if (hudModes.length > 0) {
+          await ghosttyHud?.sync(child.pid, detected.appPath, hudModes, profileDir);
+        }
       }
       return statusImpl();
     });
@@ -3367,6 +3417,7 @@ function createSingleNativeExternalApp(
       }
       const state = await readState();
       ghosttyTabs?.stop();
+      ghosttyHud?.stop();
       let cleanupErrors: readonly string[] = [];
       let remainingState: StoredState = { enabledMods: [] };
       if (

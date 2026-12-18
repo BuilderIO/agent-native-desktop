@@ -85,6 +85,23 @@ export function Elapsed({ startedAt }: { startedAt: number | undefined }) {
   );
 }
 
+export function getStageLabel(
+  gt: ReturnType<typeof useGT>,
+  name: string,
+  stage: GetStage | undefined,
+) {
+  if (stage === "approval") return `${name} · ${gt("Waiting for approval")}`;
+  return stage === "downloading"
+    ? gt("Downloading {app}…", { app: name })
+    : stage === "installing"
+      ? gt("Installing dependencies for {app}…", { app: name })
+      : stage === "building"
+        ? gt("Building {app}…", { app: name })
+        : stage === "opening"
+          ? gt("Opening {app}…", { app: name })
+          : gt("Preparing {app}…", { app: name });
+}
+
 /** The one place a Store Get says what it is doing: a stage in plain words, then the time once it runs long. */
 export function GetProgressText({
   app,
@@ -97,21 +114,11 @@ export function GetProgressText({
 }) {
   const gt = useGT();
   const entry = useGetStage(app);
-  if (entry?.stage === "approval") return `${name} · ${gt("Waiting for approval")}`;
-  const label =
-    entry?.stage === "downloading"
-      ? gt("Downloading {app}…", { app: name })
-      : entry?.stage === "installing"
-        ? gt("Installing dependencies for {app}…", { app: name })
-        : entry?.stage === "building"
-          ? gt("Building {app}…", { app: name })
-          : entry?.stage === "opening"
-            ? gt("Opening {app}…", { app: name })
-            : gt("Preparing {app}…", { app: name });
+  const label = getStageLabel(gt, name, entry?.stage);
   return (
     <>
       {label}
-      {timer && <Elapsed startedAt={entry?.startedAt} />}
+      {timer && entry?.stage !== "approval" && <Elapsed startedAt={entry?.startedAt} />}
     </>
   );
 }

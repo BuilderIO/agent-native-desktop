@@ -2282,3 +2282,21 @@ agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-{1,2}.webp
 Captured from locally compiled WebAssembly builds with the review commands enabled, using
 DeckCraft's Northern Lights sample with edited timings, notes and shapes, and a synthetic
 WordCraft launch brief. The four original icons are licensed under this repository's MIT license.
+
+SolidCraft 0.62.0, https://github.com/tangency-labs/solidcraft (MIT OR Apache-2.0)
+agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp
+agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp
+agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp
+agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-2.webp
+Captured locally from the compiled SolidCraft 0.62.0 WebAssembly build running its built-in
+parametric sample part with each source mod applied. Icon SVGs are original artwork under the MIT
+license of this repository.
+
+TextureCraft 0.7.3, https://github.com/storytold/texturecraft (MIT OR Apache-2.0)
+agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-1.webp
+agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-2.webp
+agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-1.webp
+agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
+Captured locally from the compiled TextureCraft 0.7.3 WebAssembly build running the bundled
+Material Ball sample project with each source mod applied. Icon SVGs are original artwork under the
+MIT license of this repository.

@@ -43,9 +43,13 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   const calls: string[] = [];
   let installed = false;
   let assistant = false;
+  const download = Promise.withResolvers<void>();
   source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
     calls.push(req.action);
-    if (req.action === "dbeaverInstall") installed = true;
+    if (req.action === "dbeaverInstall") {
+      await download.promise;
+      installed = true;
+    }
     if (req.action === "dbeaverSetAssistant") assistant = req.enabled === true;
     return {
       dbeaver: {
@@ -62,8 +66,11 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
     </GTProvider>,
   );
   const get = screen.getByRole("button", { name: "Get Ask an assistant about SQL" });
-  await expect.element(screen.getByText("Installs DBeaver first").first()).toBeVisible();
+  await expect.element(get).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/Installs DBeaver first/);
   await get.click();
+  await expect.element(screen.getByText("Installing DBeaver")).toBeVisible();
+  download.resolve();
   await expect
     .element(screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }))
     .toBeEnabled();
@@ -154,4 +161,50 @@ it.each([
   await screen.getByRole("button", { name: "Manage Query studio" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
+});
+
+it("lists the promo tiles first and the compact mod below them", async () => {
+  source.mockReset();
+  source.mockResolvedValue({ dbeaver: status });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <DBeaverDetailMods />
+    </GTProvider>,
+  );
+  const compact = screen.getByRole("article", { name: "Ask an assistant about SQL" });
+  await expect.element(compact).toBeVisible();
+  const tiles = screen.container.querySelectorAll("[data-mod-card]");
+  expect(tiles.length).toBeGreaterThan(0);
+  for (const tile of tiles)
+    expect(
+      tile.compareDocumentPosition(compact.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+});
+
+it("cancels while DBeaver installs first and leaves the mod off", async () => {
+  source.mockReset();
+  const calls: string[] = [];
+  const download = Promise.withResolvers<void>();
+  source.mockImplementation(async (req: { action: string }) => {
+    calls.push(req.action);
+    if (req.action === "dbeaverInstall") {
+      await download.promise;
+      return { dbeaver: { ...status, installed: true, version: "26.3.0" } };
+    }
+    return { dbeaver: status };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <DBeaverDetailMods />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Get Ask an assistant about SQL" }).click();
+  await expect.element(screen.getByText("Installing DBeaver")).toBeVisible();
+  await screen.getByRole("button", { name: "Cancel Ask an assistant about SQL" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Get Ask an assistant about SQL" }))
+    .toBeEnabled();
+  download.resolve();
+  await vi.waitFor(() => expect(calls).toContain("dbeaverInstall"));
+  expect(calls).not.toContain("dbeaverSetAssistant");
 });

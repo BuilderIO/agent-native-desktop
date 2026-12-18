@@ -629,14 +629,19 @@ it("keeps My Apps outside the Store tabs", async () => {
 });
 
 it.each([
-  ["Discover", /^PhotoCraft View app/, /^Retouch photos/, /Mods run in a local web build/],
+  [
+    "Discover",
+    /^PhotoCraft View app/,
+    /^Retouch photos/,
+    /Mods run in a local copy of the web app/,
+  ],
   [
     "Discover",
     /^HyperFrames View app/,
     /^Preview motion graphics/,
     /Rendering and export aren’t available/,
   ],
-  ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local web build/],
+  ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
   ["Apps", /^FilmCraft (?!View app)/, null, /Use the original app/],
 ] as const)(
@@ -1234,7 +1239,9 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
     await expect
       .element(screen.getByRole("heading", { name: "About Super Productivity" }))
       .toBeVisible();
-    await expect.element(screen.getByText(/^Mods run in a local web build/)).toBeVisible();
+    await expect
+      .element(screen.getByText(/^Mods run in a local copy of the web app/))
+      .toBeVisible();
     expect(screen.container.textContent).not.toContain("Reviewed mods");
     await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Source only");

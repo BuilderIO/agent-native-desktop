@@ -175,6 +175,30 @@ const summaries = new Map([
   ],
   ["hyperframes-zoom-clicks", msg("Zoom in on clicked controls using a recording’s click log.")],
   [
+    "solidcraft-check-bed-fit",
+    msg(
+      "Test a solid in all six axis orientations against your printer volume and edge clearance.",
+    ),
+  ],
+  [
+    "solidcraft-compare-blanks",
+    msg(
+      "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
+    ),
+  ],
+  [
+    "texturecraft-check-seams",
+    msg(
+      "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
+    ),
+  ],
+  [
+    "texturecraft-budget-maps",
+    msg(
+      "Estimate delivery memory by set and channel with mip levels, comparing full and half resolution formats.",
+    ),
+  ],
+  [
     "hyperframes-copy-chapters",
     msg(
       "Paste a finished list of chapter titles and timestamps straight into a video description.",
@@ -424,19 +448,13 @@ const summaries = new Map([
   ],
   ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
-  [
-    "memos-carry-unfinished",
-    msg("Start a linked draft with only the unchecked tasks from a memo."),
-  ],
+  ["memos-carry-unfinished", msg("Copy unchecked tasks into a new memo linked to the original.")],
   ["memos-split-headings", msg("Review and create a linked memo for each Markdown heading.")],
   [
     "comfyui-compare-workflows",
     msg("Open Workflow to compare seeds, steps, samplers and links with another JSON file."),
   ],
-  [
-    "comfyui-trace-inputs",
-    msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
-  ],
+  ["comfyui-trace-inputs", msg("Right-click a node to select all the nodes that feed into it.")],
   [
     "open-webui-compare-answers",
     msg("See which words or lines changed between two replies to the same prompt."),
@@ -489,6 +507,40 @@ const summaries = new Map([
   [
     "musescore-check-page-turns",
     msg("Jump to part page breaks with too little rest to turn the page."),
+  ],
+  [
+    "svgedit-select-matching-paint",
+    msg(
+      "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+    ),
+  ],
+  [
+    "svgedit-merge-shades",
+    msg(
+      "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+    ),
+  ],
+  [
+    "graphviz-trace-branch",
+    msg(
+      "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
+    ),
+  ],
+  [
+    "graphviz-shortest-route",
+    msg(
+      "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+    ),
+  ],
+  [
+    "jsoncrack-create-patch",
+    msg("Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON."),
+  ],
+  [
+    "jsoncrack-find-outliers",
+    msg(
+      "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
+    ),
   ],
 ]);
 
@@ -562,6 +614,12 @@ const nativeKeys = new Map([
   ["storybook:viewport-bar", "storybook-viewport-bar"],
   ["musescore:find-parallels", "musescore-find-parallels"],
   ["musescore:check-page-turns", "musescore-check-page-turns"],
+  ["svgedit:select-matching-paint", "svgedit-select-matching-paint"],
+  ["svgedit:merge-shades", "svgedit-merge-shades"],
+  ["graphviz:trace-branch", "graphviz-trace-branch"],
+  ["graphviz:shortest-route", "graphviz-shortest-route"],
+  ["jsoncrack:create-patch", "jsoncrack-create-patch"],
+  ["jsoncrack:find-outliers", "jsoncrack-find-outliers"],
 ]);
 
 function keyFor(id: string) {

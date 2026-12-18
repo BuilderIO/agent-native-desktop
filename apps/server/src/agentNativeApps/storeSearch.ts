@@ -217,7 +217,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Developer tools",
     "Browse and query databases, and ask an assistant about selected SQL.",
   ],
-  ["hyperframes", "HyperFrames", "Video", "Edit a video on a timeline and preview it locally."],
+  [
+    "hyperframes",
+    "HyperFrames",
+    "Video",
+    "Edit video on a timeline and play it back on your device.",
+  ],
   [
     "pireel",
     "Pireel",

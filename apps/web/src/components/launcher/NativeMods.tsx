@@ -2,7 +2,7 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { pendingAppSetup } from "./library";
-import { ModCard, ModCollection } from "./ModCard";
+import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { NativeReloadBar, canReloadNativeApp } from "./NativeReloadBar";
 
 /** Who the assistant mods talk to, in one line, from the app's bridge. */
@@ -34,6 +34,7 @@ export interface NativeMod {
   /** What the mod is already doing right now, from the app's own status. */
   readonly installed: boolean;
   readonly status?: string | undefined;
+  /** The app Get installs first. Named while that install runs. */
   readonly requiresApp?: string | undefined;
   /** Get stays visible but cannot be pressed. The reason shows on the detail page. */
   readonly unavailable?: string | undefined;
@@ -41,7 +42,9 @@ export interface NativeMod {
   readonly consent?: string | undefined;
   readonly detail?: ReactNode;
   /** Resolves "cancelled" when the person declined a native prompt. Nothing changed then. */
-  readonly get: () => Promise<"cancelled" | void>;
+  readonly get: (signal: AbortSignal) => Promise<"cancelled" | void>;
+  /** Cancel stays available while Get runs: it stops before turning the mod on. */
+  readonly abortable?: boolean;
   readonly remove: () => Promise<void>;
 }
 
@@ -113,7 +116,7 @@ export function NativeMods({
             ...active,
             jobs: active.jobs.map((item) => (item === job ? { ...item, running: true } : item)),
           });
-          if (enable) await mod.get();
+          if (enable) await mod.get(abort.signal);
           else await mod.remove();
         } catch (cause) {
           if (abort.signal.aborted) return;
@@ -136,25 +139,24 @@ export function NativeMods({
   return (
     <ModCollection>
       {canReloadNativeApp(appId) ? <NativeReloadBar appId={appId} /> : null}
-      <div className="grid gap-4 @2xl:grid-cols-2">
-        {error ? (
-          <p role="alert" className="py-3 text-xs wrap-anywhere text-destructive">
-            {error}
-          </p>
-        ) : null}
-        {mods.map((mod) => {
+      {error ? (
+        <p role="alert" className="py-3 text-xs wrap-anywhere text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <ModGrid
+        items={mods.map((mod) => {
           const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
           const reason = mod.unavailable;
-          const status = mod.requiresApp
-            ? gt("Installs {app} first", { app: mod.requiresApp })
-            : mod.status;
+
           const common = {
             name: mod.name,
             summary: mod.summary,
             screenshotName: mod.screenshotName,
-            feedback: status && (
+            requiresApp: job?.running ? mod.requiresApp : undefined,
+            feedback: mod.status && (
               <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
-                {status}
+                {mod.status}
               </p>
             ),
             appId,
@@ -171,14 +173,13 @@ export function NativeMods({
               {mod.detail}
             </>
           );
-          return (
+          const node = (
             <ModCard
-              key={mod.id}
               {...common}
               installed={mod.installed}
               pending={!!job}
               onCancel={
-                job && !job.running
+                job && (!job.running || mod.abortable)
                   ? () => {
                       const current = snapshot(appId);
                       if (!current.jobs.includes(job)) return;
@@ -194,8 +195,16 @@ export function NativeMods({
               {detail}
             </ModCard>
           );
+          return {
+            key: mod.id,
+            promo: isPromoTile({
+              promoId: common.promoId,
+              installed: mod.installed,
+            }),
+            node,
+          };
         })}
-      </div>
+      />
     </ModCollection>
   );
 }

@@ -81,6 +81,8 @@ it.each([
   "squoosh",
   "figcraft",
   "pdfcraft",
+  "solidcraft",
+  "texturecraft",
   "mailspring",
 ])("stacks every packaged %s pair against shared source", (app) => {
   using temp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mod-pairs-"));

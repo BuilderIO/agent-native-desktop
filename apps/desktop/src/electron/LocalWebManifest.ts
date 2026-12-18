@@ -49,6 +49,19 @@ export interface LocalWebAssistantAction {
   readonly label: string;
 }
 
+export interface LocalWebStaticSite {
+  // Folder inside the unpacked runtime served over the private socket.
+  readonly root: string;
+  // Optional pnpm workspace export when upstream ships source instead of a prebuilt bundle.
+  readonly build?: {
+    readonly sourceRoot: string;
+    readonly prereqFilters?: readonly string[];
+    readonly buildFilter: string;
+    readonly outputDir: string;
+    readonly env?: Readonly<Record<string, string>>;
+  };
+}
+
 export interface LocalWebManifest {
   readonly id: LocalWebId;
   readonly name: string;
@@ -62,6 +75,8 @@ export interface LocalWebManifest {
   // For a Python app, `release` is the pinned interpreter and these two files are everything pip
   // installs on top of it, by hash. The interpreter is the entry that runs.
   readonly python?: LocalWebPythonPackages;
+  // For a static client-side web app, the launcher serves `root` directly over the private socket.
+  readonly staticSite?: LocalWebStaticSite;
   readonly run: {
     // Defaults to a private Unix socket. Opt into "loopback" only when the upstream app cannot
     // listen on a Unix socket; loopback apps must authenticate upstream requests per launch.

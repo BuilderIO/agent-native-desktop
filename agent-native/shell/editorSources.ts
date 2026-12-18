@@ -48,7 +48,9 @@ export interface RustTrunkEditorSourceSpec {
     | "cadcraft"
     | "gridcraft"
     | "deckcraft"
-    | "wordcraft";
+    | "wordcraft"
+    | "solidcraft"
+    | "texturecraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -617,6 +619,56 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["apps/gridcraft-web/", "crates/"],
   },
   {
+    kind: "rust-trunk",
+    id: "solidcraft",
+    name: "SolidCraft",
+    source: "https://github.com/tangency-labs/solidcraft",
+    version: "0.62.0",
+    revision: "dd93d97dabb9425838c3523bcd2a2a827ea37c09",
+    reviewedPatchSha256: sourcePackages["solidcraft-check-bed-fit"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["solidcraft-compare-blanks"].manifest.title,
+        description: sourcePackages["solidcraft-compare-blanks"].manifest.description,
+        sha256: sourcePackages["solidcraft-compare-blanks"].patchId,
+      },
+    ],
+    webDir: "apps/solidcraft-web",
+    cargoBin: "solidcraft-web",
+    cargoProfile: "web-release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "solidcraft_canvas",
+    editableRoots: ["apps/solidcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "texturecraft",
+    name: "TextureCraft",
+    source: "https://github.com/storytold/texturecraft",
+    version: "0.7.3",
+    revision: "ba453860ff28cca2a571b95cebbe19753a8713e5",
+    reviewedPatchSha256: sourcePackages["texturecraft-check-seams"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["texturecraft-budget-maps"].manifest.title,
+        description: sourcePackages["texturecraft-budget-maps"].manifest.description,
+        sha256: sourcePackages["texturecraft-budget-maps"].patchId,
+      },
+    ],
+    webDir: "apps/texturecraft-web",
+    cargoBin: "texturecraft-web",
+    cargoProfile: "wasm-release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "aced4137c022f1f587624d48e81ec77e1914a9cc",
+    canvasId: "texturecraft_canvas",
+    editableRoots: ["apps/texturecraft-web/", "crates/"],
+  },
+  {
     kind: "node-vite",
     ...drawingCapabilities,
     baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
@@ -1011,6 +1063,8 @@ export const editorPatchIntents = {
   designcraft: sourcePackages["designcraft-size-cover"].manifest.metadata.intent,
   cadcraft: sourcePackages["cadcraft-total-paths"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
+  solidcraft: sourcePackages["solidcraft-check-bed-fit"].manifest.metadata.intent,
+  texturecraft: sourcePackages["texturecraft-check-seams"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,

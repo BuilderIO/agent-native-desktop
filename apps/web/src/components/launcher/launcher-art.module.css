@@ -406,9 +406,12 @@
   margin-top: auto;
   padding-top: 14px;
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   max-width: 100%;
+}
+.modActions:has([role="status"]) > :first-child {
+  margin-inline-end: -12px;
 }
 /* Store Get uses foreground for the pill and background for its label. */
 .modActions [data-store-action="get"] {

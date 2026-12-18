@@ -54,7 +54,7 @@ export const DBEAVER_COMPARE = {
   version: "1.0.0",
   jarSha256: "6c17f1b5d8242bef4e907cc8901089599e84a3da9553ff392686d7c16d348a63",
   packageId: "dbeaver-compare-results",
-  packageDigest: "87bef3d4b238764490229b7fc392ba4b6ed9c926454db99bd05db3445b2202e6",
+  packageDigest: "24b53d9f9c7d307f480ceedae499c1b560ce0e2927a526abff2835f0998d9b6c",
 } as const;
 
 const DBEAVER_QUERY_STUDIO = { id: "dbeaver-query-studio" } as const;
