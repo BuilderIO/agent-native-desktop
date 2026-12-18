@@ -66,6 +66,11 @@ export function missingIndexes(keys: Key[]) {
 }
 
 export function joinOptions(keys: Key[], from: Table, to: Table, database: string) {
+  return joinRoutes(keys, from, to, database).map((route) => route.sql);
+}
+
+// Each route is named by the foreign key columns it follows, so parallel keys stay distinguishable.
+export function joinRoutes(keys: Key[], from: Table, to: Table, database: string) {
   if (from === to) return [];
   const quote = (name: string) => {
     if (database === "transactsql") return "[" + name.replaceAll("]", "]]") + "]";
@@ -73,7 +78,7 @@ export function joinOptions(keys: Key[], from: Table, to: Table, database: strin
     return q + name.replaceAll(q, q + q) + q;
   };
   // Breadth first from the destination. Walk only decreasing distances, including parallel keys.
-  const adjacent = new Map<Table, { next: Table; sql: string }[]>();
+  const adjacent = new Map<Table, { next: Table; sql: string; via: string }[]>();
   for (const { child, parent, columns, references } of keys) {
     const condition = columns
       .map(
@@ -92,7 +97,11 @@ export function joinOptions(keys: Key[], from: Table, to: Table, database: strin
       [parent, child],
     ] as const) {
       const edges = adjacent.get(table) ?? [];
-      edges.push({ next, sql: "JOIN " + quote(next.name) + "\n  ON " + condition });
+      edges.push({
+        next,
+        sql: "JOIN " + quote(next.name) + "\n  ON " + condition,
+        via: child.name + "." + columns.join(", "),
+      });
       adjacent.set(table, edges);
     }
   }
@@ -105,16 +114,16 @@ export function joinOptions(keys: Key[], from: Table, to: Table, database: strin
       queue.push(next);
     }
   }
-  const result: string[] = [];
+  const result: { sql: string; label: string }[] = [];
   if (!distance.has(from)) return result;
-  const paths = [{ table: from, sql: "FROM " + quote(from.name) }];
+  const paths = [{ table: from, sql: "FROM " + quote(from.name), via: [] as string[] }];
   while (paths.length && result.length < 20) {
-    const { table, sql } = paths.pop()!;
-    if (table === to) result.push(sql);
+    const { table, sql, via } = paths.pop()!;
+    if (table === to) result.push({ sql, label: via.join(" → ") });
     else
       for (const edge of adjacent.get(table) ?? []) {
         if (distance.get(edge.next) === distance.get(table)! - 1)
-          paths.push({ table: edge.next, sql: sql + "\n" + edge.sql });
+          paths.push({ table: edge.next, sql: sql + "\n" + edge.sql, via: [...via, edge.via] });
       }
   }
   return result;
@@ -133,7 +142,7 @@ function openDraw(
   open: typeof editorDialog,
   read: typeof diagramKeys,
   missing: typeof missingIndexes,
-  options: typeof joinOptions,
+  options: typeof joinRoutes,
 ) {
   const diagram = win.anDiagram;
   const keys = read(diagram);
@@ -141,7 +150,13 @@ function openDraw(
     const gaps = missing(keys);
     const { content } = open(
       "Find unindexed keys",
-      gaps.length + " of " + keys.length + " foreign keys lack a matching index prefix.",
+      gaps.length
+        ? "Index advice · " +
+            gaps.length +
+            " of " +
+            keys.length +
+            " foreign keys lack a matching index. The index must start with the listed columns in order."
+        : "Index advice",
     );
     for (const { child, columns, parent } of gaps) {
       const item = document.createElement("pre");
@@ -163,7 +178,7 @@ function openDraw(
     .filter((i) => i >= 0);
   const { dialog, content, action } = open(
     "Copy join",
-    "Choose two tables to preview the shortest foreign key path.",
+    "Copy the shortest SQL join between two tables.",
   );
   if (tables.length < 2) {
     content.textContent = "Add at least two tables to the diagram.";
@@ -212,20 +227,18 @@ function openDraw(
       preview.textContent = sql;
       copy.disabled = false;
     }
-    if (choices.length === 1) show(choices[0]!);
+    if (choices.length === 1) show(choices[0]!.sql);
     else if (!choices.length) preview.textContent = "No foreign key path connects these tables.";
     else {
-      preview.textContent = "Several shortest paths match. Choose one to copy.";
+      preview.textContent = "Several shortest paths match. Choose the foreign key to follow.";
       const path = document.createElement("select");
       path.style.marginTop = "12px";
-      path.setAttribute("aria-label", "Join path");
-      path.add(new Option("Choose a path", ""));
-      choices.forEach((sql, i) =>
-        path.add(new Option(sql.split("\n").slice(1).join(" "), String(i))),
-      );
+      path.setAttribute("aria-label", "Foreign key path");
+      path.add(new Option("Choose a foreign key", ""));
+      choices.forEach(({ label }, i) => path.add(new Option(label, String(i))));
       path.onchange = () => {
         if (path.value === "") refresh();
-        else show(choices[Number(path.value)]!);
+        else show(choices[Number(path.value)]!.sql);
       };
       routes.append(path);
     }
@@ -237,19 +250,17 @@ export const mods: readonly LocalWebMod[] = [
   {
     id: "copy-join",
     name: "Copy join",
-    description:
-      "Select two tables and choose Edit > Copy join to preview SQL through their foreign keys.",
+    description: "Copy the shortest SQL join between two tables.",
   },
   {
     id: "find-unindexed-keys",
     name: "Find unindexed keys",
-    description:
-      "Open Problems to find foreign keys missing an index that starts with the same columns in order.",
+    description: "Find foreign keys without a matching index.",
   },
 ].map((mod, i) => ({
   ...mod,
   style: editorStyle,
-  script: `window.${i === 0 ? "anJoin" : "anKeys"}=()=>(${openDraw})(window,${i === 0},${editorDialog},${diagramKeys},${missingIndexes},${joinOptions});`,
+  script: `window.${i === 0 ? "anJoin" : "anKeys"}=()=>(${openDraw})(window,${i === 0},${editorDialog},${diagramKeys},${missingIndexes},${joinRoutes});`,
 }));
 
 // Only the built-in scripts can run here. The open document may have autosave disabled.
