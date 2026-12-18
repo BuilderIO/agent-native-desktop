@@ -79,7 +79,20 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ),
     category: msg("Audio"),
     storeEnabled: true,
-    mods: [],
+    mods: [
+      {
+        id: "find-parallels",
+        name: msg("Find parallels"),
+        summary: msg(
+          "Step through parallel 5ths and octaves between two parts using native selection.",
+        ),
+      },
+      {
+        id: "check-page-turns",
+        name: msg("Check page turns"),
+        summary: msg("Jump to part page breaks with too little rest to turn the page."),
+      },
+    ],
   },
   {
     id: "helio",

@@ -84,6 +84,30 @@ const picks = [
     search: "check acronyms undefined abbreviations initials first use definitions",
   },
   {
+    id: "designcraft-size-cover",
+    appId: "designcraft",
+    name: msg("Size cover"),
+    search: "size cover book spine cover wrap bleed perfect binding folds trim",
+  },
+  {
+    id: "designcraft-weigh-copies",
+    appId: "designcraft",
+    name: msg("Weigh copies"),
+    search: "weigh copies paper mass gsm duplex print run shipping weight",
+  },
+  {
+    id: "cadcraft-total-paths",
+    appId: "cadcraft",
+    name: msg("Total paths"),
+    search: "total paths layer length takeoff cutting path totals perimeter polyline arcs",
+  },
+  {
+    id: "cadcraft-group-circles",
+    appId: "cadcraft",
+    name: msg("Group circles"),
+    search: "group circles diameter drill hole schedule radius centers count layers",
+  },
+  {
     id: "gridcraft-unpivot-columns",
     appId: "gridcraft",
     name: msg("Unpivot columns"),
@@ -433,6 +457,12 @@ const picks = [
     name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
     search: "stress test text",
   },
+  {
+    id: "figcraft-check-tap-zones",
+    appId: "figcraft",
+    name: msg("Check tap zones", { $context: "FigCraft Dev Mode Measurements command" }),
+    search: "check tap zones",
+  },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },
   { id: "simple-sidebar", appId: "t3", name: msg("Simple Sidebar"), search: "sidebar" },
@@ -443,6 +473,12 @@ const picks = [
     search: "element",
   },
   { id: "photocraft-history", appId: "photocraft", name: msg("History wipe"), search: "history" },
+  {
+    id: "photocraft-check-fringes",
+    appId: "photocraft",
+    name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
+    search: "check fringes",
+  },
   {
     id: "mail-priority-inbox",
     appId: "mail-2",
