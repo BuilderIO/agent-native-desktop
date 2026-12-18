@@ -43,6 +43,8 @@ const ok: AgentNativeApps.GatedAppToolCallResult = { isError: false, text: "Move
 function harness(filename?: string) {
   const state = {
     entry: calendar,
+    revision: "first",
+    switchDuringCall: false,
     result: ok,
     calls: [] as Array<{ app: string; tool: string; args: unknown }>,
     callers: [] as Array<unknown>,
@@ -59,10 +61,21 @@ function harness(filename?: string) {
           trackHeld: () => false,
           find: (app) => (app === state.entry.app ? state.entry : undefined),
           storedConnection: () => Effect.succeedSome({} as never),
+          currentConnectionRevision: (entry) =>
+            Effect.succeedSome({ app: entry.app, revision: state.revision }),
+          withCurrentConnection: (_entry, binding, read) =>
+            binding.revision === state.revision
+              ? Effect.flatMap(read({ mcpUrl: calendar.url, headers: {} }), (outcome) =>
+                  binding.revision === state.revision
+                    ? Effect.succeedSome(outcome)
+                    : Effect.succeedNone,
+                )
+              : Effect.succeedNone,
           call: (entry, _connection, tool, args, caller) =>
             Effect.sync(() => {
               state.calls.push({ app: entry.app, tool, args });
               state.callers.push(caller);
+              if (state.switchDuringCall) state.revision = "second";
               return state.result;
             }),
         }),
@@ -262,6 +275,20 @@ describe("ActionReceipts", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("does not repeat Undo if the connection changes during the call", () => {
+    const { state, layer } = harness();
+    return Effect.gen(function* () {
+      const receipts = yield* ActionReceipts.ActionReceipts;
+      yield* show(yield* receipts.record(calendar, moveBack));
+      state.switchDuringCall = true;
+      assert.include(yield* undoFailure(receipts), "may have already completed");
+      state.revision = "first";
+      assert.include(yield* undoFailure(receipts), "may have already completed");
+      assert.lengthOf(state.calls, 1);
+      assert.deepEqual(yield* undoneAfterReload, [false]);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("never calls an app the receipt was not recorded for", () => {
     const { state, layer } = harness();
     return Effect.gen(function* () {
@@ -274,6 +301,9 @@ describe("ActionReceipts", () => {
       yield* show(receipt);
       state.entry = { ...calendar, url: "https://other.example.invalid" };
       assert.include(yield* undoFailure(receipts), "no longer connected");
+      state.entry = calendar;
+      state.revision = "second";
+      yield* undoFailure(receipts);
       assert.lengthOf(state.calls, 0);
     }).pipe(Effect.provide(layer));
   });

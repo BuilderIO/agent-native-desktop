@@ -2498,6 +2498,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 {
                   id: writeResultId(result.structured ?? parseJson(result.text), result.text),
                   callArgs: args ?? {},
+                  connection: state.connection,
                 },
               ),
             }),
