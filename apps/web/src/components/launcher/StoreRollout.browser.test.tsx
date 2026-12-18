@@ -114,6 +114,8 @@ it.each([
         </GTProvider>,
       );
       const button = (name: string) => screen.getByRole("button", { name, exact: true });
+      const appName = editors.find((app) => app.id === appId)!.name;
+      await expect.element(screen.getByText(`Installs ${appName} first`).first()).toBeVisible();
       await button(`Get ${secondName}`).click();
       await button(`Manage ${secondName}`).click();
       await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();

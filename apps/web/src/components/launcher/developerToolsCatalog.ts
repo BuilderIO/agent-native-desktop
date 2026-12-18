@@ -116,7 +116,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "memos",
     promoId: "memos-carry-unfinished",
     name: msg("Carry unfinished"),
-    summary: msg("Start a linked draft with only the unchecked tasks from a memo."),
+    summary: msg("Copy unchecked tasks into a new memo linked to the original."),
   },
   {
     id: "compare-workflows",
@@ -132,7 +132,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "comfyui",
     promoId: "comfyui-trace-inputs",
     name: msg("Trace inputs"),
-    summary: msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+    summary: msg("Right-click a node to select all the nodes that feed into it."),
   },
   {
     id: "responsive-bar",

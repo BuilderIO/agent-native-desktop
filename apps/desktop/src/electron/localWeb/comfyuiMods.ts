@@ -192,7 +192,7 @@ export const comfyuiMods = [
   {
     id: "trace-inputs",
     name: "Trace inputs",
-    description: "Right-click a node to select everything that feeds it. Press Esc to clear.",
+    description: "Right-click a node to select all the nodes that feed into it.",
     script: trace,
   },
   {
