@@ -67,11 +67,9 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-swatch-pinning"].manifest.metadata.intent,
       },
       {
-        name: msg("Quick Export Presets"),
+        name: msg("Export sets"),
         patchSha256: sourcePackages["figcraft-export-presets"].patchId,
-        patchSummary: msg(
-          "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
-        ),
+        patchSummary: msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
