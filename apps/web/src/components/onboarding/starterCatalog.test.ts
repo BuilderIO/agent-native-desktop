@@ -24,3 +24,20 @@ it.each([
   expect(mod?.defaultSelected).toBeFalsy();
   expect(DISPATCH_STARTER_SETUP_APPS[id]).toEqual([app]);
 });
+
+it.each([
+  ["clips", "clips-copy-chapters", "clips-loop-selection"],
+  ["design", "design-stress-text", "design-check-tap-zones"],
+])("delivers independent guest settings to %s", async (app, a, b) => {
+  const { activeStarterModsByApp, changeModStatus, discoverMods, storeStarterMods } =
+    await import("../mods/modState");
+  expect(discoverMods(app, storeStarterMods).map((mod) => mod.id)).toEqual([a, b]);
+  const empty = { enabledStarterMods: [], pausedStarterMods: [] };
+  const first = changeModStatus(empty, a, "installed");
+  const both = changeModStatus(first, b, "installed");
+  const second = changeModStatus(both, a, "paused");
+  const removed = changeModStatus(changeModStatus(second, a, "available"), b, "available");
+  expect(
+    [empty, first, both, second, removed].map((state) => activeStarterModsByApp(state)[app]),
+  ).toEqual([[], [a], [a, b], [b], []]);
+});

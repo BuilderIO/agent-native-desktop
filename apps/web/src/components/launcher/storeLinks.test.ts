@@ -217,10 +217,10 @@ it.each([
   expect(destination.query).toBe("tasks");
 });
 
-it("only publishes starter mods for the Store's Mail and Calendar listings", () => {
+it("only publishes starter mods for first-party Store listings", () => {
   for (const { id, appCatalogId } of STARTER_MODS) {
     const destination = storeDestination({ tab: "mods", mod: id });
-    if (appCatalogId === "mail-2" || appCatalogId === "calendar-2") {
+    if (["mail-2", "calendar-2", "clips", "design"].includes(appCatalogId)) {
       expect(modLink(id)).toBe("https://www.agent-native.com/apps/?tab=mods&mod=" + id);
       expect(destination.modId).toBe(id);
     } else {
