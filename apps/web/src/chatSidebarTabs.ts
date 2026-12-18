@@ -59,20 +59,23 @@ export function addChatSidebarTab(fromKey: string, key: string) {
   });
 }
 
-/** Remove a tab and return the neighbour to show, or null when it was not open or last. */
-export function closeChatSidebarTab(key: string): string | null {
+export function adjacentChatTab(key: string): string | null {
+  const keys = chatTabsFor(useChatSidebarTabs.getState().groups, key);
+  const index = keys.indexOf(key);
+  return keys[index + 1] ?? keys[index - 1] ?? null;
+}
+
+export function closeChatSidebarTab(key: string) {
   const state = useChatSidebarTabs.getState();
   const id = groupIdOf(state.groups, key);
-  if (id === null) return null;
+  if (id === null) return;
   const keys = state.groups[id] ?? [];
-  if (keys.length < 2) return null;
-  const index = keys.indexOf(key);
+  if (keys.length < 2) return;
   const rest = keys.filter((item) => item !== key);
   const { [id]: _removed, ...groups } = state.groups;
   const nextId = rest[0] ?? id;
-  const { [nextId]: _owner, ...sideChats } = state.sideChats;
+  const { [nextId]: _owner, [key]: _closed, ...sideChats } = state.sideChats;
   useChatSidebarTabs.setState({ groups: { ...groups, [nextId]: rest }, sideChats });
-  return rest[Math.min(index, rest.length - 1)] ?? null;
 }
 
 export function readSideChatKeys(): ReadonlySet<string> {

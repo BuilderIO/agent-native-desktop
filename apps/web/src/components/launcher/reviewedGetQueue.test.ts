@@ -170,10 +170,10 @@ it("runs the deterministic installer first and escalates a conflict in its own c
   expect(mocks.openModChat).not.toHaveBeenCalled();
 });
 
-it.each(["app", "fresh", "store", "left", "environment"])(
+it.each(["app", "fresh", "store", "tool", "left", "environment"])(
   "opens the repair once only on the initiating surface (%s)",
   async (surface) => {
-    const store = surface === "store" || surface === "left";
+    const store = surface === "store" || surface === "tool" || surface === "left";
     const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
     const item: ReviewedMod = {
       id: "figcraft:repair-" + surface,
@@ -208,6 +208,7 @@ it.each(["app", "fresh", "store", "left", "environment"])(
       await enqueueGet({
         item,
         appId: store ? undefined : item.appId,
+        background: surface === "tool",
         router,
         host,
         catalog: [item],
@@ -215,11 +216,11 @@ it.each(["app", "fresh", "store", "left", "environment"])(
         refresh: vi.fn(),
         latest: () => item,
       });
-      if (surface === "left" || surface === "environment")
+      if (surface === "tool" || surface === "left" || surface === "environment")
         expect(mocks.openModChat).not.toHaveBeenCalled();
       else expect(mocks.openModChat).toHaveBeenCalledExactlyOnceWith(router, ref);
-      if (surface === "fresh")
-        expect(useLauncherThreads.getState().get("local:repair-fresh")).toMatchObject({
+      if (surface === "fresh" || surface === "store")
+        expect(useLauncherThreads.getState().get("local:repair-" + surface)).toMatchObject({
           active: "editor:figcraft",
           chat: true,
         });
@@ -252,10 +253,10 @@ it("shows a missing provider beside the initiating app without dispatching a tur
     canUndo: false,
     phase: "failed",
   };
-  const thread = { environmentId: "local", threadId: "blocked-chat" };
+  mocks.createThread.mockClear();
   mocks.activeEditor.mockReturnValue(item.appId);
   mocks.connected.mockReturnValueOnce(false);
-  mocks.createThread.mockResolvedValueOnce(thread);
+
   mocks.openModChat.mockClear();
   threadSelection.current = "local:blocked-owner";
   showThreadTab("local:blocked-owner", "editor:figcraft", false);
@@ -270,15 +271,12 @@ it("shows a missing provider beside the initiating app without dispatching a tur
       refresh: vi.fn(),
       latest: () => item,
     });
-    await vi.waitFor(() =>
-      expect(mocks.openModChat).toHaveBeenCalledExactlyOnceWith(router, thread),
-    );
+    expect(mocks.openModChat).not.toHaveBeenCalled();
     expect(getRow(item, getQueueSnapshot())).toMatchObject({
       phase: "failed",
       connectAI: true,
-      adaptationChat: thread,
     });
-    expect(mocks.createThread).toHaveBeenCalledExactlyOnceWith("Mods · Fixed Dark Mode", null);
+    expect(mocks.createThread).not.toHaveBeenCalled();
     expect(mocks.sendTurn).not.toHaveBeenCalled();
   } finally {
     threadSelection.current = null;
@@ -644,7 +642,7 @@ it("reconciles an acknowledged idle reply once and never starts an agent for a d
 });
 
 it.each(["confirmed", "superseded", "cancelled", "disk", "ambiguous", "committed"])(
-  "diagnoses only an attributed prepublication failure (%s)",
+  "adapts only an attributed prepublication failure (%s)",
   async (outcome) => {
     const { enqueueGet, observeGets, markGetSubmitted } = await import("./reviewedGetQueue");
     const { rows, options } = burst("diagnosis-" + outcome);
@@ -676,9 +674,9 @@ it.each(["confirmed", "superseded", "cancelled", "disk", "ambiguous", "committed
     });
     await enqueueGet({ ...options(item), install, refresh });
     expect(install).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(mocks.diagnoseReviewedGet).toHaveBeenCalledTimes(outcome === "confirmed" ? 1 : 0);
-    expect(mocks.applyReviewedGet).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(outcome === "confirmed" ? 2 : 1);
+    expect(mocks.diagnoseReviewedGet).not.toHaveBeenCalled();
+    expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(outcome === "confirmed" ? 1 : 0);
     expect(modJobStore.list().find((j) => j.items[0]?.id === item.id)?.status).toBe(
       outcome === "committed" ? "succeeded" : "failed",
     );
@@ -942,18 +940,13 @@ it("routes an explicit Retry after reload to the retained job without submitting
   expect(modJobStore.get(job.id)?.status).toBe("succeeded");
 });
 
-it("opens one conversation for a shared edit race and keeps later requests independent", async () => {
+it("never opens empty conversations for unattributed edit races", async () => {
   const { enqueueGet, observeGets } = await import("./reviewedGetQueue");
   const { rows, options, sent } = burst("draft-race");
   mocks.createThread.mockClear();
   mocks.sendTurn.mockClear();
   const failBatch = async (items: ReviewedMod[]) => {
     const sentAll = Promise.withResolvers<void>();
-    const opened = Promise.withResolvers<void>();
-    mocks.createThread.mockImplementationOnce(async () => {
-      opened.resolve();
-      return null;
-    });
     const jobs = items.map((item) => {
       const input = options(item);
       return enqueueGet({
@@ -975,13 +968,12 @@ it("opens one conversation for a shared edit race and keeps later requests indep
         failure: { kind: "draft-changed" },
       })),
     });
-    await Promise.all([...jobs, opened.promise]);
+    await Promise.all(jobs);
     for (const item of items) expect(modJobStore.latestInstall(item)?.status).toBe("failed");
   };
   await failBatch(rows.slice(0, 3));
-  expect(mocks.createThread).toHaveBeenCalledTimes(1);
   await failBatch(rows.slice(3, 4));
-  expect(mocks.createThread).toHaveBeenCalledTimes(2);
+  expect(mocks.createThread).not.toHaveBeenCalled();
   expect(mocks.sendTurn).not.toHaveBeenCalled();
 });
 

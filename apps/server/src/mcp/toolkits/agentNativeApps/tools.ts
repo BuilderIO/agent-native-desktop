@@ -1,5 +1,8 @@
 import {
   AppAcquireRequest,
+  AppControlResult,
+  LiveAppModIds,
+  LiveAppState,
   DBeaverScriptRequest,
   AppImportRequest,
   AppManageRequest,
@@ -565,7 +568,103 @@ const DBeaverScriptTool = Tool.make("agent_native_dbeaver_script", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const LauncherApp = Schema.optional(
+  Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
+).annotate({
+  description: "App id, such as `figcraft`. Omit in that app's chat.",
+});
+const ModIds = LiveAppModIds.annotate({
+  description: "Mod ids from app_list_mods.",
+});
+
+const appTool = <const Name extends string, Parameters extends Schema.Struct.Fields>(
+  name: Name,
+  title: string,
+  description: string,
+  parameters: Parameters,
+  readonly: boolean,
+) =>
+  Tool.make(name, {
+    ...shared,
+    description,
+    parameters: Schema.Struct(parameters),
+    success: AppControlResult,
+  })
+    .annotate(Tool.Title, title)
+    .annotate(Tool.Readonly, readonly)
+    .annotate(Tool.Destructive, !readonly)
+    .annotate(Tool.OpenWorld, false)
+    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+// Store and launcher apps (FigCraft, Excalidraw, Zed, Ghostty, DBeaver...) through the launcher's
+// own Store, edition, build and listing actions. Each reads the app live, whatever is on screen.
+const AppGetStateTool = appTool(
+  "app_get_state",
+  "Read app state",
+  "Read a Store or launcher app's live state: running, stock or dev mode, dev server health, in-flight installs, builds and restarts, installed mods and last error. Check it instead of assuming the app closed or failed.",
+  { app: LauncherApp },
+  true,
+);
+const AppListModsTool = appTool(
+  "app_list_mods",
+  "List app mods",
+  "List a Store or launcher app's mods, installed or not.",
+  { app: LauncherApp },
+  true,
+);
+const AppInstallModTool = appTool(
+  "app_install_mod",
+  "Install app mods",
+  "Install and stack mods exactly like Get in the Store. Installs run in the background; follow them with app_get_state.",
+  { app: LauncherApp, mods: ModIds },
+  false,
+);
+const AppRemoveModTool = appTool(
+  "app_remove_mod",
+  "Remove app mods",
+  "Remove installed mods exactly like Remove in the Store.",
+  { app: LauncherApp, mods: ModIds },
+  false,
+);
+const AppRebuildTool = appTool(
+  "app_rebuild_and_reload",
+  "Rebuild and reload app",
+  "Rebuild the app's saved changes and reload it; a separate-window native app relaunches. For unsaved source edits use agent_native_apply_source.",
+  { app: LauncherApp },
+  false,
+);
+const AppPublishModTool = appTool(
+  "app_open_publish_mod",
+  "Open mod listing",
+  "Open this chat's saved change as a mod listing for the person to review and submit. needs_listing: write .agent-native-proposal/ in workspace first. Never submit yourself.",
+  { app: LauncherApp },
+  false,
+);
+const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
+  ...shared,
+  description:
+    "Switch an app from its stock build to its local source (dev mode) for a requested UI or behavior change. Returns the workspace and live state. Edit only that folder, then call agent_native_apply_source. If not prepared, stop.",
+  parameters: Schema.Struct({ app: LauncherApp }),
+  success: Schema.Struct({
+    prepared: Schema.Boolean,
+    workspace: Schema.optional(Schema.String),
+    message: Schema.String,
+    state: Schema.optional(LiveAppState),
+  }),
+})
+  .annotate(Tool.Title, "Switch app to dev mode")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const AgentNativeAppsToolkit = Toolkit.make(
+  AppGetStateTool,
+  AppDevModeTool,
+  AppListModsTool,
+  AppInstallModTool,
+  AppRemoveModTool,
+  AppRebuildTool,
+  AppPublishModTool,
   TabsTool,
   CreateContentTool,
   EditSelectionTool,

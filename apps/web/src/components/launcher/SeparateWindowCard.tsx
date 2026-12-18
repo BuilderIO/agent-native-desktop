@@ -1,7 +1,19 @@
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
+import { EllipsisIcon, RotateCwIcon } from "lucide-react";
 import { Button } from "../ui/button";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { canReloadNativeApp } from "./NativeReloadBar";
+import { useNativeReload } from "./nativeReloadClient";
 import { AppTile } from "./StoreArt";
 import { setAppPaneHidden, useLibrary } from "./library";
 import { nativeLauncher, useNativeWindowMode } from "./nativeWindowClient";
@@ -26,6 +38,10 @@ export function SeparateWindowCard({
   const { sideChat } = useLibrary();
   const toggleChat = useEditorChat(app.id, undefined);
   const [failed, setFailed] = useState(false);
+  const reloadable = canReloadNativeApp(app.id);
+  const { status, busy, blocked, reload, setAutoReload } = useNativeReload(app.id, reloadable);
+  const running = reloadable && !!status?.running;
+  const pending = running && !!status?.changesPending;
   const attempt = (action: () => Promise<unknown> | void) => {
     setFailed(false);
     void Promise.resolve()
@@ -51,17 +67,59 @@ export function SeparateWindowCard({
         </h2>
         <p className="text-sm text-muted-foreground">{gt("You can still chat with it here.")}</p>
       </div>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={shrink}>{gt("Shrink to chat")}</Button>
-        <Button variant="ghost" onClick={() => attempt(onBringToFront)}>
-          {gt("Bring to front")}
-        </Button>
-        {onOpenHere ? (
-          <Button variant="ghost" onClick={() => attempt(onOpenHere)}>
-            {gt("Open here")}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {pending ? (
+          <Button disabled={busy} onClick={() => void reload()}>
+            <RotateCwIcon aria-hidden className={busy ? "motion-safe:animate-spin" : undefined} />
+            {busy ? gt("Reloading…") : gt("Reload {name}", { name: app.name })}
           </Button>
         ) : null}
+        <Button variant={pending ? "outline" : "default"} onClick={shrink}>
+          {gt("Shrink to chat")}
+        </Button>
+        <Menu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <MenuTrigger
+                  render={<Button size="icon" variant="ghost" aria-label={gt("App options")} />}
+                />
+              }
+            >
+              <EllipsisIcon />
+            </TooltipTrigger>
+            <TooltipPopup>{gt("App options")}</TooltipPopup>
+          </Tooltip>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => attempt(onBringToFront)}>{gt("Bring to front")}</MenuItem>
+            {onOpenHere ? (
+              <MenuItem onClick={() => attempt(onOpenHere)}>{gt("Open here")}</MenuItem>
+            ) : null}
+            {running ? (
+              <>
+                <MenuSeparator />
+                {!pending ? (
+                  <MenuItem disabled={busy} onClick={() => void reload()}>
+                    {gt("Reload {name}", { name: app.name })}
+                  </MenuItem>
+                ) : null}
+                <MenuCheckboxItem
+                  variant="switch"
+                  checked={!!status?.autoReload}
+                  onCheckedChange={(checked) => void setAutoReload(checked)}
+                >
+                  {gt("Auto-reload")}
+                </MenuCheckboxItem>
+              </>
+            ) : null}
+          </MenuPopup>
+        </Menu>
       </div>
+      {blocked ? (
+        <p role="alert" className="text-xs text-muted-foreground">
+          {gt("Still open with the old version. Save your work, then reload.")}
+        </p>
+      ) : null}
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
           {gt("Could not change the window.")}

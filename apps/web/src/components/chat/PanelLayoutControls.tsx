@@ -7,10 +7,13 @@ import {
   Maximize2Icon,
   Minimize2Icon,
   XIcon,
+  PanelLeftCloseIcon,
+  PanelRightOpenIcon,
 } from "lucide-react";
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
+import { IS_AGENT_NATIVE } from "~/branding";
 import { cn } from "~/lib/utils";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
@@ -194,7 +197,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
               data-open-app-pane
               onClick={onOpenAppPane}
             >
-              <PanelRightIcon className="size-4" />
+              <PanelRightOpenIcon className="size-4" />
             </Button>
           }
           label={gt("Open app pane")}
@@ -211,7 +214,11 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
               aria-label={gt("Close chat sidebar")}
               onClick={onCloseChatBesideApp}
             >
-              <XIcon className="size-4" />
+              {IS_AGENT_NATIVE ? (
+                <PanelLeftCloseIcon className="size-4" />
+              ) : (
+                <XIcon className="size-4" />
+              )}
             </Button>
           }
           label={gt("Close chat sidebar")}
