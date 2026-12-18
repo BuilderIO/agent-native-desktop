@@ -153,7 +153,7 @@ it.each([true, false])("rotates and wraps Featured (hero: %s)", async (hero) => 
   await expect.poll(() => rail.scrollLeft, { timeout: 6000 }).toBe(0);
 });
 
-it("leads the Mods tab with featured mod tiles that narrow the list", async () => {
+it("falls back to search when a featured listing is missing", async () => {
   await page.viewport(1280, 800);
   pending();
   await using screen = await render(store("mods"));
@@ -190,7 +190,11 @@ it("opens the featured Darkroom install and its two photos from the Mods rail", 
   ).not.toMatch(/craft-/);
   await tile.click();
   await expect.element(screen.getByRole("button", { name: "Get Darkroom Layout" })).toBeEnabled();
-  await screen.getByRole("button", { name: "Darkroom Layout", exact: true }).click();
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("");
+  await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(tile).toHaveFocus();
+  await tile.click();
   const photos = screen.getByRole("group", { name: "Screenshots" });
   await photos.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
   const dialog = screen.getByRole("dialog");

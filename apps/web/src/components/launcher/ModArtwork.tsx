@@ -89,9 +89,12 @@ const summaries = new Map([
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
     "squoosh-presets",
-    msg("1-click Web AVIF, WebP 80, Social JPG, Tiny PNG, and Retina WebP presets."),
+    msg("Pick a recipe for web images, avatars or social posts, then fine-tune the quality."),
   ],
-  ["super-productivity-focus3", msg("Pin three tasks for today and fold the rest away.")],
+  [
+    "super-productivity-focus3",
+    msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
+  ],
   ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
   ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
   [
@@ -188,8 +191,12 @@ const summaries = new Map([
   ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
-  ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
+  ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "openpencil-stress-test-text",
+    msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
     "zen-command-center",
@@ -243,7 +250,7 @@ const nativeKeys = new Map([
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
   ["openslide", "openslide-comments"],
-  ["openpencil", "openpencil-comments"],
+  ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-count-in"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
@@ -264,7 +271,7 @@ const nativeKeys = new Map([
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
-  ["openpencil:comments", "openpencil-comments"],
+  ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],
   ["zen:command-center", "zen-command-center"],
   ["zen:ask-my-tabs", "zen-ask-my-tabs"],

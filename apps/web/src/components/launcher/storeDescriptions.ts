@@ -53,7 +53,7 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
   "squoosh-presets": msg(
-    "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+    "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
@@ -81,7 +81,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
   ),
   "super-productivity-focus3": msg(
-    "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+    "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
   "super-productivity-alltasks": msg(
     "See every task across Inbox, projects and backlog in one filterable master list.",
@@ -108,10 +108,13 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
-  "openpencil-comments": msg(
-    "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "openpencil-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openpencil-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
@@ -1183,7 +1186,7 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
-  "openpencil-comments": msg("Mention @Claude in OpenPencil comments."),
+  "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {
   const value = summaries[id];

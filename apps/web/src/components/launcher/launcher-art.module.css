@@ -327,7 +327,7 @@
 [data-mod="browser-element-picker"].cover,
 [data-mod="photocraft-history"].cover,
 [data-mod="merge-review-draft-tray"].cover,
-[data-mod="openpencil-comments"].cover {
+[data-mod="openpencil-agent-mentions"].cover {
   background: linear-gradient(125deg, #bcf6e1, #56c9c3);
   color: #063842;
 }

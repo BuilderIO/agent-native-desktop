@@ -1,20 +1,15 @@
-# Quality Presets
+# Compression recipes
 
-Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.
+Pick a recipe for web images, avatars or social posts, then fine-tune the quality.
 
 ## Behavior and checks
 
-Render a compact strip of compression preset chips inside Squoosh's Compress panel for each comparison side. Selecting a preset switches the encoder, applies its target quality and effort defaults, toggles palette reduction when appropriate (on for Tiny PNG, off for lossy web presets), and highlights the matching active chip. Every manual slider and comparison control remains editable.
+Use the menu in either Compress header. Web hero uses AVIF at quality 48, Avatar uses WebP at 80, Social JPG uses progressive MozJPEG at 82, and Retina WebP uses WebP at 90. Tiny PNG reduces the palette to 256 colors and uses OxiPNG. Recipes preserve resize settings. Manual compression settings that no longer match a recipe show Custom.
 
 ## Source and adaptation
 
-- `src/client/lazy-app/Compress/Options/index.tsx`
-- `src/client/lazy-app/Compress/Options/presets.ts`
-- `src/client/lazy-app/Compress/Options/QualityPresets/index.tsx`
-- `src/client/lazy-app/Compress/Options/QualityPresets/style.css`
-
-Start with the pinned squoosh source and read the hunks in `changes.patch` alongside these files. Reapply to a disposable copy containing other installed mods and local edits. Keep unrelated changes intact.
+Apply the patch to the pinned Squoosh source. Keep the recipe menu in Compress/Options and apply each recipe in one update to the chosen side.
 
 ## Verify and undo
 
-Build with the host adapter, open an image, click WebP 80 and Tiny PNG to verify real codec switching and byte-size updates, then adjust manual sliders. Use Undo to restore the previous edition cleanly.
+Open a photo, switch between Avatar and Tiny PNG, and check the output type, size and palette. Change quality on one side and confirm the other side is unchanged. Removing the mod restores the original controls.
