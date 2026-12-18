@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolated developer tool preferences and UI assets live in Electron main.
 import * as Electron from "electron";
+import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -367,7 +368,7 @@ function createDeveloperToolTab(
   function ensureChildView(window: Electron.BrowserWindow, view: Electron.WebContentsView): void {
     const children = window.contentView.children ?? [];
     if (!children.includes(view)) {
-      window.contentView.addChildView(view);
+      attachAppView(window, view);
     }
   }
 

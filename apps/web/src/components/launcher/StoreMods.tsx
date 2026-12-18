@@ -1,3 +1,5 @@
+import { useStoreGet } from "./storeGet";
+import { rankListingMods, STORE_NATIVE_MOD_APPS } from "./storeCatalogSearch";
 import { useRouter } from "@tanstack/react-router";
 import { installImportedMod } from "./ModInstallReview";
 import { storePalettes, type StorePalette } from "./storePalette";
@@ -44,7 +46,7 @@ import {
   t3App,
   useLibrary,
 } from "./library";
-import { localWebModListings, hasLocalWebListings } from "./developerToolsCatalog";
+import { hasLocalWebListings } from "./developerToolsCatalog";
 import { hostModActions, useHostMods } from "./hostMods";
 import { NativeModCard } from "./NativeMods";
 import { isPending, useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
@@ -279,17 +281,6 @@ function NoModResults() {
   );
 }
 
-const STORE_NATIVE_MOD_APPS: readonly NativeExternalAppId[] = [
-  "zen",
-  "brave",
-  "zed",
-  "ghostty",
-  "lapce",
-  "codeedit",
-  "compositor",
-  "rustyfiles",
-];
-
 function ListingModCard({
   app,
   modId,
@@ -324,32 +315,6 @@ function ListingModCard({
       }}
     />
   );
-}
-
-export function rankListingMods(query: string, m: ReturnType<typeof useMessages>, active = "all") {
-  const candidates = STORE_NATIVE_MOD_APPS.flatMap((appId) => {
-    if (active !== "all" && active !== appId) return [];
-    const listing = nativeExternalListing(appId);
-    const app = editors.find((entry) => entry.id === appId);
-    if (!listing || !app || !canGet(app) || !canLaunch(app)) return [];
-    return listing.mods.map((mod) => ({
-      app,
-      modId: mod.id,
-      name: m(mod.name),
-      summary: m(mod.summary),
-    }));
-  });
-  for (const mod of localWebModListings) {
-    if (active !== "all" && active !== mod.appId) continue;
-    const app = editors.find((entry) => entry.id === mod.appId);
-    if (!app || !canGet(app) || !canLaunch(app)) continue;
-    candidates.push({ app, modId: mod.id, name: m(mod.name), summary: m(mod.summary) });
-  }
-  return rankStore(candidates, query, ({ app, name, summary }) => ({
-    modFor: app.id,
-    name,
-    text: [app.name, app.id, summary].join(" "),
-  }));
 }
 
 function SourceList({
@@ -692,6 +657,10 @@ function WorkspaceModAction({
   const status = modStatus(mods.state, mod.id);
   const name = m(mod.title);
   const activity = mods.activity?.find((entry) => entry.id === mod.id);
+  useStoreGet(
+    mod.id,
+    !blocked && !activity && status === "available" ? () => mods.queueInstall(mod.id) : undefined,
+  );
   return activity?.phase === "queued" ? (
     <ReviewedProgress label={gt("Queued")} name={name} onCancel={() => mods.cancelQueued(mod.id)} />
   ) : activity?.phase === "saving" ? (

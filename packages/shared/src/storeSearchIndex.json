@@ -14,7 +14,7 @@
   "figcraft": "figma | sketch | adobe xd | ui design | ux wireframes mockups interactive prototype components web design editor fig",
   "photocraft": "photoshop | adobe photoshop | gimp | photo editor | remove background | edit image | layered psd retouch crop erase masks filters raster graphics png jpg | picture editor | pictures images transparent",
   "vectorcraft": "illustrator | inkscape | vector graphics | svg logo design bezier curves paths icons illustration ai eps",
-  "filmcraft": "premiere pro | adobe premiere | final cut pro | davinci resolve | video editor | edit video | cut trim movies footage splice montage timeline color grading mp4 mov | video editing | copy chapters youtube timestamps timeline markers video | zoom clicks recording pointer cursor motion keyframes tutorial",
+  "filmcraft": "premiere pro | adobe premiere | final cut pro | davinci resolve | video editor | edit video | cut trim movies footage splice montage timeline color grading mp4 mov | video editing | copy chapters | youtube timestamps | timeline markers video | zoom clicks recording pointer cursor motion keyframes tutorial",
   "lightcraft": "lightroom | capture one | raw photo processing | exposure correction develop color grading dng photography",
   "pdfcraft": "acrobat | pdf reader | merge pdf | split pages document annotate encrypt password protect scan ocr | edit pdf | pdf editor",
   "effectcraft": "after effects | motion graphics | compositing animation vfx titles visual effects video | find gaps uncovered frames empty timeline work area duration | find busy frames concurrent layers overlap peak timeline work area",
@@ -194,5 +194,15 @@
   "lightcraft:Focus peaking": "check sharpness | in focus edges | focus assist | sharp edges overlay | photo focus check | loupe overlay",
   "lightcraft:Blink compare": "flip between photos | compare two shots | blink comparator | culling same zoom | focus difference check | exposure difference",
   "jspaint:Mirror brush": "mirror brush | symmetry | symmetrical painting | horizontal vertical mirror | four way brush | pixel art symmetry",
-  "jspaint:Tile preview": "tile preview | seamless pattern | repeating texture | 3x3 grid | sprite tile | wraparound canvas"
+  "jspaint:Tile preview": "tile preview | seamless pattern | repeating texture | 3x3 grid | sprite tile | wraparound canvas",
+  "clips:Copy chapters": "export chapter list | video sections",
+  "clips:Loop selection": "repeat transcript passage | replay selected clip",
+  "design:Stress text": "expand labels | test overflow | long translations",
+  "design:Check tap zones": "touch target size | overlapping buttons | mobile accessibility",
+  "immich:Rank sharpness": "sharpest duplicate | compare focus",
+  "immich:Compare details": "zoom into two photos | compare faces",
+  "memos:Split headings": "split markdown sections | linked notes",
+  "memos:Carry unfinished": "move unchecked tasks | roll over todos",
+  "comfyui:Compare workflows": "diff node graphs | compare seeds",
+  "comfyui:Trace inputs": "select upstream nodes | dependencies"
 }
