@@ -437,3 +437,26 @@ it("loads two distinct 16:10 previews for each local diagram and writing command
   }
   expect(seen.size).toBe(12);
 });
+
+it("retains illustrated mods in the native app tab after installation", async () => {
+  const renderCard = (installed: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModCard
+        name="Cursor mode"
+        summary="Use familiar shortcuts."
+        appId="zed"
+        promoId="zed:cursor-mode"
+        sidebar
+        installed={installed}
+        onGet={vi.fn()}
+        onRemove={vi.fn()}
+      />
+    </GTProvider>
+  );
+  await using screen = await render(renderCard(false));
+  const card = screen.container.querySelector('[data-mod-card="zed:cursor-mode"]');
+  expect(card).toBeTruthy();
+  await screen.rerender(renderCard(true));
+  expect(screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')).toBe(card);
+  await expect.element(screen.getByRole("button", { name: "Manage Cursor mode" })).toBeEnabled();
+});
