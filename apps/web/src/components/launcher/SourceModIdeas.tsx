@@ -14,7 +14,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
-  ListOrderedIcon,
+  PlayIcon,
   MoonIcon,
   MessageCircleIcon,
   PaletteIcon,
@@ -29,6 +29,7 @@ import {
   StarIcon,
   TableIcon,
   TimerIcon,
+  TypeIcon,
   WorkflowIcon,
 } from "lucide-react";
 
@@ -163,8 +164,10 @@ const ideas = new Map(
     ],
     openpencil: [
       {
-        name: msg("Canvas comments"),
-        patchSummary: msg("Tag @Claude in a design comment and get a reply in the same thread."),
+        name: msg("Agent mentions"),
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
+        ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openpencil,
       },
@@ -174,6 +177,15 @@ const ideas = new Map(
         patchSummary: msg("Spot the one uneven gap in a row of cards."),
         icon: RulerIcon,
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Stress test text"),
+        patchSha256: sourcePackages["openpencil-stress-test-text"].patchId,
+        patchSummary: msg(
+          "Stretch labels by 35% to see which buttons break when the design gets translated.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
       },
     ],
     openslide: [
@@ -212,6 +224,26 @@ const ideas = new Map(
         icon: HighlighterIcon,
         instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
       },
+      {
+        name: msg("Unpivot columns"),
+        capture: "univer-unpivot-columns" as const,
+        patchSha256: sourcePackages["univer-unpivot-columns"].patchId,
+        patchSummary: msg(
+          "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-unpivot-columns"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Match names"),
+        capture: "univer-match-names" as const,
+        patchSha256: sourcePackages["univer-match-names"].patchId,
+        patchSummary: msg(
+          "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
     ],
     opencode: [
       {
@@ -239,10 +271,11 @@ const ideas = new Map(
         instructions: editorPatchIntents.squoosh,
       },
       {
-        name: msg("Quality Presets"),
+        name: msg("Compression recipes"),
+        capture: "squoosh-presets" as const,
         patchSha256: sourcePackages["squoosh-presets"].patchId,
         patchSummary: msg(
-          "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+          "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
         ),
         icon: SlidersHorizontalIcon,
         instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
@@ -268,12 +301,12 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
-        name: msg("Slides sidebar"),
+        name: msg("Present frames"),
         patchSha256: sourcePackages["excalidraw-slides"].patchId,
         patchSummary: msg(
-          "Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.",
+          "Use the arrow keys to move between frames and Esc to return to your canvas.",
         ),
-        icon: ListOrderedIcon,
+        icon: PlayIcon,
         instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
       },
       {
@@ -318,10 +351,10 @@ const ideas = new Map(
     ],
     "super-productivity": [
       {
-        name: msg("Daily Focus 3"),
+        name: msg("Today three"),
         capture: "super-productivity-focus3" as const,
         patchSummary: msg(
-          "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+          "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
         ),
         icon: StarIcon,
         instructions: editorPatchIntents["super-productivity"],

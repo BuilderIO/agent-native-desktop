@@ -45,6 +45,7 @@ import { EditorModStore } from "./EditorModStore";
 import { GET_LATEST_EVENT, SourceUpdate } from "./SourceUpdate";
 import { registerAdvancedActions } from "./customModAdvanced";
 import { ModListing } from "./ModListing";
+import { useModRequest } from "./useModRequest";
 import { useSourceChat } from "./useSourceChat";
 
 export function T3Editor({
@@ -242,6 +243,7 @@ export function T3Editor({
       gt("Could not open the mod chat. Check your local server and try again."),
     );
   }
+  useModRequest(t3App.id, edit);
   function inspect() {
     return run(
       gt("Reading changes…"),

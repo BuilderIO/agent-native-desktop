@@ -1,16 +1,13 @@
-# Slides sidebar
+# Present frames
 
-Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.
+Choose **Present frames** in the main menu or command palette, or press **Alt+P** (**Option+P** on Mac). Select a frame first to start there. Otherwise the first slide opens.
 
-## Behavior and checks
+Use the arrow keys, Page Up and Page Down, or the corner controls. Press **Esc** or choose **End presentation** to return to your board. The presentation shows only frame contents and respects reduced motion.
 
-Add a Slides tab to the sidebar that lists the frames as numbered slides. One click on Sort left to right ranks the slides by canvas X, with ties by Y and then the current order, and saves the rank in each frame's customData. Never move a frame, change what covers what, or reorder the scene. One Undo restores the previous order, and the order is saved with the board.
+## Slide order
+
+Open **Slides** in the sidebar to jump to a frame or sort slides from left to right. Sorting saves the order on the frames without moving them or changing which objects overlap. Undo restores the previous order.
 
 ## Source and adaptation
 
-- `packages/excalidraw/components/DefaultSidebar.tsx`
-- `packages/excalidraw/components/SlidesMenu.tsx`
-- `packages/excalidraw/components/SlidesMenu.scss`
-- `packages/excalidraw/element/slides.ts`
-
-Start with the pinned excalidraw source and read the hunks in `changes.patch` alongside these files. Reapply to a disposable copy containing the other installed mods and local edits. If a file moved, locate the corresponding symbols by the unchanged lines around each hunk. Keep unrelated changes intact. Stop for review if the target is ambiguous or another mod changes the same behavior.
+Apply the patch to the pinned Excalidraw source with the other installed mods and local edits. Keep the menu, palette, sidebar and keyboard shortcut connected to the same entry point in App. Preserve the frame ranks in `customData.slideOrder`. Check that stepping through a deck and exiting leaves the selection, viewport and scene unchanged.
