@@ -579,6 +579,16 @@ const ideas = new Map(
         icon: CalendarArrowUpIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
       },
+      {
+        name: msg("Quick capture"),
+        capture: "super-productivity-quick-capture" as const,
+        patchSha256: sourcePackages["super-productivity-quick-capture"].patchId,
+        patchSummary: msg(
+          "Type a task, date, #project and duration in one line. Press Enter to save.",
+        ),
+        icon: InboxIcon,
+        instructions: sourcePackages["super-productivity-quick-capture"].manifest.metadata.intent,
+      },
     ],
   }),
 );
