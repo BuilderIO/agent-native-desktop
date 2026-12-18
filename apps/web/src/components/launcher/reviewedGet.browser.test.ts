@@ -74,7 +74,9 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
     if (action === "reviewedApply") return { applied: true };
     return {};
   });
+  const confirm = vi.fn(async () => true);
   const host = {
+    requestConfirmDialog: confirm,
     config,
     localId: environmentId,
     currentConfig: () => config,
@@ -107,6 +109,7 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
   });
   return {
     host,
+    confirm,
     config,
     start,
     source,
@@ -136,6 +139,7 @@ it.each([
     expect(connected(f.host, null)).toBe(true);
     f.finish.resolve();
     await f.run(false);
+    expect(f.confirm).toHaveBeenCalledTimes(expected === "approval-required" ? 1 : 0);
     expect(f.start).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         input: expect.objectContaining({
@@ -260,3 +264,59 @@ it("requires an account when the provider disconnects before turn creation", asy
   expect(f.start).not.toHaveBeenCalled();
   expect(f.source).toHaveBeenLastCalledWith({ action: "reviewedDiscard", id: item.id, workspace });
 });
+
+it("leaves the working edition unchanged when supervised installation is declined", async () => {
+  const f = fixture("approval-required");
+  f.confirm.mockResolvedValueOnce(false);
+  f.finish.resolve();
+  await expect(f.run(false)).rejects.toThrow();
+  expect(f.confirm.mock.calls[0]?.join(" ")).toContain("Classic UI");
+  expect(f.source.mock.calls.map(([request]) => request.action)).toEqual([
+    "reviewedAdapt",
+    "reviewedInspect",
+    "reviewedDiscard",
+  ]);
+});
+
+it.each([true, false])(
+  "sends an update repair only after claiming its exact failure (%s)",
+  async (claimed) => {
+    const f = fixture("auto");
+    const claim = vi.fn(async () => claimed);
+    f.finish.resolve();
+    const run = applyReviewedGet(
+      f.host,
+      {
+        ...item,
+        installed: true,
+        updateAvailable: true,
+        operation: "update",
+        attempt: { id: "attempt", requestedId: item.id, operation: "update", phase: "failed" },
+      },
+      null,
+      f.controller.signal,
+      vi.fn(),
+      vi.fn(),
+      undefined,
+      undefined,
+      claim,
+    );
+    if (claimed) {
+      await run;
+      expect(f.start).toHaveBeenCalledOnce();
+      expect(f.source).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: "reviewedApply" }),
+      );
+    } else {
+      await expect(run).rejects.toThrow();
+      expect(f.start).not.toHaveBeenCalled();
+      expect(f.source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: "reviewedApply" }),
+      );
+    }
+    expect(claim).toHaveBeenCalledOnce();
+    expect(f.source).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "reviewedAdapt", attemptId: "attempt" }),
+    );
+  },
+);

@@ -159,6 +159,7 @@ async function createTestHarness(basePath: string) {
   let currentSource = upstreamDir;
   let currentRev = rev1;
   let currentVersion = "0.20.0";
+  const additions = [{ name: "Title", description: "Change title", sha256: extra }];
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
     id === "figcraft"
       ? {
@@ -170,9 +171,7 @@ async function createTestHarness(basePath: string) {
           revision: currentRev,
           reviewedPatchSha256: NodeCrypto.hash("sha256", optionalPatch),
           previousReviewedPatchSha256: [earlier],
-          additionalReviewedPatches: [
-            { name: "Title", description: "Change title", sha256: extra },
-          ],
+          additionalReviewedPatches: additions,
           webDir: "apps/figcraft-web",
           cargoBin: "figcraft-web",
           cargoProfile: "web-release",
@@ -205,6 +204,12 @@ async function createTestHarness(basePath: string) {
     buildCommand,
     reviewedFile,
     earlierPatch,
+    async add(name: string, patch: string) {
+      const sha256 = NodeCrypto.hash("sha256", patch);
+      additions.push({ name, description: name, sha256 });
+      await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", sha256 + ".patch"), patch);
+      return sha256;
+    },
     revision: () => currentRev,
     extra,
     setRelease(rev: string, version: string, source = upstreamDir) {
@@ -5009,3 +5014,185 @@ it("removes private original checkouts left by a quit or crash, keeping every ed
   expect(await relaunched.activeDist(fixture.id)).toEqual(fixture.prior);
   expect(await relaunched.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
 });
+
+it.each(["batch", "sequential", "context", "update"])(
+  "composes FigCraft changes (%s) and retains both mods after a cold start",
+  async (mode) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-stack-"));
+    const fixture = await createTestHarness(tmp.path);
+    const mgr = fixture.makeManager();
+    const app = "figcraft";
+    await mgr.ensureReviewed(app, async () => true);
+    const cwd = await mgr.prepare(app);
+    const file = "crates/ui-egui/src/menus.rs";
+    const latest = (await mgr.batchPatch(app))!.text;
+    const first = mode === "update" ? fixture.earlierPatch : latest;
+    const classic = mode === "update" ? "Custom V0" : "Custom V1";
+    const second =
+      mode === "context"
+        ? first
+            .replace(" pub const MENU", "-pub const MENU")
+            .replace("-pub const FOOTER", '+pub const MENU: &str = "Actions";\n pub const FOOTER')
+            .replace(/\+pub const FOOTER.*\n/, "")
+        : first.replace(classic, "Tools");
+    const digest = await fixture.add("Tools", second);
+    const items = [first, second, (await mgr.batchPatch(app, fixture.extra))!.text].map(
+      (patch, i) => ({
+        appId: app,
+        id: app + ":" + NodeCrypto.hash("sha256", patch),
+        patch,
+        name: ["Classic", "Tools", "Title"][i]!,
+        description: "",
+        installed: false,
+        canUndo: false,
+      }),
+    );
+    const installer = createReviewedInstaller({
+      catalog: async () => items,
+      freeBytes: async () => 64e9,
+      prepare: async () => {},
+      apply: async (id, change) => {
+        await mgr.applyReviewed(id, change);
+      },
+    });
+    try {
+      const get = async (ids: string[]) => {
+        await installer.handle("reviewedInstall", ids);
+        await installer.idle(app);
+        expect(installer.busy()).toBe(false);
+      };
+      const [a, b, c] = items as [
+        (typeof items)[number],
+        (typeof items)[number],
+        (typeof items)[number],
+      ];
+      if (mode === "batch") await get([a.id, b.id]);
+      else {
+        await get([a.id]);
+        await get([b.id]);
+      }
+      if (mode !== "context") {
+        const target = items.find((i) => !i.installed)!;
+        const sibling = items.find((i) => i.installed)!;
+        expect(installer.adaptationIds(target.id)).toContain(target.id);
+        const mods = [target, sibling].map((i) => ({
+          version: 1 as const,
+          app: "figcraft" as const,
+          base: fixture.revision(),
+          name: i.name,
+          instructions: i.name,
+          patch: i.patch,
+        }));
+        const { candidate, prompt } = await mgr.adapt(app, { action: "reviewedAdapt", mods });
+        if (!candidate) throw new Error("Missing candidate");
+        try {
+          expect(prompt).toContain("conflicting-files");
+          expect(prompt).toContain(target.id);
+          expect(prompt).toContain(sibling.id);
+          expect(prompt).toContain(file);
+          expect(prompt).toContain("trunk build");
+          if (mode === "batch") await get([c.id]);
+          const copy = NodePath.join(candidate.workspace, file);
+          await NodeFSP.writeFile(
+            copy,
+            (await NodeFSP.readFile(copy, "utf8")).replace(
+              /Custom V[01]|Tools/,
+              classic + " + Tools",
+            ),
+          );
+          const { patch } = await mgr.adapt(app, { action: "reviewedInspect", mods, candidate });
+          await mgr.adapt(app, { action: "reviewedApply", mods, candidate, expected: patch });
+        } finally {
+          await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+        }
+      }
+      if (mode === "update") {
+        const offered = await mgr.batchPatch(app);
+        expect(offered?.replacement?.patch).toBe(latest);
+        const replacement = offered!.replacement!;
+        const row = { ...a, id: replacement.id, replacement };
+        const upgrade = createReviewedInstaller({
+          catalog: async () => [row],
+          freeBytes: async () => 64e9,
+          prepare: async () => {},
+          apply: async (id, change) => {
+            await mgr.applyReviewed(id, change);
+          },
+        });
+        try {
+          await upgrade.handle("reviewedUpdate", [row.id]);
+          await upgrade.idle(app);
+          const status = (await upgrade.handle("reviewedList")).reviewedStatus.items[0]!;
+          expect(status).toMatchObject({
+            canAdapt: true,
+            canDiagnose: true,
+            failure: { kind: "conflict" },
+          });
+          expect(upgrade.canAdaptUpdate(row.id, status.attempt!.id, row)).toBe(true);
+          expect(upgrade.canAdaptUpdate(row.id, "stale", row)).toBe(false);
+          const mods = [{ ...a, patch: latest }, b].map((i) => ({
+            version: 1 as const,
+            app: "figcraft" as const,
+            base: fixture.revision(),
+            name: i.name,
+            instructions: i.name,
+            patch: i.patch,
+          }));
+          const request = { mods, previousPatch: first };
+          const { candidate, prompt } = await mgr.adapt(app, {
+            action: "reviewedAdapt",
+            ...request,
+          });
+          if (!candidate) throw new Error("Missing update copy");
+          try {
+            expect(prompt).toContain("Custom V0");
+            expect(prompt).toContain("Custom V1");
+            const copy = NodePath.join(candidate.workspace, file);
+            await NodeFSP.writeFile(
+              copy,
+              (await NodeFSP.readFile(copy, "utf8")).replace("Custom V0", "Custom V1"),
+            );
+            const { patch } = await mgr.adapt(app, {
+              action: "reviewedInspect",
+              candidate,
+              ...request,
+            });
+            await mgr.adapt(app, {
+              action: "reviewedApply",
+              candidate,
+              expected: patch,
+              ...request,
+            });
+            expect((await mgr.batchPatch(app))?.replacement).toBeUndefined();
+            expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain(
+              "Custom V1 + Tools",
+            );
+          } finally {
+            await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+          }
+        } finally {
+          await upgrade.close();
+        }
+      }
+      if (mode === "sequential") await get([c.id]);
+      const cold = fixture.makeManager();
+      expect((await cold.batchPatch(app))?.installed).toBe(true);
+      expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
+      if (mode === "update" || mode === "context") return;
+      const remove = async (item: typeof a) =>
+        cold.applyReviewed(app, {
+          operation: "remove",
+          patches: [item],
+          signal: new AbortController().signal,
+        });
+      await remove(a);
+      expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
+      expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Tools");
+      await remove(b);
+      expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Default");
+      expect((await cold.batchPatch(app, fixture.extra))?.installed).toBe(true);
+    } finally {
+      await installer.close();
+    }
+  },
+);

@@ -14,7 +14,7 @@ export const isReviewedConflict = Schema.is(ReviewedConflict);
 export function patchMismatch(cause: unknown) {
   if (
     cause instanceof Error &&
-    /patch does not apply|already exists in (?:the )?index|does not exist in (?:the )?index|does not match index/.test(
+    /patch does not apply|applied patch .* with conflicts|^U .+|already exists in (?:the )?index|does not exist in (?:the )?index|does not match index/im.test(
       cause.message,
     )
   )

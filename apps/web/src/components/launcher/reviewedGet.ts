@@ -10,6 +10,8 @@ import {
 } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { isAbsolutePath } from "@t3tools/shared/path";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import * as Schema from "effect/Schema";
 import { resolveComposerDraftKey, useComposerDraftStore } from "~/composerDraftStore";
 import { modContext } from "~/lib/appViewContext";
@@ -111,9 +113,22 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = fa
   let done: RunId | undefined;
   let held: RunId | undefined;
   let superseded = false;
+  const atom = environmentThreadDetails.quietThreadAtom(ref);
+  // A dispatched but unobserved turn must not hold the queue for a full build deadline.
+  if (
+    !resume &&
+    !(await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      timeoutMs: 30_000,
+      predicate: (thread) =>
+        !!thread?.projection.runs.some((run) => run.userMessageId === messageId),
+    }))
+  )
+    return undefined;
   const terminal = await waitForAtomValue({
     registry: appAtomRegistry,
-    atom: environmentThreadDetails.quietThreadAtom(ref),
+    atom,
     timeoutMs: resume ? 10_000 : 30 * 60_000,
     predicate: (thread) => {
       const projection = thread?.projection;
@@ -157,7 +172,15 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = fa
     },
   });
   if (held) return { held };
-  if (!terminal || superseded || !idleChat(ref, done)) return undefined;
+  if (!terminal || superseded) return undefined;
+  if (done && !idleChat(ref, done))
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom: environmentThreadShells.threadShellAtom(ref),
+      timeoutMs: 10_000,
+      predicate: () => idleChat(ref, done),
+    });
+  if (!idleChat(ref, done)) return undefined;
   return done ?? false;
 }
 
@@ -256,6 +279,7 @@ export async function applyReviewedGet(
   building: () => void,
   prior?: { ref: ScopedThreadRef; messageId: MessageId; requestId: string },
   provider?: ProviderInstanceId,
+  claim?: (ref: ScopedThreadRef) => Promise<boolean>,
 ) {
   const { id, name } = item;
   const deadline = Date.now() + 30 * 60_000;
@@ -281,7 +305,14 @@ export async function applyReviewedGet(
   signal.throwIfAborted();
   const requestId = resume?.requestId ?? randomUUID();
   const { workspace, prompt } =
-    resume && retained ? retained : await host.source({ action: "reviewedAdapt", id, requestId });
+    resume && retained
+      ? retained
+      : await host.source({
+          action: "reviewedAdapt",
+          id,
+          requestId,
+          ...(item.attempt && { attemptId: item.attempt.id }),
+        });
   if (!workspace || !isAbsolutePath(workspace)) throw new Error("Could not prepare the source.");
   // The copy belongs to the chat until its exact turn has stopped. A failed
   // verification can be retried against this same copy after a manual edit.
@@ -349,7 +380,7 @@ export async function applyReviewedGet(
             chat = { ref: bound, modelSelection: choice.selection, runtimeMode };
             started(bound, messageId, requestId);
           },
-          { context, messageId },
+          { context, messageId, claim },
           signal,
         ).catch((error: unknown) => {
           signal.throwIfAborted();
@@ -397,6 +428,19 @@ export async function applyReviewedGet(
       if (patch === undefined) throw new RepairError({ kind: "empty" });
       let diagnostic = "No source changes found.";
       if (patch && !patches.has(patch)) {
+        if (chat.runtimeMode === "approval-required") {
+          const label = m(
+            item.operation === "update"
+              ? msg("Update {name}", { name })
+              : msg("Install {name}", { name }),
+          );
+          const approved = await host.requestConfirmDialog(
+            [label, item.description].filter(Boolean).join("\n"),
+            { confirmLabel: label },
+          );
+          signal.throwIfAborted();
+          if (!approved || !idleChat(chat.ref, turn)) throw new RepairError({ kind: "stopped" });
+        }
         building();
         const reply = await host.source({
           action: "reviewedApply",
