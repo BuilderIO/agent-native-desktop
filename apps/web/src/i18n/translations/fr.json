@@ -923,6 +923,7 @@
   "0f8bee1d8602ddf7": "Se reconnecter",
   "0f959b69c5eb2499": "Ce livre numérique nécessite une liseuse compatible avec son DRM.",
   "0f9a5786e6c3fb3c": "Suivant",
+  "0fac6e60446c5e42": "Épingler les valeurs de référence",
   "0fb02ded4e3a6879": "Le clonage a démarré, mais son projet n’est pas apparu.",
   "0fb181773c3465b1": "Dimensions HEIF non valides.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -4770,6 +4771,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Épinglez les chiffres d’un tableau de bord pour voir de combien chacun évolue après chaque actualisation.",
   "4dc86e84bb5ece63": "Les personnes n’ont pas pu être lues",
   "4dd09c829329a994": "Message en file d’attente",
   "4dd6a7e617cbdf85": "Accélérez le débogage web local grâce aux présélections de ports locaux en un clic pour Vite (:5173), Next.js (:3000), Astro (:4321) et Storybook (:6006) sur l’écran de connexion de Chrome DevTools. Cliquer sur une puce remplit l’URL sans scanner de ports ni sonder de serveurs.",

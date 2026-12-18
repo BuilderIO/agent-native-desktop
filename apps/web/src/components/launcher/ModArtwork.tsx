@@ -106,6 +106,10 @@ const summaries = new Map([
     "pdfcraft-find-blanks",
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
+  [
+    "posthog-pin-baseline",
+    msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
+  ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   [
     "opendaw-select-alternates",

@@ -19,6 +19,7 @@ const captures = [
   "photocraft-history",
   "photocraft-darkroom",
   "hyperframes-narration",
+  "posthog-pin-baseline",
   "excalidraw-code",
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
@@ -45,6 +46,7 @@ export function modScreenshots(id: string): readonly string[] {
   if (
     id === "pdfcraft-agent-mentions" ||
     id === "pdfcraft-ocr" ||
+    id === "posthog-pin-baseline" ||
     id === "squoosh-presets" ||
     id === "super-productivity-focus3"
   )

@@ -923,6 +923,7 @@
   "0f8bee1d8602ddf7": "Volver a conectar",
   "0f959b69c5eb2499": "Este libro electrónico requiere un lector compatible con su DRM.",
   "0f9a5786e6c3fb3c": "Adelante",
+  "0fac6e60446c5e42": "Fijar valores de referencia",
   "0fb02ded4e3a6879": "La clonación empezó, pero su proyecto no apareció.",
   "0fb181773c3465b1": "Dimensiones HEIF no válidas.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -4769,6 +4770,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Fija las cifras de un panel y comprueba cuánto cambia cada una al actualizarlo.",
   "4dc86e84bb5ece63": "No se pudieron leer las personas",
   "4dd09c829329a994": "Mensaje en cola",
   "4dd6a7e617cbdf85": "Acelera la depuración web local con accesos rápidos de puertos locales para Vite (:5173), Next.js (:3000), Astro (:4321) y Storybook (:6006) en la pantalla de conexión de Chrome DevTools. Al hacer clic se rellena la URL sin escanear puertos ni sondear servidores.",

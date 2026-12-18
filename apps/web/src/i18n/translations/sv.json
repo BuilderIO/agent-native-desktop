@@ -923,6 +923,7 @@
   "0f8bee1d8602ddf7": "Återanslut",
   "0f959b69c5eb2499": "Den här e-boken kräver en läsare som stöder dess DRM.",
   "0f9a5786e6c3fb3c": "Framåt",
+  "0fac6e60446c5e42": "Fäst utgångsvärden",
   "0fb02ded4e3a6879": "Kloningen startade, men projektet dök inte upp.",
   "0fb181773c3465b1": "Ogiltiga HEIF-dimensioner.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -4772,6 +4773,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Fäst siffrorna på en instrumentpanel och se hur mycket varje värde ändras efter en uppdatering.",
   "4dc86e84bb5ece63": "Personerna kunde inte läsas",
   "4dd09c829329a994": "Köat meddelande",
   "4dd6a7e617cbdf85": "Snabba upp lokal webbfelsökning med snabbförval för localhost-portar som Vite (:5173), Next.js (:3000), Astro (:4321) och Storybook (:6006) direkt på Chrome DevTools anslutningsskärm. Ett klick fyller i adressfältet utan portskanning eller bakgrundssökning.",

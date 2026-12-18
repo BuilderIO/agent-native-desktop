@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "posthog-pin-baseline",
+    appId: "posthog",
+    name: msg("Pin baseline"),
+    search: "pin baseline",
+  },
+  {
     id: "pdfcraft-find-blanks",
     appId: "pdfcraft",
     name: msg("Find blanks"),

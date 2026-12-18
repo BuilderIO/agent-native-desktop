@@ -923,6 +923,7 @@
   "0f8bee1d8602ddf7": "Reconectar",
   "0f959b69c5eb2499": "Este e-book exige um leitor compatível com seu DRM.",
   "0f9a5786e6c3fb3c": "Avançar",
+  "0fac6e60446c5e42": "Fixar valores de referência",
   "0fb02ded4e3a6879": "O clone começou, mas o projeto não apareceu.",
   "0fb181773c3465b1": "Dimensões HEIF inválidas.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -4770,6 +4771,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Fixe os números de um painel e veja quanto cada um mudou após a atualização.",
   "4dc86e84bb5ece63": "Não foi possível ler as pessoas",
   "4dd09c829329a994": "Mensagem na fila",
   "4dd6a7e617cbdf85": "Acelere a depuração web local com atalhos de portas localhost em um clique para Vite (:5173), Next.js (:3000), Astro (:4321) e Storybook (:6006) na tela de conexão do Chrome DevTools. Clicar em um chip preenche o campo de URL sem escanear portas nem sondar servidores.",
