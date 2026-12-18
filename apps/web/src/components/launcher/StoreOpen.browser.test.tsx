@@ -1,3 +1,4 @@
+import { readConnectAi } from "~/lib/connectAi";
 import { newThreadId } from "~/lib/utils";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -63,11 +64,13 @@ vi.mock("~/state/environments", async (load) => ({
 }));
 vi.mock("~/state/server", async (load) => ({
   ...(await load<typeof import("~/state/server")>()),
-  environmentServerConfigsAtom: Atom.make(new Map([["local", { settings: {} }]])),
+  environmentServerConfigsAtom: Atom.make(new Map([["local", { settings: {}, providers: [] }]])),
 }));
+const connection = vi.hoisted(() => ({ ready: true }));
 vi.mock("./sourceAgent", async (load) => ({
   ...(await load<typeof import("./sourceAgent")>()),
-  preferredAppChoice: () => ({ selection: { instanceId: "codex", model: "test" } }),
+  preferredAppChoice: () =>
+    connection.ready ? { selection: { instanceId: "codex", model: "test" } } : undefined,
 }));
 vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
 vi.mock("./modAppChat", async (load) => ({
@@ -124,6 +127,7 @@ vi.mock("./modJobGateway", () => ({
 
 function Shopping() {
   const path = useLocation({ select: (location) => location.pathname });
+  if (path.startsWith("/settings/")) return null;
   const ref = path === "/" ? null : { ...thread, threadId: ThreadId.make(path.slice(7)) };
   return (
     <LauncherSurface thread={ref}>
@@ -333,17 +337,62 @@ it.each([
   },
 );
 
+it("restores the search and app detail only when returning to the same visit", async () => {
+  await page.viewport(1024, 520);
+  source.mockResolvedValue({
+    apps: [],
+    listings: [],
+    mods: [],
+    reviewedStatus: { items: [], busy: false, canRetry: false },
+  });
+  selectLauncherPage("store");
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <div className="h-screen">
+          <Shopping />
+        </div>
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const router = screen.router!;
+  const apps = screen.getByRole("tab", { name: "Apps", exact: true });
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  await apps.click();
+  await search.fill("plannotator");
+  await screen
+    .getByRole("button", { name: /^Plannotator / })
+    .first()
+    .click();
+  const back = screen.getByRole("button", { name: "Back", exact: true });
+  await expect.element(back).toBeVisible();
+  await router.navigate({ to: "/settings/providers" });
+  await expect.element(back).not.toBeInTheDocument();
+  await router.navigate({ href: "/", replace: true });
+  await back.click();
+  await expect.element(apps).toHaveAttribute("aria-selected", "true");
+  await expect.element(search).toHaveValue("plannotator");
+  await router.navigate({ to: "/settings/providers" });
+  await expect.element(search).not.toBeInTheDocument();
+  selectLauncherPage("store");
+  await router.navigate({ href: "/", replace: true });
+  await expect.element(search).toHaveValue("");
+  await expect.element(apps).toHaveAttribute("aria-selected", "false");
+});
+
 it.each([
-  ["Discover", "opencode", "OpenCode", false],
-  ["Discover", "plannotator", "Plannotator", false],
-  ["Apps", "hyperframes", "HyperFrames", false],
-  ["Apps", "opencode", "OpenCode", false],
-  ["Apps", "plannotator", "Plannotator", false],
-  ["Apps", "super-productivity", "Super Productivity", true],
-  ["Apps", "excalidraw", "Excalidraw", true],
+  ["Discover", "opencode", "OpenCode", false, "ready"],
+  ["Discover", "plannotator", "Plannotator", false, "ready"],
+  ["Apps", "hyperframes", "HyperFrames", false, "ready"],
+  ["Apps", "opencode", "OpenCode", false, "ready"],
+  ["Apps", "plannotator", "Plannotator", false, "ready"],
+  ["Apps", "plannotator", "Plannotator", false, "dismiss"],
+  ["Apps", "opencode", "OpenCode", false, "connect"],
+  ["Apps", "super-productivity", "Super Productivity", true, "ready"],
+  ["Apps", "excalidraw", "Excalidraw", true, "ready"],
 ] as const)(
-  "keeps %s at the same scroll position through a background Get of %s",
-  async (storeTab, appId, name, offersMods) => {
+  "keeps %s at the same scroll position through a background Get of %s ($4)",
+  async (storeTab, appId, name, offersMods, settings) => {
     await page.viewport(1024, 520);
     const app = editors.find((entry) => entry.id === appId)!;
     const hold =
@@ -405,7 +454,24 @@ it.each([
       const top = main.element().scrollTop;
       expect(top).toBeGreaterThan(0);
       const slot = get.element().getBoundingClientRect();
+      connection.ready = settings === "ready";
       await get.click();
+      if (settings !== "ready") {
+        const router = screen.router!;
+        const href = router.state.location.href;
+        readConnectAi()!.onMoreProviders!(router);
+        await expect.element(main).not.toBeInTheDocument();
+        connection.ready = settings === "connect";
+        await router.navigate({ href, replace: true });
+        await expect.element(main).toBeVisible();
+        expect(tab.element()).toHaveAttribute("aria-selected", "true");
+        expect(main.element().scrollTop).toBe(top);
+        if (settings === "dismiss") {
+          await expect.element(get).toBeEnabled();
+          expect(await resolveAppInstallThread(appId)).toBeNull();
+          return;
+        }
+      }
       if (hold) {
         try {
           await expect
@@ -430,6 +496,8 @@ it.each([
       await expect.element(tab).toHaveAttribute("aria-selected", "true");
       expect(main.element().scrollTop).toBe(top);
     } finally {
+      connection.ready = true;
+      hold?.resolve();
       closeEditor(appId);
       expect(await removeEditor(app)).toBe(true);
     }
