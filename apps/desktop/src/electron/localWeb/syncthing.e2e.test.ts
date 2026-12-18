@@ -11,7 +11,7 @@ import {
   type GatewayClient,
   type OpenApp,
 } from "./localWebE2e.ts";
-import { helpScript, summaryScript, syncthing } from "./syncthing.ts";
+import { helpScript, syncthing } from "./syncthing.ts";
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
 
@@ -23,7 +23,7 @@ const enabled = process.env.LOCAL_WEB_E2E === "1";
 const screenshots = process.env.LOCAL_WEB_E2E_SCREENSHOTS;
 const CUSTOM_COLOR = "rgb(91, 33, 182)";
 
-// The page as a person sees it: stock, then both starter mods and a custom change, then stock again.
+// The page as a person sees it: stock, then Sync help and a custom change, then stock again.
 async function checkInBrowser(
   folder: string,
   open: () => Promise<OpenApp>,
@@ -39,7 +39,7 @@ async function checkInBrowser(
   const browser = await chromium.launch({ headless: true });
   try {
     const visit = async (name: string, mods: boolean) => {
-      for (const id of ["sync-summary", "sync-help", "custom"]) await setMod(id, mods);
+      for (const id of ["sync-help", "custom"]) await setMod(id, mods);
       const app = await open();
       const context = await browser.newContext({
         viewport: { width: 1280, height: 800 },
@@ -58,27 +58,14 @@ async function checkInBrowser(
           .locator("nav.navbar")
           .first()
           .evaluate((element) => getComputedStyle(element).backgroundColor);
-        const summary = page.getByRole("status").filter({ hasText: "folder" });
         const help = page.getByRole("button", { name: "Copy sync status for help" });
         if (mods) {
-          await summary.waitFor({ timeout: 15_000 });
-          await summary.filter({ hasText: "1 up to date" }).waitFor({ timeout: 15_000 });
-          // The line must not sit underneath the app's own navigation bar.
-          expect(
-            await summary.evaluate((element) => {
-              const box = element.getBoundingClientRect();
-              return element.contains(
-                document.elementFromPoint(box.left + 20, box.top + box.height / 2),
-              );
-            }),
-          ).toBe(true);
           await help.click();
           await page.getByRole("button", { name: /^Copied/ }).waitFor({ timeout: 15_000 });
           const copied = await page.evaluate(() => navigator.clipboard.readText());
           expect(copied).toContain("Folder 1: idle");
           expect(copied).not.toContain("E2E sample");
         } else {
-          expect(await summary.count()).toBe(0);
           expect(await help.count()).toBe(0);
         }
         await page.screenshot({ path: NodePath.join(folder, `${name}.png`) });
@@ -174,7 +161,7 @@ async function waitIdle(client: GatewayClient, folder: string) {
 }
 
 it.skipIf(!enabled)(
-  "installs, opens, edits, applies both starter mods and undoes them, all synthetic",
+  "installs, opens, edits, applies Sync help and undoes it, all synthetic",
   async () => {
     const evidence = await runLocalWebE2e(syncthing, async ({ open, setMod, base, log }) => {
       const home = NodePath.join(await NodeFSP.realpath(base), "syncthing", "profile", "syncthing");
@@ -204,22 +191,15 @@ it.skipIf(!enabled)(
       log.step("edited: added an empty synthetic folder with no devices; it scanned to idle");
 
       await app.stop();
-      await setMod("sync-summary", true);
       await setMod("sync-help", true);
       app = await open();
       client = gatewayClient(app);
       const modded = await client.get("/");
-      for (const id of ["sync-summary", "sync-help"])
-        expect(modded.text).toContain(`/__local-web/${id}.js`);
-      expect((await client.get("/__local-web/sync-summary.js")).text).toBe(summaryScript);
+      expect(modded.text).toContain("/__local-web/sync-help.js");
       expect((await client.get("/__local-web/sync-help.js")).text).toBe(helpScript);
       expect(JSON.parse((await client.get("/rest/config/folders")).text)).toHaveLength(1);
-      log.step("both starter mods are served and added to the page; the edit survived the reopen");
+      log.step("Sync help appeared on the page and the folder survived reopening");
 
-      const summary = await runModScript(summaryScript, client);
-      expect(summary.elements[0]?.textContent).toBe(
-        "1 folder: 1 up to date, 0 working, 0 need attention.",
-      );
       const help = await runModScript(helpScript, client);
       expect(help.copied()).toBe("");
       await help.click();
@@ -228,24 +208,18 @@ it.skipIf(!enabled)(
       );
       for (const private_ of ["E2E sample", "e2e", sample, base])
         expect(help.copied()).not.toContain(private_);
-      log.step(
-        "summary line and help text read the real app; help copied only after its click; nothing private in it",
-      );
+      log.step("Sync help copied the status on click with private details omitted");
 
       await app.stop();
-      await setMod("sync-summary", false);
       await setMod("sync-help", false);
       if (screenshots) {
         await checkInBrowser(screenshots, open, setMod, NodePath.join(base, "syncthing", "custom"));
-        log.step("in Chromium: both mods and a custom change showed, then undid to stock");
+        log.step("in Chromium: Sync help and a custom change showed, then undid to stock");
       }
       app = await open();
       client = gatewayClient(app);
       expect((await client.get("/")).text).not.toContain("/__local-web/");
       expect((await client.send("DELETE", "/rest/config/folders/e2e")).status).toBe(200);
-      expect((await runModScript(summaryScript, client)).elements[0]?.textContent).toBe(
-        "No folders are shared yet.",
-      );
       await expectPrivateByDefault(client, home);
       log.step("undone: mods gone from the page, folder removed, defaults still private");
     });

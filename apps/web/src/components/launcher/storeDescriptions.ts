@@ -1066,7 +1066,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
     msg("Audition parts with built-in playback, mixer controls and concert pitch"),
     msg("Import and export MusicXML, MIDI, PDF and standalone .mscz score files"),
-    msg("Optional New score on launch mod to jump straight into instrument setup"),
   ],
   helio: [
     msg("Compose melodies and chords in a clean, distraction-free piano roll"),
@@ -1080,7 +1079,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
     msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
     msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
-    msg("Optional New project on launch and Larger controls mods for comfortable editing"),
   ],
   mixxx: [
     msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),

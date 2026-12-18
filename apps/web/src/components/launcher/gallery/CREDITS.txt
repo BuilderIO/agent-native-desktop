@@ -1284,7 +1284,6 @@ network mail service was used. The "running in dev mode" notice that Mailspring 
 these captures.
 
 App detail mod previews
-PhotoCraft comments are synthetic documents from local Desktop QA.
 Classic tools, History wipe, Compare OCR, Code window and
 Compress multiple images are local captures of the corresponding stock and edited applications,
 converted to WebP. All artwork, example documents and project data in these
@@ -2229,8 +2228,8 @@ Helio icon extracted at 256px from Contents/Resources/Icon.icns of helio-3.18.dm
 
 Audacity 4.0.2, https://github.com/audacity/audacity (GPL-3.0-only)
 audacity-1.webp and audacity-2.webp: Captured from the verified official Apple silicon
-  Audacity 4.app running inside the macOS Seatbelt sandbox with Larger controls (125%)
-  enabled and a synthetic stereo WAV fixture loaded.
+  Audacity 4.app running inside the macOS Seatbelt sandbox at 125% display scaling
+  with a synthetic stereo WAV fixture loaded.
 Audacity icon extracted at 256px from Contents/Resources/AppIcon.icns of
   audacity-macOS-4.0.2-arm64.dmg.
 

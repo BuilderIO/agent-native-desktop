@@ -1,7 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Electron prepares a private home and resolves sandbox paths before launch.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { musicProfile, privateDirectory } from "./MuseScoreHelioProfile.ts";
+import {
+  musicHomeEnv,
+  musicProfile,
+  prepareMusicHome,
+  privateDirectory,
+} from "./MuseScoreHelioProfile.ts";
 import type { NativeExternalManifest, NativeExternalModSpec } from "./NativeExternalApp.ts";
 
 interface MusicApp extends Pick<
@@ -20,7 +25,7 @@ interface MusicApp extends Pick<
 > {
   readonly id: "audacity" | "mixxx";
   readonly url: string;
-  readonly mod: NativeExternalModSpec;
+  readonly mod?: NativeExternalModSpec;
   readonly launch: (
     profile: string,
     enabled: boolean,
@@ -79,31 +84,36 @@ export function musicManifest(app: MusicApp): NativeExternalManifest {
     systemAppNames: [],
     stripCopyMetadataPreserveQuarantine: true,
     verifyGatekeeper: true,
-    mods: [mod, largerControls],
-    ...preferences.settings,
-    editPrompt: (workspace) =>
-      `Edit only ${workspace}/scale.json. Use one number (110, 125 or 150) for the display percentage. Enable Larger controls and reopen ${app.name} to apply. Leave projects, libraries, plug-ins, devices and permissions untouched.`,
+    mods: mod ? [mod, largerControls] : [],
+    ...(mod
+      ? {
+          ...preferences.settings,
+          editPrompt: (workspace: string) =>
+            `Edit only ${workspace}/scale.json. Use one number (110, 125 or 150) for the display percentage. Enable Larger controls and reopen ${app.name} to apply. Leave projects, libraries, plug-ins, devices and permissions untouched.`,
+        }
+      : { guardWhileRunning: true, editableRelativeDir: ".", editableFiles: [] }),
     async syncProfile(profile, enabled, state) {
-      await preferences.prepare(profile);
+      if (mod) await preferences.prepare(profile);
+      else await prepareMusicHome(profile);
       await Promise.all(
         ["Music", "plugins", "settings"].map((name) =>
           privateDirectory(NodePath.join(profile, name)),
         ),
       );
-      if (enabled.has(largerControls.id)) preferences.read(profile);
+      if (mod && enabled.has(largerControls.id)) preferences.read(profile);
       return state;
     },
     cleanupProfile: async () => ({ state: { enabledMods: [] }, errors: [] }),
     buildLaunch(profile, _baseEnv, _options, enabled) {
       const enabledSet = enabled ? new Set(enabled) : new Set<string>();
-      const custom = launch(profile, enabledSet.has(mod.id));
+      const custom = launch(profile, mod !== undefined && enabledSet.has(mod.id));
       const plugins = NodePath.join(profile, "plugins");
       return {
         sandboxProfile: sandbox(profile, app.bundleName),
         args: custom.args,
         env: {
-          ...preferences.env(profile),
-          ...(enabledSet.has(largerControls.id)
+          ...musicHomeEnv(profile),
+          ...(mod && enabledSet.has(largerControls.id)
             ? { QT_SCALE_FACTOR: String(preferences.read(profile) / 100) }
             : {}),
           ...custom.env,

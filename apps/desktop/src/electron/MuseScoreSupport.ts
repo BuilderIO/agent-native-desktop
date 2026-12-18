@@ -4,13 +4,6 @@ import type { NativeExternalManifest } from "./NativeExternalApp.ts";
 const version = "4.7.8";
 const bytes = 207_020_503;
 const sourceUrl = "https://github.com/musescore/MuseScore";
-const newScore = {
-  id: "new-score",
-  name: "New score on launch",
-  summary:
-    "Open the new score wizard when you start MuseScore Studio. Recovery still takes priority.",
-};
-
 function parseStartup(content: string) {
   const value: unknown = JSON.parse(content);
   if (
@@ -46,21 +39,18 @@ export const MUSESCORE_NATIVE_MANIFEST: NativeExternalManifest = {
   systemAppNames: [],
   verifyGatekeeper: true,
   stripCopyMetadataPreserveQuarantine: true,
-  mods: [newScore],
+  mods: [],
   ...startup.settings,
   editPrompt: (workspace) =>
-    `Edit only startup.json in ${workspace}. Set "session" to "start-empty" for Home or "start-with-new" for the new score wizard. Use {} for the app default. New score on launch overrides this choice. Quit and reopen from the Store to apply. Leave scores, recovery data, plug-ins, sounds and other profiles alone.`,
+    `Edit only startup.json in ${workspace}. Set "session" to "start-empty" for Home or "start-with-new" for the new score wizard. Use {} for the app default. Quit and reopen from the Store to apply. Leave scores, recovery data, plug-ins, sounds and other profiles alone.`,
   async syncProfile(profile, _enabled, state) {
     await startup.prepare(profile);
     startup.read(profile);
     return state;
   },
   cleanupProfile: async () => ({ state: { enabledMods: [] }, errors: [] }),
-  buildLaunch(profile, _baseEnv, _options, enabled) {
-    const session =
-      enabled && new Set(enabled).has(newScore.id)
-        ? "start-with-new"
-        : startup.read(profile).session;
+  buildLaunch(profile) {
+    const { session } = startup.read(profile);
     return { args: session ? ["--session-type", session] : [], env: startup.env(profile) };
   },
 };
