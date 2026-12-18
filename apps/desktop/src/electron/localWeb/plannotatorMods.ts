@@ -209,15 +209,24 @@ function installOverlaps(doc: Document, win: Window, core: PageCore) {
     at = (at + 1) % pairs.length;
     clear();
     const pair = pairs[at]!;
-    // Plannotator splits a deletion around each comment. Only the shared span
-    // carries both ids. Outlining every fragment draws lines through the text.
+    // Live edits share highlight ids on a single mark. Restored annotations
+    // nest marks instead. Underline the shared words without boxing each fragment.
     let first: HTMLElement | undefined;
     let shared: HTMLElement | undefined;
-    for (const node of doc.querySelectorAll<HTMLElement>("mark[data-highlight-id]")) {
-      const { highlightId, highlightIdExtra } = node.dataset;
-      if (!highlightId || !pair.includes(highlightId)) continue;
+    for (const node of doc.querySelectorAll<HTMLElement>(
+      "mark[data-highlight-id], mark[data-bind-id]",
+    )) {
+      const ids = [node.dataset.highlightId, ...(node.dataset.highlightIdExtra?.split(";") ?? [])];
+      for (
+        let markNode: HTMLElement | null = node;
+        markNode;
+        markNode = markNode.parentElement?.closest<HTMLElement>("mark[data-bind-id]") ?? null
+      ) {
+        if (markNode.dataset.bindId) ids.push(markNode.dataset.bindId);
+      }
+      if (!pair.some((id) => ids.includes(id))) continue;
       first ??= node;
-      if (highlightIdExtra && pair.includes(highlightIdExtra)) {
+      if (pair.every((id) => ids.includes(id))) {
         node.setAttribute(mark, "");
         shared ??= node;
       }
