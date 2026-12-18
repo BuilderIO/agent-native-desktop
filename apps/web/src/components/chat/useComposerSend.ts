@@ -1,3 +1,4 @@
+import { composerApps, explicitAppOpen, openTaggedApp } from "./composerApps";
 import * as Equal from "effect/Equal";
 import {
   latestSourceTurn,
@@ -1305,8 +1306,20 @@ export function useComposerSend(input: ComposerSendInput) {
     // The hosted route runs beside the turn below and is never awaited by it.
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
+    const requestedApp =
+      !appRequest &&
+      !detachedOverride &&
+      submissionIntent === "foreground" &&
+      !directAnnotation &&
+      appAtomRegistry.get(localEnvironmentIdAtom) === environmentId
+        ? explicitAppOpen(draftPrompt)
+        : undefined;
     const routing =
-      !viewEditor && !appRequest && submissionIntent === "foreground" && !directAnnotation
+      !requestedApp &&
+      !viewEditor &&
+      !appRequest &&
+      submissionIntent === "foreground" &&
+      !directAnnotation
         ? beginWorkspaceAppRouting(promptForSend, environmentId, {
             call: (request) =>
               runAtomCommand(
@@ -1915,8 +1928,13 @@ export function useComposerSend(input: ComposerSendInput) {
 
     // A chat started with @-tags leaves them out of its title, naming them only when the message
     // is nothing else. The first tag sets only its list icon: originApp would change tool defaults.
-    const taggedApps = taggedAppEntries(messageTextForSend, workspaceAppEntries());
-    if (isLocalDraftThread && !draftThread?.originApp && taggedApps[0]) {
+    const taggedApps = taggedAppEntries(messageTextForSend, composerApps(workspaceAppEntries()));
+    if (
+      isLocalDraftThread &&
+      !draftThread?.originApp &&
+      taggedApps[0] &&
+      "profileId" in taggedApps[0]
+    ) {
       rememberThreadIconApp(
         scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
         shellAppKey(taggedApps[0]),
@@ -2106,6 +2124,13 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (requestedApp && isCurrentRouteThread()) {
+          void openTaggedApp(
+            requestedApp,
+            scopeThreadRef(environmentId, threadIdForSend),
+            isCurrentRouteThread,
+          ).catch(() => {});
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
