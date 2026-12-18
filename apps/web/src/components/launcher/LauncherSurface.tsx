@@ -53,7 +53,7 @@ import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
 import { LocalWebAskDialog } from "./LocalWebAskDialog";
-import { handleAppReloads, trackAppRestart } from "./appRestarts";
+import { handleAppReloads, trackAppRestart, type AppReloadOutcome } from "./appRestarts";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
@@ -311,7 +311,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
-  const reloadEditionNow = async (id: string) => {
+  const reloadEditionNow = async (id: string): Promise<AppReloadOutcome> => {
     if (
       isAppTab(id) &&
       !["worldmonitor", "plannotator"].includes(id) &&
@@ -332,10 +332,10 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 })
               : gt("HyperFrames stopped. Reopen it to continue editing."),
         );
-        return;
+        return "failed";
       }
       setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
-      return;
+      return "reloaded";
     }
     // Read the live tab. A reload queued behind another runs after the first one changed the tab,
     // and the render-time list would still show the old address.
@@ -354,7 +354,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
             urlAtDecision: currentTab.url,
           },
         }));
-        return;
+        return "failed";
       }
       const nextUrl = reply.editionUrl ?? currentTab.app.url;
       const nextVersion = reply.editionUrl
@@ -406,7 +406,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
               urlAtDecision: currentTab.url,
             },
           }));
-          return;
+          return "declined";
         }
       }
       setPendingSwitches((prev) => {
@@ -416,25 +416,31 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         return next;
       });
       setTabEdition(id, nextUrl, nextVersion);
+      // The tab must now show the edition the host reported, not just have been asked to.
+      if (liveTab(id)?.url !== nextUrl) return "mismatch";
     } else if (currentTab?.pendingMods?.size) {
       setTabEdition(id, currentTab.url);
+    } else if (!currentTab) {
+      return "failed";
     }
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+    return "reloaded";
   };
   // A second reload that closes the app while the first is still starting aborts that start, and
   // the failed start would close the whole pane. Reload one at a time per app, and let a reload
   // queued behind a running one serve every later request, because it reads the latest folder.
+  type ReloadRun = Promise<AppReloadOutcome>;
   const reloadSlots = useRef(
-    new Map<string, { running?: Promise<void> | undefined; queued?: Promise<void> | undefined }>(),
+    new Map<string, { running?: ReloadRun | undefined; queued?: ReloadRun | undefined }>(),
   );
-  const reloadEdition = (id: string): Promise<void> => trackAppRestart(id, () => queueReload(id));
-  const queueReload = (id: string): Promise<void> => {
+  const reloadEdition = (id: string): ReloadRun => trackAppRestart(id, () => queueReload(id));
+  const queueReload = (id: string): ReloadRun => {
     const slot = reloadSlots.current.get(id) ?? {};
     reloadSlots.current.set(id, slot);
     if (slot.queued) return slot.queued;
     const start = () => {
       const run = reloadEditionNow(id)
-        .catch(() => {})
+        .catch((): AppReloadOutcome => "failed")
         .finally(() => {
           if (slot.running === run) slot.running = undefined;
         });

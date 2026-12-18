@@ -99,6 +99,7 @@ import {
   setEditor,
   t3App,
 } from "./library";
+import { reloadApp } from "./appRestarts";
 import { LauncherSurface } from "./LauncherSurface";
 
 const samplePatch = [
@@ -337,11 +338,18 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
       screen.container.querySelector('[data-testid="frame-excalidraw"]')?.getAttribute("data-url"),
     ).toBe("https://excalidraw.com/");
 
+    failNextReloadStatus = true;
+    expect(await reloadApp("excalidraw")).toBe("failed");
+    expect(mocks.mountCount.excalidraw).toBe(1);
+
     // 2. Retry switch -> user declines origin confirmation to export first.
     // Live board MUST remain mounted with unsaved text intact, and explicit "Switch to local edition" appears.
     mocks.confirm.mockResolvedValueOnce(false);
     await button("Retry switch").click();
     await expect.element(button("Switch to local edition")).toBeVisible();
+    // An agent reload that the user declined must not report success.
+    mocks.confirm.mockResolvedValueOnce(false);
+    expect(await reloadApp("excalidraw")).toBe("declined");
     expect(mocks.mountCount.excalidraw).toBe(1);
     expect(mocks.mountCount[sibling.id]).toBe(1);
     await expect.element(boardInput).toHaveValue("two squares drawn during build");
@@ -407,6 +415,9 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount[sibling.id]).toBe(1);
     await expect.element(boardInput).toHaveValue("two squares drawn during build");
+    // Same origin as the host reports, so a reload is a real success and leaves the sibling alone.
+    expect(await reloadApp("excalidraw")).toBe("reloaded");
+    expect(mocks.mountCount[sibling.id]).toBe(1);
   } finally {
     build.resolve();
     closeEditor("excalidraw");

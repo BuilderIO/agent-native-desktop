@@ -87,7 +87,7 @@ export function LauncherTabs({
   reloadEdition,
 }: {
   localAppActions?: Ref<HTMLDivElement>;
-  reloadEdition?: (id: string) => Promise<void>;
+  reloadEdition?: (id: string) => Promise<unknown>;
 }) {
   const gt = useGT();
   const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen, library } = useLibrary();
@@ -458,7 +458,7 @@ export function LauncherTabs({
                   storeActions={
                     storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
                   }
-                  reload={() => reloadEdition(current.id)}
+                  reload={async () => void (await reloadEdition(current.id))}
                 />
               ) : (
                 <ManagedAppMenu

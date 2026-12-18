@@ -35,18 +35,30 @@ export async function trackAppRestart<T>(id: string, run: () => Promise<T>): Pro
 }
 
 // The mounted launcher owns each open app's reload (edition, tab and frames); agent tools reach it here.
-let reloader: ((id: string) => Promise<void>) | null = null;
+let reloader: ((id: string) => Promise<AppReloadOutcome>) | null = null;
 
-export function handleAppReloads(run: (id: string) => Promise<void>) {
+/** What a reload actually did. Only "reloaded" means the app now shows the intended edition. */
+export type AppReloadOutcome =
+  | "reloaded"
+  | "declined"
+  | "failed"
+  | "mismatch"
+  | "skipped"
+  | "unavailable";
+
+export function handleAppReloads(run: (id: string) => Promise<AppReloadOutcome>) {
   reloader = run;
   return () => {
     if (reloader === run) reloader = null;
   };
 }
 
-/** False when no launcher is mounted here, so no open app could reload. */
-export async function reloadApp(id: string) {
-  if (!reloader) return false;
-  await reloader(id);
-  return true;
+/** "unavailable" when no launcher is mounted here, so no open app could reload. */
+export async function reloadApp(id: string): Promise<AppReloadOutcome> {
+  if (!reloader) return "unavailable";
+  try {
+    return await reloader(id);
+  } catch {
+    return "failed";
+  }
 }

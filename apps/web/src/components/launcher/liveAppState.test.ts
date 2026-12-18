@@ -329,7 +329,7 @@ it("lists Plannotator's enabled mods from the host, the same source as Installed
 
 it("rebuilds and reloads an embedded app, and relaunches a native one", async () => {
   const { handleAppReloads } = await import("./appRestarts");
-  const reload = vi.fn(() => Promise.resolve());
+  const reload = vi.fn(() => Promise.resolve("reloaded" as const));
   const stop = handleAppReloads(reload);
   host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
   host.productionBuild.mockImplementation((_id: string, command: string) =>
@@ -345,6 +345,22 @@ it("rebuilds and reloads an embedded app, and relaunches a native one", async ()
   ]);
   expect(reload).toHaveBeenCalledWith("figcraft");
   stop();
+
+  // A reload that did not land must never read as success, and must not be retried.
+  for (const outcome of ["declined", "failed", "mismatch", "skipped"] as const) {
+    const refused = vi.fn(() => Promise.resolve(outcome));
+    const stopRefused = handleAppReloads(refused);
+    const reply = await appControl({ app: "figcraft", action: "rebuild" }, context);
+    expect(reply.status).toBe("failed");
+    expect(reply.message).toContain("Rebuilt FigCraft, but it was not reloaded.");
+    expect(refused).toHaveBeenCalledOnce();
+    stopRefused();
+  }
+  const thrown = handleAppReloads(() => Promise.reject(new Error("boom")));
+  expect(await appControl({ app: "figcraft", action: "rebuild" }, context)).toMatchObject({
+    status: "failed",
+  });
+  thrown();
 
   host.native = {
     id: "ghostty",

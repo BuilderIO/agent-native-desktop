@@ -379,8 +379,24 @@ async function rebuild(current: Snapshot, threadId: string): Promise<AppControlR
       }
     }
   }
-  const reloaded = current.state.running && (await reloadApp(appId));
+  const outcome = current.state.running ? await reloadApp(appId) : "unavailable";
   const after = await snapshot(appId, threadId);
+  if (outcome !== "reloaded" && outcome !== "unavailable") {
+    const why =
+      outcome === "declined"
+        ? "The switch was declined, so it still shows the previous edition."
+        : outcome === "skipped"
+          ? "The reload was skipped to protect unsaved work."
+          : outcome === "mismatch"
+            ? "It does not show the expected edition yet."
+            : "The reload did not finish.";
+    return result(
+      "failed",
+      `${built ? `Rebuilt ${displayName}, but it was not reloaded. ` : ""}${why} Nothing was retried.`,
+      after,
+    );
+  }
+  const reloaded = outcome === "reloaded";
   return result(
     built || reloaded ? "ok" : "unavailable",
     built
