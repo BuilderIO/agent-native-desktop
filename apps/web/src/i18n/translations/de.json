@@ -1414,6 +1414,7 @@
   "170c3990734c67c5": "Verwende die Tastenkürzel-Einstellungsdatei deines Desktops. Ein eigenes --config oder NIRI_CONFIG kann ihren Ort ändern.",
   "170d8586394fb04b": "Authentifiziert · {method}",
   "16078e94106c0204": "App veröffentlichen",
+  "a2ce56b2c7492da6": "Keine passenden Apps.",
   "ffb44f60645d163e": "Verbinde eine KI, um deine App zu veröffentlichen",
   "fbf9ab0d56354491": "Store-Link kopieren",
   "775b6ad48f96987d": "Öffne zum Veröffentlichen den Chat der App.",
@@ -4890,7 +4891,6 @@
   "4daaa2288b63a801": "{count, plural, one {# eingehende Verknüpfung} other {# eingehende Verknüpfungen}}",
   "4daea52e5c94a9f2": "Übersprungen",
   "4dbd90fb792f4666": "Keine passenden Issues oder Änderungsanfragen",
-  "4dbfd0ee3d87bbcb": "Alle Apps",
   "4dc0c244a2419f6c": [
     "Teil von ",
     {

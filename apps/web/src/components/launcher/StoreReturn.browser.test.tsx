@@ -407,10 +407,21 @@ it("keeps the same viewport and focus when a local workspace arrives while pagin
   creative.element().scrollIntoView({ block: "start", behavior: "instant" });
   const beforeDrill = main.scrollTop;
   await all.click();
+  await expect.element(creative).toHaveFocus();
+  expect(picks()).toEqual(initial);
+  const developer = screen.getByRole("region", { name: "Developer tools" });
+  expect(developer.element().querySelectorAll("[data-art]")).toHaveLength(2);
   expect(creative.element().querySelector("[data-discover-grid]")).toBeNull();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(all).toHaveFocus();
   expect(grid().scrollLeft).toBe(left);
   expect(screen.getByRole("main").element().scrollTop).toBe(beforeDrill);
   expect(picks()).toEqual(initial);
+  await screen.getByRole("button", { name: "View all Developer tools apps" }).click();
+  await expect.element(developer).toHaveFocus();
+  const offset =
+    developer.element().getBoundingClientRect().top -
+    screen.getByRole("main").element().getBoundingClientRect().top;
+  expect(offset).toBeGreaterThanOrEqual(0);
+  expect(offset).toBeLessThan(40);
 });

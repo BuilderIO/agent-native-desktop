@@ -1415,6 +1415,7 @@
   "170c3990734c67c5": "Usa el archivo de ajustes de atajos de tu escritorio. Un --config personalizado o NIRI_CONFIG puede cambiar su ubicación.",
   "170d8586394fb04b": "Autenticado · {method}",
   "16078e94106c0204": "Publicar aplicación",
+  "a2ce56b2c7492da6": "No hay apps que coincidan.",
   "ffb44f60645d163e": "Conecta la IA para publicar tu aplicación",
   "fbf9ab0d56354491": "Copiar enlace de la tienda",
   "775b6ad48f96987d": "Abre el chat de la aplicación para publicar.",
@@ -4890,7 +4891,6 @@
   "4daaa2288b63a801": "{count, plural, one {# vínculo entrante} other {# vínculos entrantes}}",
   "4daea52e5c94a9f2": "Omitidas",
   "4dbd90fb792f4666": "Ninguna issue ni solicitud de cambios coincide",
-  "4dbfd0ee3d87bbcb": "Todas las aplicaciones",
   "4dc0c244a2419f6c": [
     "Parte de ",
     {
