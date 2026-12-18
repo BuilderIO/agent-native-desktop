@@ -59,6 +59,7 @@ const nestedMods = new Map([
   ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:assistant", "dbeaver"],
+  ["mailspring:check-recipients", "mailspring"],
   ["appflowy:assistant", "appflowy"],
 ]);
 
@@ -85,6 +86,7 @@ const mods = new Map([
     "excalidraw-mermaid-import",
     "excalidraw-export-grid",
     "excalidraw-highlight-words",
+    "excalidraw-agent-mentions",
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
@@ -96,6 +98,8 @@ const mods = new Map([
     "openslide-agent-mentions",
     "openslide-skip-slides",
     "openslide-speaker-notes",
+    "openslide-print-handouts",
+    "openslide-loop-slides",
     "photocraft-darkroom",
     "photocraft-separate-texture",
     "opencode-review",

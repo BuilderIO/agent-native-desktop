@@ -7,6 +7,8 @@ import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
+import openslidePrintHandouts from "../mods/openslide/openslide-print-handouts/mod.json" with { type: "json" };
+import openslideLoopSlides from "../mods/openslide/openslide-loop-slides/mod.json" with { type: "json" };
 import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
@@ -32,6 +34,7 @@ import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { 
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
+import excalidrawAgentMentions from "../mods/excalidraw/excalidraw-agent-mentions/mod.json" with { type: "json" };
 import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
 import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.json" with { type: "json" };
 import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
@@ -84,6 +87,14 @@ export const sourcePackages = {
   "openslide-speaker-notes": {
     manifest: openslideSpeakerNotes,
     patchId: "c1f12283f4366d98a92f272648c6376a2d2ca1cd88a613310494a8893d012f97",
+  },
+  "openslide-print-handouts": {
+    manifest: openslidePrintHandouts,
+    patchId: "db5879ff0063a7dac520d8221629a11264641c2fe588308cd2a98b9dd4501184",
+  },
+  "openslide-loop-slides": {
+    manifest: openslideLoopSlides,
+    patchId: "c297769eb7f963de5212afd6a68eed5effa9eae3bf1d96846c7f22f734baa08a",
   },
   "univer-agent-mentions": {
     manifest: univerAgentMentions,
@@ -207,6 +218,10 @@ export const sourcePackages = {
   "excalidraw-frame-navigator": {
     manifest: excalidrawFrameNavigator,
     patchId: "a39926292f35eb941a9775f074407f60f45d1670861f2b4e4cc68270c6afae84",
+  },
+  "excalidraw-agent-mentions": {
+    manifest: excalidrawAgentMentions,
+    patchId: "6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa",
   },
   "excalidraw-mermaid-import": {
     manifest: excalidrawMermaidImport,

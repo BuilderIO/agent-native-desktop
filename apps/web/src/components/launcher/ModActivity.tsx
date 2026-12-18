@@ -122,7 +122,7 @@ export function ModNotifications() {
                   onClick: () => window.dispatchEvent(new Event("launcher-source-updated")),
                 }
               : {
-                  children: job.repairMessageId ? gt("View chat") : gt("Open chat"),
+                  children: job.repairMessageId ? gt("Continue in chat") : gt("Open chat"),
                   onClick: () => void open(job),
                 },
           onRemove: () => {
