@@ -668,6 +668,7 @@
       "v": "v"
     }
   ],
+  "0bcfec34adbcb754": "Hautstruktur und Hautton getrennt retuschieren.",
   "0bd41ff995d36a66": "Cache-Lesen",
   "0bd938825ffcf992": "+{percent} % des Kontingents",
   "0bd950151ddc6407": "Ohne Speichern verlassen? Deine Änderungen an dieser Datei gehen verloren.",
@@ -1703,6 +1704,7 @@
   "1c70364624c9ff9d": "Diese Änderung hat mehr Dateien, als der Host in einer Abfrage mit Häkchen meldet, daher ist die Zahl zu niedrig und einige Kästchen unten beginnen leer.",
   "1c71fcbee02fa64a": "Versucht, das Schreiben von Review-Leitfäden zu starten",
   "1c7254ae11bf7cdc": "{days} T.",
+  "1c756ec9a13a7593": "Struktur trennen",
   "1c7779f13bc9f4c3": "{status, select, inProgress {Eingereihte Ausführung wird abgebrochen} completed {Abbruch einer eingereihten Ausführung angefordert} failed {Eingereihte Ausführung konnte nicht abgebrochen werden} declined {Abbrechen einer eingereihten Ausführung abgelehnt} stopped {Abbrechen einer eingereihten Ausführung abgebrochen} other {Eingereihte Ausführung wird abgebrochen}}",
   "1c77d2b9d07c4922": "Delegierte Aufgabe abbrechen",
   "1c791a860267f7cb": "Native permissions",
@@ -14148,6 +14150,7 @@
   "e90b89937ff730e5": "Halte Notizen und Gedanken in einem privaten Notizbuch auf diesem Mac fest.",
   "e913ae62f3907911": "Du wirst von den zugehörigen Websites abgemeldet. Server-Browser-Tabs in diesem Profil werden sofort geschlossen.",
   "e917841cb66f9af1": "Verfügbar, wenn ein Projekt geöffnet ist.",
+  "e91d1137af659d65": "Bewege den Radiusregler, bis sich die Hautstruktur vom Hautton trennt. Dann kannst du beide Ebenen unabhängig voneinander retuschieren.",
   "e91d7bcfc952ecdc": "Branch löschen",
   "e91e30033a833aaf": "Leistung",
   "e921179e6eb4fbd7": "T3-Connect-Tunnel in Gebrauch",

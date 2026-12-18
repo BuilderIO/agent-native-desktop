@@ -101,6 +101,15 @@ const ideas = new Map(
         instructions: editorPatchIntents.photocraft,
       },
       {
+        name: msg("Separate texture"),
+        patchSha256: sourcePackages["photocraft-separate-texture"].patchId,
+        patchSummary: msg(
+          "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
+        ),
+        icon: LayersIcon,
+        instructions: sourcePackages["photocraft-separate-texture"].manifest.metadata.intent,
+      },
+      {
         name: msg("Darkroom Layout"),
         capture: "photocraft-darkroom" as const,
         patchSha256: "6b6e4f1a4538a1d0352a1af85724a1191f608b3443d7bc4f82927f112a860cf4",
