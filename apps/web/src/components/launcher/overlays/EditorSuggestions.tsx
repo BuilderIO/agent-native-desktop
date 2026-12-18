@@ -51,7 +51,8 @@ export function EditorSuggestions({
     !isLocalApp(app) &&
     !!styleWorkspace &&
     styleWorkspace === workspaceRoot;
-  if (app && !isT3 && !isLocalApp(app) && !styling) return null;
+  const modding = !!app && sourceChat && !!workspaceRoot && workspaceRoot === styleWorkspace;
+  if (app && !isT3 && !isLocalApp(app) && !styling && !modding) return null;
   if ((styling || isT3) && last?.role === "assistant" && !last.streaming) {
     return (
       <Button size="sm-pill" className="mb-3" variant="outline" onClick={toggleDrawer}>
@@ -61,7 +62,7 @@ export function EditorSuggestions({
     );
   }
   if (last) return null;
-  const editing = app && isLocalApp(app) && app.saved;
+  const editing = app && !isT3 && (modding || (isLocalApp(app) && app.saved));
   const prompts = styling
     ? [
         {

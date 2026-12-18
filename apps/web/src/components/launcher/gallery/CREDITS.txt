@@ -2144,8 +2144,9 @@ ComfyUI (workflow tutorials)
 https://mintcdn.com/dripart/Y1vvksJIVhyGxEpl/images/tutorial/gettingstarted/result.png
 https://mintcdn.com/dripart/OltlUSVBSNcJsDMs/images/tutorial/basic/text-image-workflow.jpg
 
-agent-native/mods/openpencil/openpencil-comments/assets/preview.webp
-  Captured from the local OpenPencil build with Canvas comments enabled.
+agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-1.webp
+agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-2.webp
+  Captured in local OpenPencil with a synthetic design and assistant response.
   Sample design and simulated assistant response, no account data.
 
 agent-native/mods/openslide/openslide-agent-mentions/assets/preview-1.webp

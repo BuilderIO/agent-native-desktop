@@ -534,6 +534,7 @@ type Session = {
   sideChat: boolean;
   styleWorkspace: string | null;
   sourceChat: boolean;
+  composeMod?: "requested" | "preparing" | undefined;
   proposalMessage?: string | undefined;
   proposalWorkspace?: string | undefined;
   panel: "chat" | "mods" | null;
@@ -699,6 +700,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.storeOffer = null;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
+    next.composeMod = undefined;
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
     // A saved app keeps its placeholder until its own tab takes over.
@@ -816,9 +818,18 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   else if (!chat) toggleEditorChat();
   if (session.opening) patch({ opening: null });
 }
-export async function openEditorMods(app: ArtcraftApp) {
+export async function openEditorMods(app: ArtcraftApp, intent?: "compose") {
   await acquire(app, "open");
-  if (session.active === app.id) patch({ panel: "mods" });
+  if (session.active !== app.id) return;
+  patch(intent === "compose" ? { panel: null, composeMod: "requested" } : { panel: "mods" });
+}
+export function takeModRequest(id: string) {
+  if (session.active !== id || session.composeMod !== "requested") return;
+  const requestedFrom = selection;
+  patch({ composeMod: "preparing" });
+  return () => {
+    if (selection === requestedFrom) patch({ composeMod: undefined, panel: "mods" });
+  };
 }
 /** Whether the chat column is showing, alone or beside the Mods drawer. */
 export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
