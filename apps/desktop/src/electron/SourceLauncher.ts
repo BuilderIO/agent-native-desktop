@@ -2708,8 +2708,14 @@ export function createSourceLauncher(
     if (action === "localVerify") {
       if (!expectedWorkspace) throw new Error("Missing local app workspace.");
       const localId = await apps.findByWorkspace(expectedWorkspace);
-      if (!localId) throw new Error("No local app matches this workspace.");
-      return { verification: await verifyLocalApp({ apps, id: localId, waitMs }) };
+      if (!localId || (background && id !== localId))
+        throw new Error("No local app matches this workspace.");
+      const verification = await verifyLocalApp({ apps, id: localId, waitMs, background });
+      const caps =
+        background &&
+        verification.previewUrl &&
+        (await apps.capabilities(localId, verification.previewUrl));
+      return { verification, ...(caps && caps.downloads ? { downloads: true } : {}) };
     }
     if (action === "create") return apps.create();
     if (action === "localList") {
@@ -2964,10 +2970,12 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
+              if (background && (action === "editorReview" || action === "editorPreview"))
+                return false;
               approvals.set(plan.appId, setup);
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
-              // A background request is never one the person just made, so it always asks.
+              // Background installs and preparation still require confirmation.
               if (
                 authorized &&
                 !background &&
