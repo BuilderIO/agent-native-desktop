@@ -15741,10 +15741,18 @@
   "03bfdf5d90d3e6bd": "Bearbeite Folieninhalte und Layouts und bitte um Feedback zu einer bestimmten Folie.",
   "fecebe83e547745e": "Hefte eine Frage an ein Design und erwähne @Claude. Die Antwort erscheint neben dem ausgewählten Element.",
   "74ed43eb52ce516a": "Prüfe den Folientext, bevor du deine Frage an @Claude sendest. Antworten bleiben an dieser Folie angeheftet.",
-  "84ccc302b346e2bc": "Erkunde einen Prototyp Seite an Seite mit seinem Code. Vergleiche Typografie und Layouts und hefte eine Frage an das gewünschte Element. Mit installiertem Design-Feedback antwortet @Claude direkt im Kommentar-Thread. Dieser inoffizielle lokale Build nutzt den Apache-2.0-Quellcode von OpenDesign.",
-  "8a9c27b9416e6b3b": "Wähle eine Vorlage, bearbeite den Folientext und verfeinere das Layout. Füge Deck-Feedback hinzu, um @Claude nach einer kürzeren Überschrift oder einer klareren Erklärung zu fragen. Das Erstellen eines ganzen Decks erfordert ein konfiguriertes Modell. Dieser inoffizielle lokale Build nutzt den Apache-2.0-Quellcode von Presenton.",
   "426294fab7d1c877": "Erwähne @Claude in OpenDesign-Kommentaren.",
   "ee439a720bb39c14": "Frage @Claude zu einer Folie in Presenton.",
   "f706732e07f9e71c": "Hefte Design-Feedback direkt an einen Prototyp.",
-  "af8c4e3e6f621a1c": "Gestalte eine Präsentation Seite für Seite."
+  "af8c4e3e6f621a1c": "Gestalte eine Präsentation Seite für Seite.",
+  "05144fef61ee57e7": "Prüfe einen Prototyp und hefte Fragen an einzelne Elemente. Diese inoffizielle lokale Version basiert auf dem Apache-2.0-Quellcode von OpenDesign.",
+  "2efe20a8d23e1984": "Erstelle eine Präsentation von Hand oder mit einem selbst konfigurierten Modell. Diese inoffizielle lokale Version basiert auf dem Apache-2.0-Quellcode von Presenton.",
+  "d677498cbb36ed7e": "Prototyp und Quellcode nebeneinander anzeigen",
+  "20968b43644b3540": "Schrift und Layout vergleichen",
+  "c0b1a973a16afe7e": "Gespeicherte Projekte auf demselben Mac wieder öffnen",
+  "171f31fe6f371d9c": "Mit dem optionalen Mod Design-Feedback @Claude zu einem markierten Element fragen",
+  "74c47388bc23eda2": "Mit einer Präsentationsvorlage beginnen",
+  "cb4ef501bb52ed7d": "Die Gliederung vor dem Erstellen der Folien prüfen",
+  "2aecf5962501302a": "Folientext bearbeiten und Layouts anpassen",
+  "f672a482f9223c1a": "Mit dem optionalen Mod Deck-Feedback @Claude um Feedback zu einer Folie bitten"
 }

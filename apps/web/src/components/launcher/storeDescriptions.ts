@@ -295,13 +295,13 @@ const descriptions: Readonly<Record<string, string>> = {
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
   opendesign: msg(
-    "Explore a prototype side by side with its code. Compare typography and layouts, then pin a question to the element you want to discuss. With Design feedback installed, @Claude answers in that comment thread. This unofficial local build uses OpenDesign’s Apache-2.0 source.",
+    "Review a prototype and pin questions to individual elements. This unofficial local build uses OpenDesign’s Apache-2.0 source.",
   ),
   openslide: msg(
     "Open Slide is an open-source presentation editor and an alternative to Keynote and PowerPoint where every slide is a real React component you can also edit visually. Arrange layouts on the canvas, add speaker notes and present full screen from a private local workspace.",
   ),
   presenton: msg(
-    "Choose a template, edit the slide text and refine the layout. Add Deck feedback to ask @Claude for a shorter headline or a clearer explanation. Generating a full deck requires a configured model. This unofficial local build uses Presenton’s Apache-2.0 source.",
+    "Build a slide deck by hand or generate one with a model you configure. This unofficial local build uses Presenton’s Apache-2.0 source.",
   ),
   "super-productivity": msg(
     "Super Productivity is an open-source daily planner, to-do list and time tracker, an alternative to Todoist and Things for focused work. Organize projects, timebox your day and track estimates against actuals with all data kept locally and no account required.",
@@ -1254,6 +1254,18 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Inline file diffs linked directly to review comments"),
     msg("Build and test check statuses beside proposed changes"),
     msg("Thread tracking for unresolved feedback and merge readiness"),
+  ],
+  opendesign: [
+    msg("View the prototype alongside its source code"),
+    msg("Compare typography and layout choices"),
+    msg("Reopen saved projects on the same Mac"),
+    msg("Ask @Claude about a pinned element with the optional Design feedback mod"),
+  ],
+  presenton: [
+    msg("Start from a presentation template"),
+    msg("Review the outline before generating slides"),
+    msg("Edit slide text and adjust layouts"),
+    msg("Get feedback from @Claude on a single slide with the optional Deck feedback mod"),
   ],
   opendaw: [
     msg("Multitrack timeline arrangement, piano roll editing and clip automation"),

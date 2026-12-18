@@ -15735,10 +15735,18 @@
   "03bfdf5d90d3e6bd": "Edita el contenido y el diseño de cada diapositiva y pide comentarios sobre una diapositiva concreta.",
   "fecebe83e547745e": "Fija una pregunta en un diseño y etiqueta a @Claude. La respuesta aparece junto al elemento consultado.",
   "74ed43eb52ce516a": "Revisa el texto de la diapositiva antes de enviar tu pregunta a @Claude. Las respuestas quedan vinculadas a esa diapositiva.",
-  "84ccc302b346e2bc": "Explora un prototipo junto a su código. Compara tipografías y diseños, y fija una pregunta en el elemento que quieras comentar. Con Comentarios de diseño instalado, @Claude responde en ese mismo hilo. Esta compilación local no oficial usa el código Apache-2.0 de OpenDesign.",
-  "8a9c27b9416e6b3b": "Elige una plantilla, edita el texto de las diapositivas y ajusta el diseño. Añade Comentarios de presentación para pedir a @Claude un titular más breve o una explicación más clara. Generar una presentación completa requiere un modelo configurado. Esta compilación local no oficial usa el código Apache-2.0 de Presenton.",
   "426294fab7d1c877": "Menciona a @Claude en comentarios de OpenDesign.",
   "ee439a720bb39c14": "Pregunta a @Claude sobre una diapositiva en Presenton.",
   "f706732e07f9e71c": "Fija comentarios de diseño directamente en un prototipo.",
-  "af8c4e3e6f621a1c": "Da forma a una presentación página a página."
+  "af8c4e3e6f621a1c": "Da forma a una presentación página a página.",
+  "05144fef61ee57e7": "Revisa un prototipo y fija preguntas en elementos concretos. Esta versión local no oficial usa el código de OpenDesign bajo licencia Apache-2.0.",
+  "2efe20a8d23e1984": "Crea una presentación a mano o genérala con un modelo que configures. Esta versión local no oficial usa el código de Presenton bajo licencia Apache-2.0.",
+  "d677498cbb36ed7e": "Consulta el prototipo junto a su código fuente",
+  "20968b43644b3540": "Compara opciones de tipografía y diseño",
+  "c0b1a973a16afe7e": "Vuelve a abrir los proyectos guardados en el mismo Mac",
+  "171f31fe6f371d9c": "Pregunta a @Claude por un elemento marcado con el mod opcional de comentarios de diseño",
+  "74c47388bc23eda2": "Empieza con una plantilla de presentación",
+  "cb4ef501bb52ed7d": "Revisa el esquema antes de generar las diapositivas",
+  "2aecf5962501302a": "Edita el texto y ajusta el diseño de las diapositivas",
+  "f672a482f9223c1a": "Pide a @Claude su opinión sobre una diapositiva con el mod opcional de comentarios"
 }

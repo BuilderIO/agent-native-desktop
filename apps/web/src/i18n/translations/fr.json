@@ -15739,10 +15739,18 @@
   "03bfdf5d90d3e6bd": "Modifiez le contenu et la mise en page des diapositives, puis demandez un avis sur une diapositive précise.",
   "fecebe83e547745e": "Épinglez une question sur un design et mentionnez @Claude. La réponse s’affiche à côté de l’élément ciblé.",
   "74ed43eb52ce516a": "Relisez le texte de la diapositive avant d’envoyer votre question à @Claude. Les réponses restent attachées à cette diapositive.",
-  "84ccc302b346e2bc": "Explorez un prototype côte à côte avec son code. Comparez la typographie et les mises en page, puis épinglez une question sur l’élément à discuter. Avec Retours sur le design installé, @Claude répond dans ce fil. Cette compilation locale non officielle utilise le code Apache-2.0 d’OpenDesign.",
-  "8a9c27b9416e6b3b": "Choisissez un modèle, modifiez le texte des diapositives et affinez la mise en page. Ajoutez Retours sur la présentation pour demander à @Claude un titre plus court ou une explication plus claire. Générer une présentation complète nécessite un modèle configuré. Cette compilation locale non officielle utilise le code Apache-2.0 de Presenton.",
   "426294fab7d1c877": "Mentionnez @Claude dans les commentaires OpenDesign.",
   "ee439a720bb39c14": "Interrogez @Claude sur une diapositive dans Presenton.",
   "f706732e07f9e71c": "Épinglez des retours de design directement sur un prototype.",
-  "af8c4e3e6f621a1c": "Façonnez une présentation une page à la fois."
+  "af8c4e3e6f621a1c": "Façonnez une présentation une page à la fois.",
+  "05144fef61ee57e7": "Examinez un prototype et épinglez vos questions sur des éléments précis. Cette version locale non officielle utilise le code d’OpenDesign sous licence Apache-2.0.",
+  "2efe20a8d23e1984": "Créez votre présentation à la main ou générez-la avec un modèle que vous configurez. Cette version locale non officielle utilise le code de Presenton sous licence Apache-2.0.",
+  "d677498cbb36ed7e": "Affichez le prototype à côté de son code source",
+  "20968b43644b3540": "Comparez les choix de typographie et de mise en page",
+  "c0b1a973a16afe7e": "Rouvrez les projets enregistrés sur le même Mac",
+  "171f31fe6f371d9c": "Interrogez @Claude sur un élément épinglé avec le mod facultatif de retour sur le design",
+  "74c47388bc23eda2": "Partez d’un modèle de présentation",
+  "cb4ef501bb52ed7d": "Vérifiez le plan avant de générer les diapositives",
+  "2aecf5962501302a": "Modifiez le texte et la mise en page",
+  "f672a482f9223c1a": "Demandez l’avis de @Claude sur une diapositive avec le mod facultatif de commentaires"
 }

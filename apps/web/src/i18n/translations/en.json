@@ -15746,10 +15746,18 @@
   "03bfdf5d90d3e6bd": "Edit slide content and layouts, then ask for feedback on a specific slide.",
   "fecebe83e547745e": "Pin a question to a design and tag @Claude. The answer appears beside the element you asked about.",
   "74ed43eb52ce516a": "Review the slide text before sending your question to @Claude. Replies stay attached to that slide.",
-  "84ccc302b346e2bc": "Explore a prototype side by side with its code. Compare typography and layouts, then pin a question to the element you want to discuss. With Design feedback installed, @Claude answers in that comment thread. This unofficial local build uses OpenDesign’s Apache-2.0 source.",
-  "8a9c27b9416e6b3b": "Choose a template, edit the slide text and refine the layout. Add Deck feedback to ask @Claude for a shorter headline or a clearer explanation. Generating a full deck requires a configured model. This unofficial local build uses Presenton’s Apache-2.0 source.",
   "426294fab7d1c877": "Mention @Claude in OpenDesign comments.",
   "ee439a720bb39c14": "Ask @Claude about a slide in Presenton.",
   "f706732e07f9e71c": "Pin design feedback right on a prototype.",
-  "af8c4e3e6f621a1c": "Shape a slide deck one page at a time."
+  "af8c4e3e6f621a1c": "Shape a slide deck one page at a time.",
+  "05144fef61ee57e7": "Review a prototype and pin questions to individual elements. This unofficial local build uses OpenDesign’s Apache-2.0 source.",
+  "2efe20a8d23e1984": "Build a slide deck by hand or generate one with a model you configure. This unofficial local build uses Presenton’s Apache-2.0 source.",
+  "d677498cbb36ed7e": "View the prototype alongside its source code",
+  "20968b43644b3540": "Compare typography and layout choices",
+  "c0b1a973a16afe7e": "Reopen saved projects on the same Mac",
+  "171f31fe6f371d9c": "Ask @Claude about a pinned element with the optional Design feedback mod",
+  "74c47388bc23eda2": "Start from a presentation template",
+  "cb4ef501bb52ed7d": "Review the outline before generating slides",
+  "2aecf5962501302a": "Edit slide text and adjust layouts",
+  "f672a482f9223c1a": "Get feedback from @Claude on a single slide with the optional Deck feedback mod"
 }

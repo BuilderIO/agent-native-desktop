@@ -15739,10 +15739,18 @@
   "03bfdf5d90d3e6bd": "Edite o conteúdo e o layout dos slides e peça feedback sobre um slide específico.",
   "fecebe83e547745e": "Fixe uma pergunta em um design e marque @Claude. A resposta aparece ao lado do elemento escolhido.",
   "74ed43eb52ce516a": "Revise o texto do slide antes de enviar sua pergunta ao @Claude. As respostas ficam vinculadas a esse slide.",
-  "84ccc302b346e2bc": "Explore um protótipo lado a lado com seu código. Compare tipografia e layouts e fixe uma pergunta no elemento que deseja discutir. Com o Feedback de design instalado, @Claude responde nesse mesmo fio. Esta compilação local não oficial usa o código Apache-2.0 do OpenDesign.",
-  "8a9c27b9416e6b3b": "Escolha um modelo, edite o texto dos slides e refine o layout. Adicione o Feedback de apresentação para pedir ao @Claude um título mais curto ou uma explicação mais clara. Gerar uma apresentação completa exige um modelo configurado. Esta compilação local não oficial usa o código Apache-2.0 do Presenton.",
   "426294fab7d1c877": "Mencione @Claude nos comentários do OpenDesign.",
   "ee439a720bb39c14": "Pergunte ao @Claude sobre um slide no Presenton.",
   "f706732e07f9e71c": "Fixe feedback de design diretamente em um protótipo.",
-  "af8c4e3e6f621a1c": "Monte uma apresentação uma página de cada vez."
+  "af8c4e3e6f621a1c": "Monte uma apresentação uma página de cada vez.",
+  "05144fef61ee57e7": "Revise um protótipo e fixe perguntas em elementos específicos. Esta versão local não oficial usa o código do OpenDesign sob a licença Apache-2.0.",
+  "2efe20a8d23e1984": "Crie uma apresentação à mão ou gere uma com um modelo que você configurar. Esta versão local não oficial usa o código do Presenton sob a licença Apache-2.0.",
+  "d677498cbb36ed7e": "Veja o protótipo ao lado do código-fonte",
+  "20968b43644b3540": "Compare opções de tipografia e layout",
+  "c0b1a973a16afe7e": "Reabra os projetos salvos no mesmo Mac",
+  "171f31fe6f371d9c": "Pergunte ao @Claude sobre um elemento fixado com o mod opcional de feedback de design",
+  "74c47388bc23eda2": "Comece com um modelo de apresentação",
+  "cb4ef501bb52ed7d": "Revise o roteiro antes de gerar os slides",
+  "2aecf5962501302a": "Edite o texto dos slides e ajuste os layouts",
+  "f672a482f9223c1a": "Peça a opinião do @Claude sobre um slide com o mod opcional de feedback de apresentação"
 }
