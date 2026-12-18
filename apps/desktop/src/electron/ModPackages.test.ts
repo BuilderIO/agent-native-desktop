@@ -118,6 +118,7 @@ it("allows hash-named earlier patches without changing the package digest and re
 it("validates source patches against their editor path policies", () => {
   for (const id of [
     "excalidraw-mermaid-import",
+    "excalidraw-agent-mentions",
     "figcraft-merge-shades",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",

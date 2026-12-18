@@ -449,6 +449,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-highlight-words"].manifest.description,
         sha256: sourcePackages["excalidraw-highlight-words"].patchId,
       },
+      {
+        name: "Agent mentions",
+        description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
+        sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,

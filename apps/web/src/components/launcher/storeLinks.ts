@@ -86,6 +86,7 @@ const mods = new Map([
     "excalidraw-mermaid-import",
     "excalidraw-export-grid",
     "excalidraw-highlight-words",
+    "excalidraw-agent-mentions",
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
