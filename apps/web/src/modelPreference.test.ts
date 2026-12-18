@@ -182,6 +182,6 @@ describe("preferred app model", () => {
     const premiumOnly = provider("codex", "codex", [model("gpt-6.3-astra", true)]);
     expect(pick([opusOnly])?.model).toBe("claude-haiku-5-5");
     expect(pick([astraOnly])?.model).toBe("gpt-5-mini");
-    expect(pick([premiumOnly])).toBeUndefined();
+    expect(pick([premiumOnly])?.model).toBe("gpt-6.3-astra");
   });
 });

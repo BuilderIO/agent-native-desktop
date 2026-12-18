@@ -27,9 +27,9 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
       )
     : (project?.defaultModelSelection ?? null);
   const projectOverride = settings
-    ? resolveProjectSettings(settings, projectRef.projectId, project ?? undefined).overrides
-        .defaultModelSelection
-    : null;
+    ? (resolveProjectSettings(settings, projectRef.projectId, project ?? undefined).overrides
+        .defaultModelSelection ?? project?.defaultModelSelection)
+    : project?.defaultModelSelection;
   // The last explicit pick (applied above) outranks the environment default, not a project override.
   const stickyHeld =
     !projectOverride && useComposerDraftStore.getState().stickyActiveProvider !== null;

@@ -258,6 +258,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
     const projectDefaultModelSelection = fallbackResolution.fallback
       ? fallbackResolution.selection
       : (projectSettings.overrides.defaultModelSelection ??
+        project?.defaultModelSelection ??
         stickyPick ??
         configuredDefaultModelSelection);
     const sourceSelection = () => {
