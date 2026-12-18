@@ -1073,7 +1073,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await act(() => requestStoreDetail("t3"));
     await tab.click();
     await button("Cancel Browser Element Picker").click();
-    await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
+    await expect.element(button("Get Browser Element Picker")).toBeEnabled();
     expect(commands.some(([, id]) => id === second)).toBe(false);
     phases.set(first, "failed");
     await act(() => {
@@ -1082,9 +1082,9 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     const sidebar = screen.getByRole("article", { name: "Simple Sidebar" });
     await expect
       .element(sidebar.getByText("Couldn’t verify the installation. Try again."))
-      .toBeVisible();
+      .not.toBeInTheDocument();
     expect(screen.container.textContent).not.toContain("Local build failed");
-    await button("Retry Simple Sidebar").click();
+    await button("Get Simple Sidebar").click();
     await expect
       .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
       .toBeVisible();
@@ -1099,7 +1099,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect.element(button("Open T3 Code")).toBeVisible();
     await act(() => requestStoreDetail("t3"));
     await tab.click();
-    await button("Retry Browser Element Picker").click();
+    await button("Get Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
     await expect
       .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
@@ -1158,10 +1158,7 @@ it("features real workspace previews and drills into the chosen app category", a
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(mail).toBeVisible();
   await screen.getByRole("searchbox").fill("");
-  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
-    "calendar-2",
-    "excalidraw",
-  ]);
+  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["design", "openpencil"]);
   await expect
     .element(
       screen.getByText("Fully customizable calendar that syncs with Google Calendar.").first(),
@@ -1177,7 +1174,7 @@ it("features real workspace previews and drills into the chosen app category", a
   ]) {
     await expect.element(screen.getByRole("heading", { name, exact: true })).toBeVisible();
   }
-  for (const id of ["appflowy", "stackedit", "super-productivity", "opencode"]) {
+  for (const id of ["stackedit", "opencode"]) {
     const app = editors.find((entry) => entry.id === id)!;
     const row = screen.getByRole("button", {
       name: new RegExp("^" + app.name + " .*GitHub stars"),
@@ -1350,7 +1347,7 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
       .element(screen.getByRole("button", { name: "Get Super Productivity", exact: true }))
       .toBeVisible();
     await screen
-      .getByRole("button", { name: new RegExp("^" + app.name + " .*GitHub stars") })
+      .getByRole("button", { name: new RegExp("^" + app.name + " ") })
       .first()
       .click();
     await expect

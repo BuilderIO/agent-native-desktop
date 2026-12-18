@@ -74,15 +74,22 @@ import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
 import { GitHubStars, ProjectLinks, repo, starCount } from "./ProjectLinks";
 import { AppPreview, AppTile, modAppBadge, featureImage } from "./StoreArt";
-import { FeaturedRail, PromoCard, usePromoShuffle } from "./FeaturedRail";
+import {
+  DiscoverGrid,
+  HighlightGrid,
+  FeaturedRail,
+  PromoCard,
+  usePromoShuffle,
+} from "./FeaturedRail";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { sidebarListing } from "./SidebarModCard";
 import { featuredMods } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
-import { isCraft, mixCraft, promoMix } from "./storeMix";
-import { storeCollections } from "./storeCollections";
+import { mixCraft, splitHighlights } from "./storeMix";
+import { storeCollections, storeId } from "./storeCollections";
 import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
+import { storePalettes, type StorePalette } from "./storePalette";
 import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
 import { StoreShare, StoreDetailHeader, useStoreCopy } from "./StoreShare";
@@ -163,7 +170,11 @@ let storeReturn: StorePosition | undefined;
 function storeCatalog(environment: string | null, entries: Props["entries"]) {
   return JSON.stringify([
     environment,
-    entries.map(({ workspaceId, profileId, catalogId }) => [workspaceId, profileId, catalogId]),
+    // A late local workspace or a change in pin order must not remount the Store.
+    entries
+      .filter((entry) => isWorkspaceApp(entry) && firstPartyStoreApps.has(entry.catalogId ?? ""))
+      .map(({ profileId, catalogId }) => JSON.stringify([profileId, catalogId]))
+      .sort(),
   ]);
 }
 const key = (app: App) => ("appId" in app ? app.profileId : app.id);
@@ -189,9 +200,6 @@ function Title({
 // Store notices stay below the extension sheet, which shows its own progress and Open action.
 const noticePosition = "fixed right-4 bottom-4 z-40 text-sm shadow-lg/5";
 const noticeDock = cn(noticePosition, "w-[min(28rem,calc(100%-2rem))]");
-function isHosted(app: ArtcraftApp) {
-  return Boolean(app.url) && !localPackage(app);
-}
 function hostedEdition(app: ArtcraftApp, tabs: ReturnType<typeof useLibrary>["tabs"]) {
   if (!canOpenSourceEdition(app)) return "website";
   const tabUrl = packageTab(tabs, app.id)?.url;
@@ -683,6 +691,38 @@ function Detail({
     </div>
   );
 }
+function categoryHighlights(
+  groups: ReturnType<typeof storeCollections>,
+  picks: readonly App[],
+  shuffle: ReturnType<typeof usePromoShuffle>["shuffle"],
+) {
+  const featuredColors = storePalettes(picks.map((app) => storeId(app)!));
+  let previous = featuredColors;
+  const categories = [];
+  for (const group of groups) {
+    const { highlights, rows } = splitHighlights(
+      shuffle(group.items),
+      (app) => storeId(app) ?? "",
+      (app) => {
+        const id = storeId(app);
+        return (
+          !!id &&
+          !picks.includes(app) &&
+          !!featureImage(id) &&
+          (!("appId" in app) || !!hasWorkspaceDetail(app))
+        );
+      },
+    );
+    const colors = storePalettes(
+      highlights.map((app) => storeId(app)!),
+      previous,
+    );
+    if (colors.length) previous = colors;
+    categories.push({ id: group.id, title: group.title, highlights, rows, colors });
+  }
+  return { featuredColors, categories, lastColors: previous };
+}
+
 export function LauncherHome(props: Props) {
   const { visit, page } = useLibrary();
   const environment = usePrimaryEnvironmentId();
@@ -768,7 +808,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [mod, setMod] = useState(destination.modId);
   const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
   const [manageApp, setManageApp] = useState<string>();
-  const [discoverTop, setDiscoverTop] = useState<number>();
+  const [discoverReturn, setDiscoverReturn] = useState<{ top: number; left: number; id: string }>();
+  const seeAll = useRef<HTMLButtonElement>(null);
   const [back] = useState(() =>
     page === "store" &&
     !requestedDetail &&
@@ -1049,7 +1090,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     setPromo(undefined);
     setTab(elsewhere);
     setCollection(null);
-    setDiscoverTop(undefined);
+    setDiscoverReturn(undefined);
   }
   const crossTab = elsewhere && (
     <div className="flex justify-center py-16">
@@ -1100,17 +1141,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }
   const describe = (app: App) =>
     "appId" in app ? subtitle(app) : isLocalApp(app) ? app.category : app.summary;
-  function row(app: App, newRow: boolean) {
+  function row(app: App) {
     const workspace = "appId" in app && isWorkspaceApp(app);
     const workspaceDetails =
       "appId" in app && (inStore || !inMyApps(app)) && hasWorkspaceDetail(app);
     return (
       <div
         key={key(app)}
-        className={cn(
-          "flex min-w-0 items-center gap-2 border-b border-border/65 py-3",
-          newRow && "col-start-1",
-        )}
+        className="flex min-w-0 items-center gap-2 border-b border-border/65 py-3"
       >
         <button
           onClick={(event) => {
@@ -1166,11 +1204,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }
   function list(items: readonly App[]) {
     return (
-      <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @6xl:grid-cols-3">
-        {items.map((app, i, visible) =>
-          row(app, inStore && i > 0 && isCraft(key(app)) && isCraft(key(visible[i - 1]!))),
-        )}
-      </div>
+      <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @5xl:grid-cols-3">{items.map(row)}</div>
     );
   }
   function changeSearch(value: string) {
@@ -1285,133 +1319,106 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       : undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore the Discover scroller when returning from a category.
   useLayoutEffect(() => {
-    if (tab === "discover" && discoverTop !== undefined && scroller.current)
-      scroller.current.scrollTop = discoverTop;
-  }, [tab, discoverTop, scroller]);
-  const selected = groups.find(({ id }) => id === collection);
-  const featuredIds: readonly string[] =
-    tab === "apps" ? ["calendar-2", "excalidraw"] : emptyDiscoverIds;
-  const promoIds = [
-    ...new Set([
-      ...featuredIds,
-      "mail-2",
-      "calendar-2",
-      "photocraft",
-      "figcraft",
-      "hyperframes",
-      "clips",
-      "design",
-      ...desktopPromoIds,
-    ]),
-  ];
-  const featuredApp = (id: string) =>
-    available.find((entry) => entry.id === id) ??
-    workspace.find((entry) => entry.catalogId === id && hasWorkspaceDetail(entry));
-  const picks = featuredIds.flatMap((id) => {
-    const app = featuredApp(id);
-    return app ? [{ id, app }] : [];
-  });
-  const discovery = groups
-    .map(({ items, ...group }) => ({
-      ...group,
-      items: items
-        .filter(
-          (app) => !picks.some((pick) => pick.app === app) || (!("appId" in app) && isHosted(app)),
-        )
-        .slice(0, 8),
-    }))
-    .filter(({ items }) => items.length > 0);
-  function categorySection({ id, title: category, items }: (typeof groups)[number]) {
+    if (tab !== "discover" || !discoverReturn || !scroller.current) return;
+    scroller.current.scrollTop = discoverReturn.top;
+    const grid = seeAll.current?.closest("section")?.querySelector("[data-discover-grid]");
+    grid?.scrollTo({ left: discoverReturn.left, behavior: "instant" });
+    seeAll.current?.focus({ preventScroll: true });
+  }, [tab, discoverReturn, scroller]);
+  const picks = [...emptyDiscoverIds, "design", "code-server"]
+    .flatMap((id) => {
+      const app =
+        available.find((entry) => entry.id === id) ??
+        workspace.find((entry) => entry.catalogId === id && hasWorkspaceDetail(entry));
+      return app && featureImage(id) ? [app] : [];
+    })
+    .slice(0, 4);
+  const { featuredColors, categories, lastColors } = categoryHighlights(groups, picks, shuffle);
+  const selected = categories.find(({ id }) => id === collection);
+  function categorySection({
+    id,
+    title: category,
+    highlights,
+    rows,
+    colors,
+  }: (typeof categories)[number]) {
     const browsing = tab === "discover";
-    // Two cards fit side by side. Borrow from Featured only if the category
-    // needs another screenshot to scroll or a separator between Craft apps.
-    const categoryItems = groups.find((group) => group.id === id)?.items ?? items;
-    const candidates = items.filter(
-      (app) => !("appId" in app) && !promoIds.includes(app.id) && featureImage(app.id),
+    const viewAll = browsing && rows.length > 3 && (
+      <Button
+        variant="ghost-muted"
+        size="sm"
+        ref={discoverReturn?.id === id ? seeAll : undefined}
+        aria-label={gt("View all {category} apps", { category })}
+        onClick={(event) => {
+          const grid = event.currentTarget
+            .closest("section")
+            ?.querySelector("[data-discover-grid]");
+          setDiscoverReturn({
+            top: scroller.current?.scrollTop ?? 0,
+            left: grid?.scrollLeft ?? 0,
+            id,
+          });
+          setCollection(id);
+          setTab("apps");
+        }}
+      >
+        {gt("See all")}
+        <ChevronRightIcon />
+      </Button>
     );
-    const target = categoryItems.length >= 5 ? 3 : 2;
-    if (promoMix(candidates, key).length < target && (target === 3 || candidates.length >= 2)) {
-      for (const app of categoryItems) {
-        if ("appId" in app || candidates.includes(app) || !featureImage(app.id)) continue;
-        candidates.push(app);
-        if (promoMix(candidates, key).length >= target) break;
-      }
-    }
-    const highlights = promoMix(shuffle(candidates), key).slice(0, 4);
-    // On Discover a card above the short list already shows its app, so the list skips it.
-    const rowApps =
-      browsing && highlights.length >= 2 ? items.filter((app) => !highlights.includes(app)) : items;
-    const visibleRows = browsing ? rowApps.slice(0, 6) : rowApps;
-    const viewAll = browsing &&
-      categoryItems.length >
-        visibleRows.length + (highlights.length >= 2 ? highlights.length : 0) && (
-        <Button
-          variant="ghost-muted"
-          size="sm"
-          aria-label={gt("View all {category} apps", { category })}
-          onClick={() => {
-            setDiscoverTop(scroller.current?.scrollTop ?? 0);
-            setCollection(id);
-            setTab("apps");
-          }}
-        >
-          {gt("See all")}
-          <ChevronRightIcon />
-        </Button>
-      );
-    // Reorder only the visible picks so Discover keeps the same six listings.
-    const rows = list(mixCraft(visibleRows, key));
-    if (highlights.length >= 2) {
-      return (
-        <FeaturedRail key={id} label={category} title={category} action={viewAll} below={rows}>
-          {highlights.map((app) => appPromo(app, key(app), true))}
-        </FeaturedRail>
-      );
-    }
     return (
-      <section key={id} aria-label={category} className="min-w-0">
+      <section key={id} aria-label={category} className="min-w-0 space-y-3">
         <Title action={viewAll}>{category}</Title>
-        {rows}
+        <HighlightGrid>{highlights.map((app, i) => appPromo(app, colors[i]))}</HighlightGrid>
+        {rows.length ? (
+          browsing ? (
+            <DiscoverGrid label={category}>{rows.map(row)}</DiscoverGrid>
+          ) : (
+            list(rows)
+          )
+        ) : null}
       </section>
     );
   }
-  function appPromo(app: App, id: string, categoryTile = false) {
+  function appPromo(app: App, palette: StorePalette | undefined) {
+    const id = storeId(app)!;
     return (
       <PromoCard
-        key={`app:${id}`}
+        key={key(app)}
+        palette={palette}
         id={id}
         name={label(app)}
         pitch={pitch(featuredPitch(id)) ?? ("appId" in app ? undefined : app.summary)}
         image={featureImage(id)}
         cta={<T>View app</T>}
-        ctaVisible={categoryTile || tab === "apps"}
         onSelect={(trigger) => setDetail(app, trigger)}
-        action={
-          !categoryTile && tab !== "apps" ? (
-            "appId" in app ? (
-              workspaceAction(app)
-            ) : (
-              <AppAction app={app} reviewed={reviewed} />
-            )
-          ) : undefined
-        }
+        action={"appId" in app ? workspaceAction(app) : <AppAction app={app} reviewed={reviewed} />}
       />
     );
   }
-  const cards = <>{mixCraft(picks, (pick) => pick.id).map(({ app, id }) => appPromo(app, id))}</>;
   const modPromos =
-    inStore && hasSource
-      ? promoMix(shuffle(featuredMods(resolveMessage, reviewed.items, starter)), (mod) => mod.id)
+    inStore && hasSource && !reviewed.loading
+      ? featuredMods(
+          resolveMessage,
+          reviewed.items,
+          starter,
+          shuffle,
+          new Set(
+            rankListingMods("", resolveMessage).map(({ app, modId }) => app.id + ":" + modId),
+          ),
+        )
       : [];
-  const appPromos =
-    !inStore || tab === "mods"
-      ? []
-      : promoIds.flatMap((id) => {
-          const app = featuredApp(id);
-          return app && (featuredIds.includes(id) || (featureImage(id) && featuredPitch(id)))
-            ? [{ id, app }]
-            : [];
-        });
+  // Later workspace reads may add rows. Only replace a pick when it becomes unavailable.
+  const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
+  const retained = pickedIds.flatMap((id) => modPromos.find((mod) => mod.id === id) ?? []);
+  const { highlights: modPicks, rows: modRows } = splitHighlights(
+    [...retained, ...modPromos.filter((mod) => !retained.includes(mod))],
+    (mod) => mod.appId,
+    () => true,
+  );
+  if (modPicks.length !== pickedIds.length || modPicks.some((mod, i) => pickedIds[i] !== mod.id)) {
+    setPickedIds(modPicks.map((mod) => mod.id));
+  }
   const modApp = (appId: string) => {
     const starterApp = STARTER_MODS.find((mod) => mod.appCatalogId === appId)?.appName;
     return (
@@ -1439,10 +1446,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     setCollection(null);
     scroller.current?.scrollTo({ top: 0 });
   };
-  function modPromo(mod: (typeof modPromos)[number]) {
+  const modColors = storePalettes(
+    modPicks.map((mod) => mod.id),
+    lastColors,
+  );
+  function modPromo(mod: (typeof modPromos)[number], index: number) {
     return (
       <PromoCard
         key={mod.key}
+        palette={modColors[index]}
         modBadge={modAppBadge(mod.appId)}
         id={mod.id}
         name={mod.name}
@@ -1454,30 +1466,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       />
     );
   }
-  const promos =
-    tab === "mods"
-      ? modPromos.map(modPromo)
-      : promoMix(shuffle(appPromos), (tile) => tile.id).map(({ app, id }) => appPromo(app, id));
-  const splitMods = tab === "mods" && promos.length >= 6;
-  const promoRail = (
-    <FeaturedRail hero={tab === "discover"}>
-      {splitMods ? promos.slice(0, -3) : promos}
+  const featured = picks.length ? (
+    <FeaturedRail>
+      {mixCraft(shuffle(picks), key).map((app) =>
+        appPromo(app, featuredColors[picks.indexOf(app)]),
+      )}
     </FeaturedRail>
-  );
-  const featured =
-    inStore && promos.length >= (tab === "discover" ? 1 : 2) ? (
-      promoRail
-    ) : picks.length ? (
-      <section aria-label={gt("Featured")} className="grid gap-4 @3xl:grid-cols-2">
-        {cards}
-      </section>
-    ) : null;
+  ) : null;
   const nativePromo =
     promo && editors.find((app) => app.id === promo.appId && app.id === "mailspring");
   const inlinePromo = tab === "mods" && promo && !nativePromo;
   const content = (
     <div
-      className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
+      className="flex size-full min-h-0 min-w-0 bg-background text-foreground group-data-[sidebar-state=collapsed]/sidebar-wrapper:pt-(--workspace-topbar-height)"
       data-testid="launcher-home"
     >
       <main
@@ -1532,7 +1533,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     setMod(undefined);
                     setPromo(undefined);
                     setManageApp(undefined);
-                    setDiscoverTop(undefined);
+                    setDiscoverReturn(undefined);
                     setTab(id);
                     setCollection(null);
                   }}
@@ -1736,9 +1737,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <StoreMods
                 empty={elsewhere === "apps" ? crossTab : !modCount ? emptySearch : null}
                 onManage={manageMods}
-                morePromos={splitMods && !query ? promos.slice(-3) : null}
+                highlighted={query ? [] : modPicks.map((mod) => mod.listingId)}
                 query={query}
-                header={query ? null : promos.length ? promoRail : null}
+                header={
+                  !query && modPicks.length ? (
+                    <section aria-label={gt("Featured")}>
+                      <HighlightGrid>{modPicks.map(modPromo)}</HighlightGrid>
+                    </section>
+                  ) : null
+                }
               >
                 {(active) => hasSource && <CommunityMods query={query} active={active} />}
               </StoreMods>
@@ -1857,23 +1864,24 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ) : tab === "discover" ? (
               <>
                 {featured}
-                <div className="space-y-8">{discovery.map(categorySection)}</div>
-                <StoreListings>
+                <div className="space-y-8">{categories.map(categorySection)}</div>
+                <StoreListings shuffle={shuffle} adjacent={[...lastColors, ...modColors]}>
                   {modPromos.length ? (
-                    <FeaturedRail
-                      label={gt("Popular mods")}
-                      title={gt("Popular mods")}
-                      action={
-                        modPromos.length > 6 && (
+                    <section aria-label={gt("Popular mods")} className="min-w-0 space-y-3">
+                      <Title
+                        action={
                           <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
                             {gt("View all mods")}
                             <ChevronRightIcon />
                           </Button>
-                        )
-                      }
-                      below={
-                        <div className="grid gap-x-9 @2xl:grid-cols-2">
-                          {modPromos.slice(0, 6).map((mod) => (
+                        }
+                      >
+                        {gt("Popular mods")}
+                      </Title>
+                      <HighlightGrid>{modPicks.map(modPromo)}</HighlightGrid>
+                      {modRows.length ? (
+                        <DiscoverGrid label={gt("Popular mods")}>
+                          {modRows.map((mod) => (
                             <div key={mod.key} className="min-w-0 border-b border-border/65">
                               <ModListing
                                 name={mod.name}
@@ -1895,11 +1903,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                               />
                             </div>
                           ))}
-                        </div>
-                      }
-                    >
-                      {modPromos.map(modPromo)}
-                    </FeaturedRail>
+                        </DiscoverGrid>
+                      ) : null}
+                    </section>
                   ) : null}
                 </StoreListings>
                 {hasSource ? (
@@ -1915,18 +1921,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       size="sm"
                       onClick={() => {
                         setCollection(null);
-                        if (discoverTop !== undefined) setTab("discover");
+                        if (discoverReturn !== undefined) setTab("discover");
                       }}
                     >
                       <ChevronLeftIcon />
-                      {discoverTop !== undefined ? gt("Back") : gt("All apps")}
+                      {discoverReturn !== undefined ? gt("Back") : gt("All apps")}
                     </Button>
-                    <Title>{selected.title}</Title>
-                    {list(mixCraft(selected.items, key))}
+                    {categorySection(selected)}
                   </section>
                 ) : (
                   <>
-                    {featured}
                     {available.length || workspace.length ? (
                       <section>
                         <Title
@@ -1963,7 +1967,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           list([...available, ...workspace].sort(compareApps))}
                       </section>
                     ) : null}
-                    {sort === "category" && groups.map(categorySection)}
+                    {sort === "category" && categories.map(categorySection)}
                     {hasSource ? (
                       <CommunityApps query={query} sort={appSort} actions={communityActions} />
                     ) : null}

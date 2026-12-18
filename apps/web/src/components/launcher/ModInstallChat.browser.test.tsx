@@ -1,0 +1,235 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
+import { claimModTool } from "./modInstall";
+import { acquireFromChat } from "./installChat";
+import { render } from "../../../test/render";
+import { TooltipProvider } from "../ui/tooltip";
+import { AppGet } from "./AppGet";
+import { EditorModStore } from "./EditorModStore";
+import { getModBatch, hasPendingGets } from "./reviewedGetQueue";
+import {
+  editors,
+  activeEditor,
+  setEditor,
+  useLibrary,
+  removeEditor,
+  isAppInstalled,
+} from "./library";
+
+const agent = vi.hoisted(() => {
+  const remove = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("launcherPackages", { remove });
+  return { connected: false, remove };
+});
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
+vi.mock("~/state/server", async (original) => ({
+  ...(await original<typeof import("~/state/server")>()),
+  environmentServerConfigsAtom: Atom.make(new Map([["local", { settings: {} }]])),
+}));
+vi.mock("./sourceAgent", async (original) => ({
+  ...(await original<typeof import("./sourceAgent")>()),
+  choices: () => (agent.connected ? [{ selection: { instanceId: "codex", model: "test" } }] : []),
+}));
+vi.mock("~/lib/appLauncher", async (original) => ({
+  ...(await original<typeof import("~/lib/appLauncher")>()),
+  exploringWithoutAI: () => !agent.connected,
+  setExploringWithoutAI: vi.fn(),
+}));
+vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+
+const { source, createThread, sendTurn, openModChat } = vi.hoisted(() => ({
+  source: vi.fn(),
+  createThread: vi.fn(),
+  sendTurn: vi.fn(),
+  openModChat: vi.fn(),
+}));
+vi.mock("./sourceClient", () => ({
+  source,
+  hasT3: true,
+  hasSource: true,
+  subscribeToT3Update: vi.fn(),
+}));
+vi.mock("./modJobGateway", () => ({
+  modJobGateway: { createThread, sendTurn },
+  resumeModJobs: vi.fn(),
+}));
+vi.mock("./modAppChat", () => ({ openModChat }));
+
+vi.unstubAllGlobals();
+
+function View({ id }: { id: string }) {
+  const { busy, error } = useLibrary();
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <AppGet
+          app={editors.find((a) => a.id === id)!}
+          actionLabel="Get"
+          installed={false}
+          busyAppId={busy}
+        />
+        <output>{error}</output>
+      </TooltipProvider>
+    </GTProvider>
+  );
+}
+
+it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
+  "settles early mod choices after leaving a first Store Get (%s)",
+  async (outcome) => {
+    vi.clearAllMocks();
+    const thread = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("shared-" + outcome),
+    };
+    const draft = { ...thread, threadId: ThreadId.make("new-chat") };
+    const drafts = useComposerDraftStore.getState();
+    const claimed: string[] = [];
+    const success = outcome !== "stopped" && outcome !== "dismiss";
+    const connecting =
+      outcome === "dismiss" || outcome === "reconnect" || outcome === "cancel-first";
+    agent.connected = !connecting;
+    createThread.mockResolvedValue(thread);
+    sendTurn.mockImplementation(async (ref: ScopedThreadRef, _text: string, context: unknown) => {
+      const prompt = JSON.stringify(context);
+      if (prompt.includes("agent_native_app_get"))
+        return acquireFromChat(ref, "excalidraw", "get", () => false);
+      const mod = names
+        .map((_, i) => app.id + ":" + outcome + i)
+        .find((id) => prompt.includes(id))!;
+      const input = {
+        operation: "appControl",
+        action: "installMod",
+        app: app.id,
+        mods: [mod],
+      } as const;
+      const result = await claimModTool(ref, input);
+      if (result?.status === "ok") claimed.push(mod);
+      expect((await claimModTool(ref, input))?.status).toBe("unavailable");
+    });
+    const app = editors.find((a) => a.id === "excalidraw")!;
+    const expectMembership = (installed: boolean) => {
+      expect(isAppInstalled(app.id)).toBe(installed);
+      const saved = JSON.parse(localStorage.getItem("agent-native:launcher-library:v1") ?? "{}");
+      expect(!!saved.installed?.[app.id]).toBe(installed);
+    };
+    expectMembership(false);
+    const build = Promise.withResolvers<{ editionUrl: string } | { setupIssue: string }>();
+    const names = ["Code window", "Fixed Dark Mode", "Present frames"];
+    const installed: string[] = [];
+    source.mockImplementation(async ({ action, ids }) => {
+      if (action === "editorInstall") return build.promise;
+      if (action === "reviewedInstall") installed.push(ids[0]);
+      if (!action.startsWith("reviewed")) return {};
+      const items = names.map((name, i) => {
+        const id = app.id + ":" + outcome + i;
+        const done = installed.includes(id);
+        return {
+          id,
+          appId: app.id,
+          name,
+          description: name,
+          canBatch: true,
+          installed: done,
+          canUndo: done,
+          phase: done ? "installed" : "idle",
+        };
+      });
+      return { reviewedStatus: { items, busy: false, canRetry: false } };
+    });
+    const choices = () => (
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <View id={app.id} />
+          <EditorModStore preparing={app} />
+        </TooltipProvider>
+      </GTProvider>
+    );
+    await using screen = await render(choices());
+    const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
+    try {
+      if (!connecting) await click("Get Excalidraw");
+      await click("Get Code window");
+      if (outcome === "retry") {
+        await click("Cancel Code window");
+        await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(false));
+        await click("Get Code window");
+      }
+      await click("Get Fixed Dark Mode");
+      if (outcome === "cancel-first") await click("Cancel Code window");
+      setEditor("figcraft", true);
+      drafts.setPrompt(draft, "Keep my draft");
+      await screen.rerender(<div />);
+      await screen.rerender(choices());
+      await click("Get Present frames");
+      expect(installed).toEqual([]);
+      if (connecting) {
+        const prompt = readConnectAi();
+        expect(prompt).toBeTruthy();
+        expect(sendTurn).not.toHaveBeenCalled();
+        expect(createThread).not.toHaveBeenCalled();
+        expect(source.mock.calls.some(([r]) => r.action === "editorInstall")).toBe(false);
+        if (outcome === "dismiss") closeConnectAi();
+        agent.connected = true;
+        completeConnectAi(
+          "chatgpt",
+          { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+          prompt,
+        );
+      }
+      build.resolve(
+        outcome !== "stopped"
+          ? { editionUrl: "t3code://excalidraw.artcraft.invalid/" }
+          : { setupIssue: "cancelled" },
+      );
+      await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(false));
+      expectMembership(success);
+      expect(agent.remove).not.toHaveBeenCalled();
+      const expected = names.map((_, i) => app.id + ":" + outcome + i);
+      if (outcome === "cancel-first") expected.shift();
+      expect(installed).toEqual(success ? expected : []);
+      if (success) {
+        expect(claimed).toEqual(expected);
+        expect(createThread).toHaveBeenCalledOnce();
+        expect(sendTurn).toHaveBeenCalledTimes(expected.length + (connecting ? 0 : 1));
+      }
+      if (outcome === "dismiss") {
+        expect(claimed).toEqual([]);
+        expect(sendTurn).not.toHaveBeenCalled();
+        expect(source.mock.calls.some(([r]) => r.action === "editorInstall")).toBe(false);
+      }
+      expect(drafts.getComposerDraft(draft)?.prompt).toBe("Keep my draft");
+      expect(getModBatch(app.id)?.items.map((row) => row.state)).toEqual(
+        names.map((_, i) =>
+          success && !(outcome === "cancel-first" && i === 0) ? "installed" : "cancelled",
+        ),
+      );
+      expect(activeEditor()).toBe("figcraft");
+    } finally {
+      drafts.setPrompt(draft, "");
+      closeConnectAi();
+      build.resolve({ setupIssue: "cancelled" });
+      setEditor(null);
+      if (success) {
+        expect(await removeEditor(app)).toBe(true);
+        expect(agent.remove).toHaveBeenCalledExactlyOnceWith(app.id);
+      } else {
+        expect(agent.remove).not.toHaveBeenCalled();
+      }
+      expectMembership(false);
+    }
+  },
+);

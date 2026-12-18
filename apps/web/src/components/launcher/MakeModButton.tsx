@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
@@ -22,6 +23,7 @@ const moddable = (app: (typeof editors)[number]) =>
 
 export function MakeModButton({ active }: { active: string }) {
   const gt = useGT();
+  const router = useRouter();
   const { busy, library } = useLibrary();
   const apps = editors
     .filter(moddable)
@@ -40,7 +42,7 @@ export function MakeModButton({ active }: { active: string }) {
         size="sm"
         disabled={!!busy}
         aria-label={gt("Make a mod for {name}", { name: chosen.name })}
-        onClick={() => void openEditorMods(chosen, "compose")}
+        onClick={() => void openEditorMods(chosen, "compose", router)}
       >
         <PlusIcon />
         {gt("Make a mod")}
@@ -62,7 +64,7 @@ export function MakeModButton({ active }: { active: string }) {
           {apps.map((app, index) => (
             <Fragment key={app.id}>
               {index > 0 && index === firstDownload && <MenuSeparator />}
-              <MenuItem onClick={() => void openEditorMods(app, "compose")}>
+              <MenuItem onClick={() => void openEditorMods(app, "compose", router)}>
                 <AppTile app={app} small />
                 {app.name}
                 {!library.installed[app.id] && (

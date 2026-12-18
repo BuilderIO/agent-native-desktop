@@ -567,6 +567,29 @@ export interface LauncherEditionOverride {
   readonly bundledFonts?: string | undefined;
 }
 
+// Upstream PhotoCraft 0.24.6 requests these files but omits them from its ZIP.
+// New team releases carry both files inside their verified editor download.
+const photoFont = "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf";
+const photoFontDigest = "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061bc8085d01";
+const photoFontManifest = `BIZ UDPGothic | Regular | ${photoFont} | Jpan,Hans,Latn | OFL-1.1 | fonts/biz-ud-pgothic/OFL.txt | ${photoFontDigest} | https://github.com/googlefonts/morisawa-biz-ud-gothic/tree/18934af56b9c003ca58c54bffbf226848cb11032\n`;
+
+async function upstreamPhotoFont(signal: AbortSignal) {
+  // @effect-diagnostics-next-line globalFetch:off -- Download the pinned fallback font without session cookies.
+  const response = await fetch(
+    "https://raw.githubusercontent.com/storytold/craft-fonts/cc9269cd8d8258785dac603fba3122e5d2556795/" +
+      photoFont,
+    {
+      credentials: "omit",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    },
+  );
+  if (!response.ok) throw new Error("PhotoCraft font download failed");
+  const data = new Uint8Array(await response.arrayBuffer());
+  if (NodeCrypto.hash("sha256", data) !== photoFontDigest)
+    throw new Error("PhotoCraft font SHA-256 mismatch");
+  return data;
+}
+
 function isSafePdfcraftModelPath(name: string): boolean {
   if (!name.startsWith("models/") || name.includes("\0") || name.includes("\\")) return false;
   const parts = name.split("/");
@@ -1162,28 +1185,28 @@ export function createLauncherPackages(
           }
           return new Response(content, { headers });
         }
-        // PdfCraft source builds emit index/JS/WASM without duplicating the 12 MB ONNX OCR models.
-        // Fall back to the verified pinned stock ZIP strictly for normalized models/* assets;
-        // never fall back to stock index.html or app JS/WASM while a managed edition is active.
-        if (id === "pdfcraft" && app && isSafePdfcraftModelPath(name)) {
-          const modelEntry = app.files.get(app.root + name);
-          if (modelEntry) {
-            const body =
-              request.method === "HEAD"
-                ? null
-                : (NodeStream.Readable.toWeb(
-                    await app.zip.openReadStreamPromise(modelEntry),
-                  ) as ReadableStream<Uint8Array>);
-            return new Response(body, { headers });
-          }
-        }
-        return new Response(null, { status: 404 });
+        // Managed builds can omit large data files. Borrow only known data from the
+        // verified archive, never its index or executable code.
+        if (
+          !(id === "pdfcraft" && isSafePdfcraftModelPath(name)) &&
+          !(id === "photocraft" && (name === "fonts/manifest.txt" || name === photoFont))
+        )
+          return new Response(null, { status: 404 });
       }
       if (!app) return new Response(null, { status: 404 });
       let entry = app.files.get(app.root + name);
       // PhotoCraft 0.24.6 imports its root snippets relative to app/photocraft-web.js.
       if (!entry && id === "photocraft" && name.startsWith("app/snippets/")) {
         entry = app.files.get(app.root + name.slice(4));
+      }
+      if (!entry && id === "photocraft" && app.version === "0.24.6") {
+        if (name === "fonts/manifest.txt")
+          return new Response(request.method === "HEAD" ? null : photoFontManifest, { headers });
+        if (name === photoFont)
+          return new Response(
+            request.method === "HEAD" ? null : await upstreamPhotoFont(request.signal),
+            { headers },
+          );
       }
       if (!entry) return new Response(null, { status: 404 });
       const body =

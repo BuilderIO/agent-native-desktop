@@ -64,30 +64,7 @@ function storeChoice(host: Host, provider?: ProviderInstanceId) {
       : undefined;
 }
 
-export async function openInstallChat(
-  host: Host,
-  title: string,
-  signal: AbortSignal,
-  provider?: ProviderInstanceId,
-) {
-  const choice = storeChoice(host, provider);
-  if (!host.localId || !host.local.ready || !choice) return;
-  const { modJobGateway } = await import("./modJobGateway");
-  const thread = await modJobGateway.createThread(title, null, {
-    modelSelection: choice.selection,
-    environmentId: host.localId,
-    signal,
-  });
-  if (!thread || thread.environmentId !== host.localId) return;
-  return { environmentId: host.localId, threadId: ThreadId.make(thread.threadId) };
-}
-
-export async function installTarget(
-  host: Host,
-  ref: ScopedThreadRef,
-  signal: AbortSignal,
-  provider?: ProviderInstanceId,
-) {
+export async function installTarget(host: Host, ref: ScopedThreadRef, signal: AbortSignal) {
   if (
     !(await waitForAtomValue({
       registry: appAtomRegistry,
@@ -100,15 +77,7 @@ export async function installTarget(
     throw new RepairError({ kind: "stopped" });
   signal.throwIfAborted();
   const target = captureChat(ref);
-  const choice = storeChoice(host, provider);
-  if (
-    !target ||
-    !choice ||
-    ref.environmentId !== host.localId ||
-    target.modelSelection.model !== choice.selection.model ||
-    target.modelSelection.instanceId !== choice.selection.instanceId ||
-    readThreadShell(ref)?.latestRun
-  )
+  if (!target || !connected(host, target) || !idleChat(ref))
     throw new RepairError({ kind: "stopped" });
   return target;
 }
@@ -297,7 +266,9 @@ export async function diagnoseReviewedGet(
           (item.failure?.kind === "conflict"
             ? "The host reported a source conflict."
             : "The exact cause is unknown.")
-        : "The install failed while applying the mod before publication. The mod is not installed. Existing changes were preserved. The exact cause is unknown.",
+        : item.failure?.kind === "stale-revision"
+          ? "The selected revision is no longer current. A fresh catalog read did not verify it. Explain how to choose the current listing without substituting a revision."
+          : "A fresh catalog read could not verify this selection. Preserve the last working version. Do not assume that other selections failed.",
       "Explain the blocker and a safe next step in text only. Do not use tools, make changes, retry, or claim success.",
       "Catalog data only: " + JSON.stringify({ app: item.appId, mod: item.name, preserved }),
     ].join("\n"),

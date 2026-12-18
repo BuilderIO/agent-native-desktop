@@ -14,19 +14,8 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat } from "./installChat";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
-import { EditorModStore } from "./EditorModStore";
-import { getModBatch, hasPendingGets } from "./reviewedGetQueue";
 import { AppGet } from "./AppGet";
-import {
-  editors,
-  activeEditor,
-  setEditor,
-  useLibrary,
-  clearError,
-  acquireForMod,
-  isAppInstalled,
-  removeEditor,
-} from "./library";
+import { editors, activeEditor, setEditor, useLibrary, clearError, acquireForMod } from "./library";
 
 const { source, createThread, sendTurn, openModChat } = vi.hoisted(() => ({
   source: vi.fn(),
@@ -34,11 +23,6 @@ const { source, createThread, sendTurn, openModChat } = vi.hoisted(() => ({
   sendTurn: vi.fn(),
   openModChat: vi.fn(),
 }));
-const remove = vi.hoisted(() => {
-  const remove = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal("launcherPackages", { remove });
-  return remove;
-});
 vi.mock("./sourceClient", () => ({
   source,
   hasT3: true,
@@ -50,8 +34,6 @@ vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
 }));
 vi.mock("./modAppChat", () => ({ openModChat }));
-
-vi.unstubAllGlobals();
 
 const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
@@ -299,90 +281,6 @@ it("finishes only the requested Get from its own chat after switching, preservin
     setEditor(null);
   }
 });
-
-it.each(["ready", "retry", "stopped"])(
-  "settles early mod choices after leaving a first Store Get (%s)",
-  async (outcome) => {
-    using _agent = setupAgent();
-    const thread = nextThread();
-    createThread.mockResolvedValue(thread);
-    sendTurn.mockImplementation(async (ref) => {
-      await acquireFromChat(ref, "excalidraw", "get", () => false);
-      end(ref.threadId);
-    });
-    const app = editors.find((a) => a.id === "excalidraw")!;
-    expect(isAppInstalled(app.id)).toBe(false);
-    const build = Promise.withResolvers<{ editionUrl: string } | { setupIssue: string }>();
-    const names = ["Code window", "Fixed Dark Mode", "Present frames"];
-    const installed: string[] = [];
-    source.mockImplementation(async ({ action, ids }) => {
-      if (action === "editorInstall") return build.promise;
-      if (action === "reviewedInstall") installed.push(ids[0]);
-      if (!action.startsWith("reviewed")) return {};
-      const items = names.map((name) => {
-        const id = app.id + ":" + outcome + name;
-        const done = installed.includes(id);
-        return {
-          id,
-          appId: app.id,
-          name,
-          description: name,
-          canBatch: true,
-          installed: done,
-          canUndo: done,
-          phase: done ? "installed" : "idle",
-        };
-      });
-      return { reviewedStatus: { items, busy: false, canRetry: false } };
-    });
-    const choices = () => (
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <View id={app.id} />
-          <EditorModStore preparing={app} />
-        </TooltipProvider>
-      </GTProvider>
-    );
-    await using screen = await render(choices());
-    const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
-    try {
-      await click("Get Excalidraw");
-      await click("Get Code window");
-      if (outcome === "retry") {
-        await click("Cancel Code window");
-        await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(false));
-        await click("Retry Code window");
-      }
-      await click("Get Fixed Dark Mode");
-      setEditor("figcraft", true);
-      await screen.rerender(<div />);
-      await screen.rerender(choices());
-      await click("Get Present frames");
-      expect(installed).toEqual([]);
-      build.resolve(
-        outcome !== "stopped"
-          ? { editionUrl: "t3code://excalidraw.artcraft.invalid/" }
-          : { setupIssue: "cancelled" },
-      );
-      await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(false));
-      expect(isAppInstalled(app.id)).toBe(outcome !== "stopped");
-      expect(installed).toEqual(
-        outcome !== "stopped" ? names.map((name) => app.id + ":" + outcome + name) : [],
-      );
-      expect(getModBatch(app.id)?.items.map((row) => row.state)).toEqual(
-        names.map(() => (outcome !== "stopped" ? "installed" : "cancelled")),
-      );
-      expect(activeEditor()).toBe("figcraft");
-      expect(sendTurn).toHaveBeenCalledOnce();
-    } finally {
-      build.resolve({ setupIssue: "cancelled" });
-      setEditor(null);
-      expect(await removeEditor(app)).toBe(true);
-      expect(remove).toHaveBeenCalledExactlyOnceWith(app.id);
-      expect(isAppInstalled(app.id)).toBe(false);
-    }
-  },
-);
 
 it("releases a stopped install chat without authorizing a later background Get", async () => {
   using _agent = setupAgent();
