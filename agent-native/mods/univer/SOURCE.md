@@ -21,6 +21,9 @@ The base patch and reviewed mods in this folder are licensed under the Apache Li
     adds a searchable list of everyday formulas that fills in your selected cells and
     adds the formula below them on request. It only checks whether the one cell it
     would write to is empty and never overwrites anything.
+- [Formula Auditor & Precedent Highlighter](univer-formula-auditor/README.md)
+  ships as a source package. It uses Univer’s local calculation engine and temporary
+  selection highlights to trace a formula without editing the workbook.
 
 Agent Native does not redistribute a prebuilt Univer. Get fetches the pinned upstream
 revision, applies `001-local.patch`, builds the sheet on your computer and keeps the

@@ -1,14 +1,21 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import agentNativeGit from "./icons/hosted/agent-native-git.png";
 import appflowy from "./icons/hosted/appflowy.png";
+import audacity from "./icons/hosted/audacity.png";
+import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
 import codeServer from "./icons/hosted/code-server.png";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
 import brave from "./icons/hosted/brave.png";
+import codeedit from "./icons/hosted/codeedit.svg";
+import compositor from "./icons/hosted/compositor.svg";
+import lapce from "./icons/hosted/lapce.svg";
+import rustyfiles from "./icons/hosted/rustyfiles.svg";
 import zen from "./icons/hosted/zen.png";
 import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
+import helio from "./icons/hosted/helio.png";
 import hyperframes from "./icons/hosted/hyperframes.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
@@ -21,9 +28,12 @@ import openclaw from "./icons/hosted/openclaw.png";
 import syncthing from "./icons/hosted/syncthing.png";
 import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
+import mixxx from "./icons/hosted/mixxx.png";
+import musescore from "./icons/hosted/musescore.png";
 import notecraft from "./icons/hosted/notecraft.svg";
 import opencode from "./icons/hosted/opencode.png";
 import opencut from "./icons/hosted/opencut.png";
+import opendaw from "./icons/hosted/opendaw.svg";
 import openpencil from "./icons/hosted/openpencil.svg";
 import openslide from "./icons/hosted/openslide.svg";
 import pixelorama from "./icons/hosted/pixelorama.png";
@@ -36,6 +46,7 @@ import univer from "./icons/hosted/univer.svg";
 import skyline from "./icons/hosted/skyline.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
 import stackedit from "./icons/hosted/stackedit.svg";
+import storybook from "./icons/hosted/storybook.svg";
 import superproductivity from "./icons/hosted/super-productivity.png";
 import svgedit from "./icons/hosted/svgedit.svg";
 import worldmonitor from "./icons/hosted/worldmonitor.svg";
@@ -53,12 +64,21 @@ const artwork = new Map([
   ["sculta", sculta],
   ["agent-native-git", agentNativeGit],
   ["appflowy", appflowy],
+  ["chrome-devtools", chromeDevtools],
   ["code-server", codeServer],
   ["dbeaver", dbeaver],
   ["zen", zen],
   ["brave", brave],
   ["zed", zed],
   ["ghostty", ghostty],
+  ["lapce", lapce],
+  ["codeedit", codeedit],
+  ["compositor", compositor],
+  ["rustyfiles", rustyfiles],
+  ["musescore", musescore],
+  ["helio", helio],
+  ["audacity", audacity],
+  ["mixxx", mixxx],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],
@@ -75,6 +95,7 @@ const artwork = new Map([
   ["comfyui", comfyui],
   ["opencode", opencode],
   ["opencut", opencut],
+  ["opendaw", opendaw],
   ["openpencil", openpencil],
   ["openslide", openslide],
   ["plannotator", plannotator],
@@ -84,6 +105,7 @@ const artwork = new Map([
   ["skyline", skyline],
   ["squoosh", squoosh],
   ["stackedit", stackedit],
+  ["storybook", storybook],
   ["svgedit", svgedit],
   ["t3", `data:image/svg+xml,${encodeURIComponent(guestIcon())}`],
 ]);

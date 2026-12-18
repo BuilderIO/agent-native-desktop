@@ -344,7 +344,6 @@ export function classifyLocalAppVerification(
 
   const base = {
     appId,
-    previewUrl,
     crossOriginIsolated: probe.crossOriginIsolated,
     hasSharedArrayBuffer: probe.hasSharedArrayBuffer,
     blank: probe.blank,
@@ -401,6 +400,7 @@ export function classifyLocalAppVerification(
       : "";
   return {
     ...base,
+    previewUrl,
     status: "ready",
     message: `Preview verified and staged for the user to inspect and Keep.${externalNote}`,
   };

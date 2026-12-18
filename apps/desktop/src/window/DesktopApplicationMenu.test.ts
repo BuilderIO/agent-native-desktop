@@ -20,6 +20,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as DesktopApplicationMenu from "./DesktopApplicationMenu.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopDiagnostics from "../diagnostics/DesktopDiagnostics.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
@@ -62,6 +63,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 } satisfies ElectronApp.ElectronApp["Service"]);
 
 interface MenuServices {
+  readonly exportedDiagnostics?: Deferred.Deferred<void>;
   readonly checkResult?: DesktopUpdateCheckResult;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
 }
@@ -74,6 +76,7 @@ const layerElectronDialog = ({ shownMessageBox }: MenuServices) =>
       (shownMessageBox ? Deferred.succeed(shownMessageBox, options) : Effect.void).pipe(
         Effect.as({ response: options.cancelId ?? 0, checkboxChecked: false }),
       ),
+    showSaveDialog: () => Effect.succeedNone,
     showErrorBox: () => Effect.void,
   } satisfies ElectronDialog.ElectronDialog["Service"]);
 
@@ -92,6 +95,14 @@ const layerDesktopUpdates = ({ checkResult }: MenuServices) =>
     install: Effect.die("unexpected install"),
     installPrepared: () => Effect.die("unexpected installPrepared"),
   } satisfies DesktopUpdates.DesktopUpdates["Service"]);
+
+const layerDesktopDiagnostics = ({ exportedDiagnostics }: MenuServices) =>
+  Layer.succeed(DesktopDiagnostics.DesktopDiagnostics, {
+    exportBundle: (exportedDiagnostics
+      ? Deferred.succeed(exportedDiagnostics, undefined)
+      : Effect.void
+    ).pipe(Effect.as(Option.none<string>())),
+  });
 
 const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
   Layer.succeed(DesktopWindow.DesktopWindow, {
@@ -149,6 +160,7 @@ const configureMenu = (
         ),
         Layer.provideMerge(layerDesktopWindow(selectedAction)),
         Layer.provideMerge(layerDesktopUpdates(services)),
+        Layer.provideMerge(layerDesktopDiagnostics(services)),
         Layer.provideMerge(layerElectronDialog(services)),
         Layer.provideMerge(layerElectronApp),
         Layer.provideMerge(
@@ -247,6 +259,25 @@ describe("DesktopApplicationMenu", () => {
       );
     }),
   );
+  it.effect("offers Export Diagnostics in the Help menu", () =>
+    Effect.gen(function* () {
+      const template = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+      const exportedDiagnostics = yield* Deferred.make<void>();
+      yield* configureMenu(
+        yield* Deferred.make<string>(),
+        template,
+        { platform: "linux" },
+        { exportedDiagnostics },
+      );
+      const help = (yield* Deferred.await(template)).find((item) => item.role === "help");
+      if (!Array.isArray(help?.submenu)) throw new Error("Expected a Help menu");
+      const item = help.submenu.find(({ label }) => label === "Export Diagnostics...");
+      if (typeof item?.click !== "function") throw new Error("Expected an Export Diagnostics item");
+      item.click({} as Electron.MenuItem, undefined, {} as KeyboardEvent);
+      assert.isTrue(yield* Deferred.isDone(exportedDiagnostics));
+    }),
+  );
+
   it.effect.each(["linux", "win32"] as const)(
     "leaves the %s accelerator to Chromium instead of injecting a paste",
     (platform) =>

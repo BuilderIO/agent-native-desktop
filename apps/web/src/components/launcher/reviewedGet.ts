@@ -183,6 +183,7 @@ export async function diagnoseReviewedGet(
   signal: AbortSignal,
   started: (ref: ScopedThreadRef) => void,
   provider?: ProviderInstanceId,
+  claim?: (ref: ScopedThreadRef) => Promise<boolean>,
 ) {
   const [{ modJobStore }, { attachModJobChat }, { modJobGateway }, { readPrimaryEnvironmentId }] =
     await Promise.all([
@@ -219,11 +220,21 @@ export async function diagnoseReviewedGet(
   const record = modContext(
     item.name,
     [
-      "The install failed while applying the mod before publication. The mod is not installed. Existing changes were preserved. The exact cause is unknown.",
+      item.operation === "update" && item.installed
+        ? "The update stopped before publication. The previous version remains installed. " +
+          (item.failure?.kind === "conflict"
+            ? "The host reported a source conflict."
+            : "The exact cause is unknown.")
+        : "The install failed while applying the mod before publication. The mod is not installed. Existing changes were preserved. The exact cause is unknown.",
       "Explain the blocker and a safe next step in text only. Do not use tools, make changes, retry, or claim success.",
       "Catalog data only: " + JSON.stringify({ app: item.appId, mod: item.name, preserved }),
     ].join("\n"),
   );
+  if (claim) {
+    if (!(await claim(ref))) return;
+    signal.throwIfAborted();
+    if (!idleChat(ref) || readPrimaryEnvironmentId() !== host.localId) return;
+  }
   await startBoundSourceTurn(
     host,
     { ref, modelSelection: choice.selection, runtimeMode: "approval-required" },

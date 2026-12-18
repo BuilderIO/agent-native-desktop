@@ -48,6 +48,7 @@ import {
   formatShortProcessName,
 } from "./DiagnosticsSettings.logic";
 import { ExpandableText } from "./ExpandableText";
+import { ExportDiagnosticsSection } from "./ExportDiagnosticsSection";
 import { ResourceTelemetryDiagnostics } from "./ResourceTelemetryDiagnostics";
 import { formatCpuTime } from "./ResourceTelemetryDiagnostics.logic";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
@@ -971,6 +972,7 @@ function DiagnosticsSettingsBody() {
 
   return (
     <SettingsPageContainer width="expanded" className="gap-10">
+      <ExportDiagnosticsSection />
       <ResourceTelemetryDiagnostics environmentId={environmentId} />
 
       <SettingsSection

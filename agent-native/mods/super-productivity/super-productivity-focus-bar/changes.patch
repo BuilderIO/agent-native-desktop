@@ -1,0 +1,742 @@
+diff --git a/src/app/app.component.html b/src/app/app.component.html
+index 83ac9f9..962a41e 100644
+--- a/src/app/app.component.html
++++ b/src/app/app.component.html
+@@ -72,6 +72,7 @@
+           class="header-wrapper"
+         >
+           <main-header></main-header>
++          <compact-focus-bar></compact-focus-bar>
+ 
+           <banner></banner>
+           <global-progress-bar></global-progress-bar>
+diff --git a/src/app/app.component.ts b/src/app/app.component.ts
+index 52ab868..5f04ec1 100644
+--- a/src/app/app.component.ts
++++ b/src/app/app.component.ts
+@@ -53,6 +53,7 @@ import {
+ import { Dir } from '@angular/cdk/bidi';
+ import { MagicSideNavComponent } from './core-ui/magic-side-nav/magic-side-nav.component';
+ import { MainHeaderComponent } from './core-ui/main-header/main-header.component';
++import { CompactFocusBarComponent } from './core-ui/compact-focus-bar/compact-focus-bar.component';
+ import { BannerComponent } from './core/banner/banner/banner.component';
+ import { GlobalProgressBarComponent } from './core-ui/global-progress-bar/global-progress-bar.component';
+ import { FocusModeOverlayComponent } from './features/focus-mode/focus-mode-overlay/focus-mode-overlay.component';
+@@ -131,6 +132,7 @@ interface BeforeInstallPromptEvent extends Event {
+     Dir,
+     MagicSideNavComponent,
+     MainHeaderComponent,
++    CompactFocusBarComponent,
+     BannerComponent,
+     RightPanelComponent,
+     RouterOutlet,
+diff --git a/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.html b/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.html
+new file mode 100644
+index 0000000..ecc062a
+--- /dev/null
++++ b/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.html
+@@ -0,0 +1,133 @@
++@if (isDataLoaded()) {
++  <section
++    class="compact-focus-bar"
++    [class.is-running]="isRunning()"
++    [class.is-break]="activePreset().kind === 'break'"
++    [class.is-collapsed]="isCollapsed()"
++    data-testid="compact-focus-bar"
++    aria-label="Compact Focus Timer Bar"
++  >
++    <div class="bar-inner">
++      <div class="task-group">
++        <span
++          class="status-dot"
++          [class.is-live]="isRunning()"
++          aria-hidden="true"
++        ></span>
++        <span class="status-tag">{{ displayTaskPrefix() }}</span>
++        <span
++          class="task-title"
++          data-testid="focus-bar-task-title"
++          [title]="displayTaskTitle()"
++        >
++          {{ displayTaskTitle() }}
++        </span>
++        @if (currentTask() && !isCollapsed()) {
++          <button
++            type="button"
++            class="icon-pill done-btn"
++            data-testid="focus-bar-complete"
++            title="Mark active task done"
++            (click)="completeActiveTask()"
++          >
++            <mat-icon>check</mat-icon>
++            <span>Done</span>
++          </button>
++        }
++      </div>
++
++      <div class="timer-group">
++        @if (!isCollapsed()) {
++          <div
++            class="preset-pills"
++            role="group"
++            aria-label="Focus timer presets"
++          >
++            @for (preset of presets; track preset.id) {
++              <button
++                type="button"
++                class="preset-btn"
++                [class.is-active]="modeId() === preset.id"
++                [attr.data-testid]="'focus-bar-preset-' + preset.id"
++                (click)="selectPreset(preset.id)"
++              >
++                {{ preset.shortLabel }}
++              </button>
++            }
++          </div>
++        }
++
++        <span
++          class="clock-readout"
++          data-testid="focus-bar-clock"
++        >
++          {{ formattedTime() }}
++        </span>
++
++        <button
++          type="button"
++          class="primary-btn"
++          [class.is-active]="isRunning()"
++          data-testid="focus-bar-toggle"
++          (click)="toggleTimer()"
++        >
++          <mat-icon>{{ isRunning() ? 'pause' : 'play_arrow' }}</mat-icon>
++          <span>{{ isRunning() ? 'Pause' : 'Start' }}</span>
++        </button>
++
++        @if (!isCollapsed()) {
++          <button
++            type="button"
++            class="icon-pill"
++            data-testid="focus-bar-extend"
++            title="Add 5 minutes"
++            (click)="extendFiveMinutes()"
++          >
++            +5m
++          </button>
++
++          <button
++            type="button"
++            class="icon-pill icon-only"
++            data-testid="focus-bar-reset"
++            title="Reset timer"
++            aria-label="Reset focus timer"
++            (click)="resetTimer()"
++          >
++            <mat-icon>replay</mat-icon>
++          </button>
++
++          <span
++            class="sessions-pill"
++            data-testid="focus-bar-sessions"
++            title="Completed focus sessions today"
++          >
++            <mat-icon>local_fire_department</mat-icon>
++            {{ completedSessions() }}/{{ dailyGoal }}
++          </span>
++        }
++
++        <button
++          type="button"
++          class="icon-pill icon-only"
++          data-testid="focus-bar-collapse"
++          [title]="isCollapsed() ? 'Expand focus bar' : 'Compact focus bar'"
++          [attr.aria-label]="isCollapsed() ? 'Expand focus bar' : 'Compact focus bar'"
++          (click)="toggleCollapsed()"
++        >
++          <mat-icon>{{ isCollapsed() ? 'unfold_more' : 'unfold_less' }}</mat-icon>
++        </button>
++      </div>
++    </div>
++
++    <div
++      class="progress-track"
++      aria-hidden="true"
++    >
++      <div
++        class="progress-fill"
++        [style.width.%]="progressPct()"
++      ></div>
++    </div>
++  </section>
++}
+diff --git a/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.scss b/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.scss
+new file mode 100644
+index 0000000..91e4b14
+--- /dev/null
++++ b/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.scss
+@@ -0,0 +1,248 @@
++:host {
++  display: block;
++  width: 100%;
++}
++
++.compact-focus-bar {
++  position: relative;
++  border-top: 1px solid var(--divider-color, rgba(128, 128, 128, 0.18));
++  border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
++  background: var(--card-bg, rgba(128, 128, 128, 0.05));
++  color: var(--text-color, inherit);
++}
++
++.compact-focus-bar.is-running {
++  background: color-mix(in srgb, var(--c-primary, #2962ff) 8%, var(--card-bg, transparent));
++}
++
++.compact-focus-bar.is-break.is-running {
++  background: color-mix(in srgb, #10b981 10%, var(--card-bg, transparent));
++}
++
++.bar-inner {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  min-height: 40px;
++  padding: 5px 16px;
++}
++
++.compact-focus-bar.is-collapsed .bar-inner {
++  min-height: 32px;
++  padding: 3px 16px;
++}
++
++.task-group,
++.timer-group {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  min-width: 0;
++}
++
++.task-group {
++  flex: 1 1 auto;
++}
++
++.timer-group {
++  flex: 0 0 auto;
++}
++
++.status-dot {
++  width: 8px;
++  height: 8px;
++  border-radius: 999px;
++  flex-shrink: 0;
++  background: var(--text-color-muted, #94a3b8);
++}
++
++.status-dot.is-live {
++  background: var(--c-primary, #2962ff);
++}
++
++.compact-focus-bar.is-break .status-dot.is-live {
++  background: #10b981;
++}
++
++.status-tag {
++  font-size: 11px;
++  font-weight: 600;
++  text-transform: uppercase;
++  letter-spacing: 0.04em;
++  padding: 2px 7px;
++  border-radius: 999px;
++  background: rgba(128, 128, 128, 0.14);
++  flex-shrink: 0;
++}
++
++.compact-focus-bar.is-running .status-tag {
++  background: color-mix(in srgb, var(--c-primary, #2962ff) 18%, transparent);
++  color: var(--c-primary, #2962ff);
++}
++
++.compact-focus-bar.is-break.is-running .status-tag {
++  background: rgba(16, 185, 129, 0.18);
++  color: #059669;
++}
++
++.task-title {
++  font-size: 13px;
++  font-weight: 500;
++  white-space: nowrap;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  min-width: 0;
++}
++
++.preset-pills {
++  display: inline-flex;
++  align-items: center;
++  gap: 2px;
++  padding: 2px;
++  border-radius: 8px;
++  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
++}
++
++.preset-btn {
++  appearance: none;
++  border: none;
++  background: transparent;
++  color: inherit;
++  opacity: 0.72;
++  font-size: 11px;
++  font-weight: 600;
++  font-variant-numeric: tabular-nums;
++  padding: 3px 7px;
++  border-radius: 6px;
++  cursor: pointer;
++}
++
++.preset-btn:hover {
++  opacity: 1;
++  background: rgba(128, 128, 128, 0.12);
++}
++
++.preset-btn.is-active {
++  opacity: 1;
++  background: var(--c-primary, #2962ff);
++  color: #ffffff;
++}
++
++.clock-readout {
++  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
++  font-size: 15px;
++  font-weight: 700;
++  font-variant-numeric: tabular-nums;
++  min-width: 52px;
++  text-align: center;
++}
++
++.primary-btn {
++  appearance: none;
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  height: 28px;
++  padding: 0 11px 0 8px;
++  border-radius: 8px;
++  border: 1px solid var(--c-primary, #2962ff);
++  background: var(--c-primary, #2962ff);
++  color: #ffffff;
++  font-size: 12px;
++  font-weight: 600;
++  cursor: pointer;
++
++  mat-icon {
++    font-size: 16px;
++    width: 16px;
++    height: 16px;
++  }
++}
++
++.primary-btn.is-active {
++  border-color: #d97706;
++  background: #d97706;
++}
++
++.icon-pill {
++  appearance: none;
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: 3px;
++  height: 26px;
++  padding: 0 8px;
++  border-radius: 7px;
++  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.24));
++  background: transparent;
++  color: inherit;
++  font-size: 11px;
++  font-weight: 600;
++  cursor: pointer;
++
++  mat-icon {
++    font-size: 15px;
++    width: 15px;
++    height: 15px;
++  }
++}
++
++.icon-pill:hover {
++  background: rgba(128, 128, 128, 0.12);
++}
++
++.icon-pill.icon-only {
++  width: 26px;
++  padding: 0;
++}
++
++.done-btn {
++  border-color: rgba(16, 185, 129, 0.45);
++  color: #059669;
++}
++
++.sessions-pill {
++  display: inline-flex;
++  align-items: center;
++  gap: 3px;
++  padding: 3px 8px;
++  border-radius: 999px;
++  background: rgba(128, 128, 128, 0.12);
++  font-size: 11px;
++  font-weight: 600;
++  font-variant-numeric: tabular-nums;
++
++  mat-icon {
++    font-size: 14px;
++    width: 14px;
++    height: 14px;
++    color: #ea580c;
++  }
++}
++
++.progress-track {
++  position: absolute;
++  left: 0;
++  right: 0;
++  bottom: 0;
++  height: 2px;
++  background: transparent;
++}
++
++.progress-fill {
++  height: 100%;
++  background: var(--c-primary, #2962ff);
++  transition: width 0.3s ease;
++}
++
++.compact-focus-bar.is-break .progress-fill {
++  background: #10b981;
++}
++
++@media (max-width: 720px) {
++  .preset-pills,
++  .sessions-pill {
++    display: none;
++  }
++}
+diff --git a/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.ts b/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.ts
+new file mode 100644
+index 0000000..71b98f4
+--- /dev/null
++++ b/src/app/core-ui/compact-focus-bar/compact-focus-bar.component.ts
+@@ -0,0 +1,223 @@
++import {
++  ChangeDetectionStrategy,
++  Component,
++  computed,
++  DestroyRef,
++  inject,
++  signal,
++} from '@angular/core';
++import { toSignal } from '@angular/core/rxjs-interop';
++import { MatIcon } from '@angular/material/icon';
++import { DataInitStateService } from '../../core/data-init/data-init-state.service';
++import { TaskService } from '../../features/tasks/task.service';
++import { WorkContextService } from '../../features/work-context/work-context.service';
++import {
++  computeFocusProgress,
++  FOCUS_BAR_PRESETS,
++  FocusBarModeId,
++  formatCountdown,
++  nextPresetAfterCompletion,
++  presetById,
++  todayDateKey,
++} from './compact-focus-bar.util';
++
++const COLLAPSED_STORAGE_KEY = 'sp:compact-focus-bar:collapsed';
++const SESSIONS_STORAGE_KEY = 'sp:compact-focus-bar:sessions';
++
++interface StoredSessions {
++  date: string;
++  count: number;
++}
++
++@Component({
++  selector: 'compact-focus-bar',
++  templateUrl: './compact-focus-bar.component.html',
++  styleUrls: ['./compact-focus-bar.component.scss'],
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [MatIcon],
++})
++export class CompactFocusBarComponent {
++  private readonly _taskService = inject(TaskService);
++  private readonly _workContextService = inject(WorkContextService);
++  private readonly _dataInitStateService = inject(DataInitStateService);
++  private readonly _destroyRef = inject(DestroyRef);
++
++  readonly presets = FOCUS_BAR_PRESETS;
++  readonly dailyGoal = 4;
++
++  readonly isDataLoaded = toSignal(this._dataInitStateService.isAllDataLoadedInitially$, {
++    initialValue: false,
++  });
++  readonly currentTask = toSignal(this._taskService.currentTask$, { initialValue: null });
++  readonly undoneTasks = toSignal(this._workContextService.undoneTasks$, {
++    initialValue: [],
++  });
++
++  readonly modeId = signal<FocusBarModeId>('focus-25');
++  readonly totalSec = signal<number>(25 * 60);
++  readonly remainingSec = signal<number>(25 * 60);
++  readonly isRunning = signal<boolean>(false);
++  readonly isCollapsed = signal<boolean>(this._readCollapsed());
++  readonly completedSessions = signal<number>(this._readTodaySessions());
++
++  private _intervalId: ReturnType<typeof setInterval> | null = null;
++
++  readonly activePreset = computed(() => presetById(this.modeId()));
++  readonly formattedTime = computed(() => formatCountdown(this.remainingSec()));
++  readonly progressPct = computed(() =>
++    computeFocusProgress(this.remainingSec(), this.totalSec()),
++  );
++  readonly nextTask = computed(() => this.undoneTasks()[0] ?? null);
++  readonly displayTaskTitle = computed(() => {
++    const active = this.currentTask();
++    if (active) return active.title;
++    const next = this.nextTask();
++    if (next) return next.title;
++    return 'No active task selected';
++  });
++  readonly displayTaskPrefix = computed(() => {
++    if (this.activePreset().kind === 'break') return 'Break';
++    if (this.currentTask()) return 'Focusing';
++    if (this.nextTask()) return 'Up next';
++    return 'Focus';
++  });
++
++  constructor() {
++    this._destroyRef.onDestroy(() => {
++      this._clearTimer();
++    });
++  }
++
++  selectPreset(id: FocusBarModeId): void {
++    const preset = presetById(id);
++    this._clearTimer();
++    this.isRunning.set(false);
++    this.modeId.set(preset.id);
++    const secs = preset.minutes * 60;
++    this.totalSec.set(secs);
++    this.remainingSec.set(secs);
++  }
++
++  toggleTimer(): void {
++    if (this.isRunning()) {
++      this.pauseTimer();
++      return;
++    }
++    this.startTimer();
++  }
++
++  startTimer(): void {
++    if (this.isRunning()) return;
++    if (this.remainingSec() <= 0) {
++      this.remainingSec.set(this.totalSec());
++    }
++    if (this.activePreset().kind === 'work' && !this.currentTask()) {
++      const next = this.nextTask();
++      if (next) {
++        this._taskService.setCurrentId(next.id);
++      }
++    }
++    this.isRunning.set(true);
++    this._intervalId = setInterval(() => {
++      const nextSec = this.remainingSec() - 1;
++      if (nextSec <= 0) {
++        this._handleSessionComplete();
++      } else {
++        this.remainingSec.set(nextSec);
++      }
++    }, 1000);
++  }
++
++  pauseTimer(): void {
++    this._clearTimer();
++    this.isRunning.set(false);
++    if (this.activePreset().kind === 'work' && this.currentTask()) {
++      this._taskService.pauseCurrent();
++    }
++  }
++
++  resetTimer(): void {
++    this._clearTimer();
++    this.isRunning.set(false);
++    const secs = this.activePreset().minutes * 60;
++    this.totalSec.set(secs);
++    this.remainingSec.set(secs);
++  }
++
++  extendFiveMinutes(): void {
++    this.totalSec.update((t) => t + 300);
++    this.remainingSec.update((r) => r + 300);
++  }
++
++  completeActiveTask(): void {
++    const active = this.currentTask();
++    if (!active) return;
++    this._taskService.setDone(active.id);
++  }
++
++  toggleCollapsed(): void {
++    const next = !this.isCollapsed();
++    this.isCollapsed.set(next);
++    try {
++      window.localStorage.setItem(COLLAPSED_STORAGE_KEY, next ? '1' : '0');
++    } catch {
++      // Ignore storage quota or privacy-mode errors.
++    }
++  }
++
++  private _handleSessionComplete(): void {
++    this._clearTimer();
++    this.isRunning.set(false);
++    const finished = this.activePreset();
++    if (finished.kind === 'work') {
++      const nextCount = this.completedSessions() + 1;
++      this.completedSessions.set(nextCount);
++      this._writeTodaySessions(nextCount);
++      if (this.currentTask()) {
++        this._taskService.pauseCurrent();
++      }
++    }
++    const nextPreset = nextPresetAfterCompletion(finished);
++    this.modeId.set(nextPreset.id);
++    const secs = nextPreset.minutes * 60;
++    this.totalSec.set(secs);
++    this.remainingSec.set(secs);
++  }
++
++  private _clearTimer(): void {
++    if (this._intervalId !== null) {
++      clearInterval(this._intervalId);
++      this._intervalId = null;
++    }
++  }
++
++  private _readCollapsed(): boolean {
++    try {
++      return window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1';
++    } catch {
++      return false;
++    }
++  }
++
++  private _readTodaySessions(): number {
++    try {
++      const raw = window.localStorage.getItem(SESSIONS_STORAGE_KEY);
++      if (!raw) return 0;
++      const parsed = JSON.parse(raw) as Partial<StoredSessions>;
++      return parsed.date === todayDateKey() && typeof parsed.count === 'number'
++        ? parsed.count
++        : 0;
++    } catch {
++      return 0;
++    }
++  }
++
++  private _writeTodaySessions(count: number): void {
++    try {
++      const payload: StoredSessions = { date: todayDateKey(), count };
++      window.localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(payload));
++    } catch {
++      // Ignore storage errors.
++    }
++  }
++}
+diff --git a/src/app/core-ui/compact-focus-bar/compact-focus-bar.util.spec.ts b/src/app/core-ui/compact-focus-bar/compact-focus-bar.util.spec.ts
+new file mode 100644
+index 0000000..96d5725
+--- /dev/null
++++ b/src/app/core-ui/compact-focus-bar/compact-focus-bar.util.spec.ts
+@@ -0,0 +1,32 @@
++import {
++  computeFocusProgress,
++  formatCountdown,
++  nextPresetAfterCompletion,
++  presetById,
++  todayDateKey,
++} from './compact-focus-bar.util';
++
++describe('compact-focus-bar utils', () => {
++  it('formats countdown seconds as mm:ss', () => {
++    expect(formatCountdown(1500)).toBe('25:00');
++    expect(formatCountdown(65)).toBe('01:05');
++    expect(formatCountdown(-5)).toBe('00:00');
++  });
++
++  it('computes progress percentage safely', () => {
++    expect(computeFocusProgress(1500, 1500)).toBe(0);
++    expect(computeFocusProgress(750, 1500)).toBe(50);
++    expect(computeFocusProgress(0, 1500)).toBe(100);
++    expect(computeFocusProgress(10, 0)).toBe(0);
++  });
++
++  it('alternates work and break presets on completion', () => {
++    expect(nextPresetAfterCompletion(presetById('focus-25')).id).toBe('break-5');
++    expect(nextPresetAfterCompletion(presetById('deep-50')).id).toBe('break-5');
++    expect(nextPresetAfterCompletion(presetById('break-5')).id).toBe('focus-25');
++  });
++
++  it('formats local date keys consistently', () => {
++    expect(todayDateKey(new Date(2026, 11, 17))).toBe('2026-12-17');
++  });
++});
+diff --git a/src/app/core-ui/compact-focus-bar/compact-focus-bar.util.ts b/src/app/core-ui/compact-focus-bar/compact-focus-bar.util.ts
+new file mode 100644
+index 0000000..bc0374c
+--- /dev/null
++++ b/src/app/core-ui/compact-focus-bar/compact-focus-bar.util.ts
+@@ -0,0 +1,44 @@
++export type FocusBarModeId = 'focus-25' | 'deep-50' | 'break-5' | 'break-15';
++
++export interface FocusBarPreset {
++  readonly id: FocusBarModeId;
++  readonly label: string;
++  readonly shortLabel: string;
++  readonly minutes: number;
++  readonly kind: 'work' | 'break';
++}
++
++export const FOCUS_BAR_PRESETS: readonly FocusBarPreset[] = [
++  { id: 'focus-25', label: 'Focus 25m', shortLabel: '25m', minutes: 25, kind: 'work' },
++  { id: 'deep-50', label: 'Deep 50m', shortLabel: '50m', minutes: 50, kind: 'work' },
++  { id: 'break-5', label: 'Break 5m', shortLabel: '5m', minutes: 5, kind: 'break' },
++  { id: 'break-15', label: 'Rest 15m', shortLabel: '15m', minutes: 15, kind: 'break' },
++];
++
++export function presetById(id: FocusBarModeId): FocusBarPreset {
++  return FOCUS_BAR_PRESETS.find((p) => p.id === id) ?? FOCUS_BAR_PRESETS[0];
++}
++
++export function formatCountdown(seconds: number): string {
++  const safe = Math.max(0, Math.floor(seconds));
++  const mins = Math.floor(safe / 60);
++  const secs = safe % 60;
++  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
++}
++
++export function computeFocusProgress(remainingSec: number, totalSec: number): number {
++  if (totalSec <= 0) return 0;
++  const elapsed = Math.max(0, totalSec - Math.max(0, remainingSec));
++  return Math.min(100, Math.round((elapsed / totalSec) * 100));
++}
++
++export function nextPresetAfterCompletion(current: FocusBarPreset): FocusBarPreset {
++  return current.kind === 'work' ? presetById('break-5') : presetById('focus-25');
++}
++
++export function todayDateKey(now = new Date()): string {
++  const y = now.getFullYear();
++  const m = String(now.getMonth() + 1).padStart(2, '0');
++  const d = String(now.getDate()).padStart(2, '0');
++  return `${y}-${m}-${d}`;
++}

@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { LAUNCHER_SOURCE_CHANNEL } from "../ipc/channels.ts";
 
 vi.mock("node:os", { spy: true });
+vi.mock("./MacAppletCompiler.ts", { spy: true });
 
 const flag = "--launcher-open-t3";
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -460,6 +461,35 @@ it("leaves unrelated items and symbolic links untouched", async () => {
   await NodeFSP.mkdir(target);
   await expect(installT3Shortcut()).rejects.toThrow();
   expect(await NodeFSP.readdir(target)).toEqual([]);
+});
+
+it("retries a failed compile and installs one staged Code applet for concurrent requests", async () => {
+  await using home = await tempHome();
+  const { installT3Shortcut } = await preview(home.path);
+  const compiler = await import("./MacAppletCompiler.ts");
+  const apps = NodePath.join(home.path, "Applications");
+  const target = NodePath.join(apps, "T3 (Agent Native).app");
+  const error = new Error("Signature verification failed");
+  const compile = vi.mocked(compiler.compileMacApplet);
+  compile.mockRejectedValueOnce(error).mockImplementationOnce(async (applet, script, icon) => {
+    expect(applet).not.toBe(target);
+    expect(icon).toEqual({ name: "Code", source: expect.any(Function) });
+    expect(icon?.source()).toMatchObject({ filename: "Code.svg" });
+    const contents = NodePath.join(applet, "Contents");
+    await NodeFSP.mkdir(contents, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(contents, "script"), script);
+  });
+
+  await expect(installT3Shortcut()).rejects.toBe(error);
+  expect(await NodeFSP.readdir(apps)).toEqual([]);
+  const targets = await Promise.all([installT3Shortcut(), installT3Shortcut()]);
+  expect(targets).toEqual([target, target]);
+  expect(compile).toHaveBeenCalledTimes(2);
+  const installedScript = await NodeFSP.readFile(NodePath.join(target, "Contents/script"), "utf8");
+  expect(installedScript).toBe(
+    `do shell script "/usr/bin/open -n " & quoted form of ${JSON.stringify(NodePath.join(home.path, 'Steve\'s "Mods"', "Agent Native Launcher.app"))} & " --args ${flag}"`,
+  );
+  expect(await NodeFSP.readdir(apps)).toEqual([NodePath.basename(target)]);
 });
 
 // oxlint-disable-next-line t3code/no-global-process-runtime -- The native applet compiler is only available on macOS.

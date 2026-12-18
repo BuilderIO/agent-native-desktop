@@ -14,6 +14,7 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { starCount } from "./ProjectLinks";
 import { LauncherHome } from "./LauncherHome";
+import { ModsPage } from "../mods/ModsPage";
 import {
   acquire,
   activeEditor,
@@ -176,7 +177,7 @@ it("links the unofficial T3 listing to the guest README and repository", async (
     .toHaveAttribute("href", t3Guest.source);
 });
 
-it("explains the local Plannotator review and where Send returns feedback", async () => {
+it("explains the local Plannotator review and how feedback leaves it", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -189,7 +190,7 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
   await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
   await expect.element(screen.getByText(/one local plan/)).toBeVisible();
   await expect
-    .element(screen.getByText(/Send to bring the review notes back to this tab/))
+    .element(screen.getByText(/Consolidated review notes ready to copy and share/))
     .toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "Project README" }))
@@ -251,12 +252,10 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
       .toHaveAttribute("href", "https://github.com/excalidraw/excalidraw");
     const about = screen.container.querySelector("main section");
     const features = [...about!.querySelectorAll("ul")];
-    expect(about?.querySelectorAll("h3")).toHaveLength(3);
-    expect(features).toHaveLength(3);
-    for (const feature of features) {
-      expect(feature.querySelectorAll("li").length).toBeGreaterThanOrEqual(2);
-    }
-    expect(features[1]?.textContent).toContain("same board in real time");
+    expect(about?.querySelectorAll("h3")).toHaveLength(0);
+    expect(features).toHaveLength(1);
+    expect(features[0]!.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
+    expect(features[0]?.textContent).toContain("Real-time shared boards");
     expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
     await expect.element(screen.getByText(/Save your file before switching/)).toBeVisible();
     await expect.element(screen.getByText("Website or local app")).toBeVisible();
@@ -871,8 +870,7 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await userEvent.keyboard("{Escape}");
     await button("Back to mods").click();
     await button("Back").click();
-    await screen.getByRole("tab", { name: "Apps" }).click();
-    await button("PdfCraft View app").click();
+    await act(() => requestStoreDetail("pdfcraft"));
     await tab.click();
     await expect.element(button("Get Compare OCR")).toBeVisible();
     await expect.element(button("Get History wipe")).not.toBeInTheDocument();
@@ -1018,7 +1016,7 @@ it("features real workspace previews and drills into the chosen app category", a
     await expect.element(row.getByText(app.summary, { exact: true })).toBeVisible();
   }
   const allApps = screen.getByRole("heading", { name: "All apps", exact: true });
-  for (const sort of ["Name", "GitHub stars"]) {
+  for (const sort of ["Name", "Most popular"]) {
     await screen.getByRole("combobox", { name: "Sort by" }).click();
     await page.getByRole("option", { name: sort, exact: true }).click();
     await expect.element(allApps).toBeVisible();
@@ -1276,6 +1274,7 @@ it("offers JS Paint as a website Open that needs no AI connection or GitHub impo
         </TooltipProvider>
       </GTProvider>,
     );
+    await screen.getByRole("tab", { name: "Apps" }).click();
     const open = screen.getByRole("button", { name: "Open JS Paint", exact: true }).first();
     await expect.element(open).toBeVisible();
     await expect
@@ -1292,5 +1291,86 @@ it("offers JS Paint as a website Open that needs no AI connection or GitHub impo
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
+  }
+});
+
+it("manages an installed mod in the Store and returns to the same search", async () => {
+  const navigate = vi.fn();
+  const item = {
+    id: "excalidraw:fixture",
+    appId: "excalidraw",
+    name: "Board layout",
+    description: "Keep the board layout",
+    installed: true,
+    canUndo: false,
+    phase: "installed",
+  };
+  source.mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? {
+          reviewedStatus: {
+            busy: false,
+            canRetry: false,
+            items: [
+              item,
+              {
+                ...item,
+                id: "excalidraw:two",
+                name: "Clear presentation mode",
+                updateAvailable: true,
+              },
+              {
+                ...item,
+                id: "excalidraw:three",
+                name: "Alignment guides",
+                phase: "failed",
+                operation: "update",
+                error: "Check your connection and try again.",
+              },
+            ],
+          },
+        }
+      : { apps: [] },
+  );
+  try {
+    await page.viewport(1024, 700);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome initialPage="mods" entries={[]} onOpenApp={vi.fn()} onOpenMods={navigate} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const search = screen.getByRole("searchbox");
+    await search.fill("Board");
+    await screen.getByRole("button", { name: "Manage installed mods" }).click();
+    await expect.element(screen.getByRole("button", { name: "Manage Board layout" })).toBeVisible();
+    expect(navigate).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Manage Clear presentation mode" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Update", exact: true })).toBeEnabled();
+    await expect.element(page.getByRole("menuitem", { name: "Remove", exact: true })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+    await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+    await expect.element(search).toHaveValue("Board");
+    await screen.unmount();
+    await using installed = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <ModsPage />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect
+      .element(installed.getByRole("button", { name: "Manage Board layout" }))
+      .toBeEnabled();
+    await page.viewport(390, 800);
+    const retry = installed.getByRole("button", { name: "Manage Alignment guides" });
+    await expect.element(retry).toBeEnabled();
+    expect(retry.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+    await retry.click();
+    await expect.element(page.getByRole("menuitem", { name: "Retry", exact: true })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+  } finally {
+    source.mockResolvedValue({ apps: [] });
   }
 });

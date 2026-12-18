@@ -1,3 +1,11 @@
+// The public first-party catalog is independent of the apps in a user's workspace.
+export const firstPartyStoreApps: ReadonlyMap<string, string> = new Map([
+  ["design", "design"],
+  ["clips", "clips"],
+  ["mail-2", "mail"],
+  ["calendar-2", "calendar"],
+]);
+
 // Only a catalog destination crosses the OS boundary. No URLs or actions are accepted.
 const prefix = "agentnative-app://store/";
 const slug = /^[a-z0-9][a-z0-9-]{0,79}$/;

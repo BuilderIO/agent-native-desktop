@@ -4,6 +4,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   hideWorkspaceApp,
   openWorkspaceApp,
+  parseDispatchCatalog,
   resolveWorkspaceApps,
   selectedWorkspaceAppKey,
   shellAppKey,
@@ -11,7 +12,7 @@ import {
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { requestStoreDetail } from "./library";
+import { recordLaunch, requestStoreDetail } from "./library";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherTabs } from "./LauncherTabs";
@@ -37,11 +38,16 @@ const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIS
 const listing = (name: string) =>
   page.getByRole("button", { name: new RegExp(`^(Agent-Native )?${name}(?! View app)( |$)`) });
 const open = vi.fn();
-function store() {
+function store(apps = entries, initialPage: "store" | "home" = "store") {
   return (
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
-        <LauncherHome initialPage="store" entries={entries} onOpenApp={open} onOpenMods={vi.fn()} />
+        <LauncherHome
+          initialPage={initialPage}
+          entries={apps}
+          onOpenApp={open}
+          onOpenMods={vi.fn()}
+        />
       </TooltipProvider>
     </GTProvider>
   );
@@ -51,7 +57,7 @@ it("lists workspace apps without a badge and opens them directly from the Store"
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
   for (const entry of entries) {
-    if (["slack-2", "tasks-2", "merge-2", "content-2"].includes(entry.catalogId ?? "")) {
+    if (!["mail-2", "calendar-2", "clips", "design"].includes(entry.catalogId ?? "")) {
       await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
       continue;
     }
@@ -60,43 +66,114 @@ it("lists workspace apps without a badge and opens them directly from the Store"
     expect(listing(name).element().textContent).toContain("Agent-Native " + name);
     expect(listing(name).element().textContent).not.toContain("Preview");
   }
-  await screen.getByRole("button", { name: "Open Agent-Native Forms", exact: true }).click();
-  expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "forms-2"));
+  await screen.getByRole("button", { name: "Open Agent-Native Clips", exact: true }).click();
+  expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "clips"));
   await expect
     .element(screen.getByRole("tab", { name: "Apps" }))
     .toHaveAttribute("aria-selected", "true");
   open.mockClear();
-  await listing("Forms").click();
+  await listing("Clips").click();
   await expect
-    .element(screen.getByRole("heading", { name: "About Agent-Native Forms" }))
+    .element(screen.getByRole("heading", { name: "About Agent-Native Clips" }))
     .toBeVisible();
-  await expect.element(screen.getByText(/Build a form for a survey/)).toBeVisible();
-  expect(screen.getByRole("group", { name: "Screenshots" }).query()).toBeNull();
+  await expect.element(screen.getByText(/Clips is a screen recorder/)).toBeVisible();
   expect(open).not.toHaveBeenCalled();
 });
 
-it("opens Merge from a direct link and shows its available review mod", async () => {
+it("filters live workspace additions before discovery, categories and search", async () => {
+  const workspace = parseDispatchCatalog(
+    {
+      builder: true,
+      apps: [
+        { path: "/mail-2", name: "Mail" },
+        { path: "/meeting-notes-2", name: "Meetings" },
+        { path: "/decks-2", name: "Slides" },
+        { path: "/forms-2", name: "Forms" },
+        { path: "/future-2", name: "Future" },
+      ],
+    },
+    true,
+  )!;
+  const live = resolveWorkspaceApps([workspace], DESKTOP_ORIGIN_ALLOWLIST).entries;
+  expect(live).toHaveLength(5);
+  const slides = live.find((app) => app.catalogId === "decks-2")!;
+  expect(slides.appId).toBe("slides");
   installer.mockReturnValue({
     state: { enabledStarterMods: [], pausedStarterMods: [] },
     ready: true,
     resolved: true,
-    available: ["merge-review-draft-tray"],
+    available: [],
+    change: vi.fn(),
+  });
+  recordLaunch(slides);
+  await page.viewport(480, 720);
+  await using screen = await render(store(live));
+  const excluded = /Agent-Native (Meetings|Slides|Decks|Forms|Future)/;
+  const discovery = screen.container.textContent;
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  await expect.element(listing("Mail")).toBeVisible();
+  await screen.getByRole("searchbox").fill("Agent-Native");
+  await expect.element(listing("Mail")).toBeVisible();
+  expect(discovery).not.toMatch(excluded);
+  expect(screen.container.textContent).not.toMatch(excluded);
+  for (const name of ["Meetings", "Slides", "Decks", "Forms", "Future"]) {
+    await screen.getByRole("searchbox").fill("Agent-Native " + name);
+    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+  }
+  for (const request of [
+    "decks-2",
+    { tab: "apps", app: "slides" },
+    { tab: "apps", app: "decks" },
+  ] as const) {
+    await act(() => requestStoreDetail(request));
+    await expect.element(screen.getByRole("searchbox")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(excluded);
+  }
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Open Agent-Native Slides" }))
+    .toBeVisible();
+  await screen.rerender(store(live, "home"));
+  await expect.element(listing("Slides").first()).toBeVisible();
+});
+
+it("keeps excluded apps and their mods closed even on direct Store requests", async () => {
+  installer.mockReturnValue({
+    state: { enabledStarterMods: [], pausedStarterMods: [] },
+    ready: true,
+    resolved: true,
+    available: ["merge-review-draft-tray", "content-promise-checklist", "local-assistant-mentions"],
     change: vi.fn(),
   });
   await using screen = await render(store());
-  await screen.getByRole("tab", { name: "Apps" }).click();
-  await expect.element(listing("Merge")).not.toBeInTheDocument();
-  await act(() => requestStoreDetail("merge-2"));
-  await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByText("Review draft tray")).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Get Review draft tray", exact: true }))
-    .toBeEnabled();
   open.mockClear();
-  await page.getByRole("button", { name: "Open Agent-Native Merge" }).click();
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-  expect(open).toHaveBeenCalledTimes(1);
-  expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "merge-2"));
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  const search = screen.getByRole("searchbox");
+  const viewMods = screen.getByRole("button", { name: "View mods" });
+  await search.fill("Priority Inbox");
+  await expect.element(viewMods).toBeVisible();
+  await search.fill("Assistant Mentions");
+  await expect.element(viewMods).not.toBeInTheDocument();
+  for (const request of [
+    "merge-2",
+    "content-2",
+    { tab: "apps", app: "docs" },
+    { tab: "apps", app: "merge" },
+    { tab: "mods", mod: "merge-review-draft-tray" },
+    { tab: "mods", mod: "content-promise-checklist" },
+    { tab: "mods", mod: "local-assistant-mentions" },
+  ] as const) {
+    await act(() => requestStoreDetail(request));
+    await expect.element(screen.getByRole("searchbox")).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(
+      /Agent-Native (Docs|Merge)|Review draft tray|Promise Checklist|Assistant Mentions/,
+    );
+  }
+  await act(() => requestStoreDetail({ tab: "apps", app: "mail" }));
+  await expect
+    .element(screen.getByRole("heading", { name: "About Agent-Native Mail" }))
+    .toBeVisible();
+  expect(open).not.toHaveBeenCalled();
 });
 
 it("previews without changing the workspace and reads back the confirmed selection on reopen", async () => {
@@ -121,13 +198,13 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Split Reading Pane", exact: true }).click();
-  await expect.element(page.getByText("Requested permissions")).toBeVisible();
+  await expect.element(page.getByText("Compatible app versions")).toBeVisible();
   const detail = page.getByRole("article", { name: "Split Reading Pane" });
   await expect.element(detail.getByRole("link")).not.toBeInTheDocument();
   expect(detail.element().querySelectorAll("ul li")).toHaveLength(2);
   expect(change).not.toHaveBeenCalled();
   await detail.getByRole("button", { name: "Back to mods" }).click();
-  await expect.element(page.getByText("Requested permissions")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Compatible app versions")).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Split Reading Pane", exact: true }))
     .toHaveFocus();
@@ -192,7 +269,7 @@ it("opens Calendar directly once per launch and keeps mods available on demand",
   expect(open).toHaveBeenCalledTimes(2);
 });
 
-it("scopes shared mentions, Calendar and Mail to the live listing", async () => {
+it("scopes Calendar and Mail mods to the live listing", async () => {
   const state = { enabledStarterMods: [], pausedStarterMods: [] };
   const change = vi.fn();
   const current = {
@@ -211,17 +288,11 @@ it("scopes shared mentions, Calendar and Mail to the live listing", async () => 
   await expect.element(screen.getByRole("button", { name: "Get Focus Blocks" })).toBeVisible();
   await expect.element(screen.getByText("Pre-Meeting Briefs")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Conflict Preview")).not.toBeInTheDocument();
-  await back.click();
-  await expect.element(listing("Team Chat")).not.toBeInTheDocument();
-  await expect.element(listing("Docs")).not.toBeInTheDocument();
-  await act(() => requestStoreDetail({ tab: "apps", app: "docs" }));
-  await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Assistant Mentions", exact: true }).click();
-  await expect.element(page.getByText("Requested permissions")).toBeVisible();
+  await screen.getByRole("button", { name: "Focus Blocks", exact: true }).click();
+  await expect.element(page.getByText("Compatible app versions")).toBeVisible();
   installer.mockReturnValue({ ...current, available: [] });
   await screen.rerender(store());
-  await expect.element(page.getByText("Requested permissions")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Compatible app versions")).not.toBeInTheDocument();
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   await back.click();
   await listing("Mail").click();
@@ -286,6 +357,8 @@ it("filters the Mod Store by required app and restores all features", async () =
       "slack-priority-feed",
       "slack-new-replies",
       "local-assistant-mentions",
+      "meetings-to-tasks",
+      "content-promise-checklist",
       "calendar-focus-blocks",
     ],
     change: vi.fn(),
@@ -302,7 +375,9 @@ it("filters the Mod Store by required app and restores all features", async () =
   await expect.element(screen.getByText("Review draft tray")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Reply Catch-up")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Assistant Mentions")).toBeVisible();
+  await expect.element(screen.getByText("Assistant Mentions")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Meetings to Tasks")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Focus Blocks")).toBeVisible();
   const mailIcons = () =>
     ["Priority Inbox", "Split Reading Pane", "Docked Compose"].map(
@@ -315,12 +390,8 @@ it("filters the Mod Store by required app and restores all features", async () =
   await expect.element(filter).toHaveTextContent("All apps");
   await expect.element(page.getByRole("button", { name: "Filter by app" })).not.toBeInTheDocument();
   await filter.click();
-  await expect
-    .element(page.getByRole("option", { name: "Agent-Native Team Chat", exact: true }))
-    .not.toBeInTheDocument();
-  await expect
-    .element(page.getByRole("option", { name: "Agent-Native Tasks", exact: true }))
-    .not.toBeInTheDocument();
+  await expect.element(page.getByRole("option", { name: "Agent-Native Calendar" })).toBeVisible();
+  expect(page.getByRole("option").elements()).toHaveLength(3);
   await page.getByRole("option", { name: "Agent-Native Mail", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Agent-Native Mail");
   expect(mailIcons()).toEqual(compactIcons);
@@ -352,7 +423,7 @@ it("finds available and installed mods in the open Mail pane without leaving the
     await expect.element(dialog).toBeVisible();
     await expect.element(dialog.getByText("Priority Feed")).not.toBeInTheDocument();
     await preview.click();
-    await expect.element(dialog.getByText("Requested permissions")).toBeVisible();
+    await expect.element(dialog.getByText("Compatible app versions")).toBeVisible();
     await dialog.getByRole("button", { name: "Back to mods" }).click();
     await expect.element(preview).toBeVisible();
     await userEvent.keyboard("{Escape}");
@@ -381,6 +452,27 @@ it("finds available and installed mods in the open Mail pane without leaving the
   } finally {
     hideWorkspaceApp();
   }
+});
+
+it("keeps installed shared mods accessible from Docs outside the Store", async () => {
+  const docs = entries.find((app) => app.catalogId === "content-2")!;
+  installer.mockReturnValue({
+    state: { enabledStarterMods: ["local-assistant-mentions"], pausedStarterMods: [] },
+    ready: true,
+    resolved: true,
+    available: ["local-assistant-mentions"],
+    change: vi.fn(),
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <WorkspaceModsButton app={docs} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Mods" }).click();
+  const row = page.getByRole("article", { name: "Assistant Mentions", exact: true });
+  await expect.element(row.getByText("Installed", { exact: true })).toBeVisible();
 });
 
 it("does not offer built-in mods to a connected Mail lookalike", async () => {

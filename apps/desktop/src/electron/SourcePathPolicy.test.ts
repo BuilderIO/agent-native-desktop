@@ -40,11 +40,28 @@ it.each(["dart", "maven", "git"] as const)(
 it("accepts Vue only for the editor that declares it and keeps build configuration sealed", () => {
   expect(isAllowedSourceModPath("openpencil", "src/Canvas.vue")).toBe(true);
   expect(isAllowedSourceModPath("excalidraw", "excalidraw-app/Canvas.vue")).toBe(false);
-  for (const id of ["openpencil", "openslide"] as const) {
+  for (const id of ["openpencil", "openslide", "opendaw"] as const) {
     const spec = editorSourceById(id)!;
     for (const path of spec.baseOnlyPaths!) {
       expect(sourcePathAllowed(spec, path, "base")).toBe(true);
       expect(isAllowedSourceModPath(id, path)).toBe(false);
+      const alias = path.replace(/([^/]+)\./, (file) => file.toUpperCase());
+      expect(isAllowedSourceModPath(id, alias)).toBe(false);
+    }
+    const root = spec.editableRoots[0]!;
+    for (const file of [
+      "../outside.ts",
+      ".git/config.ts",
+      "Node_Modules/code.ts",
+      "Package.json",
+      "vite.config.mts",
+      "tsconfig.local.json",
+    ]) {
+      expect(isAllowedSourceModPath(id, root + file)).toBe(false);
     }
   }
+  expect(isAllowedSourceModPath("opendaw", "packages/app/studio/src/ui/header/CountIn.sass")).toBe(
+    true,
+  );
+  expect(isAllowedSourceModPath("openpencil", "src/CountIn.sass")).toBe(false);
 });

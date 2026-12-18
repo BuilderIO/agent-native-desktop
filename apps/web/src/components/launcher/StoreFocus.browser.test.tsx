@@ -133,46 +133,54 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
 });
 
 const catalog = { status: "ready", overrides: {}, available: DISPATCH_STARTER_SETUP_IDS };
-it("opens the installed mod's actual Mail profile from the Store detail only", async () => {
-  onGuest.mockReturnValue(() => {});
-  read.mockResolvedValue({ ...catalog, overrides: { "mail-split-pane": true } });
-  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
-  const mail = entries.find((app) => app.catalogId === "mail-2")!;
-  const other = { ...mail, workspaceId: "other", profileId: "other-mail" };
-  const open = vi.fn();
-  await page.viewport(1000, 680);
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <div style={{ height: "100vh" }}>
-          <LauncherHome
-            initialPage="mods"
-            entries={[other, mail]}
-            onOpenApp={open}
-            onOpenMods={vi.fn()}
-          />
-        </div>
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  const manage = button("Manage Split Reading Pane");
-  const launch = button("Open in Mail");
-  await expect.element(manage).toBeEnabled();
-  expect(screen.container.querySelector('article [data-mod="mail-priority-inbox"]')).toBeNull();
-  expect(launch.query()).toBeNull();
-  await button("Split Reading Pane").click();
-  await expect.element(launch).toBeEnabled();
-  expect(launch.element().getBoundingClientRect().left).toBeGreaterThan(
-    manage.element().getBoundingClientRect().right,
-  );
-  await page.screenshot({
-    element: launch.element().closest("article")!,
-    path: "test-results/open-in-mail.png",
-  });
-  await launch.click();
-  expect(open).toHaveBeenCalledExactlyOnceWith(mail);
-});
+it.each(["browse", "installed"])(
+  "opens the installed mod's actual Mail profile from the %s detail only",
+  async (view) => {
+    onGuest.mockReturnValue(() => {});
+    read.mockResolvedValue({ ...catalog, overrides: { "mail-split-pane": true } });
+    const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+    const mail = entries.find((app) => app.catalogId === "mail-2")!;
+    const other = { ...mail, workspaceId: "other", profileId: "other-mail" };
+    const open = vi.fn();
+    await page.viewport(1000, 680);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <div style={{ height: "100vh" }}>
+            <LauncherHome
+              initialPage="mods"
+              entries={[other, mail]}
+              onOpenApp={open}
+              onOpenMods={vi.fn()}
+            />
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    if (view === "installed") await button("Manage installed mods").click();
+    const manage = button("Manage Split Reading Pane");
+    const launch = button("Open in Mail");
+    await expect.element(manage).toBeEnabled();
+    expect(screen.container.querySelector('article [data-mod="mail-priority-inbox"]')).toBeNull();
+    expect(launch.query()).toBeNull();
+    await button("Split Reading Pane").click();
+    await expect.element(launch).toBeEnabled();
+    expect(launch.element().getBoundingClientRect().left).toBeGreaterThan(
+      manage.element().getBoundingClientRect().right,
+    );
+    await page.screenshot({
+      element: launch.element().closest("article")!,
+      path:
+        view === "browse"
+          ? "test-results/open-in-mail.png"
+          : "test-results/installed-open-in-mail.png",
+    });
+    expect(button("Back to mods").elements()).toHaveLength(1);
+    await launch.click();
+    expect(open).toHaveBeenCalledExactlyOnceWith(mail);
+  },
+);
 
 const listing = (
   <GTProvider translations={{ en: {} }} locale="en">
@@ -314,16 +322,12 @@ it("workspace Get queues distinct rows, cancels only the waiting choice and keep
   }
 });
 
-it("workspace Get exposes shared Assistant Mentions without opening or acquiring Team Chat", async () => {
+it("omits shared mods for excluded apps even when the workspace offers every setup", async () => {
   onGuest.mockReturnValue(() => {});
   read.mockResolvedValue(catalog);
   const open = vi.fn();
-  apply
-    .mockReset()
-    .mockResolvedValueOnce([{ status: "applied", id: "local-assistant-mentions", enabled: true }]);
-  persist
-    .mockReset()
-    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  apply.mockReset();
+  persist.mockReset();
   const config = vi
     .spyOn(appAtomRegistry, "get")
     .mockReturnValue({ settings: { enabledStarterMods: [], pausedStarterMods: [] } });
@@ -335,11 +339,12 @@ it("workspace Get exposes shared Assistant Mentions without opening or acquiring
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get Assistant Mentions" }).click();
-    await vi.waitFor(() => expect(persist).toHaveBeenCalledTimes(1));
-    expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [
-      { id: "local-assistant-mentions", enabled: true },
-    ]);
+    await expect.element(screen.getByRole("button", { name: "Get Focus Blocks" })).toBeEnabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Get Assistant Mentions" }))
+      .not.toBeInTheDocument();
+    expect(persist).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     await expect
       .element(screen.getByText("Priority Feed", { exact: true }))

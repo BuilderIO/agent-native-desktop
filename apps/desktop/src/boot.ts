@@ -167,10 +167,11 @@ if (qaLauncher) {
     process.argv.includes("--agent-native-verify")
   )
     invalidBootInput("QA launcher cannot combine with smoke, update or verify launches");
+  const keychainFlag = os.platform() === "linux" ? "--password-store=basic" : "--use-mock-keychain";
   for (const required of [
     "--agent-native-background-proof",
     "--agent-native-proof-no-shortcut",
-    "--use-mock-keychain",
+    keychainFlag,
   ])
     if (!process.argv.includes(required)) invalidBootInput("QA launcher missing required flag");
   const qaProfile = profileOption?.slice("--agent-native-proof-profile=".length);
@@ -182,10 +183,11 @@ if (qaLauncher) {
   } catch {
     invalidBootInput("QA launcher cannot verify its temporary root");
   }
-  if (
-    path.dirname(proofRoot) !== tempRoot ||
-    !/^t3-qa-launcher-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(path.basename(proofRoot))
-  )
+  const qaBase = path.basename(proofRoot);
+  const validQaRootName =
+    /^t3-qa-launcher-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(qaBase) ||
+    /^anq-[0-9a-f]{8,16}$/.test(qaBase);
+  if (path.dirname(proofRoot) !== tempRoot || !validQaRootName)
     invalidBootInput("QA launcher root must be a fresh t3-qa-launcher-<uuid> temporary directory");
   const qaNamespace = path.join(proofRoot, ".agent-native-desktop-proof");
   const qaProfilePath = path.join(qaNamespace, qaProfile);
@@ -371,6 +373,12 @@ if (isolated) {
     fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
     if (fs.realpathSync(tempDir) !== tempDir)
       invalidBootInput("Desktop smoke temporary directory must be the dedicated non-symlink path");
+  } else if (qaLauncher && os.platform() === "linux" && proofRoot !== undefined) {
+    // Keep TMPDIR short on Linux so Chromium's SingletonSocket fits inside the 108-byte sun_path limit.
+    tempDir = path.join(proofRoot, "tmp");
+    fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+    if (fs.realpathSync(tempDir) !== tempDir)
+      invalidBootInput("QA launcher temporary directory must be the dedicated non-symlink path");
   }
   // Guard the namespace before creating anything, so a planted namespace
   // symlink cannot redirect profile creation into foreign real userdata.
@@ -388,7 +396,8 @@ if (isolated) {
   if (fs.realpathSync(home) !== home)
     throw new Error("Proof home must be the dedicated non-symlink path");
   const allowed = ["PATH", "HOME", "LANG", "LC_ALL", "TZ"];
-  if (desktopSmoke) allowed.push("DISPLAY", "XAUTHORITY", "AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
+  if (desktopSmoke || qaLauncher) allowed.push("DISPLAY", "XAUTHORITY");
+  if (desktopSmoke) allowed.push("AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
   // Two proof profiles may share synthetic listings only inside their dedicated proof root.
   const teamDir = process.env.AGENT_NATIVE_TEAM_MODS_DIR;
   const actor = process.env.AGENT_NATIVE_TEAM_MODS_AS;

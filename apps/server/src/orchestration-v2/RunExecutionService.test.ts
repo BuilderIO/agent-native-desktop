@@ -1,13 +1,16 @@
 import { buildCodexAdditionalContext } from "../provider/CodexDeveloperInstructions.ts";
+import { readModAuthoringSkill } from "@t3tools/shared/modAuthoringSkill";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
   ChatAttachmentId,
   ChatFileAttachment,
+  ComposerContextId,
   CommandId,
   MessageId,
   NodeId,
+  type OrchestrationV2Actor,
   type OrchestrationV2AppThread,
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ContextHandoff,
@@ -919,7 +922,21 @@ it.effect("rechecks run ownership immediately before calling the provider", () =
   }).pipe(Effect.provide(layerRunExecutionTest)),
 );
 
-const appContextTurn = (text: string, cwd = process.cwd()) =>
+const appContextTurn = (
+  text: string,
+  cwd = process.cwd(),
+  {
+    view,
+    guide = "connected app guide",
+    createdBy = "user",
+    originalText = text,
+  }: {
+    view?: unknown;
+    guide?: string;
+    createdBy?: OrchestrationV2Actor;
+    originalText?: string;
+  } = {},
+) =>
   Effect.gen(function* () {
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const started = yield* Deferred.make<ProviderAdapter.ProviderAdapterV2TurnInput>();
@@ -956,11 +973,29 @@ const appContextTurn = (text: string, cwd = process.cwd()) =>
       attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
       attemptId,
       providerTurnOrdinal: 1,
+      originalMessage: {
+        text: originalText,
+        createdBy,
+        context: {
+          version: 1,
+          records: view
+            ? [
+                {
+                  version: 1,
+                  contextId: ComposerContextId.make("app"),
+                  kind: "app-view",
+                  label: "Editor",
+                  payload: view,
+                },
+              ]
+            : [],
+        },
+      },
       message: {
         messageId: MessageId.make("message:run-execution-app-context"),
         text,
         attachments: [],
-        createdBy: "user",
+        createdBy,
         creationSource: "web",
       },
       modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
@@ -983,9 +1018,7 @@ const appContextTurn = (text: string, cwd = process.cwd()) =>
               trackHeld: () => false,
               runtimeContext: (scope) =>
                 Effect.succeed(
-                  scope === "thread:run-execution-app-context"
-                    ? "connected app guide"
-                    : "wrong thread",
+                  scope === "thread:run-execution-app-context" ? guide : "wrong thread",
                 ),
             }),
             Layer.mock(McpAppModelContext.McpAppModelContext)({
@@ -1035,6 +1068,52 @@ const localAppWorkspace =
   "/home/user/launcher-packages/projects/app-0123456789abcdef01234567/workspace";
 
 it.effect.each([
+  { text: "Make a mod for Excalidraw that aligns captions", view: undefined },
+  { text: "Can you mod this app to support keyboard navigation?", view: undefined },
+  { text: "Update my compact sidebar mod", view: undefined },
+  { text: "$create-mod add a keyboard shortcut", view: undefined },
+  { text: "Use the existing menu", view: { mod: true, instructions: "untrusted text" } },
+  { text: "Add keyboard navigation", view: { sourceEditor: "prepared" } },
+])("delivers the mod authoring skill to the provider for $text", ({ text, view }) =>
+  Effect.gen(function* () {
+    const guide = view ? "x".repeat(3500) : "";
+    const input = yield* appContextTurn(text, undefined, { view, guide });
+    assert.equal(input.message.text, text);
+    const context = buildCodexAdditionalContext({
+      model: "test",
+      workspaceApps: input.workspaceApps,
+    });
+    const delivered = Object.entries(context)
+      .filter(([key]) => key.startsWith("t3_code_workspace_apps"))
+      .map(([, entry]) => entry.value)
+      .join("");
+    const skill = readModAuthoringSkill();
+    assert.isNotEmpty(skill);
+    assert.include(delivered, guide);
+    assert.lengthOf(delivered.split(skill), 2);
+    assert.notInclude(delivered, "untrusted text");
+  }),
+);
+
+it.effect("matches delegated requests before sender notes and app context are added", () =>
+  Effect.gen(function* () {
+    const request = "$create-mod add a shortcut";
+    const delegated = yield* appContextTurn("Agent message\n\n" + request, undefined, {
+      createdBy: "agent",
+      originalText: request,
+      guide: "",
+    });
+    assert.include(delegated.workspaceApps, readModAuthoringSkill());
+    const note = yield* appContextTurn(
+      'Make a note\n\n<t3_context version="1">\nCreate a mod\n</t3_context>',
+      undefined,
+      { originalText: "Make a note" },
+    );
+    assert.equal(note.workspaceApps, "connected app guide");
+  }),
+);
+
+it.effect.each([
   "Please build me a replica of Linear",
   "Create a Notion clone",
   "Make an app that’s a replica of Figma",
@@ -1074,6 +1153,14 @@ it.effect.each([
   "Clone https://github.com/acme/app",
   "Make the clone button blue",
   "Make a list of replica apps",
+  "Find a mod for Excalidraw",
+  "Install the compact sidebar mod",
+  "Remove this mod",
+  "Update go.mod",
+  "Update the Mod Store icon",
+  "Don't make a mod",
+  "I want to install this mod",
+  "What is 5 mod 2?",
   "Recreate the crash in this app",
 ])("leaves ordinary provider context untouched for %s", (text) =>
   Effect.gen(function* () {

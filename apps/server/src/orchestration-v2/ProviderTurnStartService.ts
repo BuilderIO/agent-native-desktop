@@ -2560,6 +2560,7 @@ export const layer: Layer.Layer<
             }),
           ),
         loadUnsettledWork: runControls.loadUnsettledWork,
+        originalMessage: providerMessage,
         message: {
           messageId: message.id,
           text: userText,

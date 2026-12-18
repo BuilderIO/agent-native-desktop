@@ -97,8 +97,11 @@ export function installMainHarness(): void {
   if (installed) throw new Error("Proof harness already installed");
   if (app.isReady()) throw new Error("Proof harness must install before app ready");
   installed = true;
-  if (!process.argv.includes("--agent-native-verify"))
-    app.commandLine.appendSwitch("use-mock-keychain");
+  if (!process.argv.includes("--agent-native-verify")) {
+    if (require("node:os").platform() === "linux")
+      app.commandLine.appendSwitch("password-store", "basic");
+    else app.commandLine.appendSwitch("use-mock-keychain");
+  }
   app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
   const port = (option: string, fallback: number) => {
     const value = process.argv

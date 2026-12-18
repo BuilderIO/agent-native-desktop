@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import { withReplicaSkill } from "../agentNativeApps/replicaSkill.ts";
+import { withModAuthoringSkill } from "../agentNativeApps/modAuthoringSkill.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -11,6 +12,7 @@ import {
   type ModelSelection,
   type NodeId,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2DomainEvent,
@@ -680,6 +682,10 @@ export interface RunExecutionServiceV2StartRootRunInput {
     nodeIds: ReadonlyArray<NodeId>,
   ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
   readonly message: ProviderAdapter.ProviderAdapterV2TurnMessage;
+  readonly originalMessage?: Pick<
+    OrchestrationV2ConversationMessage,
+    "text" | "context" | "createdBy"
+  >;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }
@@ -2308,10 +2314,12 @@ export const layer: Layer.Layer<
           message: input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
-          workspaceApps:
+          workspaceApps: withModAuthoringSkill(
             input.message.createdBy === "user"
               ? withReplicaSkill(appGuide, input.message.text, input.runtimePolicy.cwd)
               : appGuide,
+            input.originalMessage ?? input.message,
+          ),
           ...(appContext.length === 0 ? {} : { appContext }),
         };
         // Check after the context read: ingestion can settle the run while

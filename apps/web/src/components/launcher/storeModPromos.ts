@@ -1,11 +1,10 @@
 import { msg } from "gt-react";
 import { hasMacTools } from "./library";
-import { modHiddenFromStore } from "./storeHidden";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
 import type { useStarterModInstaller } from "../mods/useStarterModInstaller";
-import { modStatus, discoverMods } from "../mods/modState";
+import { modStatus, storeStarterMods } from "../mods/modState";
 import type { MessageResolver } from "~/i18n/messages";
 
 // The Store's own mod picks. `search` narrows the Mods tab to the mod.
@@ -15,6 +14,116 @@ const picks = [
     appId: "photocraft",
     name: msg("Darkroom Layout"),
     search: "darkroom",
+  },
+  {
+    id: "opencode-diff-bookmarks",
+    appId: "opencode",
+    name: msg("Diff bookmarks"),
+    search: "diff bookmarks",
+  },
+  {
+    id: "github-desktop-pr-checklist",
+    appId: "agent-native-git",
+    name: msg("Pre-push checks"),
+    search: "pre-push checks",
+    openDetail: true,
+  },
+  {
+    id: "mailspring-smart-followups",
+    appId: "mailspring",
+    name: msg("Follow-up nudges"),
+    search: "follow-up nudges",
+    openDetail: true,
+  },
+  {
+    id: "zen-agent-split-view",
+    appId: "zen",
+    name: msg("Agent Split View"),
+    search: "agent split view",
+  },
+  {
+    id: "zen-ask-my-tabs",
+    appId: "zen",
+    name: msg("Ask across tabs"),
+    search: "ask across tabs",
+  },
+  {
+    id: "zen-command-center",
+    appId: "zen",
+    name: msg("Browser Command Center"),
+    search: "command center",
+  },
+  {
+    id: "zen-website-redesign",
+    appId: "zen",
+    name: msg("Site reading styles"),
+    search: "site reading styles",
+  },
+  {
+    id: "zen-little-browser",
+    appId: "zen",
+    name: msg("Little Browser"),
+    search: "little browser",
+  },
+  {
+    id: "zen-tab-cleanup",
+    appId: "zen",
+    name: msg("Archive idle tabs"),
+    search: "archive idle tabs",
+  },
+  {
+    id: "zen-smart-history",
+    appId: "zen",
+    name: msg("Smart History"),
+    search: "smart history",
+  },
+  {
+    id: "brave-ask-my-tabs",
+    appId: "brave",
+    name: msg("Ask My Tabs"),
+    search: "brave ask my tabs",
+  },
+  {
+    id: "brave-command-center",
+    appId: "brave",
+    name: msg("Browser Command Center"),
+    search: "brave command center",
+  },
+  {
+    id: "openpencil-spacing-guides",
+    appId: "openpencil",
+    name: msg("Compare gaps"),
+    search: "compare gaps",
+  },
+  {
+    id: "univer-formula-auditor",
+    appId: "univer",
+    name: msg("Univer: Formula Auditor & Precedent Highlighter"),
+    search: "formula auditor",
+  },
+  {
+    id: "chrome-devtools-responsive-bar",
+    appId: "chrome-devtools",
+    name: msg("Responsive Viewport Bar"),
+    search: "chrome devtools responsive viewport",
+  },
+  {
+    id: "chrome-devtools-quick-ports",
+    appId: "chrome-devtools",
+    name: msg("Quick Dev Server Presets"),
+    search: "quick dev server presets",
+  },
+  {
+    id: "storybook-story-jump",
+    appId: "storybook",
+    name: msg("Quick Story Jump"),
+    search: "quick story jump",
+  },
+  {
+    id: "storybook-viewport-bar",
+    appId: "storybook",
+    name: msg("Responsive Viewport Bar"),
+    search: "storybook responsive viewport",
   },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
@@ -69,9 +178,7 @@ export function featuredMods(
       .map((item) => sidebarListing(item).promoId),
   );
   const starter = new Set(
-    discoverMods("all")
-      .filter((mod) => !modHiddenFromStore(mod) && !mod.requiresCatalog)
-      .map((mod) => mod.id),
+    storeStarterMods.filter((mod) => !mod.requiresCatalog).map((mod) => mod.id),
   );
   return picks.flatMap((pick) => {
     if (unavailable.has(pick.id)) return [];
@@ -89,6 +196,7 @@ export function featuredMods(
             pitch: modSummary(pick.id, resolve),
             image,
             search: pick.search,
+            openDetail: "openDetail" in pick && pick.openDetail === true,
           },
         ]
       : [];

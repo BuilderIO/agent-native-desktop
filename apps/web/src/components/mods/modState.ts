@@ -1,4 +1,5 @@
 import { DISPATCH_STARTER_SETUP_APPS, isDispatchStarterSetupId } from "@agent-native/shell";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import {
   ASSISTANT_MENTIONS_MOD,
   STARTER_MODS,
@@ -37,6 +38,11 @@ function targets(mod: StarterModOption): readonly string[] {
     ? DISPATCH_STARTER_SETUP_APPS[mod.id]
     : [mod.appCatalogId];
 }
+
+// Installing a shared setup enables it for all its targets. Keep the full catalog for installed mods.
+export const storeStarterMods = STARTER_MODS.filter((mod) =>
+  targets(mod).every((id) => firstPartyStoreApps.has(id)),
+);
 
 export function discoverMods(appId: string, catalog = STARTER_MODS): readonly StarterModOption[] {
   return catalog.filter(

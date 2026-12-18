@@ -159,6 +159,8 @@ it.each([true, "fails"] as const)(
           </TooltipProvider>
         </GTProvider>,
       );
+      // Discover can feature Squoosh in a card. The Apps tab always lists its row and Get.
+      await screen.getByRole("tab", { name: "Apps" }).click();
       await screen.getByRole("button", { name: "Get Squoosh", exact: true }).first().click();
       await vi.waitFor(() => expect(actions).toContain("editorStock"));
       const state = () => JSON.parse(screen.getByTestId("library").element().textContent!);
