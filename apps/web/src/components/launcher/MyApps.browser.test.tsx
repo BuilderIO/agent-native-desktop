@@ -14,9 +14,11 @@ import { act, render } from "../../../test/render";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
+import { source } from "./sourceClient";
 import { LauncherHome } from "./LauncherHome";
 import {
   acquire,
+  acquireById,
   activeEditor,
   closeEditor,
   editors,
@@ -36,6 +38,8 @@ vi.mock("./sourceClient", () => ({
   source: vi.fn(async ({ action }) => {
     if (action === "create") return create();
     if (action === "localList") return localList();
+    if (action === "localOpen") return { url: "t3code://app.localapp.invalid/" };
+    if (action === "cliOpen") return { opened: true };
     if (action === "catalog") return { mods: [], base: "test", editorPatches: [] };
     if (action === "communityList") return { listings: [] };
     return { reviewedStatus: { items: [], busy: false, canRetry: false } };
@@ -161,6 +165,59 @@ it("shows local projects and pins without including other discovered apps", asyn
     await act(() => togglePinnedApp(mail));
   }
   expect(tile.query()).toBeNull();
+});
+
+it("opens a saved Desktop project from its shortcut ID only after it is saved", async () => {
+  const id = "app-" + "b".repeat(24);
+  const item = { id, name: "Planner" };
+  localList.mockResolvedValue({ apps: [{ ...item, draft: true }] });
+  expect((await acquireById(id, "open")).status).toBe("unavailable");
+  localList.mockResolvedValue({ apps: [item] });
+  expect((await acquireById(id, "open")).status).toBe("opened");
+  expect(activeEditor()).toBe("local:" + id);
+  closeEditor("local:" + id);
+});
+
+it("opens CLI copies by registry ID and refreshes their installed mods on focus", async () => {
+  const id = "cli-" + "a".repeat(64);
+  const app = { id, name: "Canvas", cliMods: [{ id: "grid", name: "Snap to grid" }] };
+  localList.mockResolvedValue({ apps: [app] });
+  selectLauncherPage("home");
+  await using screen = await render(view());
+  const tile = screen.getByRole("button", { name: "Canvas (an-mod)", exact: true });
+  await expect.element(tile).toBeVisible();
+  await loadStoreFont();
+  onTestFinished(() => refreshTheme());
+  async function capture(view: string) {
+    for (const width of [360, 1160]) {
+      await page.viewport(width, 760);
+      for (const theme of ["light", "dark"] as const) {
+        applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+        const main = screen.getByRole("main").element();
+        expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
+        await page.screenshot({
+          element: main,
+          path: "test-results/an-mod-" + view + "-" + width + "-" + theme + ".png",
+        });
+      }
+    }
+  }
+  await capture("home");
+  expect((await acquireById(id, "open")).status).toBe("unavailable");
+  expect(source).not.toHaveBeenCalledWith({ action: "cliOpen", id });
+  await tile.click();
+  expect(source).toHaveBeenCalledWith({ action: "cliOpen", id });
+  expect(activeEditor()).toBeNull();
+  await act(() => selectLauncherPage("store"));
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  await expect.element(screen.getByText("Snap to grid")).toBeVisible();
+  await capture("installed");
+  localList.mockResolvedValue({ apps: [{ ...app, cliMods: [] }] });
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(screen.getByText("Snap to grid")).not.toBeInTheDocument();
+  await act(() => selectLauncherPage("home"));
 });
 
 it("adds a workspace app only after a successful open and only for its profile", async () => {

@@ -42,6 +42,7 @@ type Runtime = {
   readonly immichSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
+  appOpened?(id: string): Promise<void>;
   status?(id: string): Promise<{
     version?: string;
     previousVersion?: string;
@@ -460,6 +461,7 @@ type Library = {
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
+  cliMods?: readonly { id: string; name: string }[];
   saved: boolean;
   canRollback: boolean;
 };
@@ -487,7 +489,10 @@ function localApp(id: string, name: string, saved: boolean, canRollback = false)
 export async function readLocalApps() {
   const { apps } = await source({ action: "localList" });
   if (!apps) throw new Error("Missing local app list");
-  return apps.map((app) => localApp(app.id, app.name, !app.draft, app.canRollback));
+  return apps.map((app) => {
+    const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
+    return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
+  });
 }
 
 type Tab = {
@@ -760,7 +765,7 @@ async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
   const requestedFrom = selection;
   try {
     const app = (await readLocalApps()).find((entry) => entry.id === id);
-    if (!app || requestedFrom !== selection) return;
+    if (!app || app.cliMods || requestedFrom !== selection) return;
     const tab = await loadLocalTab(app);
     if (requestedFrom !== selection) return;
     patch({ tabs: [...session.tabs, tab] });
@@ -1062,6 +1067,21 @@ async function loadLocalTab(app: LocalApp): Promise<Tab> {
 
 export async function openLocalApp(app: LocalApp) {
   if (session.busy) return;
+  if (app.cliMods) {
+    patch({ busy: app.id, error: "" });
+    try {
+      const result = await source({ action: "cliOpen", id: app.localId });
+      if (result.opened) recordLaunch(app.id, "an-mod");
+      patch({ busy: null });
+      return result.opened;
+    } catch (error) {
+      patch({
+        busy: null,
+        error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
+      });
+    }
+    return;
+  }
   // A direct open supersedes a pending Recent lookup before its URL is ready.
   const requestedFrom = ++selection;
   if (!session.tabs.some((t) => t.app.id === app.id)) {
@@ -1140,6 +1160,9 @@ export function recordLaunch(
   sourceKind = "launcher",
 ) {
   const id = typeof app === "string" ? app : app.profileId;
+  if (typeof app === "string" && !id.startsWith("local:")) {
+    void runtime?.appOpened?.(id).catch(() => {});
+  }
   markStoreStep("app-opened");
   trackDesktopEvent("desktop.app.opened", {
     appId: id,
@@ -1454,6 +1477,19 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
 
 /** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
 export async function acquireById(id: string, action: "get" | "open") {
+  if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
+    const requestedFrom = selection;
+    const projects = await readLocalApps().catch(() => []);
+    const project = projects.find((item) => item.localId === id && item.saved && !item.cliMods);
+    if (!project) return { status: "unavailable" as const };
+    if (session.busy) return { status: "busy" as const };
+    if (selection !== requestedFrom) return { status: "superseded" as const, detail: project.name };
+    await openLocalApp(project);
+    if (session.error) return { status: "failed" as const, detail: session.error };
+    return session.active === project.id
+      ? { status: "opened" as const, detail: project.name }
+      : { status: "superseded" as const, detail: project.name };
+  }
   const app = editors.find((entry) => entry.id === id);
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };

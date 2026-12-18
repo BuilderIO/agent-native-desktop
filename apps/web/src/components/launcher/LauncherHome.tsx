@@ -53,7 +53,7 @@ import {
 } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
-import { useStableCallback } from "~/hooks/useStableCallback";
+import { useLocalApps } from "./useLocalApps";
 import {
   hasWorkspaceDetail,
   isWorkspaceApp,
@@ -128,9 +128,7 @@ import {
   isLocalApp,
   isNativeApp,
   openLocalApp,
-  readLocalApps,
   createNewApp,
-  type LocalApp,
   localPackage,
   packageTab,
   packageHistory,
@@ -722,36 +720,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
   const working = busy === choosing ? null : busy;
   const appFlowyRequest = useAppFlowyInstall();
-  const [projects, setProjects] = useState<LocalApp[] | null>(hasSource ? null : []);
+  const { projects, refreshLocalApps, localIssue } = useLocalApps(active);
   const localApps = projects ?? [];
   const workspacePins = useSyncExternalStore(
     subscribeWorkspacePreferences,
     getPinnedAppKeys,
     getPinnedAppKeys,
   );
-  const [localIssue, setLocalIssue] = useState(false);
-  const localRead = useRef(0);
-  const refreshLocalApps = useStableCallback(() => {
-    const request = ++localRead.current;
-    void readLocalApps().then(
-      (apps) => {
-        if (localRead.current !== request) return;
-        setProjects(apps);
-        setLocalIssue(false);
-      },
-      () => {
-        if (localRead.current === request) setLocalIssue(true);
-      },
-    );
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop library is authoritative after edits and restarts.
-  useEffect(() => {
-    if (!hasSource || active) return;
-    refreshLocalApps();
-    return () => {
-      localRead.current++;
-    };
-  }, [active, refreshLocalApps]);
   const openingChat = newApp?.tag === "Opening";
   const creating = newApp?.tag === "Creating" || newApp?.tag === "Created" || openingChat;
   const retryChat = newApp?.tag === "OpenFailed";
@@ -1734,7 +1709,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   open={open}
                   describe={describe}
                 />
-                <InstalledMods initialApp={manageApp} />
+                <InstalledMods initialApp={manageApp} projects={localApps} />
               </ModCollection>
             ) : inStore && tab === "mods" ? (
               <StoreMods
