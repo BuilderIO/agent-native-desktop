@@ -115,8 +115,12 @@ it("allows hash-named earlier patches without changing the package digest and re
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
 });
 
-it("validates spacing guide and speaker notes patches against their editor path policies", () => {
-  for (const id of ["openpencil-spacing-guides", "openslide-speaker-notes"] as const) {
+it("validates spacing guide, remap fonts, and speaker notes patches against their editor path policies", () => {
+  for (const id of [
+    "openpencil-spacing-guides",
+    "openpencil-remap-fonts",
+    "openslide-speaker-notes",
+  ] as const) {
     const entry = sourcePackages[id];
     const spec = editorSourceById(entry.manifest.app)!;
     const pkg = readModPackage(NodePath.join(root, entry.manifest.app, id));

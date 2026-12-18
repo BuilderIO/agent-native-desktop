@@ -2169,6 +2169,10 @@ agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp
 agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp
   Local Univer Sheets build with Unpivot columns enabled on a synthetic monthly customer sales table.
 
+agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp
+agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp
+  Local OpenPencil build with Remap fonts enabled on a synthetic design festival poster series.
+
 agent-native/mods/univer/univer-match-names/assets/preview-1.webp
 agent-native/mods/univer/univer-match-names/assets/preview-2.webp
   Local Univer Sheets build with Match names enabled on synthetic company name lists.
