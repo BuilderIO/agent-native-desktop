@@ -182,10 +182,9 @@ it.each([
     null,
     expect.objectContaining({ environmentId: local, modelSelection: model }),
   );
+  expect(openModChat).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "View progress" }).click();
   expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread);
-  expect(openModChat.mock.invocationCallOrder[0]).toBeLessThan(
-    sendTurn.mock.invocationCallOrder[0]!,
-  );
   expect(sendTurn.mock.calls[0]![1]).toMatch(new RegExp("^Install \\[" + name + "\\]\\("));
   expect(sendTurn.mock.calls[0]![2].records[0].payload.instructions).toContain(
     "agent_native_app_get " + JSON.stringify({ app: id, action: "get" }),
@@ -330,7 +329,7 @@ it("finishes only the requested Get from its own chat after switching, preservin
       chat: true,
     });
     expect(drafts.getComposerDraft(other)?.prompt).toBe("Keep this draft");
-    expect(openModChat).toHaveBeenCalledOnce();
+    expect(openModChat).not.toHaveBeenCalled();
   } finally {
     drafts.setPrompt(other, "");
     setEditor(null);
@@ -488,7 +487,8 @@ it("keeps the selected app and draft through provider settings, resuming once on
     await router.navigate({ href: origin, replace: true });
     await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
     completeConnectAi("chatgpt", model, request);
-    expect(openModChat).toHaveBeenCalledExactlyOnceWith(router, thread);
+    expect(openModChat).not.toHaveBeenCalled();
+    await expect.element(screen.getByRole("button", { name: "View progress" })).toBeVisible();
     expect(sendTurn.mock.calls[0]![3].modelSelection).toEqual(provider);
     expect(sendTurn.mock.calls[0]![2].records[0].payload.installAppId).toBe("vectorcraft");
     expect(sendTurn.mock.calls[0]![1]).toMatch(/^Install \[VectorCraft\]\(/);

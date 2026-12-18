@@ -5,7 +5,7 @@ import { useLocation } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { claimModTool } from "./modInstall";
-import { sessionForThread } from "./installSession";
+import { resolveAppInstallThread, sessionForThread } from "./installSession";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -296,7 +296,7 @@ it.each([
   ["super-productivity", "Super Productivity", true],
   ["excalidraw", "Excalidraw", true],
 ] as const)(
-  "restores the scrolled Apps list after a first Get of %s opens it",
+  "keeps the scrolled Apps list through a background Get of %s",
   async (appId, name, offersMods) => {
     await page.viewport(1024, 520);
     const app = editors.find((entry) => entry.id === appId)!;
@@ -354,35 +354,12 @@ it.each([
       const top = main.element().scrollTop;
       expect(top).toBeGreaterThan(0);
       await get.click();
-      await expect.element(screen.getByLabelText("Chat draft")).toBeVisible();
-      // Get opens the app on its own; no extensions sheet waits for a dismissal.
+      await expect
+        .element(screen.getByRole("button", { name: "Open " + name, exact: true }).last())
+        .toBeEnabled();
+      expect(screen.router!.state.location.pathname).toBe("/");
+      expect(activeEditor()).toBeNull();
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-      await vi.waitFor(() => expect(activeEditor()).toBe(appId));
-      if (offersMods) {
-        const dismiss = screen.getByRole("button", { name: "Close mods" });
-        await expect.element(dismiss).toBeVisible();
-        await expect
-          .element(
-            screen.getByRole("button", {
-              name: `Get ${mod.manifest.title}`,
-              exact: true,
-            }),
-          )
-          .toBeVisible();
-        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-        await dismiss.click();
-        await expect.element(dismiss).not.toBeInTheDocument();
-        expect(activeEditor()).toBe(appId);
-        expect(source).not.toHaveBeenCalledWith(
-          expect.objectContaining({ action: "reviewedInstall" }),
-        );
-      }
-      await act(() => {
-        closeEditor(appId);
-        selectLauncherPage("store");
-        setEditor(null);
-      });
-      await act(() => screen.router!.navigate({ to: "/" }));
       await expect.element(apps).toHaveAttribute("aria-selected", "true");
       expect(main.element().scrollTop).toBe(top);
     } finally {
@@ -454,7 +431,25 @@ it.each(["select", "finish", "dismiss"])(
       const button = (name: string) => screen.getByRole("button", { name, exact: true });
       await screen.getByRole("tab", { name: "Apps", exact: true }).click();
       await screen.getByRole("searchbox", { name: "Search" }).fill("Excalidraw");
-      await button("Get Excalidraw").first().click();
+      const get = button("Get Excalidraw").first();
+      const slot = get.element().getBoundingClientRect();
+      await get.click();
+      await expect.element(button("View progress").first()).toBeVisible();
+      expect(screen.router!.state.location.pathname).toBe("/");
+      const ring = screen.getByRole("progressbar").first().element().getBoundingClientRect();
+      expect(Math.abs(slot.left + slot.width / 2 - ring.left - ring.width / 2)).toBeLessThan(1);
+      expect(Math.abs(slot.top + slot.height / 2 - ring.top - ring.height / 2)).toBeLessThan(1);
+      await expect.element(button("Cancel")).not.toBeInTheDocument();
+      const expected = await resolveAppInstallThread(app.id);
+      if (choice === "dismiss") {
+        await act(() => selectLauncherPage("home"));
+        const tile = button("Excalidraw");
+        await expect.element(tile).toHaveAttribute("aria-busy", "true");
+        await tile.click();
+      } else await button("View progress").first().click();
+      await vi.waitFor(() =>
+        expect(screen.router!.state.location.pathname).toBe("/local/" + expected!.threadId),
+      );
       const draft = screen.getByLabelText("Chat draft");
       await draft.fill("Keep my unsent question");
       await expect.element(screen.getByRole("tab", { name: "Apps" })).not.toBeInTheDocument();
@@ -473,6 +468,7 @@ it.each(["select", "finish", "dismiss"])(
       await expect.element(draft).toHaveValue("Keep my unsent question");
       if (choice !== "dismiss") {
         await vi.waitFor(() => expect(installed).toEqual([items[0]!.id]));
+        await button("Mods").click();
         await expect
           .element(screen.getByRole("progressbar", { name: /Fixed Dark Mode/ }))
           .toBeVisible();
@@ -585,6 +581,9 @@ it.each([true, false])(
       await screen.getByRole("tab", { name: "Apps", exact: true }).click();
       await screen.getByRole("searchbox", { name: "Search" }).fill(app.name);
       await button("Get Plannotator").first().click();
+      await expect.element(button("View progress").first()).toBeVisible();
+      expect(screen.router!.state.location.pathname).toBe("/");
+      await button("View progress").first().click();
       await expect.element(button("Get Check anchors")).toBeEnabled();
       const path = screen.router!.state.location.pathname;
       const key = threadSelection.current!;
@@ -615,7 +614,7 @@ it.each([true, false])(
       }
       await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
       await expect.element(screen.getByLabelText("Chat draft")).toBeVisible();
-      if (away) await button("Mods").click();
+      await button("Mods").click();
       await expect.element(button("Manage Check anchors")).toBeVisible();
       await expect.element(button("Manage Check overlaps")).toBeVisible();
       expect(screen.router!.state.location.pathname).toBe(path);

@@ -13,6 +13,8 @@ import { GetProgressText } from "./getProgress";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
 import { SharingWaitlist } from "./SharingWaitlist";
 import { StoreActionButton } from "./StoreActionButton";
+import { useRouter } from "@tanstack/react-router";
+import { viewAppInstall } from "./AppGetProgress";
 import { AppGet } from "./AppGet";
 import { useStoreDirectory } from "./StoreDirectory";
 import { matchesAgentMentions } from "./AgentMentionsMod";
@@ -740,7 +742,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   } = useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
   const working =
-    getting.filter((id) => id !== choosing).at(-1) ?? (busy === choosing ? null : busy);
+    getting.filter((id) => id !== choosing && !cancelEditorGet.has(id)).at(-1) ??
+    (busy === choosing ? null : busy);
   const appFlowyRequest = useAppFlowyInstall();
   const { projects, refreshLocalApps, localIssue } = useLocalApps(active);
   const localApps = projects ?? [];
@@ -940,9 +943,24 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const describeApp = useDescribeApp();
   const installed = editors.filter((a) => library.installed[a.id]);
   const inMyApps = (app: ShellAppEntry) => library.installedProfiles.includes(app.profileId);
+  // Only surface existing installs when entering My Apps. Clicking a recommendation
+  // must keep its progress in that same row.
+  const router = useRouter();
+  const [onArrival] = useState(() => new Set(getting));
+  const installing = (app: App) => {
+    const id = storeId(app);
+    return id && onArrival.has(id) && getting.includes(id) && cancelEditorGet.has(id)
+      ? id
+      : undefined;
+  };
   const mine: App[] = [...localApps, ...installed, ...owned.filter(inMyApps)];
   const pinned = library.pins.flatMap((id) => mine.filter((a) => key(a) === id));
   const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))];
+  if (!inStore && !query) {
+    for (const app of [...available, ...builtin]) {
+      if (installing(app) && !mainApps.includes(app)) mainApps.push(app);
+    }
+  }
   // Recommendations come from what the Store can install: the four first-party apps
   // (Clips, Studio, Mail and Calendar) and Store apps this device can get.
   const recommended: App[] =
@@ -957,7 +975,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               (a, b) =>
                 Number(promoted.has(b.id)) - Number(promoted.has(a.id)) || stars(b) - stars(a),
             ),
-        ].slice(0, 6)
+        ]
+          .filter((app) => !installing(app))
+          .slice(0, 6)
       : [];
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt("Discover")],
@@ -1068,6 +1088,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const busyTile =
     busy && !detail && !inStore && !query && mainApps.some((app) => key(app) === busy);
   function open(app: App) {
+    const pending = !inStore && installing(app);
+    if (pending) return viewAppInstall(router, pending);
     if ("appId" in app) {
       if (opening.includes(app.profileId)) return;
       setOpening((current) => [...current, app.profileId]);
@@ -1105,7 +1127,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     return (
       <div
         key={key(app)}
-        className="flex min-w-0 items-center gap-2 border-b border-border/65 py-3"
+        className={cn(
+          styles.appRow,
+          "relative flex min-w-0 items-center gap-2 border-b border-border/65 py-3",
+        )}
       >
         <button
           onClick={(event) => {
@@ -1133,7 +1158,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <GitHubStars app={app} />
               )}
             </span>
-            <span className="block truncate text-xs text-muted-foreground">
+            <span data-app-summary="" className="block truncate text-xs text-muted-foreground">
               {"appId" in app
                 ? subtitle(app, !!query)
                 : isLocalApp(app)
@@ -1738,8 +1763,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {mainApps.length ? (
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
                     {mainApps.map((app) => {
+                      const progress = installing(app);
                       const pending =
-                        "appId" in app ? opening.includes(app.profileId) : busy === app.id;
+                        !!progress ||
+                        ("appId" in app ? opening.includes(app.profileId) : busy === app.id);
                       const removable =
                         "appId" in app ||
                         (!isLocalApp(app) && canUninstall(app, !!library.installed[app.id]));
@@ -1748,7 +1775,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         void showAppMenu(event, gt, {
                           open: () => open(app),
                           share: () => setSharing(true),
-                          uninstall: removable ? () => uninstallApp(app, gt) : undefined,
+                          uninstall:
+                            !progress && removable ? () => uninstallApp(app, gt) : undefined,
                         });
                       };
                       return (
@@ -1756,7 +1784,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           <button
                             aria-label={label(app)}
                             aria-busy={pending}
-                            aria-disabled={"appId" in app ? pending : !!busy}
+                            aria-disabled={!progress && ("appId" in app ? pending : !!busy)}
+                            aria-description={progress ? gt("View progress") : undefined}
                             className="flex w-full min-w-0 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                             onClick={() => open(app)}
                             onContextMenu={menu}

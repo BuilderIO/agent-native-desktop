@@ -9,6 +9,8 @@ vi.mock("../src/components/launcher/installSession", () => ({
   isInstallThread: (thread: ScopedThreadRef) => thread.threadId === "install",
   claimInstallMod: () => true,
   importForInstall: vi.fn(),
+  pendingAppInstall: () => undefined,
+  resolveAppInstallThread: async () => null,
   subscribeInstalls: () => () => {},
   installVersion: () => 0,
   sessionForThread: () => undefined,

@@ -697,6 +697,31 @@ function pending(item: Item) {
   return !["installed", "review", "reload", "unverified", "cancelled"].includes(item.state);
 }
 
+function activeSession(appId: string) {
+  const session = sessions.get(JSON.stringify([readPrimaryEnvironmentId(), appId]));
+  return session?.items.some(pending) ? session : undefined;
+}
+
+export function pendingAppInstall(appId: string) {
+  const session = activeSession(appId);
+  const item = session?.snapshot?.items.find((entry) => !entry.modId && pending(entry));
+  return item && session?.ref ? item : undefined;
+}
+
+export async function resolveAppInstallThread(appId: string) {
+  const session = activeSession(appId);
+  if (!session) return null;
+  const ref = await session.thread;
+  if (
+    !ref ||
+    session !== activeSession(appId) ||
+    !authorized(session) ||
+    readThreadLayout(scopedThreadKey(ref))?.closed
+  )
+    return null;
+  return ref;
+}
+
 export function startAppInstall(appId: string, current: () => boolean, options: Options = {}) {
   const key = JSON.stringify([readPrimaryEnvironmentId(), appId]);
   let session = sessions.get(key);
@@ -789,7 +814,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   }
   const router = options.router;
   const origin = router && current() ? router.state?.location?.href : undefined;
-  if (options.modId && options.fromEditor === false && !done) {
+  if ((options.modId || options.fromEditor === false) && !done) {
     void owner.thread.then((ref) => {
       if (ref && !signal.aborted && ref.environmentId === readPrimaryEnvironmentId())
         showChatInRecents(scopedThreadKey(ref));
