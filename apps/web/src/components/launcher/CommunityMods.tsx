@@ -1,4 +1,6 @@
 import { useStoreGet, useRequestedStoreGet } from "./storeGet";
+import { useRouter } from "@tanstack/react-router";
+import { installImportedMod } from "./ModInstallReview";
 import { ModRowsSkeleton } from "./StoreSkeleton";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreActionButton } from "./StoreActionButton";
@@ -7,11 +9,11 @@ import { ScreenshotGallery } from "./StoreGallery";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useStoreDirectory } from "./StoreDirectory";
 import { useGT } from "gt-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "../ui/button";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
-import { canLaunch, editors, openEditorMods, selectSourceMod, showModListing } from "./library";
+import { canLaunch, editors, showModListing } from "./library";
 import { StoreListingPane } from "./StoreListingPane";
 import { source, type PublishedMod } from "./sourceClient";
 
@@ -25,43 +27,12 @@ export function reviewTarget({ mod }: Pick<PublishedMod, "mod">) {
   return editors.find((app) => app.id === id && canLaunch(app));
 }
 
-async function reviewMod(entry: PublishedMod, trigger: HTMLElement) {
-  const app = reviewTarget(entry);
-  if (!app) return;
-  if (app.id === "t3") {
-    const current = async () => {
-      const directory = await source({ action: "modDirectory" });
-      const match = directory.publicMods?.find(
-        (row) => row.digest === entry.digest && row.mod.app === app.id,
-      );
-      if (!match) throw new Error("Refresh the Mod Store.");
-      return match;
-    };
-    await current();
-    if (!trigger.isConnected) return;
-    await openEditorMods(app);
-    const reviewed = await current();
-    selectSourceMod(reviewed.mod, reviewed.digest);
-  } else {
-    const result = await source({
-      action: "editorStageCommunity",
-      id: app.id,
-      reviewedDigest: entry.digest,
-    });
-    if (result.setupIssue === "cancelled") return;
-    if (!result.patch) throw new Error("This change is unavailable.");
-    // The editor's existing Review changes action reads the staged draft before any build.
-    if (trigger.isConnected) await openEditorMods(app);
-  }
-}
-
 export function CommunityMods({ query, active = "all" }: { query: string; active?: string }) {
   const gt = useGT();
+  const router = useRouter();
   const { data, failure } = useStoreDirectory("modDirectory");
   const mods = data?.publicMods?.filter((m) => m.repo && m.revision) ?? [];
-  // A detail is portaled outside the row. Keep the originating listing through Back and Get.
-  const rows = useRef(new Map<string, HTMLDivElement>());
-  const [preparing, setPreparing] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState<ReadonlySet<string>>(() => new Set());
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
   const matches = rankStore(
     mods.filter((m) => (active === "all" || m.mod.app === active) && (!query || reviewTarget(m))),
@@ -73,25 +44,24 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
     }),
   );
   function start(m: PublishedMod) {
-    const trigger = rows.current.get(m.digest);
-    if (!trigger) return;
+    if (preparing.has(m.digest)) return;
     setFeedback(null);
-    setPreparing(m.digest);
-    void reviewMod(m, trigger)
-      .catch(() => {
-        if (trigger.isConnected)
-          setFeedback({
-            digest: m.digest,
-            text: gt("Couldn’t finish this step. Try again or review your changes."),
-          });
-      })
-      .finally(() => setPreparing(null));
+    setPreparing((current) => new Set(current).add(m.digest));
+    void installImportedMod(m, router).finally(() =>
+      setPreparing((current) => {
+        const next = new Set(current);
+        next.delete(m.digest);
+        return next;
+      }),
+    );
   }
   const request = useRequestedStoreGet();
   const target = matches.find((item) => request?.id === "community:" + item.digest);
   useStoreGet(
     target && "community:" + target.digest,
-    target && !preparing && reviewTarget(target) ? () => start(target) : undefined,
+    target && !preparing.has(target.digest) && reviewTarget(target)
+      ? () => start(target)
+      : undefined,
   );
   if (!matches.length && !failure) return query && !data ? <ModRowsSkeleton /> : null;
   return (
@@ -100,14 +70,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
       {failure}
       <div className="grid gap-4 @3xl:grid-cols-2">
         {matches.map((m) => (
-          <div
-            key={m.digest}
-            ref={(row) => {
-              if (row) rows.current.set(m.digest, row);
-              else rows.current.delete(m.digest);
-            }}
-            className="min-w-0"
-          >
+          <div key={m.digest} className="min-w-0">
             <ModCard
               name={m.listing.title}
               appName={editors.find((app) => app.id === m.mod.app)?.name}
@@ -124,14 +87,13 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                 )
               }
               action={
-                preparing === m.digest ? (
+                preparing.has(m.digest) ? (
                   <ReviewedProgress label={gt("Preparing…")} name={m.listing.title} />
                 ) : (
                   reviewTarget(m) && (
                     <StoreActionButton
                       installed={false}
                       aria-label={gt("Get {name}", { name: m.listing.title })}
-                      disabled={preparing !== null}
                       onClick={() => start(m)}
                     >
                       {gt("Get")}
@@ -150,7 +112,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               </a>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  disabled={preparing !== null}
+                  disabled={preparing.has(m.digest)}
                   variant="outline"
                   size="sm"
                   onClick={async (event) => {

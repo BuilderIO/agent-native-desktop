@@ -50,12 +50,15 @@ function undoUnavailable(item: ReviewedMod) {
 }
 
 function repairChat(item: ReviewedMod) {
-  return item.phase === "cancelled" ? undefined : (item.adaptationChat ?? savedRepair(item));
+  return item.installChat || item.phase === "cancelled"
+    ? undefined
+    : (item.adaptationChat ?? savedRepair(item));
 }
 
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
+  if (item.installChat) return;
   if (item.connectAI) return gt("Connect AI to finish installing {name}", { name: item.name });
   if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
@@ -239,6 +242,8 @@ function primaryAction(
   if (item.canAdapt && !item.installed && !item.connectAI)
     return { label: gt("Get"), adapt: true, run: () => void controller.install([id]) };
   if (undoUnavailable(item)) return { label: "" };
+  if (item.installChat && !item.installed)
+    return { label: gt("Get"), run: () => void controller.install([id]) };
   if (phase === "failed" || phase === "cancelled")
     return {
       label: gt("Retry"),

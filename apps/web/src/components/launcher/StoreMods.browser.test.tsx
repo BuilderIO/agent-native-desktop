@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { ModsStore } from "../mods/ModsPage";
 import "~/index.css";
 import { sha256 } from "@noble/hashes/sha2";

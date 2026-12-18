@@ -22,14 +22,8 @@ import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
 import { completeConnectAi, readConnectAi, closeConnectAi } from "~/lib/connectAi";
 import { useAdaptationHost } from "./useAdaptationHost";
-import {
-  activeEditor,
-  selectLauncherPage,
-  closeEditor,
-  removeEditor,
-  t3App,
-  useLibrary,
-} from "./library";
+import { activeEditor, selectLauncherPage, closeEditor, requestStoreDetail } from "./library";
+import { requestStoreGet } from "./storeGet";
 import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
@@ -43,6 +37,10 @@ const { source, nav } = vi.hoisted(() => ({
   nav: vi.fn(),
 }));
 vi.unstubAllGlobals();
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
+  acquireForMod: async () => true,
+}));
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./sourceClient", async (original) => ({
@@ -1181,11 +1179,13 @@ it("offers Get only for eligible Community mods and ignores a late result after 
   await expect.element(get).toHaveLength(1);
   await expect.element(get).toHaveAttribute("data-store-action", "get");
   await get.click();
-  expect(source).toHaveBeenCalledWith({
-    action: "editorStageCommunity",
-    id: "squoosh",
-    reviewedDigest: "squoosh",
-  });
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "editorStageCommunity",
+      id: "squoosh",
+      reviewedDigest: "squoosh",
+    }),
+  );
   await expect.element(get).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("progressbar", { name: /Preparing.*Compact/ }))
@@ -1242,6 +1242,34 @@ it("retries an offline Community mod directory without losing the search or show
     .not.toBeInTheDocument();
 });
 
+it("sends only the selected community mod to the install chat when titles match", async () => {
+  setup();
+  const title = "Compact inbox";
+  const publicMods = ["first", "second"].map((digest) => ({
+    digest,
+    repo: "example/" + digest,
+    revision: listing.revision,
+    listing: { title, summary: "Shorten labels", screenshots: [], extras: {} },
+    mod: { app: "t3", base: t3Guest.revision, name: title, patch: digest },
+  }));
+  source
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === "modDirectory" ? { publicMods } : { apps: [] },
+    );
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => requestStoreDetail(null));
+  requestStoreGet("mods", title, "community:second");
+  await using screen = await render(<Store />);
+  const applications = () =>
+    source.mock.calls.map(([request]) => request).filter((request) => request.action === "apply");
+  await vi.waitFor(() =>
+    expect(applications()).toEqual([{ action: "apply", reviewedDigest: "second" }]),
+  );
+  await expect.element(screen.getByRole("button", { name: "Get Compact inbox" })).toHaveLength(2);
+  expect(applications()).toHaveLength(1);
+});
+
 it("rechecks the displayed T3 listing and opens only a current revision for review", async () => {
   setup();
   const entry = {
@@ -1255,53 +1283,30 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
   source
     .mockReset()
     .mockResolvedValueOnce(directory)
-    .mockResolvedValueOnce({ publicMods: [{ ...entry, digest: "new" }] })
-    .mockResolvedValueOnce(directory)
-    .mockResolvedValueOnce({ version: "1" })
-    .mockResolvedValueOnce({ publicMods: [] })
-    .mockResolvedValueOnce(directory)
-    .mockResolvedValueOnce(directory)
-    .mockResolvedValue({});
-  function ReviewProbe() {
-    const { panel, requestedMod } = useLibrary();
-    return <output>{panel === "mods" ? requestedMod?.name : ""}</output>;
-  }
-  try {
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <ModCollection>
-          <CommunityMods query="" />
-        </ModCollection>
-        <ReviewProbe />
-      </GTProvider>,
-    );
-    await screen.getByRole("button", { name: "Compact inbox", exact: true }).click();
-    const get = screen.getByRole("button", { name: "Get Compact inbox" });
-    await get.click();
-    await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
-    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
-    await screen.getByRole("button", { name: "Back to mods" }).click();
-    await get.click();
-    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(5));
-    await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
-    expect(screen.container.querySelector("output")?.textContent).toBe("");
-    await get.click();
-    await vi.waitFor(() =>
-      expect(screen.container.querySelector("output")?.textContent).toBe("Compact inbox"),
-    );
-    expect(source.mock.calls.map(([request]) => request.action)).toEqual([
-      "modDirectory",
-      "modDirectory",
-      "modDirectory",
-      "open",
-      "modDirectory",
-      "modDirectory",
-      "modDirectory",
-    ]);
-  } finally {
-    closeEditor(t3App.id);
-    await removeEditor(t3App);
-  }
+    .mockRejectedValueOnce(new Error("Listing changed"))
+    .mockResolvedValueOnce({ patch: entry.mod.patch });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModCollection>
+        <CommunityMods query="" />
+      </ModCollection>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Compact inbox", exact: true }).click();
+  const get = screen.getByRole("button", { name: "Get Compact inbox" });
+  await get.click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({ action: "apply", reviewedDigest: entry.digest }),
+  );
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await get.click();
+  await vi.waitFor(() =>
+    expect(source.mock.calls.map(([request]) => request)).toEqual([
+      { action: "modDirectory" },
+      { action: "apply", reviewedDigest: entry.digest },
+      { action: "apply", reviewedDigest: entry.digest },
+    ]),
+  );
 });
 
 it("keeps the offline retry button in view when another request fails", async () => {
