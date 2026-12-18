@@ -310,6 +310,7 @@ type Request = {
     | "dbeaverSourceSave"
     | "dbeaverSourceDiscard"
     | "dbeaverSourceRollback"
+    | "nativeExternalConsumeGhosttyDraft"
     | "nativeExternalStatus"
     | "nativeExternalInstall"
     | "nativeExternalLaunch"
@@ -499,6 +500,7 @@ type Reply = Partial<SourceStatus> & {
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
+  ghosttyPrompt?: string | null;
   nativeExternal?: NativeExternalAppStatus;
   capture?: AppViewCaptureReply;
   team?: TeamReply;

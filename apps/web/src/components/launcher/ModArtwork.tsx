@@ -150,6 +150,14 @@ const summaries = new Map([
     msg("Open photo and video folders as tiles and keep lists elsewhere."),
   ],
   [
+    "ghostty-fix-this-error",
+    msg("Select an error and press ⇧⌘I to ask Agent Native how to fix it."),
+  ],
+  [
+    "ghostty-natural-language-terminal",
+    msg("Press ⌘I to describe what you want and ask Agent Native for a shell command."),
+  ],
+  [
     "ghostty-assistant-handoff",
     msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
   ],
@@ -229,6 +237,8 @@ const nativeKeys = new Map([
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
+  ["ghostty:fix-this-error", "ghostty-fix-this-error"],
+  ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-comments"],
   ["zen:agent-split-view", "zen-agent-split-view"],

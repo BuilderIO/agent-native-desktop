@@ -869,7 +869,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("GPU-accelerated terminal rendering in a native macOS window"),
     msg("Native tabs, splits and quick terminal support"),
     msg("Isolated configuration separate from your personal Ghostty setup"),
-    msg("Reversible starter mods for scrollback handoff and comfort"),
+    msg("Ask for a shell command or help with a selected error"),
     msg("Prompt-driven config customization with one-click rollback"),
   ],
   "code-server": [
