@@ -201,7 +201,8 @@ it("shows short built-in names in My Apps, hides one and brings it back from Ins
     expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
     await screen.getByRole("searchbox", { name: "Search" }).fill("");
     await tile.click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Hide", exact: true }).click();
+    expect(screen.getByRole("menuitem", { name: /Uninstall/ }).query()).toBeNull();
+    await screen.getByRole("menuitem", { name: "Hide from My Apps", exact: true }).click();
     await expect.element(tile).not.toBeInTheDocument();
     await expect
       .element(screen.getByRole("heading", { name: "Add your first app to My Apps" }))

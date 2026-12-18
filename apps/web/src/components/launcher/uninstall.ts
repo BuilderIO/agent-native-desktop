@@ -149,7 +149,7 @@ export async function showAppMenu(
     [
       { id: "open", label: gt("Open") },
       { id: "share", label: gt("Share...") },
-      ...(actions.hide ? [{ id: "hide", label: gt("Hide") }] : []),
+      ...(actions.hide ? [{ id: "hide", label: gt("Hide from My Apps") }] : []),
       ...(actions.uninstall
         ? [{ id: "uninstall", label: gt("Uninstall..."), destructive: true, separatorBefore: true }]
         : []),
