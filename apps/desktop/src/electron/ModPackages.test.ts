@@ -118,6 +118,7 @@ it("allows hash-named earlier patches without changing the package digest and re
 it("validates Flagship Mod Pack 2 patches against their editor path policies", () => {
   for (const id of [
     "excalidraw-mermaid-import",
+    "excalidraw-agent-mentions",
     "openpencil-spacing-guides",
     "openslide-speaker-notes",
     "super-productivity-focus-bar",

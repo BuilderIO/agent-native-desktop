@@ -71,6 +71,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
   ),
+  "excalidraw-agent-mentions": msg(
+    "Drop a comment pin on any diagram and tag @Claude or @ChatGPT to redraw flows or add missing steps.",
+  ),
   "excalidraw-mermaid-import": msg(
     "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
   ),

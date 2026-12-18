@@ -295,6 +295,15 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
       },
       {
+        name: msg("Agent mentions"),
+        patchSha256: sourcePackages["excalidraw-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Drop a comment pin on any diagram and tag @Claude or @ChatGPT to redraw flows or add missing steps.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["excalidraw-agent-mentions"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
