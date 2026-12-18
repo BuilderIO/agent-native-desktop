@@ -176,6 +176,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openslide-loop-slides": msg(
     "Let a product demo repeat on a booth screen while the opening slides play only once.",
   ),
+  "openslide-speaker-teleprompter": msg(
+    "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
+  ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),

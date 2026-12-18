@@ -36,6 +36,7 @@
   "openslide/openslide-print-handouts": "3eabf2041a2ffba302062ef86bca20a12e8b41f5943870b5267ce851cf330891",
   "openslide/openslide-skip-slides": "aa3dba6315b1e808eaf6bbadddbcc75db74416b718e5deff25b14eee98e9f93f",
   "openslide/openslide-speaker-notes": "a045d3b113b880b07112a4c7618f418195aa417843cb3437476f1b4124eb86f3",
+  "openslide/openslide-speaker-teleprompter": "eb10116a9a518a496d2c222914b18ccd8c6a8c53b6398ff260e36e35f7cff649",
   "pdfcraft/pdfcraft-agent-mentions": "b51f174ac5741644f8f5ae6b2ea219522ac6ca291a6ccfe081f3b3205bbe2373",
   "pdfcraft/pdfcraft-find-blanks": "6fd4063ef927d130b091bf14568a0b7624e5dcc58081616ca913f93da58325ed",
   "pdfcraft/pdfcraft-ocr": "670151663bb576c0691b163e132d0b6378bedd6ca0027fc78c8ad72da384f0fa",

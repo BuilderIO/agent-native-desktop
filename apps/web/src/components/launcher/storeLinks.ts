@@ -119,6 +119,7 @@ const mods = new Map([
     "openslide-speaker-notes",
     "openslide-print-handouts",
     "openslide-loop-slides",
+    "openslide-speaker-teleprompter",
     "hyperframes-copy-chapters",
     "pdfcraft-find-blanks",
     "gridcraft-unpivot-columns",

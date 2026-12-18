@@ -12,6 +12,7 @@ import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.jso
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
 import openslidePrintHandouts from "../mods/openslide/openslide-print-handouts/mod.json" with { type: "json" };
 import openslideLoopSlides from "../mods/openslide/openslide-loop-slides/mod.json" with { type: "json" };
+import openslideSpeakerTeleprompter from "../mods/openslide/openslide-speaker-teleprompter/mod.json" with { type: "json" };
 import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
@@ -127,6 +128,10 @@ export const sourcePackages = {
   "openslide-loop-slides": {
     manifest: openslideLoopSlides,
     patchId: "c297769eb7f963de5212afd6a68eed5effa9eae3bf1d96846c7f22f734baa08a",
+  },
+  "openslide-speaker-teleprompter": {
+    manifest: openslideSpeakerTeleprompter,
+    patchId: "456607b88d56aed3cfa399808354701f02d0dbd1834fa7857d4f2b16501e0161",
   },
   "univer-agent-mentions": {
     manifest: univerAgentMentions,

@@ -132,6 +132,7 @@ it("round-trips public mod aliases and nested details", () => {
     "excalidraw-dark",
     "last-project",
     "opendaw-strip-silence",
+    "openslide-speaker-teleprompter",
     "openpencil-agent-mentions",
     "opencode-review",
     "photocraft-darkroom",
