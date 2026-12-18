@@ -18,6 +18,7 @@ const captures = [
   "photocraft-darkroom",
   "hyperframes-narration",
   "excalidraw-code",
+  "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "squoosh-batch",
   "squoosh-presets",
@@ -39,7 +40,12 @@ const supported = new Set<string>([
 
 // Most archived sets start with a stock QA control. Only show the mod in use.
 export function modScreenshots(id: string): readonly string[] {
-  if (id === "squoosh-presets" || id === "super-productivity-focus3") return modImages(id);
+  if (
+    id === "pdfcraft-agent-mentions" ||
+    id === "squoosh-presets" ||
+    id === "super-productivity-focus3"
+  )
+    return modImages(id);
   if (id === "rows") return [compactRows];
   if (id === "sidebar" || id === "inbox") {
     const frames = galleryImages("needs-you") ?? [];

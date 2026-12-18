@@ -34,6 +34,7 @@ export const isEditorMentionApp = (app: string) =>
   app === "photocraft" ||
   app === "posthog" ||
   app === "univer" ||
+  app === "pdfcraft" ||
   app === "openpencil" ||
   app === "openslide";
 export const isPosthogDiscussionThreadId = (threadId: string) =>

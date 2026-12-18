@@ -664,6 +664,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                   text:
                     app === "figcraft" ||
                     app === "photocraft" ||
+                    app === "pdfcraft" ||
                     app === "openpencil" ||
                     app === "univer" ||
                     app === "openslide"

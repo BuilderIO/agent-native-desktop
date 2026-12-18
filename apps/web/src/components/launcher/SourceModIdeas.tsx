@@ -135,6 +135,16 @@ const ideas = new Map(
         icon: ScanTextIcon,
         instructions: editorPatchIntents.pdfcraft,
       },
+      {
+        name: msg("Agent mentions"),
+        capture: "pdfcraft-agent-mentions" as const,
+        patchSha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any PDF comment to summarize clauses, flag risks, or draft redlines in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["pdfcraft-agent-mentions"].manifest.metadata.intent,
+      },
     ],
     hyperframes: [
       {

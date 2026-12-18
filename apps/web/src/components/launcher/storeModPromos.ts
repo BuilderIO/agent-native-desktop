@@ -136,6 +136,13 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "pdfcraft-agent-mentions",
+    appId: "pdfcraft",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
+  },
+  {
     id: "univer-agent-mentions",
     appId: "univer",
     name: msg("Agent mentions"),

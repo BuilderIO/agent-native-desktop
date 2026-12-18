@@ -82,6 +82,7 @@ const mods = new Map([
     "squoosh-crop-freely",
     "squoosh-choose-background",
     "excalidraw-mermaid-import",
+    "pdfcraft-agent-mentions",
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",
     "openpencil-stress-test-text",
