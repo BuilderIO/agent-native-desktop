@@ -32,7 +32,13 @@ import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
-import { importForInstall, sessionForThread } from "../launcher/installSession";
+import {
+  importForInstall,
+  isInstallThread,
+  sessionForThread,
+  matchesInstallRun,
+  hasQueuedInstall,
+} from "../launcher/installSession";
 import { acquireFromChat } from "../launcher/installChat";
 import {
   stageVerifiedLocalPreview,
@@ -179,7 +185,19 @@ export function WorkspaceAppAutomation({
                 : input.operation === undefined && peekWorkspaceAppView()?.appId !== input.app)
             )
               cancelWorkspaceAppRouting();
-            if (input.operation === "captureVisibleApp") {
+            const installThread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
+            if (
+              ((input.operation === "acquireApp" && input.action === "get") ||
+                (input.operation === "appControl" && input.action === "installMod") ||
+                input.operation === "importGithubApp") &&
+              !matchesInstallRun(installThread, input.installRunId)
+            ) {
+              response = {
+                status: "unavailable",
+                // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+                message: "This selection belongs to another turn.",
+              };
+            } else if (input.operation === "captureVisibleApp") {
               response = await captureVisibleApp(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "createContent") {
               response = await createVisibleContent(
@@ -257,20 +275,32 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "appControl") {
               // App state and controls belong to the app, not to a chat on screen, so a hidden or
               // background chat reaches them too.
-              const thread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
-              response = await (claimModTool(thread, input) ??
+              response = await (claimModTool(installThread, input) ??
                 appControl(input, {
                   threadId: request.threadId,
-                  threadKey: scopedThreadKey(thread),
+                  threadKey: scopedThreadKey(installThread),
                   installReviewed,
                 }));
+              if (
+                (input.action === "installMod" || input.action === "state") &&
+                response.status === "ok" &&
+                hasQueuedInstall(installThread)
+              )
+                response = {
+                  ...response,
+                  message:
+                    response.message +
+                    " More selections are queued. Give a brief update without asking what’s next.",
+                };
             } else if (input.operation === "acquireApp") {
               response = await acquireFromChat(
-                scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                installThread,
                 input.app,
                 input.action,
                 () => !disposed && isVisible(request.threadId),
               );
+              if (input.action === "get" && hasQueuedInstall(installThread))
+                response = { ...response, morePending: true };
             } else if (input.operation === "openRecentApp") {
               response =
                 isVisible(request.threadId) && environmentId
@@ -366,7 +396,7 @@ export function WorkspaceAppAutomation({
               }
             } else if (input.operation === "importGithubApp") {
               const origin = { environmentId, threadId: ThreadId.make(request.threadId) };
-              response = sessionForThread(origin)
+              response = isInstallThread(origin)
                 ? await importForInstall(origin, input.repo)
                 : isVisible(request.threadId)
                   ? await new Promise((settle) => {

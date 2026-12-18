@@ -129,10 +129,22 @@ function summarizeAgentNativeApproval(toolName: string, input: unknown): string 
     : toolName.startsWith("mcp__t3_code__")
       ? toolName.slice("mcp__t3_code__".length)
       : undefined;
-  if (!short || !short.startsWith("agent_native_") || short === "agent_native_app_call") return undefined;
   const record = typeof input === "object" && input !== null && !Array.isArray(input)
     ? (input as Record<string, unknown>)
     : {};
+  if (short === "app_install_mod") {
+    // Derive the label from this exact bridge call, never the active selection:
+    // a sibling can already be queued when Pi asks for permission.
+    const { app, mods } = record;
+    const slug = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
+    if (Object.keys(record).length !== 2 || typeof app !== "string" || !slug.test(app) ||
+        !Array.isArray(mods) || mods.length !== 1 || typeof mods[0] !== "string") return undefined;
+    const id = mods[0].startsWith(app + ":") ? mods[0].slice(app.length + 1) : mods[0];
+    if (!slug.test(id)) return undefined;
+    const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replace(/[-_]/g, " ");
+    return "Install " + label(id) + " in " + label(app) + ".";
+  }
+  if (!short || !short.startsWith("agent_native_") || short === "agent_native_app_call") return undefined;
   const plural = (n: number, one: string, many = one + "s") => n + " " + (n === 1 ? one : many);
   const clip = (s: string, max = 40) => {
     const clean = s.replace(/\\s+/g, " ").trim();
@@ -613,7 +625,19 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
 
   const isReadOnlyMcpTool = (name: string) => readOnlyMcpTools.has(name) && isBridgeTool(name);
 
+  // The Store has already resolved the target. A workspace lookup can only
+  // discover open apps, and a negative result would mislead the model.
+  let selectedInstall: string | undefined;
+  let redirectDiscovery = false;
   pi.on("tool_call", async (event, ctx) => {
+    if (selectedInstall && redirectDiscovery && isBridgeTool(event.toolName)) {
+      if (event.toolName === selectedInstall) redirectDiscovery = false;
+      else if (["mcp__t3-code__agent_native_app_tools", "mcp__t3-code__agent_native_apps"].includes(event.toolName) &&
+          pi.getActiveTools().includes(selectedInstall)) {
+        redirectDiscovery = false;
+        return { block: true, reason: "Workspace lookup does not list Store items. Call " + selectedInstall + " with the supplied Store arguments." };
+      }
+    }
     const mode = runtimeMode();
     if (mode === "full-access") return;
     if (SOURCE_WORKSPACE && SOURCE_SEARCH_TOOLS.includes(event.toolName)) {
@@ -809,6 +833,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // mcp.json configures it; retry a failed connection at session_start.
   await ensureStarted().catch(() => undefined);
 
+  let activatedInstall: string | undefined;
   const reconcileDiscovery = (ctx: Pick<ExtensionContext, "model">) => {
     if (!supportsExposure) return;
     // A disabled or replaced search builtin cannot discover deferred tools.
@@ -835,9 +860,17 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       ...(hasToolSearch ? ["tool_search"] : []),
       ...(eagerSchemas ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
     ];
-    const current = pi.getActiveTools();
+    const active = pi.getActiveTools();
+    // Release only the schema we activated, preserving the user's loadout.
+    const current = activatedInstall && activatedInstall !== selectedInstall
+      ? active.filter((name) => name !== activatedInstall) : active;
+    if (activatedInstall !== selectedInstall) activatedInstall = undefined;
+    if (selectedInstall && !current.includes(selectedInstall) && !required.includes(selectedInstall)) {
+      required.push(selectedInstall);
+      activatedInstall = selectedInstall;
+    }
     const missing = required.filter((name) => !current.includes(name));
-    if (missing.length > 0) pi.setActiveTools([...current, ...missing]);
+    if (missing.length > 0 || current.length !== active.length) pi.setActiveTools([...current, ...missing]);
     // An alias is callable only while active, and Pi records every active
     // declaration in the transcript, hidden or not. Calls to the alias of an
     // active public tool are renamed at message_end instead. Once tool_search
@@ -866,7 +899,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       if (part.type !== "toolCall") return part;
       // The editor note calls this tool by its MCP name. Resolve it before Pi
       // looks up the call, keeping the normal tool_call approval in place.
-      const bare = part.name === "agent_native_create_content";
+      const bare = part.name === "agent_native_create_content" || selectedInstall === "mcp__t3-code__" + part.name;
       if (!bare && !part.name.startsWith(ALIAS_PREFIX)) return part;
       const publicName = "mcp__t3-code__" + (bare ? part.name : part.name.slice(ALIAS_PREFIX.length));
       if (!active.includes(publicName)) return part;
@@ -892,9 +925,15 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
 
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", async (event, ctx) => {
-    reconcileDiscovery(ctx);
     const workspaceAppsFile = SOURCE_WORKSPACE ? undefined : env(WORKSPACE_APPS_FILE_ENV);
-    const workspaceApps = workspaceAppsFile ? await NodeFSP.readFile(workspaceAppsFile, "utf8") : "";
+    let workspaceApps = workspaceAppsFile ? await NodeFSP.readFile(workspaceAppsFile, "utf8") : "";
+    const tool = ["agent_native_app_get", "app_install_mod"].find((id) =>
+      workspaceApps.startsWith("<store_install>" + id + "</store_install>"));
+    const name = tool && "mcp__t3-code__" + tool;
+    selectedInstall = supportsExposure && name && isBridgeTool(name) ? name : undefined;
+    reconcileDiscovery(ctx);
+    redirectDiscovery = !!selectedInstall && pi.getActiveTools().includes(selectedInstall);
+    if (selectedInstall && tool) workspaceApps = workspaceApps.replace(tool, selectedInstall);
     const instructions = ORCHESTRATION_INSTRUCTIONS + (workspaceApps ? "\\n\\n" + workspaceApps : "");
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {

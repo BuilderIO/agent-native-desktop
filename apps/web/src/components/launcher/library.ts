@@ -1769,7 +1769,7 @@ async function runStoreInstall(
   }
   const readiness = { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() };
   openingForMods.set(id, readiness);
-  const started = ++selection;
+  ++selection;
   patch({
     getting: [...session.getting, id],
     cancelEditorGet: new Map(session.cancelEditorGet).set(id, install.cancel),
@@ -1790,12 +1790,20 @@ async function runStoreInstall(
         openingForMods.get(id) !== readiness
       )
         return { status: "declined" as const, detail: id };
+      // Opening the install thread itself restores its tab. Only changes
+      // after the tool begins should invalidate this presentation.
+      const started = selection;
       running = run(() => started === selection && install.current() && visible());
       const result = await running;
       running = undefined;
       declined = result.status === "declined" || install.signal.aborted;
       receipt =
         !declined && (result.status === "opened" || result.status === "superseded") && verified();
+      // Registration is independent of whether the guest could take focus.
+      // Give the calling agent the same evidence the install chip uses.
+      if (receipt) return { ...result, installed: true };
+      if (result.status === "opened")
+        return { status: "failed" as const, detail: installHints.unknown };
       return result;
     });
     complete = claimed && receipt && !install.signal.aborted && verified();
@@ -1838,6 +1846,7 @@ export function acquireWorkspace(
       if (!visible()) return { status: "superseded" as const, detail: app.displayName };
       if ((await open()) === false)
         return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
+      if (!visible()) return { status: "superseded" as const, detail: app.displayName };
       return { status: "opened" as const, detail: app.displayName, workspace: true };
     },
     () => isWorkspaceInstalled(app),

@@ -60,5 +60,6 @@ export async function acquireFromChat(
   if (!visible() || selection !== currentSelection() || visibleChatEditor() !== id)
     return superseded;
   const pane = document.querySelector(`[data-style-tab="${CSS.escape(id)}"]`);
-  return placed && pane?.clientWidth && pane.clientHeight ? result : { status: "failed" as const };
+  if (placed && pane?.clientWidth && pane.clientHeight) return result;
+  return "installed" in result && result.installed ? superseded : { status: "failed" as const };
 }
