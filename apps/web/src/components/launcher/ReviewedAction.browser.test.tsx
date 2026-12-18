@@ -347,3 +347,21 @@ it("opens the same Store conversation after a reviewed mod finishes and its row 
   await screen.getByRole("button", { name: "View chat" }).click();
   expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, true);
 });
+
+it("keeps the sidebar open and links the mod conversation during and after Get", async () => {
+  openModChat.mockClear();
+  const item = { ...base, id: "excalidraw:sidebar-progress", installChat: true };
+  trackModInstall(item.appId, item.id, Promise.resolve(chat), new AbortController().signal);
+  await using screen = await render(sidebar(item, 320));
+  const progress = screen.getByRole("button", { name: "View progress" });
+  await expect.element(progress).toBeVisible();
+  expect(openModChat).not.toHaveBeenCalled();
+  await progress.click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, true);
+  await screen.rerender(sidebar({ ...item, installed: true, phase: "installed" }, 320));
+  const card = screen.getByRole("article").element();
+  expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  await screen.getByRole("button", { name: "View chat" }).click();
+  expect(openModChat).toHaveBeenCalledTimes(2);
+  expect(openModChat).toHaveBeenLastCalledWith(screen.router, chat, true);
+});

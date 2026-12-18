@@ -1329,7 +1329,7 @@ it("keeps a restored host-owned Update with missing history available for manual
   }
 });
 
-it.each(["final", "publishing", "unconfirmed", "wrong-target"] as const)(
+it.each(["final", "publishing", "unconfirmed", "wrong-target", "activated"] as const)(
   "tracks Get cancellation by attempt while a sibling builds (%s)",
   async (outcome) => {
     const mod = { ...row("excalidraw", "slides-" + outcome), canBatch: true };
@@ -1376,7 +1376,9 @@ it.each(["final", "publishing", "unconfirmed", "wrong-target"] as const)(
                   phase: "cancelled",
                   ...(outcome === "wrong-target" && { requestedId: sibling.id }),
                 },
-                ...(outcome !== "unconfirmed" && { finalCancellation: true }),
+                ...((outcome === "final" || outcome === "wrong-target") && {
+                  finalCancellation: true,
+                }),
               };
         const delayed = reply();
         await release.promise;
@@ -1437,7 +1439,11 @@ it.each(["final", "publishing", "unconfirmed", "wrong-target"] as const)(
         ...mod,
         installed: true,
         phase: "installed",
-        attempt: { ...current.attempt!, requestedId: mod.id, phase: "committed" },
+        attempt: {
+          ...current.attempt!,
+          requestedId: mod.id,
+          phase: outcome === "activated" ? "activated" : "committed",
+        },
       };
       await snapshot().refresh();
       await Promise.all(work);

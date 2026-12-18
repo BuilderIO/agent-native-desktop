@@ -1,5 +1,3 @@
-import { selectedWorkspaceAppKey } from "@agent-native/shell";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
 import {
   EnvironmentId,
@@ -11,12 +9,8 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { readPrimaryEnvironmentId } from "~/state/environments";
-import { showThreadTab, threadSelection } from "~/launcherThreadTabs";
-import { isEditableFocused } from "~/lib/editableFocus";
 import { modLoadOutcome } from "./modLoad";
 import { startModInstall } from "./modInstall";
-import { openModChat } from "./modAppChat";
 import { requestConnectAi } from "~/lib/connectAi";
 import {
   acquireForMod,
@@ -613,18 +607,6 @@ export function enqueueGet(input: GetInput) {
   if (existing && pending(existing)) return existing.done;
   const inApp = input.appId === appId && activeEditor() === appId;
   const origin = inApp ? captureAgentChatOrigin(appId) : null;
-  const location = input.router.state?.location;
-  const editor = activeEditor();
-  const sourceThread = threadSelection.current;
-  const sourceApp = selectedWorkspaceAppKey();
-  const fresh = !input.appId || (!sourceThread && !sourceApp && inApp);
-  const environment = origin
-    ? parseScopedThreadKey(origin.from)?.environmentId
-    : fresh
-      ? readPrimaryEnvironmentId()
-      : null;
-  const focus = typeof document === "undefined" ? null : document.activeElement;
-  const surface = focus?.closest("main");
   // The opening tab may still be resolving its thread when the user retries
   // from the Store. Keep its exact job, even after setup has been dismissed.
   // Cancelled attempts can still be draining and always need a new identity.
@@ -671,41 +653,6 @@ export function enqueueGet(input: GetInput) {
   entries.set(id, entry);
   active.add(entry);
   recordBatchItem(appId, item, "pending");
-  const currentView = () => {
-    if (
-      readPrimaryEnvironmentId() !== environment ||
-      activeEditor() !== editor ||
-      input.router.state?.location !== location ||
-      surface?.isConnected === false
-    )
-      return false;
-    if (origin) {
-      if (!inApp || captureAgentChatOrigin(appId)?.from !== origin.from) return false;
-    } else if (
-      !fresh ||
-      threadSelection.current !== sourceThread ||
-      selectedWorkspaceAppKey() !== sourceApp
-    )
-      return false;
-    if (typeof document === "undefined") return true;
-    if (document.hidden || isEditableFocused()) return false;
-    const active = document.activeElement;
-    if (active === document.body || active === focus) return true;
-    // The pending row replaces Get and focus can land on the next mod for this app.
-    return (
-      !focus?.isConnected &&
-      focus?.getAttribute("data-mod-get-app") === appId &&
-      active?.getAttribute("data-mod-get-app") === appId &&
-      !!surface?.contains(active)
-    );
-  };
-  const reveal = (thread: ScopedThreadRef) => {
-    if (thread.environmentId !== environment || !currentView()) return;
-    // A fresh editor has no strip to copy. Keep its canvas beside the first conversation.
-    if (!origin && (inApp || !input.appId))
-      showThreadTab(scopedThreadKey(thread), `editor:${appId}`, true);
-    return openModChat(input.router, thread).catch(() => {});
-  };
   function bind(
     thread: ScopedThreadRef,
     asked: boolean,
@@ -733,9 +680,6 @@ export function enqueueGet(input: GetInput) {
       ...(repairRequestId && { repair: { phase: "repairing" as const } }),
     }));
     notify();
-    // Watch the first repair only while the originating app is still in front.
-    // A follow-up in the same chat must never reopen a tab the person left.
-    if (firstTurn && !sibling && !input.background && !entry.session) return reveal(thread);
   }
   // Keep the legacy cold checkout optimization. Warm overlap requires explicit
   // host support for per-item outcomes and cancellation within a shared build.
@@ -752,7 +696,7 @@ export function enqueueGet(input: GetInput) {
     };
     entry.session = startModInstall(appId, id, item.name, input.router, {
       fromEditor: inApp,
-      current: currentView,
+      sourceMod: true,
       cancel,
       signal,
     });
@@ -796,10 +740,6 @@ export function enqueueGet(input: GetInput) {
       if (session.signal.aborted) controller.abort();
       signal.throwIfAborted();
       if (!reply) throw new RepairError({ kind: "stopped" });
-      reply(
-        "ok",
-        "Installation queued. Check app_get_state for this mod before reporting success.",
-      );
     }
     if (
       !session &&
@@ -950,7 +890,7 @@ export function enqueueGet(input: GetInput) {
     const installSelection = async () => {
       for (const member of selected)
         modJobStore.patch(member.jobId, (j) => ({ ...j, repair: { phase: "repairing" } }));
-      if (session && !(await session.turn)) throw new RepairError({ kind: "stopped" });
+      if (session && !(await session.continueInChat())) throw new RepairError({ kind: "stopped" });
       combined.throwIfAborted();
       const liveHost =
         session || input.update?.thread ? { ...host, config: host.currentConfig() } : host;
@@ -1046,7 +986,12 @@ export function enqueueGet(input: GetInput) {
       )
         throw error;
       fail(entry);
-      if (!entry.chat || !(await session.turn) || signal.aborted || entries.get(id) !== entry)
+      if (
+        !entry.chat ||
+        !(await session.continueInChat()) ||
+        signal.aborted ||
+        entries.get(id) !== entry
+      )
         throw error;
       const thread = entry.chat;
       const job = modJobStore.get(entry.jobId);
@@ -1075,7 +1020,8 @@ export function enqueueGet(input: GetInput) {
     })
     .then(
       async () => {
-        if (session) entry.reload = (await modLoadOutcome(appId, id)) === "reload";
+        if (session)
+          entry.reload = (await modLoadOutcome(appId, id).catch(() => "reload")) === "reload";
         if (entries.get(id) !== entry) return;
         entries.delete(id);
         recordBatchItem(appId, item, "installed");
