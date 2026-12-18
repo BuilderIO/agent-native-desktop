@@ -109,6 +109,24 @@ describe("DesktopPreReadyPlatform", () => {
     },
   );
 
+  it.effect("preserves an explicit Linux --password-store=basic switch", () => {
+    hasSwitchMock.mockImplementation((name: string) => name === "password-store");
+    getSwitchValueMock.mockImplementation((name: string) =>
+      name === "password-store" ? "basic" : "",
+    );
+    readFileSyncMock.mockReturnValue('{"linuxPasswordStore":"gnome-libsecret"}');
+
+    return Effect.gen(function* () {
+      const options = yield* DesktopPreReadyPlatform.make;
+      assert.equal(options.linux?.passwordStore, "gnome-libsecret");
+      assert.equal(options.linuxPasswordStoreCommandLine, "basic");
+      assert.isFalse(appendSwitchMock.mock.calls.some(([name]) => name === "password-store"));
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.HomeDirectory, "/isolated"),
+    );
+  });
+
   it.effect("persists Linux scaling synchronously across relaunches and settings rewrites", () => {
     vi.stubEnv("T3CODE_HOME", "/isolated");
     vi.stubEnv("VITE_DEV_SERVER_URL", "");
