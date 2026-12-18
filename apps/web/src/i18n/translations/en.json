@@ -15599,5 +15599,13 @@
   "f82dbf0118f157a4": "Split headings",
   "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading.",
   "2b1fe78366a1dcf1": "Keep latest",
-  "03b4bbbf7a7ffaef": "Keep the newest row for each ID and save older rows for reference."
+  "03b4bbbf7a7ffaef": "Keep the newest row for each ID and save older rows for reference.",
+  "b1937124b8760fe0": "Estimate pacing",
+  "2b87a62c6a343f11": "Spot slides whose speaker notes take longer to read than the time you set.",
+  "6a4be0c803d244a3": "Flag overflow",
+  "2a25c3b10e128d0b": "Jump to text boxes that still spill past their edges after auto-fit.",
+  "b72d7b1fd12c90f8": "Find repeats",
+  "56396501aeb680b9": "Jump between copies of the same paragraph in your document.",
+  "fc78e03ff9cd11d1": "Check acronyms",
+  "79ea2329a2e5f67c": "Find acronyms used before you spell them out."
 }

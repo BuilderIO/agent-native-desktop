@@ -15592,5 +15592,13 @@
   "f82dbf0118f157a4": "Séparer par titre",
   "fc198bbd36bf1d09": "Vérifiez et créez une note liée pour chaque titre Markdown.",
   "2b1fe78366a1dcf1": "Garder la plus récente",
-  "03b4bbbf7a7ffaef": "Conservez la ligne la plus récente de chaque identifiant et gardez les anciennes lignes pour référence."
+  "03b4bbbf7a7ffaef": "Conservez la ligne la plus récente de chaque identifiant et gardez les anciennes lignes pour référence.",
+  "b1937124b8760fe0": "Estimer la durée",
+  "2b87a62c6a343f11": "Repérez les diapositives dont la lecture des notes dépasse le temps prévu.",
+  "6a4be0c803d244a3": "Signaler les débordements",
+  "2a25c3b10e128d0b": "Accédez aux zones de texte dont le contenu déborde malgré l’ajustement automatique.",
+  "b72d7b1fd12c90f8": "Repérer les doublons",
+  "56396501aeb680b9": "Passez d’une occurrence à l’autre d’un même paragraphe dans le document.",
+  "fc78e03ff9cd11d1": "Vérifier les sigles",
+  "79ea2329a2e5f67c": "Repérez les sigles utilisés avant leur première définition."
 }

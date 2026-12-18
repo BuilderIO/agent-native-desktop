@@ -15588,5 +15588,13 @@
   "f82dbf0118f157a4": "Dividir por encabezados",
   "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown.",
   "2b1fe78366a1dcf1": "Conservar la más reciente",
-  "03b4bbbf7a7ffaef": "Conserva la fila más reciente de cada ID y guarda las anteriores como referencia."
+  "03b4bbbf7a7ffaef": "Conserva la fila más reciente de cada ID y guarda las anteriores como referencia.",
+  "b1937124b8760fe0": "Estimar duración",
+  "2b87a62c6a343f11": "Detecta las diapositivas cuyas notas del orador tardan más en leerse que el tiempo asignado.",
+  "6a4be0c803d244a3": "Marcar desbordes",
+  "2a25c3b10e128d0b": "Ve a los cuadros de texto que siguen desbordándose después del ajuste automático.",
+  "b72d7b1fd12c90f8": "Buscar repeticiones",
+  "56396501aeb680b9": "Salta entre las copias de un mismo párrafo del documento.",
+  "fc78e03ff9cd11d1": "Revisar siglas",
+  "79ea2329a2e5f67c": "Encuentra siglas que usas antes de explicar su significado."
 }

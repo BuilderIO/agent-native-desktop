@@ -38,7 +38,7 @@ export const drawingCapabilities = {
 
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
-  readonly id: "figcraft" | "photocraft" | "pdfcraft" | "gridcraft";
+  readonly id: "figcraft" | "photocraft" | "pdfcraft" | "gridcraft" | "deckcraft" | "wordcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -463,6 +463,56 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "rust-trunk",
+    id: "deckcraft",
+    name: "DeckCraft",
+    source: "https://github.com/storytold/deckcraft",
+    version: "0.20.0",
+    revision: "99f845c691382f9d6e38d224cd19b617ac49096d",
+    reviewedPatchSha256: sourcePackages["deckcraft-estimate-pacing"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["deckcraft-flag-overflow"].manifest.title,
+        description: sourcePackages["deckcraft-flag-overflow"].manifest.description,
+        sha256: sourcePackages["deckcraft-flag-overflow"].patchId,
+      },
+    ],
+    webDir: "apps/deckcraft-web",
+    cargoBin: "deckcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "37827adc41fd165f9a9234ac40f94dbad353aa69",
+    canvasId: "deckcraft_canvas",
+    editableRoots: ["apps/deckcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "wordcraft",
+    name: "WordCraft",
+    source: "https://github.com/storytold/wordcraft",
+    version: "0.21.0",
+    revision: "261c6192c03d90fe6de6ca2ccd4beae37f865159",
+    reviewedPatchSha256: sourcePackages["wordcraft-find-repeats"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["wordcraft-check-acronyms"].manifest.title,
+        description: sourcePackages["wordcraft-check-acronyms"].manifest.description,
+        sha256: sourcePackages["wordcraft-check-acronyms"].patchId,
+      },
+    ],
+    webDir: "apps/wordcraft-web",
+    cargoBin: "wordcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "wordcraft_canvas",
+    editableRoots: ["apps/wordcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
     id: "gridcraft",
     name: "GridCraft",
     source: "https://github.com/storytold/gridcraft",
@@ -871,6 +921,8 @@ export const editorPatchIntents = {
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
+  deckcraft: sourcePackages["deckcraft-estimate-pacing"].manifest.metadata.intent,
+  wordcraft: sourcePackages["wordcraft-find-repeats"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,

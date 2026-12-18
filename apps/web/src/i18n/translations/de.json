@@ -15594,5 +15594,13 @@
   "f82dbf0118f157a4": "Nach Überschriften aufteilen",
   "fc198bbd36bf1d09": "Für jede Markdown-Überschrift eine verknüpfte Notiz prüfen und erstellen.",
   "2b1fe78366a1dcf1": "Neueste behalten",
-  "03b4bbbf7a7ffaef": "Behalte die neueste Zeile pro ID und speichere ältere Zeilen zum Nachschlagen."
+  "03b4bbbf7a7ffaef": "Behalte die neueste Zeile pro ID und speichere ältere Zeilen zum Nachschlagen.",
+  "b1937124b8760fe0": "Redezeit schätzen",
+  "2b87a62c6a343f11": "Finde Folien, deren Vortragsnotizen beim Vorlesen mehr Zeit als vorgesehen brauchen.",
+  "6a4be0c803d244a3": "Textüberlauf markieren",
+  "2a25c3b10e128d0b": "Springe zu Textfeldern, deren Text trotz automatischer Anpassung über den Rand hinausragt.",
+  "b72d7b1fd12c90f8": "Wiederholungen finden",
+  "56396501aeb680b9": "Springe zwischen identischen Absätzen in deinem Dokument.",
+  "fc78e03ff9cd11d1": "Akronyme prüfen",
+  "79ea2329a2e5f67c": "Finde Akronyme, die du vor ihrer ersten Erklärung verwendest."
 }
