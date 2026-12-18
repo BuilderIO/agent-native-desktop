@@ -1,10 +1,10 @@
+import { ManagedAppMenu } from "./ManagedAppMenu";
+import type { HistorySlot } from "./historySlot";
 import { useGT } from "gt-react";
-import { EllipsisIcon, PanelLeftIcon, RotateCcwIcon } from "lucide-react";
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { PanelLeftIcon, RotateCcwIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { MenuItem, MenuSeparator } from "../ui/menu";
 import { setEditor, toggleEditorChat, useLibrary } from "./library";
 import { localWebEdit, localWebEditWorkspace, type LocalWebEditState } from "./localWebClient";
 import { useSourceChat } from "./useSourceChat";
@@ -14,14 +14,14 @@ import { useSourceChat } from "./useSourceChat";
 export function LocalWebEditMenu({
   appId,
   name,
-  visible,
-  actionsHost,
+  history,
+  storeActions,
   reload,
 }: {
   readonly appId: string;
   readonly name: string;
-  readonly visible: boolean;
-  readonly actionsHost: HTMLDivElement | null;
+  readonly history: HistorySlot | null;
+  readonly storeActions: ReactNode;
   readonly reload: () => Promise<void>;
 }) {
   const gt = useGT();
@@ -31,19 +31,6 @@ export function LocalWebEditMenu({
   const [state, setState] = useState<LocalWebEditState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the app's saved change state from the desktop host when its tab is shown.
-  useEffect(() => {
-    if (!visible) return;
-    let live = true;
-    void localWebEdit(appId, "Status").then(
-      (next) => live && setState(next),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [appId, visible]);
 
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -79,60 +66,56 @@ export function LocalWebEditMenu({
   }
 
   return (
-    visible &&
-    actionsHost &&
-    createPortal(
-      <>
-        {error ? (
-          <p role="alert" className="px-2 text-xs text-destructive">
-            {error}
-          </p>
-        ) : null}
-        <Menu
-          onOpenChange={(open) => {
-            if (open) void localWebEdit(appId, "Status").then(setState, () => {});
-          }}
-        >
-          <MenuTrigger
-            disabled={busy}
-            render={<Button size="icon-sm" variant="ghost" aria-label={gt("App options")} />}
-          >
-            <EllipsisIcon />
-          </MenuTrigger>
-          <MenuPopup align="end" width="content">
-            <MenuItem onClick={() => void run(edit, gt("Could not open the app workspace."))}>
-              <PanelLeftIcon />
-              {attached ? gt("Hide chat") : gt("Edit with agent")}
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem
-              disabled={!state?.changed}
-              onClick={() =>
-                void step(
-                  "Discard",
-                  gt("Couldn’t finish this step. Try again or review your changes."),
-                )
-              }
-            >
-              <RotateCcwIcon />
-              {gt("Discard changes")}
-            </MenuItem>
-            <MenuItem
-              disabled={!state?.canUndo || state.changed}
-              onClick={() =>
-                void step(
-                  "Rollback",
-                  gt("Save or discard your changes before restoring the previous version."),
-                )
-              }
-            >
-              <RotateCcwIcon />
-              {gt("Undo last save")}
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
-      </>,
-      actionsHost,
-    )
+    <>
+      {error ? (
+        <p role="alert" className="px-2 text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <ManagedAppMenu
+        appId={appId}
+        history={history}
+        storeActions={storeActions}
+        editing={{
+          busy,
+          onOpen: () => {
+            void localWebEdit(appId, "Status").then(setState, () => setState(null));
+          },
+          items: (
+            <>
+              <MenuItem onClick={() => void run(edit, gt("Could not open the app workspace."))}>
+                <PanelLeftIcon />
+                {attached ? gt("Hide chat") : gt("Edit with agent")}
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                disabled={!state?.changed}
+                onClick={() =>
+                  void step(
+                    "Discard",
+                    gt("Couldn’t finish this step. Try again or review your changes."),
+                  )
+                }
+              >
+                <RotateCcwIcon />
+                {gt("Discard changes")}
+              </MenuItem>
+              <MenuItem
+                disabled={!state?.canUndo || state.changed}
+                onClick={() =>
+                  void step(
+                    "Rollback",
+                    gt("Save or discard your changes before restoring the previous version."),
+                  )
+                }
+              >
+                <RotateCcwIcon />
+                {gt("Undo last save")}
+              </MenuItem>
+            </>
+          ),
+        }}
+      />
+    </>
   );
 }
