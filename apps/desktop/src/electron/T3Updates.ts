@@ -15,16 +15,60 @@ interface Status {
 }
 const release = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-nightly\.\d{8}\.\d{1,12})?$/;
 
-async function upstream(currentVersion: string) {
-  const allowPrerelease = currentVersion.includes("-");
+async function github(url: string) {
   // @effect-diagnostics-next-line globalFetch:off -- Public metadata only, independent of Electron's session.
-  const response = await fetch(t3Guest.releases, {
+  const response = await fetch(url, {
     credentials: "omit",
     redirect: "error",
     signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok) throw new Error(`T3 release check failed (${response.status}).`);
-  const releases: unknown = await response.json();
+  return response.json() as Promise<unknown>;
+}
+
+// The verified client can include fixes after the tag. Never downgrade it to the tag or
+// run a newer checkout's build scripts against an unverified native runtime.
+async function verifyStable(currentVersion: string) {
+  const api = new URL(t3Guest.releases);
+  api.pathname += "/latest";
+  api.search = "";
+  const latest = await github(api.href);
+  if (
+    !latest ||
+    typeof latest !== "object" ||
+    !("draft" in latest) ||
+    latest.draft !== false ||
+    !("prerelease" in latest) ||
+    latest.prerelease !== false ||
+    !("tag_name" in latest) ||
+    typeof latest.tag_name !== "string" ||
+    !/^v\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(latest.tag_name)
+  )
+    throw new Error("Could not verify the latest stable T3 release.");
+  if (latest.tag_name !== "v" + currentVersion)
+    throw new Error(
+      "Latest stable T3 " +
+        latest.tag_name +
+        " does not match this Desktop's verified runtime. No source changes were made.",
+    );
+  const comparison = new URL("../compare/" + latest.tag_name + "..." + t3Guest.revision, api);
+  comparison.searchParams.set("per_page", "1");
+  const result = await github(comparison.href);
+  if (
+    !result ||
+    typeof result !== "object" ||
+    !("status" in result) ||
+    (result.status !== "identical" && result.status !== "ahead")
+  )
+    throw new Error(
+      "Could not verify that the pinned T3 source includes the latest stable release.",
+    );
+  return currentVersion;
+}
+
+async function upstream(currentVersion: string) {
+  const allowPrerelease = currentVersion.includes("-");
+  const releases = await github(t3Guest.releases);
   let newest: string | undefined;
   let skippedNightly = false;
   if (Array.isArray(releases)) {
@@ -152,6 +196,7 @@ export function createT3Updates(root: string, clock = Date.now, currentVersion: 
     },
     status: () => state.then(snapshot),
     check,
+    verifyStable: () => verifyStable(currentVersion),
     async setSchedule(schedule: Schedule) {
       if (typeof schedule !== "string" || !Object.hasOwn(intervals, schedule))
         throw new Error("Invalid T3 update schedule.");

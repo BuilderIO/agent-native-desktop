@@ -664,6 +664,7 @@ export function createReviewedInstaller(driver: {
     return status();
   }
   return {
+    status,
     handle,
     claimDiagnosis,
     async removeApp(appId: string, remove: () => Promise<void>) {

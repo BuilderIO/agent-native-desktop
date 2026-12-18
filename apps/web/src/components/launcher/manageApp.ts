@@ -9,7 +9,7 @@ import {
   downloadLocalUpdate,
   installLocalUpdate,
 } from "../sidebar/SidebarUpdatePill";
-import { hasT3, hasT3Shortcut, source, type SourceStatus } from "./sourceClient";
+import { hasT3, hasT3Shortcut, productionBuild, source, type SourceStatus } from "./sourceClient";
 import { runT3Update } from "./t3Update";
 
 type Request = Pick<typeof AppManageRequest.Type, "target" | "action">;
@@ -17,6 +17,13 @@ type Result = typeof AppManageResult.Type;
 
 // Tool results are read by the agent, not shown in the UI; the dialogs reuse the buttons' own text.
 const say = {
+  replayed: "Rebuilt T3 from verified upstream source with the saved changes.",
+  modsUnavailable: "Could not read installed T3 mods.",
+  modsCurrent: "No compatible updates found for the installed T3 Store mods. Nothing was rebuilt.",
+  useUpdate: "Use update for saved T3 changes.",
+  unverified: "Could not verify the latest stable T3 source.",
+  noChanges: "No saved T3 changes to rebuild.",
+  needsUpdate: "Update T3 with its saved changes before rebuilding.",
   unsupported: "This desktop cannot do that here.",
   noMacApp: "T3 (Custom) is not installed as a Mac app. Use action install.",
   macReady: "T3 (Custom) is installed and on your latest saved edition.",
@@ -86,6 +93,9 @@ async function macApp({ action }: Request): Promise<Result> {
     };
   // Report what the app is now, not what it was before the call.
   const after = await source({ action: "standaloneStatus" });
+  if (!after.enabled) return { status: "failed", installed: false, message: say.noMacApp };
+  if (after.reopenBlocked)
+    return { status: "busy", installed: true, reopenBlocked: true, message: say.queued };
   const stale = after.updatePending === true;
   return {
     status: "ok",
@@ -127,34 +137,7 @@ async function t3Edition({ action }: Request): Promise<Result> {
     };
   if (status.updating || status.building || status.previewing || status.preview)
     return { status: "busy", ...snapshot, message: say.t3Busy };
-  if (status.updatePending) {
-    const outcome = await runT3Update(
-      m(
-        msg("Update {appName} and replay your mods? This restarts the open app.", {
-          appName: T3_APP_NAME,
-        }),
-      ),
-    );
-    if (outcome.declined) return { status: "declined", ...snapshot, message: say.t3Declined };
-    // The upgrade's own status is the truth: the pre-upgrade snapshot is stale by now.
-    const fresh = outcome.status ? t3Snapshot(outcome.status, snapshot.version) : snapshot;
-    if (
-      outcome.failed ||
-      !outcome.status ||
-      outcome.status.updatePending ||
-      outcome.status.updateError
-    )
-      return {
-        status: "failed",
-        ...fresh,
-        message: outcome.status?.updateError ?? say.t3Failed,
-      };
-    return {
-      status: "ok",
-      ...fresh,
-      message: fresh.updateReady ? say.t3DoneReopen : say.t3Done,
-    };
-  }
+  if (status.updatePending) return replayT3(snapshot);
   if (status.reopenRequired) {
     const result = await source({ action: "reopenT3" });
     if (result.reopenBlocked)
@@ -162,6 +145,169 @@ async function t3Edition({ action }: Request): Promise<Result> {
     return { status: "ok", ...snapshot, updateReady: false, message: say.t3Reopened };
   }
   return { status: "ok", ...snapshot, message: say.t3Current + upstream };
+}
+
+async function replayT3(
+  snapshot: ReturnType<typeof t3Snapshot>,
+  requireBuild = false,
+): Promise<Result> {
+  const outcome = await runT3Update(
+    m(
+      msg("Update {appName} and replay your mods? This restarts the open app.", {
+        appName: T3_APP_NAME,
+      }),
+    ),
+  );
+  if (outcome.declined) return { status: "declined", ...snapshot, message: say.t3Declined };
+  // The upgrade's own status is the truth: the pre-upgrade snapshot is stale by now.
+  const fresh = outcome.status ? t3Snapshot(outcome.status, snapshot.version) : snapshot;
+  if (
+    outcome.failed ||
+    !outcome.status ||
+    (requireBuild && (!outcome.status.applied || !outcome.status.saved)) ||
+    outcome.status.updatePending ||
+    outcome.status.updateError
+  )
+    return {
+      status: "failed",
+      ...fresh,
+      message: outcome.status?.updateError ?? say.t3Failed,
+    };
+  return {
+    status: "ok",
+    ...fresh,
+    message: fresh.updateReady ? say.t3DoneReopen : requireBuild ? say.replayed : say.t3Done,
+  };
+}
+
+async function t3Mods(action: Request["action"]): Promise<Result> {
+  const { reviewedStatus } = await source({ action: "reviewedList" });
+  if (!reviewedStatus || reviewedStatus.error)
+    return { status: "failed", message: say.modsUnavailable };
+  const installed = reviewedStatus.items.filter((row) => row.appId === "t3" && row.installed);
+  const pending = installed.filter((row) => row.updateAvailable);
+  if (reviewedStatus.items.some((row) => row.appId === "t3" && row.attempt?.phase === "pending"))
+    return { status: "busy", message: say.t3Busy };
+  if (!pending.length || action !== "update")
+    return {
+      status: "ok",
+      updateAvailable: pending.length > 0,
+      message: pending.length
+        ? "Available T3 mod updates: " + pending.map((row) => row.name).join(", ")
+        : say.modsCurrent,
+    };
+  const updated: string[] = [];
+  for (const row of pending) {
+    const { reviewedStatus: after } = await source({
+      action: "reviewedUpdate",
+      ids: [row.id],
+      waitForCommit: true,
+    });
+    const result = after?.items.find(
+      (item) =>
+        item.appId === "t3" &&
+        item.attempt?.operation === "update" &&
+        item.attempt.requestedId === row.id,
+    );
+    if (
+      !result?.installed ||
+      result.updateAvailable ||
+      (result.attempt?.phase !== "committed" && result.attempt?.phase !== "activated")
+    )
+      return {
+        status: "failed",
+        message: [
+          updated.length ? "Updated " + updated.join(", ") + "." : "",
+          "Could not update " + row.name + ".",
+          result?.failure?.kind === "conflict"
+            ? "The changes conflict with the saved edition."
+            : "No completed replacement was verified.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      };
+    updated.push(row.name);
+  }
+  return {
+    status: "ok",
+    updateAvailable: false,
+    message:
+      "Updated T3 mods: " +
+      updated.join(", ") +
+      ". If a separate saved rebuild was requested, run t3_build now.",
+  };
+}
+
+async function savedBuild(message: string): Promise<Result> {
+  if (!hasT3Shortcut) return { status: "ok", message };
+  const mac = await source({ action: "standaloneStatus" });
+  if (mac.reopenBlocked)
+    return {
+      status: "busy",
+      installed: true,
+      reopenBlocked: true,
+      message: message + " " + say.queued,
+    };
+  if (!mac.enabled)
+    return { status: "ok", installed: false, message: message + " " + say.noMacApp };
+  if (mac.updatePending !== false)
+    return {
+      status: "failed",
+      installed: true,
+      updateAvailable: true,
+      message: message + " " + say.macStillStale,
+    };
+  return {
+    status: "ok",
+    installed: true,
+    updateAvailable: false,
+    message: message + " " + say.macReady,
+  };
+}
+
+async function customT3(request: Request): Promise<Result> {
+  if (!hasT3) return { status: "unavailable", message: say.unsupported };
+  const { action, target } = request;
+  if (action === "install") return { status: "unavailable", message: say.useUpdate };
+  if (target === "t3_mods") return t3Mods(action);
+  const upstream = target === "t3_upstream";
+  const verified =
+    upstream && action !== "status" ? await source({ action: "verifyT3Stable" }) : undefined;
+  if (verified && !verified.version) return { status: "failed", message: say.unverified };
+  const status = await source({ action: "status" });
+  if (status.building || status.updating || status.preview || status.previewing)
+    return { status: "busy", message: say.t3Busy };
+  if (!status.saved) return { status: "unavailable", message: say.noChanges };
+  if (action !== "update")
+    return {
+      status: "ok",
+      ...t3Snapshot(status, verified?.version),
+      message:
+        (verified ? "Verified the source for stable T3 " + verified.version + ". " : "") +
+        (status.updatePending
+          ? "The saved edition needs an update."
+          : "A saved T3 edition is available.") +
+        " Nothing was rebuilt.",
+    };
+  if (status.updatePending) {
+    if (!upstream)
+      return {
+        status: "unavailable",
+        message: say.needsUpdate,
+      };
+    const result = await replayT3(t3Snapshot(status, verified?.version), true);
+    if (result.status !== "ok" || result.updateReady || result.updateAvailable) return result;
+    return savedBuild(result.message);
+  }
+  const build = await productionBuild("t3", "status");
+  if (build.building) return { status: "busy", message: say.t3Busy };
+  if (!build.rebuildable) return { status: "unavailable", message: say.noChanges };
+  await productionBuild("t3", "rebuild");
+  return savedBuild(
+    verified
+      ? "Rebuilt saved changes on verified source including stable T3 " + verified.version + "."
+      : "Rebuilt the saved T3 edition.",
+  );
 }
 
 async function desktop({ action }: Request): Promise<Result> {
@@ -235,6 +381,12 @@ async function desktop({ action }: Request): Promise<Result> {
 /** The Mac app, T3 edition and Desktop update buttons, run for the agent with their own dialogs. */
 export async function manageApp(request: Request): Promise<Result> {
   try {
+    if (
+      request.target === "t3_build" ||
+      request.target === "t3_upstream" ||
+      request.target === "t3_mods"
+    )
+      return await customT3(request);
     return await (request.target === "mac_app"
       ? macApp(request)
       : request.target === "t3"

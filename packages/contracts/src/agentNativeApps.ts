@@ -719,7 +719,7 @@ export const AppRecentRequest = Schema.Struct({
 /** Runs the launcher's own Mac app, T3 edition and Desktop update actions. */
 export const AppManageRequest = Schema.Struct({
   operation: Schema.Literal("manageApp"),
-  target: Schema.Literals(["mac_app", "t3", "desktop"]),
+  target: Schema.Literals(["mac_app", "t3", "t3_build", "t3_mods", "t3_upstream", "desktop"]),
   action: Schema.Literals(["status", "check", "install", "update"]),
 });
 export const AppManageResult = Schema.Struct({

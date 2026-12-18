@@ -1813,6 +1813,35 @@ it.each([
   expect(desktop.openPath).not.toHaveBeenCalled();
 });
 
+it("waits for the requested T3 replacement and verifies the installed revision", async () => {
+  desktop.cached.mockResolvedValueOnce([validate(sidebar)]);
+  desktop.installedPatches
+    .mockResolvedValueOnce([sidebarV6.patch])
+    .mockResolvedValueOnce([sidebarV6.patch])
+    .mockResolvedValueOnce([sidebar.patch]);
+  desktop.applyReviewed.mockResolvedValueOnce("updated");
+  await using app = await fixture();
+  const owner = windowOwner();
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw Error("Expected reviewed mods");
+  const old = list.reviewedStatus.items.find((row) => row.updateAvailable)!;
+  const completed = await app.handle(
+    Schema.decodeUnknownSync(sourceRequest)({
+      action: "reviewedUpdate",
+      ids: [old.id],
+      waitForCommit: true,
+    }),
+    owner,
+  );
+  if (!("reviewedStatus" in completed)) throw Error("Expected an update receipt");
+  expect(
+    completed.reviewedStatus.items.find((row) => row.attempt?.requestedId === old.id),
+  ).toMatchObject({
+    installed: true,
+    attempt: { operation: "update", phase: "committed" },
+  });
+});
+
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
   desktop.cached.mockResolvedValueOnce([validate(sidebar)]);
   await using app = await fixture();
@@ -4034,6 +4063,28 @@ it("reports whether T3 has a saved edition that a rebuild could republish", asyn
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: true });
   desktop.status.mockResolvedValueOnce({ saved: false, updatePending: false });
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
+});
+
+it("reports a T3 rebuild without waiting behind the saved checkout and clears it when done", async () => {
+  await using app = await fixture();
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<string>();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: false });
+  desktop.rebuild.mockImplementationOnce(() => {
+    started.resolve();
+    return resume.promise;
+  });
+  const task = app.handle({ action: "productionBuild", id: "t3", command: "rebuild" });
+  await Promise.race([task, started.promise]);
+  try {
+    await expect(app.handle({ action: "status" })).resolves.toMatchObject({ building: true });
+  } finally {
+    resume.resolve("rebuilt");
+    await task;
+  }
+  expect(await app.handle({ action: "status" })).not.toHaveProperty("building", true);
 });
 
 it("refuses a T3 rebuild with nothing saved without failing", async () => {

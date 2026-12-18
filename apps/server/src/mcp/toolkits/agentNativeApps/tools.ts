@@ -541,7 +541,7 @@ const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
 const AppManageTool = Tool.make("agent_native_manage_app", {
   ...shared,
   description:
-    "Run the Desktop update buttons. target mac_app: the T3 (Custom) Mac app. t3: the saved T3 edition with mods; check asks upstream. desktop: Agent-Native Desktop itself. Use for any ask to install or update the Mac app, T3 or Desktop; never point to a menu. status and check change nothing. install and update ask the person first when work is running. declined or reopenBlocked means not done yet: say so, do not retry. A desktop update restarts Desktop and ends this turn.",
+    "Update T3 Custom from GitHub, replay saved changes, update installed T3 mods, rebuild or open its Mac app. Use check to inspect. Use update only on requested targets: t3_mods for mod updates, t3_upstream for latest verified stable GitHub source + replay, t3_build for saved rebuild + Mac app sync, mac_app for sync and open (install if missing), t3 for bundled update, desktop restarts Desktop. Stop on failure, decline or reopenBlocked.",
   parameters: Schema.Struct({
     target: AppManageRequest.fields.target,
     action: AppManageRequest.fields.action,

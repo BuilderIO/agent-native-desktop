@@ -340,6 +340,7 @@ function bundledStock(id: string): (BundledStock & { readonly id: string }) | nu
 
 const text = Schema.String.check(Schema.isMaxLength(4194304));
 export const sourceRequest = Schema.Struct({
+  waitForCommit: Schema.optional(Schema.Boolean),
   background: Schema.optional(Schema.Boolean),
   /** The user already authorized this source setup: a Get, or a chat edit in Auto mode. */
   authorized: Schema.optional(Schema.Boolean),
@@ -368,6 +369,7 @@ export const sourceRequest = Schema.Struct({
     "teamSubmit",
     "teamInstall",
     "teamWithdraw",
+    "verifyT3Stable",
     "updates",
     "localList",
     "cliOpen",
@@ -969,6 +971,7 @@ export function createSourceLauncher(
     }
   }
   let updating = false;
+  let buildStartedAt: number | undefined;
   let updateError: string | undefined;
   let disposed = false;
   // The pending setup approval per app, so the card can cancel a prompt nobody can see.
@@ -1068,7 +1071,13 @@ export function createSourceLauncher(
     });
   }
   async function details() {
-    if (updating) return { updating, updatePending: true, previewing, hostCapabilities };
+    if (updating || busy === "productionBuild")
+      return {
+        ...(updating ? { updating, updatePending: true } : { building: true }),
+        buildStartedAt,
+        previewing,
+        hostCapabilities,
+      };
     return {
       ...(await editions.status(previewing ? undefined : loaded)),
       previewing,
@@ -1493,6 +1502,8 @@ export function createSourceLauncher(
     if (disposed || previewing || updating || installer.active("t3") || (automatic && busy))
       return false;
     updating = true;
+    // @effect-diagnostics-next-line globalDate:off -- The launcher shows elapsed time across renderer reloads.
+    buildStartedAt = Date.now();
     updateError = undefined;
     try {
       const current = automatic ? await editions.status() : undefined;
@@ -1746,6 +1757,7 @@ export function createSourceLauncher(
       background,
       requestId,
       attemptId,
+      waitForCommit,
       diagnosisThread,
       repo,
       revision,
@@ -2067,7 +2079,19 @@ export function createSourceLauncher(
           if (!gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
         }
       }
-      const { reviewedStatus } = await installer.handle(action, ids, attemptId);
+      // The private source checkout is locked during compilation. Serve the last catalog
+      // with live job receipts instead of blocking app state behind the compiler.
+      let { reviewedStatus } =
+        action === "reviewedList" && (updating || busy === "productionBuild")
+          ? installer.status()
+          : await installer.handle(action, ids, attemptId);
+      if (action === "reviewedUpdate" && waitForCommit) {
+        const row = reviewedStatus.items.find((item) => item.id === ids?.[0]);
+        if (row) {
+          await installer.idle(row.appId);
+          ({ reviewedStatus } = await installer.handle("reviewedList"));
+        }
+      }
       // Report successful activation even while a later build holds the edition lock.
       // Missing pending metadata alone cannot prove the requested client loaded.
       const t3Current =
@@ -3076,6 +3100,7 @@ export function createSourceLauncher(
       view?.dock();
       return {};
     }
+    if (action === "verifyT3Stable") return { version: await updates.verifyStable() };
     if (action === "updates") {
       const result =
         frequency === "now"
@@ -3156,7 +3181,7 @@ export function createSourceLauncher(
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
           appliedDraft = await upgrade(false);
-          break;
+          return { ...(await details()), applied: appliedDraft };
         }
         case "reopenT3": {
           if (
@@ -3254,10 +3279,13 @@ export function createSourceLauncher(
           return { patch, matchesMod: patch === expected };
         }
         case "productionBuild": {
+          // @effect-diagnostics-next-line globalDate:off -- The launcher shows elapsed time across renderer reloads.
+          buildStartedAt = Date.now();
           if (previewing || !(await editions.status()).saved)
             throw new Error("Finish reviewing T3 before rebuilding.");
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
+          updateError = undefined;
           await publishT3Client(await editions.rebuild());
           appliedDraft = true;
           return { applied: true };
