@@ -1,5 +1,7 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { AgentMentionsMod } from "./AgentMentionsMod";
+import { runtimeModActions } from "./hostMods";
+import { NativeModCard } from "./NativeMods";
 import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
@@ -15,7 +17,7 @@ import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
 import { artworkForDigest, artworkRank } from "./T3ModCard";
-import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
+import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
 import {
   ReviewedAction,
@@ -30,7 +32,6 @@ import {
   isNativeApp,
   localPackage,
   t3App,
-  toggleMod,
   useLibrary,
 } from "./library";
 
@@ -108,7 +109,7 @@ function ReviewedCards({
 function reviewedCardProps(item: ReviewedMod) {
   return {
     promoId: sidebarListing(item).promoId,
-    compact: item.installed || isPending(item) || !!item.reopenRequired,
+    compact: item.installed || !!item.reopenRequired,
   };
 }
 
@@ -155,15 +156,16 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
 
   function preference(id: "original-tabs" | "independent-theme", name: string, summary: string) {
     return (
-      <ModCard
-        name={name}
-        summary={summary}
+      <NativeModCard
         appId={app.id}
-        promoId={app.id + ":" + id}
-        installed={!!installed && !installed.mods.includes(id)}
-        disabled={!installed}
-        onGet={() => toggleMod(app.id, id, false)}
-        onRemove={() => toggleMod(app.id, id, true)}
+        mod={{
+          id,
+          name,
+          summary,
+          installed: !!installed && !installed.mods.includes(id),
+          requiresApp: installed ? undefined : app.name,
+          ...runtimeModActions(app.id, id),
+        }}
       />
     );
   }

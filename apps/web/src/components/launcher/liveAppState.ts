@@ -1,3 +1,5 @@
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { isInstallThread } from "./installSession";
 import type {
   AppControlRequest,
   AppControlResult,
@@ -12,25 +14,26 @@ import { readGetStage } from "./getProgress";
 import {
   appModFlags,
   editors,
-  isAppInstalled,
   isNativeApp,
+  isAppInstalled,
   liveTab,
+  readLocalApps,
   showModListing,
-  toggleMod,
   visibleChatEditor,
 } from "./library";
-import { changeLocalWebMod, hasLocalWebMods } from "./LocalWebMods";
+import { changeHostMod, changeRuntimeMod } from "./hostMods";
+import { hasLocalWebMods } from "./LocalWebMods";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { manageApp } from "./manageApp";
 import { modFailureMessage, modJobStore } from "./modJobs";
 import {
   isExternalNativeApp,
   nativeExternalPrepareEdit,
-  nativeExternalSetMod,
   nativeExternalStatus,
   type NativeExternalAppId,
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
+import { removeCliMods } from "./useLocalApps";
 import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
 import { latestSourceTurn, preparedSourceCheckout } from "./sourceTurn";
@@ -42,7 +45,7 @@ export type AppControlContext = {
   readonly threadId: string;
   readonly threadKey: string;
   /** Queues Store Gets with the launcher's own router and adaptation host. */
-  readonly installReviewed: (ids: readonly string[]) => void;
+  readonly installReviewed: (ids: readonly string[]) => boolean | void;
 };
 
 const seconds = (since: number | undefined, now: number) =>
@@ -100,14 +103,15 @@ function reviewedJobs(appId: string, rows: readonly ReviewedMod[], now: number):
 }
 
 function runtimeModRows(appId: string): LiveAppMod[] {
+  const installed = isAppInstalled(appId);
   const flags = appModFlags(appId);
   return Object.values(runtimeMods)
     .filter((mod) => mod.supports(appId))
     .map((mod) => ({
       id: mod.id,
       title: mod.id,
-      installed: true,
-      enabled: runtimeModEnabled(mod, flags),
+      installed,
+      enabled: installed && runtimeModEnabled(mod, flags),
     }));
 }
 
@@ -299,26 +303,16 @@ async function setMods(
   for (const id of ids) {
     const runtime = Object.values(runtimeMods).find((mod) => mod.id === id && mod.supports(appId));
     if (runtime) {
-      toggleMod(appId, id, install !== runtime.inverted);
-      (runtimeModEnabled(runtime, appModFlags(appId)) === install ? done : refused).push(id);
+      ((await changeRuntimeMod(appId, id, install)) ? done : refused).push(id);
       continue;
     }
-    const native = current.native?.mods.find((mod) => mod.id === id);
-    if (native && current.native) {
-      if (!current.native.installed) {
-        refused.push(id);
-        continue;
-      }
-      await nativeExternalSetMod(current.native.id, id, install);
+    if (
+      current.native?.mods.some((mod) => mod.id === id) ||
+      current.localWeb?.some((mod) => mod.id === id)
+    ) {
+      const outcome = await changeHostMod(appId, id, install);
+      if (outcome === "cancelled") return result("failed", "Mod installation cancelled.", current);
       done.push(id);
-      continue;
-    }
-    if (current.localWeb?.some((mod) => mod.id === id)) {
-      if (install && !isAppInstalled(appId)) refused.push(id);
-      else {
-        await changeLocalWebMod(appId, id, install);
-        done.push(id);
-      }
       continue;
     }
     const row = current.reviewed.find((item) => item.id === id)!;
@@ -331,7 +325,8 @@ async function setMods(
       done.push(id);
     }
   }
-  if (queued.length) context.installReviewed(queued);
+  if (queued.length && context.installReviewed(queued) === false)
+    return result("unavailable", "This installation is no longer pending.", current);
   const after = await snapshot(appId, context.threadId);
   const parts = [
     queued.length
@@ -342,11 +337,7 @@ async function setMods(
       ? `Not changed: ${refused.join(", ")} (busy, unavailable here, or the app is not installed).`
       : "",
   ].filter(Boolean);
-  return result(
-    refused.length && !queued.length && !done.length ? "busy" : "ok",
-    parts.join(" "),
-    after ?? current,
-  );
+  return result(refused.length ? "busy" : "ok", parts.join(" "), after ?? current);
 }
 
 async function rebuild(current: Snapshot, threadId: string): Promise<AppControlResult> {
@@ -454,9 +445,37 @@ async function control(
   input: Omit<AppControlRequest, "operation">,
   context: AppControlContext,
 ): Promise<AppControlResult> {
+  // Scoped selections must be claimed by the registered tool before reaching general chat.
+  if (input.action === "installMod") {
+    const thread = parseScopedThreadKey(context.threadKey);
+    if (thread && isInstallThread(thread))
+      return result("unavailable", "This installation is no longer pending.");
+  }
   if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
   const app = input.app?.toLowerCase() === "t3" ? "t3" : (input.app ?? chatApp(context.threadKey));
   if (!app) return result("failed", "This chat belongs to no app. Pass app.");
+  if (/^cli-[a-f0-9]{64}$/.test(app)) {
+    const project = (await readLocalApps()).find(
+      (item) => item.localId === app && item.saved && item.cliMods,
+    );
+    if (!project?.cliMods)
+      return result("unavailable", "This an-mod installation is no longer available.");
+    const mods = project.cliMods.map(({ id, name }) => ({
+      id,
+      title: name,
+      installed: true,
+      enabled: true,
+    }));
+    if (input.action === "listMods" || input.action === "state")
+      return result("ok", "Installed with an-mod. Running status is unknown.", null, { mods });
+    if (input.action !== "removeMod")
+      return result("unavailable", "Manage this installation with an-mod.");
+    if (!input.mods?.length || input.mods.some((id) => !mods.some((mod) => mod.id === id)))
+      return result("failed", "Choose installed mod ids from app_list_mods.");
+    return (await removeCliMods(app, input.mods))
+      ? result("ok", "Removed the selected mods with an-mod.")
+      : result("unavailable", "Removal was declined. Do not retry unless asked.");
+  }
   const current = await snapshot(app, context.threadId);
   if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
   switch (input.action) {

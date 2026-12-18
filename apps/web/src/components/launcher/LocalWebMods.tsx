@@ -1,10 +1,12 @@
+import { nativeExternalListing, nativeExternalStatus } from "./nativeExternalClient";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT, useMessages } from "gt-react";
 import { hasLocalWebListings, localWebModListings } from "./developerToolsCatalog";
 import { useEffect, useState } from "react";
-import { closeEditor, editors, useLibrary } from "./library";
-import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
+import { editors, useLibrary } from "./library";
+import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
+import { changeHostMod, hostModActions, useHostMods } from "./hostMods";
 import { hasSource } from "./sourceClient";
 
 /** Apps whose mods the host keeps as on/off choices: local web apps, developer tools and Plannotator. */
@@ -12,25 +14,23 @@ export function hasLocalWebMods(id: string) {
   return isLocalWebId(id) || hasLocalWebListings(id);
 }
 
-/** Turns one mod on or off for the Store, Installed and agent tools alike. */
-export async function changeLocalWebMod(appId: string, modId: string, enabled: boolean) {
-  const next = await setLocalWebMod(appId, modId, enabled);
-  closeEditor(appId);
-  return next;
-}
-
 export type InstalledLocalWebMod = LocalWebModState & { readonly appId: string };
 
 /** The enabled mods of these apps, read from the host that runs them. */
-async function installedLocalWebMods(appIds: readonly string[]) {
+async function installedHostMods(appIds: readonly string[]) {
   const reads = await Promise.allSettled(
-    appIds
-      .filter(hasLocalWebMods)
-      .map(async (appId) =>
-        (await localWebMods(appId))
-          .filter((mod) => mod.enabled)
-          .map((mod): InstalledLocalWebMod => ({ ...mod, appId })),
-      ),
+    appIds.map(async (appId) => {
+      const native = nativeExternalListing(appId);
+      const mods = native
+        ? (await nativeExternalStatus(native.id)).mods.map((mod) => ({
+            ...mod,
+            description: mod.summary,
+          }))
+        : await localWebMods(appId);
+      return mods
+        .filter((mod) => mod.enabled)
+        .map((mod): InstalledLocalWebMod => ({ ...mod, appId }));
+    }),
   );
   return {
     mods: reads.flatMap((read) => (read.status === "fulfilled" ? read.value : [])),
@@ -38,8 +38,11 @@ async function installedLocalWebMods(appIds: readonly string[]) {
   };
 }
 
-export function useInstalledLocalWebMods(appIds: readonly string[]) {
-  const key = appIds.filter(hasLocalWebMods).toSorted().join("\n");
+export function useInstalledHostMods(appIds: readonly string[]) {
+  const key = appIds
+    .filter((id) => hasLocalWebMods(id) || nativeExternalListing(id)?.mods.length)
+    .toSorted()
+    .join("\n");
   const [read, setRead] = useState<{
     readonly key: string;
     readonly mods: readonly InstalledLocalWebMod[];
@@ -55,17 +58,24 @@ export function useInstalledLocalWebMods(appIds: readonly string[]) {
     const apps = request.slice(request.indexOf("\n") + 1);
     if (!hasSource || !apps) return;
     let live = true;
-    void installedLocalWebMods(apps.split("\n")).then(
+    const refresh = () => setVersion((value) => value + 1);
+    window.addEventListener("native-mods-changed", refresh);
+    window.addEventListener("focus", refresh);
+    void installedHostMods(apps.split("\n")).then(
       (next) => live && setRead({ key: apps, ...next }),
     );
     return () => {
       live = false;
+      window.removeEventListener("native-mods-changed", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, [request]);
 
   // A refused change re-reads too, so the list shows what the host kept.
   async function remove(appId: string, modId: string) {
-    await changeLocalWebMod(appId, modId, false).catch(() => undefined);
+    // Native changes already notify the Installed list through native-mods-changed.
+    if (nativeExternalListing(appId)) return changeHostMod(appId, modId, false);
+    await changeHostMod(appId, modId, false).catch(() => undefined);
     setVersion((value) => value + 1);
   }
 
@@ -79,40 +89,13 @@ export function useInstalledLocalWebMods(appIds: readonly string[]) {
   };
 }
 
-// Mods of a local web app turn on at its next open. A copy that is open closes so the change shows.
-export function useLocalWebMods(appId: string, readSaved = true) {
-  const gt = useGT();
-  const [state, setState] = useState<readonly LocalWebModState[] | null>(null);
-  const [error, setError] = useState("");
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the app's saved mod choices from the desktop host on mount.
-  useEffect(() => {
-    if (!readSaved) return;
-    let live = true;
-    void localWebMods(appId).then(
-      (next) => live && setState(next),
-      () => live && setError(gt("Could not read the mods for this app.")),
-    );
-    return () => {
-      live = false;
-    };
-  }, [appId, gt, readSaved]);
-
-  async function set(modId: string, enabled: boolean) {
-    setState(await changeLocalWebMod(appId, modId, enabled));
-  }
-
-  return { state, error, set };
-}
-
 export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
   const gt = useGT();
   const m = useMessages();
   const { library } = useLibrary();
   const installed = !!library.installed[appId];
-  const { state, error, set } = useLocalWebMods(appId);
-  const requiresApp =
-    installed || appId === "immich" ? undefined : editors.find((app) => app.id === appId)?.name;
+  const { status, error } = useHostMods(appId);
+  const requiresApp = installed ? undefined : editors.find((app) => app.id === appId)?.name;
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
     "modern-workbench": [
@@ -166,14 +149,13 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
   for (const listing of localWebModListings) {
     if (listing.appId === appId) copy[listing.id] = [m(listing.name), m(listing.summary)];
   }
-  const mods: NativeMod[] = (state ?? []).map((mod) => ({
+  const mods: NativeMod[] = (status?.mods ?? []).map((mod) => ({
     id: mod.id,
     name: copy[mod.id]?.[0] ?? mod.name,
-    summary: copy[mod.id]?.[1] ?? mod.description,
+    summary: copy[mod.id]?.[1] ?? ("description" in mod ? mod.description : mod.summary),
     installed: mod.enabled,
     requiresApp,
-    get: () => set(mod.id, true),
-    remove: () => set(mod.id, false),
+    ...hostModActions(appId, mod.id),
   }));
   return (
     <>

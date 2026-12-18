@@ -188,7 +188,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
       title: m(msg("Could not update mods")),
       description: m(
         reason === "sign-in-required"
-          ? msg("Open a built-in app and sign in, then try again.")
+          ? msg("Sign in to the app and try again.")
           : msg("Check your connection and try again."),
       ),
     });

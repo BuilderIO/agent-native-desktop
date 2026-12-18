@@ -44,7 +44,7 @@ it.each([
     expect(container.textContent).not.toMatch(new RegExp(`(^|[^\\w])${name}([^\\w]|$)`));
 
   await using store = await render_("store");
-  const mail = store.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ });
+  const mail = store.getByRole("button", { name: /^Agent-Native Mail/ });
   // Mail is a real workspace app that stays in the Store.
   await expect.element(store.getByRole("tab", { name: "Discover" })).toBeVisible();
   absent(store.container);
@@ -91,7 +91,7 @@ it("never offers fake Get for desktop-only apps when running without a desktop h
     "Univer Sheets",
   ]) {
     await search.fill(name);
-    await expect.element(store.getByText("No apps found matching your search")).toBeVisible();
+    await expect.element(store.getByText("No results found.")).toBeVisible();
     await expect.element(store.getByRole("button", { name: /^Get / })).not.toBeInTheDocument();
   }
 });
@@ -99,10 +99,10 @@ it("never offers fake Get for desktop-only apps when running without a desktop h
 it.each([
   ["Team Chat", "slack-2"],
   ["Tasks", "tasks-2"],
-])("keeps previously opened %s in My Apps", async (name, id) => {
+])("leaves previously opened %s out of My Apps", async (name, id) => {
   recordLaunch(entries.find((entry) => entry.catalogId === id)!);
   await using home = await render_("home");
   await expect
-    .element(home.getByRole("button", { name: `Agent-Native ${name}`, exact: true }).first())
-    .toBeVisible();
+    .element(home.getByRole("button", { name: `Agent-Native ${name}`, exact: true }))
+    .not.toBeInTheDocument();
 });

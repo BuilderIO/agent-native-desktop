@@ -1292,6 +1292,9 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Keep alternate takes and arrangement revisions with built-in versioning"),
     msg("Import and export standard MIDI files alongside lightweight .helio projects"),
     msg("Optional Custom scale mod adds an editable Studio Blues scale to the picker"),
+    msg(
+      "Optional Arpeggio patterns mod fills the Arpeggiate menu with five ready-to-play patterns",
+    ),
   ],
   audacity: [
     msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),

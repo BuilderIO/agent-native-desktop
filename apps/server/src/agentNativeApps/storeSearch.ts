@@ -151,6 +151,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   helio: [
     "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
+    "Arpeggio patterns: Try five arpeggio patterns on selected chords.",
   ],
 };
 

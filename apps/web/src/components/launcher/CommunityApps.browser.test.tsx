@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { ModCollection } from "./ModCard";
@@ -144,7 +145,7 @@ function setup(
   const start = vi.fn(async () => ({ _tag: "Success" }));
   vi.mocked(useAdaptationHost).mockReturnValue({
     localId: "local",
-    platform: "darwin",
+    platform: "linux",
     config,
     currentConfig: () => config,
     start,
@@ -234,7 +235,7 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
   await search.fill("ardour");
-  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+  await expect.element(screen.getByText("No results found.")).toBeVisible();
   const action = screen.getByRole("button", { name: "Import from GitHub" });
   await expect.element(action).toBeVisible();
   expect(action.element().querySelector("svg.tabler-icon-brand-github")).toBeTruthy();
@@ -968,20 +969,25 @@ it("gets a catalog repository with a connected Builder.io account without asking
 });
 
 it.each([
-  ["drawDB", "drawdb-io/drawdb"],
-  ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor"],
-  ["StackEdit", "benweet/stackedit"],
+  ["drawDB", "drawdb-io/drawdb", "Copy join"],
+  ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor", "Number edges"],
+  ["StackEdit", "benweet/stackedit", "Check anchors"],
+  ["SVG-Edit", "SVG-Edit/svgedit", "Merge shades"],
+  ["Graphviz Online", "dreampuf/GraphvizOnline", "Trace branch"],
+  ["JSON Crack", "AykutSarac/jsoncrack.com", "Create patch"],
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
-  async (name, repo) => {
+  async (name, repo, localMod) => {
     const start = setup();
     await using screen = await render(<Store />);
-    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-    await screen
-      .getByRole("button", { name: new RegExp("^" + name + " ") })
-      .first()
-      .click();
-    await expect.element(screen.getByText("Hosted app")).not.toBeInTheDocument();
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    const result = screen.getByRole("button", { name: new RegExp("^" + name + " ") }).first();
+    await search.fill(localMod);
+    await expect.element(result).not.toBeInTheDocument();
+    await search.fill(name);
+    await result.click();
+    await expect.element(screen.getByText("Import from GitHub", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("No mods yet.")).toBeInTheDocument();
     await screen.getByRole("button", { name: `Get ${name}`, exact: true }).click();
     await expect.element(page.getByText(repo, { exact: true })).toBeVisible();
     expect(page.getByRole("textbox", { name: "GitHub repository URL" }).query()).toBeNull();
@@ -1068,8 +1074,32 @@ it("requires a separate public action for approved mods and links the pinned sou
 
 it("keeps failed Community search retryable and shows the empty state only for no matches", async () => {
   setup();
+  const directory = Promise.withResolvers<void>();
   let offline = true;
   source.mockImplementation(async ({ action }) => {
+    if (action === "modDirectory") {
+      await directory.promise;
+      return {
+        publicMods: [
+          {
+            repo: "example/compact",
+            revision: listing.revision,
+            digest: "compact",
+            listing: {
+              title: "Compact labels",
+              summary: "Shorten the label",
+              screenshots: [],
+              extras: {},
+            },
+            mod: {
+              app: "squoosh",
+              base: editorSourceById("squoosh")!.revision,
+              name: "Compact labels",
+            },
+          },
+        ],
+      };
+    }
     if (action !== "communityList") return { apps: [] };
     if (offline) throw new Error("offline");
     return { listings: [listing] };
@@ -1077,7 +1107,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
   await page.viewport(540, 780);
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
-  const empty = screen.getByText("No apps found matching your search");
+  const empty = screen.getByText("No results found.");
   const main = screen.getByRole("main").element();
   expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
   await search.fill("example/studio");
@@ -1091,6 +1121,12 @@ it("keeps failed Community search retryable and shows the empty state only for n
     .toBeVisible();
   await expect.element(empty).not.toBeInTheDocument();
   await expect.element(search).toHaveValue("example/studio");
+  await search.fill("compact labels");
+  await expect.element(screen.getByText("Loading mods…")).toBeVisible();
+  await expect.element(empty).not.toBeVisible();
+  directory.resolve();
+  await expect.element(screen.getByRole("button", { name: "Get Compact labels" })).toBeVisible();
+  await expect.element(empty).not.toBeVisible();
   await search.fill("nonexistent-app-999");
   await expect.element(empty).toBeVisible();
   await search.fill("Excalidraw");
@@ -1221,7 +1257,7 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
     .mockResolvedValueOnce(directory)
     .mockResolvedValueOnce({ publicMods: [{ ...entry, digest: "new" }] })
     .mockResolvedValueOnce(directory)
-    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ version: "1" })
     .mockResolvedValueOnce({ publicMods: [] })
     .mockResolvedValueOnce(directory)
     .mockResolvedValueOnce(directory)

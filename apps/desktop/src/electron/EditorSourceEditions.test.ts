@@ -100,7 +100,6 @@ async function makeFakeTools(binDir: string, sysroot: string) {
   });
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  await writeFixtureGit(binDir);
   await writeExe(
     "rustc",
     `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (test)"; fi`,
@@ -108,6 +107,7 @@ async function makeFakeTools(binDir: string, sysroot: string) {
   await writeExe("cargo", `echo "cargo 1.100.0 (test)"`);
   await writeExe("trunk", `echo "trunk 0.22.2"`);
   await writeExe("wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
+  return [binDir, NodePath.dirname(await gitBinary)].join(NodePath.delimiter);
 }
 
 type BuildCommand = NonNullable<
@@ -121,7 +121,7 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
   const binDir = NodePath.join(basePath, "bin");
   const sysroot = NodePath.join(basePath, "sysroot");
   const storeRoot = NodePath.join(basePath, "store");
-  await makeFakeTools(binDir, sysroot);
+  const toolPath = await makeFakeTools(binDir, sysroot);
 
   const rev1 = await makeFixtureRepo(upstreamDir, {
     "Cargo.toml": "[workspace]\n",
@@ -253,7 +253,7 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
         ...disk,
         resolveSpec,
         basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
-        env: { PATH: binDir },
+        env: { PATH: toolPath },
         ...(customBuild && { buildCommand: customBuild }),
       });
     },
@@ -1115,7 +1115,7 @@ async function createCoordinatedHarness(
   const storeRoot = NodePath.join(basePath, `source-${app.id}`);
   const pkgRoot = NodePath.join(basePath, `pkg-${app.id}`);
 
-  await makeFakeTools(binDir, sysroot);
+  const toolPath = await makeFakeTools(binDir, sysroot);
   await NodeFSP.writeFile(
     NodePath.join(binDir, "wasm-bindgen"),
     `#!/bin/sh\necho "wasm-bindgen ${app.wasmBindgen}"\n`,
@@ -1183,7 +1183,7 @@ async function createCoordinatedHarness(
   const makeStack = (now = 1000) => {
     const editions = createEditorSourceEditions(storeRoot, {
       resolveSpec,
-      env: { PATH: binDir },
+      env: { PATH: toolPath },
       freeBytes: async () => 64 * 1024 ** 3,
       buildCommand: async ({ workspace, distDir, spec }) => {
         await NodeFSP.mkdir(distDir, { recursive: true });
@@ -4956,7 +4956,6 @@ it("stops a prepared build before the disk fills, removing only its own output",
 async function fetchWithWriter(dir: string, then = "wait") {
   const realGit = await gitBinary;
   const pidFile = NodePath.join(dir, "fetch.pid");
-  await NodeFSP.unlink(NodePath.join(dir, "bin/git"));
   await NodeFSP.writeFile(
     NodePath.join(dir, "bin/git"),
     `#!/bin/sh\ncase " $* " in *" fetch "*) /bin/sleep 600 >/dev/null 2>&1 & echo $! > "${pidFile}.tmp" && /bin/mv "${pidFile}.tmp" "${pidFile}"; ${then};; esac\nexec "${realGit}" "$@"\n`,
@@ -5313,7 +5312,6 @@ it.each(["disk", "quit"] as const)(
     expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
 
     await NodeFSP.unlink(gitPath);
-    await writeFixtureGit(NodePath.join(tmp.path, "bin"));
     free = 64 * 1024 ** 3;
     const retry =
       how === "disk"
@@ -5947,7 +5945,7 @@ it("packages the EffectCraft web loader and worker through its pinned Cargo task
   const spec = editorSourceById("effectcraft");
   if (spec?.kind !== "rust-trunk") throw new Error("Missing EffectCraft spec");
   const bin = NodePath.join(tmp.path, "bin");
-  await makeFakeTools(bin, NodePath.join(tmp.path, "sysroot"));
+  const toolPath = await makeFakeTools(bin, NodePath.join(tmp.path, "sysroot"));
   await NodeFSP.unlink(NodePath.join(bin, "trunk"));
   await NodeFSP.writeFile(
     NodePath.join(bin, "cargo"),
@@ -5971,7 +5969,7 @@ echo "worker" > "$dist/worker.js"
   const fontsRevision = await makeFixtureRepo(fontsSource, { "README.md": "fonts\n" });
   const mgr = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
     resolveSpec: () => ({ ...spec, source, revision, fontsSource, fontsRevision }),
-    env: { PATH: bin },
+    env: { PATH: toolPath },
     freeBytes: async () => 64 * 1024 ** 3,
   });
   await mgr.ensureTools(spec.id, async (request) => request.tools.length === 0);

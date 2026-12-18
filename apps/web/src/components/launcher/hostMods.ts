@@ -1,0 +1,151 @@
+import { runtimeMods, runtimeModEnabled } from "./runtimeMods";
+import { msg, useGT } from "gt-react";
+import { useEffect, useState } from "react";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { m } from "~/i18n/messages";
+import { acquireForMod, editors, isAppInstalled, appModFlags, toggleMod } from "./library";
+import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
+import {
+  isExternalNativeApp,
+  nativeExternalSetMod,
+  nativeExternalStatus,
+  type NativeExternalAppStatus,
+} from "./nativeExternalClient";
+
+type Status = NativeExternalAppStatus | { mods: readonly LocalWebModState[] };
+const listeners = new Set<(id: string, next: Status) => void>();
+
+// An install can outlive its sheet. A reopened card observes the write, even if
+// its initial read started while the parent was still downloading.
+export function useHostMods(appId: string, readSaved = true) {
+  const gt = useGT();
+  const [status, setStatus] = useState<Status | null>(null);
+  const [error, setError] = useState("");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop host owns the saved choices.
+  useEffect(() => {
+    let live = true;
+    const receive = (id: string, next: Status) => {
+      if (id !== appId) return;
+      live = false;
+      setStatus(next);
+      setError("");
+    };
+    listeners.add(receive);
+    if (readSaved) {
+      const app = { id: appId };
+      const read = isExternalNativeApp(app)
+        ? nativeExternalStatus(app.id)
+        : localWebMods(appId).then((mods) => ({ mods }));
+      void read.then(
+        (next) => live && receive(appId, next),
+        () => live && setError(gt("Could not read the mods for this app.")),
+      );
+    }
+    return () => {
+      live = false;
+      listeners.delete(receive);
+    };
+  }, [appId, gt, readSaved]);
+  return { status, setStatus, error };
+}
+
+function ghosttyConsent(id: string) {
+  switch (id) {
+    case "toggle-tabs":
+      return m(
+        msg(
+          "Allow Agent Native to use macOS Accessibility to recognize ⌘B and switch tabs in your isolated Ghostty window? It never reads terminal contents.",
+        ),
+      );
+    case "natural-language-terminal":
+      return m(
+        msg(
+          "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+        ),
+      );
+    case "fix-this-error":
+      return m(
+        msg(
+          "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+        ),
+      );
+  }
+}
+
+/** One verified change for the app page, Store and chat. Removal never installs an app. */
+export async function changeHostMod(
+  appId: string,
+  modId: string,
+  enabled: boolean,
+  signal = new AbortController().signal,
+  saving?: () => void,
+): Promise<"cancelled" | "changed"> {
+  const app = editors.find((entry) => entry.id === appId);
+  if (!app) throw new Error(m(msg("Something went wrong. Try again.")));
+  if (enabled) {
+    const consent = appId === "ghostty" && ghosttyConsent(modId);
+    if (signal.aborted || (consent && !(await requestConfirmDialog(consent)))) return "cancelled";
+    const ready = await acquireForMod(app, signal, { authorized: true });
+    if (signal.aborted) return "cancelled";
+    if (!ready || !isAppInstalled(appId))
+      throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
+  }
+  // The preference write cannot be cancelled once sent to the host.
+  saving?.();
+  const next = isExternalNativeApp(app)
+    ? await nativeExternalSetMod(app.id, modId, enabled)
+    : { mods: await setLocalWebMod(appId, modId, enabled) };
+  if (
+    ("installed" in next && (next.id !== appId || (enabled && !next.installed))) ||
+    !next.mods.some((mod) => mod.id === modId && mod.enabled === enabled)
+  )
+    throw new Error(m(msg("Something went wrong. Try again.")));
+  // A saved mod is not permission to close a guest with unsaved work. Its next launch reads the new flags.
+  for (const receive of listeners) receive(appId, next);
+  return "changed";
+}
+
+export function hostModActions(appId: string, modId: string) {
+  return {
+    abortable: true,
+    get: async (signal: AbortSignal, saving: () => void) => {
+      if ((await changeHostMod(appId, modId, true, signal, saving)) === "cancelled")
+        return "cancelled" as const;
+    },
+    remove: async () => {
+      await changeHostMod(appId, modId, false);
+    },
+  };
+}
+
+export async function changeRuntimeMod(
+  appId: string,
+  modId: string,
+  enabled: boolean,
+  signal = new AbortController().signal,
+) {
+  const mod = Object.values(runtimeMods).find((item) => item.id === modId && item.supports(appId));
+  const app = editors.find((item) => item.id === appId);
+  if (!app || !mod || signal.aborted) return false;
+  if (
+    enabled &&
+    !isAppInstalled(appId) &&
+    !(await acquireForMod(app, signal, { authorized: true }))
+  )
+    return false;
+  if (signal.aborted || !isAppInstalled(appId)) return false;
+  toggleMod(appId, mod.id, enabled !== mod.inverted);
+  return runtimeModEnabled(mod, appModFlags(appId)) === enabled;
+}
+
+export function runtimeModActions(appId: string, modId: string) {
+  return {
+    abortable: true,
+    get: async (signal: AbortSignal) => {
+      if (!(await changeRuntimeMod(appId, modId, true, signal))) return "cancelled" as const;
+    },
+    remove: async () => {
+      await changeRuntimeMod(appId, modId, false);
+    },
+  };
+}

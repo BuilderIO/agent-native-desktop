@@ -113,6 +113,11 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
           "Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
         ),
       },
+      {
+        id: "arpeggio-patterns",
+        name: msg("Arpeggio patterns"),
+        summary: msg("Try five arpeggio patterns on selected chords."),
+      },
     ],
   },
   {
@@ -505,11 +510,7 @@ export function isExternalNativeStoreEnabled(id: string): boolean {
 }
 
 async function request(
-  action:
-    | "nativeExternalStatus"
-    | "nativeExternalInstall"
-    | "nativeExternalSetMod"
-    | "nativeExternalRollbackEdit",
+  action: "nativeExternalStatus" | "nativeExternalSetMod" | "nativeExternalRollbackEdit",
   id: NativeExternalAppId,
   extra?: { readonly slug?: string; readonly enabled?: boolean },
 ): Promise<NativeExternalAppStatus> {
@@ -520,10 +521,15 @@ async function request(
 
 export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);
-export const nativeExternalInstall = (id: NativeExternalAppId) =>
-  request("nativeExternalInstall", id);
-export const nativeExternalSetMod = (id: NativeExternalAppId, modId: string, enabled: boolean) =>
-  request("nativeExternalSetMod", id, { slug: modId, enabled });
+export async function nativeExternalSetMod(
+  id: NativeExternalAppId,
+  modId: string,
+  enabled: boolean,
+) {
+  const state = await request("nativeExternalSetMod", id, { slug: modId, enabled });
+  window.dispatchEvent(new Event("native-mods-changed"));
+  return state;
+}
 export const nativeExternalRollbackEdit = (id: NativeExternalAppId) =>
   request("nativeExternalRollbackEdit", id);
 

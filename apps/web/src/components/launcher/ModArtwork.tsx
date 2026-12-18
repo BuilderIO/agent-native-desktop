@@ -702,6 +702,7 @@ const nativeKeys = new Map([
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
   ["storybook:story-jump", "storybook-story-jump"],
   ["storybook:viewport-bar", "storybook-viewport-bar"],
+  ["helio:arpeggio-patterns", "helio-arpeggio-patterns"],
   ["musescore:find-parallels", "musescore-find-parallels"],
   ["musescore:check-page-turns", "musescore-check-page-turns"],
   ["audacity:detect-plosives", "audacity-detect-plosives"],

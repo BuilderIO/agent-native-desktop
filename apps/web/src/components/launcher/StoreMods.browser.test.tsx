@@ -18,6 +18,7 @@ import {
   removeEditor,
   setEditor,
   setTabEdition,
+  rememberNativeInstall,
   t3App,
 } from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
@@ -64,8 +65,8 @@ it("fills Discover from eligible revisions and retains only the current visit’
   }));
   const picks = (started: string[]) =>
     featuredT3Mods(ranked, ["0"], items, started).map(({ mod }) => mod.patch);
-  expect(picks([])).toEqual(["5", "6", "7"]);
-  expect(picks([items[4]!.id])).toEqual(["4", "5", "6"]);
+  expect(picks([])).toEqual(["5", "6", "7", "8"]);
+  expect(picks([items[4]!.id])).toEqual(["4", "5", "6", "7", "8"]);
   expect(featuredT3Mods(ranked, ["0"], items.slice(0, 5), [])).toEqual([]);
 });
 
@@ -395,10 +396,7 @@ it("places installed apps before other downloads without starting setup", async 
   // Other browser suites can leave T3 in the persisted library.
   await removeEditor(t3App);
   const app = editors.find((item) => item.id === "squoosh")!;
-  const { web: _web, ...hosted } = app;
-  source.mockResolvedValueOnce({});
-  await acquire({ ...hosted, url: "about:blank" }, "open");
-  closeEditor(app.id);
+  rememberNativeInstall(app.id, "1");
   try {
     mockLocalCatalog();
     await using screen = await render(

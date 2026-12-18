@@ -1,3 +1,4 @@
+import { useSidebarAppFilter } from "./launcher/library";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -12,7 +13,6 @@ import {
   openWorkspaceSettings,
   subscribeWorkspacePreferences,
   togglePinnedApp,
-  useInstalledWorkspaceAppEntries,
   useWorkspaceAppGroups,
   type ShellAppEntry,
   type SidebarAppsProps,
@@ -233,13 +233,14 @@ export function WorkspaceSidebarApps({
     (settings) => settings.workspaceConnectionsEnabled,
   );
   const appsLabel = gt("Apps");
-  const groups = useWorkspaceAppGroups(appsLabel);
+  const includeApp = useSidebarAppFilter();
+  const groups = useWorkspaceAppGroups(appsLabel, includeApp);
   const pins = useSyncExternalStore(
     subscribeWorkspacePreferences,
     getPinnedAppKeys,
     getPinnedAppKeys,
   );
-  const installedEntries = useInstalledWorkspaceAppEntries();
+  const installedEntries = entries.filter(includeApp);
   const [connectOpen, setConnectOpen] = useState(false);
   const design = installedEntries.find(
     (entry) => entry.workspaceId === LABS_WORKSPACE_ID && entry.catalogId === "design",
