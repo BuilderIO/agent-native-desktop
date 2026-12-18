@@ -8,6 +8,7 @@ import {
   markdownLinks,
   plannotatorBundle,
   plannotatorMods,
+  updatePlannotatorMods,
 } from "./plannotatorMods.ts";
 
 afterEach(() => vi.useRealTimers());
@@ -144,6 +145,31 @@ it.each([0, 1, 2, 3])("mounts only the enabled Plannotator mods (mask %i)", asyn
   expect(doc.querySelector("[data-anw-overlap-check], [data-anw-anchor-check]")).toBeNull();
   // Turning a mod off leaves the page exactly as the app rendered it.
   expect(doc.body.innerHTML).toBe(before.replace(/<button[^>]*data-anw-[^>]*>.*?<\/button>/g, ""));
+});
+
+it("adds both live checks to a running review, preserving its draft and the first observer", async () => {
+  vi.useFakeTimers();
+  const { doc, fetch } = page(draft);
+  const guest = { document: doc, window: { fetch }, MutationObserver, setTimeout, clearTimeout };
+  const apply = (mods: typeof plannotatorMods) =>
+    NodeVM.runInNewContext(updatePlannotatorMods(mods), guest);
+  const unsent = doc.createElement("textarea");
+  unsent.value = "keep this annotation";
+  doc.body.append(unsent);
+  expect(apply(plannotatorMods.slice(1))).toEqual(["check-anchors"]);
+  await settle();
+  const anchor = doc.querySelector("[data-anw-anchor-check]");
+  expect(anchor).not.toBeNull();
+  expect(apply(plannotatorMods)).toEqual(["check-anchors", "check-overlaps"]);
+  await settle();
+  expect(doc.querySelector("[data-anw-anchor-check]")).toBe(anchor);
+  expect(doc.querySelectorAll("[data-anw-overlap-check]")).toHaveLength(1);
+  expect(unsent.value).toBe("keep this annotation");
+  expect(unsent.parentElement).toBe(doc.body);
+  expect(apply([])).toEqual([]);
+  expect(doc.querySelector("[data-anw-anchor-check], [data-anw-overlap-check]")).toBeNull();
+  doc.querySelector("script")!.remove();
+  expect(apply(plannotatorMods)).toEqual([]);
 });
 
 it("highlights only the shared words and both cards, then clears on Escape", async () => {

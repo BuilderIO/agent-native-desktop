@@ -175,7 +175,11 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       id: row.id,
       title: row.name,
       installed: row.installed,
-      enabled: row.installed,
+      enabled:
+        row.installed &&
+        !row.reopenRequired &&
+        !tab?.pendingMods?.has(row.id) &&
+        !tab?.loadingMods?.has(row.id),
       ...(row.updateAvailable && { updateAvailable: true }),
     })),
     ...runtimeModRows(appId),
@@ -189,7 +193,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       id: mod.id,
       title: mod.name,
       installed: mod.enabled,
-      enabled: mod.enabled,
+      enabled: mod.reopenRequired ? false : (mod.active ?? mod.enabled),
     })),
   ];
   const failed = reviewed.find((row) => row.phase === "failed" && !isPending(row));
@@ -299,6 +303,7 @@ async function setMods(
     );
   const queued: string[] = [];
   const done: string[] = [];
+  const pending: string[] = [];
   const refused: string[] = [];
   for (const id of ids) {
     const runtime = Object.values(runtimeMods).find((mod) => mod.id === id && mod.supports(appId));
@@ -312,13 +317,15 @@ async function setMods(
     ) {
       const outcome = await changeHostMod(appId, id, install);
       if (outcome === "cancelled") return result("failed", "Mod installation cancelled.", current);
-      done.push(id);
+      (outcome === "reload" ? pending : done).push(id);
       continue;
     }
     const row = current.reviewed.find((item) => item.id === id)!;
     if (isPending(row)) refused.push(id);
-    else if (row.installed === install) done.push(id);
-    else if (install && row.disabledReason && !row.canAdapt) refused.push(id);
+    else if (row.installed === install) {
+      const active = current.mods.find((mod) => mod.id === id)?.enabled;
+      (install && !active ? pending : done).push(id);
+    } else if (install && row.disabledReason && !row.canAdapt) refused.push(id);
     else if (install) queued.push(id);
     else {
       await reviewedModsForAgent.remove(id);
@@ -333,6 +340,9 @@ async function setMods(
       ? `Installing ${queued.join(", ")} in the background, like Get in the Store; check app_get_state for progress.`
       : "",
     done.length ? `${install ? "Installed" : "Removed"}: ${done.join(", ")}.` : "",
+    pending.length
+      ? `Saved: ${pending.join(", ")}. The changes are not active yet. Save your work and choose Reopen. Do not repeat the change.`
+      : "",
     refused.length
       ? `Not changed: ${refused.join(", ")} (busy, unavailable here, or the app is not installed).`
       : "",

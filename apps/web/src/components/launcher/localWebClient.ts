@@ -5,6 +5,9 @@ export interface LocalWebModState {
   readonly name: string;
   readonly description: string;
   readonly enabled: boolean;
+  /** Saved choice and the revision running in an open guest can differ. */
+  readonly active?: boolean;
+  readonly reopenRequired?: boolean;
 }
 
 export async function localWebMods(id: string) {
