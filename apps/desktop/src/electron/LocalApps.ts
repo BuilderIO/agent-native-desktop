@@ -711,6 +711,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
             name: item.state.displayName ?? saved.name,
             updatedAt,
             canRollback: !!previous,
+            ...(item.state.github?.isPrivate ? { isPrivate: true } : {}),
           });
         } else if (item) {
           const name = await draftName(item.dir, item.state).catch(() => undefined);
