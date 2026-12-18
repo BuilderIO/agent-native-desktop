@@ -218,6 +218,7 @@ export function getAppModelOptionsForInstance(
   settings: UnifiedSettings,
   entry: ProviderInstanceEntry,
   selectedModel?: string | null,
+  listOptions?: { readonly includeLegacy?: boolean },
 ): AppModelOption[] {
   const options: AppModelOption[] = entry.models
     .filter((model) => !model.isCustom && (!model.isLegacy || model.slug === selectedModel))
@@ -250,6 +251,12 @@ export function getAppModelOptionsForInstance(
       isCustom: true,
       ...(shortName ? { shortName } : {}),
     });
+  }
+
+  if (listOptions?.includeLegacy) {
+    for (const model of legacyBuiltInBySlug.values()) {
+      if (!seen.has(model.slug)) options.push(toAppModelOption(model, entry.driverKind));
+    }
   }
 
   const preferences = readInstanceModelPreferences(settings, entry.instanceId);

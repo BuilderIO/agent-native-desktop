@@ -21,7 +21,6 @@ import {
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,
-  isCurrentChatModel,
 } from "@t3tools/shared/model";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
@@ -514,7 +513,7 @@ export function buildModelOptions(
 }
 
 export function isCurrentModelOption(option: ModelOption) {
-  return !option.isLegacy && isCurrentChatModel(option.selection.model, option.label);
+  return !option.isLegacy;
 }
 
 export function groupByProvider(options: ReadonlyArray<ModelOption>): ReadonlyArray<ProviderGroup> {
@@ -528,7 +527,6 @@ export function groupByProvider(options: ReadonlyArray<ModelOption>): ReadonlyAr
     }
   >();
   for (const option of options) {
-    if (!isCurrentModelOption(option)) continue;
     const existing = groups.get(option.providerKey);
     if (existing) {
       existing.models.push(option);
