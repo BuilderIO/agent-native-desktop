@@ -31,6 +31,12 @@ import second from "./gallery/figcraft-2.webp";
 vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { macToolsSupported: false });
 });
+const background = vi.hoisted(() => vi.fn());
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  useBackgroundAction: () => null,
+  runBackgroundAction: background,
+}));
 const { source, nav } = vi.hoisted(() => ({
   source: vi.fn(),
   nav: vi.fn(),
@@ -476,9 +482,22 @@ it.each(["My Apps", "Store"])(
     }
   },
 );
-it("retries an unavailable GitHub update after reopening the saved app", async () => {
-  const start = setup();
-  let available = false;
+it("keeps an upstream update in its background conversation while staging the exact revision", async () => {
+  setup();
+  nav.mockClear();
+  let staged = false;
+  const target = "b".repeat(40);
+  const receipt = Promise.withResolvers<{
+    message: string;
+    status: string;
+    updateAvailable: boolean;
+  }>();
+  background.mockImplementationOnce(async ({ execute }) => {
+    expect(staged).toBe(false);
+    const result = await execute(new AbortController().signal);
+    receipt.resolve(result);
+    return result;
+  });
   source.mockImplementation(async ({ action }) => {
     if (action === "githubStatus")
       return {
@@ -486,11 +505,12 @@ it("retries an unavailable GitHub update after reopening the saved app", async (
           repo: listing.repo,
           revision: listing.revision,
           isPrivate: false,
-          retryUpdate: true,
+          ...(staged ? { pending: target } : { update: target }),
         },
       };
+    if (action === "localWorkspace") return { workspace: "/local/studio" };
     if (action === "githubUpdate") {
-      if (!available) throw new Error("Repository unavailable");
+      staged = true;
       return { workspace: "/local/studio", prompt: "Review the restored revision." };
     }
     return {};
@@ -509,20 +529,14 @@ it("retries an unavailable GitHub update after reopening the saved app", async (
   );
   try {
     await screen.getByRole("button", { name: "App options" }).click();
-    await page.getByRole("menuitem", { name: "Retry update" }).click();
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Repository unavailable");
-    expect(start).not.toHaveBeenCalled();
-    available = true;
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start).toHaveBeenCalledWith(
-      expect.objectContaining({
-        input: expect.objectContaining({
-          message: expect.objectContaining({ text: "Review the restored revision." }),
-        }),
-      }),
-    );
+    await page.getByRole("menuitem", { name: "Update from GitHub" }).click();
+    expect(await receipt.promise).toMatchObject({
+      status: "ok",
+      updateAvailable: true,
+      message: expect.stringContaining("Review the restored revision."),
+    });
+    expect(nav).not.toHaveBeenCalled();
+    expect(page.getByRole("dialog").query()).toBeNull();
   } finally {
     closeEditor("local:studio");
   }

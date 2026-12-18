@@ -812,7 +812,12 @@ it("persists fallback metadata after active archive truncation or removal so col
       previousVersion: "0.24.5",
       canRollback: true,
     });
-    expect((await packages.rollback("figcraft")).version).toBe("0.19.0");
+    await expect(packages.rollback("figcraft", "0.18.0")).rejects.toThrow("No previous");
+    await expect(packages.ensure("figcraft", "now", undefined, "0.18.0")).rejects.toThrow(
+      "installed package changed",
+    );
+    expect(await packages.status("figcraft")).toMatchObject({ version: "0.20.0" });
+    expect((await packages.rollback("figcraft", "0.19.0")).version).toBe("0.19.0");
     expect((await packages.rollback("photocraft")).version).toBe("0.24.5");
   } finally {
     packages.close();

@@ -805,14 +805,24 @@ export function createLauncherPackages(
         }
       });
     },
-    ensure(id: string, frequency: Frequency, transfer?: LauncherTransfer | LauncherRequest) {
+    ensure(
+      id: string,
+      frequency: Frequency,
+      transfer?: LauncherTransfer | LauncherRequest,
+      closedVersion?: string,
+    ) {
       const request = transfer && "expectedVersion" in transfer ? transfer : undefined;
-      return serialize(id, transfer ? undefined : frequency, async (directory, release) => {
+      const coalesce = transfer || closedVersion ? undefined : frequency;
+      return serialize(id, coalesce, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
         transfer?.signal.throwIfAborted();
         // Cold recovery can reuse a ZIP without downloading, including after an interrupted index write.
         let priorZips = mounted.has(id) ? undefined : await pruneInterruptedDownloads(directory);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
+        if (closedVersion && current?.version !== closedVersion) {
+          if (current && !mounted.has(id)) current.zip.close();
+          throw new Error("The installed package changed.");
+        }
         if (
           request &&
           ((current?.version ?? null) !== request.expectedVersion ||
@@ -830,7 +840,11 @@ export function createLauncherPackages(
         }
         transfer?.signal.throwIfAborted();
         const checkedAt = now();
-        const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
+        const existing = current && {
+          url,
+          version: current.version,
+          checkedAt: current.checkedAt,
+        };
         const stagingJob = staging.get(id);
         if (
           existing &&
@@ -856,7 +870,7 @@ export function createLauncherPackages(
                 verifyArchive: hooks?.verifyArchive,
               }));
         if (current !== staged) priorZips ??= await pruneInterruptedDownloads(directory);
-        if (!staged && existing && frequency !== "now") {
+        if (!staged && existing && frequency !== "now" && !closedVersion) {
           // Keep the mounted release serving every request for this session. A later open
           // verifies and promotes the staged bytes, without reloading a live canvas.
           const controller = new AbortController();
@@ -956,7 +970,7 @@ export function createLauncherPackages(
       });
     },
 
-    rollback(id: string) {
+    rollback(id: string, expectedVersion?: string) {
       return serialize(id, undefined, async (directory, release) => {
         const job = staging.get(id);
         job?.controller.abort();
@@ -965,7 +979,7 @@ export function createLauncherPackages(
         const wasMounted = mounted.has(id);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const target = current ? validPrevious(current, current.previous) : undefined;
-        if (!current || !target) {
+        if (!current || !target || (expectedVersion && target.version !== expectedVersion)) {
           if (!wasMounted && current) current.zip.close();
           throw new Error("No previous package version available to roll back.");
         }
