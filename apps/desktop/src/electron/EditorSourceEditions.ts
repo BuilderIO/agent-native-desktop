@@ -2,7 +2,7 @@
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
   composeEditorChange,
-  mergeChange,
+  mergeIndependent,
   adaptationFor,
   adaptationId,
   carryAdapted,
@@ -1413,12 +1413,17 @@ export function createEditorSourceEditions(
         if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
       }
 
-      async function planPatch(state: State, text: string, before: string) {
-        // Shared revisions are complete patches against stock. Review only the change from the kept tree.
-        await indexed(["read-tree", state.saved ? await baseTree() : before]);
+      async function planPatch(state: State, text: string, before: string, replaceEdition = false) {
+        const base = state.saved ? await baseTree() : before;
+        await indexed(["read-tree", base]);
         await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
-        const after = await tree();
-        return { target: after, patch: await patch(before, after) };
+        const incoming = await tree();
+        const target =
+          replaceEdition || base === before
+            ? incoming
+            : await mergeIndependent({ indexed, tree, patch }, base, before, incoming);
+        if (!target || target === before) throw reviewedBlock("no-change");
+        return { target, patch: await patch(before, target) };
       }
 
       async function stageReviewedPatch(
@@ -1426,8 +1431,9 @@ export function createEditorSourceEditions(
         text: string,
         before: string,
         begin?: (target: string) => Promise<void>,
+        replaceEdition = false,
       ) {
-        const plan = await planPatch(state, text, before);
+        const plan = await planPatch(state, text, before, replaceEdition);
         await begin?.(plan.target);
         await history.staging(() => replace(before, plan.target, state));
         return plan.patch;
@@ -2442,13 +2448,8 @@ export function createEditorSourceEditions(
       await repo.indexed(["read-tree", draft]);
       const combined = await apply(mod).catch(patchMismatch);
       if (!combined) {
-        const merged = await mergeChange(repo, saved, draft, target).catch(patchMismatch);
-        if (
-          merged &&
-          merged !== draft &&
-          (await mergeChange(repo, target, merged, saved).catch(patchMismatch)) === draft
-        )
-          return merged;
+        const merged = await mergeIndependent(repo, saved, draft, target);
+        if (merged) return merged;
         // The draft can already hold the mod, as when an agent edit lands while a Get
         // builds. Keep it only when removing the mod leaves exactly the other edits.
         await repo.indexed(["read-tree", draft]);
@@ -3023,13 +3024,18 @@ export function createEditorSourceEditions(
       ) {
         throw new Error(`Update ${spec.name} before adding this mod.`);
       }
-      if (state.preview || (hasSavedMod(state) && !team?.supersedesKey)) {
-        throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
-      }
+      if (state.preview) throw reviewedBlock("blocked-preview");
       const recovered = await recoverPending(state);
       const repo = checkout(recovered.active);
       const revisions = createTeamRevisions(NodePath.join(paths.appDir, "team-revisions.json"));
       const next = sourceModKey({ app: spec.id, base: importBase, patch: text });
+      // Only a proven revision of this team mod can replace an entire kept edition.
+      const canReplace = async (before: string) => {
+        if (!team?.supersedesKey || !recovered.saved || !hasSavedMod(recovered)) return false;
+        const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
+        const kept = sourceModKey({ app: spec.id, base: importBase, patch });
+        return revisions.canReplace(team, kept, next, before);
+      };
       let before: string;
       try {
         before = await repo.assertClean(recovered.saved);
@@ -3039,16 +3045,10 @@ export function createEditorSourceEditions(
         before = await repo.savedTree(recovered.saved);
         const draft = await repo.snapshot();
         if (!(await revisions.matches(team, next, draft, before))) throw error;
-        const plan = await repo.planPatch(recovered, text, before);
+        const plan = await repo.planPatch(recovered, text, before, await canReplace(before));
         if (plan.target !== draft) throw error;
         await unchanged(recovered);
         return revisions.finish(team, next, plan.patch);
-      }
-      if (recovered.saved && hasSavedMod(recovered)) {
-        const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
-        const kept = sourceModKey({ app: spec.id, base: importBase, patch });
-        if (!team || !(await revisions.canReplace(team, kept, next, before)))
-          throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
       let patch: string;
       try {
@@ -3057,6 +3057,7 @@ export function createEditorSourceEditions(
           text,
           before,
           team ? (target) => revisions.begin(team, next, before, target) : undefined,
+          await canReplace(before),
         );
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
@@ -3080,13 +3081,14 @@ export function createEditorSourceEditions(
         throw new Error("The workspace or preview changed. Review your changes again.");
       await verify(state.saved);
       const before = await active.snapshot();
-      const latest = await active.patch(await active.savedTree(state.saved), before);
+      const saved = await active.savedTree(state.saved);
+      const latest = await active.patch(saved, before);
       if (reviewedPatch !== latest) {
         throw new Error("The draft changed. Review it again before building.");
       }
       if (!latest) throw new Error("No source changes found to preview.");
       const adapted = state.saved
-        ? await carryAdapted(await readAdapted(paths.dir(state.saved)), active, before)
+        ? await carryAdapted(await receiptsFor(state, active, [latest]), active, before, saved)
         : [];
       const candidate = await trackJob("preview", () => active.build(before, latest, adapted));
       try {
