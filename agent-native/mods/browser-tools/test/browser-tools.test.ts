@@ -296,6 +296,15 @@ NodeTest.test(
         title: "Private Banking",
         url: "https://bank.example.com/secret",
       },
+      {
+        id: 3,
+        active: false,
+        incognito: false,
+        windowId: 1,
+        index: 1,
+        title: "Personal inbox",
+        url: "https://mail.example.com/",
+      },
     ];
     const ask = (ctx.browserTools as Record<string, (api: unknown) => Promise<void>>).ask!;
     await ask({
@@ -337,14 +346,48 @@ NodeTest.test(
       .join(" ");
     NodeAssert.equal(renderedText.includes("Private Banking"), false);
     NodeAssert.equal(renderedText.includes("Public Page"), true);
+    NodeAssert.deepEqual(
+      root.findAll((n) => n.type === "checkbox").map((n) => n.checked),
+      [true, false],
+    );
 
     // Clicking review passes expected original URL and aborts read when location.href changed
     const submit = root.findAll(
       (n) => n.tagName === "BUTTON" && n.className.includes("primary"),
     )[0]!;
     await submit.click();
-    for (let i = 0; i < 16; i++) await Promise.resolve();
     NodeAssert.equal(executedArgs.length, 1);
     NodeAssert.equal(executedArgs[0]![1], "https://example.com/public");
   },
 );
+
+NodeTest.test("reading styles only apply and reset on the requested origin", async () => {
+  const source = await NodeFSP.readFile(
+    NodePath.join(BROWSER_TOOLS_ROOT, "redesign-content.js"),
+    "utf8",
+  );
+  const origin = "https://fieldnotes.example.org";
+  const context = NodeVM.createContext({ location: new URL(origin) });
+  NodeVM.runInContext(source, context, { filename: "redesign-content.js" });
+  const controller = context.__anRedesignController as {
+    handleMessage(message: {
+      type: string;
+      origin: string;
+      config?: { theme: string; fontScale: number };
+    }): Promise<unknown> | undefined;
+    getState(): { config: { theme: string; fontScale: number } };
+  };
+  const config = { theme: "high-contrast", fontScale: 115 };
+  const apply = { type: "an-redesign:apply", origin, config };
+  const clear = { type: "an-redesign:clear", origin };
+  const other = origin + ":8443";
+  await controller.handleMessage({ ...apply, origin: other });
+  NodeAssert.equal(controller.getState().config.fontScale, 100);
+  await controller.handleMessage(apply);
+  await controller.handleMessage({ ...clear, origin: other });
+  NodeAssert.equal(controller.getState().config.fontScale, 115);
+  NodeAssert.equal(controller.getState().config.theme, "high-contrast");
+  await controller.handleMessage(clear);
+  NodeAssert.equal(controller.getState().config.fontScale, 100);
+  NodeAssert.equal(controller.getState().config.theme, "original");
+});

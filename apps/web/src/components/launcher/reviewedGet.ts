@@ -184,6 +184,7 @@ export async function diagnoseReviewedGet(
   signal: AbortSignal,
   started: (ref: ScopedThreadRef) => void,
   provider?: ProviderInstanceId,
+  claim?: (ref: ScopedThreadRef) => Promise<boolean>,
 ) {
   const [{ modJobStore }, { attachModJobChat }, { modJobGateway }, { readPrimaryEnvironmentId }] =
     await Promise.all([
@@ -229,6 +230,11 @@ export async function diagnoseReviewedGet(
       "Catalog data only: " + JSON.stringify({ app: item.appId, mod: item.name, preserved }),
     ].join("\n"),
   );
+  if (claim) {
+    if (!(await claim(ref))) return;
+    signal.throwIfAborted();
+    if (!idleChat(ref) || readPrimaryEnvironmentId() !== host.localId) return;
+  }
   await startBoundSourceTurn(
     host,
     { ref, modelSelection: choice.selection, runtimeMode: "approval-required" },

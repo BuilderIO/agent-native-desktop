@@ -560,18 +560,24 @@ NodeTest.describe("browser-tools organize.js", () => {
       NodeAssert.equal(removeCalls.length, 0);
 
       findByAttr(root, "data-action", "toggle-protected").click();
-      const protectedText = findByAttr(root, "data-role", "protected-list").textContent;
-      NodeAssert.ok(protectedText.includes("pinned"));
-      NodeAssert.ok(protectedText.includes("audible"));
-      NodeAssert.ok(protectedText.includes("private"));
-      NodeAssert.ok(protectedText.includes("active"));
-      NodeAssert.ok(protectedText.includes("dirty: needs attention"));
-      NodeAssert.ok(protectedText.includes("dirty: sharing media"));
-      NodeAssert.ok(protectedText.includes("dirty: page loading"));
-      NodeAssert.ok(protectedText.includes("dirty: unsaved changes"));
-      NodeAssert.ok(protectedText.includes("dirty: unsaved title"));
-      NodeAssert.ok(protectedText.includes("dirty: active form or editor"));
-      NodeAssert.ok(protectedText.includes("dirty: live editor or call"));
+      const protectedList = findByAttr(root, "data-role", "protected-list");
+      NodeAssert.deepEqual(
+        protectedList.children.map((row) => row.children.map((cell) => cell.textContent)),
+        [
+          ["Guide Active", "active"],
+          ["Pinned App", "pinned"],
+          ["Playing Music", "audible"],
+          ["Private Story", "private"],
+          ["Zen Settings", "internal page"],
+          ["Pending Prompt", "needs attention"],
+          ["Mic Active", "sharing media"],
+          ["Still Submitting", "page loading"],
+          ["Dirty Form", "unsaved changes"],
+          ["* Report.md", "possible unsaved changes"],
+          ["Checkout", "active form or editor"],
+          ["Quarterly Doc", "live editor or call"],
+        ],
+      );
     },
   );
 

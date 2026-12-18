@@ -44,8 +44,8 @@ const picks = [
   {
     id: "zen-ask-my-tabs",
     appId: "zen",
-    name: msg("Ask My Tabs"),
-    search: "ask my tabs",
+    name: msg("Ask across tabs"),
+    search: "ask across tabs",
   },
   {
     id: "zen-command-center",
@@ -56,8 +56,8 @@ const picks = [
   {
     id: "zen-website-redesign",
     appId: "zen",
-    name: msg("Website Redesign"),
-    search: "website redesign",
+    name: msg("Site reading styles"),
+    search: "site reading styles",
   },
   {
     id: "zen-little-browser",
@@ -68,8 +68,8 @@ const picks = [
   {
     id: "zen-tab-cleanup",
     appId: "zen",
-    name: msg("Tab Cleanup"),
-    search: "tab cleanup",
+    name: msg("Archive idle tabs"),
+    search: "archive idle tabs",
   },
   {
     id: "zen-smart-history",

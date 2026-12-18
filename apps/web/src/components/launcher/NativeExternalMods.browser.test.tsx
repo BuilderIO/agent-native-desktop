@@ -259,9 +259,9 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
       [
         ["agent-split-view", "Agent Split View"],
         ["command-center", "Browser Command Center"],
-        ["ask-my-tabs", "Ask My Tabs"],
-        ["website-redesign", "Website Redesign"],
-        ["tab-cleanup", "Tab Cleanup"],
+        ["ask-my-tabs", "Ask across tabs"],
+        ["website-redesign", "Site reading styles"],
+        ["tab-cleanup", "Archive idle tabs"],
         ["little-browser", "Little Browser"],
         ["smart-history", "Smart History"],
       ],
