@@ -19,6 +19,7 @@
   "openpencil/openpencil-spacing-guides": "40824867ec5d02c78d6efb013be6f96b3213ec20482e5f94770b5e74d26e85cd",
   "openslide/openslide-comments": "ef6cd9afa8e36cc62200a29b6b2733c11c869b3a8d148359d859007076388280",
   "openslide/openslide-speaker-notes": "a045d3b113b880b07112a4c7618f418195aa417843cb3437476f1b4124eb86f3",
+  "pdfcraft/pdfcraft-find-blanks": "6fd4063ef927d130b091bf14568a0b7624e5dcc58081616ca913f93da58325ed",
   "pdfcraft/pdfcraft-ocr": "856778b0527cc0e383043ffc05275b4fa73ef50461e59b8307bdad5c8bb8435a",
   "photocraft/photocraft-history": "bf4126225dcf939da5560ea220960162f794fb3ca4dab6cdc0689a892ff6d18e",
   "posthog/posthog-dense": "ca2c33185d33825b582d6a5f435d14ee889f8dad363100b1d2cf080ff26208e1",

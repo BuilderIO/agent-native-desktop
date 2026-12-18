@@ -83,6 +83,7 @@ const mods = new Map([
     "univer-match-names",
     "openslide-speaker-notes",
     "photocraft-darkroom",
+    "pdfcraft-find-blanks",
     "opencode-review",
     "opencode-diff-bookmarks",
     "github-desktop-pr-checklist",

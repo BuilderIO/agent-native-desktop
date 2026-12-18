@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "pdfcraft-find-blanks",
+    appId: "pdfcraft",
+    name: msg("Find blanks"),
+    search: "find blanks",
+  },
+  {
     id: "opencode-diff-bookmarks",
     appId: "opencode",
     name: msg("Diff bookmarks"),
