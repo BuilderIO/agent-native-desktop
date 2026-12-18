@@ -11,6 +11,13 @@ import {
   NATIVE_EXTERNAL_APP_MANIFESTS,
   type NativeExternalManifest,
 } from "../../../apps/desktop/src/electron/NativeExternalApp.ts";
+import {
+  AUDACITY_DETECT_PLOSIVES_FILENAME,
+  AUDACITY_TAME_SIBILANCE_FILENAME,
+  audacityPluginsDir,
+  buildDetectPlosivesNy,
+  buildTameSibilanceNy,
+} from "../../../apps/desktop/src/electron/AudacityModsSupport.ts";
 import audacity from "./source.json" with { type: "json" };
 import mixxx from "../mixxx/source.json" with { type: "json" };
 
@@ -151,6 +158,24 @@ for (const id of ["audacity", "mixxx"] as const) {
     await NodeFSP.writeFile(work, "fixture", { flag: "wx" });
     const defaults = manifest.buildLaunch(profile, {});
     NodeAssert.ok(defaults.sandboxProfile);
+    if (id === "audacity") {
+      const dir = audacityPluginsDir(profile);
+      const detect = NodePath.join(dir, AUDACITY_DETECT_PLOSIVES_FILENAME);
+      const tame = NodePath.join(dir, AUDACITY_TAME_SIBILANCE_FILENAME);
+      await apps.setMod(id, "detect-plosives", true);
+      const both = await apps.setMod(id, "tame-sibilance", true);
+      NodeAssert.deepEqual(
+        manifest.buildLaunch(profile, {}, undefined, both.enabledMods),
+        defaults,
+      );
+      NodeAssert.equal(await NodeFSP.readFile(detect, "utf8"), buildDetectPlosivesNy());
+      NodeAssert.equal(await NodeFSP.readFile(tame, "utf8"), buildTameSibilanceNy());
+      await apps.setMod(id, "detect-plosives", false);
+      await NodeAssert.rejects(NodeFSP.stat(detect), { code: "ENOENT" });
+      NodeAssert.equal(await NodeFSP.readFile(tame, "utf8"), buildTameSibilanceNy());
+      await apps.setMod(id, "tame-sibilance", false);
+      await NodeAssert.rejects(NodeFSP.stat(tame), { code: "ENOENT" });
+    }
     for (const mod of id === "mixxx" ? mixxx.storeMods : []) {
       NodeAssert.equal(mod.defaultEnabled, false);
       const enabled = await apps.setMod(id, mod.id, true);

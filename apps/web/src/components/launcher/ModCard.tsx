@@ -7,8 +7,9 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
 import { modLink } from "./storeLinks";
+import { useStoreGet } from "./storeGet";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
-import { ModDetailOpen } from "./ModManageMenu";
+import { ModBatchRow, ModDetailOpen } from "./ModManageMenu";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { ModArtwork, modDescription, modImages, modSummary } from "./ModArtwork";
 import { modAppBadge } from "./StoreArt";
@@ -36,6 +37,7 @@ type ModCardProps = {
   screenshotName?: string | undefined;
   icon?: ReactNode;
   compact?: boolean;
+  batchRow?: boolean;
   sidebar?: boolean;
   installedStatus?: ReactNode;
   appId?: string;
@@ -113,7 +115,7 @@ export function ModCard(props: ModCardProps) {
   const host = useContext(DetailHost);
   const store = useContext(StoreShare);
   const [selected, setDetail] = useState(false);
-  const detail = selected || (!!props.promoId && props.promoId === store?.mod);
+  const detail = selected || (!props.batchRow && !!props.promoId && props.promoId === store?.mod);
   const origin = useRef<{ scroller?: HTMLElement | undefined; top: number } | null>(null);
   // Restore focus when React has actually remounted the listing button.
   const restoreTrigger = useStableCallback((button: HTMLButtonElement | null) => {
@@ -124,6 +126,16 @@ export function ModCard(props: ModCardProps) {
     if (saved.scroller) saved.scroller.scrollTop = saved.top;
   });
   const { name, summary, children, error, onDetail, promoId } = props;
+  useStoreGet(
+    promoId,
+    "onGet" in props &&
+      !props.installed &&
+      !props.pending &&
+      !props.disabled &&
+      !props.actionsDisabled
+      ? props.onGet
+      : undefined,
+  );
   const setupNote =
     props.setupNote ??
     ("pending" in props && props.pending && !props.installed && props.requiresApp
@@ -243,7 +255,7 @@ export function ModCard(props: ModCardProps) {
             <ModDetailOpen
               value={props.appId && !props.sidebar ? store?.modTarget(props.appId) : null}
             >
-              {action}
+              <ModBatchRow value={null}>{action}</ModBatchRow>
             </ModDetailOpen>
           </div>
         </div>
@@ -279,6 +291,24 @@ export function ModCard(props: ModCardProps) {
       </article>
     );
     return detail && host ? createPortal(body, host) : body;
+  }
+  if (props.batchRow) {
+    return (
+      <>
+        <button
+          type="button"
+          ref={restoreTrigger}
+          onClick={showDetails}
+          className="group/mod flex min-w-0 items-center gap-2 rounded-md py-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {promoId && <ModArtwork id={promoId} small="mini" />}
+          <span className="min-w-0 wrap-anywhere font-medium group-hover/mod:underline">
+            {name}
+          </span>
+        </button>
+        <div className="max-w-1/2 shrink-0 empty:hidden">{action}</div>
+      </>
+    );
   }
   if (images[0] && isPromoTile({ ...props, promoId })) {
     const palette = props.palette ?? storePalettes([promoId!])[0]!;

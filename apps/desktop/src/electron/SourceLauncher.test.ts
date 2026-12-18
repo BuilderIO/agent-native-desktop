@@ -605,11 +605,20 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
 
 it("reports automatic replay failures without prompting, so the schedule can retry", async () => {
   await using app = await fixture();
-  await app.handle({ action: "open" });
+  const owner = windowOwner();
+  await app.handle({ action: "open" }, owner);
   const run = desktop.onOpen.mock.calls[0]![0];
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
   desktop.upgrade.mockRejectedValueOnce(new Error("build failed"));
   await expect(run()).resolves.toBe(false);
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "automatic");
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: false,
+  });
   expect(desktop.upgrade).toHaveBeenCalledWith(true);
   expect(desktop.ensureTools).not.toHaveBeenCalled();
   expect(desktop.stop).not.toHaveBeenCalled();
@@ -696,7 +705,9 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "posthog",
       "opencode",
       "openpencil",
+      "opendesign",
       "openslide",
+      "presenton",
       "pireel",
       "jspaint",
       "univer",
@@ -975,17 +986,27 @@ it("exports a saved app into a chosen folder and imports a chosen folder as a dr
 
 it("keeps live conversations open when replaying an approved update in the background", async () => {
   await using app = await fixture();
-  const replay = Promise.withResolvers<void>();
+  const owner = windowOwner();
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
-  desktop.upgrade.mockImplementationOnce(async () => {
-    replay.resolve();
-  });
-  await app.handle({ action: "open" });
+  await app.handle({ action: "open" }, owner);
   const due = desktop.onOpen.mock.calls[0]?.[0];
   expect(typeof due).toBe("function");
   if (!due) throw new Error("Missing on-open replay");
-  due();
-  await replay.promise;
+  await due();
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  await expect(
+    app.handle({ action: "upgrade", background: true }, windowOwner()),
+  ).resolves.toMatchObject({ applied: false });
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: true,
+  });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: false,
+  });
+  expect(desktop.upgrade).toHaveBeenCalledExactlyOnceWith(true);
   expect(desktop.load).toHaveBeenCalledOnce();
   expect(desktop.stop).not.toHaveBeenCalled();
 });
@@ -996,9 +1017,15 @@ it("retries a missed standalone replacement when the source update already finis
   await app.handle({ action: "open" }, owner);
   const due = desktop.onOpen.mock.calls[0]![0];
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
-  desktop.current.mockResolvedValueOnce("combined");
-  desktop.macExists.mockResolvedValueOnce(true);
-  await expect(due()).resolves.toBe(true);
+  desktop.current.mockResolvedValueOnce("combined").mockResolvedValueOnce("combined");
+  desktop.macExists.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  desktop.macPending.mockResolvedValueOnce(true);
+  await expect(due()).resolves.toBe(false);
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: false });
+  await app.handle({ action: "upgrade", background: true }, owner);
   expect(desktop.upgrade).not.toHaveBeenCalled();
   expect(desktop.buildMac.mock.calls[0]![0].native.clientDir).toBe("combined");
   expect(desktop.load).toHaveBeenCalledOnce();
@@ -1019,6 +1046,10 @@ it("emits no T3 replay success when automatic upgrade is skipped after rollback"
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
   desktop.upgrade.mockResolvedValueOnce("skipped");
   await due();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await app.handle({ action: "upgrade", background: true }, owner);
   expect(desktop.upgrade).toHaveBeenCalledWith(true);
   expect(owner.send).not.toHaveBeenCalledWith("desktop:launcher-t3-update", "succeeded");
 });
@@ -1435,6 +1466,11 @@ it("repairs a stale native edition without its sidecar and does not double-open 
   desktop.buildMac.mockResolvedValueOnce({ relaunched: true });
   await clickUpdate();
   await vi.waitFor(() =>
+    expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "mac"),
+  );
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  await app.handle({ action: "standaloneOpen", background: true }, owner);
+  await vi.waitFor(() =>
     expect(desktop.syncMac).toHaveBeenCalledWith(data.path, { clientDir: "saved" }),
   );
   expect(desktop.check).not.toHaveBeenCalled();
@@ -1457,6 +1493,11 @@ it("uses the approved upgrade flow from the sidebar and defers a newly active co
   });
   try {
     await clickUpdate();
+    await vi.waitFor(() =>
+      expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "confirmed"),
+    );
+    expect(desktop.upgrade).not.toHaveBeenCalled();
+    await app.handle({ action: "upgrade" }, owner);
     await vi.waitFor(() => expect(desktop.syncMac).toHaveBeenCalledOnce());
     expect(desktop.upgrade).toHaveBeenCalledExactlyOnceWith(false);
     expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
@@ -3434,6 +3475,7 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     );
 
   let online = true;
+  let signedIn = false;
   const calls: string[] = [];
   const launcher = createSourceLauncher(
     dir.path,
@@ -3442,7 +3484,10 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     true,
     undefined,
     undefined,
-    async ({ method }) => {
+    async ({ method, path }) => {
+      if (!signedIn) return { status: 401, json: {} };
+      if (path.endsWith("?account=1"))
+        return { status: 200, json: { account: "b".repeat(64), name: "Designer" } };
       calls.push(`${method} ${online ? "online" : "offline"}`);
       if (!online) throw new Error("net::ERR_INTERNET_DISCONNECTED");
       return { status: 200, json: { id: "one", status: "pending" } };
@@ -3451,7 +3496,10 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
   const owner = { isDestroyed: () => false } as Parameters<typeof launcher.handle>[1];
   const open = () => launcher.handle({ action: "modProposal", id: "t3", workspace });
   const submit = (reviewedDigest: string) =>
-    launcher.handle({ action: "modSubmit", id: "t3", workspace, reviewedDigest }, owner);
+    launcher.handle(
+      { action: "modSubmit", id: "t3", workspace, reviewedDigest, account: "b".repeat(64) },
+      owner,
+    );
   try {
     const first = (await open()) as { proposalDigest: string };
     const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
@@ -3476,6 +3524,30 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
         owner,
       ),
     ).rejects.toThrow("Open the listing");
+    expect(calls).toEqual([]);
+    await expect(
+      launcher.handle({ action: "modProposal", includeDestination: true, id: "t3", workspace }),
+    ).resolves.toMatchObject({
+      proposalDigest: first.proposalDigest,
+      signInRequired: "store",
+      receiptError: expect.stringContaining("Sign in to Agent Native"),
+    });
+    signedIn = true;
+    await expect(
+      launcher.handle({ action: "modProposal", includeDestination: true, id: "t3", workspace }),
+    ).resolves.toMatchObject({ destination: { name: "Designer", account: "b".repeat(64) } });
+    await expect(
+      launcher.handle(
+        {
+          action: "modSubmit",
+          id: "t3",
+          workspace,
+          reviewedDigest: first.proposalDigest,
+          account: "a".repeat(64),
+        },
+        owner,
+      ),
+    ).rejects.toThrow("account changed");
     expect(calls).toEqual([]);
     await submit(first.proposalDigest);
     expect(calls).toEqual(["POST online"]);
@@ -3720,6 +3792,10 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     undefined,
     undefined,
     async (req) => {
+      if (req.path.endsWith("?account=1"))
+        return { status: 200, json: { account: "b".repeat(64) } };
+      if (req.method === "POST")
+        expect(req.headers?.["X-Agent-Native-Store-Account"]).toBe("b".repeat(64));
       requests.push({ method: req.method, path: req.path, body: req.body });
       transportTurn++;
       if (transportTurn === 1) return { status: 200, json: { id: "", status: "pending" } };
@@ -3810,7 +3886,12 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     // 5. Stale digest rejected with zero uploads; entered unsaved workspace changes remain intact.
     await expect(
       launcher.handle(
-        { action: "communityDraft", id, reviewedDigest: first.proposalDigest },
+        {
+          action: "communityDraft",
+          id,
+          account: "b".repeat(64),
+          reviewedDigest: first.proposalDigest,
+        },
         owner,
       ),
     ).rejects.toThrow("Your app changed");
@@ -3823,12 +3904,22 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     // sending only the saved edition (never the entered unsaved draft).
     await expect(
       launcher.handle(
-        { action: "communityDraft", id, reviewedDigest: concurrentA.proposalDigest },
+        {
+          action: "communityDraft",
+          id,
+          account: "b".repeat(64),
+          reviewedDigest: concurrentA.proposalDigest,
+        },
         owner,
       ),
     ).rejects.toThrow("Could not confirm review");
     const submitted = launcher.handle(
-      { action: "communityDraft", id, reviewedDigest: concurrentA.proposalDigest },
+      {
+        action: "communityDraft",
+        id,
+        account: "b".repeat(64),
+        reviewedDigest: concurrentA.proposalDigest,
+      },
       owner,
     );
     delayed.resolve({ status: 200, json: { id: "review-1", status: "pending" } });
@@ -3841,6 +3932,16 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toBe(
       enteredDraft,
     );
+
+    await expect(launcher.handle({ action: "communityPreview", id })).resolves.toMatchObject({
+      receipt: { id: "review-1", status: "pending" },
+      proposalDigest: concurrentA.proposalDigest,
+    });
+    expect(requests[2]).toEqual({
+      method: "GET",
+      path: "/_agent-native/community-apps?id=review-1",
+      body: undefined,
+    });
 
     // An imported app can rewrite these same files during an ordinary edit.
     const apps = createLocalApps(NodePath.join(dir.path, "projects"));
@@ -3857,7 +3958,7 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await launcher.handle({ action: "communityPreview", id })).toMatchObject({
       listing: { repo, revision, recipe: "build: npm run build\n" },
     });
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
   } finally {
     await launcher.dispose();
   }

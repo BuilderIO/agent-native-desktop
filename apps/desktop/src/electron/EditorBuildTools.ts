@@ -728,18 +728,25 @@ export function createEditorBuildTools(
 
   // PostHog and Univer use the same verified Mac tool archives as T3. Keep the editor's
   // local discovery (including nvm) and let pnpm honor the checkout's packageManager pin.
-  const pnpmTools = createT3BuildTools(root, env, (name) => {
-    if (name === "git") return findGit();
-    if (name === "node") return findNode(26);
-    return findPnpm();
-  });
+  const workspaceTools = (major: 24 | 26) =>
+    createT3BuildTools(
+      root,
+      env,
+      (name) => {
+        if (name === "git") return findGit();
+        if (name === "node") return findNode(major);
+        return findPnpm();
+      },
+      major,
+    );
+  const pnpmTools = { 24: workspaceTools(24), 26: workspaceTools(26) };
 
   const openDawNodeDir = NodePath.join(root, "tool-node-npm-" + nodeWithNpm.hash.slice(0, 12));
   const nightlyDir = NodePath.join(root, nightlyRelease.directory);
   const linkerDir = NodePath.join(root, "tool-zig-" + linkerRelease.hash.slice(0, 12));
 
   async function findNpmNode(
-    spec: Extract<EditorSourceSpec, { kind: "npm-vite" | "npm-wasm" }>,
+    spec: Extract<EditorSourceSpec, { kind: "npm-vite" | "npm-next-standalone" | "npm-wasm" }>,
     signal?: AbortSignal,
   ) {
     const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
@@ -764,7 +771,7 @@ export function createEditorBuildTools(
         }
         const version = await probeExec(file, ["-v"], env, signal);
         if (!(await exists(npmCli(file)))?.isFile()) continue;
-        if (spec.kind === "npm-vite") {
+        if (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone") {
           if (compatibleSkylineNode(version, spec.nodeMinMinor)) return file;
         } else if (
           Number(/^v(\d+)\./.exec(version)?.[1]) >= spec.nodeMajor &&
@@ -776,7 +783,7 @@ export function createEditorBuildTools(
         continue;
       }
     }
-    if (spec.kind === "npm-vite")
+    if (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone")
       throw new EditorPrerequisiteError(
         `Install Node.js ${spec.nodeMajor}.${spec.nodeMinMinor} or newer to edit ${spec.name} source.`,
       );
@@ -971,7 +978,11 @@ export function createEditorBuildTools(
       return;
     }
 
-    if (spec.kind === "npm-vite" || spec.kind === "npm-wasm") {
+    if (
+      spec.kind === "npm-vite" ||
+      spec.kind === "npm-next-standalone" ||
+      spec.kind === "npm-wasm"
+    ) {
       const daw = spec.kind === "npm-wasm";
       const [git, node, rust, linker] = await Promise.all([
         findGit("probe", signal),
@@ -1082,7 +1093,7 @@ export function createEditorBuildTools(
     }
 
     if (isPnpmEditorSource(spec)) {
-      await pnpmTools.ensure(checkout, ({ tools, downloadBytes }) => {
+      await pnpmTools[spec.nodeMajor].ensure(checkout, ({ tools, downloadBytes }) => {
         if (tools.length && !canAutoInstall())
           throw new Error(`Automatic setup for ${spec.name} is unavailable on this platform.`);
         return confirm({ appId: spec.id, appName: spec.name, tools, downloadBytes, checkout });
@@ -1217,7 +1228,9 @@ export function createEditorBuildTools(
       };
     }
     if (
-      (spec.kind === "npm-vite" || spec.kind === "npm-wasm") &&
+      (spec.kind === "npm-vite" ||
+        spec.kind === "npm-next-standalone" ||
+        spec.kind === "npm-wasm") &&
       (program === "npm" || program === "node")
     ) {
       const node = await findNpmNode(spec);
@@ -1263,7 +1276,10 @@ export function createEditorBuildTools(
       if (program !== "node" && program !== "pnpm") {
         throw new Error(`${program} is not used for ${spec.name}.`);
       }
-      const [node, pnpm] = await Promise.all([pnpmTools.find("node"), pnpmTools.find("pnpm")]);
+      const [node, pnpm] = await Promise.all([
+        pnpmTools[spec.nodeMajor].find("node"),
+        pnpmTools[spec.nodeMajor].find("pnpm"),
+      ]);
       if (!node || !pnpm) {
         throw new Error(`Retry setup to finish preparing ${spec.name}.`);
       }

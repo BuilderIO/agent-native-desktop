@@ -273,7 +273,7 @@ async function readAssets(root: string): Promise<Assets> {
   };
 }
 
-const slugify = (name: string) =>
+export const slugify = (name: string) =>
   name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -310,7 +310,7 @@ export function createCommunityApps(
         ...request,
         headers:
           request.method === "POST"
-            ? { "X-Agent-Native-CSRF": "1", "Content-Type": "application/json" }
+            ? { ...request.headers, "X-Agent-Native-CSRF": "1", "Content-Type": "application/json" }
             : {},
       });
     } catch (error) {
@@ -380,7 +380,13 @@ export function createCommunityApps(
     state.revision = revision;
   }
 
-  async function snapshotAndPush(id: string, slug: string, state: Pending, files: Assets["files"]) {
+  async function snapshotAndPush(
+    id: string,
+    slug: string,
+    state: Pending,
+    files: Assets["files"],
+    destination?: string,
+  ) {
     const parent = await tmp();
     try {
       const folder = await apps.export(id, parent);
@@ -407,16 +413,20 @@ export function createCommunityApps(
       if (!state.repo) {
         let url: string;
         try {
-          url = (await run("gh", ["repo", "create", slug, "--public"], folder)).trim();
+          url = (
+            await run("gh", ["repo", "create", destination ?? slug, "--public"], folder)
+          ).trim();
         } catch (error) {
           const text = error instanceof Error ? error.message : "";
           if (!/already exists/i.test(text)) throw new CommunityAppsError("github", [slug]);
           return await recoverUpload(folder, state);
         }
         const repo = /github\.com\/([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(url)?.[1];
-        if (!repo || !repoName.test(repo)) throw new CommunityAppsError("github", ["repo"]);
+        if (!repo || !repoName.test(repo) || (destination && destination !== repo))
+          throw new CommunityAppsError("github", ["repo"]);
         state.repo = repo;
       }
+      if (destination && destination !== state.repo) throw new CommunityAppsError("changed");
       const visibility = (
         await run(
           "gh",
@@ -474,7 +484,11 @@ export function createCommunityApps(
       return draft;
     },
 
-    async publish(id: string, slug?: string): Promise<{ repo: string; status: "pending" }> {
+    async publish(
+      id: string,
+      slug?: string,
+      target?: { account: string; repo: string },
+    ): Promise<{ repo: string; status: "pending" }> {
       if (running.has(id)) throw new CommunityAppsError("busy");
       running.add(id);
       try {
@@ -503,11 +517,17 @@ export function createCommunityApps(
             state.fingerprint = expected;
             state.draft = current.draft;
             pending.set(id, state);
-            await snapshotAndPush(id, chosen, state, current.files);
+            await snapshotAndPush(id, chosen, state, current.files, target?.repo);
             draft = { ...current.draft, repo: state.repo!, revision: state.revision! };
           }
         }
-        const body = await send({ method: "POST", path: listPath, body: draft });
+        if (target && draft.repo !== target.repo) throw new CommunityAppsError("changed");
+        const body = await send({
+          method: "POST",
+          path: listPath,
+          body: draft,
+          ...(target ? { headers: { "X-Agent-Native-Store-Account": target.account } } : {}),
+        });
         if ((body as { status?: unknown } | null)?.status !== "pending")
           throw new CommunityAppsError("unavailable", ["response"]);
         pending.delete(id);

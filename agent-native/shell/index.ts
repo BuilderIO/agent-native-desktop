@@ -22,7 +22,6 @@ export * from "./useWorkspaceAppEntries";
 export * from "./workspaceAccount";
 export * from "./workspaceAppSync.logic";
 export {
-  GUEST_STARTER_APPS,
   DISPATCH_STARTER_SETUP_APPS,
   DISPATCH_STARTER_SETUP_IDS,
   isDispatchStarterSetupId,

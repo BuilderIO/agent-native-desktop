@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import {
   createLocalWebApp,
+  createLocalWebModStore,
   installLocalWebRuntime,
   localWebEnv,
   privateSocketDirectory,
@@ -290,6 +291,19 @@ it("adds a mod only after it is turned on, and turning it off restores the stock
   await app.setMod("hello", false);
   expect(await page(await start(app))).not.toContain("/__local-web/");
   await expect(app.setMod("nope", true)).rejects.toThrow("Unknown mod.");
+});
+
+it("persists sibling choices submitted together and recovers the exact set after restart", async () => {
+  const catalog = async () =>
+    ["check-anchors", "check-overlaps"].map((id) => ({ id, name: id, description: "" }));
+  const store = createLocalWebModStore(base, catalog);
+  await Promise.all([store.setMod("check-anchors", true), store.setMod("check-overlaps", true)]);
+  expect((await createLocalWebModStore(base, catalog).enabled()).map((mod) => mod.id)).toEqual([
+    "check-anchors",
+    "check-overlaps",
+  ]);
+  await store.setMod("check-anchors", false);
+  expect((await store.enabled()).map((mod) => mod.id)).toEqual(["check-overlaps"]);
 });
 
 it("offers changes written to the app's custom folder as one more mod", async () => {

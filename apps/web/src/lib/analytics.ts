@@ -1,7 +1,9 @@
 import { DESKTOP_NATIVE_WORKSPACES, isBuilderOnlyLabsApp } from "@agent-native/shell/appProfile";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { Schema } from "effect";
 import {
   type ClientTelemetryEventName,
+  PublishIntentEntry,
   ClientTelemetryProperties,
   type EnvironmentId,
   type TelemetryTrackInput,
@@ -134,6 +136,7 @@ const workspaceAppIds = new Set(
   DESKTOP_NATIVE_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.appId)),
 );
 
+const isPublishIntentEntry = Schema.is(PublishIntentEntry);
 const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers"]);
 const modFailures = new Set([
   "conflict",
@@ -176,6 +179,12 @@ function sanitizeProperties(
     if (typeof value === "string") {
       const trimmed = value.trim();
       if (key === "plan" && !onboardingPlans.has(trimmed)) continue;
+      if (
+        key === "source" &&
+        event.startsWith("desktop.publish_") &&
+        !isPublishIntentEntry(trimmed)
+      )
+        continue;
       if (key === "appId" && !isReportableApp(event, trimmed, reviewed)) continue;
       if (
         key === "errorCategory" &&

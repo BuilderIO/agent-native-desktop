@@ -778,6 +778,7 @@ export function LocalAppEditor({
               key={revision}
               title={app.name}
               data-launcher-app-frame=""
+              data-editor-id={app.id}
               className="min-h-0 w-full flex-1 border-0"
               sandbox={
                 activeDownloads

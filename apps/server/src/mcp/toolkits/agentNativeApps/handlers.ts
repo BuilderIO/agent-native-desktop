@@ -1479,6 +1479,12 @@ const manageApp = Effect.fn("AgentNativeApps.manageApp")(function* (
       code: "capability_denied",
       message: "Opening, installing or updating is unavailable in plan mode.",
     });
+  if (
+    input.target === "installed"
+      ? !input.app || !["update", "uninstall", "restore", "status"].includes(input.action)
+      : input.app || input.modId || input.action === "uninstall" || input.action === "restore"
+  )
+    return { status: "unavailable" as const, message: "Use the requested app and action only." };
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker
     .invoke<unknown>({
@@ -1511,7 +1517,7 @@ const APP_CONTROL_TIMEOUT_MS = {
   dev: 600_000,
   // A rebuild compiles the app's saved changes before it reloads.
   rebuild: 600_000,
-  publish: 30_000,
+  publish: 120_000,
 } as const;
 
 /**
@@ -1522,7 +1528,9 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
   app,
   action,
   mods,
+  confirmation,
 }: {
+  readonly confirmation?: string | undefined;
   readonly app?: string | undefined;
   readonly action: AppControlRequest["action"];
   readonly mods?: AppControlRequest["mods"] | undefined;
@@ -1532,6 +1540,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     action,
     ...(app === undefined ? {} : { app }),
     ...(mods === undefined ? {} : { mods }),
+    ...(confirmation === undefined ? {} : { confirmation }),
   };
   const failure = openFailure({ name: app ?? "App", url: "desktop launcher" });
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(

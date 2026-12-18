@@ -1,3 +1,4 @@
+import "../../../test/modUpdateAgent";
 import "../../../test/storeAgent";
 import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";

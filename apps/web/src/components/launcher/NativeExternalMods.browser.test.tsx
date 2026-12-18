@@ -258,7 +258,7 @@ it.each([
   },
 );
 
-it("renders custom icons, 2-image 16:10 galleries and independent toggles for Zen, Brave and Helio mods", async () => {
+it("renders custom icons, 2-image 16:10 galleries and independent toggles for native app mods", async () => {
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
     [
@@ -272,6 +272,14 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for Ze
         ["snooze-tabs", "Snooze tabs"],
         ["link-scrolling", "Link scrolling"],
         ["smart-history", "Find a past visit"],
+      ],
+    ],
+    [
+      "audacity",
+      "Audacity",
+      [
+        ["detect-plosives", "Detect plosives"],
+        ["tame-sibilance", "Tame sibilance"],
       ],
     ],
     ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],

@@ -240,7 +240,9 @@ describe("DesktopRemoteHandoff", () => {
                     canRollback: Boolean(previousVersion),
                   }
                 : { canRollback: false },
-            rollback: async () => {
+            rollback: async (id, expectedVersion) => {
+              assert.equal(id, "figcraft");
+              assert.equal(expectedVersion, "0.19.0");
               version = previousVersion;
               previousVersion = undefined;
               return {

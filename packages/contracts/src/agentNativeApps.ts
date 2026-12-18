@@ -719,8 +719,18 @@ export const AppRecentRequest = Schema.Struct({
 /** Runs the launcher's own Mac app, T3 edition and Desktop update actions. */
 export const AppManageRequest = Schema.Struct({
   operation: Schema.Literal("manageApp"),
-  target: Schema.Literals(["mac_app", "t3", "t3_build", "t3_mods", "t3_upstream", "desktop"]),
-  action: Schema.Literals(["status", "check", "install", "update", "open"]),
+  target: Schema.Literals([
+    "mac_app",
+    "t3",
+    "t3_build",
+    "t3_mods",
+    "t3_upstream",
+    "desktop",
+    "installed",
+  ]),
+  action: Schema.Literals(["status", "check", "install", "update", "open", "uninstall", "restore"]),
+  app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.:-]{1,120}$/))),
+  modId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.:@/-]{1,200}$/))),
 });
 export const AppManageResult = Schema.Struct({
   status: Schema.Literals(["ok", "declined", "busy", "unavailable", "failed"]),
@@ -786,6 +796,7 @@ export const AppControlRequest = Schema.Struct({
     "publish",
   ]),
   mods: Schema.optionalKey(LiveAppModIds),
+  confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
 });
 export type AppControlRequest = typeof AppControlRequest.Type;
 export const AppControlResult = Schema.Struct({

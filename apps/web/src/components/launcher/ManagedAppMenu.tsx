@@ -1,3 +1,5 @@
+import { BackgroundChat } from "./BackgroundChat";
+import { requestT3Update } from "./t3Update";
 import { AppOptionsMenu } from "./AppOptionsMenu";
 import { useGT } from "gt-react";
 import { DownloadIcon, PauseIcon, PlayIcon, RefreshCwIcon, UnlinkIcon } from "lucide-react";
@@ -192,7 +194,13 @@ function MacActions({
   async function run(action: Action) {
     setBusy(true);
     try {
-      if (action === "remove") await source({ action: "desktopShortcut", enabled: false });
+      if (action === "update" && app?.updatePending !== false) {
+        const result = await requestT3Update("mac");
+        if (result.status === "busy")
+          toastManager.add({ type: "info", title: gt("Mac app will update when idle") });
+        else if (result.status !== "ok")
+          toastManager.add({ type: "error", title: gt("Could not update the Mac app") });
+      } else if (action === "remove") await source({ action: "desktopShortcut", enabled: false });
       else {
         const result = await source({
           action: action === "install" ? "standaloneInstall" : "standaloneOpen",
@@ -240,6 +248,7 @@ function MacActions({
           {gt("Install as Mac app")}
         </MenuItem>
       ) : null}
+      <BackgroundChat menu appId="t3" action="update" modId="mac" />
       {onDesktop ? (
         <MenuItem onClick={() => void run("remove")}>
           <UnlinkIcon className="text-muted-foreground" />

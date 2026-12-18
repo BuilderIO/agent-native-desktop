@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as Electron from "electron";
+import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 
 import { webPreferences } from "./LocalTab.ts";
 import {
@@ -155,7 +156,7 @@ export function createT3GuestPreview() {
       }
       if (entry.attachedWindow !== hostLayout.window) {
         detachEntry(entry);
-        hostLayout.window.contentView.addChildView(entry.view);
+        attachAppView(hostLayout.window, entry.view);
         entry.attachedWindow = hostLayout.window;
       }
       entry.view.setBounds(bounds);
