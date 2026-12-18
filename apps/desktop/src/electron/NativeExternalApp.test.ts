@@ -491,6 +491,46 @@ describe("createNativeExternalApps", () => {
     expect(revertedTasks.map((t) => t.label)).toEqual(["User task"]);
   });
 
+  it("applies the Zed minimal-focus mod next to quiet-defaults and restores every key", async () => {
+    const root = await makeTempDir();
+    const apps = createNativeExternalApps(root, true, makeRunner("zed"));
+    const configDir = NodePath.join(apps.profileDir("zed"), "config");
+    const settingsPath = NodePath.join(configDir, "settings.json");
+    await NodeFSP.mkdir(configDir, { recursive: true });
+    const original = {
+      theme: "One Dark",
+      buffer_font_size: 13,
+      tab_bar: { show: true },
+      scrollbar: { show: "auto" },
+    };
+    await NodeFSP.writeFile(settingsPath, JSON.stringify(original, null, 2));
+
+    const read = async () =>
+      JSON.parse(await NodeFSP.readFile(settingsPath, "utf8")) as Record<string, unknown>;
+
+    const after = await apps.setMod("zed", "minimal-focus", true);
+    expect(after.enabledMods).toEqual(["minimal-focus"]);
+    const applied = await read();
+    expect(applied.theme).toBe("One Dark");
+    expect(applied.tab_bar).toEqual({ show: false });
+    expect(applied.scrollbar).toEqual({ show: "never" });
+    expect(applied.buffer_font_size).toBe(15);
+    expect(applied.cursor_blink).toBe(false);
+    expect(applied.inlay_hints).toEqual({ enabled: false });
+    expect(applied.toolbar).toMatchObject({ breadcrumbs: false, quick_actions: false });
+
+    await apps.setMod("zed", "quiet-defaults", true);
+    expect((await read()).minimap).toEqual({ show: "never" });
+    expect((await read()).tab_bar).toEqual({ show: false });
+
+    await apps.setMod("zed", "quiet-defaults", false);
+    expect((await read()).minimap).toBeUndefined();
+    expect((await read()).tab_bar).toEqual({ show: false });
+
+    await apps.setMod("zed", "minimal-focus", false);
+    expect(await read()).toEqual(original);
+  });
+
   it("refuses to overwrite invalid Zed settings.json when toggling mods", async () => {
     const root = await makeTempDir();
     const apps = createNativeExternalApps(root, true, makeRunner("zed"));
@@ -1305,7 +1345,12 @@ describe("createNativeExternalApps", () => {
     expect(zen.urls[0]).toBe(
       "https://github.com/zen-browser/desktop/releases/download/1.26b/zen.macos-universal.dmg",
     );
-    expect(zen.mods.map((m) => m.id)).toEqual(["compact-sidebar", "right-sidebar", "dual-toolbar"]);
+    expect(zen.mods.map((m) => m.id)).toEqual([
+      "compact-sidebar",
+      "right-sidebar",
+      "dual-toolbar",
+      "arc-command-chrome",
+    ]);
     expect(zen.editableRelativeDir).toBe("../layout");
     expect(zen.editableFiles).toEqual(["layout.json"]);
     expect(zen.editableDirs).toBeUndefined();
@@ -1653,6 +1698,43 @@ describe("createNativeExternalApps", () => {
     );
     expect(await NodeFSP.readFile(historyDb, "utf8")).toBe("updated-history-bytes");
     expect(await NodeFSP.readFile(cookiesDb, "utf8")).toBe("cookie-bytes");
+  });
+
+  it("applies the Zen Arc command bar mod, lets layout.json override it, and reverts on disable", async () => {
+    const root = await makeTempDir();
+    const managedZen = NodePath.join(root, "zen", "Zen.app");
+    await createFakeBundle(managedZen, "zen", "1.26b");
+    const apps = createNativeExternalApps(root, true, makeRunner("zen"));
+    const zenProfileDir = NodePath.join(apps.profileDir("zen"), "zen-profile");
+    const userJsPath = NodePath.join(zenProfileDir, "user.js");
+    const prefsJsPath = NodePath.join(zenProfileDir, "prefs.js");
+    const layoutJsonPath = NodePath.join(root, "zen", "layout", "layout.json");
+    await NodeFSP.mkdir(zenProfileDir, { recursive: true });
+    await NodeFSP.writeFile(
+      prefsJsPath,
+      'user_pref("zen.urlbar.behavior", "default");\nuser_pref("zen.theme.border-radius", 8);\n',
+    );
+
+    await apps.setMod("zen", "arc-command-chrome", true);
+    const userJs = await NodeFSP.readFile(userJsPath, "utf8");
+    expect(userJs).toContain('user_pref("zen.urlbar.behavior", "float");');
+    expect(userJs).toContain('user_pref("zen.view.compact.hide-toolbar", true);');
+    expect(userJs).toContain('user_pref("zen.view.compact.enable-at-startup", true);');
+    expect(userJs).toContain('user_pref("zen.view.use-single-toolbar", true);');
+    expect(userJs).toContain('user_pref("zen.theme.border-radius", 14);');
+
+    await NodeFSP.mkdir(NodePath.dirname(layoutJsonPath), { recursive: true });
+    await NodeFSP.writeFile(layoutJsonPath, JSON.stringify({ urlbarBehavior: "sideways" }));
+    await expect(apps.launch("zen")).rejects.toThrow(/urlbarBehavior/i);
+    await NodeFSP.writeFile(layoutJsonPath, JSON.stringify({ borderRadius: 40 }));
+    await expect(apps.launch("zen")).rejects.toThrow(/borderRadius/i);
+    await NodeFSP.rm(layoutJsonPath);
+
+    await apps.setMod("zen", "arc-command-chrome", false);
+    const prefsAfter = await NodeFSP.readFile(prefsJsPath, "utf8");
+    expect(prefsAfter).toContain('user_pref("zen.urlbar.behavior", "default");');
+    expect(prefsAfter).toContain('user_pref("zen.theme.border-radius", 8);');
+    expect(prefsAfter).not.toContain("compact.hide-toolbar");
   });
 
   it("isolates Brave launches, applies reversible layout mods + sibling layout.json without exposing Default profile, and preserves data on Undo/remove", async () => {

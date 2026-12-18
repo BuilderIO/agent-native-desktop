@@ -543,6 +543,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverLaunch",
     "dbeaverLaunchPreview",
     "dbeaverSetAssistant",
+    "dbeaverSetStudio",
     "dbeaverAction",
     "dbeaverRemove",
     "dbeaverSourceStatus",
@@ -2271,6 +2272,8 @@ export function createSourceLauncher(
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
       return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverSetStudio")
+      return { dbeaver: await dbeaver.setStudio(enabled === true) };
     if (action === "dbeaverAction") {
       if (!dbeaverAction) throw new Error("Choose a DBeaver action.");
       return { dbeaverResult: await dbeaver.action(dbeaverAction, dbeaverParams) };
