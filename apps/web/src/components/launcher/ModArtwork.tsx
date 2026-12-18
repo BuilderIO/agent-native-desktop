@@ -108,6 +108,10 @@ const summaries = new Map([
   ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   [
+    "opendaw-select-alternates",
+    msg("Select every second hi-hat in one move and soften the offbeats together."),
+  ],
+  [
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
   ],

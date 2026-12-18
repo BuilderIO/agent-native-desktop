@@ -49,6 +49,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
   ),
   "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
+  "opendaw-select-alternates": msg(
+    "Select every second hi-hat in one move and soften the offbeats together.",
+  ),
   "opendaw-strip-silence": msg(
     "Cut the dead air between vocal takes while keeping every phrase on the beat.",
   ),
