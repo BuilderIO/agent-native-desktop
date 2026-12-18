@@ -1,3 +1,4 @@
+import { newThreadId } from "~/lib/utils";
 import { Atom } from "effect/reactivity";
 import { useLocation } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -69,7 +70,7 @@ vi.mock("./modAppChat", async (load) => ({
 vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
   modJobGateway: {
-    createThread: async () => ({ ...thread, threadId: ThreadId.make(crypto.randomUUID()) }),
+    createThread: async () => ({ ...thread, threadId: newThreadId() }),
     sendTurn: async (ref: typeof thread) => {
       const session = sessionForThread(ref)!;
       const mod = session.active?.modId;
