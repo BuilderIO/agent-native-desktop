@@ -9,6 +9,7 @@ import { T3Editor } from "./T3Editor";
 import { act, render } from "../../../test/render";
 import "~/index.css";
 import { modJobStore } from "./modJobs";
+import { runBackgroundAction } from "./backgroundAction";
 import { EditorModStore } from "./EditorModStore";
 import { EditorSourceMod } from "./EditorSourceMod";
 import { editors } from "./library";
@@ -36,6 +37,12 @@ vi.mock("./sourceClient", () => ({
   source,
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  runBackgroundAction: vi.fn<typeof runBackgroundAction>(({ execute }) =>
+    execute(new AbortController().signal),
+  ),
+}));
 vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
   modJobGateway: { createThread: async () => null },
@@ -436,6 +443,8 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   const status = {
     prepared: true,
     saved: true,
+    version: "2",
+    activeVersion: "1",
     updatePending: true,
     preview: false,
     previewing: false,
@@ -444,9 +453,11 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   const upgrade = Promise.withResolvers<void>();
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "editorStatus") return { ...status };
+    if (action === "editorCheckpoints") return { dirty: false };
     if (action === "editorUpgrade") {
       await upgrade.promise;
       status.updatePending = false;
+      status.activeVersion = status.version;
       return { ...status };
     }
     return { reviewedStatus: { busy: false, canRetry: false, items: [code, dark] } };
@@ -460,7 +471,9 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   const writes = () =>
     source.mock.calls
       .map(([request]) => request)
-      .filter(({ action }) => action !== "reviewedList" && action !== "editorStatus");
+      .filter(
+        ({ action }) => !["reviewedList", "editorStatus", "editorCheckpoints"].includes(action),
+      );
   expect(writes()).toEqual([]);
   await update.click();
   await expect
@@ -497,6 +510,9 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   await button("Back to mods").click();
   await button("Custom mods").click();
   await lent("excalidraw", "restore");
+  expect(runBackgroundAction).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ appId: "excalidraw", action: "update", modId: "source-edition" }),
+  );
   expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
 });
 
