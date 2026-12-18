@@ -269,39 +269,45 @@ describe("manageApp", () => {
         ],
       },
     };
-    mocks.source.mockReset().mockResolvedValueOnce(list);
+    mocks.source.mockReset().mockResolvedValueOnce({ saved: true }).mockResolvedValueOnce(list);
     expect(await manageApp({ target: "t3_mods", action: "check" })).toMatchObject({
       status: "ok",
       updateAvailable: true,
     });
-    expect(mocks.source).toHaveBeenCalledOnce();
-    mocks.source.mockResolvedValueOnce(list).mockResolvedValueOnce({
-      reviewedStatus: {
-        items: [
-          {
-            ...row,
-            attempt: { requestedId: "old", operation: "update", phase: "failed" },
-            failure: { kind: "conflict" },
-          },
-        ],
-      },
-    });
+    expect(mocks.source).toHaveBeenCalledTimes(2);
+    mocks.source
+      .mockResolvedValueOnce({ saved: true })
+      .mockResolvedValueOnce(list)
+      .mockResolvedValueOnce({
+        reviewedStatus: {
+          items: [
+            {
+              ...row,
+              attempt: { requestedId: "old", operation: "update", phase: "failed" },
+              failure: { kind: "conflict" },
+            },
+          ],
+        },
+      });
     expect(await manageApp({ target: "t3_mods", action: "update" })).toMatchObject({
       status: "failed",
       message: expect.stringMatching(/conflict/),
     });
-    mocks.source.mockResolvedValueOnce(list).mockResolvedValueOnce({
-      reviewedStatus: {
-        items: [
-          {
-            ...row,
-            id: "new",
-            updateAvailable: false,
-            attempt: { requestedId: "old", operation: "update", phase: "committed" },
-          },
-        ],
-      },
-    });
+    mocks.source
+      .mockResolvedValueOnce({ saved: true })
+      .mockResolvedValueOnce(list)
+      .mockResolvedValueOnce({
+        reviewedStatus: {
+          items: [
+            {
+              ...row,
+              id: "new",
+              updateAvailable: false,
+              attempt: { requestedId: "old", operation: "update", phase: "committed" },
+            },
+          ],
+        },
+      });
     expect(await manageApp({ target: "t3_mods", action: "update" })).toMatchObject({
       status: "ok",
       message: expect.stringContaining("Sidebar"),

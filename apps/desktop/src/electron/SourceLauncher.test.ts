@@ -1826,7 +1826,7 @@ it("waits for the requested T3 replacement and verifies the installed revision",
   if (!("reviewedStatus" in list)) throw Error("Expected reviewed mods");
   const old = list.reviewedStatus.items.find((row) => row.updateAvailable)!;
   const completed = await app.handle(
-    Schema.decodeUnknownSync(sourceRequest)({
+    Schema.decodeSync(sourceRequest)({
       action: "reviewedUpdate",
       ids: [old.id],
       waitForCommit: true,

@@ -740,6 +740,7 @@ export const LiveAppJob = Schema.Struct({
 });
 export type LiveAppJob = typeof LiveAppJob.Type;
 export const LiveAppMod = Schema.Struct({
+  updateAvailable: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   title: Schema.String,
   installed: Schema.Boolean,

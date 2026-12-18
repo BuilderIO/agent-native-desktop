@@ -26,7 +26,8 @@ const say = {
   needsUpdate: "Update T3 with its saved changes before rebuilding.",
   unsupported: "This desktop cannot do that here.",
   noMacApp: "T3 (Custom) is not installed as a Mac app. Use action install.",
-  macReady: "T3 (Custom) is installed and on your latest saved edition.",
+  macReady:
+    "T3 (Custom) is installed and on your latest saved edition. To open this existing installation, use target mac_app with action update.",
   macStale: "T3 (Custom) is installed but older than your saved edition. Use action update.",
   macInstalled: "T3 (Custom) is in Applications. Sign in separately on first launch.",
   queued: "Queued: it applies when running work is idle (reopenBlocked). Do not retry.",
@@ -269,7 +270,6 @@ async function customT3(request: Request): Promise<Result> {
   if (!hasT3) return { status: "unavailable", message: say.unsupported };
   const { action, target } = request;
   if (action === "install") return { status: "unavailable", message: say.useUpdate };
-  if (target === "t3_mods") return t3Mods(action);
   const upstream = target === "t3_upstream";
   const verified =
     upstream && action !== "status" ? await source({ action: "verifyT3Stable" }) : undefined;
@@ -277,6 +277,10 @@ async function customT3(request: Request): Promise<Result> {
   const status = await source({ action: "status" });
   if (status.building || status.updating || status.preview || status.previewing)
     return { status: "busy", message: say.t3Busy };
+  if (target === "t3_mods") {
+    if (status.updatePending) return { status: "unavailable", message: say.needsUpdate };
+    return t3Mods(action);
+  }
   if (!status.saved) return { status: "unavailable", message: say.noChanges };
   if (action !== "update")
     return {
