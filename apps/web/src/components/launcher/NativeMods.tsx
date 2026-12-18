@@ -3,6 +3,7 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { pendingAppSetup } from "./library";
 import { ModCard, ModCollection } from "./ModCard";
+import { NativeReloadBar, canReloadNativeApp } from "./NativeReloadBar";
 
 /** Who the assistant mods talk to, in one line, from the app's bridge. */
 export function assistantNote(
@@ -21,7 +22,7 @@ export function assistantNote(
     ? assistants.length > 0
       ? gt("Connected: {names}", { names: assistants.map((a) => `@${a.name}`).join(", ") })
       : gt("Open Agent-Native and connect Claude or another assistant.")
-    : gt("Launch {app} from here to connect. A running {app} picks this up on restart.", { app });
+    : gt("Launch {app} from here to connect.", { app });
 }
 
 /** One reviewed mod of a native app, in the terms the shared card needs. */
@@ -134,6 +135,7 @@ export function NativeMods({
 
   return (
     <ModCollection>
+      {canReloadNativeApp(appId) ? <NativeReloadBar appId={appId} /> : null}
       <div className="grid gap-4 @2xl:grid-cols-2">
         {error ? (
           <p role="alert" className="py-3 text-xs wrap-anywhere text-destructive">

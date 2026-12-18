@@ -3432,6 +3432,19 @@ function createSingleNativeExternalApp(
     remove,
     profileDir,
     runningPid: async () => (await readRunningLaunch())?.pid,
+    /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
+    reloadFingerprint: async () => {
+      const parts = [...(await readState()).enabledMods].sort();
+      for (const file of manifest.editableFiles) {
+        const content = await NodeFSP.readFile(NodePath.join(editableWorkspace, file)).catch(
+          () => undefined,
+        );
+        parts.push(
+          `${file}:${content ? NodeCrypto.createHash("sha1").update(content).digest("hex") : "-"}`,
+        );
+      }
+      return parts.join("|");
+    },
   };
 }
 
@@ -3470,5 +3483,6 @@ export function createNativeExternalApps(
     remove: (id: NativeExternalAppId) => resolve(id).remove(),
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
     runningPid: (id: NativeExternalAppId) => resolve(id).runningPid(),
+    reloadFingerprint: (id: NativeExternalAppId) => resolve(id).reloadFingerprint(),
   };
 }

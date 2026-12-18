@@ -479,6 +479,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
 
   /** The DBeaver this app started and that is still running on the private workspace, if any. */
   async function readRunningLaunch(): Promise<{
+    readonly pid: number;
     readonly execPath: string;
     readonly assistant: boolean;
   } | null> {
@@ -497,7 +498,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         "command=",
       ]);
       return stdout.includes(workspaceDir)
-        ? { execPath: parsed.execPath, assistant: parsed.assistant === true }
+        ? { pid: parsed.pid, execPath: parsed.execPath, assistant: parsed.assistant === true }
         : null;
     } catch {
       return null;
@@ -1074,5 +1075,17 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     action,
     remove,
     workspaceDir,
+    runningPid: async () => (await readRunningLaunch())?.pid,
+    /** Changes when a setting that DBeaver reads only at start changes. */
+    reloadFingerprint: async () => {
+      const state = await readState();
+      return JSON.stringify([
+        state.assistantEnabled,
+        state.studioEnabled === true,
+        state.mermaidEnabled === true,
+        state.compareEnabled === true,
+        Boolean(state.managedPrefs),
+      ]);
+    },
   };
 }

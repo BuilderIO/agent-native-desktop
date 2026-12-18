@@ -154,9 +154,7 @@ export function NativeExternalDetailMods({
         ? undefined
         : toggleTabs
           ? gt("Press ⌘B in Ghostty to switch between your last two tabs.")
-          : gt("Active in your isolated {name} profile. Reopen {name} to apply.", {
-              name: appName,
-            }),
+          : gt("Active in your isolated {name} profile.", { name: appName }),
       unavailable: !state?.supported
         ? gt("Requires Agent-Native on an Apple silicon Mac.")
         : undefined,

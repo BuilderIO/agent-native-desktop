@@ -270,7 +270,7 @@ function DBeaverCards({
           installed: state.mermaidEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
           status: state.mermaidEnabled
-            ? gt("Reopen DBeaver, select tables, then right-click and choose Copy Mermaid.")
+            ? gt("Select tables, then right-click and choose Copy Mermaid.")
             : undefined,
           get: () => set(dbeaverSetMermaid, true),
           remove: () => set(dbeaverSetMermaid, false),
@@ -282,7 +282,7 @@ function DBeaverCards({
           installed: state.compareEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
           status: state.compareEnabled
-            ? gt("Reopen DBeaver, then right-click a results grid and choose Compare results.")
+            ? gt("Right-click a results grid and choose Compare results.")
             : undefined,
           get: () => set(dbeaverSetCompare, true),
           remove: () => set(dbeaverSetCompare, false),
@@ -295,7 +295,6 @@ function DBeaverCards({
           ),
           installed: state.studioEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
-          status: state.studioRestartRequired ? gt("Reopen DBeaver to apply changes.") : undefined,
           get: () => set(dbeaverSetStudio, true),
           remove: () => set(dbeaverSetStudio, false),
         },

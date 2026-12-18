@@ -357,7 +357,7 @@ it.each([
       <StoreMods query="code window" onManage={vi.fn()} />
     </GTProvider>,
   );
-  const note = screen.getByText("Integrating… This can take a few minutes.");
+  const note = screen.getByText("Building the app.");
   await expect.element(screen.getByRole("progressbar")).toBeVisible();
   if (cold) await expect.element(note).toBeVisible();
   else await expect.element(note).not.toBeInTheDocument();

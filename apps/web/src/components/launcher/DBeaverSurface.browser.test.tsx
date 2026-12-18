@@ -67,7 +67,11 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   await expect
     .element(screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }))
     .toBeEnabled();
-  expect(calls).toEqual(["dbeaverStatus", "dbeaverInstall", "dbeaverSetAssistant"]);
+  expect(calls.filter((action) => !action.startsWith("nativeReload"))).toEqual([
+    "dbeaverStatus",
+    "dbeaverInstall",
+    "dbeaverSetAssistant",
+  ]);
   expect(rememberNativeInstall).toHaveBeenCalledWith("dbeaver", "26.3.0");
   await screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
@@ -76,7 +80,7 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   expect(confirm).not.toHaveBeenCalled();
 });
 
-it("shows a pending restart only until the Query studio change is undone", async () => {
+it("turns Query studio on and back off", async () => {
   source.mockReset();
   let studio = false;
   source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
@@ -99,20 +103,17 @@ it("shows a pending restart only until the Query studio change is undone", async
   );
   await screen.getByRole("button", { name: "Get Query studio" }).click();
   await expect.element(screen.getByRole("button", { name: "Manage Query studio" })).toBeEnabled();
-  const restart = screen.getByText("Reopen DBeaver to apply changes.");
-  await expect.element(restart).toBeVisible();
   await screen.getByRole("button", { name: "Manage Query studio" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
-  await expect.element(restart).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }))
     .toBeEnabled();
-  expect(source.mock.calls.map(([request]) => request.action)).toEqual([
-    "dbeaverStatus",
-    "dbeaverSetStudio",
-    "dbeaverSetStudio",
-  ]);
+  expect(
+    source.mock.calls
+      .map(([request]) => request.action)
+      .filter((action) => !action.startsWith("nativeReload")),
+  ).toEqual(["dbeaverStatus", "dbeaverSetStudio", "dbeaverSetStudio"]);
 });
 
 it.each([

@@ -2,6 +2,7 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 import { Button } from "../ui/button";
+import { NativeReloadBar, canReloadNativeApp } from "./NativeReloadBar";
 import { AppTile } from "./StoreArt";
 import { setAppPaneHidden, useLibrary } from "./library";
 import { nativeLauncher, useNativeWindowMode } from "./nativeWindowClient";
@@ -62,6 +63,7 @@ export function SeparateWindowCard({
           </Button>
         ) : null}
       </div>
+      {canReloadNativeApp(app.id) ? <NativeReloadBar appId={app.id} appName={app.name} /> : null}
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
           {gt("Could not change the window.")}
