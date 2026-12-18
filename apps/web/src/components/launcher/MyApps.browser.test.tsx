@@ -130,6 +130,11 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     await search.fill("FigCraft");
     await expect.element(button("Open FigCraft")).toBeVisible();
     await search.fill("");
+    await act(() => selectLauncherPage("store"));
+    await screen.getByRole("tab", { name: "Installed" }).click();
+    await expect.element(button("Open FigCraft")).toBeVisible();
+    expect(button("Open PhotoCraft").query()).toBeNull();
+    await act(() => selectLauncherPage("home"));
   } finally {
     await act(() => removeEditor(app));
   }

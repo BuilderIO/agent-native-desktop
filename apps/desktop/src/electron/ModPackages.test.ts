@@ -6,8 +6,10 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
 import {
+  appFlowyMentionsSha256,
   appFlowyMarkdownSha256,
   checkRecipientsPatchSha256,
+  splitInboxPatchSha256,
   editorSourceById,
 } from "@agent-native/shell/editorSources";
 import { APPFLOWY_SOURCE } from "./AppFlowySource.ts";
@@ -22,13 +24,16 @@ const pins: Record<string, string> = JSON.parse(
   NodeFS.readFileSync(NodePath.join(root, "source-lock.json"), "utf8"),
 );
 
-it("pins the compiled AppFlowy exporter and its two gallery images", () => {
-  const pkg = readModPackage(NodePath.join(root, "appflowy/appflowy-export-markdown"));
+it.each([
+  ["export-markdown", appFlowyMarkdownSha256],
+  ["agent-mentions", appFlowyMentionsSha256],
+])("pins the compiled AppFlowy %s package and gallery", (name, pin) => {
+  const pkg = readModPackage(NodePath.join(root, `appflowy/appflowy-${name}`));
   expect(pkg.manifest.base).toBe(APPFLOWY_SOURCE.commit);
   expect(pkg.manifest.kind).toBe("compiled");
   expect(pkg.manifest.defaultOn).toBe(false);
   expect(pkg.manifest.screenshots).toHaveLength(2);
-  expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(appFlowyMarkdownSha256);
+  expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(pin);
 });
 
 it("binds every offered source mod to the reviewed package, base and installed identity", () => {
@@ -165,6 +170,11 @@ it("validates Flagship Mod Pack 3 patches against their app path policies", () =
     expect(additions, id).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
   }
   expect(opencodeEntry.manifest.screenshots).toHaveLength(2);
+});
+
+it("matches the reviewed Split inbox extension patch", () => {
+  const pkg = readModPackage(NodePath.join(root, "mailspring", "mailspring-split-inbox"));
+  expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(splitInboxPatchSha256);
 });
 
 it("matches the reviewed Check recipients extension patch", () => {

@@ -192,7 +192,7 @@ export function useAppFlowyBridge(
 ) {
   const [assistants, setAssistants] = useState<readonly AppFlowyAssistant[]>([]);
   const active = Boolean(
-    status?.assistantEnabled &&
+    (status?.assistantEnabled || status?.mentionsEnabled) &&
     status.running &&
     status.bridge?.ok &&
     status.bridge.modVersion === APPFLOWY_SUPPORTED_ASSISTANT_VERSION,

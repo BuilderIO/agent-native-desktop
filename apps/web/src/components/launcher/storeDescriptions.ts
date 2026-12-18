@@ -52,6 +52,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
   ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
+  "hyperframes-copy-chapters": msg(
+    "Paste a finished list of chapter titles and timestamps straight into a video description.",
+  ),
   "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
   "opendaw-select-alternates": msg(
     "Select every second hi-hat in one move and soften the offbeats together.",
@@ -77,6 +80,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pin diff hunks to revisit and track reviewed files across your workspace.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
+  "mailspring-split-inbox": msg(
+    "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
+  ),
   "mailspring-check-recipients": msg(
     "Catch a reply headed to the whole group and switch to the sender before sending.",
   ),
@@ -143,6 +149,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openpencil-simulate-colorblindness": msg(
     "See which red and green chart lines become indistinguishable without changing a single fill.",
+  ),
+  "openpencil-export-sets": msg(
+    "Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP.",
   ),
   "openpencil-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
@@ -290,6 +299,9 @@ const descriptions: Readonly<Record<string, string>> = {
   t3: msg(
     "{appName} is an open-source workspace that brings AI coding agents, project files and Git together in one window. Run tasks in parallel across isolated Git worktrees, follow edits live and review diffs beside the conversation.",
   ),
+  "appflowy-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in a note or comment on selected text. Press Command + Return to review and send.",
+  ),
   "appflowy-export-markdown": msg(
     "Turn a folder of notes into readable Markdown files without opening each page.",
   ),
@@ -314,6 +326,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-compare-sheets": msg("See exactly which prices changed between two versions of a quote."),
   "univer-split-rows": msg(
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
+  ),
+  "univer-highlight-duplicates": msg(
+    "Spot repeated values or rows and copy clean data to a new sheet.",
   ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
@@ -511,6 +526,12 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "comfyui-compare-workflows": msg(
+    "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
+  ),
+  "comfyui-trace-inputs": msg(
+    "Right-click a node to select everything that feeds it. Press Esc to clear.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",
