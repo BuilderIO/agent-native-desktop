@@ -55,6 +55,7 @@ a provider you configure; creating and editing a deck by hand needs none.
 
 ## What `001-local.patch` changes (frontend only)
 
+- Points Next.js type imports at production output so builds leave the source unchanged.
 - Runs in single-user desktop mode (upstream `PRESENTON_ELECTRON` path): no account, no
   onboarding, same-origin API through Next's middleware proxy.
 - Turns off mixpanel and Next telemetry, removes remote image hosts, and disables the

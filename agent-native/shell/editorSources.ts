@@ -1312,7 +1312,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       "servers/nextjs/hooks/",
       "servers/nextjs/store/",
     ],
-    baseOnlyPaths: ["servers/nextjs/next.config.mjs", "servers/nextjs/lib/agentNativeBridge.ts"],
+    baseOnlyPaths: [
+      "servers/nextjs/next-env.d.ts",
+      "servers/nextjs/next.config.mjs",
+      "servers/nextjs/lib/agentNativeBridge.ts",
+    ],
   },
   {
     ...localEdition,

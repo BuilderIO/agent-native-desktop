@@ -31,6 +31,8 @@ it.each(["openpencil", "opendesign", "openslide", "presenton"])(
     const text = read(mod!.id + "/changes.patch");
     if (id === "presenton") {
       expect(read("001-local.patch")).toContain("agent-native:editor");
+      expect(read("001-local.patch")).toContain('+import "./.next-build/types/routes.d.ts";');
+      expect(validEditorPatch(spec, change("servers/nextjs/next-env.d.ts"))).toBe(false);
       expect(text).toContain("editorBridge.sendMention(");
     } else {
       expect(text).toContain("agent-native:editor");

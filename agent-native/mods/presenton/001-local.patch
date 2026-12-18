@@ -280,3 +280,15 @@ index 90b26dd..a9c0062 100644
    },
    
  };
+diff --git a/servers/nextjs/next-env.d.ts b/servers/nextjs/next-env.d.ts
+--- a/servers/nextjs/next-env.d.ts
++++ b/servers/nextjs/next-env.d.ts
+@@ -1,6 +1,6 @@
+ /// <reference types="next" />
+ /// <reference types="next/image-types/global" />
+-import "./.next-build/dev/types/routes.d.ts";
+-import "./.next-build/dev/types/root-params.d.ts";
++import "./.next-build/types/routes.d.ts";
++import "./.next-build/types/root-params.d.ts";
+ 
+ // NOTE: This file should not be edited
