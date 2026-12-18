@@ -1,5 +1,6 @@
 import { defaultRun, type CommunityTransport, type CommandRunner } from "./CommunityApps.ts";
 
+// @effect-diagnostics-next-line extendsNativeError:off -- Electron also sends this error directly across IPC outside an Effect runtime.
 export class PublicationSignInRequired extends Error {
   readonly service: "store" | "github";
   constructor(service: "store" | "github") {
