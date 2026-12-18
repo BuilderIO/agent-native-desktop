@@ -10,11 +10,6 @@ import type { MessageResolver } from "~/i18n/messages";
 
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
 const picks = [
-  ...staticEditorListings.map((mod) => ({
-    ...mod,
-    id: mod.promoId,
-    listingId: mod.appId + ":" + mod.id,
-  })),
   ...immichModListings.map((mod) => ({
     id: mod.promoId,
     listingId: "immich:" + mod.id,
@@ -498,6 +493,11 @@ const picks = [
     name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
     search: "check fringes",
   },
+  ...staticEditorListings.map((mod) => ({
+    ...mod,
+    id: mod.promoId,
+    listingId: mod.appId + ":" + mod.id,
+  })),
   {
     id: "mail-priority-inbox",
     appId: "mail-2",
