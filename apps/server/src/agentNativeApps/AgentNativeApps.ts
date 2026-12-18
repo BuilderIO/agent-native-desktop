@@ -1204,13 +1204,17 @@ const make = Effect.gen(function* () {
     ),
     runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope, prefix, policy) {
       const localEditing =
-        policy?.runtimeMode === "full-access" &&
-        policy.interactionMode === "default" &&
-        Option.isSome(serverSettings) &&
-        (yield* serverSettings.value.getSettings.pipe(
-          Effect.map((settings) => settings.localAppEditingEnabled),
-          Effect.orElseSucceed(() => false),
-        ));
+        policy && Option.isSome(serverSettings)
+          ? yield* serverSettings.value.getSettings.pipe(
+              Effect.map(({ localAppEditingEnabled }) => ({
+                runtimeMode: policy.runtimeMode,
+                interactionMode: policy.interactionMode,
+                localAppEditingEnabled,
+                managedPolicy: serverSettings.value.managedPolicy,
+              })),
+              Effect.orElseSucceed(() => undefined),
+            )
+          : undefined;
       const apps = yield* registrations();
       const context = buildAppGuideContext(
         apps

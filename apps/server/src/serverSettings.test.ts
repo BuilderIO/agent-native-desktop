@@ -58,8 +58,9 @@ const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);
 
-const layerServerSettings = (policy?: ManagedPolicyDocument) =>
+const layerServerSettings = (policy?: ManagedPolicyDocument, mode: "desktop" | "web" = "web") =>
   ServerSettingsModule.layer.pipe(
+    Layer.updateService(ServerConfig.ServerConfig, (config) => ({ ...config, mode })),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(ManagedPolicy.layerTest(policy)),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
@@ -181,6 +182,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       ]);
       assert.deepEqual(settings.providerModelPreferences?.[provider]?.modelOrder, ["luna", "sol"]);
     }).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect.each([
+    ["desktop", undefined, undefined, true],
+    ["desktop", "{}", undefined, false],
+    ["desktop", '{"localAppEditingEnabled":false}', undefined, false],
+    ["desktop", undefined, { schemaVersion: 1, organization: "Example" }, false],
+    ["web", undefined, undefined, false],
+  ] as const)(
+    "local app editing on %s with settings %s and policy %s",
+    ([mode, file, policy, enabled]) =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        if (file !== undefined) yield* fs.writeFileString(config.settingsPath, file);
+        const settings = yield* service.getSettings;
+        assert.equal(settings.defaultRuntimeMode, "auto");
+        assert.equal(settings.localAppEditingEnabled, enabled);
+        if (enabled) {
+          yield* service.updateSettings({ localAppEditingEnabled: false });
+          const persisted = yield* decodeServerSettingsJson(
+            yield* fs.readFileString(config.settingsPath),
+          );
+          assert.isFalse(persisted.localAppEditingEnabled);
+        }
+      }).pipe(Effect.provide(layerServerSettings(policy, mode))),
   );
   it.effect("persists and broadcasts model preferences to other connected clients", () =>
     Effect.scoped(

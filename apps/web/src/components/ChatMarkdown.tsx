@@ -45,6 +45,8 @@ import {
   OctagonAlertIcon,
   PresentationIcon,
   StarIcon,
+  SettingsIcon,
+  ShieldIcon,
   TriangleAlertIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -121,7 +123,12 @@ import {
   showExternalLinkContextMenu,
 } from "./chat/externalLinkContextMenu";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { Button } from "./ui/button";
+import { Button, InlineButton } from "./ui/button";
+import { useRouter } from "@tanstack/react-router";
+import { useComposerHandleContext } from "~/composerHandleContext";
+import { IS_AGENT_NATIVE } from "~/branding";
+import { isThreadRoutePathname } from "~/threadRoutes";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { recordVisitForThread } from "../browserHistoryStore";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../contextMenuSource";
@@ -245,6 +252,7 @@ const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
 interface ChatMarkdownProps {
   renderInsights?: boolean;
+  appEditingControls?: boolean;
   previewMarkdownFences?: boolean;
   /** Compact markdown transforms remove blocks before rendering inside a label. */
   inline?: boolean;
@@ -586,6 +594,7 @@ function useChatMarkdownState(
   {
     text,
     inline = false,
+    appEditingControls = false,
     cwd,
     agentDirectories,
     threadRef,
@@ -1116,6 +1125,8 @@ function useChatMarkdownState(
   };
 
   const componentState = {
+    appEditingControls:
+      appEditingControls && isElectron && IS_AGENT_NATIVE && isClientHost && canOperateHost,
     agentDirectories,
     canOperateHost,
     canOperatePreview,
@@ -1165,6 +1176,43 @@ function useChatMarkdownState(
     localMediaPreview,
     closeLocalMediaPreview,
   };
+}
+
+function AppEditingControl({
+  thread,
+  permissions,
+  label,
+}: {
+  thread: ScopedThreadRef;
+  permissions: boolean;
+  label: string;
+}) {
+  const composer = useComposerHandleContext();
+  const router = useRouter({ warn: false });
+  if (!router || !composer) return <span>{label}</span>;
+  const Icon = permissions ? ShieldIcon : SettingsIcon;
+  return (
+    <InlineButton
+      onClick={() => {
+        if (
+          !isThreadRoutePathname(router.state.location.pathname, thread) ||
+          thread.environmentId !== readPrimaryEnvironmentId()
+        )
+          return;
+        if (permissions) composer.current?.openControl("composer.mode");
+        else
+          void router.navigate({
+            to: "/settings/labs",
+            search: { machine: thread.environmentId },
+            hash: "local-app-editing-beta",
+            hashScrollIntoView: false,
+          });
+      }}
+    >
+      <Icon aria-hidden className="size-3.5" />
+      {label}
+    </InlineButton>
+  );
 }
 
 const ChatMarkdownRendererContext = React.createContext<
@@ -1305,6 +1353,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const gt = useGT();
     const {
+      appEditingControls,
       canOperateHost,
       canOperatePreview,
       cwd,
@@ -1338,6 +1387,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
       return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
+    }
+    if (href === "#an-permissions" || href === "#an-local-app-editing") {
+      const permissions = href === "#an-permissions";
+      const label = permissions ? gt("Permissions") : gt("Local app editing");
+      return appEditingControls && threadRef ? (
+        <AppEditingControl thread={threadRef} permissions={permissions} label={label} />
+      ) : (
+        <span>{label}</span>
+      );
     }
     const threadLink = href ? parseThreadLinkHref(href) : null;
     if (threadLink) {
