@@ -470,6 +470,7 @@ export const sourceRequest = Schema.Struct({
     "localWebEditWorkspace",
     "localWebEditStatus",
     "codeServerStatus",
+    "codeServerReview",
     "codeServerPickProject",
     "codeServerClearProject",
     "blenderStatus",
@@ -2931,6 +2932,17 @@ export function createSourceLauncher(
         default:
           throw new Error("Unknown editor source action.");
       }
+    }
+    if (action === "codeServerReview") {
+      if (
+        !owner ||
+        !requestId ||
+        reviewedPatch === undefined ||
+        reviewedPatch.length > 8000 ||
+        !localWeb.tabs.get("code-server")?.reviewReply(owner, requestId, reviewedPatch)
+      )
+        throw new Error("The code review has expired. Run Quick Fix again.");
+      return {};
     }
     if (action === "codeServerStatus") {
       return { path: await codeServerProjects.current() };

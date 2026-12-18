@@ -66,6 +66,12 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
         "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
       ),
     ],
+    "route-comments": [
+      gt("Route comments"),
+      gt(
+        "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
+      ),
+    ],
     "ask-selection": [
       gt("Ask about selected code"),
       gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
