@@ -632,12 +632,16 @@ export function LauncherSurface({
             localAppActions={setLocalAppActions}
             reloadEdition={reloadEdition}
             preparing={
-              installing ? { app: installing, dismiss: () => dismiss(request?.signal) } : undefined
+              installing
+                ? { app: installing, dismiss: () => dismiss(request?.signal) }
+                : opening && "dismiss" in opening
+                  ? opening
+                  : undefined
             }
           />
         ) : null}
         <div className="relative flex min-h-0 flex-1">
-          {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
+          {opening ? <AppLaunching id={opening.app.id} name={opening.app.name} /> : null}
           {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
           <div
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
