@@ -99,6 +99,8 @@ it("round-trips public mod aliases and nested details", () => {
   ] as const;
   const direct = [
     "simple-sidebar",
+    "squoosh-crop-freely",
+    "squoosh-choose-background",
     "mail-priority-inbox",
     "calendar-conflict-preview",
     "browser-element-picker",

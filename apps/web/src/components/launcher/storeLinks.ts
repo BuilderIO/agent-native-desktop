@@ -77,6 +77,8 @@ const mods = new Map([
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
     "squoosh-presets",
+    "squoosh-crop-freely",
+    "squoosh-choose-background",
     "excalidraw-mermaid-import",
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",

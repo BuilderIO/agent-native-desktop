@@ -49,6 +49,12 @@ const descriptions: Readonly<Record<string, string>> = {
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
+  "squoosh-crop-freely": msg(
+    "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+  ),
+  "squoosh-choose-background": msg(
+    "Put a transparent logo on the exact brand color before exporting a JPEG.",
+  ),
   "squoosh-presets": msg(
     "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),

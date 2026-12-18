@@ -427,6 +427,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["squoosh-presets"].patchId,
         previousPatchIds: sourcePackages["squoosh-presets"].previousPatchIds,
       },
+      {
+        name: sourcePackages["squoosh-crop-freely"].manifest.title,
+        description: sourcePackages["squoosh-crop-freely"].manifest.description,
+        sha256: sourcePackages["squoosh-crop-freely"].patchId,
+      },
+      {
+        name: sourcePackages["squoosh-choose-background"].manifest.title,
+        description: sourcePackages["squoosh-choose-background"].manifest.description,
+        sha256: sourcePackages["squoosh-choose-background"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,
