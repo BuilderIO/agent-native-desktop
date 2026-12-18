@@ -47,6 +47,7 @@ import {
   settledSourceTurns,
 } from "../launcher/sourceTurn";
 import { writeDBeaverScript } from "../launcher/dbeaverClient";
+import { manageApp } from "../launcher/manageApp";
 import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
@@ -61,6 +62,7 @@ import {
   AppRecentRequest,
   ChatTabsRequest,
   AppImportRequest,
+  AppManageRequest,
   AppVerifyImportRequest,
   DBeaverScriptRequest,
   EditorApplySourceRequest,
@@ -92,6 +94,7 @@ const decodeInput = Schema.decodeUnknownSync(
     AppRecentRequest,
     ChatTabsRequest,
     AppImportRequest,
+    AppManageRequest,
     AppVerifyImportRequest,
     DBeaverScriptRequest,
     EditorContentRequest,
@@ -263,6 +266,14 @@ export function WorkspaceAppAutomation({
               response = isVisible(request.threadId)
                 ? await writeDBeaverScript(input.sql, input.name)
                 : { status: "unavailable" };
+            } else if (input.operation === "manageApp") {
+              response = isVisible(request.threadId)
+                ? await manageApp(input)
+                : {
+                    status: "unavailable",
+                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                    message: "This chat is not visible.",
+                  };
             } else if (input.operation === "tabs") {
               response = isVisible(request.threadId)
                 ? await runChatTabAction(

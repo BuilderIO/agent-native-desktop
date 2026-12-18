@@ -46,6 +46,8 @@ import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAct
 import { hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
+import { appInstalledByMod, InstallsAppNote } from "./InstallsAppNote";
+import { MakeModButton } from "./MakeModButton";
 type LocalCatalog = Awaited<ReturnType<typeof source>>;
 // Window-local artwork and copy only. Never replay cached actions or installation state.
 let lastMods: LocalCatalog["mods"];
@@ -147,7 +149,7 @@ export function featuredT3Mods(
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
 export function StoreListings({ children }: { children: ReactNode }) {
-  const { catalog, reviewed, failed } = useSourceCatalog(hasT3);
+  const { catalog, reviewed, failed, library } = useSourceCatalog(hasT3);
   const gt = useGT();
   // Keep the cancel control in place for a Get started on this page.
   const [startedHere, setStartedHere] = useState<readonly string[]>([]);
@@ -179,13 +181,16 @@ export function StoreListings({ children }: { children: ReactNode }) {
       </h2>
       <ModReopenNotice appId={t3App.id} items={reviewed.items} />
       <ModCollection>
-        <fieldset
-          disabled={!!reviewed.error && !reviewed.items.some(isPending)}
-          className="grid min-w-0 gap-4 @3xl:grid-cols-2 disabled:opacity-60"
-        >
+        <div className="grid min-w-0 gap-4 @3xl:grid-cols-2">
           {picks.map(({ mod, kind }) => (
             <div key={mod.name + mod.patch} className="@container">
               <T3ModCard
+                actionsDisabled={!!reviewed.error && !reviewed.items.some(isPending)}
+                note={
+                  appInstalledByMod(t3App.id, library.installed) && (
+                    <InstallsAppNote appId={t3App.id} name={t3App.name} />
+                  )
+                }
                 reviewed={{
                   ...reviewed,
                   install: (ids) => {
@@ -201,7 +206,7 @@ export function StoreListings({ children }: { children: ReactNode }) {
               />
             </div>
           ))}
-        </fieldset>
+        </div>
       </ModCollection>
     </section>
   ) : null;
@@ -305,6 +310,9 @@ function SourceList({
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
   const t3Installed = hasT3 && !!library.installed[t3App.id];
+  const installsT3 = appInstalledByMod(t3App.id, library.installed) && (
+    <InstallsAppNote appId={t3App.id} name={t3App.name} />
+  );
   const grouped = active === "all" && !query;
   const t3 =
     hasT3 && (active === "all" || active === "t3") ? (
@@ -345,10 +353,7 @@ function SourceList({
           </p>
         )}
         {catalog && (
-          <fieldset
-            disabled={(syncing || !!reviewed.error) && !reviewed.items.some(isPending)}
-            className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2 disabled:opacity-60"
-          >
+          <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
             {ordered.map(({ mod, kind }) => {
               const props = {
                 installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
@@ -362,11 +367,13 @@ function SourceList({
                   kind={kind}
                   key={key}
                   mod={mod}
+                  actionsDisabled={(syncing || !!reviewed.error) && !reviewed.items.some(isPending)}
+                  note={!props.installed && installsT3}
                   {...props}
                 />
               );
             })}
-          </fieldset>
+          </div>
         )}
         {catalog && paged ? (
           <div className="flex justify-end gap-2">
@@ -403,16 +410,22 @@ function SourceList({
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
           {items.map(({ app, name, summary, item, fallbackId }) => {
             const listing = item && sidebarListing(item);
+            const blocked = !!reviewed.error && !(item && isPending(item));
             return (
-              <fieldset
-                key={item?.id ?? app.id}
-                disabled={!!reviewed.error && !(item && isPending(item))}
-                className="min-w-0"
-              >
+              <div key={item?.id ?? app.id} className="min-w-0">
                 <ModCard
                   name={name}
                   appId={app.id}
+                  appName={app.name}
                   promoId={listing?.promoId ?? fallbackId}
+                  actionsDisabled={blocked}
+                  note={
+                    item &&
+                    !item.installed &&
+                    appInstalledByMod(app.id, library.installed) && (
+                      <InstallsAppNote appId={app.id} name={app.name} />
+                    )
+                  }
                   compact={
                     active === "all" ||
                     (!!item && (item.installed || !!item.reopenRequired || isPending(item)))
@@ -420,10 +433,7 @@ function SourceList({
                   fallbackGallery={
                     listing?.capture && <ModScreenshot id={listing.capture} name={name} />
                   }
-                  summary={gt("{app} · {tagline}", {
-                    app: app.name,
-                    tagline: listing?.summary || summary,
-                  })}
+                  summary={listing?.summary || summary}
                   setupNote={item && firstSetupNote(item, gt, stages.get(item.appId)?.stage)}
                   action={
                     item ? (
@@ -441,8 +451,10 @@ function SourceList({
                     )
                   }
                 />
-                <ModReopenNotice appId={app.id} items={reviewed.items} />
-              </fieldset>
+                <fieldset disabled={blocked} className="contents">
+                  <ModReopenNotice appId={app.id} items={reviewed.items} />
+                </fieldset>
+              </div>
             );
           })}
           {extras.map((app) => (
@@ -655,11 +667,8 @@ export function BuiltInMods({
         compact={active === "all" || starterInUse(mods, mod.id)}
         fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
         name={name}
-        summary={
-          catalogId || grouped
-            ? m(mod.tagline)
-            : gt("{app} · {tagline}", { app: m(mod.appName), tagline: m(mod.tagline) })
-        }
+        appName={m(mod.appName)}
+        summary={m(mod.tagline)}
         installedStatus={
           sidebar &&
           status === "installed" &&
@@ -774,7 +783,10 @@ export function BuiltInMods({
               ))}
           </SelectPopup>
         </Select>
-        {manage}
+        <div className="flex flex-wrap items-center gap-2">
+          <MakeModButton active={active} />
+          {manage}
+        </div>
       </div>
       <ModCollection>
         <div className="space-y-9">

@@ -98,6 +98,13 @@ it("filters live workspace additions before discovery, categories and search", a
   expect(live).toHaveLength(5);
   const slides = live.find((app) => app.catalogId === "decks-2")!;
   expect(slides.appId).toBe("slides");
+  installer.mockReturnValue({
+    state: { enabledStarterMods: [], pausedStarterMods: [] },
+    ready: true,
+    resolved: true,
+    available: [],
+    change: vi.fn(),
+  });
   recordLaunch(slides);
   await page.viewport(480, 720);
   await using screen = await render(store(live));
@@ -122,6 +129,10 @@ it("filters live workspace additions before discovery, categories and search", a
     await expect.element(screen.getByRole("searchbox")).toBeVisible();
     expect(screen.container.textContent).not.toMatch(excluded);
   }
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Open Agent-Native Slides" }))
+    .toBeVisible();
   await screen.rerender(store(live, "home"));
   await expect.element(listing("Slides").first()).toBeVisible();
 });
@@ -136,6 +147,13 @@ it("keeps excluded apps and their mods closed even on direct Store requests", as
   });
   await using screen = await render(store());
   open.mockClear();
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  const search = screen.getByRole("searchbox");
+  const viewMods = screen.getByRole("button", { name: "View mods" });
+  await search.fill("Priority Inbox");
+  await expect.element(viewMods).toBeVisible();
+  await search.fill("Assistant Mentions");
+  await expect.element(viewMods).not.toBeInTheDocument();
   for (const request of [
     "merge-2",
     "content-2",

@@ -78,7 +78,14 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
       await expect.element(button("Import")).toBeEnabled();
       await expect.element(button("Browse Store")).toBeEnabled();
       expect(main.querySelectorAll("[data-art], button[aria-busy], article")).toHaveLength(0);
-      expect(screen.getByRole("button", { name: /^Get / }).query()).toBeNull();
+      // Store apps appear only in the separate Recommended apps section below the empty state.
+      const recommended = screen.getByRole("region", { name: "Recommended apps" });
+      await expect.element(recommended).toBeVisible();
+      for (const get of screen.getByRole("button", { name: /^Get / }).elements())
+        expect(recommended.element().contains(get)).toBe(true);
+      expect(empty.element().compareDocumentPosition(recommended.element())).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
       expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
       await page.screenshot({
         element: main,
@@ -92,6 +99,7 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     await expect.element(screen.getByText("No apps found.")).toBeVisible();
     expect(empty.query()).toBeNull();
     expect(button("Browse Store").query()).toBeNull();
+    expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
   }
   await search.fill("");
   await button("Browse Store").click();
