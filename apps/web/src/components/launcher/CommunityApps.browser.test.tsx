@@ -144,7 +144,7 @@ function setup(
   const start = vi.fn(async () => ({ _tag: "Success" }));
   vi.mocked(useAdaptationHost).mockReturnValue({
     localId: "local",
-    platform: "darwin",
+    platform: "linux",
     config,
     currentConfig: () => config,
     start,
@@ -931,20 +931,25 @@ it("gets a catalog repository with a connected Builder.io account without asking
 });
 
 it.each([
-  ["drawDB", "drawdb-io/drawdb"],
-  ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor"],
-  ["StackEdit", "benweet/stackedit"],
+  ["drawDB", "drawdb-io/drawdb", "Copy join"],
+  ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor", "Number edges"],
+  ["StackEdit", "benweet/stackedit", "Check anchors"],
+  ["SVG-Edit", "SVG-Edit/svgedit", "Merge shades"],
+  ["Graphviz Online", "dreampuf/GraphvizOnline", "Trace branch"],
+  ["JSON Crack", "AykutSarac/jsoncrack.com", "Create patch"],
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
-  async (name, repo) => {
+  async (name, repo, localMod) => {
     const start = setup();
     await using screen = await render(<Store />);
-    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-    await screen
-      .getByRole("button", { name: new RegExp("^" + name + " ") })
-      .first()
-      .click();
-    await expect.element(screen.getByText("Hosted app")).not.toBeInTheDocument();
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    const result = screen.getByRole("button", { name: new RegExp("^" + name + " ") }).first();
+    await search.fill(localMod);
+    await expect.element(result).not.toBeInTheDocument();
+    await search.fill(name);
+    await result.click();
+    await expect.element(screen.getByText("Import from GitHub", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("No mods yet.")).toBeInTheDocument();
     await screen.getByRole("button", { name: `Get ${name}`, exact: true }).click();
     await expect.element(page.getByText(repo, { exact: true })).toBeVisible();
     expect(page.getByRole("textbox", { name: "GitHub repository URL" }).query()).toBeNull();

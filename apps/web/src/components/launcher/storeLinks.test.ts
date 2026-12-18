@@ -63,7 +63,8 @@ it("resolves every public group against Desktop listings without granting Get", 
     expect(canGet(editor("openslide"))).toBe(true);
     expect(canGet(editor("mailspring"))).toBe(false);
     expect(canGet(editor("worldmonitor"))).toBe(false);
-    for (const id of ["drawdb", "stackedit", "mermaid"]) {
+    const githubEditors = ["drawdb", "stackedit", "mermaid", "svgedit", "graphviz", "jsoncrack"];
+    for (const id of githubEditors) {
       expect(canGet(editor(id))).toBe(true);
       expect(canImportEditor(editor(id))).toBe(false);
     }
@@ -71,8 +72,9 @@ it("resolves every public group against Desktop listings without granting Get", 
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
-    for (const id of ["drawdb", "stackedit", "mermaid"]) {
+    for (const id of githubEditors) {
       const app = restricted.editors.find((entry) => entry.id === id)!;
+      expect(restricted.canLaunch(app), id).toBe(true);
       expect(restricted.canGet(app)).toBe(false);
       expect(restricted.canImportEditor(app)).toBe(true);
       expect(restricted.supportsStoreMods(id)).toBe(false);

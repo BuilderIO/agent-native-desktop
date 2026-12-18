@@ -388,8 +388,20 @@ export const editors = [
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
+
+// Only editors with a static web build can fall back to GitHub import.
+function isGitHubEditor(id: string) {
+  return (
+    isStaticEditor(id) ||
+    id === "svgedit" ||
+    id === "graphviz" ||
+    id === "jsoncrack" ||
+    id === "jspaint"
+  );
+}
+
 export function usesLocalWeb(id: string) {
-  return isLocalWebId(id) && (!isStaticEditor(id) || hasMacTools);
+  return isLocalWebId(id) && (hasMacTools || !isGitHubEditor(id));
 }
 
 export function isAppTab(id: string) {
@@ -442,11 +454,8 @@ export function canGet(app: ArtcraftApp) {
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
-// The GitHub importer builds static sites only. Keep backend and native projects
-// out of this path, even when they have a hosted demo.
-const githubEditors = new Set(["drawdb", "mermaid", "stackedit", "jspaint"]);
 export function canImportEditor(app: ArtcraftApp) {
-  return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
+  return hasSource && isGitHubEditor(app.id) && !canGet(app) && !opensWebsite(app);
 }
 // JS Paint opens its website when desktop source editing is unavailable and no release package
 // is pinned. It must work with no AI connection, so it never goes through the GitHub import.

@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isPng, manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
 import { createLocalApps, type GitHubImport as Meta } from "./LocalApps.ts";
 
@@ -86,17 +87,17 @@ async function inspectTree(root: string) {
   return { desktopOnly: nativeBuild && desktopEntry && !webTarget };
 }
 
+function executableDirs() {
+  const dirs = (process.env.PATH ?? "").split(NodePath.delimiter).filter(NodePath.isAbsolute);
+  return HostProcess.Platform.defaultValue() === "win32"
+    ? dirs
+    : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", ...dirs];
+}
+
 async function findExecutable(name: string) {
-  const dirs = [
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    "/usr/bin",
-    "/bin",
-    ...(process.env.PATH ?? "").split(NodePath.delimiter),
-  ];
-  for (const dir of new Set(dirs)) {
-    if (!NodePath.isAbsolute(dir)) continue;
-    const file = join(dir, name);
+  const executable = HostProcess.Platform.defaultValue() === "win32" ? name + ".exe" : name;
+  for (const dir of new Set(executableDirs())) {
+    const file = join(dir, executable);
     try {
       await NodeFSP.access(file, NodeFSP.constants.X_OK);
       return file;
@@ -382,13 +383,7 @@ export function createGitHubApps(
     const config = [["credential.helper", ""]];
     if (gh) config.push(["credential.https://github.com.helper", `!'${gh}' auth git-credential`]);
     return {
-      PATH: [
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        "/usr/bin",
-        "/bin",
-        ...(process.env.PATH ?? "").split(NodePath.delimiter).filter(NodePath.isAbsolute),
-      ].join(NodePath.delimiter),
+      PATH: executableDirs().join(NodePath.delimiter),
       // Only the signed-in CLI needs the real home folder, and git never reads its own config there.
       HOME: gh ? NodeOS.userInfo().homedir : NodeOS.tmpdir(),
       ...(gh
