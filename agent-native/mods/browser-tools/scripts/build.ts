@@ -132,7 +132,15 @@ const SHARED_FILES = [
   "redesign-content.js",
 ] as const;
 
-const ZEN_ONLY_FILES = ["little.js", "organize.js", "lasso.js", "panel.html"] as const;
+const ZEN_ONLY_FILES = [
+  "little.js",
+  "organize.js",
+  "tab-tools.js",
+  "snooze.js",
+  "link-scrolling.js",
+  "lasso.js",
+  "panel.html",
+] as const;
 
 export interface EnabledBrowserToolsConfig {
   readonly commandCenter?: boolean;
@@ -140,10 +148,16 @@ export interface EnabledBrowserToolsConfig {
   readonly redesign?: boolean;
   readonly little?: boolean;
   readonly cleanup?: boolean;
+  readonly snooze?: boolean;
+  readonly linkScrolling?: boolean;
   readonly history?: boolean;
   readonly splitView?: boolean;
   readonly lasso?: boolean;
   readonly handle?: boolean;
+}
+
+function withoutSnoozePermissions(permissions: string[]) {
+  return permissions.filter((name) => name !== "alarms" && name !== "sessions");
 }
 
 export async function buildChromiumManifest(
@@ -162,7 +176,7 @@ export async function buildChromiumManifest(
     icons: base.icons,
     action: base.action,
     commands: base.commands,
-    permissions: base.permissions,
+    permissions: withoutSnoozePermissions(base.permissions as string[]),
     optional_host_permissions: base.optional_host_permissions,
     background: {
       service_worker: "background.js",
@@ -192,7 +206,7 @@ export async function stageBrowserToolsExtension(options: {
     const src = NodePath.join(BROWSER_TOOLS_ROOT, file);
     if (target === "chromium" && file === "popup.html") {
       const html = (await NodeFSP.readFile(src, "utf8")).replace(
-        /\s*<script src="(little|organize|lasso|handle)\.js"><\/script>\n?/g,
+        /\s*<script src="(little|organize|tab-tools|lasso|handle)\.js"><\/script>\n?/g,
         "\n",
       );
       await NodeFSP.writeFile(NodePath.join(outDir, file), html, "utf8");
@@ -218,7 +232,14 @@ export async function stageBrowserToolsExtension(options: {
 
   const manifestPath = NodePath.join(outDir, "manifest.json");
   if (target === "firefox") {
-    await NodeFSP.copyFile(NodePath.join(BROWSER_TOOLS_ROOT, "manifest.json"), manifestPath);
+    const source = NodePath.join(BROWSER_TOOLS_ROOT, "manifest.json");
+    if (enabledConfig?.snooze === false) {
+      const manifest = JSON.parse(await NodeFSP.readFile(source, "utf8"));
+      manifest.permissions = withoutSnoozePermissions(manifest.permissions);
+      await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+    } else {
+      await NodeFSP.copyFile(source, manifestPath);
+    }
   } else {
     const chromiumManifest = await buildChromiumManifest();
     await NodeFSP.writeFile(manifestPath, `${JSON.stringify(chromiumManifest, null, 2)}\n`, "utf8");

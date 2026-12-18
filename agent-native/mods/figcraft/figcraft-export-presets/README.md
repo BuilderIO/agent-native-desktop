@@ -1,19 +1,17 @@
-# Quick Export Presets
+# Export sets
 
-Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.
+Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP.
 
-## Behavior and checks
+## Using export sets
 
-Render a compact 2x3 preset chip strip inside the Design panel's Export section (`@1x PNG`, `@2x PNG`, `@3x PNG`, `SVG`, `WebP`, and `1x/2x/3x`). Clicking a chip adds its matching export setting (or removes it when already present) in one undoable edit while preserving any custom export rows, suffixes, advanced options, and export preview.
+Select a layer or frame and click + beside Export to add the first setting. Open Presets to add the missing PNG scales together or toggle a single format and scale. A check marks each active preset. Choose it again to remove it, or use Undo to reverse the whole change.
+
+The summary follows edits to the export rows. Use the existing fields to change sizes, suffixes and advanced options. Removing the last setting hides Presets.
 
 ## Source and adaptation
 
-- `crates/ui-egui/src/panels.rs`
-- `crates/ui-egui/src/panels/export_panel.rs`
-- `crates/ui-egui/src/panels/export_presets.rs`
-
-Start with the pinned figcraft source and read the hunks in `changes.patch` alongside these files. Reapply to a disposable copy containing other installed mods and local edits. Keep unrelated changes intact.
+Apply `changes.patch` to the pinned FigCraft source. The Export section in `crates/ui-egui/src/panels/export_panel.rs` calls `export_presets.rs` beside it. Keep the existing header, mixed selection handling, setting rows and live preview intact.
 
 ## Verify and undo
 
-Build with the host adapter, select a frame or layer, click `1x/2x/3x` and `SVG` to verify export rows and live preview appear in one click, and verify Undo restores the previous export settings cleanly.
+Start with 1x PNG, add the three PNG scales and check that 1x appears only once. Add SVG, remove the PNG set and verify that SVG remains. Undo once to restore all three PNG rows.

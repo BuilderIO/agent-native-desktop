@@ -2173,6 +2173,10 @@ agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp
 agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp
   Local Univer Sheets build with Unpivot columns enabled on a synthetic monthly customer sales table.
 
+agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp
+agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp
+  Local OpenPencil build with Remap fonts enabled on a synthetic design festival poster series.
+
 agent-native/mods/univer/univer-match-names/assets/preview-1.webp
 agent-native/mods/univer/univer-match-names/assets/preview-2.webp
   Local Univer Sheets build with Match names enabled on synthetic company name lists.
@@ -2180,6 +2184,14 @@ agent-native/mods/univer/univer-match-names/assets/preview-2.webp
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
   Captured from the local Open Slide build with Rehearse slide timing enabled using a synthetic board deck.
+
+agent-native/mods/openslide/openslide-print-handouts/assets/preview-1.webp
+agent-native/mods/openslide/openslide-print-handouts/assets/preview-2.webp
+  Product Launch Brief in a local Open Slide build with Print handouts enabled.
+
+agent-native/mods/openslide/openslide-loop-slides/assets/preview-1.webp
+agent-native/mods/openslide/openslide-loop-slides/assets/preview-2.webp
+  Product Launch Brief in a local Open Slide build with Loop slides enabled.
 
 agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
   Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
@@ -2195,6 +2207,10 @@ agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-2.we
 agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-1.webp
 agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-2.webp
   Captured from Mailspring with Follow-up nudges enabled using purely synthetic local fixtures.
+
+agent-native/mods/mailspring/mailspring-check-recipients/assets/preview-1.webp
+agent-native/mods/mailspring/mailspring-check-recipients/assets/preview-2.webp
+  Captured in Mailspring with Check recipients and fictional mail.
 
 Zen Browser, https://zen-browser.app/
 zen-1.webp is a frame from /media/split-views/video.mp4.

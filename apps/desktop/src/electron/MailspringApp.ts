@@ -44,9 +44,10 @@ export const MAILSPRING_RELEASE: MailspringRelease = {
   supersededPatchSha256: ["a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00"],
   modPackageDigest: "532ace563395bf6a7344a2e05a58d9671c7bbf2ec2e53aede38839f8091b3e5c",
   smartFollowupsPackageDigest: "240b1e9d32cbdd66f5571694d8c7b54badcf21e74f2429110fb4b8411f1dbb1d",
+  checkRecipientsPackageDigest: "d83a8b42f36bb1b6f5af2af21cc4cb3df542a0c30139f84f8304d7fb70185257",
 } as const;
 
-type MailspringModId = "keyboard-triage" | "mailspring-smart-followups";
+type MailspringModId = keyof typeof modSettings;
 
 export interface MailspringRelease {
   readonly version: string;
@@ -64,6 +65,7 @@ export interface MailspringRelease {
   readonly modPackageDigest?: string | undefined;
   /** Canonical digest of the reviewed mailspring-smart-followups unified mod package. */
   readonly smartFollowupsPackageDigest?: string | undefined;
+  readonly checkRecipientsPackageDigest?: string | undefined;
 }
 
 /** Mailspring runs on Node 22. Desktop downloads this exact build only when none is installed. */
@@ -76,6 +78,12 @@ const NODE_RELEASE = {
 
 const MOD_PACKAGE = "keyboard-triage";
 const SMART_FOLLOWUPS_PACKAGE = "mailspring-smart-followups";
+const CHECK_RECIPIENTS_PACKAGE = "mailspring-check-recipients";
+const modSettings = {
+  [MOD_PACKAGE]: "modEnabled",
+  [SMART_FOLLOWUPS_PACKAGE]: "smartFollowupsEnabled",
+  [CHECK_RECIPIENTS_PACKAGE]: "checkRecipientsEnabled",
+} as const;
 const BASE_PATCH = "001-standalone.patch";
 
 export function readMailspringModPackage(
@@ -83,7 +91,7 @@ export function readMailspringModPackage(
   modId: MailspringModId,
   release: Pick<
     MailspringRelease,
-    "commit" | "modPackageDigest" | "smartFollowupsPackageDigest"
+    "commit" | "modPackageDigest" | "smartFollowupsPackageDigest" | "checkRecipientsPackageDigest"
   > = MAILSPRING_RELEASE,
 ): ModPackage {
   const pkg = readModPackage(packageDir);
@@ -98,10 +106,11 @@ export function readMailspringModPackage(
   if (pkg.manifest.base !== release.commit) {
     throw new Error(`The ${modId} mod does not match the pinned Mailspring commit.`);
   }
-  const expectedDigest =
-    modId === SMART_FOLLOWUPS_PACKAGE
-      ? release.smartFollowupsPackageDigest
-      : release.modPackageDigest;
+  const expectedDigest = {
+    [MOD_PACKAGE]: release.modPackageDigest,
+    [SMART_FOLLOWUPS_PACKAGE]: release.smartFollowupsPackageDigest,
+    [CHECK_RECIPIENTS_PACKAGE]: release.checkRecipientsPackageDigest,
+  }[modId];
   if (expectedDigest !== undefined && pkg.digest !== expectedDigest) {
     throw new Error(`The ${modId} mod does not match its reviewed checksum.`);
   }
@@ -127,6 +136,7 @@ export interface MailspringStatus {
   readonly engineVerified: boolean;
   readonly modEnabled: boolean;
   readonly smartFollowupsEnabled?: boolean;
+  readonly checkRecipientsEnabled?: boolean;
   readonly modVersion: string;
   /** The user's choice. Mailspring's own config can disagree after its Preferences change it. */
   readonly agentsEnabled: boolean;
@@ -142,6 +152,7 @@ interface StoredState {
   installedAt?: number | undefined;
   modEnabled: boolean;
   smartFollowupsEnabled?: boolean | undefined;
+  checkRecipientsEnabled?: boolean | undefined;
   /** Only Desktop writes this, so Mailspring rewriting its config can never switch agents back on. */
   agentsEnabled?: boolean | undefined;
   /** The mod or agent state the running process was started with. */
@@ -149,6 +160,7 @@ interface StoredState {
     | {
         readonly mod: boolean;
         readonly smartFollowups?: boolean | undefined;
+        readonly checkRecipients?: boolean | undefined;
         readonly agents: boolean;
       }
     | undefined;
@@ -173,7 +185,7 @@ export interface MailspringRunner {
   readonly fetchImpl: typeof fetch;
   /** Node 22 directories (containing bin/node and bin/npm) found on this Mac, best first. */
   readonly nodeSearch: () => Promise<readonly string[]>;
-  /** The bundled mod directory: 001-standalone.patch and keyboard-triage/ unified mod package. */
+  /** The bundled mod directory: 001-standalone.patch and extension packages. */
   readonly modsDir: () => string | undefined;
   readonly freePort: () => Promise<number>;
   readonly settleMs?: number | undefined;
@@ -279,10 +291,7 @@ export function createMailspringApp(
   const profileDir = NodePath.join(base, "profile");
   const statePath = NodePath.join(base, "state.json");
   const configPath = NodePath.join(profileDir, "config.json");
-  const modTarget = NodePath.join(profileDir, "packages", MOD_PACKAGE);
-  const smartFollowupsTarget = NodePath.join(profileDir, "packages", SMART_FOLLOWUPS_PACKAGE);
-  const targetForMod = (modId: MailspringModId) =>
-    modId === SMART_FOLLOWUPS_PACKAGE ? smartFollowupsTarget : modTarget;
+  const targetForMod = (modId: MailspringModId) => NodePath.join(profileDir, "packages", modId);
   const nodeDir = NodePath.join(base, `tool-node-${NODE_RELEASE.version}`);
   let busy: Promise<unknown> | null = null;
   let cachedModVersion: { readonly dir: string; readonly version: string } | null = null;
@@ -339,6 +348,7 @@ export function createMailspringApp(
       return {
         modEnabled: parsed.modEnabled === true,
         smartFollowupsEnabled: parsed.smartFollowupsEnabled === true,
+        checkRecipientsEnabled: parsed.checkRecipientsEnabled === true,
         agentsEnabled: parsed.agentsEnabled === true,
         installedAt: parsed.installedAt,
         launchedWith: parsed.launchedWith,
@@ -498,8 +508,11 @@ export function createMailspringApp(
     const installed = supported && (await installedSource());
     const running = await isRunning(state);
     const agentsOn = state.agentsEnabled === true;
-    const modPresent = await exists(modTarget);
-    const smartFollowupsPresent = await exists(smartFollowupsTarget);
+    const [modPresent, smartFollowupsPresent, checkRecipientsPresent] = await Promise.all([
+      exists(targetForMod(MOD_PACKAGE)),
+      exists(targetForMod(SMART_FOLLOWUPS_PACKAGE)),
+      exists(targetForMod(CHECK_RECIPIENTS_PACKAGE)),
+    ]);
     const launched = state.launchedWith;
     return {
       supported,
@@ -513,6 +526,7 @@ export function createMailspringApp(
       engineVerified: installed ? await engineVerified() : false,
       modEnabled: modPresent,
       smartFollowupsEnabled: smartFollowupsPresent,
+      checkRecipientsEnabled: checkRecipientsPresent,
       modVersion: readModVersion(),
       agentsEnabled: agentsOn,
       agentsPort: agentsOn ? await agentsPort() : null,
@@ -522,6 +536,7 @@ export function createMailspringApp(
         launched !== undefined &&
         (launched.mod !== modPresent ||
           (launched.smartFollowups ?? false) !== smartFollowupsPresent ||
+          (launched.checkRecipients ?? false) !== checkRecipientsPresent ||
           launched.agents !== agentsOn),
       sourceChanged: installed ? await sourceChanged() : false,
     };
@@ -717,11 +732,7 @@ export function createMailspringApp(
     return serialize(async () => {
       await writeMod(enabled, modId);
       const state = await readState();
-      await writeState(
-        modId === SMART_FOLLOWUPS_PACKAGE
-          ? { ...state, smartFollowupsEnabled: enabled }
-          : { ...state, modEnabled: enabled },
-      );
+      await writeState({ ...state, [modSettings[modId]]: enabled });
       return status();
     });
   }
@@ -751,6 +762,8 @@ export function createMailspringApp(
       await writeMod(mod, MOD_PACKAGE);
       const smartFollowups = state.smartFollowupsEnabled === true;
       await writeMod(smartFollowups, SMART_FOLLOWUPS_PACKAGE);
+      const checkRecipients = state.checkRecipientsEnabled === true;
+      await writeMod(checkRecipients, CHECK_RECIPIENTS_PACKAGE);
       const agentsOn = state.agentsEnabled === true;
       await applyAgentConfig(agentsOn);
       const electron = NodePath.join(
@@ -776,8 +789,9 @@ export function createMailspringApp(
         ...state,
         modEnabled: mod,
         smartFollowupsEnabled: smartFollowups,
+        checkRecipientsEnabled: checkRecipients,
         pid,
-        launchedWith: { mod, smartFollowups, agents: agentsOn },
+        launchedWith: { mod, smartFollowups, checkRecipients, agents: agentsOn },
       });
       return status();
     });

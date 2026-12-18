@@ -86,6 +86,16 @@ describe("desktop Dispatch starter setup", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    () => Promise.resolve(new Response(null, { status: 503 })),
+    () => Promise.reject(new TypeError("Failed to fetch")),
+  ])("reports a failed settings read as unavailable", async (respond) => {
+    guest().mockImplementationOnce(respond);
+    await expect(
+      requestDispatchStarterSetup(origin, DISPATCH_STARTER_SETUP_IDS, { operation: "read" }),
+    ).resolves.toEqual({ status: "unavailable" });
+  });
+
   it("only advertises workflow switches the client knows", async () => {
     guest().mockResolvedValueOnce(
       Response.json({

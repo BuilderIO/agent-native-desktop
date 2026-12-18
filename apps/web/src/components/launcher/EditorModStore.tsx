@@ -201,7 +201,7 @@ export function EditorModStore(props: Props) {
         disabled={working}
         className="min-w-0 px-4 not-empty:pt-3 empty:hidden"
       />
-      <div className="px-4 not-empty:pt-3">{showReopen && notice}</div>
+      <div className="px-4 not-empty:pt-3">{notice}</div>
       {available && reviewed.error && !custom && (
         <div
           role="alert"
