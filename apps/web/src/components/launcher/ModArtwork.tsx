@@ -2,13 +2,16 @@ import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePacka
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
 import copyMermaid from "../../../../../agent-native/mods/dbeaver/dbeaver-copy-mermaid/mod.json";
+import splitInbox from "../../../../../agent-native/mods/mailspring/mailspring-split-inbox/mod.json";
 import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
+import appFlowyMentions from "../../../../../agent-native/mods/appflowy/appflowy-agent-mentions/mod.json";
 import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
-import { immichModListings } from "./localWebModListings";
+import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { galleryImages } from "./StoreGallery";
@@ -42,10 +45,13 @@ const packaged = new Map<
 >(Object.values(sourcePackages).map(({ manifest }) => [manifest.id, manifest]));
 packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
+packaged.set(splitInbox.id, splitInbox);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
+packaged.set(appFlowyMentions.id, appFlowyMentions);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
+packaged.set(zedCursorMode.id, zedCursorMode);
 packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 
@@ -107,6 +113,12 @@ const summaries = new Map([
     "pdfcraft-find-blanks",
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
+  [
+    "hyperframes-copy-chapters",
+    msg(
+      "Paste a finished list of chapter titles and timestamps straight into a video description.",
+    ),
+  ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   [
     "opendaw-select-alternates",
@@ -156,10 +168,17 @@ const summaries = new Map([
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
   ["agent-mentions", msg("Tag your local agents, like Claude or Codex, in a comment.")],
   ["merge-review-draft-tray", msg("Find unsent review comments by file.")],
+  [appFlowyMentions.id, msg("Get answers beside your notes.")],
   [appFlowyMarkdown.id, msg("Keep headings, checklists, tables and code.")],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
+  [
+    "mailspring-split-inbox",
+    msg(
+      "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
+    ),
+  ],
   [
     "mailspring-check-recipients",
     msg("Catch a reply headed to the whole group and switch to the sender before sending."),
@@ -171,6 +190,10 @@ const summaries = new Map([
   [
     "mailspring-agents",
     msg("Ask about selected threads only. The assistant can’t search, send, move or delete mail."),
+  ],
+  [
+    "zed-cursor-mode",
+    msg("Style Zed in matte Cursor Dark Midnight and Light with VS Code and Cursor keybindings."),
   ],
   [
     "zed-compare-syntax",
@@ -239,6 +262,10 @@ const summaries = new Map([
     ),
   ],
   [
+    "univer-highlight-duplicates",
+    msg("Spot repeated values or rows and copy clean data to a new sheet."),
+  ],
+  [
     "univer-formula-auditor",
     msg("Trace a formula step by step and highlight the cells it uses and affects."),
   ],
@@ -287,6 +314,10 @@ const summaries = new Map([
     ),
   ],
   [
+    "openpencil-export-sets",
+    msg("Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP."),
+  ],
+  [
     "openpencil-merge-shades",
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
@@ -300,6 +331,14 @@ const summaries = new Map([
   ],
   ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
+  [
+    "comfyui-compare-workflows",
+    msg("Open Workflow to compare seeds, steps, samplers and links with another JSON file."),
+  ],
+  [
+    "comfyui-trace-inputs",
+    msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+  ],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
     "openclaw-session-brief-export",
@@ -341,15 +380,18 @@ const nativeKeys = new Map([
   ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],
+  ["appflowy:agent-mentions", appFlowyMentions.id],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:copy-mermaid", copyMermaid.id],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
   ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
+  ["mailspring:split-inbox", "mailspring-split-inbox"],
   ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
+  ["zed:cursor-mode", "zed-cursor-mode"],
   ["zed:compare-syntax", "zed-compare-syntax"],
   ["zed:open-workspace", "zed-open-workspace"],
   ["zed:minimal-focus", "zed-minimal-focus"],
@@ -361,6 +403,8 @@ const nativeKeys = new Map([
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["comfyui:compare-workflows", "comfyui-compare-workflows"],
+  ["comfyui:trace-inputs", "comfyui-trace-inputs"],
   ["syncthing:sync-help", "syncthing-sync-help"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],

@@ -71,6 +71,11 @@ export function ExcalidrawEditions({
           )
             return;
           if (!hasLocal) {
+            // Wait for an in-flight mod build before staging the local edition from the website tab.
+            if (reply.building) {
+              retry = window.setTimeout(check, 1000);
+              return;
+            }
             stage({ pending, url: expected, version });
             return;
           }

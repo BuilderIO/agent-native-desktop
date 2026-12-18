@@ -61,6 +61,7 @@ import { isReviewedConflict } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
+  appFlowyMentionsSha256,
   appFlowyMarkdownSha256,
   editorPatchIntents,
   editorSourceById,
@@ -481,6 +482,7 @@ export const sourceRequest = Schema.Struct({
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
+    "appflowySetMentions",
     "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
@@ -1226,11 +1228,29 @@ export function createSourceLauncher(
     const spec = editorSourceById(appId);
     if (!spec) throw new Error("Unknown editor.");
     // Editor toolchains share a cache. Source downloads are independent.
-    const setup = editorSetup.then(async () => {
-      signal.throwIfAborted();
-      await editorEditions.ensureReviewed(appId, localOnly);
+    const setup = new Promise<void>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      const onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      const chained = editorSetup.then(async () => {
+        signal.throwIfAborted();
+        await editorEditions.ensureReviewed(appId, localOnly, signal);
+      });
+      editorSetup = chained.catch(() => undefined);
+      chained.then(
+        () => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        },
+        (error) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(error);
+        },
+      );
     });
-    editorSetup = setup.catch(() => undefined);
     const packageCheck = async () => {
       if (spec.kind !== "rust-trunk" || !ensurePackage) return;
       const installed = await ensurePackage(appId);
@@ -1241,7 +1261,7 @@ export function createSourceLauncher(
       packageCheck(),
       setup.then(() => {
         signal.throwIfAborted();
-        return editorEditions.prepare(appId);
+        return editorEditions.prepare(appId, signal);
       }),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
@@ -1582,6 +1602,7 @@ export function createSourceLauncher(
               publish,
               report,
               request.appflowyAction === "export-markdown" ? appFlowyMarkdownSha256 : undefined,
+              request.appflowyAction === "agent-mentions" ? appFlowyMentionsSha256 : undefined,
             ),
           ),
         );
@@ -2140,6 +2161,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowyLaunchPreview")
       return { appflowy: await appflowy.launch({ preview: true }) };
+    if (action === "appflowySetMentions")
+      return { appflowy: await appflowy.setMentions(enabled === true) };
     if (action === "appflowySetMarkdown")
       return { appflowy: await appflowy.setMarkdown(enabled === true) };
     if (action === "appflowySetAssistant")
@@ -2185,7 +2208,9 @@ export function createSourceLauncher(
       return {
         mailspring: await mailspring.setMod(
           enabled === true,
-          modId === "mailspring-smart-followups" || modId === "mailspring-check-recipients"
+          modId === "mailspring-split-inbox" ||
+            modId === "mailspring-smart-followups" ||
+            modId === "mailspring-check-recipients"
             ? modId
             : "keyboard-triage",
         ),
@@ -2730,7 +2755,9 @@ export function createSourceLauncher(
           // The original is built once, after any pending native patch refresh, so it matches
           // the base the app will serve. A skipped or failed refresh still gets one.
           void refreshStale(id!)
-            .then(() => (disposed ? undefined : editorEditions.ensureOriginal(id!)))
+            .then(() =>
+              disposed || installer.active(id!) ? undefined : editorEditions.ensureOriginal(id!),
+            )
             .catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorStock": {

@@ -11,7 +11,7 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
 
 export interface DeveloperToolModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId;
+  readonly appId: DeveloperToolId | "comfyui" | "immich";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -44,7 +44,41 @@ export const developerToolApps: readonly ArtcraftApp[] = [
   },
 ];
 
-export const developerToolModListings: readonly DeveloperToolModListing[] = [
+export const immichModListings = [
+  {
+    id: "rank-sharpness",
+    appId: "immich",
+    promoId: "immich-rank-sharpness",
+    name: msg("Rank sharpness"),
+    summary: msg("See which near-duplicate has the clearest detail before choosing what to keep."),
+  },
+  {
+    id: "compare-details",
+    appId: "immich",
+    promoId: "immich-compare-details",
+    name: msg("Compare details"),
+    summary: msg("Zoom into the same face in two photos at once and pick the better expression."),
+  },
+] as const;
+
+export const localWebModListings: readonly DeveloperToolModListing[] = [
+  ...immichModListings,
+  {
+    id: "compare-workflows",
+    appId: "comfyui",
+    promoId: "comfyui-compare-workflows",
+    name: msg("Compare workflows"),
+    summary: msg(
+      "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
+    ),
+  },
+  {
+    id: "trace-inputs",
+    appId: "comfyui",
+    promoId: "comfyui-trace-inputs",
+    name: msg("Trace inputs"),
+    summary: msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+  },
   {
     id: "responsive-bar",
     appId: "chrome-devtools",
@@ -82,3 +116,7 @@ export const developerToolModListings: readonly DeveloperToolModListing[] = [
     ),
   },
 ];
+
+export function hasLocalWebListings(id: string) {
+  return localWebModListings.some((mod) => mod.appId === id);
+}

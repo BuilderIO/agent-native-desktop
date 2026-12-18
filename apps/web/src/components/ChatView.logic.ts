@@ -577,6 +577,9 @@ export function resolveComposerProviderSelection(input: {
             entry.snapshot.auth.status !== "unauthenticated",
         ))
       : undefined);
+  const requestedDriverEntries = compatibleEntries.filter(
+    (entry) => entry.driverKind === requestedDriverKind,
+  );
   const selectedProviderEntry =
     input.candidateInstanceIds
       .map((candidate) =>
@@ -590,10 +593,9 @@ export function resolveComposerProviderSelection(input: {
       )
       .find((entry) => entry !== undefined) ??
     seededReplacement ??
-    resolveSelectableProviderInstanceEntry(
-      compatibleEntries.filter((entry) => entry.driverKind === requestedDriverKind),
-      undefined,
-    ) ??
+    requestedDriverEntries.find(isProviderInstanceHealthy) ??
+    compatibleEntries.find(isProviderInstanceHealthy) ??
+    resolveSelectableProviderInstanceEntry(requestedDriverEntries, undefined) ??
     resolveSelectableProviderInstanceEntry(compatibleEntries, undefined);
   const unavailableProviderInstanceId = selectedProviderEntry
     ? undefined

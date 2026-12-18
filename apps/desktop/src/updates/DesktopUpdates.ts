@@ -1,5 +1,10 @@
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import { cancelForcedQuit, prepareForcedQuit } from "../app/QuitConfirmation.ts";
+import {
+  confirmUnsavedEditorsQuit,
+  flushWatchedEditors,
+  hasWatchedEditorWindows,
+} from "../window/UnsavedEditors.ts";
 import { localModWorkActive } from "../electron/LocalModActivity.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import { shouldAutoApplyUpdate } from "./autoApply.ts";
@@ -1052,6 +1057,18 @@ export const make = Effect.gen(function* () {
         );
         if (admission === "refused") {
           return { accepted: false, completed: false, failed: false };
+        }
+
+        if (hasWatchedEditorWindows()) {
+          const editorsReady = yield* Effect.promise(() =>
+            automatic
+              ? flushWatchedEditors()
+              : (confirmUnsavedEditorsQuit() ?? Promise.resolve(true)),
+          );
+          if (!editorsReady) {
+            yield* recoverInstall();
+            return { accepted: false, completed: false, failed: false };
+          }
         }
 
         yield* Ref.set(desktopState.quitting, true);

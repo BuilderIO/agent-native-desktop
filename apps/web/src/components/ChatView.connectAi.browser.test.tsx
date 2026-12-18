@@ -6,6 +6,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  WS_METHODS,
   type ModelSelection,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -337,4 +338,80 @@ it("renders the first assistant answer exactly once after ChatGPT connects with 
   setFakeProviders([signedOutPi, CODEX_PROVIDER], instances);
   expect(launched).toHaveLength(1);
   expect(document.body.textContent?.split("Stubbed ChatGPT first answer.").length).toBe(2);
+});
+
+it("routes a new chat to authenticated Claude instead of unauthenticated managed Codex", async () => {
+  using _drafts = isolateDrafts();
+  const signedOutCodex = {
+    ...CODEX_PROVIDER,
+    status: "warning",
+    auth: { status: "unauthenticated", type: "chatgpt" },
+  };
+  const codexAndClaudeInstances = {
+    codex: { driver: "codex", enabled: true, config: { setupMode: "managed" } },
+    claudeAgent: { driver: "claudeAgent", enabled: true },
+  } as never;
+
+  await using chat = await openDraft("claude-over-signed-out-codex", [
+    signedOutCodex,
+    CLAUDE_PROVIDER,
+  ]);
+  setFakeProviders([signedOutCodex, CLAUDE_PROVIDER], codexAndClaudeInstances);
+
+  await vi.waitFor(() => expect(pickerLabel()).toContain("Opus"));
+  await userEvent.click(chat.editor);
+  await userEvent.keyboard("Hi{Enter}");
+
+  await vi.waitFor(() => expect(chat.launched).toHaveLength(1));
+  expect(chat.launched[0]).toMatchObject({
+    text: "Hi",
+    modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+  });
+});
+
+it("dismisses Connect AI immediately when Continue is clicked on You're all set after connecting Claude", async () => {
+  using _drafts = isolateDrafts();
+  const signedOutClaude = {
+    ...CLAUDE_PROVIDER,
+    status: "warning",
+    auth: { status: "unauthenticated" },
+    setup: { canAuthenticate: true, canInstall: false },
+  };
+  const authInstances = {
+    claudeAgent: { driver: "claudeAgent", enabled: true },
+  } as never;
+  await using _chat = await openDraft("claude-all-set-continue", []);
+  using _startAuth = answerRpc(WS_METHODS.providerAuthStart, () =>
+    Effect.succeed({
+      instanceId: "claudeAgent",
+      flowId: "claude-flow-1",
+      phase: "waiting",
+      authorizationUrl: null,
+      expiresAt: null,
+      message: null,
+      interaction: null,
+      credentialOwner: "provider",
+    }),
+  );
+
+  await page.getByRole("button", { name: "Connect AI" }).click();
+  const dialog = page.getByRole("dialog", { name: "Connect AI" });
+  setFakeProviders([signedOutClaude], authInstances);
+  await dialog.getByRole("button", { name: /^Claude Use your/ }).click();
+  await expect.element(dialog.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+
+  setFakeProviders(
+    [
+      {
+        ...CLAUDE_PROVIDER,
+        auth: { status: "authenticated", email: "bhargavi@builder.io" },
+      },
+    ],
+    authInstances,
+  );
+  await expect.element(dialog.getByRole("heading", { name: "You're all set" })).toBeVisible();
+  await expect.element(dialog.getByText("Signed in as bhargavi@builder.io.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(pickerLabel()).toContain("Opus"));
 });

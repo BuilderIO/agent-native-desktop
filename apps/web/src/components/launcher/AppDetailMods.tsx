@@ -4,7 +4,6 @@ import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
-import { CheckIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { ModCard, ModCollection } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
@@ -17,15 +16,13 @@ import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
 import { artworkForDigest, artworkRank } from "./T3ModCard";
-import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
 import {
-  ReviewedButton,
-  useReviewedError,
+  ReviewedAction,
   ReviewedGroupUndo,
   ReviewedPreviewNotice,
   useFirstSetupNote,
-  useReviewedAction,
 } from "./ReviewedAction";
 import {
   canLaunch,
@@ -104,85 +101,18 @@ function ReviewedCards({
   );
 }
 
-export function ReviewedCard({
-  onboarding = false,
-  onDetailChange,
-  item,
-  mods,
-}: {
-  onboarding?: boolean;
-  onDetailChange?: (showing: boolean) => void;
-  item: ReviewedMod;
-  mods: ReviewedMods;
-}) {
-  const gt = useGT();
-  const { name, phase, disabledReason } = item;
-  const action = useReviewedAction(item, mods)!;
-  const working = action.pending;
+export function ReviewedCard({ item, mods }: { item: ReviewedMod; mods: ReviewedMods }) {
   const listing = sidebarListing(item);
-  const error = useReviewedError(item) ?? action.undoError;
   const setupNote = useFirstSetupNote(item);
-  const controls = (
-    <div
-      className={
-        onboarding
-          ? "flex shrink-0 flex-col-reverse items-end gap-1"
-          : "flex flex-wrap items-center gap-2"
-      }
-    >
-      <span
-        role="status"
-        className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
-      >
-        {working || action.adapt ? null : phase === "cancelled" ? (
-          gt("Cancelled")
-        ) : phase === "failed" ? (
-          gt("Failed")
-        ) : action.reopen ? (
-          action.label
-        ) : action.ready ? (
-          <>
-            {!disabledReason && <CheckIcon className="size-4 text-success" />}
-            {action.label}
-          </>
-        ) : null}
-      </span>
-      {action.run || working ? (
-        <ReviewedButton item={item} action={action} />
-      ) : action.remove && !onboarding ? (
-        <Button
-          size="sm-pill"
-          variant="outline"
-          disabled={mods.busy || !!disabledReason}
-          aria-label={gt("Uninstall mod") + " · " + name}
-          onClick={action.remove.onSelect}
-        >
-          {gt("Uninstall mod")}
-        </Button>
-      ) : null}
-      {action.rollback && (
-        <Button
-          size="sm-pill"
-          variant="secondary"
-          disabled={mods.busy || !!disabledReason}
-          onClick={action.rollback.onSelect}
-        >
-          {gt("Undo last change")}
-        </Button>
-      )}
-    </div>
-  );
   return (
     <ModCard
-      onDetailChange={onDetailChange}
-      name={name}
+      name={item.name}
       summary={listing.summary}
       appId={item.appId}
       promoId={listing.promoId}
-      compact={item.installed || !!working || !!item.reopenRequired}
-      action={controls}
+      compact={item.installed || isPending(item) || !!item.reopenRequired}
+      action={<ReviewedAction item={item} controller={mods} />}
       setupNote={setupNote}
-      error={error}
     >
       <ReviewedModDetails listing={listing} />
     </ModCard>

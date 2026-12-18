@@ -24,6 +24,12 @@ Choose **Get** on the **Ask an assistant about selected text** card in the Mods 
 - The assistant cannot see other pages, the sidebar or your workspace, and it cannot change a page. The reply is shown in the dialog. Copy reply and Insert below only act when you press them.
 - The assistant button exists only in the AppFlowy you build here.
 
+## Agent mentions
+
+Get **Agent mentions** in the Mods tab and reopen AppFlowy. At the end of a paragraph, type “@Claude make this shorter” and press **Command + Return**. To comment on a passage, select it, press **Command + Return** and enter a comment such as “@ChatGPT what’s missing?” Check the text and assistant, then press **Ask**.
+
+The reply appears alongside the passage. **Insert below** adds it as an ordinary paragraph you can undo. Uninstall Agent mentions and reopen AppFlowy to turn off the shortcut. Your notes and any replies you inserted stay in place.
+
 ## Export Markdown
 
 Choose **Get** on **Export Markdown** in AppFlowy’s Mods tab. The first time, Desktop builds an edition with the exporter. Quit AppFlowy if it’s running and launch it again from Desktop.
