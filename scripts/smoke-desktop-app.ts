@@ -219,6 +219,18 @@ try {
       .catch(() => {});
     throw error;
   }
+  step = "submitting the mod sharing waitlist form";
+  const signup = await page.evaluate(async () => {
+    const response = await window.fetch("/api/mod-sharing-waitlist", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "desktop-smoke@example.com" }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return { status: response.status, body: await response.text() };
+  });
+  if (signup.status !== 200 || JSON.parse(signup.body).ok !== true)
+    throw new Error(`The bundled waitlist endpoint returned HTTP ${signup.status}.`);
   console.log("Desktop launch check passed: the app opened and showed the seeded thread.");
   const resolvedOverrides = await page.evaluate(
     () =>
