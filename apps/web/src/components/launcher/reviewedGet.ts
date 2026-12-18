@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   ThreadId,
   type MessageId,
+  type OrchestrationV2Run,
   type ProviderInstanceId,
   type RunId,
   type ScopedThreadRef,
@@ -118,7 +119,12 @@ export async function waitForModAccount(
 
 // A thread holds new runs after a provider failure or a Stop until someone resumes it in the
 // chat. A held run waits there, so it is reported instead of waited on.
-async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = false) {
+async function completed(
+  ref: ScopedThreadRef,
+  messageId: MessageId,
+  owner?: { host: Host; signal: AbortSignal },
+) {
+  const resume = !owner;
   let done: RunId | undefined;
   let held: RunId | undefined;
   let superseded = false;
@@ -135,6 +141,29 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = fa
     }))
   )
     return undefined;
+  // Cancellation can precede projection or race promotion of a queued repair.
+  // Keep watching until the exact writer settles, even after Stop is accepted.
+  let writer: OrchestrationV2Run | undefined;
+  let withdrawn = false;
+  let interrupted = false;
+  const stop = () => {
+    if (!owner || !writer) return;
+    const command = {
+      environmentId: ref.environmentId,
+      input: { threadId: ref.threadId, runId: writer.id },
+    };
+    if (writer.status === "queued" && !withdrawn) {
+      withdrawn = true;
+      void owner.host.cancelQueued(command);
+    } else if (
+      !interrupted &&
+      ["preparing", "starting", "running", "waiting"].includes(writer.status)
+    ) {
+      interrupted = true;
+      void owner.host.interrupt(command);
+    }
+  };
+  owner?.signal.addEventListener("abort", stop, { once: true });
   const terminal = await waitForAtomValue({
     registry: appAtomRegistry,
     atom,
@@ -149,6 +178,8 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = fa
         held = run.id;
         return true;
       }
+      writer = run;
+      if (owner?.signal.aborted) stop();
       if (
         !resume &&
         !["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(run.status)
@@ -179,7 +210,7 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = fa
       if (!denied) done = relevant.at(-1)?.id;
       return true;
     },
-  });
+  }).finally(() => owner?.signal.removeEventListener("abort", stop));
   if (held) return { held };
   if (!terminal || superseded) return undefined;
   if (done && !idleChat(ref, done))
@@ -338,7 +369,7 @@ export async function applyReviewedGet(
       { version: 1, records: [record] },
       messageId,
     );
-    const run = await completed(target.ref, messageId);
+    const run = await completed(target.ref, messageId, { host, signal });
     if (typeof run === "object") {
       await host.cancelQueued({
         environmentId: target.ref.environmentId,
@@ -396,7 +427,7 @@ export async function applyReviewedGet(
       )
         throw new RepairError({ kind: "stopped" });
       started(resume.ref, resume.messageId, requestId);
-      const result = await completed(resume.ref, resume.messageId, true);
+      const result = await completed(resume.ref, resume.messageId);
       if (!result || typeof result === "object") throw new RepairError({ kind: "stopped" });
       turn = result;
       discard = true;
@@ -452,7 +483,7 @@ export async function applyReviewedGet(
         });
       }
       // After dispatch, neither cancellation nor a timeout proves the writer stopped.
-      const result = await completed(ref, messageId);
+      const result = await completed(ref, messageId, { host, signal });
       if (typeof result === "object") {
         const cancel = await host.cancelQueued({
           environmentId: ref.environmentId,
@@ -504,6 +535,7 @@ export async function applyReviewedGet(
           if (!approved || !idleChat(chat.ref, turn)) throw new RepairError({ kind: "stopped" });
         }
         building();
+        signal.throwIfAborted();
         const reply = await host.source({
           action: "reviewedApply",
           id,

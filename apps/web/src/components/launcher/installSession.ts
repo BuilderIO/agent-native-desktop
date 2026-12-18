@@ -676,7 +676,7 @@ async function dispatch(
     void runAtomCommand(
       appAtomRegistry,
       threadEnvironment.interruptTurn,
-      { environmentId: thread.environmentId, input: { threadId: thread.threadId } },
+      { environmentId: thread.environmentId, input: { threadId: thread.threadId, runId: run.id } },
       { reportFailure: false },
     );
   };

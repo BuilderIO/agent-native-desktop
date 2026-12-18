@@ -286,7 +286,9 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
         ? item.phase
         : entry.phase,
     ...((entry.publishing || (entry.phase === "building" && !entry.native)) && { applying: true }),
-    ...(entry.native && entry.controller.signal.aborted && !entry.publishing && { stopping: true }),
+    ...(pending(entry) &&
+      entry.controller.signal.aborted &&
+      !entry.publishing && { stopping: true }),
     operation: entry.item.installed ? "update" : "install",
     canAdapt: false,
     ...(entry.chat && (entry.asked || entry.phase === "failed") && { adaptationChat: entry.chat }),
@@ -446,7 +448,8 @@ export function cancelGet(id: string) {
   }
   if (entry.phase === "building") return true;
   entry.controller.abort();
-  fail(entry);
+  if (entry.shared) notify();
+  else fail(entry);
   return true;
 }
 
@@ -979,6 +982,7 @@ export function enqueueGet(input: GetInput) {
       ).catch((error: unknown) => {
         throw repairFailure(error);
       });
+      combined.throwIfAborted();
       await input.refresh();
       if (bound) {
         const updated = input.latest();
