@@ -2174,6 +2174,14 @@ agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
   Captured from the local Open Slide build with Rehearse slide timing enabled using a synthetic board deck.
 
+agent-native/mods/openslide/openslide-print-handouts/assets/preview-1.webp
+agent-native/mods/openslide/openslide-print-handouts/assets/preview-2.webp
+  Product Launch Brief in a local Open Slide build with Print handouts enabled.
+
+agent-native/mods/openslide/openslide-loop-slides/assets/preview-1.webp
+agent-native/mods/openslide/openslide-loop-slides/assets/preview-2.webp
+  Product Launch Brief in a local Open Slide build with Loop slides enabled.
+
 agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
   Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
 

@@ -62,12 +62,14 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
   }
 });
 
-it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", () => {
+it("maps additional source patches to distinct Store cards", () => {
   for (const [appId, modId, expectedName] of [
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
+    ["openslide", "openslide-print-handouts", "Print handouts"],
+    ["openslide", "openslide-loop-slides", "Loop slides"],
     ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {
     const pkg = sourcePackages[modId];

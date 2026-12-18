@@ -110,6 +110,10 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
+  "openslide-print-handouts": msg("Put three slides beside ruled note space on each PDF page."),
+  "openslide-loop-slides": msg(
+    "Let a product demo repeat on a booth screen while the opening slides play only once.",
+  ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
