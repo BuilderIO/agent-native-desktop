@@ -51,6 +51,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "squoosh-batch": msg(
     "Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.",
   ),
+  "squoosh-presets": msg(
+    "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+  ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
   ),
@@ -72,8 +75,17 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
+  "figcraft-swatch-pinning": msg(
+    "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+  ),
+  "figcraft-export-presets": msg(
+    "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
+  ),
+  "excalidraw-frame-navigator": msg(
+    "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
   ),
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
