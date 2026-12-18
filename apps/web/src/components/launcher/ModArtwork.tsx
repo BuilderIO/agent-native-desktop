@@ -10,6 +10,8 @@ import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/
 import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
+import musescoreFindParallels from "../../../../../agent-native/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
+import musescoreCheckPageTurns from "../../../../../agent-native/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -53,6 +55,8 @@ packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedCursorMode.id, zedCursorMode);
 packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
+packaged.set(musescoreFindParallels.id, musescoreFindParallels);
+packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -396,6 +400,14 @@ const summaries = new Map([
       "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
     ),
   ],
+  [
+    "musescore-find-parallels",
+    msg("Step through parallel 5ths and octaves between two parts using native selection."),
+  ],
+  [
+    "musescore-check-page-turns",
+    msg("Jump to part page breaks with too little rest to turn the page."),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -458,6 +470,8 @@ const nativeKeys = new Map([
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
   ["storybook:story-jump", "storybook-story-jump"],
   ["storybook:viewport-bar", "storybook-viewport-bar"],
+  ["musescore:find-parallels", "musescore-find-parallels"],
+  ["musescore:check-page-turns", "musescore-check-page-turns"],
 ]);
 
 function keyFor(id: string) {

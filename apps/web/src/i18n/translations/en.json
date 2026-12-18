@@ -15553,5 +15553,12 @@
   "324b6da32327bc9e": "Carry unfinished",
   "dc6f1e5de3379806": "Start a linked draft with only the unchecked tasks from a memo.",
   "f82dbf0118f157a4": "Split headings",
-  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading."
+  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading.",
+  "08d3a5b4deef1f46": "Find parallels",
+  "45a7e26916db7f06": "Check page turns",
+  "5fef86b403f5be12": "Step through parallel 5ths and octaves between two parts using native selection.",
+  "166fc824e7d983b1": "Jump to part page breaks with too little rest to turn the page.",
+  "012ef422d8cdbb6b": "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
+  "aa0000ba16fcfb74": "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
+  "73f64f9e5ddd091f": "Optional QML mods to step through parallel 5ths/octaves and tight page turns"
 }

@@ -2215,6 +2215,11 @@ musescore-2.webp: Captured from MuseScore 4.app rendering a synthetic MusicXML/M
   piano etude fixture inside an isolated Store profile.
 MuseScore Studio icon extracted at 256px from Contents/Resources/AppIcon.icns of
   MuseScore-Studio-4.7.8.261202124.dmg.
+agent-native/mods/musescore/musescore-find-parallels/assets/{icon.svg,preview-1.webp,preview-2.webp}
+agent-native/mods/musescore/musescore-check-page-turns/assets/{icon.svg,preview-1.webp,preview-2.webp}
+  Original geometric SVG icon artwork under this repository's MIT license and real captures
+  from verified official Apple silicon MuseScore 4.app (4.7.8) running synthetic MusicXML
+  fixtures inside an isolated Store profile.
 
 Helio 3.18, https://github.com/helio-fm/helio-sequencer (GPL-3.0-only)
 helio-1.webp: Captured from the verified official Apple silicon Helio.app scale picker

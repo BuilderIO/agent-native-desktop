@@ -15548,5 +15548,12 @@
   "324b6da32327bc9e": "Unerledigtes übernehmen",
   "dc6f1e5de3379806": "Einen verknüpften Entwurf nur mit den offenen Aufgaben einer Notiz beginnen.",
   "f82dbf0118f157a4": "Nach Überschriften aufteilen",
-  "fc198bbd36bf1d09": "Für jede Markdown-Überschrift eine verknüpfte Notiz prüfen und erstellen."
+  "fc198bbd36bf1d09": "Für jede Markdown-Überschrift eine verknüpfte Notiz prüfen und erstellen.",
+  "08d3a5b4deef1f46": "Parallelen finden",
+  "45a7e26916db7f06": "Seitenwechsel prüfen",
+  "5fef86b403f5be12": "Parallele Quinten und Oktaven zwischen zwei Stimmen mit der nativen Auswahl durchgehen.",
+  "166fc824e7d983b1": "Zu Seitenumbrüchen in Stimmen springen, an denen zu wenig Pause zum Umblättern bleibt.",
+  "012ef422d8cdbb6b": "Analysiert zwei ausgewählte einstimmige Stimmen an gemeinsamen Noteneinsätzen auf parallele Quinten, Oktaven und Einklänge, ohne Farben oder Text in die Partitur zu schreiben. Öffne Plugins > Find parallels, um jedes verdächtige Paar mit Vorherige und Nächste über die native Notenauswahl von MuseScore durchzugehen. Deaktiviere die Mod jederzeit, um das QML-Plugin sauber zu entfernen.",
+  "aa0000ba16fcfb74": "Prüft gesetzte Seitengrenzen in deiner Partitur oder Einzelstimme und markiert jeden Seitenwechsel ohne ausreichende Pause davor und danach (oder mit übergebundener Note). Öffne Plugins > Check page turns, wähle die Mindestpause in Schlägen und springe per nativer Auswahl direkt zu jedem knappen Umbruch, ohne die Partitur zu verändern. Deaktiviere die Mod jederzeit, um das QML-Plugin sauber zu entfernen.",
+  "73f64f9e5ddd091f": "Optionale QML-Mods für parallele Quinten/Oktaven und knappe Seitenwechsel"
 }

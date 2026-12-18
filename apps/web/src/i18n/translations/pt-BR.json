@@ -15546,5 +15546,12 @@
   "324b6da32327bc9e": "Levar tarefas pendentes",
   "dc6f1e5de3379806": "Crie um rascunho vinculado apenas com as tarefas desmarcadas de uma nota.",
   "f82dbf0118f157a4": "Dividir por títulos",
-  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown."
+  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown.",
+  "08d3a5b4deef1f46": "Encontrar paralelas",
+  "45a7e26916db7f06": "Verificar viradas de página",
+  "5fef86b403f5be12": "Percorra quintas e oitavas paralelas entre duas partes usando a seleção nativa.",
+  "166fc824e7d983b1": "Vá direto às quebras de página com pouca pausa para virar a folha.",
+  "012ef422d8cdbb6b": "Analise duas partes monofônicas selecionadas nos ataques em comum para encontrar quintas, oitavas e uníssonos paralelos sem escrever cores ou texto na partitura. Abra Plugins > Find parallels para percorrer cada par suspeito com Anterior e Próximo usando a seleção nativa do MuseScore. Desative quando quiser para remover o plugin QML de forma limpa.",
+  "aa0000ba16fcfb74": "Inspecione os limites de página diagramados da sua partitura ou parte cavada e sinalize toda virada sem pausa suficiente antes e depois (ou com nota ligada na quebra). Abra Plugins > Check page turns, escolha a pausa mínima em tempos e salte direto para cada quebra apertada com a seleção nativa sem editar a partitura. Desative quando quiser para remover o plugin QML de forma limpa.",
+  "73f64f9e5ddd091f": "Mods QML opcionais para revisar quintas/oitavas paralelas e viradas de página apertadas"
 }

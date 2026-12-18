@@ -15542,5 +15542,12 @@
   "324b6da32327bc9e": "Trasladar pendientes",
   "dc6f1e5de3379806": "Crea un borrador vinculado solo con las tareas sin marcar de una nota.",
   "f82dbf0118f157a4": "Dividir por encabezados",
-  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown."
+  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown.",
+  "08d3a5b4deef1f46": "Buscar paralelas",
+  "45a7e26916db7f06": "Revisar pasos de página",
+  "5fef86b403f5be12": "Recorre quintas y octavas paralelas entre dos partes usando la selección nativa.",
+  "166fc824e7d983b1": "Salta a los saltos de página con muy poco silencio para pasar la hoja.",
+  "012ef422d8cdbb6b": "Analiza dos partes monofónicas seleccionadas en los ataques compartidos para detectar quintas, octavas y unísonos paralelos sin escribir colores ni texto en la partitura. Abre Plugins > Find parallels para recorrer cada par sospechoso con Anterior y Siguiente usando la selección nativa de MuseScore. Desactívalo en cualquier momento para eliminar el complemento QML de forma limpia.",
+  "aa0000ba16fcfb74": "Inspecciona los límites de página maquetados en tu partitura o particella y señala cada paso de página sin suficiente silencio antes y después (o con una nota ligada en el corte). Abre Plugins > Check page turns, elige el silencio mínimo en pulsos y salta directo a cada cambio ajustado con la selección nativa sin editar la partitura. Desactívalo en cualquier momento para eliminar el complemento QML de forma limpia.",
+  "73f64f9e5ddd091f": "Mods QML opcionales para revisar quintas/octavas paralelas y pasos de página ajustados"
 }

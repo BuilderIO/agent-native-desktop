@@ -51,6 +51,7 @@ const apps = new Map([
     "immich",
     "open-webui",
     "worldmonitor",
+    "musescore",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);
@@ -141,6 +142,8 @@ const mods = new Map([
     "zed:cursor-mode",
     "zed:compare-syntax",
     "zed:open-workspace",
+    "musescore:find-parallels",
+    "musescore:check-page-turns",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],
