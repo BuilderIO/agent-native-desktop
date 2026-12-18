@@ -986,18 +986,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ...reviewed.items
             .filter((item) => [item.name, item.description].join(" ").toLowerCase().includes(query))
             .map((item) => item.id),
-          ...(["zen", "brave"] as const).flatMap((appId) => {
-            const listing = nativeExternalListing(appId);
-            if (!listing) return [];
-            return listing.mods
-              .filter((mod) =>
-                [listing.name, listing.id, resolveMessage(mod.name), resolveMessage(mod.summary)]
-                  .join(" ")
-                  .toLowerCase()
-                  .includes(query),
-              )
-              .map((mod) => `${appId}:${mod.id}`);
-          }),
+          ...(["zen", "brave", "lapce", "codeedit", "compositor", "rustyfiles"] as const).flatMap(
+            (appId) => {
+              const listing = nativeExternalListing(appId);
+              if (!listing) return [];
+              return listing.mods
+                .filter((mod) =>
+                  [listing.name, listing.id, resolveMessage(mod.name), resolveMessage(mod.summary)]
+                    .join(" ")
+                    .toLowerCase()
+                    .includes(query),
+                )
+                .map((mod) => `${appId}:${mod.id}`);
+            },
+          ),
         ]
       : [];
   const elsewhere =
