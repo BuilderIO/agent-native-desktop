@@ -30,6 +30,7 @@
   "pdfcraft/pdfcraft-find-blanks": "6fd4063ef927d130b091bf14568a0b7624e5dcc58081616ca913f93da58325ed",
   "pdfcraft/pdfcraft-ocr": "856778b0527cc0e383043ffc05275b4fa73ef50461e59b8307bdad5c8bb8435a",
   "photocraft/photocraft-history": "bf4126225dcf939da5560ea220960162f794fb3ca4dab6cdc0689a892ff6d18e",
+  "photocraft/photocraft-separate-texture": "6c6969958b6886febc48cbd4eda9a2e86dd26fdbaa7e3cc66d9a700797f4c3e6",
   "posthog/posthog-dense": "ca2c33185d33825b582d6a5f435d14ee889f8dad363100b1d2cf080ff26208e1",
   "squoosh/squoosh-batch": "26f8a5188d778d5675f1612960cd089551f59f56a9376a2bd8744c917b381106",
   "squoosh/squoosh-choose-background": "5d177b4dbebfa6dd689642c52eb950464b87256f12af5b49cf07ee7e0518dfe2",

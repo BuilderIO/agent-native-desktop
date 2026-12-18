@@ -668,6 +668,7 @@
       "v": "v"
     }
   ],
+  "0bcfec34adbcb754": "Retoque a textura e o tom da pele separadamente.",
   "0bd41ff995d36a66": "Leitura de cache",
   "0bd938825ffcf992": "+{percent}% do total",
   "0bd950151ddc6407": "Sair sem salvar? Suas alterações neste arquivo serão perdidas.",
@@ -1704,6 +1705,7 @@
   "1c70364624c9ff9d": "Esta alteração tem mais arquivos do que o host informa marcações em uma leitura, então a contagem fica abaixo e algumas caixas abaixo começam vazias.",
   "1c71fcbee02fa64a": "Tentou começar a escrever guias de revisão",
   "1c7254ae11bf7cdc": "{days}d",
+  "1c756ec9a13a7593": "Separar textura",
   "1c7779f13bc9f4c3": "{status, select, inProgress {Cancelando uma execução na fila} completed {Pediu o cancelamento de uma execução na fila} failed {Falha ao cancelar uma execução na fila} declined {Recusou-se a cancelar uma execução na fila} stopped {Parou de cancelar uma execução na fila} other {Cancelando uma execução na fila}}",
   "1c77d2b9d07c4922": "Cancelar uma tarefa delegada",
   "1c791a860267f7cb": "Native permissions",
@@ -14148,6 +14150,7 @@
   "e90b89937ff730e5": "Anote ideias e pensamentos rápidos em um caderno privado neste Mac.",
   "e913ae62f3907911": "Você será desconectado dos sites dele. As abas do navegador do servidor abertas neste perfil fecham agora.",
   "e917841cb66f9af1": "Disponível com um projeto aberto.",
+  "e91d1137af659d65": "Mova o controle de raio até separar a textura da pele do tom e retoque cada camada de forma independente.",
   "e91d7bcfc952ecdc": "Excluir branch",
   "e91e30033a833aaf": "Desempenho",
   "e921179e6eb4fbd7": "Túneis do T3 Connect em uso",

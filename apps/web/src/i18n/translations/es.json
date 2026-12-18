@@ -668,6 +668,7 @@
       "v": "v"
     }
   ],
+  "0bcfec34adbcb754": "Retoca la textura y el tono de la piel por separado.",
   "0bd41ff995d36a66": "Lectura de caché",
   "0bd938825ffcf992": "+{percent}% del total",
   "0bd950151ddc6407": "¿Salir sin guardar? Se perderán tus cambios en este archivo.",
@@ -1704,6 +1705,7 @@
   "1c70364624c9ff9d": "Este cambio tiene más archivos de los que el host informa en una sola lectura, así que el recuento se queda corto y algunas casillas de abajo empiezan vacías.",
   "1c71fcbee02fa64a": "Intentó empezar a escribir guías de revisión",
   "1c7254ae11bf7cdc": "{days} d",
+  "1c756ec9a13a7593": "Separar textura",
   "1c7779f13bc9f4c3": "{status, select, inProgress {Cancelando una ejecución en cola} completed {Solicitó cancelar una ejecución en cola} failed {No se pudo cancelar una ejecución en cola} declined {Se rechazó cancelar una ejecución en cola} stopped {Se dejó de cancelar una ejecución en cola} other {Cancelando una ejecución en cola}}",
   "1c77d2b9d07c4922": "Cancelar una tarea delegada",
   "1c791a860267f7cb": "Native permissions",
@@ -14145,6 +14147,7 @@
   "e90b89937ff730e5": "Captura notas y ideas rápidas en un cuaderno privado en este Mac.",
   "e913ae62f3907911": "Se cerrará tu sesión en sus sitios. Las pestañas del navegador del servidor abiertas en este perfil se cierran ahora.",
   "e917841cb66f9af1": "Disponible cuando hay un proyecto abierto.",
+  "e91d1137af659d65": "Mueve el control de radio hasta separar la textura de la piel de su tono y retoca cada capa de forma independiente.",
   "e91d7bcfc952ecdc": "Eliminar rama",
   "e91e30033a833aaf": "Rendimiento",
   "e921179e6eb4fbd7": "Túneles de T3 Connect en uso",
