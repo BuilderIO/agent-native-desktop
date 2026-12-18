@@ -95,8 +95,8 @@ export function ModListing({
     <article
       aria-label={name}
       className={cn(
-        "@container/listing flex min-w-0 flex-wrap items-center gap-2",
-        summary === undefined && !app ? "py-1" : "py-3.5",
+        "flex min-w-0 flex-wrap items-center gap-2",
+        summary === undefined && !app ? "py-1" : "@container/listing py-3.5",
       )}
     >
       <button
