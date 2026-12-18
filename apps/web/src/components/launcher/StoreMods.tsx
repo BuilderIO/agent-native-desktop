@@ -26,7 +26,7 @@ import {
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ReviewedProgress } from "./ReviewedProgress";
-import { useGetStages } from "./getProgress";
+import { getStageLabel, useGetStages } from "./getProgress";
 import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
 import { ModAction } from "./ModListing";
 import { guestCrops, StoreModArt } from "./StoreModArt";
@@ -51,7 +51,7 @@ import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAct
 import { hasSource, hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
-import { appInstalledByMod, InstallsAppNote } from "./InstallsAppNote";
+import { appInstalledByMod } from "./InstallsAppNote";
 import { MakeModButton } from "./MakeModButton";
 import {
   nativeExternalInstall,
@@ -280,14 +280,14 @@ function LocalWebModCard({
   name,
   summary,
   compact,
-  note,
+  requiresApp,
 }: {
   readonly app: (typeof editors)[number];
   readonly modId: string;
   readonly name: string;
   readonly summary: string;
   readonly compact: boolean;
-  readonly note?: ReactNode;
+  readonly requiresApp?: string | undefined;
 }) {
   const gt = useGT();
   const { library } = useLibrary();
@@ -322,7 +322,7 @@ function LocalWebModCard({
       appName={app.name}
       promoId={promoId}
       compact={compact}
-      note={note}
+      requiresApp={requiresApp}
       installed={installed}
       pending={pending}
       error={error || readError || undefined}
@@ -365,7 +365,7 @@ function BrowserModCard({
   name,
   summary,
   compact,
-  note,
+  requiresApp,
 }: {
   readonly appId: NativeExternalAppId;
   readonly appName: string;
@@ -373,7 +373,7 @@ function BrowserModCard({
   readonly name: string;
   readonly summary: string;
   readonly compact: boolean;
-  readonly note?: ReactNode;
+  readonly requiresApp?: string | undefined;
 }) {
   const gt = useGT();
   const listing = nativeExternalListing(appId);
@@ -419,7 +419,7 @@ function BrowserModCard({
       appName={appName}
       promoId={`${appId}:${modId}`}
       compact={compact}
-      note={note}
+      requiresApp={requiresApp}
       installed={installed}
       pending={pending}
       error={error}
@@ -599,11 +599,8 @@ function SourceList({
               name={name}
               summary={summary}
               compact={active === "all"}
-              note={
-                app.id !== "immich" &&
-                appInstalledByMod(app.id, library.installed) && (
-                  <InstallsAppNote appId={app.id} name={app.name} />
-                )
+              requiresApp={
+                app.id === "immich" ? undefined : appInstalledByMod(app.id, library.installed)?.name
               }
             />
           </div>
@@ -624,11 +621,7 @@ function SourceList({
               name={name}
               summary={summary}
               compact={active === "all"}
-              note={
-                appInstalledByMod(app.id, library.installed) && (
-                  <InstallsAppNote appId={app.id} name={app.name} />
-                )
-              }
+              requiresApp={appInstalledByMod(app.id, library.installed)?.name}
             />
           </div>
         ))}
@@ -642,6 +635,9 @@ function SourceList({
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
           {items.map(({ app, name, summary, item, fallbackId }) => {
             const listing = item && sidebarListing(item);
+            const stage = stages.get(app.id)?.stage;
+            const needsApp =
+              item && !item.installed && appInstalledByMod(app.id, library.installed);
             const blocked = !!reviewed.error && !(item && isPending(item));
             return (
               <div key={item?.id ?? app.id} className="min-w-0">
@@ -651,13 +647,6 @@ function SourceList({
                   appName={app.name}
                   promoId={listing?.promoId ?? fallbackId}
                   actionsDisabled={blocked}
-                  note={
-                    item &&
-                    !item.installed &&
-                    appInstalledByMod(app.id, library.installed) && (
-                      <InstallsAppNote appId={app.id} name={app.name} />
-                    )
-                  }
                   compact={
                     active === "all" ||
                     (!!item && (item.installed || !!item.reopenRequired || isPending(item)))
@@ -666,7 +655,11 @@ function SourceList({
                     listing?.capture && <ModScreenshot id={listing.capture} name={name} />
                   }
                   summary={listing?.summary || summary}
-                  setupNote={item && firstSetupNote(item, gt, stages.get(item.appId)?.stage)}
+                  setupNote={
+                    item &&
+                    (firstSetupNote(item, gt, stage) ??
+                      (needsApp && stage ? getStageLabel(gt, app.name, stage) : undefined))
+                  }
                   action={
                     item ? (
                       <ReviewedAction item={item} controller={reviewed} />
