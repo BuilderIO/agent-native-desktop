@@ -2175,7 +2175,7 @@ export async function acquire(
       if (action === "check") {
         const reply = await source({ action: "nativeExternalStatus", id: app.id });
         const version = reply.nativeExternal?.version ?? old?.version ?? listing?.version ?? "";
-        if (reply.nativeExternal?.installed && version) {
+        if (reply.nativeExternal?.installed && reply.nativeExternal.id === app.id && version) {
           rememberInstall(app, { url: "", version, checkedAt: Date.now() });
         }
         return;
@@ -2183,10 +2183,7 @@ export async function acquire(
       if (action === "get") {
         const installed = await source({ action: "nativeExternalInstall", id: app.id });
         if (signal?.aborted) return "declined" as const;
-        if (
-          !installed.nativeExternal?.installed ||
-          (signal && installed.nativeExternal.id !== app.id)
-        ) {
+        if (!installed.nativeExternal?.installed || installed.nativeExternal.id !== app.id) {
           throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
         }
         const version =
@@ -2199,7 +2196,7 @@ export async function acquire(
         if (stillHere()) {
           setGetStage(app.id, "opening");
           const launched = await source({ action: "nativeExternalLaunch", id: app.id });
-          if (!launched.nativeExternal?.installed) {
+          if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
             throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
           }
           signal?.throwIfAborted();
@@ -2224,7 +2221,7 @@ export async function acquire(
       }
       setGetStage(app.id, "opening");
       const launched = await source({ action: "nativeExternalLaunch", id: app.id });
-      if (!launched.nativeExternal?.installed) {
+      if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
         throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
       }
       rememberInstall(app, {

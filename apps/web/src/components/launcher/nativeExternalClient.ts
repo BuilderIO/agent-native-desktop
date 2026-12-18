@@ -497,6 +497,12 @@ export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListi
   }),
 );
 
+export const nativeAccessibility = {
+  granted: async () =>
+    (await window.desktopBridge?.getComputerUsePermissions())?.accessibility === true,
+  request: async () => window.desktopBridge?.requestComputerUsePermission("accessibility"),
+};
+
 export function isExternalNativeApp(app: { readonly id: string }): app is {
   readonly id: NativeExternalAppId;
 } {
@@ -517,7 +523,7 @@ async function request(
   extra?: { readonly slug?: string; readonly enabled?: boolean; readonly profileEditId?: string },
 ): Promise<NativeExternalAppStatus> {
   const reply = await source({ action, id, ...extra });
-  if (!reply.nativeExternal) throw new Error(`Missing status for ${id}.`);
+  if (reply.nativeExternal?.id !== id) throw new Error(`Missing status for ${id}.`);
   return reply.nativeExternal;
 }
 
@@ -539,7 +545,7 @@ export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promis
   readonly prompt: string;
 }> {
   const reply = await source({ action: "nativeExternalPrepareEdit", id });
-  if (!reply.nativeExternal || !reply.workspace || !reply.prompt) {
+  if (reply.nativeExternal?.id !== id || !reply.workspace || !reply.prompt) {
     throw new Error(`Could not open ${id} profile customization.`);
   }
   return {

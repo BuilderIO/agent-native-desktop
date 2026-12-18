@@ -17,6 +17,7 @@ import {
   streamLocalCliSuggestion,
   type LocalCliDeps,
 } from "./GhosttyStandaloneCli.ts";
+import { cleanSelectedText } from "./NativeSelectedText.ts";
 import { registerAuxiliaryWindow } from "./ElectronWindow.ts";
 
 export interface GhosttyWindowBounds {
@@ -166,6 +167,28 @@ async function resolveDefaultHelper(prompt: boolean): Promise<GhosttyHudHelperSp
   );
   await NodeFSP.access(source);
   return { file: "/usr/bin/swift", args: [source] };
+}
+
+export async function readGhosttySelection(pid: number, appPath: string): Promise<string> {
+  const { file, args } = await resolveDefaultHelper(false);
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      file,
+      [...args, String(pid), appPath, "--selection"],
+      { timeout: 5000, maxBuffer: 128 * 1024 },
+      (error, stdout) => {
+        if (error) return resolve("");
+        try {
+          const { selection } = JSON.parse(stdout);
+          if (typeof selection !== "string") return resolve("");
+          const { text } = redactSensitiveTerminalText(selection);
+          resolve(/-----[^\n]*PRIVATE KEY-----/.test(text) ? "" : cleanSelectedText(text));
+        } catch {
+          resolve("");
+        }
+      },
+    );
+  });
 }
 
 function resolveHudAssets(): { readonly preloadPath: string; readonly htmlPath: string } {

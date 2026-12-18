@@ -2,7 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-/** Only AppFlowy's selection is shared; other native apps stay out of the chat. */
+/** Only AppFlowy uses the process-name reader. Managed Ghostty requires its verified PID and bundle. */
 const SELECTABLE_PROCESSES: ReadonlySet<string> = new Set(["AppFlowy"]);
 
 /** The same cap the chat chip keeps, so a huge selection never travels further than it is shown. */
