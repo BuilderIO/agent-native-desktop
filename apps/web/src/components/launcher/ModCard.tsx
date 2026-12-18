@@ -1,6 +1,6 @@
 import { StoreTitle } from "./StoreTitle";
 import { useGT, useMessages } from "gt-react";
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useRef, useState, type ReactNode } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
@@ -20,7 +20,7 @@ export function ModCollection({ children }: { children: ReactNode }) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   return (
     <DetailHost.Provider value={host}>
-      <div ref={setHost} className="empty:hidden [&:not(:empty)+*]:hidden" />
+      <div ref={setHost} data-mod-detail="" className="empty:hidden [&:not(:empty)+*]:hidden" />
       <div className="min-w-0 space-y-4">{children}</div>
     </DetailHost.Provider>
   );
@@ -63,6 +63,47 @@ type ModCardProps = {
       onCancel?: (() => void) | undefined;
     }
 );
+
+/** Whether a card renders as a big promo tile, rather than a compact row. */
+export function isPromoTile(
+  props: Pick<ModCardProps, "promoId" | "compact" | "installedStatus"> & {
+    installed?: boolean;
+  },
+) {
+  return (
+    !!props.promoId &&
+    !!modImages(props.promoId)[0] &&
+    !props.compact &&
+    !props.installedStatus &&
+    !props.installed
+  );
+}
+
+/**
+ * Promo tiles first, then a rule and the compact rows. One keyed list, so a card that turns
+ * compact on Get moves without remounting and keeps its open detail.
+ */
+export function ModGrid({
+  items,
+}: {
+  items: readonly { key: string; promo: boolean; node: ReactNode }[];
+}) {
+  const ordered = [...items.filter((item) => item.promo), ...items.filter((item) => !item.promo)];
+  const split = items.some((item) => item.promo) && items.some((item) => !item.promo);
+  const divider = ordered.findIndex((item) => !item.promo);
+  return (
+    <div className="grid gap-x-6 gap-y-6 empty:hidden @2xl:grid-cols-2">
+      {ordered.map((item, index) => (
+        <Fragment key={item.key}>
+          {split && index === divider && (
+            <div aria-hidden className="col-span-full -mb-2 border-t" />
+          )}
+          <div className="min-w-0">{item.node}</div>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
 
 export function ModCard(props: ModCardProps) {
   const gt = useGT();
@@ -233,13 +274,7 @@ export function ModCard(props: ModCardProps) {
     );
     return detail && host ? createPortal(body, host) : body;
   }
-  if (
-    promoId &&
-    images[0] &&
-    !props.compact &&
-    !props.installedStatus &&
-    !("installed" in props && (props.installed || props.pending))
-  ) {
+  if (images[0] && isPromoTile({ ...props, promoId })) {
     return (
       <article
         aria-label={name}

@@ -1,7 +1,7 @@
 import { useGT, useMessages } from "gt-react";
 import { localWebModListings } from "./developerToolsCatalog";
 import { useEffect, useState } from "react";
-import { closeEditor, useLibrary } from "./library";
+import { closeEditor, editors, useLibrary } from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
 
@@ -96,7 +96,10 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     name: copy[mod.id]?.[0] ?? mod.name,
     summary: copy[mod.id]?.[1] ?? mod.description,
     installed: mod.enabled,
-    requiresApp: installed || appId === "immich" ? undefined : appId,
+    requiresApp:
+      installed || appId === "immich"
+        ? undefined
+        : (editors.find((app) => app.id === appId)?.name ?? appId),
     get: () => set(mod.id, true),
     remove: () => set(mod.id, false),
   }));

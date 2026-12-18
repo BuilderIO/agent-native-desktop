@@ -1,5 +1,3 @@
-import { useGT } from "gt-react";
-import { DownloadIcon } from "lucide-react";
 import { Spinner } from "../ui/spinner";
 import { GetProgressText, useGetStage } from "./getProgress";
 import { canLaunch, editors, useLibrary } from "./library";
@@ -12,27 +10,19 @@ export function appInstalledByMod(appId: string | undefined, installed: Record<s
   return canLaunch(app) && !installed[app.id] ? app : undefined;
 }
 
-// Get stays one click. This line says which app comes with the mod, then follows its download.
+// Get stays one click. While the app downloads first, this line follows its progress.
 export function InstallsAppNote({ appId, name }: { appId: string; name: string }) {
-  const gt = useGT();
   const { busy } = useLibrary();
   const running = !!useGetStage(appId) || busy === appId;
+  if (!running) return null;
   return (
     <span
       data-installs-app={appId}
       className="mt-1 flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
     >
-      {running ? (
-        <Spinner size="xs" aria-hidden />
-      ) : (
-        <DownloadIcon aria-hidden className="size-3 shrink-0" />
-      )}
+      <Spinner size="xs" aria-hidden />
       <span className="truncate">
-        {running ? (
-          <GetProgressText app={appId} name={name} />
-        ) : (
-          gt("Installs {app}", { app: name })
-        )}
+        <GetProgressText app={appId} name={name} />
       </span>
     </span>
   );

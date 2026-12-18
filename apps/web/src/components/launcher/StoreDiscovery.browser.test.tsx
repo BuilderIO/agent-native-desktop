@@ -127,7 +127,7 @@ it("opens a T3 Code mod's detail even while the installer is unavailable", async
   await expect.element(screen.getByText(t3Mod.instructions)).toBeVisible();
 });
 
-it("says which app a mod Get installs first and follows its download", async () => {
+it("follows the app download of a mod Get without a caption beforehand", async () => {
   await setup();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -135,12 +135,16 @@ it("says which app a mod Get installs first and follows its download", async () 
     </GTProvider>,
   );
   const card = screen.getByRole("article", { name: "Compress multiple images" });
-  await expect.element(card.getByText("Installs Squoosh")).toBeVisible();
+  await expect
+    .element(card.getByRole("button", { name: "Get Compress multiple images" }))
+    .toBeVisible();
+  expect(card.element().textContent).not.toMatch(/Installs/);
   expect(page.getByRole("dialog").query()).toBeNull();
   await act(() => setGetStage("squoosh", "downloading"));
   await expect.element(card.getByText("Downloading Squoosh…")).toBeVisible();
   await act(() => setGetStage("squoosh", null));
-  await expect.element(card.getByText("Installs Squoosh")).toBeVisible();
+  await expect.element(card.getByText("Downloading Squoosh…")).not.toBeInTheDocument();
+  expect(card.element().textContent).not.toMatch(/Installs/);
 });
 
 it("starts a new mod from the Store Mods header", async () => {
