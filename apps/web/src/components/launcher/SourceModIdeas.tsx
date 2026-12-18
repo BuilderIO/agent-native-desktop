@@ -7,6 +7,7 @@ import {
   BracesIcon,
   BrushIcon,
   CropIcon,
+  DownloadIcon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -14,11 +15,14 @@ import {
   ListOrderedIcon,
   MoonIcon,
   MessageCircleIcon,
+  PaletteIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
+  PresentationIcon,
   RefreshCwIcon,
   ScanLineIcon,
   ScanTextIcon,
+  SlidersHorizontalIcon,
   StarIcon,
   TableIcon,
 } from "lucide-react";
@@ -48,6 +52,24 @@ const ideas = new Map(
         ),
         icon: PanelsTopLeftIcon,
         instructions: editorPatchIntents.figcraft,
+      },
+      {
+        name: msg("Pinned Swatches"),
+        patchSha256: sourcePackages["figcraft-swatch-pinning"].patchId,
+        patchSummary: msg(
+          "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["figcraft-swatch-pinning"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Quick Export Presets"),
+        patchSha256: sourcePackages["figcraft-export-presets"].patchId,
+        patchSummary: msg(
+          "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
+        ),
+        icon: DownloadIcon,
+        instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
@@ -114,6 +136,16 @@ const ideas = new Map(
         instructions: editorPatchIntents.hyperframes,
       },
     ],
+    opendaw: [
+      {
+        name: msg("Compact count-in"),
+        patchSummary: msg(
+          "Move the recording countdown into a compact dial beneath the transport.",
+        ),
+        icon: AudioLinesIcon,
+        instructions: editorPatchIntents.opendaw,
+      },
+    ],
     posthog: [
       {
         name: msg("Dense dashboards"),
@@ -168,6 +200,15 @@ const ideas = new Map(
         icon: LayersIcon,
         instructions: editorPatchIntents.squoosh,
       },
+      {
+        name: msg("Quality Presets"),
+        patchSha256: sourcePackages["squoosh-presets"].patchId,
+        patchSummary: msg(
+          "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+        ),
+        icon: SlidersHorizontalIcon,
+        instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
+      },
     ],
     excalidraw: [
       {
@@ -196,6 +237,15 @@ const ideas = new Map(
         ),
         icon: ListOrderedIcon,
         instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Frame Navigator"),
+        patchSha256: sourcePackages["excalidraw-frame-navigator"].patchId,
+        patchSummary: msg(
+          "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
+        ),
+        icon: PresentationIcon,
+        instructions: sourcePackages["excalidraw-frame-navigator"].manifest.metadata.intent,
       },
       {
         name: msg("Editable tables"),

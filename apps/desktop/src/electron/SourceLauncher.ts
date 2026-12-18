@@ -20,6 +20,7 @@ import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
+import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
 import { createCodeServerProjectStore } from "./localWeb/codeServerProject.ts";
@@ -53,7 +54,7 @@ import {
   defaultNativeExternalRunner,
   isNativeExternalAppId,
 } from "./NativeExternalApp.ts";
-import { createEditorBuildTools } from "./EditorBuildTools.ts";
+import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
@@ -67,6 +68,7 @@ import {
   editorPatchIntents,
   editorSourceById,
   editorSourceSpecs,
+  isolatedSourceTabs as isolatedEditions,
 } from "@agent-native/shell/editorSources";
 import {
   BuildDiskSpaceError,
@@ -865,6 +867,13 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    tabs.set(
+      "opendaw",
+      createOpenDaw({
+        root: NodePath.join(root, "opendaw"),
+        activeDist: () => editorEditions.activeDist("opendaw"),
+      }),
+    );
     for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
@@ -2671,7 +2680,8 @@ export function createSourceLauncher(
       // A refusal the user can act on, such as too little free space, reaches the UI as is.
       let setupError: string | undefined;
       const actionable = (error: unknown) => {
-        if (error instanceof BuildDiskSpaceError) setupError = error.message;
+        if (error instanceof BuildDiskSpaceError || error instanceof EditorPrerequisiteError)
+          setupError = error.message;
       };
       const setupReply = (setupIssue: "cancelled" | "failed") => ({
         setupIssue,
@@ -2741,7 +2751,7 @@ export function createSourceLauncher(
       }
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
-        if (id === "hyperframes" || id === "opencode") return reply;
+        if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
         const active = (await editorEditions.activeDist(id!)) ?? releaseStock(id!);
         return {
           ...reply,
@@ -3500,6 +3510,7 @@ export function createSourceLauncher(
       });
     },
     async editorEdition(id: string, packageVersion?: string) {
+      if (isolatedEditions.has(id)) return undefined;
       if (editorEditions.supported(id)) {
         const active = await editorEditions.activeDist(id);
         if (active) {

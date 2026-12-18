@@ -538,7 +538,7 @@ function isSafePdfcraftModelPath(name: string): boolean {
   return parts.length >= 2 && !parts.some((part) => !part || part === "." || part === "..");
 }
 
-async function readEditionFile(
+export async function readEditionFile(
   root: string,
   name: string,
 ): Promise<Uint8Array<ArrayBuffer> | undefined> {

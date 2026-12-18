@@ -3016,6 +3016,7 @@
   "78afe8f657a424b5": "This environment could not report usage.",
   "78bf018d20589722": "Could not configure environment relay access.",
   "78bf470bf7712936": "No conflicts with {branch}",
+  "78c2610af132181b": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
   "78ccf685018ef797": "Linked",
   "78ce399d5ddd8c0d": "{status, select, inProgress {Forgetting a linked environment} completed {Forgot a linked environment} failed {Failed to forget a linked environment} declined {Declined to forget a linked environment} stopped {Stopped forgetting a linked environment} other {Forgetting a linked environment}}",
   "78d34854295169a7": "{count, plural, one {Tried to list linked environments {count} time} other {Tried to list linked environments {count} times}}",

@@ -3011,6 +3011,7 @@
   "78afe8f657a424b5": "Cet environnement n’a pas pu signaler son utilisation.",
   "78bf018d20589722": "Impossible de configurer l’accès relais de l’environnement.",
   "78bf470bf7712936": "Aucun conflit avec {branch}",
+  "78c2610af132181b": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
   "78ccf685018ef797": "Associée",
   "78ce399d5ddd8c0d": "{status, select, inProgress {Oubli d’un environnement associé} completed {Environnement associé oublié} failed {Impossible d’oublier un environnement associé} declined {Refus d’oublier un environnement associé} stopped {Arrêt de l’oubli d’un environnement associé} other {Oubli d’un environnement associé}}",
   "78d34854295169a7": "{count, plural, one {Tentative de lister les environnements associés {count} fois} other {Tentative de lister les environnements associés {count} fois}}",

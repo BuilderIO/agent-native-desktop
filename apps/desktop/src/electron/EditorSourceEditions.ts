@@ -36,6 +36,7 @@ import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 import { renderPosthogShell } from "./PosthogShell.ts";
+import { buildOpenDaw } from "./OpenDawBuild.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import {
   checkpointTitleForPatch,
@@ -70,6 +71,7 @@ class UnsavedEditsError extends ReviewedError {
 }
 
 const commit = /^[a-f0-9]{40}$/;
+const unmodifiedSource = NodeCrypto.hash("sha256", "");
 const maxPatch = 2 * 1024 * 1024;
 const GiB = 1024 ** 3;
 // A build stops below this much free space so Desktop and its databases can still write.
@@ -78,12 +80,13 @@ export const BUILD_DISK_FLOOR = 2 * GiB;
 // build peaked at 6,063 MiB (Cargo target, Cargo home, toolchain), so a cold Rust build
 // budgets 8 GiB. A warm one grew about 190 MiB.
 export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
-  return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" && cold ? 8 : 1) * GiB;
+  const rust = spec.kind === "rust-trunk" || spec.kind === "npm-wasm";
+  return BUILD_DISK_FLOOR + (rust && cold ? 8 : 1) * GiB;
 }
 
 /** Whole decimal GB, as Finder shows it, that setting up source editing asks for. */
 export function setupFreeGB(spec: EditorSourceSpec) {
-  return spec.kind === "rust-trunk" ? Math.ceil(buildStartBytes(spec, true) / 1_000_000_000) : 5;
+  return Math.max(5, Math.ceil(buildStartBytes(spec, true) / 1_000_000_000));
 }
 const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
 
@@ -530,7 +533,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
   });
   if (spec.kind !== "rust-trunk") {
     const lockfile =
-      spec.kind === "node-rollup" || spec.kind === "npm-vite" || spec.kind === "node-angular"
+      spec.kind === "node-rollup" || spec.kind.startsWith("npm-") || spec.kind === "node-angular"
         ? "`package-lock.json`"
         : spec.kind === "bun-vite"
           ? "`bun.lock`"
@@ -548,7 +551,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
           ? "You are editing real upstream TypeScript/Angular source for this app."
           : spec.id === "openpencil"
             ? "You are editing OpenPencil's TypeScript and Vue source. Desktop builds it with Vite."
-            : "You are editing real upstream TypeScript/React + Vite source for this app.",
+            : "You are editing the upstream TypeScript source for this app.",
       ...(spec.kind === "npm-vite"
         ? [
             "- Telegram's API terms require sponsored messages to stay visible. Never hide, remove, filter or restyle them, and never touch files or code that mention them.",
@@ -717,6 +720,7 @@ export function createEditorSourceEditions(
       delete mergedEnv.TELEGRAM_API_ID;
       delete mergedEnv.TELEGRAM_API_HASH;
     }
+    if (spec.id === "opendaw" && program !== "git") delete mergedEnv.CI;
     // Squoosh resolves tsc with which() and passes its path through a shell. A
     // relative bin directory keeps spaces in the app data path out of the command.
     if (spec.kind === "node-rollup" && program === "node") {
@@ -1649,28 +1653,30 @@ export function createEditorSourceEditions(
                     }
                   : isPnpmEditorSource(spec)
                     ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
-                    : {
-                        CRAFT_FONTS_DIR: fontsDir,
-                        // Cargo names a checkout's crates the same wherever it sits, so the original's
-                        // private checkout compiles into its own target, never the user's.
-                        CARGO_TARGET_DIR: ref.id.startsWith("original-")
-                          ? NodePath.join(workspace, "target")
-                          : paths.targetDir,
-                        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-                          "-Ctarget-feature=+simd128 -Zlocation-detail=none",
-                        // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
-                        CARGO_PROFILE_DEV_OPT_LEVEL: "1",
-                        CARGO_PROFILE_DEV_DEBUG: "0",
-                        CARGO_PROFILE_DEV_INCREMENTAL: "true",
-                        CARGO_PROFILE_WEB_RELEASE_LTO: "false",
-                        CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
-                        CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
-                        CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
-                        CARGO_PROFILE_WASM_RELEASE_LTO: "false",
-                        CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
-                        CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
-                        CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
-                      };
+                    : spec.kind !== "rust-trunk"
+                      ? {}
+                      : {
+                          CRAFT_FONTS_DIR: fontsDir,
+                          // Cargo names a checkout's crates the same wherever it sits, so the original's
+                          // private checkout compiles into its own target, never the user's.
+                          CARGO_TARGET_DIR: ref.id.startsWith("original-")
+                            ? NodePath.join(workspace, "target")
+                            : paths.targetDir,
+                          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+                            "-Ctarget-feature=+simd128 -Zlocation-detail=none",
+                          // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
+                          CARGO_PROFILE_DEV_OPT_LEVEL: "1",
+                          CARGO_PROFILE_DEV_DEBUG: "0",
+                          CARGO_PROFILE_DEV_INCREMENTAL: "true",
+                          CARGO_PROFILE_WEB_RELEASE_LTO: "false",
+                          CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+                          CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+                          CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
+                          CARGO_PROFILE_WASM_RELEASE_LTO: "false",
+                          CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
+                          CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
+                          CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+                        };
         try {
           if (options.buildCommand) {
             await options.buildCommand({
@@ -1682,6 +1688,8 @@ export function createEditorSourceEditions(
               env: { ...baseEnv, ...buildEnv },
               signal: buildSignals.get(id),
             });
+          } else if (spec.kind === "npm-wasm") {
+            await buildOpenDaw({ workspace, webDir, outDir, spec, run });
           } else if (spec.kind === "node-rollup") {
             // Rollup generates sources and moves its output. Build only the reviewed Git
             // tree so ignored files cannot influence npm or overwrite the working draft.
@@ -1965,7 +1973,6 @@ export function createEditorSourceEditions(
     }
 
     async function isColdBuild() {
-      if (spec.kind === "node-rollup" || spec.kind === "npm-vite") return true;
       if (spec.kind === "node-vite") {
         const state = await read();
         const activeWorkspace = state
@@ -1998,6 +2005,7 @@ export function createEditorSourceEditions(
           )
         )?.isFile();
       }
+      if (spec.kind !== "rust-trunk") return true;
       // Only a finished compile is warm. An interrupted one can leave the target with no output.
       const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
       for (const name of new Set([spec.cargoBin, spec.cargoBin.replaceAll("-", "_")])) {
@@ -2155,7 +2163,7 @@ export function createEditorSourceEditions(
     }
 
     async function reviewedPatchFor(state: State | undefined, baseDigest?: string) {
-      if (!spec.reviewedPatchSha256 || state?.saved || state?.preview) return;
+      if (!spec.reviewedPatchSha256 || hasSavedMod(state) || state?.preview) return;
       const dir = basePatchesDir(id);
       if (
         state &&
@@ -2397,10 +2405,10 @@ export function createEditorSourceEditions(
           retryAlone: !!expected && unstaged && change.patches.length > 1,
           message:
             change.operation === "install"
-              ? "Your Excalidraw draft overlaps this mod. Adapt the mod to keep your changes."
+              ? `Your ${spec.name} draft overlaps this mod. Adapt the mod to keep your changes.`
               : change.operation === "update"
-                ? "Your Excalidraw draft changes this mod. Your current version was kept."
-                : "Your Excalidraw draft changes this mod. Review your changes before removing it.",
+                ? `Your ${spec.name} draft changes this mod. Your current version was kept.`
+                : `Your ${spec.name} draft changes this mod. Review your changes before removing it.`,
           cause: undefined,
         });
       }
@@ -2730,6 +2738,13 @@ export function createEditorSourceEditions(
       },
     });
 
+    function hasSavedMod(state: State | undefined) {
+      return (
+        !!state?.saved &&
+        (!spec.requiresLocalEdition || state.saved.sourceDigest !== unmodifiedSource)
+      );
+    }
+
     async function stageReviewed() {
       const existing = await read();
       const text = await reviewedPatchFor(existing);
@@ -2738,7 +2753,7 @@ export function createEditorSourceEditions(
       }
       const state = await recoverPending(existing);
       const repo = checkout(state.active);
-      return repo.stageReviewedPatch(state, text, await repo.assertClean());
+      return repo.stageReviewedPatch(state, text, await repo.assertClean(state.saved));
     }
 
     async function diff(expectedWorkspace?: string) {
@@ -2814,7 +2829,7 @@ export function createEditorSourceEditions(
       ) {
         throw new Error(`Update ${spec.name} before adding this mod.`);
       }
-      if (state.preview || (state.saved && !team?.supersedesKey)) {
+      if (state.preview || (hasSavedMod(state) && !team?.supersedesKey)) {
         throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
       const recovered = await recoverPending(state);
@@ -2823,7 +2838,7 @@ export function createEditorSourceEditions(
       const before = await repo.assertClean(recovered.saved);
       const revisions = createTeamRevisions(NodePath.join(paths.appDir, "team-revisions.json"));
       const next = sourceModKey({ app: spec.id, base: importBase, patch: text });
-      if (recovered.saved) {
+      if (recovered.saved && hasSavedMod(recovered)) {
         const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
         const kept = sourceModKey({ app: spec.id, base: importBase, patch });
         if (!team || !(await revisions.canReplace(team, kept, next)))
@@ -2975,7 +2990,9 @@ export function createEditorSourceEditions(
       const existing = await read();
       if (!existing?.saved) return status();
       const state = await recoverPending(existing);
-      const { saved, previous, prior } = state;
+      const { saved, prior } = state;
+      const previous = rollbackEdition(state);
+      if (!previous && !hasSavedMod(state)) return status();
       if (!saved || (failedUpgrade && (!prior || paths.dist(saved) !== failedUpgrade)))
         return status();
       const active = checkout(state.active);
@@ -3206,6 +3223,11 @@ export function createEditorSourceEditions(
       return `The saved ${toVersion} edition for ${spec.name} is missing or damaged on disk. Keep ${fromVersion} or restore the missing edition from backup; your current ${activeVersion ?? fromVersion} edits are preserved.`;
     }
 
+    function rollbackEdition(state: State) {
+      if (state.previous || state.prior || !spec.requiresLocalEdition) return state.previous;
+      return hasOriginal(state) ? state.stock : undefined;
+    }
+
     async function rollbackTargetHealth(
       state: State | undefined,
     ): Promise<{ readonly canRollback: boolean; readonly reason?: string }> {
@@ -3219,14 +3241,15 @@ export function createEditorSourceEditions(
           );
         return ok ? { canRollback: true } : { canRollback: false, reason: damagedPreviousReason };
       }
-      if (state.previous) {
-        const ok = await verify(state.previous).then(
+      const previous = rollbackEdition(state);
+      if (previous) {
+        const ok = await verify(previous).then(
           () => true,
           () => false,
         );
         return ok ? { canRollback: true } : { canRollback: false, reason: damagedPreviousReason };
       }
-      return { canRollback: true };
+      return { canRollback: hasSavedMod(state) };
     }
 
     async function inspectPackageStatus(context: {
@@ -3394,7 +3417,7 @@ export function createEditorSourceEditions(
       edition: Edition,
       fallback = false,
     ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
-      if (id !== "posthog" && id !== "openpencil" && id !== "openslide") {
+      if (id !== "posthog" && id !== "openpencil" && id !== "openslide" && id !== "opendaw") {
         if (!fallback) {
           await verify(edition);
           return {};
@@ -3586,9 +3609,10 @@ export function createEditorSourceEditions(
           state.saved ? state.previous : undefined,
           state.prior ? checkoutVersion(state.prior) : activeVersion,
         ],
-        // Only the Angular stock build stands in for a missing kept edition. Other stock
-        // builds exist for comparing, and those editors fall back to their website.
-        [spec.kind === "node-angular" ? state.stock : undefined, activeVersion],
+        [
+          spec.kind === "node-angular" || spec.requiresLocalEdition ? state.stock : undefined,
+          activeVersion,
+        ],
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;

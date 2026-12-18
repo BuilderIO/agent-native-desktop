@@ -23,9 +23,32 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     names.push(idea!.name);
   }
   expect(new Set(names).size).toBe(names.length);
-  expect(names).toEqual(["Code window", "Fixed Dark Mode", "Slides sidebar"]);
+  expect(names).toEqual(["Code window", "Fixed Dark Mode", "Slides sidebar", "Frame Navigator"]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
     "Slides sidebar",
   );
+  expect(
+    editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
+  ).toBe("Frame Navigator");
+});
+
+it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
+  for (const [appId, expected] of [
+    ["figcraft", ["Classic UI", "Pinned Swatches", "Quick Export Presets"]],
+    ["squoosh", ["Batch compression", "Quality Presets"]],
+  ] as const) {
+    const spec = editorSourceById(appId)!;
+    const base = editorPatchIdea(appId);
+    expect(base?.name).toBeTruthy();
+    const names = [base!.name];
+    for (const patch of spec.additionalReviewedPatches ?? []) {
+      const idea = editorPatchIdea(appId, patch.sha256);
+      expect(idea, patch.name).not.toBeNull();
+      expect(idea!.patchSummary).toBe(patch.description);
+      expect(idea!.instructions).not.toBe(base!.instructions);
+      names.push(idea!.name);
+    }
+    expect(names).toEqual([...expected]);
+  }
 });

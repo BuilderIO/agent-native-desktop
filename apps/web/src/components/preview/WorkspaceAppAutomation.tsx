@@ -307,11 +307,14 @@ export function WorkspaceAppAutomation({
                     workspace,
                     ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }),
                   });
-                  if (verification?.appId && verification.previewUrl) {
+                  if (verification?.appId) {
+                    // An empty url withdraws any readiness an earlier attempt staged.
+                    const url =
+                      verification.status === "ready" ? (verification.previewUrl ?? "") : "";
                     stageVerifiedLocalPreview({
                       id: verification.appId,
-                      url: verification.previewUrl,
-                      crossOriginIsolated: verification.crossOriginIsolated === true,
+                      url,
+                      crossOriginIsolated: !!url && verification.crossOriginIsolated === true,
                     });
                   }
                   response = verification ?? {

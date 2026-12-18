@@ -3001,6 +3001,7 @@
   "78afe8f657a424b5": "此环境无法报告用量。",
   "78bf018d20589722": "无法配置环境中继访问。",
   "78bf470bf7712936": "与 {branch} 无冲突",
+  "78c2610af132181b": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
   "78ccf685018ef797": "已关联",
   "78ce399d5ddd8c0d": "{status, select, inProgress {正在忘记已关联的环境} completed {已忘记已关联的环境} failed {忘记已关联的环境失败} declined {已拒绝忘记已关联的环境} stopped {已停止忘记已关联的环境} other {正在忘记已关联的环境}}",
   "78d34854295169a7": "{count, plural, other {尝试列出关联的环境 {count} 次}}",
