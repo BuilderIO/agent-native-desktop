@@ -7,7 +7,7 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
-import { installVersion, sessionForThread, subscribeInstalls } from "./installSession";
+import { sessionForThread, subscribeInstalls } from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
@@ -19,7 +19,8 @@ vi.mock("./modJobGateway", () => ({ modJobGateway: api }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
 vi.mock("./library", () => ({ editors: [], acquireById: api.acquireById }));
 vi.mock("./sourceAgent", () => ({
-  choices: () => (api.connected ? [{ selection: { instanceId: "codex", model: "test" } }] : []),
+  preferredAppChoice: () =>
+    api.connected ? { selection: { instanceId: "codex", model: "test" } } : undefined,
 }));
 vi.mock("~/lib/appLauncher", () => ({
   exploringWithoutAI: () => false,
@@ -28,10 +29,11 @@ vi.mock("~/lib/appLauncher", () => ({
 vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
 vi.mock("~/rpc/atomRegistry", () => ({
-  appAtomRegistry: { get: () => new Map([["local", { settings: {} }]]) },
+  appAtomRegistry: { subscribe: () => () => {}, get: () => new Map([["local", { settings: {} }]]) },
 }));
 vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "accounts" }));
 vi.mock("~/state/threads", () => ({
+  environmentThreadShells: { quietThreadShellAtom: () => "shell" },
   environmentThreadDetails: { quietThreadAtom: () => "detail" },
 }));
 vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
@@ -62,7 +64,6 @@ it("resumes once after connection, serializes exact claims and never transfers a
   const thread = scope("new");
   api.createThread.mockResolvedValueOnce(thread);
   api.connected = false;
-  const before = installVersion();
   const seen = vi.fn();
   const unsubscribe = subscribeInstalls(seen);
   const app = startAppInstall("art", here);
@@ -109,6 +110,100 @@ it("resumes once after connection, serializes exact claims and never transfers a
   expect(await later.thread).toEqual(scope("later"));
   for (const item of sessionForThread(scope("later"))!.items) item.cancel();
   expect(seen).toHaveBeenCalled();
-  expect(installVersion()).toBeGreaterThan(before);
+  expect(sessionForThread(thread)?.snapshot?.items.map((item) => item.state)).toEqual([
+    "installed",
+    "installed",
+  ]);
   unsubscribe();
+});
+
+it("shares a completed sign-in across independent apps without a second picker", async () => {
+  api.connected = false;
+  const a = startAppInstall("alpha", here);
+  const b = startAppInstall("beta", here);
+  api.createThread.mockResolvedValueOnce(scope("alpha")).mockResolvedValueOnce(scope("beta"));
+  api.connected = true;
+  completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+  expect(await a.thread).toBeTruthy();
+  expect(await b.thread).toBeTruthy();
+  expect(readConnectAi()).toBeNull();
+  a.cancel();
+  b.cancel();
+});
+
+it("checks the account again between turns and when a stale tool attempts a claim", async () => {
+  const thread = scope("expired");
+  api.connected = true;
+  api.createThread.mockResolvedValueOnce(thread);
+  const a = startAppInstall("stencil", here, { modId: "a" });
+  const b = startAppInstall("stencil", here, { modId: "b" });
+  const wait = Promise.withResolvers<void>();
+  const count = api.sendTurn.mock.calls.length;
+  api.sendTurn.mockImplementationOnce(async () => {
+    expect(claimInstallMod(thread, "stencil", "a")).toBe(true);
+    await wait.promise;
+  });
+  const first = a.run();
+  const next = b.run();
+  await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(count + 1));
+  api.connected = false;
+  wait.resolve();
+  expect(await first).toBe(true);
+  a.finish("installed");
+  await vi.waitFor(() => expect(sessionForThread(thread)?.items[1]?.state).toBe("connecting"));
+  expect(api.sendTurn).toHaveBeenCalledTimes(count + 1);
+  expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
+  sessionForThread(thread)?.items[1]?.reconnect?.();
+  await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  api.connected = true;
+  api.sendTurn.mockImplementationOnce(async () => {
+    api.connected = false;
+    expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
+    api.connected = true;
+    expect(claimInstallMod(thread, "stencil", "b")).toBe(true);
+  });
+  completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+  expect(await next).toBe(true);
+  b.finish("installed");
+  expect(api.sendTurn).toHaveBeenCalledTimes(count + 2);
+});
+
+it("withdraws two mods and another app together when the shared picker is dismissed", async () => {
+  api.connected = false;
+  const count = api.createThread.mock.calls.length;
+  const a = startAppInstall("art", here, { modId: "grid" });
+  const b = startAppInstall("art", here, { modId: "color" });
+  const c = startAppInstall("video", here);
+  const picker = readConnectAi();
+  const turns = [a.run(), b.run(), c.run(vi.fn())];
+  closeConnectAi();
+  api.connected = true;
+  completeConnectAi(
+    "chatgpt",
+    { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+    picker,
+  );
+  expect(await Promise.all(turns)).toEqual([false, false, false]);
+  expect([a, b, c].every((h) => h.signal.aborted)).toBe(true);
+  expect(api.createThread.mock.calls.length).toBe(count);
+  expect(readConnectAi()).toBeNull();
+});
+
+it("keeps a shared picker open for a second app when the first selection is cancelled", async () => {
+  api.connected = false;
+  const a = startAppInstall("art", here, { modId: "grid" });
+  const b = startAppInstall("video", here);
+  const picker = readConnectAi();
+  a.cancel();
+  expect(readConnectAi()).toBe(picker);
+  api.connected = true;
+  api.createThread.mockResolvedValueOnce(scope("video"));
+  completeConnectAi(
+    "chatgpt",
+    { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+    picker,
+  );
+  expect(await a.thread).toBeNull();
+  expect(await b.thread).toEqual(scope("video"));
+  b.cancel();
 });

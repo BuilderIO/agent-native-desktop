@@ -1,3 +1,5 @@
+import { isInstallThread } from "./launcher/installSession";
+import { InstallStatus, isStoreTurn } from "./launcher/InstallStatus";
 import { ModChatStatus } from "./launcher/ModActivity";
 import { IS_AGENT_NATIVE } from "../branding";
 import { trackDesktopEvent } from "../lib/analytics";
@@ -1210,8 +1212,17 @@ export default function ChatView(props: ChatViewProps) {
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
       ? (serverLatestRun?.runId ?? null)
       : null;
+  const installRuns =
+    launcherPreview && !embedded && environmentId === primaryEnvironment?.environmentId
+      ? serverProjection?.messages.filter(isStoreTurn).map((message) => message.runId!)
+      : undefined;
+  const installTurn =
+    !limitRecoveryRun &&
+    (serverLatestRun
+      ? installRuns?.includes(serverLatestRun.runId)
+      : launcherPreview && !embedded && isInstallThread(routeThreadRef));
   const timelineThreadError =
-    limitRecoveryRun !== null && visibleThreadError === serverRuntime?.lastError
+    (limitRecoveryRun !== null || installTurn) && visibleThreadError === serverRuntime?.lastError
       ? null
       : visibleThreadError;
 
@@ -2068,12 +2079,10 @@ export default function ChatView(props: ChatViewProps) {
     activeProviderStatus,
   );
   const providerStatusDismissed = useProviderStatusBannerDismissed(providerStatusDismissalKey);
-  const visibleProviderStatus = shouldShowProviderStatusBanner(
-    activeProviderStatus,
-    providerStatusDismissed,
-  )
-    ? activeProviderStatus
-    : null;
+  const visibleProviderStatus =
+    !installTurn && shouldShowProviderStatusBanner(activeProviderStatus, providerStatusDismissed)
+      ? activeProviderStatus
+      : null;
   const hasTimelineTopBanner = Boolean(timelineThreadError) || visibleProviderStatus !== null;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadWorktreePath = activeThread?.worktreePath ?? null;
@@ -4135,6 +4144,9 @@ export default function ChatView(props: ChatViewProps) {
             <ThreadFind onClose={focusComposerStable} />
             {computerUseBanners.dialog}
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
+            {launcherPreview && !embedded && canOperateThread && (
+              <InstallStatus thread={routeThreadRef} />
+            )}
             {launcherPreview && (
               <ModChatStatus
                 environmentId={activeThread.environmentId}
@@ -4164,6 +4176,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  installRuns={installRuns}
                   sourceMessage={sourceMessage}
                   onSendAppUpdate={sendAppUpdateStable}
                   pendingApprovals={pendingApprovals}

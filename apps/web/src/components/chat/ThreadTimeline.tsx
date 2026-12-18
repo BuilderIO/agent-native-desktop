@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
@@ -23,6 +23,7 @@ import { MessageAppsContext, messageAppsUsed } from "./UserMessageAppChips";
  * assistant text reaches only its own row, through useAssistantMessageText.
  */
 export function ThreadTimeline({
+  installRuns,
   threadDetailRef,
   entriesInput,
   draftEntries,
@@ -33,6 +34,7 @@ export function ThreadTimeline({
   sourceMessage = null,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
+  installRuns?: RunId[] | undefined;
   sourceMessage?: React.ContextType<typeof SourceMessageTarget>;
   onSendAppUpdate?: (prompt: string) => Promise<void>;
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
@@ -44,7 +46,17 @@ export function ThreadTimeline({
   syncing: boolean;
   detailLoading: boolean;
 }) {
-  const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const items = useTimelineVisibleTurnItems(threadDetailRef);
+  // Only Store-generated runs delegate provider recovery to the install chip.
+  const visibleTurnItems = installRuns?.length
+    ? items.filter(
+        ({ item }) =>
+          item.type !== "error" ||
+          !item.runId ||
+          item.failure.class === "usage_limit" ||
+          !installRuns.includes(item.runId),
+      )
+    : items;
   const serverEntries = useIncrementalTimelineEntries(activeThreadKey, {
     ...entriesInput,
     visibleTurnItems,

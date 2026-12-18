@@ -4,14 +4,16 @@ import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadDetails } from "~/state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { threadSelection } from "~/launcherThreadTabs";
-import { closeConnectAi } from "~/lib/connectAi";
+import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { ProviderInstanceId } from "@t3tools/contracts";
+import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
+import { InstallStatus } from "./InstallStatus";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { acquireFromChat } from "./installChat";
+import { acquireFromChat, startAppInstall } from "./installChat";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
@@ -37,11 +39,14 @@ vi.mock("./modAppChat", () => ({ openModChat }));
 
 const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
-const connected = true;
+let connected = true;
+let provider = model;
 let active = 0;
 const controls = new Map<string, ReturnType<typeof makeTurn>>();
 function makeTurn() {
-  return Atom.make({ projection: { runs: [] as { userMessageId: string; status: string }[] } });
+  return Atom.make({
+    projection: { runs: [] as { id?: string; userMessageId: string; status: string }[] },
+  });
 }
 const nextThread = () => ({ environmentId: local, threadId: ThreadId.make("install-" + ++active) });
 function end(threadId: string, status = "completed") {
@@ -52,6 +57,8 @@ function end(threadId: string, status = "completed") {
   });
 }
 function setupAgent() {
+  connected = true;
+  provider = model;
   vi.clearAllMocks();
   controls.clear();
   const read = appAtomRegistry.get.bind(appAtomRegistry);
@@ -63,20 +70,35 @@ function setupAgent() {
           local,
           {
             settings: {
-              providerInstances: { codex: { driver: "codex", enabled: true, config: {} } },
+              defaultModelSelection: provider,
+              providerInstances: {
+                [provider.instanceId]: {
+                  driver: provider === model ? "codex" : "pi",
+                  enabled: true,
+                  config: {},
+                },
+              },
               projectSettingsOverrides: {},
             },
             providers: connected
               ? [
                   {
-                    instanceId: model.instanceId,
-                    driver: "codex",
+                    instanceId: provider.instanceId,
+                    driver: provider === model ? "codex" : "pi",
                     displayName: "Codex",
                     enabled: true,
                     installed: true,
                     status: "ready",
                     auth: { status: "authenticated" },
-                    models: [{ slug: model.model, name: "Test", isCustom: false }],
+                    models: [
+                      {
+                        slug: "catalog-first",
+                        name: "Catalog first",
+                        isCustom: false,
+                        isDefault: true,
+                      },
+                      { slug: provider.model, name: "Test", isCustom: false },
+                    ],
                     slashCommands: [],
                     skills: [],
                   },
@@ -190,8 +212,8 @@ it("keeps other Get buttons enabled during a download and cancels only its own a
       first.resolve({ setupIssue: "cancelled" });
     return id === "excalidraw" ? first.promise : second.promise;
   });
-  sendTurn.mockImplementation(async (ref) => {
-    const id = sendTurn.mock.calls.length === 1 ? "excalidraw" : "posthog";
+  sendTurn.mockImplementation(async (ref, _text, context) => {
+    const id = context.records[0].payload.installAppId;
     await acquireFromChat(ref, id, "get", () => true);
     queueMicrotask(() => end(ref.threadId));
   });
@@ -297,4 +319,110 @@ it("releases a stopped install chat without authorizing a later background Get",
     status: "unavailable",
   });
   expect(source).not.toHaveBeenCalled();
+});
+
+it("cancels skipped setup permanently and reconnects a failed turn without losing notes", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValue(thread);
+  connected = false;
+  await using screen = await render(<View id="pireel" />);
+  const get = screen.getByRole("button", { name: "Get Pireel" });
+  await get.click();
+  await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  closeConnectAi();
+  await expect.element(get).toBeEnabled();
+  connected = true;
+  completeConnectAi("chatgpt", model);
+  expect(source).not.toHaveBeenCalled();
+  expect(createThread).not.toHaveBeenCalled();
+  await get.click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const drafts = useComposerDraftStore.getState();
+  drafts.setPrompt(thread, "Keep my notes");
+  await screen.rerender(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <InstallStatus thread={thread} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Installing Pireel")).toBeVisible();
+  end(thread.threadId, "failed");
+  await screen.getByRole("button", { name: "Connect AI" }).click();
+  await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  completeConnectAi("chatgpt", model);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  expect(createThread).toHaveBeenCalledOnce();
+  expect(source).not.toHaveBeenCalled();
+  source.mockResolvedValue({ saved: true });
+  await acquireFromChat(thread, "pireel", "get", () => false);
+  end(thread.threadId);
+  await expect.element(screen.getByRole("button", { name: "Use app" })).toBeVisible();
+  expect(source).toHaveBeenCalledOnce();
+  expect(drafts.getComposerDraft(thread)?.prompt).toBe("Keep my notes");
+  drafts.setPrompt(thread, "");
+});
+
+it("aborts an already claimed tool when Stop targets that run, without handing it off again", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  const shell = Atom.make({
+    source: { latestRunStopRequested: false },
+    latestRun: { runId: "owned" },
+  });
+  vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(shell as never);
+  createThread.mockResolvedValueOnce(thread);
+  const cancel = vi.fn();
+  const handle = startAppInstall("opendaw", () => true, { cancel });
+  const pending = Promise.withResolvers<{ status: "declined"; detail: string }>();
+  const resume = vi.fn(() => pending.promise);
+  const done = handle.run(resume);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const messageId = sendTurn.mock.calls[0]![3].messageId;
+  appAtomRegistry.set(controls.get(thread.threadId)!, {
+    projection: { runs: [{ id: "owned", userMessageId: messageId, status: "running" }] },
+  });
+  const tool = acquireFromChat(thread, "opendaw", "get", () => false);
+  expect(resume).toHaveBeenCalledOnce();
+  appAtomRegistry.set(shell, {
+    source: { latestRunStopRequested: true },
+    latestRun: { runId: "other" },
+  });
+  expect(handle.signal.aborted).toBe(false);
+  appAtomRegistry.set(shell, {
+    source: { latestRunStopRequested: true },
+    latestRun: { runId: "owned" },
+  });
+  expect(await done).toBe(false);
+  expect(handle.signal.aborted).toBe(true);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(await acquireFromChat(thread, "opendaw", "get", () => true)).toMatchObject({
+    status: "unavailable",
+  });
+  expect(await tool).toMatchObject({ status: "declined" });
+  pending.resolve({ status: "declined", detail: "opendaw" });
+});
+
+it("uses a connected Pi provider after Browse the Store without another sign-in", async () => {
+  using _agent = setupAgent();
+  provider = { instanceId: ProviderInstanceId.make("pi"), model: "test/qwen" };
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const previous = exploringWithoutAI();
+  setExploringWithoutAI(true);
+  try {
+    const handle = startAppInstall("opendaw", () => true);
+    const result = handle.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    expect(readConnectAi()).toBeNull();
+    expect(createThread.mock.calls[0]![2].modelSelection).toEqual(provider);
+    expect(sendTurn.mock.calls[0]![3].modelSelection).toEqual(provider);
+    expect(exploringWithoutAI()).toBe(false);
+    expect(source).not.toHaveBeenCalled();
+    end(thread.threadId, "interrupted");
+    expect(await result).toBe(false);
+  } finally {
+    setExploringWithoutAI(previous);
+  }
 });

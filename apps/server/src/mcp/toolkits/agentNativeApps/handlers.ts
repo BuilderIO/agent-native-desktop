@@ -1353,7 +1353,9 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
         ? "Nothing in Recent matches. Say so; never list files or ask for a link."
         : status === "opened"
           ? importing
-            ? "The import agent started in a new chat. Say it is importing; do not claim it finished."
+            ? typeof record?.setup === "string"
+              ? record.setup
+              : "The import agent started in a new chat. Say it is importing; do not claim it finished."
             : `${detail || "The app"} is open.`
           : status === "busy"
             ? "Another app is installing. Try again shortly."
