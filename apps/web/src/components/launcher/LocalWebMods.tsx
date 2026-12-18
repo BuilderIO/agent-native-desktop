@@ -8,6 +8,7 @@ import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
 import { changeHostMod, hostModActions, useHostMods } from "./hostMods";
 import { ModReopenNotice } from "./ModReopenNotice";
+import { removeNativeMod } from "./removalRecovery";
 import { hasSource } from "./sourceClient";
 
 /** Apps whose mods the host keeps as on/off choices: local web apps, developer tools and Plannotator. */
@@ -75,9 +76,9 @@ export function useInstalledHostMods(appIds: readonly string[]) {
   // A refused change re-reads too, so the list shows what the host kept.
   async function remove(appId: string, modId: string) {
     // Native changes already notify the Installed list through native-mods-changed.
-    if (nativeExternalListing(appId)) return changeHostMod(appId, modId, false);
-    await changeHostMod(appId, modId, false).catch(() => undefined);
-    setVersion((value) => value + 1);
+    return removeNativeMod(appId, modId, () => changeHostMod(appId, modId, false)).finally(() => {
+      if (!nativeExternalListing(appId)) setVersion((value) => value + 1);
+    });
   }
 
   const current = !key ? { mods: [], failed: false } : read?.key === key ? read : null;

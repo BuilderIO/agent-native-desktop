@@ -507,6 +507,7 @@ export const sourceRequest = Schema.Struct({
     "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
+    "appflowyRemoveLegacy",
     "appflowySourceStatus",
     "appflowySourcePrepare",
     "appflowySourceReview",
@@ -2402,6 +2403,8 @@ export function createSourceLauncher(
       if (!appflowyAction) throw new Error("Choose an AppFlowy action.");
       return { appflowyResult: await appflowy.action(appflowyAction, appflowyParams) };
     }
+    if (action === "appflowyRemoveLegacy")
+      return withLocalModWork(async () => ({ appflowy: await appflowy.removeLegacy() }));
     if (action === "appflowyRemove") {
       return withLocalModWork(async () => {
         await appflowy.remove();
