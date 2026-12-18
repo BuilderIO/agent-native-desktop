@@ -221,7 +221,7 @@ it.each(["idle", "failed", "cancelled"] as const)(
       </GTProvider>,
     );
     await screen.getByRole("button", { name: "Manage Dark" }).click();
-    for (const name of ["Roll back", "Remove"]) {
+    for (const name of ["Undo last change", "Uninstall mod"]) {
       await expect
         .element(page.getByRole("menuitem", { name }))
         .toHaveAttribute("aria-disabled", "true");
