@@ -35,7 +35,10 @@ type TabApp =
       id: LocalWebId;
       name: string;
       actions?: readonly LocalWebAssistantAction[];
-      start: (signal: AbortSignal) => Promise<LocalServer>;
+      start: (
+        signal: AbortSignal,
+        forward: (selection: string, action: "inline" | "theme") => boolean,
+      ) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
   | {
@@ -93,7 +96,23 @@ export function createAppTab(app: TabApp) {
   async function launch(session: TabSession, recovery?: GuestRecovery) {
     const { signal } = session.controller;
     signal.throwIfAborted();
-    const server = "start" in app ? await app.start(signal) : undefined;
+    function forward(selection: string, action: "inline" | "theme") {
+      if (
+        app.id !== "code-server" ||
+        current !== session ||
+        (action === "inline" && (!session.loaded || !session.rect || session.hidden)) ||
+        session.owner.isDestroyed()
+      )
+        return false;
+      // The workbench publishes its colors during startup, before it has visible bounds.
+      session.owner.send(LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, {
+        id: app.id,
+        action,
+        selection,
+      });
+      return true;
+    }
+    const server = "start" in app ? await app.start(signal, forward) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
     const tab =

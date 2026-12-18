@@ -222,10 +222,10 @@ const memosApp: ArtcraftApp = {
 };
 const codeServerApp: ArtcraftApp = {
   id: "code-server",
-  name: "Code OSS",
+  name: "VS Code (Open Source)",
   get summary() {
     return m(
-      msg("Edit a local project in Code OSS with Open VSX extensions and a private profile."),
+      msg("Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions."),
     );
   },
   get category() {
@@ -550,10 +550,11 @@ function loadLibrary(): Library {
   };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (!data || !Array.isArray(data.pins) || !Array.isArray(data.recent) || !data.installed)
-      return empty;
+    if (!data) return empty;
+    const strings = (value: unknown) =>
+      Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
     // Keep preferences for retired apps without making them available in the Store.
-    for (const id of Object.keys(data.installed)) {
+    for (const id of Object.keys(data.installed ?? {})) {
       if (!/^[a-z0-9-]+$/.test(id)) continue;
       const value = data.installed[id];
       if (
@@ -564,18 +565,16 @@ function loadLibrary(): Library {
       )
         empty.installed[id] = value;
     }
-    const recent: string[] = data.recent.filter((v: unknown) => typeof v === "string");
+    const recent = strings(data.recent);
     return {
       ...empty,
-      pins: data.pins.filter((v: unknown) => typeof v === "string"),
+      pins: strings(data.pins),
       recent,
       // Older libraries only recorded workspace profile IDs in recents.
       workspaceProfiles: Array.isArray(data.workspaceProfiles)
-        ? data.workspaceProfiles.filter((v: unknown) => typeof v === "string")
+        ? strings(data.workspaceProfiles)
         : recent.filter((id) => id.startsWith("anapp-")),
-      hidden: Array.isArray(data.hidden)
-        ? data.hidden.filter((v: unknown) => typeof v === "string")
-        : [],
+      hidden: strings(data.hidden),
     };
   } catch {
     return empty;

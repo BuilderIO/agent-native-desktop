@@ -37,7 +37,8 @@ export const isEditorMentionApp = (app: string) =>
   app === "univer" ||
   app === "pdfcraft" ||
   app === "openpencil" ||
-  app === "openslide";
+  app === "openslide" ||
+  app === "code-server";
 export const isPosthogDiscussionThreadId = (threadId: string) =>
   threadId.startsWith(assistantDiscussionThreadPrefix("posthog"));
 

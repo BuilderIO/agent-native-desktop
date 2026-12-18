@@ -12,6 +12,7 @@ import {
   appflowyLaunchPreview,
   appflowyRemove,
   appflowySetAssistant,
+  appflowySetMentions,
   appflowySetMarkdown,
   appflowySourceDiscard,
   ensureAppFlowy,
@@ -235,13 +236,19 @@ function AppFlowyCards({
   assistants?: readonly { readonly name: string }[];
 }) {
   const gt = useGT();
-  async function enable(markdown = false) {
-    if (markdown || !state?.assistantAvailable) {
-      const version = await ensureAppFlowy(undefined, markdown);
+  async function enable(mod?: "agent-mentions" | "export-markdown") {
+    if (mod || !state?.assistantAvailable) {
+      const version = await ensureAppFlowy(undefined, mod);
       if (!version) return "cancelled" as const;
       rememberNativeInstall("appflowy", version);
     }
-    setState(await (markdown ? appflowySetMarkdown(true) : appflowySetAssistant(true)));
+    setState(
+      await (mod === "agent-mentions"
+        ? appflowySetMentions(true)
+        : mod
+          ? appflowySetMarkdown(true)
+          : appflowySetAssistant(true)),
+    );
   }
   const note = assistantNote(gt, "AppFlowy", state, assistants);
   const availability = {
@@ -263,6 +270,18 @@ function AppFlowyCards({
           remove: async () => setState(await appflowySetAssistant(false)),
         },
         {
+          id: "agent-mentions",
+          name: gt("Agent mentions"),
+          summary: gt(
+            "Tag @Claude or @ChatGPT in a note or comment on selected text. Press Command + Return to review and send.",
+          ),
+          ...availability,
+          installed: !!state.mentionsEnabled,
+          status: state.mentionsEnabled ? gt("Reopen AppFlowy to use mentions.") : undefined,
+          get: () => enable("agent-mentions"),
+          remove: async () => setState(await appflowySetMentions(false)),
+        },
+        {
           id: "export-markdown",
           name: gt("Export Markdown"),
           summary: gt(
@@ -275,7 +294,7 @@ function AppFlowyCards({
                 "Reopen AppFlowy and choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
               )
             : undefined,
-          get: () => enable(true),
+          get: () => enable("export-markdown"),
           remove: async () => setState(await appflowySetMarkdown(false)),
         },
       ]

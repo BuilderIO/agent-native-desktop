@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned Code OSS manifest and explicit project folder store.
+// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned VS Code (Open Source) manifest and explicit project folder store.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -29,7 +29,7 @@ afterEach(async () => {
 describe("codeServer manifest", () => {
   it("pins upstream coder/code-server v4.150.0 with no Microsoft branding or Marketplace", () => {
     expect(codeServer.id).toBe("code-server");
-    expect(codeServer.name).toBe("Code OSS");
+    expect(codeServer.name).toBe("VS Code (Open Source)");
     expect(codeServer.version).toBe(CODE_SERVER_VERSION);
     expect(codeServer.repo).toBe("https://github.com/coder/code-server");
     expect(codeServer.license).toBe("MIT");
@@ -75,7 +75,7 @@ describe("codeServer manifest", () => {
     expect(args).toContain("--disable-proxy");
     expect(args).toContain("--ignore-last-opened");
     expect(args).toContain("--app-name");
-    expect(args).toContain("Code OSS");
+    expect(args).toContain("VS Code (Open Source)");
     expect(args.at(-1)).toBe(context.project);
 
     const env = codeServer.run.env?.(context);

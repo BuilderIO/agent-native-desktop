@@ -37,7 +37,7 @@ const renderStore = () =>
     </GTProvider>,
   );
 
-it("finds Code OSS via VS Code aliases and installs it from Store search", async () => {
+it("finds VS Code (Open Source) via VS Code aliases and installs it from Store search", async () => {
   source.mockImplementation(async (request: { action: string; id?: string }) =>
     request.action === "open" && request.id === "code-server"
       ? { version: "4.150.0" }
@@ -47,13 +47,18 @@ it("finds Code OSS via VS Code aliases and installs it from Store search", async
   try {
     await using screen = await renderStore();
     const search = screen.getByRole("searchbox", { name: "Search" });
-    for (const alias of ["VS Code", "vscode", "Visual Studio Code"]) {
+    for (const alias of ["VS Code", "vscode", "Visual Studio Code", "Code OSS"]) {
       await search.fill(alias);
       await expect
-        .element(screen.getByRole("button", { name: "Get Code OSS", exact: true }).first())
+        .element(
+          screen.getByRole("button", { name: "Get VS Code (Open Source)", exact: true }).first(),
+        )
         .toBeVisible();
     }
-    await screen.getByRole("button", { name: "Get Code OSS", exact: true }).first().click();
+    await screen
+      .getByRole("button", { name: "Get VS Code (Open Source)", exact: true })
+      .first()
+      .click();
     await vi.waitFor(() => expect(activeEditor()).toBe("code-server"));
     expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
   } finally {
@@ -65,6 +70,7 @@ it("finds Code OSS via VS Code aliases and installs it from Store search", async
 
 it.each([
   ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
+  ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
   [
     "openclaw",
