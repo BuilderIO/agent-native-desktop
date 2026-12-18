@@ -264,7 +264,9 @@ it("adds two T3 Code mods and an editor without blocking the next card, and reco
   const group = screen.getByRole("button", { name: "Undo last change" });
   await expect.element(group).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Manage Compress multiple images" }).click();
-  await expect.element(page.getByRole("menuitem", { name: "Undo", exact: true })).toBeEnabled();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Roll back", exact: true }))
+    .toBeEnabled();
   await userEvent.keyboard("{Escape}");
   await page.viewport(400, 740);
   await screen.rerender(view("compact"));
@@ -472,7 +474,7 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
     const undoFromManagement = async () => {
       await screen.rerender(managementView());
       await screen.getByRole("button", { name: "Manage Inbox" }).click();
-      await page.getByRole("menuitem", { name: "Undo", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Roll back", exact: true }).click();
       await expect
         .element(screen.getByRole("progressbar", { name: "Undoing… Inbox" }))
         .toBeVisible();
