@@ -25,6 +25,10 @@ import {
   type LauncherPackageHooks,
 } from "../../electron/LauncherPackages.ts";
 import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
+import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
+import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
+import * as DesktopWebLinks from "../../app/DesktopWebLinks.ts";
+import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
@@ -282,20 +286,73 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     // Team mods read the signed-in Labs session in the Dispatch partition, when the preview
     // manager exists (it does in the app, not in bare IPC tests).
     const previewManager = yield* Effect.serviceOption(PreviewManager.PreviewManager);
+    const backendPool = yield* Effect.serviceOption(DesktopBackendPool.DesktopBackendPool);
+    const localAuth = yield* Effect.serviceOption(
+      DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth,
+    );
+    const desktopWebLinks = yield* Effect.serviceOption(DesktopWebLinks.DesktopWebLinks);
+    const electronWindow = yield* Effect.serviceOption(ElectronWindow.ElectronWindow);
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const [
       { createLabsTeamTransport },
       { createHttpTeamService },
+      { createLoopbackGhosttyHudBackendBridge },
       appProfile,
       { resolvePartitionScope },
     ] = yield* Effect.promise(() =>
       Promise.all([
         import("../../electron/TeamModTransport.ts"),
         import("../../electron/TeamModClient.ts"),
+        import("../../electron/GhosttyHud.ts"),
         import("@agent-native/shell/appProfile"),
         import("./preview.ts"),
       ]),
     );
+    const ghosttyHudBackend =
+      Option.isSome(backendPool) && Option.isSome(localAuth)
+        ? createLoopbackGhosttyHudBackendBridge({
+            getServerAuth: () =>
+              runPromise(
+                Effect.gen(function* () {
+                  const primary = yield* backendPool.value.primary;
+                  const config = yield* primary.currentConfig;
+                  if (Option.isNone(config)) return null;
+                  const token = yield* localAuth.value.getBearerTokenFor(primary);
+                  return { httpBaseUrl: config.value.httpBaseUrl.href, token };
+                }).pipe(Effect.orElseSucceed(() => null)),
+              ),
+            openGhosttyDraft: (deepLink) =>
+              runPromise(
+                Effect.gen(function* () {
+                  if (Option.isSome(desktopWebLinks)) {
+                    yield* desktopWebLinks.value.receive(deepLink);
+                  }
+                  if (Option.isSome(electronWindow)) {
+                    const mainWin = yield* electronWindow.value.currentMainOrFirst;
+                    if (Option.isSome(mainWin)) {
+                      yield* electronWindow.value.reveal(mainWin.value);
+                    }
+                  }
+                }).pipe(Effect.orElseSucceed(() => undefined)),
+              ),
+            openConnectProvider: (provider) =>
+              runPromise(
+                Effect.gen(function* () {
+                  if (Option.isSome(desktopWebLinks)) {
+                    yield* desktopWebLinks.value.receive(
+                      `t3code://ghostty-connect?provider=${provider}`,
+                    );
+                  }
+                  if (Option.isSome(electronWindow)) {
+                    const mainWin = yield* electronWindow.value.currentMainOrFirst;
+                    if (Option.isSome(mainWin)) {
+                      yield* electronWindow.value.reveal(mainWin.value);
+                    }
+                  }
+                }).pipe(Effect.orElseSucceed(() => undefined)),
+              ),
+          })
+        : undefined;
     const { WebContentsView } = Electron;
     const teamServiceFor = Option.isSome(previewManager)
       ? (environmentId: string | undefined) => {
@@ -331,6 +388,8 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       (id) => packages.ensure(id, "manual"),
       transport,
       teamServiceFor,
+      undefined,
+      ghosttyHudBackend,
     );
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorRemove = launcher.beforeEditorRemove;
