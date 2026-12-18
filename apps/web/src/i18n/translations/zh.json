@@ -14313,6 +14313,7 @@
     }
   ],
   "ebd8fcabd21bedb9": "只读。最多 50 列，每格最多 1,024 个字符。不显示 Blob 内容。",
+  "ebe6719ae0a37790": "查找重复的值或行，并将整理后的数据复制到新工作表。",
   "ebe6ecf547a0636b": "{count, plural, other {# 个匹配项}}",
   "ebe849816bbc5ebd": "Customize with a prompt",
   "ebed9750b9975e78": "或",
@@ -14537,6 +14538,7 @@
   "efe5701992b34dfd": "接收来自以下分支的更改",
   "efe62bb40bf66d6a": "打开手机应用，轻点“添加环境”，然后轻点二维码框进行扫描。",
   "eff30339f9f1cb4d": "查看 {count} 个匹配的应用",
+  "eff72c99d8e51f4e": "突出显示重复项",
   "effe26aaf2941c69": "尚未连接本机的服务器",
   "f0003aa75b3a1898": "Your unsaved changes are in the way. Save or discard them, then try again.",
   "f001fa7b329c8fbf": "隐藏成功的调用",

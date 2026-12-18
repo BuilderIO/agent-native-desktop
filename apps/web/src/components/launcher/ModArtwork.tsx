@@ -241,6 +241,10 @@ const summaries = new Map([
     ),
   ],
   [
+    "univer-highlight-duplicates",
+    msg("Spot repeated values or rows and copy clean data to a new sheet."),
+  ],
+  [
     "univer-formula-auditor",
     msg("Trace a formula step by step and highlight the cells it uses and affects."),
   ],

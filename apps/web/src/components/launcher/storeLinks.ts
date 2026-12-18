@@ -101,6 +101,7 @@ const mods = new Map([
     "univer-agent-mentions",
     "univer-compare-sheets",
     "univer-split-rows",
+    "univer-highlight-duplicates",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",

@@ -103,6 +103,7 @@ it("round-trips public mod aliases and nested details", () => {
   ] as const;
   const direct = [
     "univer-agent-mentions",
+    "univer-highlight-duplicates",
     "simple-sidebar",
     "squoosh-crop-freely",
     "squoosh-choose-background",

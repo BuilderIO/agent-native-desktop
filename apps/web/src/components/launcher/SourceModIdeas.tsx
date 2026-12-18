@@ -393,6 +393,14 @@ const ideas = new Map(
         icon: Rows3Icon,
         instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
       },
+      {
+        name: msg("Highlight duplicates"),
+        capture: "univer-highlight-duplicates" as const,
+        patchSha256: sourcePackages["univer-highlight-duplicates"].patchId,
+        patchSummary: msg("Spot repeated values or rows and copy clean data to a new sheet."),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["univer-highlight-duplicates"].manifest.metadata.intent,
+      },
     ],
     opencode: [
       {
