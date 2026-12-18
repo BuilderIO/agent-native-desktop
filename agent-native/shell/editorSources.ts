@@ -258,6 +258,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
         "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
       sha256: "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086",
     },
+    {
+      name: sourcePackages["univer-formula-auditor"].manifest.title,
+      description: sourcePackages["univer-formula-auditor"].manifest.description,
+      sha256: sourcePackages["univer-formula-auditor"].patchId,
+    },
   ],
 };
 
