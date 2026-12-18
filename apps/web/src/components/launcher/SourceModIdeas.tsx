@@ -337,6 +337,48 @@ const ideas = new Map(
         instructions: sourcePackages["gridcraft-compare-sheets"].manifest.metadata.intent,
       },
     ],
+    solidcraft: [
+      {
+        name: msg("Check bed fit"),
+        capture: "solidcraft-check-bed-fit" as const,
+        patchSummary: msg(
+          "Test a solid in all six axis orientations against your printer volume and edge clearance.",
+        ),
+        icon: PrinterIcon,
+        instructions: editorPatchIntents.solidcraft,
+      },
+      {
+        name: msg("Compare blanks"),
+        capture: "solidcraft-compare-blanks" as const,
+        patchSha256: sourcePackages["solidcraft-compare-blanks"].patchId,
+        patchSummary: msg(
+          "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
+        ),
+        icon: RulerIcon,
+        instructions: sourcePackages["solidcraft-compare-blanks"].manifest.metadata.intent,
+      },
+    ],
+    texturecraft: [
+      {
+        name: msg("Check seams"),
+        capture: "texturecraft-check-seams" as const,
+        patchSummary: msg(
+          "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
+        ),
+        icon: Grid3X3Icon,
+        instructions: editorPatchIntents.texturecraft,
+      },
+      {
+        name: msg("Budget maps"),
+        capture: "texturecraft-budget-maps" as const,
+        patchSha256: sourcePackages["texturecraft-budget-maps"].patchId,
+        patchSummary: msg(
+          "Estimate delivery memory by set and channel with mip levels, comparing full and half resolution formats.",
+        ),
+        icon: LayersIcon,
+        instructions: sourcePackages["texturecraft-budget-maps"].manifest.metadata.intent,
+      },
+    ],
     hyperframes: [
       {
         name: msg("Replace narration"),

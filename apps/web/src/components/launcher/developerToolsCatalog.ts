@@ -20,7 +20,10 @@ export interface LocalWebModListing {
     | "memos"
     | "plannotator"
     | "syncthing"
-    | "immich";
+    | "immich"
+    | "svgedit"
+    | "graphviz"
+    | "jsoncrack";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -228,6 +231,60 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     name: msg("Responsive Viewport Bar"),
     summary: msg(
       "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+    ),
+  },
+  {
+    id: "select-matching-paint",
+    appId: "svgedit",
+    promoId: "svgedit-select-matching-paint",
+    name: msg("Select matching paint"),
+    summary: msg(
+      "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+    ),
+  },
+  {
+    id: "merge-shades",
+    appId: "svgedit",
+    promoId: "svgedit-merge-shades",
+    name: msg("Merge shades"),
+    summary: msg(
+      "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+    ),
+  },
+  {
+    id: "trace-branch",
+    appId: "graphviz",
+    promoId: "graphviz-trace-branch",
+    name: msg("Trace branch"),
+    summary: msg(
+      "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
+    ),
+  },
+  {
+    id: "shortest-route",
+    appId: "graphviz",
+    promoId: "graphviz-shortest-route",
+    name: msg("Shortest route"),
+    summary: msg(
+      "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+    ),
+  },
+  {
+    id: "create-patch",
+    appId: "jsoncrack",
+    promoId: "jsoncrack-create-patch",
+    name: msg("Create patch"),
+    summary: msg(
+      "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
+    ),
+  },
+  {
+    id: "find-outliers",
+    appId: "jsoncrack",
+    promoId: "jsoncrack-find-outliers",
+    name: msg("Find outliers"),
+    summary: msg(
+      "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
     ),
   },
 ];

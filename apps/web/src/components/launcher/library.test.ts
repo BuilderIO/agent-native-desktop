@@ -1700,7 +1700,7 @@ it("still cancels a Get against its Remove, and a reload ends an update's hold",
 it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({}));
-  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source });
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source, macToolsSupported: false });
   const library = await import("./library");
   const jspaint = library.editors.find((app) => app.id === "jspaint")!;
   expect(jspaint.web).toBeUndefined();
@@ -1708,7 +1708,7 @@ it("opens JS Paint's website with no AI import until its package is pinned, then
   expect(library.opensWebsite(jspaint)).toBe(true);
   expect(library.canGet(jspaint)).toBe(false);
   // Other GitHub listings keep the import.
-  expect(library.canImportEditor(library.editors.find((app) => app.id === "graphviz")!)).toBe(true);
+  expect(library.canImportEditor(library.editors.find((app) => app.id === "mermaid")!)).toBe(true);
 
   await library.acquire(jspaint, "storeOpen");
   expect(library.activeEditor()).toBe("jspaint");

@@ -75,6 +75,18 @@ const descriptions: Readonly<Record<string, string>> = {
   "gridcraft-compare-sheets": msg(
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
   ),
+  "solidcraft-check-bed-fit": msg(
+    "Test a solid in all six axis orientations against your printer volume and edge clearance.",
+  ),
+  "solidcraft-compare-blanks": msg(
+    "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
+  ),
+  "texturecraft-check-seams": msg(
+    "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
+  ),
+  "texturecraft-budget-maps": msg(
+    "Estimate delivery memory by set and channel with mip levels, comparing full and half resolution formats.",
+  ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "posthog-pin-baseline": msg(
     "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
@@ -610,6 +622,24 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "plannotator-check-anchors": msg(
     "When a link points to a heading that does not exist, Check anchors appears beside Copy file. Choose it to open the Markdown with the broken link selected. Press Escape to clear it.",
+  ),
+  "svgedit-select-matching-paint": msg(
+    "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+  ),
+  "svgedit-merge-shades": msg(
+    "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+  ),
+  "graphviz-trace-branch": msg(
+    "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
+  ),
+  "graphviz-shortest-route": msg(
+    "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+  ),
+  "jsoncrack-create-patch": msg(
+    "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
+  ),
+  "jsoncrack-find-outliers": msg(
+    "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
   ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(

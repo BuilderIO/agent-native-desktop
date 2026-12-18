@@ -134,3 +134,31 @@ it("persists both Memos choices independently across launches", async () => {
     ).toEqual(expected);
   }
 });
+
+it.each([
+  ["svgedit", "select-matching-paint", "merge-shades"],
+  ["graphviz", "trace-branch", "shortest-route"],
+  ["jsoncrack", "create-patch", "find-outliers"],
+] as const)(
+  "persists %s mod choices independently across A/B/both/neither",
+  async (appId, a, b) => {
+    await using root = await temp();
+    const apps = createLocalWebApps((id) => join(root.path, id));
+    const enabledOf = async () => {
+      const fresh = createLocalWebApps((id) => join(root.path, id));
+      const reply = await fresh.handle("localWebMods", appId);
+      return ("localWebMods" in reply ? reply.localWebMods : [])
+        .filter((mod) => mod.enabled)
+        .map((mod) => mod.id);
+    };
+    expect(await enabledOf()).toEqual([]);
+    await apps.handle("localWebSetMod", appId, a, true);
+    expect(await enabledOf()).toEqual([a]);
+    await apps.handle("localWebSetMod", appId, b, true);
+    expect(await enabledOf()).toEqual([a, b]);
+    await apps.handle("localWebSetMod", appId, a, false);
+    expect(await enabledOf()).toEqual([b]);
+    await apps.handle("localWebSetMod", appId, b, false);
+    expect(await enabledOf()).toEqual([]);
+  },
+);

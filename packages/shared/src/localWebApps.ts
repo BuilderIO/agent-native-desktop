@@ -14,6 +14,9 @@ export const LOCAL_WEB_IDS = [
   "open-webui",
   "comfyui",
   "immich",
+  "svgedit",
+  "graphviz",
+  "jsoncrack",
 ] as const;
 
 export type LocalWebId = (typeof LOCAL_WEB_IDS)[number];
