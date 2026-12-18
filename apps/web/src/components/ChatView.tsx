@@ -3386,14 +3386,12 @@ export default function ChatView(props: ChatViewProps) {
     offered: {
       browser: canOperatePreview && browserAvailable,
       terminal: activeProject !== null && canOperateTerminal,
-      "side-chat": sideChatsOffered && !sideChatDisabledReason,
       device: activeThreadRef !== null,
     },
     ready: !compactComposer,
     open: {
       browser: () => createBrowserSurface(),
       terminal: addTerminalSurfaceStable,
-      "side-chat": openSideChatStable,
       device: addDeviceSurfaceStable,
     },
   });

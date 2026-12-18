@@ -6,6 +6,7 @@ import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/enviro
 import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -38,7 +39,7 @@ import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { waitForProject } from "~/state/entities";
+import { waitForProject, waitForThreadShell } from "~/state/entities";
 import {
   CLAUDE_PROVIDER,
   CODEX_PROVIDER,
@@ -319,6 +320,46 @@ it("restores a Docs chat after its window-local tabs and app entry are lost, the
   expect(persisted.state.launchByThread[key].workspace).not.toHaveProperty("url");
   expect(created()).toHaveLength(1);
   expect(sent()).toHaveLength(1);
+});
+
+it("resumes the new chat for the original app after losing window-local tabs", async () => {
+  await using launcher = await docsLauncher([CLAUDE_PROVIDER]);
+  const { app, docs, router, scratch, created } = launcher;
+  await act(async () => {
+    await openWorkspaceApp(docs, "panel", { persist: false });
+  });
+  await vi.waitFor(() => expect(created()).toHaveLength(1));
+  await page.getByRole("button", { name: "New tab", exact: true }).click();
+  const picker = page.getByTestId("app-pane-picker");
+  await expect.element(picker).toBeVisible();
+  await expect.element(picker.getByRole("button", { name: "Side chat" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(picker).not.toBeInTheDocument();
+  await userEvent.click(
+    app.container.querySelector<HTMLButtonElement>("[data-new-chat-beside-app]")!,
+  );
+  await expect.element(page.getByRole("navigation", { name: "Chats", exact: true })).toBeVisible();
+  const draftId = DraftId.make(router.state.location.pathname.split("/").at(-1)!);
+  const draft = useComposerDraftStore.getState().getDraftSession(draftId)!;
+  const ref = { environmentId: ENVIRONMENT_ID, threadId: draft.threadId };
+  await act(async () => {
+    hideWorkspaceApp();
+    await router.navigate({ to: "/", search: {} });
+    useLauncherThreads.setState(new Map(), true);
+    useComposerDraftStore.getState().clearDraftThread(draftId);
+    launchFakeThread({
+      id: ref.threadId,
+      title: "Review the edits",
+      createdAt: DateTime.makeUnsafe(draft.createdAt),
+      runs: [],
+      items: [],
+    });
+    await waitForThreadShell(ref);
+  });
+  expect(
+    await appThread(scratch, `workspace:${shellAppKey(docs)}`, docs.displayName, docs),
+  ).toEqual(ref);
+  expect(created()).toHaveLength(1);
 });
 
 it("joins concurrent editor opens and restores an older app draft instead of creating another", async () => {
