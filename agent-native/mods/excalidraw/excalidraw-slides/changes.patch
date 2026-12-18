@@ -1,27 +1,109 @@
+diff --git a/excalidraw-app/components/AppMainMenu.tsx b/excalidraw-app/components/AppMainMenu.tsx
+index cb741cf..f83abb7 100644
+--- a/excalidraw-app/components/AppMainMenu.tsx
++++ b/excalidraw-app/components/AppMainMenu.tsx
+@@ -32,4 +32,5 @@ export const AppMainMenu: React.FC<{
+       )}
+       <MainMenu.DefaultItems.CommandPalette className="highlighted" />
++      <MainMenu.DefaultItems.PresentFrames />
+       <MainMenu.DefaultItems.SearchMenu />
+       <MainMenu.DefaultItems.Help />
+diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
+index a063d16..66ee4f1 100644
+--- a/packages/excalidraw/components/App.tsx
++++ b/packages/excalidraw/components/App.tsx
+@@ -4048,4 +4048,24 @@ class App extends React.Component<AppProps, AppState> {
+   private onKeyDown = withBatchedUpdates(
+     (event: React.KeyboardEvent | KeyboardEvent) => {
++      if (
++        event.altKey &&
++        event.code === "KeyP" &&
++        !event.ctrlKey &&
++        !event.metaKey &&
++        !event.shiftKey &&
++        !("nativeEvent" in event ? event.nativeEvent : event).isComposing &&
++        !isInputLike(event.target) &&
++        !(
++          event.target instanceof HTMLElement && event.target.isContentEditable
++        ) &&
++        !this.state.editingTextElement &&
++        !this.state.openDialog &&
++        !this.state.newElement
++      ) {
++        event.preventDefault();
++        this.presentFrames();
++        return;
++      }
++
+       // normalize `event.key` when CapsLock is pressed #2372
+ 
+@@ -4767,4 +4787,16 @@ class App extends React.Component<AppProps, AppState> {
+   };
+ 
++  presentFrames = () => {
++    if (
++      !this.scene
++        .getNonDeletedElements()
++        .some((el) => isFrameLikeElement(el) && !el.frameId)
++    ) {
++      this.setToast({ message: t("slides.empty") });
++      return;
++    }
++    this.setState({ openMenu: null, openDialog: { name: "presentFrames" } });
++  };
++
+   setOpenDialog = (dialogType: AppState["openDialog"]) => {
+     this.setState({ openDialog: dialogType });
+diff --git a/packages/excalidraw/components/CommandPalette/CommandPalette.tsx b/packages/excalidraw/components/CommandPalette/CommandPalette.tsx
+index cc3c782..ae2cb10 100644
+--- a/packages/excalidraw/components/CommandPalette/CommandPalette.tsx
++++ b/packages/excalidraw/components/CommandPalette/CommandPalette.tsx
+@@ -18,4 +18,5 @@ import { getShortcutFromShortcutName } from "../../actions/shortcuts";
+ import { DEFAULT_SIDEBAR, EVENT } from "../../constants";
+ import {
++  playerPlayIcon,
+   LockedIcon,
+   UnlockedIcon,
+@@ -339,4 +340,12 @@ function CommandPaletteInner({
+         ...elementsCommands,
+         ...editorCommands,
++        {
++          label: t("slides.present"),
++          icon: playerPlayIcon,
++          category: DEFAULT_CATEGORIES.editor,
++          shortcut: getShortcutKey("Alt+P"),
++          keywords: ["slides", "slideshow"],
++          perform: app.presentFrames,
++        },
+         {
+           label: getActionLabel(actionClearCanvas),
 diff --git a/packages/excalidraw/components/DefaultSidebar.tsx b/packages/excalidraw/components/DefaultSidebar.tsx
-index 70b0c2d6c..a9b9d26a3 100644
+index 70b0c2d..ce01057 100644
 --- a/packages/excalidraw/components/DefaultSidebar.tsx
 +++ b/packages/excalidraw/components/DefaultSidebar.tsx
-@@ -15,6 +15,7 @@ import type { SidebarProps, SidebarTriggerProps } from "./Sidebar/common";
- import { Sidebar } from "./Sidebar/Sidebar";
+@@ -1,2 +1,3 @@
++import { t } from "../i18n";
+ import clsx from "clsx";
+ import {
+@@ -16,4 +17,5 @@ import { Sidebar } from "./Sidebar/Sidebar";
  import "../components/dropdownMenu/DropdownMenu.scss";
  import { SearchMenu } from "./SearchMenu";
 +import { SLIDES_SIDEBAR_TAB, SlidesMenu, slidesIcon } from "./SlidesMenu";
  import { LibraryIcon, searchIcon } from "./icons";
  
- const DefaultSidebarTrigger = withInternalFallback(
-@@ -99,6 +100,9 @@ export const DefaultSidebar = Object.assign(
-                 <Sidebar.TabTrigger tab={LIBRARY_SIDEBAR_TAB}>
+@@ -100,4 +102,11 @@ export const DefaultSidebar = Object.assign(
                    {LibraryIcon}
                  </Sidebar.TabTrigger>
-+                <Sidebar.TabTrigger tab={SLIDES_SIDEBAR_TAB}>
++                <Sidebar.TabTrigger
++                  tab={SLIDES_SIDEBAR_TAB}
++                  aria-label={t("slides.title")}
++                  title={t("slides.title")}
++                >
 +                  {slidesIcon}
 +                </Sidebar.TabTrigger>
                  <DefaultSidebarTabTriggersTunnel.Out />
                </Sidebar.TabTriggers>
-             </Sidebar.Header>
-@@ -108,6 +112,9 @@ export const DefaultSidebar = Object.assign(
-             <Sidebar.Tab tab={CANVAS_SEARCH_TAB}>
+@@ -109,4 +118,7 @@ export const DefaultSidebar = Object.assign(
                <SearchMenu />
              </Sidebar.Tab>
 +            <Sidebar.Tab tab={SLIDES_SIDEBAR_TAB}>
@@ -29,16 +111,274 @@ index 70b0c2d6c..a9b9d26a3 100644
 +            </Sidebar.Tab>
              {children}
            </Sidebar.Tabs>
-         </Sidebar>
+diff --git a/packages/excalidraw/components/FramePresentation.tsx b/packages/excalidraw/components/FramePresentation.tsx
+new file mode 100644
+index 0000000..f01b4f8
+--- /dev/null
++++ b/packages/excalidraw/components/FramePresentation.tsx
+@@ -0,0 +1,231 @@
++import { useLayoutEffect, useMemo, useRef, useState } from "react";
++import rough from "roughjs/bin/rough";
++import { getSlides } from "../element/slides";
++import { t } from "../i18n";
++import { renderStaticScene } from "../renderer/staticScene";
++import { getNormalizedZoom } from "../scene";
++import { centerScrollOn } from "../scene/scroll";
++import type { RenderableElementsMap } from "../scene/types";
++import { easeToValuesRAF, toBrandedType } from "../utils";
++import { useApp, useExcalidrawAppState, useExcalidrawElements } from "./App";
++import { CloseIcon, createIcon } from "./icons";
++import { ToolButton } from "./ToolButton";
++
++const chevron = (left: boolean) =>
++  createIcon(<path d={left ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} />, {
++    width: 24,
++    stroke: "currentColor",
++    strokeWidth: 2,
++    fill: "none",
++    strokeLinecap: "round",
++    strokeLinejoin: "round",
++  });
++
++type Camera = { x: number; y: number; scale: number };
++
++export const FramePresentation = () => {
++  const app = useApp();
++  const { width, height, theme, viewBackgroundColor } = useExcalidrawAppState();
++  const elements = useExcalidrawElements();
++  const sceneNonce = app.scene.getSceneNonce();
++  const slides = useMemo(() => getSlides(elements), [elements, sceneNonce]);
++  const [index, setIndex] = useState(() =>
++    Math.max(
++      0,
++      slides.findIndex(({ frame }) => app.state.selectedElementIds[frame.id]),
++    ),
++  );
++  const current = Math.min(index, slides.length - 1);
++  const frame = slides[current]?.frame;
++  const dialog = useRef<HTMLDialogElement>(null);
++  const canvas = useRef<HTMLCanvasElement>(null);
++  const camera = useRef<Camera | null>(null);
++  const previous = useRef<string | null>(null);
++  const exit = () => app.setOpenDialog(null);
++
++  useLayoutEffect(() => {
++    const stage = dialog.current!;
++    stage.showModal();
++    return () => {
++      stage.close();
++      if (document.activeElement === document.body) app.focusContainer();
++    };
++  }, [app]);
++
++  // Draw with a separate camera so neither presentation nor interruption changes the saved viewport.
++  useLayoutEffect(() => {
++    if (!frame) {
++      app.setOpenDialog(null);
++      return;
++    }
++    const surface = canvas.current!;
++    const rc = rough.canvas(surface);
++    const allElementsMap = app.scene.getNonDeletedElementsMap();
++    const elementsMap = toBrandedType<RenderableElementsMap>(allElementsMap);
++    const outgoing = previous.current;
++    previous.current = frame.id;
++    const children = elements.filter((el) => el.frameId === frame.id);
++    const target = {
++      x: frame.x + frame.width / 2,
++      y: frame.y + frame.height / 2,
++      scale: Math.min((width - 32) / frame.width, (height - 64) / frame.height),
++    };
++    const renderConfig = {
++      imageCache: app.imageCache,
++      isExporting: false,
++      renderGrid: false,
++      canvasBackgroundColor: viewBackgroundColor,
++      embedsValidationStatus: new Map(),
++      elementsPendingErasure: new Set<string>(),
++      pendingFlowchartNodes: null,
++    };
++    const draw = (position: Camera, visibleElements = children) => {
++      camera.current = position;
++      const zoom = { value: getNormalizedZoom(position.scale) };
++      renderStaticScene({
++        canvas: surface,
++        rc,
++        scale: window.devicePixelRatio,
++        allElementsMap,
++        elementsMap,
++        visibleElements,
++        appState: {
++          ...app.state,
++          zoom,
++          ...centerScrollOn({
++            scenePoint: position,
++            viewportDimensions: { width, height },
++            zoom,
++            offsets: { bottom: 40 },
++          }),
++          selectedElementIds: {},
++          editingGroupId: null,
++          frameToHighlight: null,
++          frameRendering: {
++            enabled: true,
++            clip: true,
++            name: false,
++            outline: false,
++          },
++          shouldCacheIgnoreZoom: visibleElements !== children,
++          viewModeEnabled: true,
++        },
++        renderConfig,
++      });
++    };
++    if (
++      !camera.current ||
++      outgoing === frame.id ||
++      window.matchMedia("(prefers-reduced-motion: reduce)").matches
++    ) {
++      draw(target);
++      return;
++    }
++    const transition = elements.filter(
++      (el) => el.frameId === frame.id || el.frameId === outgoing,
++    );
++    return easeToValuesRAF({
++      fromValues: camera.current,
++      toValues: target,
++      duration: 320,
++      onStep: (next) => {
++        // The host interpolator can emit the same position twice per animation frame.
++        const last = camera.current;
++        if (
++          last?.x !== next.x ||
++          last.y !== next.y ||
++          last.scale !== next.scale
++        ) {
++          draw(next, transition);
++        }
++      },
++      onEnd: () => draw(target),
++    });
++  }, [
++    app,
++    elements,
++    sceneNonce,
++    frame,
++    width,
++    height,
++    theme,
++    viewBackgroundColor,
++  ]);
++
++  // A boundary button loses focus when disabled, so keys must still reach the presentation.
++  useLayoutEffect(() => {
++    const step = (delta: number) =>
++      setIndex((i) => Math.max(0, Math.min(i + delta, slides.length - 1)));
++    const onKeyDown = (event: KeyboardEvent) => {
++      event.stopPropagation();
++      if (event.ctrlKey || event.metaKey || event.altKey) {
++        if (["KeyX", "KeyV"].includes(event.code)) event.preventDefault();
++        return;
++      }
++      switch (event.key) {
++        case "Escape":
++          app.setOpenDialog(null);
++          break;
++        case "ArrowLeft":
++        case "ArrowUp":
++        case "PageUp":
++          step(-1);
++          break;
++        case "ArrowRight":
++        case "ArrowDown":
++        case "PageDown":
++          step(1);
++          break;
++        default:
++          return;
++      }
++      event.preventDefault();
++    };
++    window.addEventListener("keydown", onKeyDown, true);
++    return () => window.removeEventListener("keydown", onKeyDown, true);
++  }, [app, slides.length]);
++
++  return (
++    <dialog
++      className="frame-presentation"
++      ref={dialog}
++      aria-label={t("slides.present")}
++      onCancel={exit}
++      onWheelCapture={(event) => event.stopPropagation()}
++    >
++      <canvas
++        ref={canvas}
++        width={width * window.devicePixelRatio}
++        height={height * window.devicePixelRatio}
++      />
++      <nav aria-label={t("slides.present")}>
++        <ToolButton
++          type="button"
++          icon={chevron(true)}
++          disabled={current <= 0}
++          aria-label={t("slides.previous")}
++          title={t("slides.previous") + " (←)"}
++          onClick={() => setIndex(current - 1)}
++        />
++        <span aria-live="polite" aria-atomic="true">
++          {current + 1} / {slides.length}
++        </span>
++        <ToolButton
++          type="button"
++          icon={chevron(false)}
++          disabled={current >= slides.length - 1}
++          aria-label={t("slides.next")}
++          title={t("slides.next") + " (→)"}
++          onClick={() => setIndex(current + 1)}
++        />
++        <ToolButton
++          type="button"
++          icon={CloseIcon}
++          aria-label={t("slides.exit")}
++          title={t("slides.exit") + " (Esc)"}
++          onClick={exit}
++        />
++      </nav>
++    </dialog>
++  );
++};
+diff --git a/packages/excalidraw/components/LayerUI.tsx b/packages/excalidraw/components/LayerUI.tsx
+index 11914d0..7f265f2 100644
+--- a/packages/excalidraw/components/LayerUI.tsx
++++ b/packages/excalidraw/components/LayerUI.tsx
+@@ -28,4 +28,5 @@ import { MobileMenu } from "./MobileMenu";
+ import { PasteChartDialog } from "./PasteChartDialog";
+ import { Section } from "./Section";
++import { FramePresentation } from "./FramePresentation";
+ import { HelpDialog } from "./HelpDialog";
+ import Stack from "./Stack";
+@@ -96,4 +97,5 @@ const DefaultMainMenu: React.FC<{
+         <MainMenu.DefaultItems.SaveAsImage />
+       )}
++      <MainMenu.DefaultItems.PresentFrames />
+       <MainMenu.DefaultItems.SearchMenu />
+       <MainMenu.DefaultItems.Help />
+@@ -464,4 +466,5 @@ const LayerUI = ({
+         />
+       )}
++      {appState.openDialog?.name === "presentFrames" && <FramePresentation />}
+       {appState.openDialog?.name === "help" && (
+         <HelpDialog
 diff --git a/packages/excalidraw/components/SlidesMenu.scss b/packages/excalidraw/components/SlidesMenu.scss
 new file mode 100644
-index 000000000..9f69ff681
+index 0000000..15951cd
 --- /dev/null
 +++ b/packages/excalidraw/components/SlidesMenu.scss
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,95 @@
 +.excalidraw {
 +  .layer-ui__slides {
-+    flex: 1 0 auto;
++    flex: 1 1 auto;
 +    display: flex;
 +    flex-direction: column;
 +    padding: 8px 0 0 0;
@@ -67,17 +407,14 @@ index 000000000..9f69ff681
 +    color: var(--color-gray-50);
 +  }
 +
-+  .layer-ui__slides-sort {
-+    width: 100%;
-+  }
-+
 +  .layer-ui__slides-empty {
 +    padding: 0.75rem 1rem;
 +    font-size: 0.875rem;
 +    color: var(--color-gray-50);
 +  }
 +
-+  .layer-ui__slides-list {
++  .dropdown-menu.layer-ui__slides-list {
++    position: static;
 +    list-style: none;
 +    margin: 0;
 +    padding: 0 0.5rem 0.75rem 0.5rem;
@@ -85,69 +422,71 @@ index 000000000..9f69ff681
 +    border-top: 1px solid var(--sidebar-border-color);
 +  }
 +
-+  .layer-ui__slides-item {
-+    display: flex;
-+    align-items: center;
-+    gap: 0.625rem;
++  .layer-ui__slides-number {
++    font-variant-numeric: tabular-nums;
++  }
++
++  // When Frame Navigator is also installed, keep its keyboard navigation without the second toolbar.
++  .layer-ui__wrapper .frame-navigator {
++    display: none;
++  }
++
++  .frame-presentation {
++    position: fixed;
++    inset: 0;
 +    width: 100%;
-+    margin-top: 0.25rem;
-+    padding: 0.5rem 0.625rem;
++    height: 100%;
++    max-width: none;
++    max-height: none;
 +    border: 0;
-+    border-radius: var(--border-radius-md);
-+    background: transparent;
++    padding: 0;
++    margin: 0;
++    overflow: hidden;
++    background: var(--island-bg-color);
 +    color: var(--color-on-surface);
 +    font: inherit;
-+    font-size: 0.875rem;
-+    text-align: start;
-+    cursor: pointer;
++    touch-action: none;
 +
-+    &:hover {
-+      background: var(--button-hover-bg);
++    canvas {
++      display: block;
++      width: 100%;
++      height: 100%;
 +    }
 +
-+    &.is-selected {
-+      background: var(--color-surface-primary-container);
++    nav {
++      position: absolute;
++      bottom: max(4px, var(--sab, 0px));
++      right: max(12px, var(--sar, 0px));
++      display: flex;
++      align-items: center;
++      gap: 0.25rem;
++      font: 0.8125rem var(--ui-font);
++      font-variant-numeric: tabular-nums;
++      user-select: none;
++
++      span {
++        min-width: 3em;
++        text-align: center;
++      }
 +    }
-+  }
-+
-+  .layer-ui__slides-number {
-+    flex: 0 0 auto;
-+    min-width: 1.25rem;
-+    color: var(--color-gray-50);
-+    font-variant-numeric: tabular-nums;
-+  }
-+
-+  .layer-ui__slides-name {
-+    flex: 1 1 auto;
-+    min-width: 0;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+    white-space: nowrap;
-+  }
-+
-+  .layer-ui__slides-x {
-+    flex: 0 0 auto;
-+    font-size: 0.75rem;
-+    color: var(--color-gray-50);
-+    font-variant-numeric: tabular-nums;
 +  }
 +}
 diff --git a/packages/excalidraw/components/SlidesMenu.tsx b/packages/excalidraw/components/SlidesMenu.tsx
 new file mode 100644
-index 000000000..9498002e3
+index 0000000..4df3860
 --- /dev/null
 +++ b/packages/excalidraw/components/SlidesMenu.tsx
-@@ -0,0 +1,129 @@
-+import clsx from "clsx";
+@@ -0,0 +1,128 @@
 +import { useApp, useExcalidrawElements, useExcalidrawSetAppState } from "./App";
 +import { FilledButton } from "./FilledButton";
-+import { createIcon } from "./icons";
++import { t } from "../i18n";
++import DropdownMenuItem from "./dropdownMenu/DropdownMenuItem";
++import { createIcon, playerPlayIcon } from "./icons";
 +import { CaptureUpdateAction } from "../store";
 +import {
 +  getSlides,
 +  isSortedLeftToRight,
 +  rankUnrankedSlides,
-+  slideLeft,
 +  sortSlidesLeftToRight,
 +} from "../element/slides";
 +
@@ -215,51 +554,50 @@ index 000000000..9498002e3
 +      return;
 +    }
 +    setAppState({ selectedElementIds: { [id]: true } });
-+    app.scrollToContent(frame, { animate: true, fitToViewport: false });
++    app.scrollToContent(frame, {
++      animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
++      fitToViewport: false,
++    });
 +  };
 +
 +  return (
 +    <div className="layer-ui__slides">
 +      <div className="layer-ui__slides-header">
 +        <span className="layer-ui__slides-title">
-+          Slides
++          {t("slides.title")}
 +          <span className="layer-ui__slides-count">{slides.length}</span>
 +        </span>
-+        <FilledButton
-+          className="layer-ui__slides-sort"
-+          label="Sort left to right"
-+          size="medium"
-+          variant={sorted ? "outlined" : "filled"}
-+          color="primary"
-+          icon={sortIcon}
-+          onClick={sort}
-+        >
-+          Sort left to right
-+        </FilledButton>
++        {slides.length > 0 && (
++          <FilledButton
++            label={t("slides.present")}
++            icon={playerPlayIcon}
++            onClick={app.presentFrames}
++          />
++        )}
++        {slides.length > 1 && !sorted && (
++          <FilledButton
++            label={t("slides.sort")}
++            variant="outlined"
++            icon={sortIcon}
++            onClick={sort}
++          />
++        )}
 +      </div>
 +      {slides.length === 0 ? (
-+        <div className="layer-ui__slides-empty">
-+          Draw a frame to make a slide.
-+        </div>
++        <div className="layer-ui__slides-empty">{t("slides.empty")}</div>
 +      ) : (
-+        <ol className="layer-ui__slides-list">
++        <ol className="dropdown-menu layer-ui__slides-list">
 +          {slides.map(({ frame, index }) => (
 +            <li key={frame.id}>
-+              <button
-+                type="button"
-+                className={clsx("layer-ui__slides-item", {
-+                  "is-selected": !!app.state.selectedElementIds[frame.id],
-+                })}
++              <DropdownMenuItem
++                selected={!!app.state.selectedElementIds[frame.id]}
 +                onClick={() => show(frame.id)}
++                icon={
++                  <span className="layer-ui__slides-number">{index + 1}</span>
++                }
 +              >
-+                <span className="layer-ui__slides-number">{index + 1}</span>
-+                <span className="layer-ui__slides-name">
-+                  {frame.name || `Frame ${index + 1}`}
-+                </span>
-+                <span className="layer-ui__slides-x">
-+                  x {Math.round(slideLeft(frame))}
-+                </span>
-+              </button>
++                {frame.name || `${t("element.frame")} ${index + 1}`}
++              </DropdownMenuItem>
 +            </li>
 +          ))}
 +        </ol>
@@ -267,9 +605,47 @@ index 000000000..9498002e3
 +    </div>
 +  );
 +};
+diff --git a/packages/excalidraw/components/main-menu/DefaultItems.tsx b/packages/excalidraw/components/main-menu/DefaultItems.tsx
+index 632ea4f..34f78b0 100644
+--- a/packages/excalidraw/components/main-menu/DefaultItems.tsx
++++ b/packages/excalidraw/components/main-menu/DefaultItems.tsx
+@@ -6,6 +6,8 @@ import {
+   useExcalidrawElements,
+   useAppProps,
++  useApp,
+ } from "../App";
+ import {
++  playerPlayIcon,
+   boltIcon,
+   DeviceDesktopIcon,
+@@ -42,4 +44,5 @@ import { THEME } from "../../constants";
+ import type { Theme } from "../../element/types";
+ import { trackEvent } from "../../analytics";
++import { getShortcutKey } from "../../utils";
+ import "./DefaultItems.scss";
+ 
+@@ -146,4 +149,18 @@ export const CommandPalette = (opts?: { className?: string }) => {
+ CommandPalette.displayName = "CommandPalette";
+ 
++export const PresentFrames = () => {
++  const { t } = useI18n();
++  const app = useApp();
++  return (
++    <DropdownMenuItem
++      icon={playerPlayIcon}
++      shortcut={getShortcutKey("Alt+P")}
++      onSelect={app.presentFrames}
++    >
++      {t("slides.present")}
++    </DropdownMenuItem>
++  );
++};
++
+ export const SearchMenu = (opts?: { className?: string }) => {
+   const { t } = useI18n();
 diff --git a/packages/excalidraw/element/slides.ts b/packages/excalidraw/element/slides.ts
 new file mode 100644
-index 000000000..314211523
+index 0000000..3142115
 --- /dev/null
 +++ b/packages/excalidraw/element/slides.ts
 @@ -0,0 +1,124 @@
@@ -397,12 +773,182 @@ index 000000000..314211523
 +        });
 +  });
 +};
+diff --git a/packages/excalidraw/locales/de-DE.json b/packages/excalidraw/locales/de-DE.json
+index 5ce9764..efd2263 100644
+--- a/packages/excalidraw/locales/de-DE.json
++++ b/packages/excalidraw/locales/de-DE.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "Frames präsentieren",
++    "previous": "Vorheriger Frame",
++    "next": "Nächster Frame",
++    "exit": "Präsentation beenden",
++    "title": "Folien",
++    "sort": "Von links nach rechts sortieren",
++    "empty": "Zeichne einen Frame für deine Präsentation."
++  },
+   "labels": {
+     "paste": "Einfügen",
+diff --git a/packages/excalidraw/locales/en.json b/packages/excalidraw/locales/en.json
+index f14b797..a647f64 100644
+--- a/packages/excalidraw/locales/en.json
++++ b/packages/excalidraw/locales/en.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "Present frames",
++    "previous": "Previous frame",
++    "next": "Next frame",
++    "exit": "End presentation",
++    "title": "Slides",
++    "sort": "Sort left to right",
++    "empty": "Draw a frame to start presenting."
++  },
+   "labels": {
+     "paste": "Paste",
+diff --git a/packages/excalidraw/locales/es-ES.json b/packages/excalidraw/locales/es-ES.json
+index ab71528..18c4a76 100644
+--- a/packages/excalidraw/locales/es-ES.json
++++ b/packages/excalidraw/locales/es-ES.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "Presentar marcos",
++    "previous": "Marco anterior",
++    "next": "Marco siguiente",
++    "exit": "Finalizar presentación",
++    "title": "Diapositivas",
++    "sort": "Ordenar de izquierda a derecha",
++    "empty": "Dibuja un marco para empezar a presentar."
++  },
+   "labels": {
+     "paste": "Pegar",
+diff --git a/packages/excalidraw/locales/fr-FR.json b/packages/excalidraw/locales/fr-FR.json
+index 674204d..3be87c6 100644
+--- a/packages/excalidraw/locales/fr-FR.json
++++ b/packages/excalidraw/locales/fr-FR.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "Présenter les cadres",
++    "previous": "Cadre précédent",
++    "next": "Cadre suivant",
++    "exit": "Quitter la présentation",
++    "title": "Diapositives",
++    "sort": "Trier de gauche à droite",
++    "empty": "Dessinez un cadre pour lancer la présentation."
++  },
+   "labels": {
+     "paste": "Coller",
+diff --git a/packages/excalidraw/locales/ja-JP.json b/packages/excalidraw/locales/ja-JP.json
+index 611a8c6..62ef523 100644
+--- a/packages/excalidraw/locales/ja-JP.json
++++ b/packages/excalidraw/locales/ja-JP.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "フレームを発表",
++    "previous": "前のフレーム",
++    "next": "次のフレーム",
++    "exit": "発表を終了",
++    "title": "スライド",
++    "sort": "左から右に並べ替え",
++    "empty": "フレームを描いて発表を始めましょう。"
++  },
+   "labels": {
+     "paste": "貼り付け",
+diff --git a/packages/excalidraw/locales/ko-KR.json b/packages/excalidraw/locales/ko-KR.json
+index bb518ea..f4d5fcf 100644
+--- a/packages/excalidraw/locales/ko-KR.json
++++ b/packages/excalidraw/locales/ko-KR.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "프레임 발표",
++    "previous": "이전 프레임",
++    "next": "다음 프레임",
++    "exit": "발표 종료",
++    "title": "슬라이드",
++    "sort": "왼쪽부터 정렬",
++    "empty": "발표를 시작하려면 프레임을 그리세요."
++  },
+   "labels": {
+     "paste": "붙여넣기",
+diff --git a/packages/excalidraw/locales/pt-BR.json b/packages/excalidraw/locales/pt-BR.json
+index b9701b0..32aaab4 100644
+--- a/packages/excalidraw/locales/pt-BR.json
++++ b/packages/excalidraw/locales/pt-BR.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "Apresentar quadros",
++    "previous": "Quadro anterior",
++    "next": "Próximo quadro",
++    "exit": "Encerrar apresentação",
++    "title": "Slides",
++    "sort": "Ordenar da esquerda para a direita",
++    "empty": "Desenhe um quadro para começar a apresentação."
++  },
+   "labels": {
+     "paste": "Colar",
+diff --git a/packages/excalidraw/locales/ru-RU.json b/packages/excalidraw/locales/ru-RU.json
+index 41df7d7..a053c74 100644
+--- a/packages/excalidraw/locales/ru-RU.json
++++ b/packages/excalidraw/locales/ru-RU.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "Показать фреймы",
++    "previous": "Предыдущий фрейм",
++    "next": "Следующий фрейм",
++    "exit": "Завершить показ",
++    "title": "Слайды",
++    "sort": "Сортировать слева направо",
++    "empty": "Нарисуйте фрейм, чтобы начать показ."
++  },
+   "labels": {
+     "paste": "Вставить",
+diff --git a/packages/excalidraw/locales/sv-SE.json b/packages/excalidraw/locales/sv-SE.json
+index d5a788f..c0966da 100644
+--- a/packages/excalidraw/locales/sv-SE.json
++++ b/packages/excalidraw/locales/sv-SE.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "Presentera ramar",
++    "previous": "Föregående ram",
++    "next": "Nästa ram",
++    "exit": "Avsluta presentationen",
++    "title": "Bilder",
++    "sort": "Sortera från vänster till höger",
++    "empty": "Rita en ram för att börja presentera."
++  },
+   "labels": {
+     "paste": "Klistra in",
+diff --git a/packages/excalidraw/locales/zh-CN.json b/packages/excalidraw/locales/zh-CN.json
+index 19d7157..40c49c7 100644
+--- a/packages/excalidraw/locales/zh-CN.json
++++ b/packages/excalidraw/locales/zh-CN.json
+@@ -1,3 +1,12 @@
+ {
++  "slides": {
++    "present": "演示画框",
++    "previous": "上一个画框",
++    "next": "下一个画框",
++    "exit": "结束演示",
++    "title": "幻灯片",
++    "sort": "从左到右排序",
++    "empty": "绘制一个画框即可开始演示。"
++  },
+   "labels": {
+     "paste": "粘贴",
 diff --git a/packages/excalidraw/tests/slides.test.tsx b/packages/excalidraw/tests/slides.test.tsx
 new file mode 100644
-index 000000000..fba81aca5
+index 0000000..52861eb
 --- /dev/null
 +++ b/packages/excalidraw/tests/slides.test.tsx
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,280 @@
 +import React from "react";
 +import { Excalidraw } from "../index";
 +import { CaptureUpdateAction } from "../store";
@@ -456,7 +1002,7 @@ index 000000000..fba81aca5
 +  return [e.x, e.y];
 +};
 +
-+describe("Slides sidebar", () => {
++describe("Present frames", () => {
 +  beforeEach(async () => {
 +    await render(<Excalidraw theme="dark" handleKeyboardGlobally />);
 +  });
@@ -493,6 +1039,54 @@ index 000000000..fba81aca5
 +    });
 +  };
 +
++  it("presents the selection, handles the end of the deck and returns without edits", () => {
++    // jsdom does not implement the native modal methods.
++    Object.assign(HTMLDialogElement.prototype, {
++      showModal(this: HTMLDialogElement) {
++        this.open = true;
++      },
++      close(this: HTMLDialogElement) {
++        this.open = false;
++      },
++    });
++    outOfOrder();
++    act(() =>
++      h.setState({ selectedElementIds: { C: true }, scrollX: 30, scrollY: 70 }),
++    );
++    const before = JSON.stringify(h.elements);
++    const start = () =>
++      fireEvent.keyDown(document, { altKey: true, code: "KeyP", key: "p" });
++    expect(screen.queryByRole("dialog")).toBeNull();
++    start();
++    expect(
++      screen.getByRole("dialog", { name: "Present frames" }).textContent,
++    ).toContain("3 / 4");
++    fireEvent.keyDown(document.body, { key: "ArrowRight" });
++    expect(screen.getByRole("button", { name: "Next frame" })).toBeDisabled();
++    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
++    expect(screen.getByRole("dialog").textContent).toContain("3 / 4");
++    fireEvent.keyDown(document.body, { key: "Escape" });
++    expect(screen.queryByRole("dialog")).toBeNull();
++    expect(h.state).toMatchObject({
++      selectedElementIds: { C: true },
++      scrollX: 30,
++      scrollY: 70,
++    });
++    expect(JSON.stringify(h.elements)).toBe(before);
++  });
++
++  it("does not present an empty scene or intercept typing", () => {
++    const shortcut = { altKey: true, code: "KeyP", key: "p" };
++    fireEvent.keyDown(document, shortcut);
++    expect(h.state.openDialog).toBeNull();
++    outOfOrder();
++    const input = document.createElement("input");
++    document.body.append(input);
++    fireEvent.keyDown(input, shortcut);
++    input.remove();
++    expect(h.state.openDialog).toBeNull();
++  });
++
 +  it("sorts by canvas X without touching the stack or any position", async () => {
 +    outOfOrder();
 +    openSlides();
@@ -514,10 +1108,10 @@ index 000000000..fba81aca5
 +    ).toEqual(before);
 +    expect(h.elements.find((e) => e.id === "b1")!.frameId).toBe("B");
 +    expect(
-+      [...document.querySelectorAll(".layer-ui__slides-x")].map(
++      [...document.querySelectorAll(".layer-ui__slides-number")].map(
 +        (node) => node.textContent,
 +      ),
-+    ).toEqual(["x -600", "x 0", "x 500", "x 1000"]);
++    ).toEqual(["1", "2", "3", "4"]);
 +  });
 +
 +  it("restores the previous order with one Undo and sorts again on Redo", async () => {
@@ -526,7 +1120,6 @@ index 000000000..fba81aca5
 +    await sortClick();
 +    Keyboard.undo();
 +    expect(listed()).toEqual(["A", "B", "C", "D"]);
-+    // The ranks given when the list opened stay, so the order is exactly what it was.
 +    expect(["A", "B", "C", "D"].map(rank)).toEqual([1, 2, 3, 4]);
 +    Keyboard.redo();
 +    expect(listed()).toEqual(["C", "A", "D", "B"]);
@@ -636,3 +1229,19 @@ index 000000000..fba81aca5
 +    expect(h.elements.some((e) => e.customData?.[SLIDE_ORDER_KEY])).toBe(false);
 +  });
 +});
+diff --git a/packages/excalidraw/types.ts b/packages/excalidraw/types.ts
+index 0562736..e2d973e 100644
+--- a/packages/excalidraw/types.ts
++++ b/packages/excalidraw/types.ts
+@@ -337,4 +337,5 @@ export interface AppState {
+     | { name: "imageExport" | "help" | "jsonExport" }
+     | { name: "ttd"; tab: "text-to-diagram" | "mermaid" }
++    | { name: "presentFrames" }
+     | { name: "commandPalette" }
+     | { name: "elementLinkSelector"; sourceElementId: ExcalidrawElement["id"] };
+@@ -682,4 +683,5 @@ export type AppClassProperties = {
+   toggleLock: App["toggleLock"];
+   setActiveTool: App["setActiveTool"];
++  presentFrames: App["presentFrames"];
+   setOpenDialog: App["setOpenDialog"];
+   insertEmbeddableElement: App["insertEmbeddableElement"];

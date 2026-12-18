@@ -282,7 +282,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     await expect.element(installedTheme).toBeVisible();
     await themeCard.click();
     await manageTheme.click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(getTheme).toBeEnabled();
     await back.click();
     await expect.element(installedTheme).not.toBeInTheDocument();
