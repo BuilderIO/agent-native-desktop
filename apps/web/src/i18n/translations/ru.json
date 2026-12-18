@@ -15637,5 +15637,11 @@
   "166fc824e7d983b1": "Переходите к разрывам страниц, где не хватает пауз для переворота листа.",
   "012ef422d8cdbb6b": "Анализирует две выбранные одноголосные партии на общих атаках нот и находит параллельные квинты, октавы и унисоны без добавления цветов или текста в партитуру. Откройте Plugins > Find parallels, чтобы переключаться между подозрительными парами кнопками Назад и Далее через стандартное выделение MuseScore. Отключите мод в любой момент, чтобы аккуратно удалить QML-плагин.",
   "aa0000ba16fcfb74": "Проверяет реальные границы страниц в партитуре или партии и отмечает каждый переворот с недостаточной паузой до и после разрыва (или с залигованной нотой через разрыв). Откройте Plugins > Check page turns, задайте минимальную паузу в долях и переходите прямо к каждому сложному разрыву через стандартное выделение без правки нот. Отключите мод в любой момент, чтобы аккуратно удалить QML-плагин.",
-  "73f64f9e5ddd091f": "Дополнительные QML-моды для поиска параллельных квинт/октав и сложных переворотов страниц"
+  "73f64f9e5ddd091f": "Дополнительные QML-моды для поиска параллельных квинт/октав и сложных переворотов страниц",
+  "fcc44fdb4e1a0aaf": "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+  "0caf0fbb1c0bc72c": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+  "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
+  "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
+  "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
 }

@@ -226,6 +226,14 @@ export function DesktopWebLinkCoordinator() {
 
   const navigateToLauncher = useNavigateToLauncher();
   const openLink = useEffectEvent(async (url: string) => {
+    const connectProvider =
+      /^(?:t3code(?:-dev)?|agent-native-proof):\/\/ghostty-connect\/?\?provider=(claude|chatgpt)$/.exec(
+        url,
+      );
+    if (connectProvider?.[1]) {
+      await router.navigate({ to: "/settings/providers" });
+      return;
+    }
     const draft =
       /^(?:t3code(?:-dev)?|agent-native-proof):\/\/ghostty-draft\/?\?id=([a-f0-9]{32})$/.exec(url);
     if (draft?.[1]) {

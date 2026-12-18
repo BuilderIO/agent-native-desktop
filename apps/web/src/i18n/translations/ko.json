@@ -15581,5 +15581,11 @@
   "166fc824e7d983b1": "페이지를 넘기기에 쉼표가 부족한 파트 페이지 나누기 위치로 이동합니다.",
   "012ef422d8cdbb6b": "선택한 두 단선율 파트의 동시 발음을 분석해 악보에 색상이나 텍스트를 기록하지 않고 병행 5도, 병행 8도, 병행 유니즌을 찾아냅니다. Plugins > Find parallels를 열어 MuseScore 기본 음표 선택으로 의심 구간을 이전/다음으로 이동할 수 있습니다. 언제든 꺼서 QML 플러그인을 깔끔하게 제거할 수 있습니다.",
   "aa0000ba16fcfb74": "레이아웃된 페이지 경계를 검사해 앞뒤 쉼표가 부족한 페이지 넘김이나 페이지 경계를 넘는 이음줄 음표를 표시합니다. Plugins > Check page turns를 열고 최소 쉼표 박자를 지정한 뒤 악보를 수정하지 않고 기본 선택으로 각 위치로 바로 이동하세요. 언제든 꺼서 QML 플러그인을 깔끔하게 제거할 수 있습니다.",
-  "73f64f9e5ddd091f": "병행 5도/8도와 빡빡한 페이지 넘김을 점검하는 선택형 QML 모드"
+  "73f64f9e5ddd091f": "병행 5도/8도와 빡빡한 페이지 넘김을 점검하는 선택형 QML 모드",
+  "fcc44fdb4e1a0aaf": "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+  "0caf0fbb1c0bc72c": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+  "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
+  "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
+  "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
 }
