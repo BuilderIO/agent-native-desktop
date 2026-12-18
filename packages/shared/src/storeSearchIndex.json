@@ -1,4 +1,10 @@
 {
+  "drawdb:Copy join": "sql join query foreign key shortest path related tables",
+  "drawdb:Find unindexed keys": "missing index composite foreign key leading column database performance",
+  "stackedit:Paste table": "excel tsv spreadsheet google sheets rows columns markdown table",
+  "stackedit:Check anchors": "broken links markdown headings anchors jump",
+  "mermaid:Rename node": "refactor rename flowchart id references keep labels",
+  "mermaid:Number edges": "linkStyle edge numbers indices chain jump connector arrows",
   "figcraft": "figma | sketch | adobe xd | ui design | ux wireframes mockups interactive prototype components web design editor fig",
   "photocraft": "photoshop | adobe photoshop | gimp | photo editor | remove background | edit image | layered psd retouch crop erase masks filters raster graphics png jpg | picture editor | pictures images transparent",
   "vectorcraft": "illustrator | inkscape | vector graphics | svg logo design bezier curves paths icons illustration ai eps",

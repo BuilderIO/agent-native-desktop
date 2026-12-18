@@ -1,8 +1,10 @@
+import { staticEditorListings } from "./developerToolsCatalog";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
 const descriptions: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(staticEditorListings.map((m) => [m.promoId, m.summary])),
   "forms-2": msg(
     "Forms is a form builder and an alternative to Google Forms and Typeform for creating surveys, signups and intake requests. Arrange your questions, share a link in seconds and review every response together in one organized workspace.",
   ),

@@ -413,3 +413,27 @@ it("keeps installed mods compact and puts sidebar actions below the title", asyn
     });
   }
 });
+
+it("loads two distinct 16:10 previews for each local diagram and writing command", async () => {
+  const seen = new Set<string>();
+  for (const id of [
+    "drawdb:copy-join",
+    "drawdb:find-unindexed-keys",
+    "stackedit:paste-table",
+    "stackedit:check-anchors",
+    "mermaid:rename-node",
+    "mermaid:number-edges",
+  ]) {
+    const images = modImages(id);
+    expect(images, id).toHaveLength(2);
+    for (const url of images) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      expect(image.naturalWidth * 10).toBe(image.naturalHeight * 16);
+      expect(image.naturalWidth).toBeGreaterThanOrEqual(1280);
+      seen.add(url);
+    }
+  }
+  expect(seen.size).toBe(12);
+});

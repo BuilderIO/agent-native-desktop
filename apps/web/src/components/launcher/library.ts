@@ -20,7 +20,7 @@ import {
 } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
-import { isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, isStaticEditor, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -388,13 +388,17 @@ export const editors = [
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
+export function usesLocalWeb(id: string) {
+  return isLocalWebId(id) && (!isStaticEditor(id) || hasMacTools);
+}
+
 export function isAppTab(id: string) {
   return (
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
     isolatedSourceTabs.has(id) ||
-    isLocalWebId(id) ||
+    usesLocalWeb(id) ||
     isDeveloperToolApp(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
@@ -434,7 +438,7 @@ export function canGet(app: ArtcraftApp) {
     return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  if (isLocalWebId(app.id)) return canLaunch(app);
+  if (usesLocalWeb(app.id)) return canLaunch(app);
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
@@ -1416,7 +1420,7 @@ export function pendingAppSetup(appId: string, jobId?: string) {
 // switches tabs, even if the original Store view unmounts during the download.
 export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Promise<boolean> {
   if (signal.aborted || !canLaunch(app)) return false;
-  if (app.id === "worldmonitor" || app.id === "drawdb") return true;
+  if (app.id === "worldmonitor" || (app.id === "drawdb" && !hasMacTools)) return true;
   if (session.library.installed[app.id]) return true;
   const opening = pendingAppSetup(app.id);
   if (opening) return (await opening) && !signal.aborted;
@@ -1582,7 +1586,7 @@ export async function acquire(
         : prerequisite &&
             (app.id === "hyperframes" ||
               app.id === "opencode" ||
-              isLocalWebId(app.id) ||
+              usesLocalWeb(app.id) ||
               app.id === "plannotator" ||
               app.id === t3App.id)
           ? await prepareGuest(app, prerequisite)
@@ -2144,7 +2148,7 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
-    else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
+    else if (usesLocalWeb(app.id)) await source({ action: "localWebRemove", id: app.id });
     else if (isDeveloperToolApp(app.id))
       await source({ action: "developerToolRemove", id: app.id });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
