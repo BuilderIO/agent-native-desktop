@@ -171,7 +171,7 @@ export interface NativeExternalManifest {
   readonly editableFiles: readonly string[];
   readonly editableDirs?: readonly string[] | undefined;
   readonly validateEditableFile?: ((file: string, content: string) => void) | undefined;
-  readonly editPrompt: (workspaceDir: string) => string;
+  readonly editPrompt?: (workspaceDir: string) => string;
   readonly syncProfile: (
     profileDir: string,
     enabledMods: ReadonlySet<string>,
@@ -2607,8 +2607,8 @@ function createSingleNativeExternalApp(
       teamId: detected?.teamId ?? null,
       running: Boolean(running),
       profileDir,
-      editableWorkspace,
-      canRollbackEdit: Boolean(state.canRollbackEdit && backupExists),
+      editableWorkspace: manifest.editPrompt ? editableWorkspace : "",
+      canRollbackEdit: Boolean(manifest.editPrompt && state.canRollbackEdit && backupExists),
       enabledMods: state.enabledMods,
       mods: manifest.mods.map((mod) => ({ ...mod, enabled: enabledSet.has(mod.id) })),
     };
@@ -2786,6 +2786,8 @@ function createSingleNativeExternalApp(
   }
 
   async function prepareEdit(): Promise<NativeExternalEditSession> {
+    const { editPrompt } = manifest;
+    if (!editPrompt) throw new Error(`${manifest.name} has no editable profile settings.`);
     if (!supported) {
       throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
     }
@@ -2910,12 +2912,13 @@ function createSingleNativeExternalApp(
       return {
         status: await statusImpl(),
         workspace: editableWorkspace,
-        prompt: manifest.editPrompt(editableWorkspace),
+        prompt: editPrompt(editableWorkspace),
       };
     });
   }
 
   async function rollbackEdit(): Promise<NativeExternalAppStatus> {
+    if (!manifest.editPrompt) throw new Error(`${manifest.name} has no editable profile settings.`);
     if (!supported) {
       throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
     }

@@ -327,7 +327,6 @@
   background: linear-gradient(125deg, #bcf6e1, #56c9c3);
   color: #063842;
 }
-[data-mod="photocraft-comments"].cover,
 [data-mod="agent-inbox"].cover,
 [data-mod^="calendar-"].cover,
 [data-mod="excalidraw-code"].cover,

@@ -22,7 +22,6 @@ import {
 } from "./library";
 import { modSummary } from "./ModArtwork";
 import { hasPendingGets } from "./reviewedGetQueue";
-import { CommentPreview, useCommentPreview } from "./CommentPreview";
 import { ModCard, ModCollection } from "./ModCard";
 import { ModAction } from "./ModListing";
 import { useModReopenNotice } from "./ModReopenNotice";
@@ -101,8 +100,6 @@ export function EditorModStore(props: Props) {
       text?.toLocaleLowerCase().includes(search),
     );
   const agentMentions = matchesAgentMentions(app.id, search);
-  const comment = useCommentPreview();
-  const comments = app.id === "photocraft" && matches(comment.title, comment.summary, comment.id);
   const results = listings.filter(({ item, summary, promoId }) =>
     matches(item.name, summary, promoId),
   );
@@ -221,7 +218,6 @@ export function EditorModStore(props: Props) {
             !results.length &&
             !options.length &&
             !agentMentions &&
-            !comments &&
             !(available && reviewed.error) && (
               <p role="status" className="py-4 text-muted-foreground">
                 {search ? gt("No results found.") : gt("No mods yet.")}
@@ -238,7 +234,6 @@ export function EditorModStore(props: Props) {
                 onSelect={() => select(row.item.id)}
               />
             ))}
-            {comments && <CommentPreview sidebar />}
             {agentMentions && <AgentMentionsMod sidebar appId={app.id} />}
             {results.some(({ item }) => item.canUndo) && (
               <ReviewedGroupUndo controller={reviewed} appId={app.id} />
