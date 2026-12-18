@@ -2794,7 +2794,7 @@ function createSingleNativeExternalApp(
       }
       if (running && running.source === "managed" && running.appPath === detected.appPath) {
         // A bare Launch Services retry can race process exit and reopen the personal profile.
-        if (!["lapce", "codeedit", "compositor", "rustyfiles"].includes(manifest.id)) {
+        if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
           await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
         }
         return statusImpl();
