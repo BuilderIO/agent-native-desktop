@@ -136,6 +136,33 @@ export function formatCodeServerSelectionPrompt(action: string, selection: strin
   return `${lead}\n\n${fence}\n${body}\n${fence}`;
 }
 
+export function readCodeTheme(selection: string) {
+  try {
+    const theme: unknown = JSON.parse(selection);
+    if (
+      !theme ||
+      typeof theme !== "object" ||
+      !("background" in theme) ||
+      !("foreground" in theme) ||
+      !("dark" in theme)
+    )
+      return;
+    const { background, foreground, dark } = theme;
+    const color = /^#[a-f0-9]{6}([a-f0-9]{2})?$/i;
+    if (
+      typeof background !== "string" ||
+      !color.test(background) ||
+      typeof foreground !== "string" ||
+      !color.test(foreground) ||
+      typeof dark !== "boolean"
+    )
+      return;
+    return { background, foreground, dark };
+  } catch {
+    return;
+  }
+}
+
 export function readCodeDraft(selection: string) {
   try {
     const draft: unknown = JSON.parse(selection);

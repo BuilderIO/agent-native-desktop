@@ -1,6 +1,5 @@
 import { getFiletypeFromFileName } from "@pierre/diffs";
 import { use } from "react";
-import { useRenderedAppearance } from "~/hooks/useTheme";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 
@@ -8,19 +7,20 @@ export default function CodeServerSnippet({
   location,
   code,
   numbered,
+  mode,
 }: {
   readonly location: string;
   readonly code: string;
   readonly numbered: boolean;
+  readonly mode: "dark" | "light";
 }) {
-  const theme = useRenderedAppearance();
   const separator = location.lastIndexOf(":");
   const language = getFiletypeFromFileName(location.slice(0, separator));
   const first = Number.parseInt(location.slice(separator + 1), 10);
   const highlighter = use(getSyntaxHighlighterPromise(language));
   const { tokens } = highlighter.codeToTokens(code, {
     lang: language,
-    theme: resolveDiffThemeName(theme),
+    theme: resolveDiffThemeName(mode),
   });
   const lines = tokens.map((line, index) => ({ line, number: first + index }));
   return (

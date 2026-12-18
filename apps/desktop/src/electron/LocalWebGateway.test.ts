@@ -326,15 +326,15 @@ it("refuses missing, ambiguous or invalid upstream targets", async () => {
 it("only takes bounded, same-origin code drafts for an opted-in host", async () => {
   const received: string[] = [];
   const { origin, seen } = await gateway({
-    onCodeDraft: (body) => {
-      received.push(body);
+    onCodeEvent: (body, action) => {
+      received.push(action + body);
       return true;
     },
   });
-  const send = async (url: string, body: string, sender = url) => {
+  const send = async (url: string, body: string, sender = url, event = "draft") => {
     const result = await requestGateway(
       url,
-      "/__local-web/code-draft",
+      "/__local-web/code-" + event,
       {
         ...authed,
         origin: sender,
@@ -349,6 +349,8 @@ it("only takes bounded, same-origin code drafts for an opted-in host", async () 
   expect(await send(origin, "x".repeat(8001))).toBe(413);
   const draft = JSON.stringify({ location: "hello.ts:1", code: "世界", question: "Explain" });
   expect(await send(origin, draft)).toBe(204);
-  expect(received).toEqual([draft]);
+  expect(await send(origin, "{}", "https://example.org", "theme")).toBe(403);
+  expect(await send(origin, "{}", origin, "theme")).toBe(204);
+  expect(received).toEqual(["inline" + draft, "theme{}"]);
   expect(seen).toEqual([]);
 });

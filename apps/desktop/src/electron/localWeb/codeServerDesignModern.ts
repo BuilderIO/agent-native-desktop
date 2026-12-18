@@ -427,6 +427,36 @@ const modernWorkbenchScript = `(() => {
   const settings = meta?.getAttribute("data-settings");
   if (!settings) return;
   const options = JSON.parse(settings);
+  // The native editor and host chat live in separate documents. Forward only the two
+  // resolved colors when VS Code replaces its theme stylesheet or switches classes.
+  let previous;
+  function publishTheme() {
+    const root = document.querySelector(".monaco-workbench");
+    if (!root) return;
+    const style = getComputedStyle(root);
+    const background = style.getPropertyValue("--vscode-editor-background").trim();
+    const foreground = style.getPropertyValue("--vscode-editor-foreground").trim();
+    if (!background || !foreground) return;
+    const body = JSON.stringify({ background, foreground, dark: root.matches(".vs-dark, .hc-black") });
+    if (previous === body) return;
+    previous = body;
+    fetch("/__local-web/code-theme", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body
+    }).catch(() => {});
+  }
+  const mounted = new MutationObserver(() => {
+    const root = document.querySelector(".monaco-workbench");
+    if (!root) return;
+    mounted.disconnect();
+    new MutationObserver(publishTheme).observe(root, { attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(records => {
+      if (records.some(record => record.target.classList?.contains("contributedColorTheme") ||
+        Array.from(record.addedNodes).some(node => node.classList?.contains("contributedColorTheme"))))
+        publishTheme();
+    }).observe(document.head, { childList: true, subtree: true });
+    publishTheme();
+  });
+  mounted.observe(document.body, {childList: true, subtree: true});
   const defaults = options.configurationDefaults ?? {};
   const surfaces = (frame, sidebar, editor, line, muted, selection, ink) => ({
     "quickInputList.focusForeground": ink,

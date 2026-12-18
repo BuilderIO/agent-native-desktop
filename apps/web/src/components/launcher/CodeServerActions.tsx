@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { ProviderDriverKind } from "@t3tools/contracts";
-import { providerAccentForegroundColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useGT } from "gt-react";
 import {
   FolderOpenIcon,
   MessageSquareIcon,
   XIcon,
-  ArrowUpIcon,
+  ChevronDownIcon,
   CheckIcon,
   PanelsTopLeftIcon,
   BotIcon,
@@ -24,7 +24,12 @@ import {
 import { createPortal } from "react-dom";
 import { cn, randomUUID } from "~/lib/utils";
 import { primaryServerProvidersAtom } from "~/state/server";
-import { ProviderInstanceIcon, providerLogoColor } from "../chat/ProviderInstanceIcon";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { ComposerSurface } from "../chat/ComposerSurface";
+import { ComposerSelectControl } from "../chat/ComposerControl";
+import { ComposerSubmitButton, ComposerSubmitIcon } from "../chat/ComposerSubmitButton";
+import { sidebarAppearance } from "./sidebarAppearance";
+import "./sidebarAppearance.css";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { Button } from "../ui/button";
 import {
@@ -42,6 +47,7 @@ import { toastManager } from "../ui/toast";
 import {
   codeServerAssistantRoster,
   readCodeDraft,
+  readCodeTheme,
   withCodeSelection,
   MAX_PROMPT,
   deliverCodeServerMention,
@@ -121,14 +127,12 @@ export function CodeServerActions({
     assistants.find((entry) => entry.handle === selectedHandle) ?? assistants[0];
 
   const driver = driverFor(chosenAssistant);
-  const claude = driver === "claudeAgent";
-  const codex = driver === "codex";
-  const accent = claude ? providerLogoColor(driver) : null;
-  const providerStyle = accent
-    ? ({
-        "--provider-accent": accent,
-        "--provider-accent-foreground": providerAccentForegroundColor(accent),
-      } as CSSProperties)
+  const { appearance } = sidebarAppearance("auto", driver);
+  const [theme, setTheme] = useState<ReturnType<typeof readCodeTheme>>();
+  const hostAppearance = useRenderedAppearance();
+  const mode = theme ? (theme.dark ? "dark" : "light") : hostAppearance;
+  const editorStyle = theme
+    ? ({ "--editor-canvas": theme.background, "--foreground": theme.foreground } as CSSProperties)
     : undefined;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the explicitly chosen project folder from the desktop host when Code OSS becomes visible.
@@ -149,8 +153,13 @@ export function CodeServerActions({
   const hasAssistants = assistants.length > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Host context-menu selections from the shared local-web selection channel pre-fill the user-confirmed Ask dialog.
   useEffect(() => {
-    if (!visible) return;
     return subscribeCodeServerSelection(({ action, selection }) => {
+      if (action === "theme") {
+        const colors = readCodeTheme(selection);
+        if (colors) setTheme(colors);
+        return;
+      }
+      if (!visible) return;
       if (action === "inline") {
         const draft = readCodeDraft(selection);
         if (!draft) return;
@@ -280,7 +289,7 @@ export function CodeServerActions({
             className={focused ? "w-full justify-start" : undefined}
             key={entry.handle}
             size={focused ? "multiline" : "compact"}
-            variant={entry === chosenAssistant ? (claude ? "secondary" : "outline") : "ghost-muted"}
+            variant={entry === chosenAssistant ? "outline" : "ghost-muted"}
             aria-pressed={entry === chosenAssistant}
             disabled={sending}
             onClick={() => setSelectedHandle(entry.handle)}
@@ -349,11 +358,11 @@ export function CodeServerActions({
           <aside
             data-code-agents=""
             data-provider={driver}
-            style={providerStyle}
+            style={editorStyle}
             aria-label={gt("Agents")}
             data-code-mode={focused ? "agents" : "ide"}
             className={cn(
-              "order-last flex h-full shrink-0 flex-col border-l bg-sidebar text-sidebar-foreground",
+              "order-last flex h-full shrink-0 flex-col border-l bg-sidebar text-foreground",
               focused ? "w-full" : "w-[min(380px,100%)]",
             )}
           >
@@ -400,7 +409,7 @@ export function CodeServerActions({
                   {picker}
                 </div>
               )}
-              <div className={cn("flex min-w-0 flex-1 flex-col", focused && "bg-background/50")}>
+              <div className="flex min-w-0 flex-1 flex-col">
                 <div
                   className={cn(
                     "min-h-0 flex-1 overflow-auto p-3",
@@ -429,7 +438,9 @@ export function CodeServerActions({
                     .filter((turn) => turn.handle === chosenAssistant?.handle)
                     .map((turn) => (
                       <div className="my-4 space-y-4 text-sm" key={turn.id}>
-                        {turn.context && <SelectionCard context={turn.context} focused={focused} />}
+                        {turn.context && (
+                          <SelectionCard context={turn.context} focused={focused} mode={mode} />
+                        )}
                         <div className="ml-auto w-fit max-w-[90%] rounded-2xl bg-accent px-4 py-2 whitespace-pre-wrap wrap-anywhere">
                           {turn.question}
                         </div>
@@ -455,75 +466,125 @@ export function CodeServerActions({
                         )}
                       </div>
                     ))}
-                  {context && <SelectionCard context={context} focused={focused} />}
+                  {context && <SelectionCard context={context} focused={focused} mode={mode} />}
                 </div>
                 <div
                   className={cn(
-                    "m-3 flex flex-col gap-2 border bg-background p-2 text-foreground shadow-xs focus-within:border-ring",
-                    codex ? "rounded-3xl" : "rounded-2xl",
-                    focused && "mx-auto mb-6 w-[calc(100%-3rem)] max-w-[45rem] p-3",
+                    "m-3",
+                    focused && "mx-auto mb-6 w-[calc(100%-3rem)] max-w-(--chat-content-max-width)",
                   )}
                 >
-                  {context && (
-                    <div className="flex min-w-0 items-center gap-1 self-start rounded-md border bg-muted/50 pl-2 text-xs">
-                      <span className="truncate">@{context.location}</span>
-                      <Button
-                        size="icon-micro"
-                        variant="ghost"
-                        disabled={sending}
-                        aria-label={gt("Remove")}
-                        onClick={() => setContext(undefined)}
-                      >
-                        <XIcon />
-                      </Button>
-                    </div>
-                  )}
-                  <Textarea
-                    unstyled
-                    rows={3}
-                    value={question}
-                    disabled={sending}
-                    aria-label={gt("New chat")}
-                    placeholder={gt("Paste selected code or ask a question…")}
-                    onChange={(event) => setQuestion(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return;
-                      if (event.key === "Escape") setAskOpen(false);
-                      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                        event.preventDefault();
-                        submitQuestion();
-                      }
-                    }}
-                  />
-                  {error && (
-                    <p role="alert" className="text-xs text-destructive">
-                      {error}
-                    </p>
-                  )}
-                  <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
-                    <span className="min-w-0 grow truncate">
-                      {chosenAssistant && "@" + chosenAssistant.name}
-                    </span>
-                    {context && promptText.length > MAX_PROMPT && (
-                      <span className="text-destructive">
-                        {promptText.length} / {MAX_PROMPT}
-                      </span>
-                    )}
-                    <Button
-                      variant={claude ? "default" : "contrast"}
-                      size={codex ? "icon-sm-pill" : "sm-pill"}
-                      aria-label={sending ? gt("Sending…") : gt("Send")}
-                      disabled={
-                        sending ||
-                        !question.trim() ||
-                        !chosenAssistant ||
-                        (!!context && promptText.length > MAX_PROMPT)
-                      }
-                      onClick={submitQuestion}
-                    >
-                      {!codex && (sending ? gt("Sending…") : gt("Send"))}
-                      <ArrowUpIcon />
-                    </Button>
+                  <div data-code-composer={mode} data-sidebar-style={appearance ?? undefined}>
+                    <ComposerSurface.Shell>
+                      <ComposerSurface.Host>
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            submitQuestion();
+                          }}
+                        >
+                          <ComposerSurface.Main>
+                            <div
+                              data-chat-composer-body="true"
+                              className="relative px-4 pb-2 pt-3.5 sm:pt-4"
+                            >
+                              <div className="min-h-[2lh] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,var(--text-sm)) leading-relaxed">
+                                <Textarea
+                                  unstyled
+                                  rows={1}
+                                  value={question}
+                                  disabled={sending}
+                                  aria-label={gt("New chat")}
+                                  placeholder={gt("Paste selected code or ask a question…")}
+                                  onChange={(event) => setQuestion(event.target.value)}
+                                  onKeyDown={(event) => {
+                                    if (event.nativeEvent.isComposing) return;
+                                    if (event.key === "Escape") setAskOpen(false);
+                                    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                                      event.preventDefault();
+                                      submitQuestion();
+                                    }
+                                  }}
+                                />
+                              </div>
+                              {error && (
+                                <p role="alert" className="text-xs text-destructive">
+                                  {error}
+                                </p>
+                              )}
+                            </div>
+                            <div
+                              data-chat-composer-footer="true"
+                              className="flex min-w-0 items-center justify-end gap-2 px-2 pb-2"
+                            >
+                              {context && (
+                                <div className="mr-auto flex min-w-0 items-center gap-1.5 rounded-lg border bg-card px-1.5 py-0.5 text-xs text-muted-foreground">
+                                  <FileCode2Icon className="size-3.5 shrink-0" />
+                                  <span className="truncate">@{context.location}</span>
+                                  <Button
+                                    size="icon-micro"
+                                    variant="ghost"
+                                    disabled={sending}
+                                    aria-label={gt("Remove")}
+                                    onClick={() => setContext(undefined)}
+                                  >
+                                    <XIcon />
+                                  </Button>
+                                </div>
+                              )}
+                              {context && promptText.length > MAX_PROMPT && (
+                                <span className="mr-auto text-xs text-destructive">
+                                  {promptText.length} / {MAX_PROMPT}
+                                </span>
+                              )}
+                              {chosenAssistant && (
+                                <Select
+                                  value={chosenAssistant.handle}
+                                  disabled={sending}
+                                  onValueChange={(value) => {
+                                    if (value) setSelectedHandle(value);
+                                  }}
+                                >
+                                  <ComposerSelectControl
+                                    aria-label={gt("Assistant")}
+                                    className="min-w-0 max-w-[75%]"
+                                  >
+                                    {driver && (
+                                      <ProviderInstanceIcon
+                                        driverKind={driver}
+                                        displayName={chosenAssistant.name}
+                                        size="compact"
+                                        showBadge={false}
+                                      />
+                                    )}
+                                    <span className="truncate">{chosenAssistant.name}</span>
+                                    <ChevronDownIcon className="size-3.5" />
+                                  </ComposerSelectControl>
+                                  <SelectPopup>
+                                    {assistants.map((entry) => (
+                                      <SelectItem key={entry.handle} value={entry.handle}>
+                                        {entry.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectPopup>
+                                </Select>
+                              )}
+                              <ComposerSubmitButton
+                                aria-label={sending ? gt("Sending…") : gt("Send")}
+                                disabled={
+                                  sending ||
+                                  !question.trim() ||
+                                  !chosenAssistant ||
+                                  (!!context && promptText.length > MAX_PROMPT)
+                                }
+                              >
+                                <ComposerSubmitIcon />
+                              </ComposerSubmitButton>
+                            </div>
+                          </ComposerSurface.Main>
+                        </form>
+                      </ComposerSurface.Host>
+                    </ComposerSurface.Shell>
                   </div>
                 </div>
               </div>
@@ -599,9 +660,11 @@ export function CodeServerActions({
 function SelectionCard({
   context,
   focused,
+  mode,
 }: {
   readonly context: CodeContext;
   readonly focused: boolean;
+  readonly mode: "dark" | "light";
 }) {
   return (
     <div className="mt-5 overflow-hidden rounded-lg border bg-background">
@@ -617,7 +680,12 @@ function SelectionCard({
       >
         <RenderErrorBoundary fallback={context.code}>
           <Suspense fallback={context.code}>
-            <CodeServerSnippet numbered={focused} code={context.code} location={context.location} />
+            <CodeServerSnippet
+              mode={mode}
+              numbered={focused}
+              code={context.code}
+              location={context.location}
+            />
           </Suspense>
         </RenderErrorBoundary>
       </div>

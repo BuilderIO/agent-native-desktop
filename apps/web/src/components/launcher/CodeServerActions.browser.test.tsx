@@ -1,3 +1,4 @@
+import "../../index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -128,6 +129,14 @@ it("opens a removable selection in Agents and only sends to the chosen recipient
         <CodeServerActions actionsHost={null} visible modern onReload={vi.fn()} />
       </GTProvider>,
     );
+    const setColors = (background: string, foreground: string, dark: boolean) =>
+      emit?.({
+        id: "code-server",
+        action: "theme",
+        selection: JSON.stringify({ background, foreground, dark }),
+      });
+    setColors("#172233", "#e3e8ed", true);
+    expect(screen.container.querySelector("[data-code-agents]")).toBeNull();
     const open = () =>
       emit?.({
         id: "code-server",
@@ -149,8 +158,25 @@ it("opens a removable selection in Agents and only sends to the chosen recipient
     const panel = screen.container.querySelector("[data-code-agents]")!;
     expect(panel.getAttribute("data-code-mode")).toBe("agents");
     expect(panel.getAttribute("data-provider")).toBe("codex");
+    const composer = panel.querySelector('[data-slot="composer-host"]')!;
+    expect(getComputedStyle(panel).backgroundColor).toBe("rgb(23, 34, 51)");
+    expect(getComputedStyle(composer).borderRadius).toBe("24px");
     await screen.getByRole("button", { name: /Claude/ }).click();
     expect(panel.getAttribute("data-provider")).toBe("claudeAgent");
+    expect(getComputedStyle(panel).backgroundColor).toBe("rgb(23, 34, 51)");
+    expect(getComputedStyle(composer).borderRadius).toBe("16px");
+    const outline = () => getComputedStyle(composer, "::after");
+    const border = outline().borderColor;
+    panel.querySelector("textarea")!.focus();
+    expect(outline().borderColor).toBe(border);
+    expect(outline().borderWidth).toBe("1px");
+    setColors("#f8fafb", "#202123", false);
+    await vi.waitFor(() =>
+      expect(getComputedStyle(panel).backgroundColor).toBe("rgb(248, 250, 251)"),
+    );
+    expect(getComputedStyle(composer).backgroundColor).toBe("rgb(255, 255, 255)");
+    setColors("url(https://example.com)", "#ffffff", true);
+    expect(getComputedStyle(panel).backgroundColor).toBe("rgb(248, 250, 251)");
     await vi.waitFor(() =>
       expect(panel.querySelectorAll("pre span[style]").length).toBeGreaterThan(1),
     );

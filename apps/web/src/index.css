@@ -2799,32 +2799,14 @@ code {
     color: var(--foreground);
   }
   [data-code-agents] {
-    --code-surface: color-mix(in srgb, var(--app-theme-canvas, var(--card)) 97%, var(--foreground));
-    --background: color-mix(in srgb, var(--card) 98%, var(--code-surface));
-    --sidebar: var(--code-surface);
+    --sidebar: var(--editor-canvas, var(--app-theme-canvas, var(--card)));
+    --background: color-mix(in srgb, var(--foreground) 5%, var(--sidebar));
+    --muted-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
     --border: color-mix(in srgb, var(--foreground) 12%, transparent);
     --ring: color-mix(in srgb, var(--foreground) 36%, transparent);
     --input: var(--border);
-    --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
-    &[data-provider="claudeAgent"] {
-      --sidebar: color-mix(in srgb, var(--provider-accent) 8%, var(--code-surface));
-      --background: color-mix(in srgb, var(--provider-accent) 6%, var(--card));
-      --accent: color-mix(in srgb, var(--provider-accent) 18%, var(--background));
-      --primary: var(--provider-accent);
-      --primary-foreground: var(--provider-accent-foreground);
-      --ring: color-mix(in srgb, var(--provider-accent) 64%, transparent);
-    }
-    &:is(.dark *) {
-      --code-surface: color-mix(
-        in srgb,
-        var(--app-theme-canvas, var(--card)) 96%,
-        var(--foreground)
-      );
-      --background: color-mix(in srgb, var(--code-surface) 96%, var(--foreground));
-      &[data-provider="claudeAgent"] {
-        --background: color-mix(in srgb, var(--provider-accent) 9%, var(--code-surface));
-      }
-    }
+    --accent: color-mix(in srgb, var(--foreground) 9%, var(--sidebar));
+    --accent-foreground: var(--foreground);
   }
   [data-app-split-chat] {
     container: app-split-chat / inline-size;

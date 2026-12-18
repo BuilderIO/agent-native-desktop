@@ -186,6 +186,7 @@ async function main() {
     };
     const token = NodeCrypto.randomBytes(32).toString("base64url");
     const drafts: string[] = [];
+    const themes: string[] = [];
     let activeMods: readonly LocalWebMod[] = [];
 
     let stderrTail = "";
@@ -221,9 +222,10 @@ async function main() {
         websockets: true,
         hiddenCookies: codeServer.run.hiddenCookies ?? [],
         mods: () => activeMods,
-        onCodeDraft: (body) => {
+        onCodeEvent: (body, action) => {
           if (!activeMods.some((mod) => mod.id === "modern-workbench")) return false;
-          drafts.push(body);
+          if (action === "theme") themes.push(body);
+          else drafts.push(body);
           return true;
         },
       });
@@ -442,6 +444,14 @@ async function main() {
               .first()
               .waitFor({ state: "attached" });
           };
+          const editorColor = await page
+            .locator(".monaco-workbench")
+            .first()
+            .evaluate((element) =>
+              getComputedStyle(element).getPropertyValue("--vscode-editor-background").trim(),
+            );
+          if (!editorColor || JSON.parse(themes.at(-1) ?? "{}").background !== editorColor)
+            throw new Error("The host did not receive the editor background");
           const prompt = page.locator(".an-code-prompt input");
           await selectGreeting();
           await page.keyboard.press("ControlOrMeta+K");

@@ -210,7 +210,7 @@ it("rejects a changed origin before inspecting or reloading its document", async
 
 it("only forwards code drafts from the visible, loaded tab to its current owner", async () => {
   const { owner, server, ready } = fixture();
-  let draft: ((selection: string) => boolean) | undefined;
+  let draft: ((selection: string, action: "inline" | "theme") => boolean) | undefined;
   const app = createAppTab({
     id: "code-server",
     name: "VS Code (Open Source)",
@@ -222,14 +222,21 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
   });
   ready.resolve();
   await app.open(owner);
-  expect(draft?.("hidden")).toBe(false);
+  expect(draft?.("hidden", "inline")).toBe(false);
   app.bounds(owner, { x: 0, y: 0, width: 900, height: 600 });
-  expect(draft?.("visible")).toBe(true);
+  expect(draft?.("visible", "inline")).toBe(true);
   expect(owner.send).toHaveBeenCalledExactlyOnceWith("desktop:launcher-local-web-selection", {
     id: "code-server",
     action: "inline",
     selection: "visible",
   });
+  expect(draft?.("colors", "theme")).toBe(true);
+  expect(owner.send).toHaveBeenLastCalledWith("desktop:launcher-local-web-selection", {
+    id: "code-server",
+    action: "theme",
+    selection: "colors",
+  });
   await app.close();
-  expect(draft?.("stale")).toBe(false);
+  expect(draft?.("colors", "theme")).toBe(false);
+  expect(draft?.("stale", "inline")).toBe(false);
 });
