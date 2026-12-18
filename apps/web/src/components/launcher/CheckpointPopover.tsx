@@ -297,7 +297,11 @@ export function CheckpointHistoryHost({
                   </span>
                 </span>
                 {!disabled && entry.current && entry.id !== "original" && list.publication && (
-                  <PublishMod {...list.publication} onStart={() => setOpen(false)} />
+                  <PublishMod
+                    entry="mod_history"
+                    {...list.publication}
+                    onStart={() => setOpen(false)}
+                  />
                 )}
                 {!entry.current && (
                   <span className="flex shrink-0 items-center gap-1 overflow-hidden pointer-fine:max-w-0 group-hover/checkpoint:max-w-none has-[:focus-visible]:max-w-none">

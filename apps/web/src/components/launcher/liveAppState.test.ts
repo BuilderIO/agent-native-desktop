@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
+import { threadSelection, showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { trackAppRestart } from "./appRestarts";
 
 const host = vi.hoisted(() => ({
@@ -55,6 +55,9 @@ vi.mock("./library", () => ({
   closeEditor: vi.fn(),
   acquireForMod: host.acquire,
   toggleMod: host.toggle,
+  isLocalApp: (app: { localId?: string }) => !!app.localId,
+  canPublishApp: (app: { saved: boolean; isPrivate: boolean }) => app.saved && !app.isPrivate,
+  reviewAppListing: host.showListing,
   showModListing: host.showListing,
   visibleChatEditor: () => host.visible,
 }));
@@ -528,4 +531,50 @@ it("does not repeat or report an updated mod as active before its new frame pain
   host.tabs.get("figcraft")!.loadingMods!.clear();
   const after = await appControl({ app: "figcraft", action: "listMods" }, context);
   expect(after.mods).toContainEqual(expect.objectContaining({ id, enabled: true }));
+});
+
+it("prepares a saved app only in its active chat and stops at sign-in", async () => {
+  const id = "local:studio";
+  host.visible = id;
+  const tab = { url: "about:blank", app: { localId: "studio", saved: true, isPrivate: true } };
+  host.tabs.set(id, tab);
+  const check = () => appControl({ action: "publishApp" }, context);
+  threadSelection.current = "other";
+  try {
+    expect((await check()).status).toBe("unavailable");
+    threadSelection.current = context.threadKey;
+    expect((await check()).status).toBe("unavailable");
+    expect(host.source).not.toHaveBeenCalled();
+    tab.app.isPrivate = false;
+    host.source.mockImplementation(async ({ action }) =>
+      action === "communityGenerate"
+        ? { workspace: "/studio", prompt: "Prepare the two images." }
+        : {},
+    );
+    expect(await check()).toMatchObject({
+      status: "needs_listing",
+      workspace: "/studio",
+      message: "Prepare the two images.",
+    });
+    expect(host.showListing).not.toHaveBeenCalled();
+    host.source
+      .mockResolvedValueOnce({ workspace: "/studio", prompt: "Check." })
+      .mockResolvedValueOnce({ listing: {}, proposalDigest: "digest", signInRequired: "store" });
+    expect(await check()).toMatchObject({
+      status: "ok",
+      message: expect.stringContaining("sign in to Agent Native"),
+    });
+    expect(host.showListing).toHaveBeenCalledExactlyOnceWith(id, "digest");
+    expect(
+      (await appControl({ action: "publishApp", confirmation: "invented" }, context)).status,
+    ).toBe("unavailable");
+    expect(host.source.mock.calls.map(([input]) => input.action)).toEqual([
+      "communityGenerate",
+      "communityPreview",
+      "communityGenerate",
+      "communityPreview",
+    ]);
+  } finally {
+    threadSelection.current = null;
+  }
 });

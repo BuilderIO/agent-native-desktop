@@ -293,6 +293,8 @@ it.each([
 
 it.each([
   ["hyperframes", "HyperFrames", false],
+  ["opencode", "OpenCode", false],
+  ["plannotator", "Plannotator", false],
   ["super-productivity", "Super Productivity", true],
   ["excalidraw", "Excalidraw", true],
 ] as const)(
@@ -300,12 +302,17 @@ it.each([
   async (appId, name, offersMods) => {
     await page.viewport(1024, 520);
     const app = editors.find((entry) => entry.id === appId)!;
+    const hold =
+      appId === "opencode" || appId === "plannotator" ? Promise.withResolvers<void>() : null;
     const mod =
       appId === "excalidraw"
         ? sourcePackages["excalidraw-code"]
         : sourcePackages["super-productivity-freshstart"];
     source.mockImplementation(async ({ id, action }) => {
-      if (id === appId && action === "open") return { version: "0.10.42" };
+      if (id === appId && action === "open") {
+        await hold?.promise;
+        return { version: "0.10.42" };
+      }
       if (action === "editorStock" && appId === "excalidraw")
         return { version: "0.18.1", editionUrl: "t3code://excalidraw.artcraft.invalid/" };
       if (action === "editorPrepare") return { workspace: `/workspace/${appId}` };
@@ -353,7 +360,23 @@ it.each([
       const main = screen.getByRole("main");
       const top = main.element().scrollTop;
       expect(top).toBeGreaterThan(0);
+      const slot = get.element().getBoundingClientRect();
       await get.click();
+      if (hold) {
+        try {
+          await expect
+            .element(screen.getByRole("button", { name: "View progress" }).last())
+            .toBeVisible();
+          const ring = screen.getByRole("progressbar").last().element().getBoundingClientRect();
+          expect(main.element().scrollTop).toBe(top);
+          expect(Math.abs(slot.left + slot.width / 2 - ring.left - ring.width / 2)).toBeLessThan(1);
+          expect(Math.abs(slot.top + slot.height / 2 - ring.top - ring.height / 2)).toBeLessThan(1);
+          expect(screen.container.querySelector("[data-app-launching]")).toBeNull();
+          expect(activeEditor()).toBeNull();
+        } finally {
+          hold.resolve();
+        }
+      }
       await expect
         .element(screen.getByRole("button", { name: "Open " + name, exact: true }).last())
         .toBeEnabled();
@@ -585,6 +608,7 @@ it.each([true, false])(
       expect(screen.router!.state.location.pathname).toBe("/");
       await button("View progress").first().click();
       await expect.element(button("Get Check anchors")).toBeEnabled();
+      expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
       const path = screen.router!.state.location.pathname;
       const key = threadSelection.current!;
       expect(installed).toEqual([]);
@@ -617,6 +641,7 @@ it.each([true, false])(
       await button("Mods").click();
       await expect.element(button("Manage Check anchors")).toBeVisible();
       await expect.element(button("Manage Check overlaps")).toBeVisible();
+      expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
       expect(screen.router!.state.location.pathname).toBe(path);
       await button("Close mods").click();
       await act(() => setAppPaneHidden(true));
@@ -689,14 +714,15 @@ it("keeps a dirty open editor and its drawer through three quick Gets and a chat
       screen.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
     const drawing = frame().contentDocument!;
     drawing.body.dataset.unsaved = "diagram";
-    const picker = screen.getByRole("searchbox", { name: "Search mods" }).element();
+    const picker = screen.getByRole("button", { name: "Close mods" }).element();
+    expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
     const choices = names.map((name) =>
       screen.getByRole("button", { name: "Get " + name, exact: true }),
     );
     for (const choice of choices) await expect.element(choice).toBeEnabled();
     await choices[0]!.click();
-    expect(screen.router!.state.location.pathname).toBe("/");
-    await screen.getByRole("button", { name: "View progress", exact: true }).first().click();
+    await expect.element(screen.getByLabelText("Chat draft")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "View progress" }).click();
     await screen.getByLabelText("Chat draft").fill("Unsent instructions");
     await choices[1]!.click();
     await choices[2]!.click();

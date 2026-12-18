@@ -78,6 +78,59 @@ function patch(id: string): ReviewedMod {
     canUndo: false,
   };
 }
+function choices(appId: string, count: number): ReviewedMod[] {
+  return Array.from({ length: count }, (_, index) => ({
+    ...patch(appId),
+    id: appId + ":" + (index + 50).toString(16).padStart(64, "0"),
+    name: `Choice ${index + 1}`,
+  }));
+}
+
+it.each(["editor", "install"])(
+  "offers search at eight mods and clears a hidden filter in the %s pane",
+  async (pane) => {
+    const app = editors.find((entry) => entry.id === "excalidraw")!;
+    let count = 0;
+    source.mockReset().mockImplementation(async () => ({
+      reviewedStatus: {
+        items: [...choices(app.id, count), patch("photocraft")],
+        busy: false,
+        canRetry: false,
+      },
+    }));
+    const refresh = (size: number) =>
+      act(() => {
+        count = size;
+        window.dispatchEvent(new Event("launcher-mods-changed"));
+      });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        {pane === "editor" ? (
+          <EditorModStore tab={{ app, version: "1", url: "about:blank" }} />
+        ) : (
+          <EditorModStore preparing={app} />
+        )}
+      </GTProvider>,
+    );
+    const input = screen.getByRole("searchbox", { name: "Search mods" });
+    await expect.element(screen.getByText("No mods yet.")).toBeVisible();
+    expect(input.query()).toBeNull();
+    await refresh(7);
+    await expect.element(button("Choice 7")).toBeVisible();
+    expect(input.query()).toBeNull();
+    await refresh(8);
+    await input.fill("missing");
+    await expect.element(screen.getByText("No results found.")).toBeVisible();
+    await expect.element(input).toHaveValue("missing");
+    await refresh(7);
+    await expect.element(button("Choice 7")).toBeVisible();
+    expect(input.query()).toBeNull();
+    await refresh(8);
+    await expect.element(input).toHaveValue("");
+    await expect.element(button("Choice 8")).toBeVisible();
+  },
+);
+
 it("keeps a prepared workspace separate while searching, installing and undoing a reviewed mod", async () => {
   const item = patch("figcraft");
   source.mockReset().mockImplementation(async ({ action }) => {
@@ -86,7 +139,11 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
       Object.assign(item, { phase: "installed", installed: true, canUndo: true });
     if (action === "reviewedUndo") Object.assign(item, patch("figcraft"));
     return {
-      reviewedStatus: { items: [{ ...item }, patch("photocraft")], busy: false, canRetry: false },
+      reviewedStatus: {
+        items: [{ ...item }, ...choices("figcraft", 7), patch("photocraft")],
+        busy: false,
+        canRetry: false,
+      },
     };
   });
   await using screen = await render(<Drawer id="figcraft" />);
@@ -241,7 +298,7 @@ it("queues another T3 Get while the first is building and retries only the faile
         .map(([request]) => request.ids),
     ).toEqual([[first.id], [second.id], [second.id]]),
   );
-  await screen.getByRole("searchbox").fill("short");
+  expect(screen.getByRole("searchbox").query()).toBeNull();
   await expect.element(button("Short titles")).toBeVisible();
   await expect.element(button("Undo last change")).not.toBeInTheDocument();
   await button("Short titles").click();

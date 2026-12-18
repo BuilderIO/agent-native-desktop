@@ -10,8 +10,10 @@ import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText, useGetStage } from "./getProgress";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
-import { SharingWaitlist } from "./SharingWaitlist";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { toastManager } from "../ui/toast";
+import { connectForAppPublication } from "./publicationChat";
+import { trackPublishIntent } from "~/lib/publishIntent";
 import { StoreActionButton } from "./StoreActionButton";
 import { useRouter } from "@tanstack/react-router";
 import { usePendingAppInstall, viewAppInstall } from "./AppGetProgress";
@@ -124,7 +126,9 @@ import {
   requestStoreDetail,
   selectLauncherPage,
   editors,
+  canPublishApp,
   isLocalApp,
+  type LocalApp,
   isNativeApp,
   openLocalApp,
   createNewApp,
@@ -755,13 +759,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const openingChat = newApp?.tag === "Opening";
   const creating = newApp?.tag === "Creating" || newApp?.tag === "Created" || openingChat;
   const retryChat = newApp?.tag === "OpenFailed";
-  const [sharing, setSharing] = useState(false);
   const chat = useSourceChat();
-  const providersByEnvironment = useEnvironmentProviders();
   const primaryEnvironment = usePrimaryEnvironmentId();
-  const signedInEmail = (
-    primaryEnvironment === null ? undefined : providersByEnvironment.get(primaryEnvironment)
-  )?.find((provider) => provider.auth.status === "authenticated")?.auth.email;
   const createButton = (label: string) => (
     <Button variant="outline" disabled={creating || !!busy} onClick={() => void createNewApp(chat)}>
       {retryChat ? null : <PlusIcon />}
@@ -900,6 +899,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [collection, setCollection] = useState<string | null>(
     destination.collection ?? back?.collection ?? null,
   );
+  const connecting = useRef(false);
+  async function publishApp(app: LocalApp, entry: "my_apps_menu" | "my_apps_detail") {
+    if (connecting.current || busy || !canPublishApp(app)) return;
+    trackPublishIntent("app", entry);
+    connecting.current = true;
+    const origin = scroller.current;
+    try {
+      if (
+        await connectForAppPublication(() => !!origin?.isConnected && scroller.current === origin)
+      )
+        await openLocalApp(app, true);
+    } catch {
+      toastManager.add({ type: "error", title: gt("Could not open the app workspace.") });
+    }
+    connecting.current = false;
+  }
   const detailLink = detail ? appLink("appId" in detail ? detail.catalogId : detail.id) : undefined;
   const copy = useStoreCopy(
     scroller,
@@ -1175,14 +1190,26 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         {"appId" in app ? (
           workspaceAction(app)
         ) : isLocalApp(app) ? (
-          <StoreActionButton
-            installed
-            disabled={!!busy}
-            onClick={() => open(app)}
-            aria-label={gt("Open {name}", { name: label(app) })}
-          >
-            <T>Open</T>
-          </StoreActionButton>
+          <>
+            {!inStore && canPublishApp(app) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!busy}
+                onClick={() => void publishApp(app, "my_apps_detail")}
+              >
+                {gt("Publish app")}
+              </Button>
+            )}
+            <StoreActionButton
+              installed
+              disabled={!!busy}
+              onClick={() => open(app)}
+              aria-label={gt("Open {name}", { name: label(app) })}
+            >
+              <T>Open</T>
+            </StoreActionButton>
+          </>
         ) : (
           <AppAction app={app} reviewed={reviewed} />
         )}
@@ -1568,12 +1595,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </InlineButton>
             </p>
           ) : null}
-          <SharingWaitlist
-            key={signedInEmail}
-            signedInEmail={signedInEmail ?? ""}
-            open={sharing}
-            onOpenChange={setSharing}
-          />
           {retryChat || newApp?.tag === "CreateFailed" ? (
             <p role="alert" className="text-sm text-destructive">
               {retryChat
@@ -1777,9 +1798,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         (!isLocalApp(app) && canUninstall(app, !!library.installed[app.id]));
                       const menu = (event: ReactMouseEvent) => {
                         event.preventDefault();
+                        const local = !("appId" in app) && isLocalApp(app) ? app : undefined;
+                        const link = local
+                          ? undefined
+                          : appLink("appId" in app ? app.catalogId : app.id);
                         void showAppMenu(event, gt, {
                           open: () => open(app),
-                          share: () => setSharing(true),
+                          publish:
+                            local && canPublishApp(local)
+                              ? () => void publishApp(local, "my_apps_menu")
+                              : undefined,
+                          copyLink: link ? () => void copy(link) : undefined,
                           uninstall:
                             !progress && removable ? () => uninstallApp(app, gt) : undefined,
                         });
