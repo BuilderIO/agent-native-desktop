@@ -37,6 +37,7 @@ import { DesktopRailAppPicker } from "./DesktopAppRail";
 import { TooltipProvider } from "./ui/tooltip";
 import { WorkspacesSettings } from "./settings/WorkspacesSettings";
 import { ToastProvider, toastManager } from "./ui/toast";
+import { setWorkspaceInstalled } from "./launcher/library";
 import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
 
 import "~/index.css";
@@ -235,6 +236,8 @@ it("shows Adding apps as Coming soon with the Design shortcut and hides workspac
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, workspaceConnectionsEnabled: false });
   connectWorkspace(workspace);
   const onOpen = vi.fn();
+  const design = workspaceAppEntries().find((app) => app.catalogId === "design")!;
+  setWorkspaceInstalled(design, true);
   try {
     await using _screen = await render(withCopy(<SidebarFixture onOpen={onOpen} />));
     await expect
@@ -260,6 +263,7 @@ it("shows Adding apps as Coming soon with the Design shortcut and hides workspac
     await page.getByRole("menuitem", { name: /Create new app/ }).click();
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ catalogId: "design" }));
   } finally {
+    setWorkspaceInstalled(design, false);
     __resetClientSettingsPersistenceForTests();
     removeConnectedWorkspace(origin);
   }
