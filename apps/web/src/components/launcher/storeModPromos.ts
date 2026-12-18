@@ -115,6 +115,12 @@ const picks = [
     search: "compare selected tabs",
   },
   {
+    id: "opendaw-select-alternates",
+    appId: "opendaw",
+    name: msg("Select alternates"),
+    search: "select alternates",
+  },
+  {
     id: "openpencil-agent-mentions",
     appId: "openpencil",
     name: msg("Agent mentions"),

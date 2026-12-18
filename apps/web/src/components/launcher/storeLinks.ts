@@ -115,6 +115,7 @@ const mods = new Map([
     "mailspring-smart-followups",
     "super-productivity-focus3",
     "super-productivity-freshstart",
+    "opendaw-select-alternates",
     "opendaw-strip-silence",
     "chrome-devtools:responsive-bar",
     "chrome-devtools:quick-ports",
