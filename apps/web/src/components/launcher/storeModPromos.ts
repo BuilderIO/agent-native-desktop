@@ -183,6 +183,12 @@ const picks = [
     search: "split rows",
   },
   {
+    id: "univer-quick-pivot",
+    appId: "univer",
+    name: msg("Quick pivot"),
+    search: "quick pivot",
+  },
+  {
     id: "univer-formula-auditor",
     appId: "univer",
     name: msg("Audit formulas"),

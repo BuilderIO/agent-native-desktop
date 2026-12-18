@@ -309,6 +309,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-split-rows": msg(
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
   ),
+  "univer-quick-pivot": msg("Turn a sales sheet into totals by region and month in one click."),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),
