@@ -118,6 +118,18 @@ const picks = [
     search: "formula auditor",
   },
   {
+    id: "univer-unpivot-columns",
+    appId: "univer",
+    name: msg("Unpivot columns"),
+    search: "unpivot columns",
+  },
+  {
+    id: "univer-match-names",
+    appId: "univer",
+    name: msg("Match names"),
+    search: "match names",
+  },
+  {
     id: "chrome-devtools-responsive-bar",
     listingId: "chrome-devtools:responsive-bar",
     appId: "chrome-devtools",
