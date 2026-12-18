@@ -1653,7 +1653,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               className={cn(noticeDock, "flex items-center gap-2 rounded-lg bg-muted px-4 py-2")}
             >
               <Spinner size="sm" aria-hidden />
-              <GetProgressText app={progressApp.id} name={progressApp.name} />
+              <span className="flex items-center gap-2">
+                <GetProgressText app={progressApp.id} name={progressApp.name} />
+              </span>
               <Button size="sm" variant="outline" className="ml-auto" onClick={cancelGet}>
                 <T>Cancel</T>
               </Button>

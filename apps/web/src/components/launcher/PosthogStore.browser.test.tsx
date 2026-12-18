@@ -85,16 +85,24 @@ it("shows pending setup approval in the Store banner without an extension sheet"
       .first();
     await expect.element(banner).toBeVisible();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const cancel = banner.getByRole("button", { name: "Cancel", exact: true });
+    await expect.element(cancel).toBeEnabled();
     {
       const now = Date.UTC(2026, 2, 18, 9);
       using _clock = fakeTimers({ now });
       await act(async () => push?.("posthog", "approval", now - 30_000));
       await page.screenshot({ path: "test-results/posthog-approval.png" });
-      expect.soft(banner.element().textContent).toBe("PostHog · Waiting for approval");
+      expect(
+        banner.getByText("PostHog · Waiting for approval", { exact: true }).element().textContent,
+      ).toBe("PostHog · Waiting for approval");
+      expect(cancel.element()).toBeEnabled();
       await act(async () => push?.("posthog", "downloading", now));
-      expect(banner.element().textContent).toBe("Downloading PostHog…");
+      expect(banner.getByText("Downloading PostHog…", { exact: true }).element().textContent).toBe(
+        "Downloading PostHog…",
+      );
+      expect(cancel.element()).toBeEnabled();
     }
-    await expect.element(banner).toHaveTextContent("Downloading PostHog…");
+    await expect.element(banner.getByText("Downloading PostHog…", { exact: true })).toBeVisible();
   } finally {
     await act(async () => pending.resolve({ setupIssue: "cancelled" }));
   }
