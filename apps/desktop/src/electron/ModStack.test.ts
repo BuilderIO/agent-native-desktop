@@ -59,6 +59,7 @@ const known: Record<string, string[]> = {
     "excalidraw-insert-equation excalidraw-slides packages/excalidraw/types.ts",
   ],
   openpencil: [
+    "openpencil-merge-shades openpencil-preview-breakpoints src/app/shell/menu/app-menu.ts",
     "openpencil-remap-fonts openpencil-stress-test-text src/app/shell/menu/schema/text.ts",
   ],
   openslide: ["player.tsx", "present/control-bar.tsx", "../routes/presenter.tsx"].map(
