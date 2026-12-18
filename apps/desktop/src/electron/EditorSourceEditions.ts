@@ -1686,6 +1686,10 @@ export function createEditorSourceEditions(
                           CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
                           CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
                           CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+                          CARGO_PROFILE_RELEASE_LTO: "false",
+                          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16",
+                          CARGO_PROFILE_RELEASE_OPT_LEVEL: "1",
+                          CARGO_PROFILE_RELEASE_INCREMENTAL: "true",
                         };
         try {
           if (options.buildCommand) {
@@ -2101,8 +2105,10 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function prepare() {
+    async function prepare(signal?: AbortSignal) {
+      signal?.throwIfAborted();
       await initialize(paths.appDir);
+      signal?.throwIfAborted();
       const state = await read();
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
@@ -2120,8 +2126,10 @@ export function createEditorSourceEditions(
             : false;
           // The Angular build reads the workspace, so it is the original only at the base tree.
           if (!stockOk && (await repo.snapshot()) === (await repo.baseTree())) {
-            const stock = await trackJob("prepare", async () =>
-              repo.build(await repo.baseTree(), undefined, []),
+            const stock = await trackJob(
+              "prepare",
+              async () => repo.build(await repo.baseTree(), undefined, []),
+              signal,
             );
             await publish(current, { ...current, stock });
           }
@@ -2133,44 +2141,50 @@ export function createEditorSourceEditions(
         throw new Error(`Confirm ${spec.name} setup before preparing the source workspace.`);
       }
       setupAllowed.delete(id);
-      return trackJob("prepare", async () => {
-        const base = await loadBasePatches(spec, basePatchesDir(id));
-        const ref: Checkout = {
-          id: "workspace",
-          revision: spec.revision,
-          basePatchDigest: base.digest,
-          version: spec.version,
-        };
-        const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "fetch-"));
-        try {
-          await fetchRepo(stage, spec.source, spec.revision);
-          await writeExcludeAndGuide(stage);
-          const dest = NodePath.join(paths.appDir, ref.id);
-          await NodeFSP.rm(dest, { recursive: true, force: true });
-          await NodeFSP.rename(stage, dest);
-          const repo = checkout(ref);
-          await repo.saveBasePatchesCopy(base.patches);
-          const rootTree = (
-            await run(spec, dest, "git", ["rev-parse", `${ref.revision}^{tree}`])
-          ).trim();
-          const patchedBase = await repo.baseTree();
-          if (patchedBase !== rootTree) {
-            await repo.replace(rootTree, patchedBase);
-          }
-          const stock =
-            spec.kind === "node-angular" ? await repo.build(patchedBase, undefined, []) : undefined;
+      return trackJob(
+        "prepare",
+        async () => {
+          const base = await loadBasePatches(spec, basePatchesDir(id));
+          const ref: Checkout = {
+            id: "workspace",
+            revision: spec.revision,
+            basePatchDigest: base.digest,
+            version: spec.version,
+          };
+          const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "fetch-"));
           try {
-            await publish(state, { active: ref, ...(stock ? { stock } : {}) });
-          } catch (error) {
-            if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
-            throw error;
+            await fetchRepo(stage, spec.source, spec.revision);
+            await writeExcludeAndGuide(stage);
+            const dest = NodePath.join(paths.appDir, ref.id);
+            await NodeFSP.rm(dest, { recursive: true, force: true });
+            await NodeFSP.rename(stage, dest);
+            const repo = checkout(ref);
+            await repo.saveBasePatchesCopy(base.patches);
+            const rootTree = (
+              await run(spec, dest, "git", ["rev-parse", `${ref.revision}^{tree}`])
+            ).trim();
+            const patchedBase = await repo.baseTree();
+            if (patchedBase !== rootTree) {
+              await repo.replace(rootTree, patchedBase);
+            }
+            const stock =
+              spec.kind === "node-angular"
+                ? await repo.build(patchedBase, undefined, [])
+                : undefined;
+            try {
+              await publish(state, { active: ref, ...(stock ? { stock } : {}) });
+            } catch (error) {
+              if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
+              throw error;
+            }
+            await refresh(repo.workspace);
+            return repo.workspace;
+          } finally {
+            await NodeFSP.rm(stage, { recursive: true, force: true });
           }
-          await refresh(repo.workspace);
-          return repo.workspace;
-        } finally {
-          await NodeFSP.rm(stage, { recursive: true, force: true });
-        }
-      });
+        },
+        signal,
+      );
     }
 
     async function reviewedPatchFor(state: State | undefined, baseDigest?: string) {
@@ -3535,25 +3549,31 @@ export function createEditorSourceEditions(
 
     // Most editors build from their workspace, which holds the user's edits. Build the
     // original once from a private checkout at the base tree instead.
-    async function ensureOriginal() {
+    async function ensureOriginal(signal?: AbortSignal) {
+      if (signal?.aborted) return false;
       const state = await read();
       if (!state?.saved || state.stock || state.preview || state.pendingTree) return false;
       if (options.bundledStock?.(id)) return false;
       const repo = checkout(state.active);
       if (!(await repo.prepared())) return false;
-      const stock = await trackJob("original", async () => {
-        await using temp = await NodeFSP.mkdtempDisposable(
-          NodePath.join(paths.appDir, "original-"),
-        );
-        const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-        await fetchRepo(temp.path, repo.workspace, state.active.revision);
-        await writeExcludeAndGuide(temp.path);
-        await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
-        const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
-        const base = await isolated.baseTree();
-        if (base !== root) await isolated.replace(root, base);
-        return await isolated.build(base, undefined, []);
-      });
+      if (signal?.aborted) return false;
+      const stock = await trackJob(
+        "original",
+        async () => {
+          await using temp = await NodeFSP.mkdtempDisposable(
+            NodePath.join(paths.appDir, "original-"),
+          );
+          const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
+          await fetchRepo(temp.path, repo.workspace, state.active.revision);
+          await writeExcludeAndGuide(temp.path);
+          await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
+          const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
+          const base = await isolated.baseTree();
+          if (base !== root) await isolated.replace(root, base);
+          return await isolated.build(base, undefined, []);
+        },
+        signal,
+      );
       try {
         await publish(state, { ...state, stock });
       } catch (error) {
@@ -3808,16 +3828,38 @@ export function createEditorSourceEditions(
   const queues = new Map<string, Promise<unknown>>();
   // One background attempt per app and launch. A failed build is not retried on every read.
   const originalAttempts = new Set<string>();
+  const originalInFlight = new Map<
+    string,
+    { readonly controller: AbortController; readonly promise: Promise<void> }
+  >();
+  const ORIGINAL_PREEMPTED = Symbol("original-preempted");
   const swept = new Set<string>();
   // Bumped by every version switch request, so an older queued switch never lands after a newer one.
   const switches = new Map<string, number>();
-  function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  function serial<T>(
+    id: string,
+    fn: () => Promise<T>,
+    opts?: {
+      readonly preemptOriginal?: boolean | undefined;
+      readonly signal?: AbortSignal | undefined;
+    },
+  ): Promise<T> {
+    if (opts?.preemptOriginal !== false) {
+      const runningOriginal = originalInFlight.get(id);
+      if (runningOriginal) {
+        originalInFlight.delete(id);
+        runningOriginal.controller.abort(ORIGINAL_PREEMPTED);
+      }
+    }
+    const signal = opts?.signal;
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const prev = queues.get(id) ?? Promise.resolve();
     const sweep = !swept.has(id);
     swept.add(id);
     const next = prev
       .catch(() => undefined)
       .then(async () => {
+        if (signal?.aborted) throw signal.reason;
         if (sweep) {
           try {
             await appManager(id).sweepLeftovers();
@@ -3825,6 +3867,7 @@ export function createEditorSourceEditions(
             // Leftovers only cost space. They never block the operation.
           }
         }
+        if (signal?.aborted) throw signal.reason;
         return fn();
       });
     queues.set(
@@ -3834,7 +3877,21 @@ export function createEditorSourceEditions(
         () => undefined,
       ),
     );
-    return next;
+    if (!signal) return next;
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      next.then(
+        (value) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(value);
+        },
+        (error) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(error);
+        },
+      );
+    });
   }
 
   return {
@@ -3845,9 +3902,13 @@ export function createEditorSourceEditions(
     ensureTools: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
       serial(id, () => appManager(id).ensureTools(confirm)),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
-    prepare: (id: string) => serial(id, () => appManager(id).prepare()),
-    ensureReviewed: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
-      serial(id, () => appManager(id).ensureTools(confirm, true)),
+    prepare: (id: string, signal?: AbortSignal) =>
+      serial(id, () => appManager(id).prepare(signal), { signal }),
+    ensureReviewed: (
+      id: string,
+      confirm: (plan: EditorSetupPlan) => Promise<boolean>,
+      signal?: AbortSignal,
+    ) => serial(id, () => appManager(id).ensureTools(confirm, true), { signal }),
     adapt: (id: string, request: AdaptationRequest) =>
       serial(id, () => appManager(id).adapt(request)),
     // Listing reads only published state, so it never waits behind a queued build.
@@ -3934,22 +3995,41 @@ export function createEditorSourceEditions(
       // Going back only stops showing the original: the saved version is already built, so it
       // never waits behind a queued build. The switch's own checks run inside `commit`.
       if (!original) return appManager(id).viewOriginal(false, commit);
-      return serial(id, () =>
-        switches.get(id) === request
-          ? appManager(id).viewOriginal(true, commit)
-          : appManager(id).status(),
+      return serial(
+        id,
+        () =>
+          switches.get(id) === request
+            ? appManager(id).viewOriginal(true, commit)
+            : appManager(id).status(),
+        { preemptOriginal: false },
       );
     },
     ensureOriginal: (id: string) => {
       if (originalAttempts.has(id) || !resolveSpec(id)) return Promise.resolve();
-      return serial(id, async () => {
-        if (originalAttempts.has(id)) return;
-        // A refusal for disk space is tried again once there is room.
-        const attempted = await appManager(id)
-          .ensureOriginal()
-          .catch((error: unknown) => !(error instanceof BuildDiskSpaceError));
-        if (attempted) originalAttempts.add(id);
+      const existing = originalInFlight.get(id);
+      if (existing && !existing.controller.signal.aborted) return existing.promise;
+      const controller = new AbortController();
+      const promise = serial(
+        id,
+        async () => {
+          if (originalAttempts.has(id) || controller.signal.aborted) return;
+          // A refusal for disk space or preemption by user work is tried again later.
+          const attempted = await appManager(id)
+            .ensureOriginal(controller.signal)
+            .catch(
+              (error: unknown) =>
+                !(error instanceof BuildDiskSpaceError) &&
+                error !== ORIGINAL_PREEMPTED &&
+                !controller.signal.aborted,
+            );
+          if (attempted) originalAttempts.add(id);
+        },
+        { preemptOriginal: false },
+      ).finally(() => {
+        if (originalInFlight.get(id)?.controller === controller) originalInFlight.delete(id);
       });
+      originalInFlight.set(id, { controller, promise });
+      return promise;
     },
     activeDist: (id: string) => appManager(id).activeDist(),
   };
