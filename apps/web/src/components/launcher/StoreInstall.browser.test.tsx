@@ -638,7 +638,9 @@ it.each([
   ],
   ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local web build/],
   ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
-  ["Apps", /^FilmCraft (?!View app)/, null, /Use the original app/],
+  ["Apps", /^FilmCraft (?!View app)/, null, /Mods run in a local web build/],
+  ["Apps", /^SoundCraft (?!View app)/, null, /Mods run in a local web build/],
+  ["Apps", /^EffectCraft (?!View app)/, null, /Use the original app/],
 ] as const)(
   "keeps the %s listing %s free of badges and shows limits on both detail tabs",
   async (tab, name, scope, note) => {
