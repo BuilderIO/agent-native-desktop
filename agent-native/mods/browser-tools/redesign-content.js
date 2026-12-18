@@ -1163,7 +1163,7 @@
       savePreviewConfig(origin, tabId, nextConfig);
 
       const actionWord = mode === "hide" ? "Hidden " : "Restyled ";
-      showToast(actionWord + label + " (preview)", () => {
+      showToast(actionWord + label, () => {
         applyConfig(prevConfig);
         savePreviewConfig(origin, tabId, prevConfig);
       });
@@ -1218,6 +1218,8 @@
       return undefined;
     }
     if (!message.type.startsWith("an-redesign:")) return undefined;
+
+    if (message.origin && message.origin !== currentOrigin()) return undefined;
 
     let response;
     if (message.type === "an-redesign:ping") {
