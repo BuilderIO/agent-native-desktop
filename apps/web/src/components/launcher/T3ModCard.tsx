@@ -246,6 +246,7 @@ export function T3ModCard({
       onDetail={onDetail}
       appId="t3"
       appName={T3_APP_NAME}
+      grouped
       note={note}
       actionsDisabled={actionsDisabled}
       promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}

@@ -10,6 +10,7 @@ import {
   CalendarArrowUpIcon,
   CropIcon,
   DownloadIcon,
+  EyeOffIcon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -30,6 +31,7 @@ import {
   StarIcon,
   TableIcon,
   TimerIcon,
+  TypeIcon,
   WorkflowIcon,
 } from "lucide-react";
 
@@ -164,8 +166,10 @@ const ideas = new Map(
     ],
     openpencil: [
       {
-        name: msg("Canvas comments"),
-        patchSummary: msg("Tag @Claude in a design comment and get a reply in the same thread."),
+        name: msg("Agent mentions"),
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
+        ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openpencil,
       },
@@ -176,6 +180,15 @@ const ideas = new Map(
         icon: RulerIcon,
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
       },
+      {
+        name: msg("Stress test text"),
+        patchSha256: sourcePackages["openpencil-stress-test-text"].patchId,
+        patchSummary: msg(
+          "Stretch labels by 35% to see which buttons break when the design gets translated.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {
@@ -185,6 +198,15 @@ const ideas = new Map(
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
+      },
+      {
+        name: msg("Skip slides"),
+        patchSha256: sourcePackages["openslide-skip-slides"].patchId,
+        patchSummary: msg(
+          "Give the short version of a talk without deleting the technical slides from your deck.",
+        ),
+        icon: EyeOffIcon,
+        instructions: sourcePackages["openslide-skip-slides"].manifest.metadata.intent,
       },
       {
         name: msg("Rehearse slide timing"),
@@ -260,13 +282,32 @@ const ideas = new Map(
         instructions: editorPatchIntents.squoosh,
       },
       {
-        name: msg("Quality Presets"),
+        name: msg("Compression recipes"),
+        capture: "squoosh-presets" as const,
         patchSha256: sourcePackages["squoosh-presets"].patchId,
         patchSummary: msg(
-          "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+          "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
         ),
         icon: SlidersHorizontalIcon,
         instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Crop freely"),
+        patchSha256: sourcePackages["squoosh-crop-freely"].patchId,
+        patchSummary: msg(
+          "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+        ),
+        icon: CropIcon,
+        instructions: sourcePackages["squoosh-crop-freely"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Choose background"),
+        patchSha256: sourcePackages["squoosh-choose-background"].patchId,
+        patchSummary: msg(
+          "Put a transparent logo on the exact brand color before exporting a JPEG.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["squoosh-choose-background"].manifest.metadata.intent,
       },
     ],
     excalidraw: [
@@ -348,10 +389,10 @@ const ideas = new Map(
     ],
     "super-productivity": [
       {
-        name: msg("Daily Focus 3"),
+        name: msg("Today three"),
         capture: "super-productivity-focus3" as const,
         patchSummary: msg(
-          "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+          "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
         ),
         icon: StarIcon,
         instructions: editorPatchIntents["super-productivity"],

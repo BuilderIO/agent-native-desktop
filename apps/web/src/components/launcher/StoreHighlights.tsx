@@ -88,7 +88,7 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
     msg("Try dragging the handle in a long conversation."),
     msg("The width applies across views that use {appName}’s shared scrollbar style."),
   ],
-  "openpencil-comments": [
+  "openpencil-agent-mentions": [
     msg(
       "Type @Claude in a canvas comment to send the thread and selected frame to your local agent.",
     ),

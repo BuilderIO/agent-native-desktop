@@ -272,7 +272,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => detachDownloadBridge()));
     }
-    const { createSourceLauncher, sourceRequest } = yield* Effect.promise(
+    const { createSourceLauncher, sourceRequest, decodeEditionSwitch } = yield* Effect.promise(
       () => import("../../electron/SourceLauncher.ts"),
     );
     const t3Supported =
@@ -356,33 +356,29 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
             const sender = event?.sender as Electron.WebContents | undefined;
             const scope = () =>
               editionScope(Electron.webContents.getAllWebContents(), request.id!, sender?.id);
-            // The user agreed to reload a set of frames. If any opened, closed or moved by the time
-            // the version flips, switch nothing; the menu asks again over what is open now.
-            // The renderer let its views go without an answer: that switch must not happen now.
-            if (request.action === "editorViewOriginal" && request.cancel === true)
-              return await cancelEditionSwitch(request.switchId);
-            // Before asking, the renderer has every other window hold the editor's views still.
-            if (request.action === "editorViewOriginal" && request.hold === true && request.id)
+            const command = decodeEditionSwitch(request);
+            if (command?.tag === "Cancel") return await cancelEditionSwitch(command.switchId);
+            if (command?.tag === "Hold")
               return {
                 held: await holdEdition(
-                  { ...request, id: request.id },
+                  command,
                   () => Electron.webContents.getAllWebContents(),
                   editionNotice(
                     () => Electron.webContents.getAllWebContents(),
-                    request.id,
+                    command.id,
                     sender?.id,
                   ),
                   sender?.id,
                 ),
               };
-            if (request.action === "editorViewOriginal" && request.id)
+            if (command?.tag === "Commit")
               return await switchEdition(
-                { ...request, id: request.id },
+                command,
                 () => Electron.webContents.getAllWebContents(),
                 (enabled, commit) => launcher.handle({ ...request, enabled }, sender, commit),
                 async () => ({
                   ...((await launcher.handle(
-                    { action: "editorStatus", id: request.id },
+                    { action: "editorStatus", id: command.id },
                     sender,
                   )) as object),
                   frames: scope(),

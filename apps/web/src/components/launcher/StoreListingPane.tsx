@@ -5,7 +5,9 @@ import { CircleCheckIcon, XIcon } from "lucide-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { editors } from "./library";
 import { formatLauncherError } from "./launcherError";
+import { ModCard } from "./ModCard";
 import { source, type ProposedMod, type AppListing, type ReviewReceipt } from "./sourceClient";
 
 type Draft = { digest: string } & (
@@ -33,6 +35,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const [editing, setEditing] = useState(false);
   const [operation, setOperation] = useState<"submit" | "withdraw" | "edit">();
   const busy = !!operation;
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch the reviewed snapshot on mount and manual refresh, ignoring closed panes.
   useEffect(() => {
@@ -135,8 +138,13 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
     }
     setOperation(undefined);
   }
+  const checkLocal = local && receipt?.status === "pending" && !linked;
+  const canSubmit =
+    !editing &&
+    !unconfirmed &&
+    (!receipt || receipt.status === "withdrawn" || publishMod || createRepo || checkLocal);
   async function submit() {
-    if (!draft || busy) return;
+    if (!draft || busy || !canSubmit) return;
     setOperation("submit");
     setError("");
     try {
@@ -168,7 +176,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const app = draft?.kind === "app" ? draft.app : undefined;
   const state = receipt?.status;
   const editable = !!listing && !unconfirmed && (!state || state === "withdrawn");
-  const checkLocal = local && state === "pending" && !linked;
+
   return (
     <section
       aria-label={gt("Store listing")}
@@ -254,42 +262,47 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                     </Button>
                   </div>
                 </form>
-              ) : (
-                <div className="flex items-center gap-4">
-                  {app ? (
+              ) : listing ? (
+                <ModCard
+                  detailOnly
+                  name={listing.title}
+                  appName={editors.find((entry) => entry.id === id)?.name}
+                  summary={listing.summary}
+                  icon={listing.extras.icon}
+                  fallbackGallery={
+                    <ScreenshotGallery name={listing.title} images={listing.screenshots} />
+                  }
+                  action={
+                    editable && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setEditing(true)}
+                      >
+                        {gt("Edit details")}
+                      </Button>
+                    )
+                  }
+                />
+              ) : app ? (
+                <>
+                  <div className="flex items-center gap-4">
                     <img src={app.icon} alt="" className="size-16 rounded-2xl object-cover" />
-                  ) : (
-                    <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-muted text-4xl">
-                      {listing?.extras.icon}
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
-                      {app?.name ?? listing?.title}
-                    </h3>
+                    <div className="min-w-0">
+                      <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
+                        {app.name}
+                      </h3>
+                    </div>
                   </div>
-                  {editable && (
-                    <Button
-                      className="ml-auto"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => setEditing(true)}
-                    >
-                      {gt("Edit details")}
-                    </Button>
-                  )}
-                </div>
-              )}
-              {listing ? (
+                  <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
+                  <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
+                    {app.description}
+                  </p>
+                </>
+              ) : null}
+              {editing && listing && (
                 <ScreenshotGallery name={listing.title} images={listing.screenshots} />
-              ) : (
-                app && <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
-              )}
-              {!editing && (
-                <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
-                  {app?.description ?? listing?.summary}
-                </p>
               )}
               {editable && (
                 <p className="text-sm text-muted-foreground">
@@ -343,11 +356,6 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                       : gt("Your draft is private until it passes review.")
                     : null)}
               </p>
-              {workspace && state === "pending" && (
-                <p className="text-xs text-muted-foreground wrap-anywhere">
-                  {gt("Review ID {id}", { id: receipt.id })}
-                </p>
-              )}
               {receipt.repo && receipt.revision && (
                 <a
                   className="inline-block text-xs underline wrap-anywhere"
@@ -369,66 +377,81 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         </div>
       </div>
       <footer className="flex max-h-[65%] shrink-0 flex-wrap items-center justify-between gap-3 overflow-y-auto border-t px-4 py-3">
-        <div className="flex-1 text-xs text-muted-foreground">
-          {publishMod
-            ? gt(
-                "Publishing makes your mod, listing and screenshots public on GitHub and in the Store.",
-              )
-            : workspace
-              ? receipt?.repo || state === "pending"
-                ? null
-                : gt(
-                    "Only reviewers will receive this draft. Publishing on GitHub is a separate step.",
-                  )
-              : createRepo
-                ? gt(
-                    "This creates a public GitHub repository from the approved app and submits its link for Store review.",
-                  )
-                : gt("Refine in chat. Submissions go to private review.")}
+        <div className="min-w-0 flex-[1_1_16rem] space-y-1 text-xs leading-relaxed text-muted-foreground">
+          {listing ? (
+            <>
+              <p className="font-medium text-foreground">
+                {publishMod || receipt?.repo
+                  ? gt("Public on GitHub and in the Store")
+                  : gt("Only reviewers can see this submission")}
+              </p>
+              <p>
+                {gt(
+                  "{count, plural, one {Your mod, listing summary and {count} screenshot} other {Your mod, listing summary and {count} screenshots}}",
+                  { count: listing.screenshots.length },
+                )}
+              </p>
+            </>
+          ) : (
+            !workspace &&
+            (createRepo
+              ? gt(
+                  "This creates a public GitHub repository from the approved app and submits its link for Store review.",
+                )
+              : gt("Refine in chat. Submissions go to private review."))
+          )}
+          {draft && !editing && (
+            <details onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
+              <summary className="w-fit cursor-pointer text-foreground">{gt("Details")}</summary>
+              {detailsOpen && (
+                <>
+                  {listing && receipt && (
+                    <p className="mt-2 wrap-anywhere">{gt("Review ID {id}", { id: receipt.id })}</p>
+                  )}
+                  <pre className="mt-2 max-h-[min(11rem,18dvh)] overflow-auto rounded-md bg-muted p-2 whitespace-pre-wrap wrap-anywhere">
+                    {draft.kind === "mod"
+                      ? JSON.stringify(
+                          {
+                            ...draft.entry.mod,
+                            patch: undefined,
+                            listing: { ...listing, screenshots: undefined },
+                          },
+                          null,
+                          2,
+                        ) +
+                        "\n" +
+                        draft.entry.mod.patch
+                      : [
+                          app?.repo ?? gt("Saved app.json and public files"),
+                          app?.revision,
+                          app?.recipe,
+                        ]
+                          .filter(Boolean)
+                          .join("\n")}
+                  </pre>
+                </>
+              )}
+            </details>
+          )}
         </div>
-        {draft && !editing && (
-          <details className="min-w-0 max-w-full text-xs">
-            <summary className="cursor-pointer">{gt("What will be shared")}</summary>
-            <pre className="mt-2 max-h-[min(11rem,18dvh)] max-w-lg overflow-auto whitespace-pre-wrap wrap-anywhere">
-              {draft.kind === "mod"
-                ? JSON.stringify(
-                    {
-                      ...draft.entry.mod,
-                      patch: undefined,
-                      listing: { ...listing, screenshots: undefined },
-                    },
-                    null,
-                    2,
-                  ) +
-                  "\n" +
-                  draft.entry.mod.patch
-                : [app?.repo ?? gt("Saved app.json and public files"), app?.revision, app?.recipe]
-                    .filter(Boolean)
-                    .join("\n")}
-            </pre>
-          </details>
-        )}
         {(draft === null || error || (state && workspace)) && !createRepo && !checkLocal && (
           <Button variant="outline" disabled={busy} onClick={refresh}>
             {gt("Refresh")}
           </Button>
         )}
-        {draft &&
-          !editing &&
-          !unconfirmed &&
-          (!state || state === "withdrawn" || publishMod || createRepo || checkLocal) && (
-            <Button disabled={busy} onClick={() => void submit()}>
-              {operation === "submit"
-                ? gt("Submitting…")
-                : publishMod
-                  ? gt("Publish on GitHub")
-                  : createRepo
-                    ? gt("Create public GitHub repo")
-                    : checkLocal
-                      ? gt("Check review status")
-                      : gt("Submit for review")}
-            </Button>
-          )}
+        {draft && canSubmit && (
+          <Button disabled={busy} onClick={() => void submit()}>
+            {operation === "submit"
+              ? gt("Submitting…")
+              : publishMod
+                ? gt("Publish on GitHub")
+                : createRepo
+                  ? gt("Create public GitHub repo")
+                  : checkLocal
+                    ? gt("Check review status")
+                    : gt("Submit for review")}
+          </Button>
+        )}
       </footer>
     </section>
   );
