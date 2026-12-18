@@ -72,15 +72,15 @@ export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Prom
   // On a cold open the router would otherwise restore the saved collapsed sidebar.
   const layout = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);
   const tab = layout?.active;
+  const showingEditor = tab?.startsWith("editor:") && tab === `editor:${activeEditor()}`;
   if (layout && !layout.chat) visitThreadTabs(key, { ...layout, chat: true });
   if (threadSelection.current === key) {
     // Navigating to the same route skips the launcher's tab restoration.
-    if (tab && tab === `editor:${activeEditor()}`) revealEditorChat();
+    if (showingEditor) revealEditorChat();
     else if (tab) restoreThreadTab(key, tab, true);
   } else {
     if (
-      tab &&
-      tab === `editor:${activeEditor()}` &&
+      showingEditor &&
       chatTabsFor(useChatSidebarTabs.getState().groups, threadSelection.current).includes(key)
     )
       revealEditorChat();
