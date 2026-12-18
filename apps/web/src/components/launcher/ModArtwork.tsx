@@ -1,3 +1,4 @@
+import { staticEditorListings } from "./developerToolsCatalog";
 import compareResults from "../../../../../agent-native/mods/dbeaver/dbeaver-compare-results/mod.json";
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
@@ -68,6 +69,7 @@ function asset(manifest: { app: string; id: string }, path: string) {
 }
 
 const summaries = new Map([
+  ...staticEditorListings.map((m) => [m.promoId, m.summary] as const),
   [
     "excalidraw-slides",
     msg("Use the arrow keys to move between frames and Esc to return to your canvas."),
@@ -151,6 +153,16 @@ const summaries = new Map([
   ],
   ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
   ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
+  ["materialcraft-find-dead-ends", msg("Jump to branches that never reach a material output.")],
+  [
+    "materialcraft-trace-impact",
+    msg("See the shortest path from a selected node to each output it affects."),
+  ],
+  ["effectcraft-find-gaps", msg("Jump to frames in the work area with no enabled visual layer.")],
+  [
+    "effectcraft-find-busy-frames",
+    msg("Jump to the busiest spans and see which visible layers overlap."),
+  ],
   [
     "designcraft-size-cover",
     msg("Calculate the spine, folds and full cover size for a perfect-bound book."),
@@ -546,6 +558,7 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.promoId] as const),
   ["immich:library-shortcuts", "immich-library-shortcuts"],
   ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
   ["immich:selection-focus", "immich-selection-focus"],

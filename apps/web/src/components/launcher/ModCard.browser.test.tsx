@@ -102,6 +102,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "designcraft-weigh-copies",
     "cadcraft-total-paths",
     "cadcraft-group-circles",
+    "materialcraft-find-dead-ends",
+    "materialcraft-trace-impact",
+    "effectcraft-find-gaps",
+    "effectcraft-find-busy-frames",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "solidcraft-check-bed-fit",
@@ -155,6 +159,16 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("designcraft-weigh-copies")).toEqual(galleryImages("designcraft-weigh-copies"));
   expect(modImages("cadcraft-total-paths")).toEqual(galleryImages("cadcraft-total-paths"));
   expect(modImages("cadcraft-group-circles")).toEqual(galleryImages("cadcraft-group-circles"));
+  expect(modImages("materialcraft-find-dead-ends")).toEqual(
+    galleryImages("materialcraft-find-dead-ends"),
+  );
+  expect(modImages("materialcraft-trace-impact")).toEqual(
+    galleryImages("materialcraft-trace-impact"),
+  );
+  expect(modImages("effectcraft-find-gaps")).toEqual(galleryImages("effectcraft-find-gaps"));
+  expect(modImages("effectcraft-find-busy-frames")).toEqual(
+    galleryImages("effectcraft-find-busy-frames"),
+  );
   expect(modImages("gridcraft-unpivot-columns")).toEqual(
     galleryImages("gridcraft-unpivot-columns"),
   );
@@ -368,4 +382,28 @@ it("keeps installed mods compact and puts sidebar actions below the title", asyn
       path: `test-results/sidebar-${width}.png`,
     });
   }
+});
+
+it("loads two distinct 16:10 previews for each local diagram and writing command", async () => {
+  const seen = new Set<string>();
+  for (const id of [
+    "drawdb:copy-join",
+    "drawdb:find-unindexed-keys",
+    "stackedit:paste-table",
+    "stackedit:check-anchors",
+    "mermaid:rename-node",
+    "mermaid:number-edges",
+  ]) {
+    const images = modImages(id);
+    expect(images, id).toHaveLength(2);
+    for (const url of images) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      expect(image.naturalWidth * 10).toBe(image.naturalHeight * 16);
+      expect(image.naturalWidth).toBeGreaterThanOrEqual(1280);
+      seen.add(url);
+    }
+  }
+  expect(seen.size).toBe(12);
 });

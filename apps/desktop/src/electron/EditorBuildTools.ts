@@ -974,7 +974,7 @@ export function createEditorBuildTools(
     const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen"> = [];
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
-    if (!trunk) missing.push("trunk");
+    if (spec.id !== "effectcraft" && !trunk) missing.push("trunk");
     if (!bindgen) missing.push("wasm-bindgen");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
@@ -1023,7 +1023,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "trunk" | "cargo" | "node" | "yarn" | "bun" | "npm" | "pnpm",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -1169,12 +1169,12 @@ export function createEditorBuildTools(
       findTrunk(),
       findWasmBindgen(spec.wasmBindgen),
     ]);
-    if (!rust || !trunk || !bindgen) {
+    if (!rust || (program === "trunk" && !trunk) || !bindgen) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
     const path = [
       NodePath.dirname(bindgen),
-      NodePath.dirname(trunk),
+      program === "trunk" && trunk && NodePath.dirname(trunk),
       NodePath.dirname(rust.rustc),
       NodePath.dirname(git),
       env.PATH,
@@ -1182,7 +1182,7 @@ export function createEditorBuildTools(
       .filter(Boolean)
       .join(NodePath.delimiter);
     return {
-      program: trunk,
+      program: program === "cargo" ? rust.cargo : trunk!,
       env: {
         ...env,
         PATH: path,

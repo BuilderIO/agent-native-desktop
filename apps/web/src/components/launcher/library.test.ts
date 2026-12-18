@@ -425,7 +425,7 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
   vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
   const library = await import("./library");
   const byId = (id: string) => library.editors.find((app) => app.id === id)!;
-  for (const id of ["drawdb", "worldmonitor", "markmap", "fontcraft", "skyline"]) {
+  for (const id of ["worldmonitor", "markmap", "fontcraft", "skyline"]) {
     expect(library.canGet(byId(id))).toBe(false);
     await library.acquire(byId(id), "get");
   }
@@ -1703,7 +1703,7 @@ it("still cancels a Get against its Remove, and a reload ends an update's hold",
 it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({}));
-  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source });
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source, macToolsSupported: false });
   const library = await import("./library");
   const jspaint = library.editors.find((app) => app.id === "jspaint")!;
   expect(jspaint.web).toBeUndefined();

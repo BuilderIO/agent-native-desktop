@@ -1,4 +1,4 @@
-import { immichModListings } from "./developerToolsCatalog";
+import { immichModListings, staticEditorListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
@@ -106,6 +106,30 @@ const picks = [
     appId: "cadcraft",
     name: msg("Group circles"),
     search: "group circles diameter drill hole schedule radius centers count layers",
+  },
+  {
+    id: "materialcraft-find-dead-ends",
+    appId: "materialcraft",
+    name: msg("Find dead ends"),
+    search: "find dead ends unused nodes disconnected graph branches outputs",
+  },
+  {
+    id: "materialcraft-trace-impact",
+    appId: "materialcraft",
+    name: msg("Trace impact"),
+    search: "trace impact connections downstream dependency paths graph outputs",
+  },
+  {
+    id: "effectcraft-find-gaps",
+    appId: "effectcraft",
+    name: msg("Find gaps"),
+    search: "find gaps uncovered frames empty timeline work area duration",
+  },
+  {
+    id: "effectcraft-find-busy-frames",
+    appId: "effectcraft",
+    name: msg("Find busy frames"),
+    search: "find busy frames concurrent layers overlap peak timeline work area",
   },
   {
     id: "gridcraft-unpivot-columns",
@@ -454,6 +478,11 @@ const picks = [
     name: msg("Check anchors"),
     search: "check anchors",
   },
+  ...staticEditorListings.map((mod) => ({
+    ...mod,
+    id: mod.promoId,
+    listingId: mod.appId + ":" + mod.id,
+  })),
   {
     id: "open-webui-compare-answers",
     listingId: "open-webui:compare-answers",

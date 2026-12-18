@@ -13,6 +13,9 @@ export interface LocalWebModListing {
   readonly id: string;
   readonly appId:
     | DeveloperToolId
+    | "drawdb"
+    | "stackedit"
+    | "mermaid"
     | "comfyui"
     | "memos"
     | "plannotator"
@@ -70,8 +73,68 @@ export const immichModListings = [
   },
 ] as const;
 
+export const staticEditorListings = [
+  {
+    id: "copy-join",
+    appId: "drawdb",
+    promoId: "drawdb-copy-join",
+    name: msg("Copy join"),
+    summary: msg(
+      "Select two tables and choose Edit > Copy join to preview SQL through their foreign keys.",
+    ),
+    search: "sql join query foreign key shortest path related tables",
+  },
+  {
+    id: "find-unindexed-keys",
+    appId: "drawdb",
+    promoId: "drawdb-find-unindexed-keys",
+    name: msg("Find unindexed keys"),
+    summary: msg(
+      "Open Problems to find foreign keys missing an index that starts with the same columns in order.",
+    ),
+    search: "missing index composite foreign key leading column database performance",
+  },
+  {
+    id: "paste-table",
+    appId: "stackedit",
+    promoId: "stackedit-paste-table",
+    name: msg("Paste table"),
+    summary: msg("Paste a range of spreadsheet cells into the editor to make a Markdown table."),
+    search: "excel tsv spreadsheet google sheets rows columns markdown table",
+  },
+  {
+    id: "check-anchors",
+    appId: "stackedit",
+    promoId: "stackedit-check-anchors",
+    name: msg("Check anchors"),
+    summary: msg(
+      "Right-click a heading link in the preview to find broken links and jump to their Markdown.",
+    ),
+    search: "broken links markdown headings anchors jump",
+  },
+  {
+    id: "rename-node",
+    appId: "mermaid",
+    promoId: "mermaid-rename-node",
+    name: msg("Rename node"),
+    summary: msg("Right-click a node ID in Code to rename its references without changing labels."),
+    search: "refactor rename flowchart id references keep labels",
+  },
+  {
+    id: "number-edges",
+    appId: "mermaid",
+    promoId: "mermaid-number-edges",
+    name: msg("Number edges"),
+    summary: msg(
+      "Right-click the preview to see linkStyle numbers. Pick one to jump to its source, then press Escape to return.",
+    ),
+    search: "linkStyle edge numbers indices chain jump connector arrows",
+  },
+] as const;
+
 export const localWebModListings: readonly LocalWebModListing[] = [
   ...immichModListings,
+  ...staticEditorListings,
   {
     id: "check-overlaps",
     appId: "plannotator",
