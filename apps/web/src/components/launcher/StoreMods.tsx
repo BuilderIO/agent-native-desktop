@@ -1,6 +1,7 @@
 import { useStoreGet } from "./storeGet";
 import { rankListingMods, STORE_NATIVE_MOD_APPS } from "./storeCatalogSearch";
 import { useRouter } from "@tanstack/react-router";
+import { storePalettes, type StorePalette } from "./storePalette";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
@@ -159,10 +160,12 @@ export function featuredT3Mods(
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
 export function StoreListings({
+  adjacent,
   children,
   shuffle,
 }: {
   children: ReactNode;
+  adjacent: readonly StorePalette[];
   shuffle: <T>(items: readonly T[]) => readonly T[];
 }) {
   const { catalog, reviewed, failed } = useSourceCatalog(hasT3);
@@ -189,6 +192,10 @@ export function StoreListings({
     const timer = window.setTimeout(() => setAppsFirst(true), 500);
     return () => window.clearTimeout(timer);
   }, [loading]);
+  const colors = storePalettes(
+    picks.slice(0, 2).map(({ kind }) => kind),
+    adjacent,
+  );
   const cards = picks.map(({ mod, kind }, index) => (
     <div key={mod.name + mod.patch} className="@container">
       <T3ModCard
@@ -203,6 +210,7 @@ export function StoreListings({
         kind={kind}
         mod={mod}
         featured={index < 2}
+        palette={colors[index]}
         installed={false}
         onSelect={() => void reviewed.install([reviewedT3Id(mod)])}
       />

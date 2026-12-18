@@ -1,4 +1,4 @@
-import { useStoreGet } from "./storeGet";
+import { storePalettes, type StorePalette } from "./storePalette";
 import { cn } from "~/lib/utils";
 import { StoreTitle } from "./StoreTitle";
 import { useGT, useMessages } from "gt-react";
@@ -7,6 +7,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
 import { modLink } from "./storeLinks";
+import { useStoreGet } from "./storeGet";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
 import { ModDetailOpen } from "./ModManageMenu";
 import { ReviewedProgress } from "./ReviewedProgress";
@@ -46,6 +47,7 @@ type ModCardProps = {
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
   actionsDisabled?: boolean | undefined;
   promoId?: string | undefined;
+  palette?: StorePalette | undefined;
   detailOnly?: boolean;
   error?: string | undefined;
   feedback?: ReactNode;
@@ -290,13 +292,19 @@ export function ModCard(props: ModCardProps) {
     return detail && host ? createPortal(body, host) : body;
   }
   if (images[0] && isPromoTile({ ...props, promoId })) {
+    const palette = props.palette ?? storePalettes([promoId!])[0]!;
     return (
       <article
         aria-label={name}
         data-mod-card={promoId}
         className="@container flex h-full min-w-0 flex-col"
       >
-        <div className={styles.cover} data-mod={promoId}>
+        <div
+          className={styles.cover}
+          data-mod={promoId}
+          data-palette={palette.family}
+          style={palette.style}
+        >
           <div className={styles.modFeature}>
             {icon}
             <button
