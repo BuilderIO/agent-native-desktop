@@ -527,14 +527,27 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     return reply;
   }
 
+  // Removing the old downloaded copy must leave today's source edition,
+  // settings, bridge and user workspace untouched.
+  async function removeLegacy(): Promise<AppFlowyStatus> {
+    return serialize(async () => {
+      if ((await runningPid()) !== undefined) throw new Error("Quit AppFlowy before removing it.");
+      if ((await readAppMetadata(managedAppPath))?.bundleId !== APPFLOWY_RELEASE.bundleId)
+        throw new Error("The old AppFlowy installation changed.");
+      await NodeFSP.rm(managedAppPath, { recursive: true });
+      signatureCache.clear();
+      return statusImpl();
+    });
+  }
+
   async function remove(): Promise<AppFlowyStatus> {
     return serialize(async () => {
       if ((await runningPid()) !== undefined) throw new Error("Quit AppFlowy before removing it.");
       // The profile home holds the user's own pages; only the app and its wiring go. Preferences are
       // never touched, whatever the saved state says.
-      await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(statePath, { force: true }).catch(() => {});
+      await NodeFSP.rm(runtimeDir, { recursive: true, force: true });
+      await NodeFSP.rm(managedAppPath, { recursive: true, force: true });
+      await NodeFSP.rm(statePath, { force: true });
       signatureCache.clear();
       return statusImpl();
     });
@@ -548,6 +561,7 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     setMarkdown,
     action,
     remove,
+    removeLegacy,
     homeDir,
     runningPid,
     /** Changes when a setting that AppFlowy reads only at start changes. */
