@@ -670,6 +670,68 @@ describe("Pi MCP tool exposure", () => {
     assert.equal(bridge.requests.at(-1)?.method, "tools/call");
   });
 
+  it.each(["agent_native_app_get", "app_install_mod"])(
+    "exposes only the requested Store tool on Ollama and keeps approval for %s",
+    async (tool) => {
+      const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-install-"));
+      try {
+        const workspaceAppsFile = NodePath.join(directory, "apps.txt");
+        const bridge = await loadMcpBridge({
+          modern: true,
+          runtimeMode: "approval-required",
+          toolSearchAvailable: true,
+          activatesOnRegistration: true,
+          workspaceAppsFile,
+          extraTools: ["agent_native_app_get", "app_install_mod", "agent_native_app_tools"].map(
+            (name) => ({ name, description: name }),
+          ),
+        });
+        const ctx = {
+          model: { api: "openai-completions", provider: "ollama" },
+          ui: { notify: assert.fail },
+        };
+        const start = bridge.handlers.get("before_agent_start")!;
+        const call = bridge.handlers.get("tool_call") as unknown as (
+          event: { toolName: string; input: unknown },
+          ctx: { ui: { confirm: () => Promise<boolean> } },
+        ) => Promise<{ block: boolean; reason: string } | undefined>;
+        const name = "mcp__t3-code__" + tool;
+        const args =
+          tool === "app_install_mod"
+            ? { app: "canvas", mods: ["notes"] }
+            : { app: "canvas", action: "get" };
+        const gate = (toolName: string, allow: boolean) =>
+          call({ toolName, input: args }, { ui: { confirm: async () => allow } });
+        await bridge.handlers.get("session_start")!({ systemPrompt: "" }, ctx);
+        const original = bridge.declaredTools();
+        assert.notInclude(original, name);
+        await NodeFSP.writeFile(workspaceAppsFile, "<store_install>" + tool + "</store_install>");
+        const prompt = await start({ systemPrompt: "" }, ctx);
+        assert.include(prompt!.systemPrompt, name);
+        assert.sameMembers(bridge.declaredTools(), [...original, name]);
+        const lookup = "mcp__t3-code__agent_native_app_tools";
+        assert.include((await gate(lookup, true))!.reason, name);
+        assert.isUndefined(await gate(lookup, true));
+        assert.isTrue((await gate(name, false))?.block);
+        assert.notEqual(bridge.requests.at(-1)?.method, "tools/call");
+        await start({ systemPrompt: "" }, ctx);
+        assert.isUndefined(await gate(name, true));
+        await bridge.callModelTool(tool, args);
+        assert.deepInclude(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
+          name: tool,
+          arguments: args,
+        });
+        assert.isUndefined(await gate(lookup, true));
+        await NodeFSP.writeFile(workspaceAppsFile, "");
+        await start({ systemPrompt: "" }, ctx);
+        assert.sameMembers(bridge.declaredTools(), original);
+        assert.isTrue((await bridge.callModelTool(tool, args)).isError);
+      } finally {
+        await NodeFSP.rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.each([true, false])(
     "keeps workspace tools direct on Ollama with built-in search %s",
     async (toolSearchAvailable) => {
@@ -1066,6 +1128,52 @@ describe("Pi tool discovery permissions", () => {
     assert.equal(details[1], details[0]);
     assert.equal(details[2], JSON.stringify(write, null, 2));
     assert.equal(details[3], raw);
+  });
+
+  it("names each supervised mod from the actual request and preserves raw details and denial", async () => {
+    const bridge = await loadMcpBridge({
+      modern: true,
+      runtimeMode: "approval-required",
+      extraTools: [{ name: "app_install_mod", description: "Install mods." }],
+    });
+    const hook = bridge.handlers.get("tool_call") as unknown as (
+      event: { toolName: string; input: unknown },
+      ctx: { ui: { confirm: (title: string, detail: string) => Promise<boolean> } },
+    ) => Promise<{ block: boolean } | undefined>;
+    const ask = async (input: unknown) => {
+      let prompt = "";
+      const result = await hook(
+        { toolName: "mcp__t3-code__app_install_mod", input },
+        {
+          ui: {
+            confirm: async (_, detail) => {
+              prompt = detail;
+              return false;
+            },
+          },
+        },
+      );
+      assert.isTrue(result?.block);
+      return prompt;
+    };
+    for (const id of ["check-anchors", "check-overlaps"]) {
+      const input = { mods: [id], app: "plannotator" };
+      assert.equal(
+        await ask(input),
+        "Install Check " + id.slice(6) + " in Plannotator.\n\n" + JSON.stringify(input, null, 2),
+      );
+    }
+    const other = { app: "canvas", mods: ["canvas:grid"] };
+    assert.equal(await ask(other), "Install Grid in Canvas.\n\n" + JSON.stringify(other, null, 2));
+    for (const input of [
+      { ...other, mods: ["foreign:grid"] },
+      { ...other, mods: ["grid", "notes"] },
+      { ...other, other: true },
+    ]) {
+      assert.equal(await ask(input), JSON.stringify(input, null, 2));
+    }
+    bridge.setBridgeSourcePath("/user/replacement.ts");
+    assert.equal(await ask(other), JSON.stringify(other, null, 2));
   });
 
   it("summarizes Agent-Native canvas and editor approvals in plain language while preserving sha256 keys", async () => {

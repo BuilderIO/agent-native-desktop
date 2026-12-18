@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { MessageSquareIcon } from "lucide-react";
 import { MenuItem } from "../ui/menu";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -17,7 +18,13 @@ export function BackgroundChat({
     if (!(await openBackgroundAction(target, router).catch(() => false)))
       toastManager.add({ type: "error", title: gt("Couldn’t open this chat.") });
   }
-  if (menu) return <MenuItem onClick={() => void open()}>{gt("Open chat")}</MenuItem>;
+  if (menu)
+    return (
+      <MenuItem onClick={() => void open()}>
+        <MessageSquareIcon />
+        {gt("Open chat")}
+      </MenuItem>
+    );
   return (
     <Button variant="outline" size="sm" onClick={() => void open()}>
       {target.action === "restore" ? gt("View restore chat") : gt("Open chat")}

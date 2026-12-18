@@ -19,6 +19,8 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
+import { modContext } from "~/lib/appViewContext";
+import { matchesInstallRun } from "./installSession";
 import { InstallStatus } from "./InstallStatus";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
@@ -28,7 +30,15 @@ import { AppGet } from "./AppGet";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { claimModTool } from "./modInstall";
 import { resolveModInstallThread } from "./modInstallProgress";
-import { editors, activeEditor, setEditor, useLibrary, clearError, acquireForMod } from "./library";
+import {
+  editors,
+  closeEditor,
+  activeEditor,
+  setEditor,
+  useLibrary,
+  clearError,
+  acquireForMod,
+} from "./library";
 
 const ensure = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -63,15 +73,22 @@ function makeTurn() {
   return Atom.make({
     projection: {
       runs: [] as { id?: string; userMessageId: string; status: string; queueHeld?: boolean }[],
+      turnItems: [] as { runId: string; type: string; toolName?: string }[],
     },
   });
 }
 const nextThread = () => ({ environmentId: local, threadId: ThreadId.make("install-" + ++active) });
-function end(threadId: string, status = "completed") {
+function end(threadId: string, status = "completed", tools: string[] = []) {
   const turn = sendTurn.mock.calls.findLast(([ref]) => ref.threadId === threadId)!;
   if (!controls.has(threadId)) controls.set(threadId, makeTurn());
   appAtomRegistry.set(controls.get(threadId)!, {
-    projection: { runs: [{ userMessageId: turn[3].messageId, status }] },
+    projection: {
+      runs: [{ id: "run", userMessageId: turn[3].messageId, status }],
+      turnItems: [
+        ...tools.map((toolName) => ({ runId: "run", type: "dynamic_tool", toolName })),
+        { runId: "run", type: "assistant_message" },
+      ],
+    },
   });
 }
 function setupAgent() {
@@ -309,7 +326,11 @@ it("finishes only the requested Get from its own chat after switching, preservin
       editors.find((a) => a.id === "opendaw")!,
       new AbortController().signal,
     );
-    expect(await background(thread)).toMatchObject({ status: "superseded" });
+    expect(await background(thread)).toMatchObject({
+      status: "superseded",
+      installed: true,
+      background: true,
+    });
     end(thread.threadId);
     expect(await prerequisite).toBe(true);
     expect(await background(thread)).toMatchObject({ status: "unavailable" });
@@ -386,6 +407,17 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
   completeConnectAi("chatgpt", model);
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  appAtomRegistry.set(controls.get(thread.threadId)!, {
+    projection: {
+      runs: [
+        { id: "old", status: "running", userMessageId: sendTurn.mock.calls[0]![3].messageId },
+        { id: "current", status: "running", userMessageId: sendTurn.mock.calls[1]![3].messageId },
+      ],
+      turnItems: [],
+    },
+  });
+  expect(await matchesInstallRun(thread, "old")).toBe(false);
+  expect(await matchesInstallRun(thread, "current")).toBe(true);
   expect(createThread).toHaveBeenCalledOnce();
   expect(source).not.toHaveBeenCalled();
   source.mockResolvedValue({ saved: true });
@@ -395,6 +427,57 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   expect(source).toHaveBeenCalledOnce();
   expect(drafts.getComposerDraft(thread)?.prompt).toBe("Keep my notes");
   drafts.setPrompt(thread, "");
+});
+
+it("keeps a missing foreground guest distinct from an intentional background install", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  source.mockResolvedValue({ saved: true, version: "1" });
+  // The install conversation stays selected, but no launcher guest slot is mounted.
+  await using screen = await render(<View id="pireel" />);
+  await screen.getByRole("button", { name: "Get Pireel" }).click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  try {
+    const result = await acquireFromChat(thread, "pireel", "get", () => true);
+    expect(activeEditor()).toBe("pireel");
+    expect(result).toMatchObject({ status: "superseded", installed: true });
+    expect(result).not.toHaveProperty("background");
+  } finally {
+    end(thread.threadId);
+    closeEditor("pireel");
+  }
+});
+
+it("rejects stale Store calls after restart while allowing a later ordinary turn", async () => {
+  const thread = nextThread();
+  const messages = [
+    {
+      id: "selection",
+      role: "user",
+      runId: "store",
+      context: { records: [modContext("Art", "Get Art", "art")] },
+    },
+    { id: "followup", role: "user", runId: "ordinary" },
+  ];
+  const detail = Atom.make({
+    projection: {
+      runs: [
+        ...messages.map(({ id, runId }) => ({ id: runId, userMessageId: id, status: "running" })),
+        { id: "unloaded", userMessageId: "missing", status: "running" },
+        { id: "ended", userMessageId: "followup", status: "cancelled" },
+      ],
+      messages,
+    },
+  });
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(detail as never);
+  expect(await matchesInstallRun(thread, "store")).toBe(false);
+  expect(await matchesInstallRun(thread, undefined)).toBe(false);
+  expect(await matchesInstallRun(thread, "unloaded")).toBe(false);
+  expect(await matchesInstallRun(thread, "ended")).toBe(false);
+  expect(await matchesInstallRun(thread, "ordinary")).toBe(true);
 });
 
 it("aborts an already claimed tool when Stop targets that run, without handing it off again", async () => {
@@ -414,8 +497,17 @@ it("aborts an already claimed tool when Stop targets that run, without handing i
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   const messageId = sendTurn.mock.calls[0]![3].messageId;
   appAtomRegistry.set(controls.get(thread.threadId)!, {
-    projection: { runs: [{ id: "owned", userMessageId: messageId, status: "running" }] },
+    projection: {
+      runs: [
+        { id: "unrelated", userMessageId: "regular-chat", status: "running" },
+        { id: "owned", userMessageId: messageId, status: "running" },
+      ],
+      turnItems: [],
+    },
   });
+  expect(await matchesInstallRun(thread, "unrelated")).toBe(false);
+  expect(await matchesInstallRun(thread, undefined)).toBe(false);
+  expect(await matchesInstallRun(thread, "owned")).toBe(true);
   const tool = acquireFromChat(thread, "opendaw", "get", () => false);
   expect(resume).toHaveBeenCalledOnce();
   appAtomRegistry.set(shell, {
@@ -430,6 +522,7 @@ it("aborts an already claimed tool when Stop targets that run, without handing i
   expect(await done).toBe(false);
   expect(handle.signal.aborted).toBe(true);
   expect(cancel).toHaveBeenCalledOnce();
+  expect(await matchesInstallRun(thread, "owned")).toBe(false);
   expect(await acquireFromChat(thread, "opendaw", "get", () => true)).toMatchObject({
     status: "unavailable",
   });
@@ -496,6 +589,7 @@ it("keeps the selected app and draft through provider settings, resuming once on
     expect(ensure).not.toHaveBeenCalled();
     expect(await acquireFromChat(thread, "vectorcraft", "get", () => false)).toMatchObject({
       status: "superseded",
+      installed: true,
     });
     end(thread.threadId);
     await vi.waitFor(() =>
@@ -600,6 +694,10 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   });
   const result = app.run(resume);
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
+  expect(instructions).toContain("Briefly tell the user");
+  expect(instructions).toContain("More selections are queued");
+  expect(instructions).not.toContain("Suggest two concrete ideas");
   expect((await acquireFromChat(thread, "opendaw", "get", () => false)).status).toBe("failed");
   end(thread.threadId);
   await result;
@@ -641,7 +739,9 @@ it.each([true, false])(
     };
     const user = { id: "user", userMessageId: "question", status: "queued", queueHeld: true };
     const subscriptions = vi.spyOn(appAtomRegistry, "subscribe");
-    appAtomRegistry.set(detail, { projection: { runs: held ? [stopped, user] : [stopped] } });
+    appAtomRegistry.set(detail, {
+      projection: { turnItems: [], runs: held ? [stopped, user] : [stopped] },
+    });
     expect(await a).toBe(false);
     expect(first.signal.aborted).toBe(true);
     expect(next.signal.aborted).toBe(false);
@@ -652,7 +752,10 @@ it.each([true, false])(
       expect(sendTurn).toHaveBeenCalledOnce();
       expect(claimInstallMod(thread, "excalidraw", "b")).toBe(false);
       appAtomRegistry.set(detail, {
-        projection: { runs: [stopped, { ...user, status: "completed", queueHeld: false }] },
+        projection: {
+          turnItems: [],
+          runs: [stopped, { ...user, status: "completed", queueHeld: false }],
+        },
       });
     }
     await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
@@ -663,7 +766,7 @@ it.each([true, false])(
     const shell = Atom.make({ source: { activeRunId: "user" } });
     vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(shell as never);
     appAtomRegistry.set(detail, {
-      projection: { runs: [{ ...user, status: "running", queueHeld: false }] },
+      projection: { turnItems: [], runs: [{ ...user, status: "running", queueHeld: false }] },
     });
     expect(isInstallThread(thread)).toBe(false);
     expect(claimInstallMod(thread, "excalidraw", "b")).toBe(false);
@@ -671,24 +774,36 @@ it.each([true, false])(
   },
 );
 
-it("reveals an editor sidebar selection when its conversation is already selected", async () => {
-  using _agent = setupAgent();
-  await using screen = await render(<div />);
-  const thread = nextThread();
-  threadSelection.current = local + ":" + thread.threadId;
-  createThread.mockResolvedValueOnce(thread);
-  const mod = startAppInstall("squoosh", () => true, {
-    router: screen.router,
-    fromEditor: true,
-    modId: "crop",
-  });
-  try {
-    await mod.thread;
-    expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread);
-  } finally {
-    mod.cancel();
-  }
-});
+it.each(["current", "sibling", "app"])(
+  "keeps the selected route and focus during a background Get (%s)",
+  async (kind) => {
+    using _agent = setupAgent();
+    await using screen = await render(<input aria-label="Search mods" />);
+    const thread = nextThread();
+    const key = scopedThreadKey(thread);
+    const original = kind === "current" ? key : "local:original";
+    threadSelection.current = original;
+    createThread.mockResolvedValueOnce(thread);
+    const search = screen.getByRole("textbox", { name: "Search mods" });
+    await search.fill("Keep this search");
+    const route = screen.router!.state.location;
+    const mod = startAppInstall("squoosh", () => true, {
+      router: screen.router,
+      fromEditor: kind !== "app",
+      ...(kind !== "app" && { modId: "crop" }),
+    });
+    try {
+      expect(await mod.thread).toEqual(thread);
+      expect(openModChat).not.toHaveBeenCalled();
+      expect(threadSelection.current).toBe(original);
+      expect(screen.router!.state.location).toBe(route);
+      await expect.element(search).toHaveFocus();
+      await expect.element(search).toHaveValue("Keep this search");
+    } finally {
+      mod.cancel();
+    }
+  },
+);
 
 it.each(["absent", "closed", "empty", "other"])(
   "records a background Ghostty install without opening a guest or restoring a closed tab (%s)",
@@ -791,7 +906,7 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
       expect(ref).toEqual(thread);
       const run = { id, userMessageId: options.messageId, status: "running" };
       const detail = controls.get(thread.threadId)!;
-      appAtomRegistry.set(detail, { projection: { runs: [run] } });
+      appAtomRegistry.set(detail, { projection: { turnItems: [], runs: [run] } });
       const claim = (target: string) =>
         claimModTool(thread, {
           operation: "appControl",
@@ -801,7 +916,9 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
         });
       expect(await claim("compare-syntax")).toMatchObject({ status: "unavailable" });
       expect(await claim(id)).toMatchObject({ status: "ok" });
-      appAtomRegistry.set(detail, { projection: { runs: [{ ...run, status: "completed" }] } });
+      appAtomRegistry.set(detail, {
+        projection: { turnItems: [], runs: [{ ...run, status: "completed" }] },
+      });
     }
     await expect.element(search).toHaveFocus();
     await expect.element(search).toHaveValue("Zed");
@@ -824,3 +941,70 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
     closeConnectAi();
   }
 });
+
+it.each(["app", "mod", "missed twice", "declined", "stopped"])(
+  "corrects an unclaimed Store selection once, preserving approval and Stop (%s)",
+  async (scenario) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const mod = scenario === "mod";
+    const tool = mod ? "app_install_mod" : "agent_native_app_get";
+    const handle = startAppInstall(
+      "opendaw",
+      () => true,
+      mod ? { modId: "notes", name: "Notes" } : {},
+    );
+    const resume = vi.fn().mockResolvedValue({ status: "superseded", detail: "openDAW" });
+    const result = handle.run(mod ? undefined : resume);
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    const payload = sendTurn.mock.calls[0]![2].records[0].payload;
+    expect(payload.installTool).toBe(tool);
+    expect(payload.instructions).toContain("After verified success");
+    expect(payload.instructions).toContain("Suggest two concrete ideas");
+    const stopped = scenario === "stopped";
+    end(
+      thread.threadId,
+      stopped ? "interrupted" : "completed",
+      scenario === "declined"
+        ? ["mcp__t3-code__agent_native_app_get"]
+        : mod
+          ? []
+          : ["mcp__t3-code__agent_native_app_tools"],
+    );
+    if (stopped || scenario === "declined") {
+      expect(await result).toBe(false);
+      expect(sendTurn).toHaveBeenCalledOnce();
+      expect(resume).not.toHaveBeenCalled();
+      handle.cancel();
+      return;
+    }
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    expect(resume).not.toHaveBeenCalled();
+    const [ref, , context] = sendTurn.mock.calls[1]!;
+    expect(ref).toEqual(thread);
+    expect(context.records[0].payload.instructions).toContain(
+      tool +
+        " " +
+        JSON.stringify(
+          mod ? { app: "opendaw", mods: ["notes"] } : { app: "opendaw", action: "get" },
+        ),
+    );
+    if (mod) {
+      expect(claimInstallMod(thread, "opendaw", "other")).toBe(false);
+      expect(claimInstallMod(thread, "opendaw", "notes")).toBe(true);
+      expect(claimInstallMod(thread, "opendaw", "notes")).toBe(false);
+    } else if (scenario === "app") {
+      const claim = () => acquireFromChat(thread, "opendaw", "get", () => false);
+      expect((await claim()).status).toBe("superseded");
+      expect((await claim()).status).toBe("unavailable");
+      expect(resume).toHaveBeenCalledOnce();
+    }
+    end(thread.threadId);
+    const taken = await result;
+    expect(taken).toBe(scenario !== "missed twice");
+    expect(createThread).toHaveBeenCalledOnce();
+    expect(sendTurn).toHaveBeenCalledTimes(2);
+    handle.finish(taken ? "installed" : "unverified");
+  },
+);
