@@ -230,6 +230,23 @@ const ideas = new Map(
         instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
       },
     ],
+    pireel: [
+      {
+        name: msg("Import captions"),
+        patchSummary: msg("Bring an SRT file onto the timeline as editable captions."),
+        icon: TypeIcon,
+        instructions: editorPatchIntents.pireel,
+      },
+      {
+        name: msg("Find and replace"),
+        patchSha256: sourcePackages["pireel-correct-all"].patchId,
+        patchSummary: msg(
+          "Correct a name or phrase across captions without changing their timing.",
+        ),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["pireel-correct-all"].manifest.metadata.intent,
+      },
+    ],
     openpencil: [
       {
         name: msg("Agent mentions"),

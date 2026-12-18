@@ -115,6 +115,11 @@ const summaries = new Map([
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
   ],
+  ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
+  [
+    "pireel-correct-all",
+    msg("Correct a name or phrase across captions without changing their timing."),
+  ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
     "squoosh-crop-freely",
@@ -338,6 +343,7 @@ const nativeKeys = new Map([
   ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],
+  ["pireel", "pireel-import-captions"],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:copy-mermaid", copyMermaid.id],

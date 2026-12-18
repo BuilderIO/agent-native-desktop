@@ -122,6 +122,8 @@ it("round-trips public mod aliases and nested details", () => {
     "excalidraw-dark",
     "last-project",
     "opendaw-strip-silence",
+    "pireel-import-captions",
+    "pireel-correct-all",
     "openpencil-agent-mentions",
     "opencode-review",
     "photocraft-darkroom",

@@ -1,3 +1,5 @@
+import pireelImport from "../mods/pireel/pireel-import-captions/mod.json" with { type: "json" };
+import pireelCorrect from "../mods/pireel/pireel-correct-all/mod.json" with { type: "json" };
 import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
 import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json" with { type: "json" };
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
@@ -54,6 +56,14 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "pireel-import-captions": {
+    manifest: pireelImport,
+    patchId: "d237e1231f639e3680516460d8402644ce26d44dc35a292b390a81bcc8cb03b3",
+  },
+  "pireel-correct-all": {
+    manifest: pireelCorrect,
+    patchId: "fa10695af48abc68d11d0ff29781b49f2a6357fe3ca86a8aa74e8d4df891150f",
+  },
   "opendaw-strip-silence": {
     manifest: opendawStripSilence,
     patchId: "bc98be18e8e93d83930f5b2790a70903d135f2f9340b2e2fbaaf0991a2ceb5a3",

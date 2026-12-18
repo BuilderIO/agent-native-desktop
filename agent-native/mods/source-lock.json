@@ -35,6 +35,8 @@
   "pdfcraft/pdfcraft-ocr": "670151663bb576c0691b163e132d0b6378bedd6ca0027fc78c8ad72da384f0fa",
   "photocraft/photocraft-history": "bf4126225dcf939da5560ea220960162f794fb3ca4dab6cdc0689a892ff6d18e",
   "photocraft/photocraft-separate-texture": "6c6969958b6886febc48cbd4eda9a2e86dd26fdbaa7e3cc66d9a700797f4c3e6",
+  "pireel/pireel-correct-all": "a170af6e338cf324b9348f74e3887e34bf93bd5b5550c3f38c391c8974d040cb",
+  "pireel/pireel-import-captions": "7ae676ad762f4b90cc922e818237cc86fb9ab8d08425abaf08b57ee960ca4590",
   "squoosh/squoosh-batch": "26f8a5188d778d5675f1612960cd089551f59f56a9376a2bd8744c917b381106",
   "squoosh/squoosh-choose-background": "5d177b4dbebfa6dd689642c52eb950464b87256f12af5b49cf07ee7e0518dfe2",
   "squoosh/squoosh-crop-freely": "4bbecd1c53ae45d0c7f6d58a303d7649171c9c641df391c81a118772ad39a2a9",

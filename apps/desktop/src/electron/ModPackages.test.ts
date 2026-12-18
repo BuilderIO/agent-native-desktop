@@ -124,6 +124,8 @@ it("validates additional source patches against their editor path policies", () 
     "excalidraw-agent-mentions",
     "figcraft-merge-shades",
     "opendaw-select-alternates",
+    "pireel-import-captions",
+    "pireel-correct-all",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",

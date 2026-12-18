@@ -198,7 +198,7 @@ function AppTab({ id, name, visible }: { id: string; name: string; visible: bool
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
         : id === "opencode"
           ? gt("OpenCode stopped. Reopen it to continue.")
-          : isLocalWebId(id) || id === "opendaw" || isDeveloperToolApp(id)
+          : isLocalWebId(id) || id === "opendaw" || id === "pireel" || isDeveloperToolApp(id)
             ? gt("{name} stopped. Reopen it to continue.", { name })
             : gt("Could not open this app. Try again."),
     ),

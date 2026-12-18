@@ -34,6 +34,18 @@ const picks = [
     search: "strip silence",
   },
   {
+    id: "pireel-import-captions",
+    appId: "pireel",
+    name: msg("Import captions"),
+    search: "import captions srt subtitles",
+  },
+  {
+    id: "pireel-correct-all",
+    appId: "pireel",
+    name: msg("Find and replace"),
+    search: "find and replace captions",
+  },
+  {
     id: "opencode-diff-bookmarks",
     appId: "opencode",
     name: msg("Diff bookmarks"),
