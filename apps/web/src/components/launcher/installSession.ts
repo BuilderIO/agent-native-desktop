@@ -50,6 +50,8 @@ type Item = {
   repair?: boolean;
   interrupt?: (() => void) | undefined;
   resume?: ContinueInstall | undefined;
+  /** The user turns this item sent, oldest first. The timeline shows its outcome in the last. */
+  messageIds?: string[] | undefined;
 };
 type Session = {
   appId: string;
@@ -473,6 +475,7 @@ async function dispatch(
       ? m(msg("Continue setup")) + " " + reference
       : m(msg("Install {name}"), { name: reference });
   session.active = item;
+  item.messageIds = [...(item.messageIds ?? []), messageId];
   item.state = "starting";
   notify(session);
   const atom = environmentThreadDetails.quietThreadAtom(thread);
