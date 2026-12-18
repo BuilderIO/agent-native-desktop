@@ -8,6 +8,7 @@ import { rememberSourceDraft, type SourceDigest } from "./sourceTurn";
 import { showThreadTab } from "~/launcherThreadTabs";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import { activeEditor, revealEditorChat, setEditor, visibleChatEditor } from "./library";
+import { liveAppStateForSend } from "./liveAppState";
 import { startBoundSourceTurn, type SourceChatTarget } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 
@@ -36,9 +37,12 @@ export function usePreparedSourceChat() {
     if (!current()) throw new Error("The active chat changed.");
     if (!isAbsolutePath(workspace) || !prompt.trim()) throw new Error("Invalid source request.");
     const key = scopedThreadKey(ref);
+    const appState = await liveAppStateForSend(appId, ref.threadId);
+    if (!current()) throw new Error("The active chat changed.");
     if (starting.has(key)) throw new Error("A source request is already starting.");
     const view = appViewContextForSend(prompt, null, workspace, new Set(), {
       editor: { id: appId, name: title, source: true, modWorkspace: true },
+      appState,
     });
     if (
       !view ||

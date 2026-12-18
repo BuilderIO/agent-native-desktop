@@ -37,6 +37,11 @@ vi.mock("./library", async (load) => ({
   ...(await load<typeof import("./library")>()),
   acquireForMod: async () => true,
 }));
+// These retry cases have no configured agent. AppInstallChat covers a connected provider.
+vi.mock("./modJobGateway", () => ({
+  resumeModJobs: vi.fn(),
+  modJobGateway: { createThread: async () => null },
+}));
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: true,
@@ -91,7 +96,8 @@ it("retries the same editor after a failed first download without installing ext
     const progress = screen.getByText("Downloading FigCraft…").element().getBoundingClientRect();
     expect(progress.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
     pending.reject(new Error("Editor download interrupted"));
-    await expect.element(screen.getByText("Editor download interrupted")).toBeVisible();
+    await expect.element(screen.getByText("Could not install FigCraft. Try again.")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Editor download interrupted");
     const retry = screen.getByRole("button", { name: "Retry", exact: true });
     const bounds = retry.element().getBoundingClientRect();
     expect(bounds.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
@@ -106,7 +112,9 @@ it("retries the same editor after a failed first download without installing ext
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
     ).toEqual(["original-tabs", "agent-mentions"]);
-    await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByText("Could not install FigCraft. Try again."))
+      .not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await expect
@@ -134,28 +142,33 @@ it("retries the same editor after a failed first download without installing ext
 });
 
 it("shows a failed T3 start with its safe detail behind Show details and keeps Retry", async () => {
-  const app = editors.find((editor) => editor.id === "figcraft")!;
-  ensure.mockRejectedValueOnce(
-    new Error(
-      "Error invoking remote method 'desktop:launcher-ensure': Error: T3 stopped before it finished starting.\n\nDetails:\nT3 exited with code 78.",
-    ),
-  );
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  await screen.getByRole("button", { name: "Get FigCraft" }).first().click();
-  await expect.element(screen.getByText("T3 stopped before it finished starting.")).toBeVisible();
-  await expect.element(screen.getByText("T3 exited with code 78.")).not.toBeVisible();
-  await screen.getByText("Show details").click();
-  await expect.element(screen.getByText("T3 exited with code 78.")).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Copy help draft" })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-  closeEditor(app.id);
-  await removeEditor(app);
+  source.mockImplementation(async ({ action }) => {
+    if (action === "open")
+      throw new Error(
+        "T3 stopped before it finished starting.\n\nDetails:\nT3 exited with code 78.",
+      );
+    return { apps: [] };
+  });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await act(() => acquire(t3App, "open"));
+    await expect.element(screen.getByText("T3 stopped before it finished starting.")).toBeVisible();
+    await expect.element(screen.getByText("T3 exited with code 78.")).not.toBeVisible();
+    await screen.getByText("Show details").click();
+    await expect.element(screen.getByText("T3 exited with code 78.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Copy help draft" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+    closeEditor(t3App.id);
+    await removeEditor(t3App);
+  }
 });
 
 it("links the unofficial T3 listing to the guest README and repository", async () => {
@@ -350,7 +363,10 @@ it.each([
     );
     await screen.getByRole("tab", { name: "Apps" }).click();
     await screen.getByRole("button", { name: button, exact: true }).click();
-    await expect.element(screen.getByText("App unavailable")).toBeVisible();
+    await expect
+      .element(screen.getByText("Could not install " + app.name + ". Try again."))
+      .toBeVisible();
+    expect(screen.container.textContent).not.toContain("App unavailable");
     expect(activeEditor()).toBeNull();
     await screen.getByRole("button", { name: "Retry", exact: true }).click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
@@ -643,9 +659,10 @@ it.each([
   ],
   ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
+  ["Apps", /^JS Paint (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^FilmCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^SoundCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
-  ["Apps", /^NoteCraft (?!View app)/, null, /Use the original app/],
+  ["Apps", /^EffectCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
 ] as const)(
   "keeps the %s listing %s free of badges and shows limits on both detail tabs",
   async (tab, name, scope, note) => {
@@ -1359,7 +1376,7 @@ it("opens the app menu with a right click and closes the running editor on unins
   }
 });
 
-it("offers JS Paint as a website Open that needs no AI connection or GitHub import", async () => {
+it("offers JS Paint as a local static edition Get that needs no AI connection or GitHub import", async () => {
   const app = editors.find((editor) => editor.id === "jspaint")!;
   source.mockClear();
   try {
@@ -1371,19 +1388,9 @@ it("offers JS Paint as a website Open that needs no AI connection or GitHub impo
       </GTProvider>,
     );
     await screen.getByRole("tab", { name: "Apps" }).click();
-    const open = screen.getByRole("button", { name: "Open JS Paint", exact: true }).first();
-    await expect.element(open).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Get JS Paint", exact: true }))
-      .not.toBeInTheDocument();
+    const get = screen.getByRole("button", { name: "Get JS Paint", exact: true }).first();
+    await expect.element(get).toBeVisible();
     await expect.element(screen.getByText(/Connect ChatGPT or Claude/)).not.toBeInTheDocument();
-    await open.click();
-    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(
-      source.mock.calls.every(([request]) =>
-        ["localList", "communityList", "catalog", "reviewedList"].includes(request.action),
-      ),
-    ).toBe(true);
   } finally {
     closeEditor(app.id);
     await removeEditor(app);

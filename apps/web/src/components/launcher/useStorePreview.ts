@@ -2,24 +2,18 @@ import { useBundledWorkspaceAppsOnly } from "@agent-native/shell";
 import { useEffect, useState } from "react";
 
 import { featuredStoreApps } from "./storeFeatured";
-import { readLocalApps, useLibrary } from "./library";
+import { editors, readLocalApps, useLibrary, type LocalApp } from "./library";
 import { hasSource } from "./sourceClient";
 
-/**
- * Whether the New chat page should offer the Store: nothing installed, no custom local app, and only
- * the apps that ship with Desktop to show. It stays false until every one of those is known, so the
- * page never shows the Store and then gives way to the user's apps.
- */
-export function useStorePreview(enabled: boolean) {
-  const bundledOnly = useBundledWorkspaceAppsOnly();
-  const installed = Object.keys(useLibrary().library.installed).length;
-  const [localApps, setLocalApps] = useState<number | null>(hasSource ? null : 0);
+export function useInstalledApps(enabled: boolean) {
+  const { installed } = useLibrary().library;
+  const [localApps, setLocalApps] = useState<LocalApp[] | null>(hasSource ? null : []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the desktop's local app list is external and read once per visit and cleared when it ends
   useEffect(() => {
     if (!enabled || !hasSource) return;
     let live = true;
     void readLocalApps().then(
-      (apps) => live && setLocalApps(apps.length),
+      (apps) => live && setLocalApps(apps),
       () => live && setLocalApps(null),
     );
     return () => {
@@ -28,7 +22,27 @@ export function useStorePreview(enabled: boolean) {
       setLocalApps(null);
     };
   }, [enabled]);
-  return (
-    enabled && bundledOnly && installed === 0 && localApps === 0 && featuredStoreApps().length > 0
-  );
+  const installedApps = enabled
+    ? [...(localApps ?? []), ...editors.filter((app) => installed[app.id])]
+    : [];
+  return { installedApps, loaded: localApps !== null };
+}
+
+/**
+ * Whether the New chat page should offer the Store: nothing installed, no custom local app, and only
+ * the apps that ship with Desktop to show. It stays false until every one of those is known, so the
+ * page never shows the Store and then gives way to the user's apps.
+ */
+export function useStorePreview(enabled: boolean) {
+  const bundledOnly = useBundledWorkspaceAppsOnly();
+  const { installedApps, loaded } = useInstalledApps(enabled);
+  return {
+    installedApps,
+    showStorePreview:
+      enabled &&
+      bundledOnly &&
+      loaded &&
+      installedApps.length === 0 &&
+      featuredStoreApps().length > 0,
+  };
 }

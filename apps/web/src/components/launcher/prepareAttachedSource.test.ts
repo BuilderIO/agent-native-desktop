@@ -225,3 +225,22 @@ it("does not prepare a board the person left while its install was finishing", a
   expect(state.source).toHaveBeenCalledOnce();
   expect(preparedSourceWorkspace("left", "excalidraw")).toBeNull();
 });
+
+it("finishes a long setup after the person looks at another window or chat", async () => {
+  const board = boardChat("board-away");
+  const install = Promise.withResolvers<{ workspace: string }>();
+  state.source
+    .mockReturnValueOnce(install.promise)
+    .mockResolvedValue({ draftDigest: "", proposalStamp: "saved" });
+  let onScreen = true;
+  const pending = prepareAttachedSource(board, request("excalidraw", "away"), () => onScreen);
+  onScreen = false;
+  state.app = "figcraft";
+  install.resolve({ workspace: "/managed/excalidraw" });
+  expect(await pending).toEqual({ workspace: "/managed/excalidraw" });
+  expect(preparedSourceWorkspace("away", "excalidraw")).toBe("/managed/excalidraw");
+  // Starting one still needs this chat on screen.
+  expect(await prepareAttachedSource(board, request("excalidraw", "hidden"), () => false)).toEqual({
+    reason: "stale",
+  });
+});

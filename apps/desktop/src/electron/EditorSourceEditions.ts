@@ -534,6 +534,20 @@ function workspaceGuide(spec: EditorSourceSpec) {
     revision: spec.revision,
     hasBasePatches: true,
   });
+  if (spec.kind === "static") {
+    return [
+      `# ${spec.name} source mod workspace`,
+      "",
+      `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
+      "",
+      "You are editing plain static HTML, CSS, and JavaScript source for this app.",
+      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      "- Do NOT edit files outside those paths.",
+      modEditingGuide(".js, .mjs, .css, .html, .json, .svg, .txt or .md"),
+      "",
+      proposal,
+    ].join("\n");
+  }
   if (spec.kind !== "rust-trunk") {
     const lockfile =
       spec.kind === "node-rollup" || spec.kind.startsWith("npm-") || spec.kind === "node-angular"
@@ -703,7 +717,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "trunk" | "cargo" | "wasm-bindgen" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -1743,6 +1757,25 @@ export function createEditorSourceEditions(
               env: { ...baseEnv, ...buildEnv },
               signal: buildSignals.get(id),
             });
+          } else if (spec.kind === "static") {
+            // Stage only the pinned runtime files from the verified Git tree so tests, tooling,
+            // and ignored workspace files never enter the served edition.
+            const scratch = NodePath.join(stage, "source");
+            await NodeFSP.mkdir(scratch, { mode: 0o700 });
+            await indexed(["read-tree", before]);
+            await indexed(["checkout-index", "--all", "--prefix=" + scratch + NodePath.sep]);
+            await NodeFSP.mkdir(outDir, { mode: 0o700, recursive: true });
+            for (const name of spec.files) {
+              const from = NodePath.join(scratch, name);
+              if (!(await exists(from))) {
+                throw new Error(`${spec.name} build is missing required runtime entry ${name}.`);
+              }
+              await NodeFSP.cp(from, NodePath.join(outDir, name), {
+                recursive: true,
+                verbatimSymlinks: true,
+              });
+            }
+            await NodeFSP.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "npm-wasm") {
             await buildOpenDaw({ workspace, webDir, outDir, spec, run });
           } else if (spec.kind === "node-rollup") {
@@ -1911,6 +1944,24 @@ export function createEditorSourceEditions(
               await NodeFSP.rm(outDir, { recursive: true, force: true });
               await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
             }
+          } else if (spec.kind === "rust-trunk" && spec.build === "xtask-web") {
+            // The repository's own bundler writes its site under the Cargo target directory.
+            const site = NodePath.join(buildEnv.CARGO_TARGET_DIR ?? paths.targetDir, "web-site");
+            await NodeFSP.rm(site, { recursive: true, force: true });
+            await run(spec, webDir, "cargo", ["xtask", "web", "--dev"], {
+              env: buildEnv,
+              timeout: 1_800_000,
+              ...(latest && { source: { workspace, delta: latest } }),
+            });
+            await NodeFSP.cp(site, outDir, { recursive: true });
+          } else if (spec.id === "effectcraft") {
+            // Upstream packages the WASM library with its own loader, worker and offline assets.
+            await run(spec, workspace, "cargo", ["run", "--locked", "-p", "xtask", "--", "web"], {
+              env: buildEnv,
+              timeout: 1_800_000,
+              ...(latest && { source: { workspace, delta: latest } }),
+            });
+            await NodeFSP.rename(NodePath.join(buildEnv.CARGO_TARGET_DIR!, "web", "dist"), outDir);
           } else if (spec.id === "filmcraft") {
             const targetDir = buildEnv.CARGO_TARGET_DIR;
             if (!targetDir) throw new Error("Missing FilmCraft build directory.");
@@ -1921,14 +1972,6 @@ export function createEditorSourceEditions(
                 ...(latest && { source: { workspace, delta: latest } }),
               }),
             );
-          } else if (spec.id === "effectcraft") {
-            // Upstream packages the WASM library with its own loader, worker and offline assets.
-            await run(spec, workspace, "cargo", ["run", "--locked", "-p", "xtask", "--", "web"], {
-              env: buildEnv,
-              timeout: 1_800_000,
-              ...(latest && { source: { workspace, delta: latest } }),
-            });
-            await NodeFSP.rename(NodePath.join(buildEnv.CARGO_TARGET_DIR!, "web", "dist"), outDir);
           } else {
             await run(
               spec,
@@ -2083,6 +2126,7 @@ export function createEditorSourceEditions(
           )
         )?.isFile();
       }
+      if (spec.kind === "static") return false;
       if (spec.kind !== "rust-trunk") return true;
       // Only a finished compile is warm. An interrupted one can leave the target with no output.
       const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);

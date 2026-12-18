@@ -934,7 +934,6 @@ it.each([
   ["drawDB", "drawdb-io/drawdb"],
   ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor"],
   ["StackEdit", "benweet/stackedit"],
-  // JS Paint opens its website with no import: StoreInstall covers it.
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
   async (name, repo) => {

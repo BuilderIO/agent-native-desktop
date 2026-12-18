@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
-import { isPnpmEditorSource, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import {
+  isPnpmEditorSource,
+  type EditorSourceSpec,
+  type RustTrunkEditorSourceSpec,
+} from "@agent-native/shell/editorSources";
 import { createT3BuildTools } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -237,6 +241,10 @@ function compatibleRust(version: string, minMinor: number) {
   return (
     !!match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= minMinor))
   );
+}
+
+function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
+  return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
 }
 
 function compatibleTrunk(version: string) {
@@ -837,6 +845,23 @@ export function createEditorBuildTools(
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+    if (spec.kind === "static") {
+      const git = await findGit();
+      if (git && !checkout) return;
+      if (!git && !canAutoInstall())
+        throw new Error(`Install git to edit ${spec.name} source on this platform.`);
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: git ? [] : [gitRelease.title],
+        downloadBytes: git ? 0 : gitRelease.bytes,
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      if (!git) await installGit(root, gitDir());
+      return;
+    }
+
     if (spec.kind === "npm-vite" || spec.kind === "npm-wasm") {
       const [git] = await Promise.all([
         findGit(),
@@ -965,16 +990,17 @@ export function createEditorBuildTools(
       return;
     }
 
+    const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
-      findTrunk(),
+      needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
     const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen"> = [];
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
-    if (spec.id !== "effectcraft" && spec.id !== "filmcraft" && !trunk) missing.push("trunk");
+    if (needsTrunk && !trunk) missing.push("trunk");
     if (!bindgen) missing.push("wasm-bindgen");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
@@ -1023,7 +1049,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "trunk" | "cargo" | "wasm-bindgen" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -1164,17 +1190,18 @@ export function createEditorBuildTools(
     if (spec.kind !== "rust-trunk") {
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
+    const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen] = await Promise.all([
       findRust(spec.minRustMinor),
-      findTrunk(),
+      needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
-    if (!rust || (program === "trunk" && !trunk) || !bindgen) {
+    if (!rust || (needsTrunk && !trunk) || !bindgen || (program === "trunk" && !trunk)) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
     const path = [
       NodePath.dirname(bindgen),
-      program === "trunk" && trunk && NodePath.dirname(trunk),
+      trunk && NodePath.dirname(trunk),
       NodePath.dirname(rust.rustc),
       NodePath.dirname(git),
       env.PATH,

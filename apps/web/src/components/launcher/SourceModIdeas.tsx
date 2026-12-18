@@ -16,10 +16,12 @@ import {
   EyeIcon,
   EyeOffIcon,
   FileSearchIcon,
+  FocusIcon,
   Grid3X3Icon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
+  Link2Icon,
   ListChecksIcon,
   PinIcon,
   PlayIcon,
@@ -42,6 +44,8 @@ import {
   TableIcon,
   TimerIcon,
   TypeIcon,
+  Unlink2Icon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
 
@@ -316,40 +320,6 @@ const ideas = new Map(
         instructions: sourcePackages["cadcraft-group-circles"].manifest.metadata.intent,
       },
     ],
-    materialcraft: [
-      {
-        name: msg("Find dead ends"),
-        capture: "materialcraft-find-dead-ends" as const,
-        patchSummary: msg("Jump to branches that never reach a material output."),
-        icon: ScanLineIcon,
-        instructions: editorPatchIntents.materialcraft,
-      },
-      {
-        name: msg("Trace impact"),
-        capture: "materialcraft-trace-impact" as const,
-        patchSha256: sourcePackages["materialcraft-trace-impact"].patchId,
-        patchSummary: msg("See the shortest path from a selected node to each output it affects."),
-        icon: BlendIcon,
-        instructions: sourcePackages["materialcraft-trace-impact"].manifest.metadata.intent,
-      },
-    ],
-    effectcraft: [
-      {
-        name: msg("Find gaps"),
-        capture: "effectcraft-find-gaps" as const,
-        patchSummary: msg("Jump to frames in the work area with no enabled visual layer."),
-        icon: Columns2Icon,
-        instructions: editorPatchIntents.effectcraft,
-      },
-      {
-        name: msg("Find busy frames"),
-        capture: "effectcraft-find-busy-frames" as const,
-        patchSha256: sourcePackages["effectcraft-find-busy-frames"].patchId,
-        patchSummary: msg("Jump to the busiest spans and see which visible layers overlap."),
-        icon: LayersIcon,
-        instructions: sourcePackages["effectcraft-find-busy-frames"].manifest.metadata.intent,
-      },
-    ],
     filmcraft: [
       {
         name: msg("Copy chapters"),
@@ -384,6 +354,40 @@ const ideas = new Map(
         instructions: sourcePackages["soundcraft-strum-chords"].manifest.metadata.intent,
       },
     ],
+    materialcraft: [
+      {
+        name: msg("Find dead ends"),
+        capture: "materialcraft-find-dead-ends" as const,
+        patchSummary: msg("Jump to branches that never reach a material output."),
+        icon: ScanLineIcon,
+        instructions: editorPatchIntents.materialcraft,
+      },
+      {
+        name: msg("Trace impact"),
+        capture: "materialcraft-trace-impact" as const,
+        patchSha256: sourcePackages["materialcraft-trace-impact"].patchId,
+        patchSummary: msg("See the shortest path from a selected node to each output it affects."),
+        icon: BlendIcon,
+        instructions: sourcePackages["materialcraft-trace-impact"].manifest.metadata.intent,
+      },
+    ],
+    effectcraft: [
+      {
+        name: msg("Find gaps"),
+        capture: "effectcraft-find-gaps" as const,
+        patchSummary: msg("Jump to frames in the work area with no enabled visual layer."),
+        icon: Columns2Icon,
+        instructions: editorPatchIntents.effectcraft,
+      },
+      {
+        name: msg("Find busy frames"),
+        capture: "effectcraft-find-busy-frames" as const,
+        patchSha256: sourcePackages["effectcraft-find-busy-frames"].patchId,
+        patchSummary: msg("Jump to the busiest spans and see which visible layers overlap."),
+        icon: LayersIcon,
+        instructions: sourcePackages["effectcraft-find-busy-frames"].manifest.metadata.intent,
+      },
+    ],
     gridcraft: [
       {
         name: msg("Unpivot columns"),
@@ -403,6 +407,90 @@ const ideas = new Map(
         ),
         icon: Columns2Icon,
         instructions: sourcePackages["gridcraft-compare-sheets"].manifest.metadata.intent,
+      },
+    ],
+    notecraft: [
+      {
+        name: msg("Show backlinks"),
+        capture: "notecraft-show-backlinks" as const,
+        patchSummary: msg(
+          "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+        ),
+        icon: Link2Icon,
+        instructions: editorPatchIntents.notecraft,
+      },
+      {
+        name: msg("Find broken links"),
+        capture: "notecraft-find-broken-links" as const,
+        patchSha256: sourcePackages["notecraft-find-broken-links"].patchId,
+        patchSummary: msg(
+          "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+        ),
+        icon: Unlink2Icon,
+        instructions: sourcePackages["notecraft-find-broken-links"].manifest.metadata.intent,
+      },
+    ],
+    mailcraft: [
+      {
+        name: msg("Split inbox"),
+        capture: "mailcraft-split-inbox" as const,
+        patchSummary: msg(
+          "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+        ),
+        icon: InboxIcon,
+        instructions: editorPatchIntents.mailcraft,
+      },
+      {
+        name: msg("Check audience"),
+        capture: "mailcraft-check-audience" as const,
+        patchSha256: sourcePackages["mailcraft-check-audience"].patchId,
+        patchSummary: msg(
+          "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
+        ),
+        icon: UsersIcon,
+        instructions: sourcePackages["mailcraft-check-audience"].manifest.metadata.intent,
+      },
+    ],
+    vectorcraft: [
+      {
+        name: msg("Compare gaps"),
+        capture: "vectorcraft-compare-gaps" as const,
+        patchSummary: msg(
+          "Mark the one uneven gap in a row of selected shapes right on the canvas.",
+        ),
+        icon: RulerIcon,
+        instructions: editorPatchIntents.vectorcraft,
+      },
+      {
+        name: msg("Flag fractional edges"),
+        capture: "vectorcraft-flag-fractional-edges" as const,
+        patchSha256: sourcePackages["vectorcraft-flag-fractional-edges"].patchId,
+        patchSummary: msg(
+          "List shapes whose edges land between whole pixels at your export scale before you export.",
+        ),
+        icon: Grid3X3Icon,
+        instructions: sourcePackages["vectorcraft-flag-fractional-edges"].manifest.metadata.intent,
+      },
+    ],
+    lightcraft: [
+      {
+        name: msg("Focus peaking"),
+        capture: "lightcraft-focus-peaking" as const,
+        patchSummary: msg(
+          "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
+        ),
+        icon: FocusIcon,
+        instructions: editorPatchIntents.lightcraft,
+      },
+      {
+        name: msg("Blink compare"),
+        capture: "lightcraft-blink-compare" as const,
+        patchSha256: sourcePackages["lightcraft-blink-compare"].patchId,
+        patchSummary: msg(
+          "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+        ),
+        icon: EyeIcon,
+        instructions: sourcePackages["lightcraft-blink-compare"].manifest.metadata.intent,
       },
     ],
     solidcraft: [
@@ -921,6 +1009,27 @@ const ideas = new Map(
         ),
         icon: InboxIcon,
         instructions: sourcePackages["super-productivity-quick-capture"].manifest.metadata.intent,
+      },
+    ],
+    jspaint: [
+      {
+        name: msg("Mirror brush"),
+        capture: "jspaint-mirror-brush" as const,
+        patchSummary: msg(
+          "Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring.",
+        ),
+        icon: BrushIcon,
+        instructions: editorPatchIntents.jspaint,
+      },
+      {
+        name: msg("Tile preview"),
+        capture: "jspaint-tile-preview" as const,
+        patchSha256: sourcePackages["jspaint-tile-preview"].patchId,
+        patchSummary: msg(
+          "Preview seamless patterns in a live 3x3 grid while painting the center tile.",
+        ),
+        icon: Grid3X3Icon,
+        instructions: sourcePackages["jspaint-tile-preview"].manifest.metadata.intent,
       },
     ],
   }),

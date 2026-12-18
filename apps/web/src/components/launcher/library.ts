@@ -448,8 +448,8 @@ const githubEditors = new Set(["drawdb", "mermaid", "stackedit", "jspaint"]);
 export function canImportEditor(app: ArtcraftApp) {
   return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
 }
-// JS Paint opens its website until its package is published. It must work with no AI
-// connection, so it never goes through the GitHub import.
+// JS Paint opens its website when desktop source editing is unavailable and no release package
+// is pinned. It must work with no AI connection, so it never goes through the GitHub import.
 export function opensWebsite(app: ArtcraftApp) {
   return app.id === jspaintSource.id && !app.web && !!app.url;
 }
@@ -1223,6 +1223,13 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
       { requireSave: true },
     );
 }
+/** The app's runtime mod flags, as subscribeEditorMod reads them. */
+export function appModFlags(id: string): readonly string[] {
+  return session.library.installed[id]?.mods ?? defaultMods(id);
+}
+export function isAppInstalled(id: string) {
+  return !!session.library.installed[id];
+}
 export function toggleMod(id: string, mod: string, enabled: boolean) {
   const mods = session.library.installed[id]?.mods ?? [];
   trackDesktopEvent("desktop.mod.toggled", {
@@ -1499,7 +1506,18 @@ export async function acquireById(id: string, action: "get" | "open") {
     return { status: "unavailable" as const };
   if (session.busy) return { status: "busy" as const };
   const startedAt = selection;
-  await acquire(app, action);
+  let issue: string | undefined;
+  await acquire(
+    app,
+    action === "get"
+      ? {
+          reportIssue: (message) => {
+            issue = message;
+          },
+        }
+      : action,
+  );
+  if (issue) return { status: "failed" as const, detail: issue };
   if (
     !session.error &&
     (session.tabs.some((tab) => tab.app.id === app.id) ||
@@ -1513,14 +1531,39 @@ export async function acquireById(id: string, action: "get" | "open") {
     : { status: "declined" as const, detail: app.name };
 }
 
+// Private context for install turns. Only the localised summary is rendered.
+const installHints = {
+  rust: "The managed build needs Rust nightly, rust-src and the wasm32-unknown-unknown target.",
+  space: "There is insufficient storage. Do not delete personal files.",
+  download: "The download failed. Check connectivity and the managed download before retrying.",
+  unknown: "The automatic install did not finish. Check the app’s current state first.",
+};
+function installIssue(detail: string) {
+  if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return installHints.rust;
+  if (/not enough (?:free )?space|no space left|ENOSPC/i.test(detail)) return installHints.space;
+  if (/download|fetch failed|network|offline/i.test(detail)) return installHints.download;
+  return installHints.unknown;
+}
+
+type StoreInstall = {
+  startInstallChat: (issue: string, current: () => boolean) => Promise<boolean>;
+};
+
 export async function acquire(
   app: ArtcraftApp,
-  request: "get" | "open" | "storeGet" | "storeOpen" | "check",
+  input:
+    | "get"
+    | "open"
+    | "storeOpen"
+    | "check"
+    | StoreInstall
+    | { reportIssue: (message: string) => void },
   modId?: string,
   retryStartup = false,
   beforeOpen?: () => Promise<void>,
   prerequisite?: AbortSignal,
 ) {
+  const request = typeof input === "string" ? input : "reportIssue" in input ? "get" : "storeGet";
   const action = request === "storeOpen" ? "open" : request === "storeGet" ? "get" : request;
   if (session.busy || !canLaunch(app) || (action === "get" && !canGet(app))) return;
   const current = session.tabs.find((tab) => tab.app.id === app.id);
@@ -1563,10 +1606,37 @@ export async function acquire(
       ? { id: app.id, name: app.name }
       : null;
   patch({ busy: app.id, error: "", ...(opening && { opening }), storeOffer: offer ? app : null });
+  // Only a Store click can dispatch a turn. A tool invocation runs the installer
+  // itself, so it cannot recursively open another conversation.
+  // Only messages authored by the launcher may be rendered when chat is unavailable.
+  let installSummary: string | undefined;
+  function installFailure(summary: string) {
+    installSummary = summary;
+    return new Error(summary);
+  }
+  let offered = false;
+  const stillHere = () => requestedFrom === selection;
+  async function startInstall(issue: string) {
+    if (
+      typeof input === "string" ||
+      !("startInstallChat" in input) ||
+      offered ||
+      exploringWithoutAI() ||
+      !stillHere()
+    )
+      return false;
+    offered = true;
+    const started = await input.startInstallChat(issue, stillHere).catch(() => false);
+    if (started) patch({ busy: null });
+    return started;
+  }
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
     const appTab = isAppTab(app.id);
+    if (action === "get" && (isolatedSourceTabs.has(app.id) || app.id === appflowyApp.id)) {
+      if (await startInstall("Build the managed local edition.")) return;
+    }
     if (isolatedSourceTabs.has(app.id) && action === "get") {
       const built = await source({ action: "editorInstall", id: app.id, authorized: true });
       if (built.setupIssue === "cancelled" || prerequisite?.aborted) {
@@ -1599,10 +1669,15 @@ export async function acquire(
                   ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
                 })
               : null;
-    if (guest?.cancelled || (prerequisite && guest && (guest.setupIssue || !guest.version))) {
+    if (
+      guest?.cancelled ||
+      guest?.setupIssue === "cancelled" ||
+      (prerequisite && guest && (guest.setupIssue || !guest.version))
+    ) {
       patch({ busy: null });
       return;
     }
+    if (guest?.setupIssue && action === "get") throw new Error("Setup failed");
     if (!prerequisite && app.id === t3App.id)
       window.dispatchEvent(new Event("launcher-source-updated"));
     const appFlowyVersion =
@@ -1702,7 +1777,7 @@ export async function acquire(
         ? // Fetches the pinned release build when there is one. A failed download stops
           // here with Retry: it never falls back to the website or to source setup.
           await source({ action: "editorStock", id: app.id }).catch(() => {
-            throw new Error(m(msg("Could not download {name}"), { name: app.name }));
+            throw installFailure(m(msg("Could not download {name}"), { name: app.name }));
           })
         : null;
     const stockReady = !!stockStatus?.editionUrl;
@@ -1716,13 +1791,16 @@ export async function acquire(
     const buildsEdition = action === "get" && (isLocalBuild(app) || (sourceEditable && !modId));
     let installedEdition: Awaited<ReturnType<typeof source>> | null = null;
     if (!stockReady && buildsEdition) {
+      if (await startInstall("Build the managed local edition.")) return;
       // The build can reject with compiler output containing local paths.
       const installed = await source({
         action: "editorInstall",
         id: app.id,
         authorized: true,
       }).catch(() => {
-        throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
+        throw installFailure(
+          m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+        );
       });
       if (installed.setupIssue === "cancelled") {
         trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
@@ -1730,7 +1808,7 @@ export async function acquire(
         return;
       }
       if (!installed.editionUrl)
-        throw new Error(
+        throw installFailure(
           m(
             msg(
               "Could not set up {name} source. Check your connection and free space, then try again.",
@@ -1876,6 +1954,22 @@ export async function acquire(
       if (reason) prerequisiteErrors.set(app.id, reason);
       return patch({ busy: null });
     }
+    if (action === "get") {
+      // Only known categories are safe for the model. Build logs may contain private paths.
+      const detail = formatLauncherError(error, "");
+      const issue = installIssue(detail);
+      if (typeof input !== "string" && "reportIssue" in input) {
+        input.reportIssue(issue);
+        return patch({ busy: null });
+      }
+      if (await startInstall(issue)) return;
+      if (!stillHere()) return patch({ busy: null });
+      return patch({
+        busy: null,
+        error: installSummary ?? m(msg("Could not install {name}. Try again."), { name: app.name }),
+        retry: () => void acquire(app, input, modId, true),
+      });
+    }
     if (requestedFrom !== selection) return patch({ busy: null });
     const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
     patch({
@@ -1885,7 +1979,7 @@ export async function acquire(
         /^(?:T3 download failed|fetch failed|Failed to fetch)\b/i.test(reason)
           ? m(msg("Could not download {name}"), { name: app.name })
           : reason,
-      retry: () => void acquire(app, request, modId, true),
+      retry: () => void acquire(app, input, modId, true),
     });
   } finally {
     if (offer && session.storeOffer === app) dismissStoreOffer();

@@ -22,6 +22,13 @@ const requireComputerUse = McpInvocationContext.requireThreadMcpCapability("comp
   ),
 );
 
+// A launcher chat with no editor or pane carries only its app's live state: still a desktop turn.
+const isAppStateOnly = (record: { readonly payload?: unknown }) =>
+  typeof record.payload === "object" &&
+  record.payload !== null &&
+  "liveAppState" in record.payload &&
+  !("note" in record.payload);
+
 // Sessions can outlive an app turn. Recheck its actual user message before
 // requesting OS access, even when a previous turn already armed the thread.
 const requireDesktopTurn = Effect.gen(function* () {
@@ -41,7 +48,10 @@ const requireDesktopTurn = Effect.gen(function* () {
       (message) =>
         message.originApp ||
         message.context?.appChat ||
-        message.context?.records.some((record) => record.kind === "app-view"),
+        message.context?.records.some(
+          (record) =>
+            record.kind === "app-view" && !("payload" in record && isAppStateOnly(record)),
+        ),
     )
   )
     return yield* denied;

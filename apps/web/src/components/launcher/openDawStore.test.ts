@@ -52,7 +52,10 @@ it.each([
   const result = await library.acquireById("opendaw", "get");
   expect(result.status).not.toBe("opened");
   if (build.setupError) {
-    expect(result).toMatchObject({ status: "failed", detail: build.setupError });
+    expect(result).toMatchObject({
+      status: "failed",
+      detail: expect.stringContaining("Rust nightly"),
+    });
   }
   expect(actions()).toEqual(["editorInstall"]);
   expect(library.activeEditor()).not.toBe("opendaw");
@@ -74,3 +77,34 @@ it("keeps Pireel closed if its setup is cancelled", async () => {
   expect(actions()).toEqual(["editorInstall"]);
   expect(library.activeEditor()).not.toBe("pireel");
 });
+
+it("starts one Store install chat before a long build and never recurses on tool failure", async () => {
+  const { library, actions } = await studio({
+    setupIssue: "failed",
+    setupError:
+      "openDAW needs Rust nightly through rustup with rust-src and the wasm32-unknown-unknown target.",
+  });
+  const app = library.editors.find((item) => item.id === "opendaw")!;
+  const startInstallChat = vi.fn(async () => true);
+  await library.acquire(app, { startInstallChat });
+  expect(startInstallChat).toHaveBeenCalledOnce();
+  expect(actions()).toEqual([]);
+  expect(await library.acquireById(app.id, "get")).toMatchObject({ status: "failed" });
+  expect(startInstallChat).toHaveBeenCalledOnce();
+  expect(actions()).toEqual(["editorInstall"]);
+});
+
+it.each([{ saved: true }, { setupIssue: "cancelled" }])(
+  "respects Explore without AI with %j",
+  async (build) => {
+    const { library } = await studio(build);
+    const { setExploringWithoutAI } = await import("../../lib/appLauncher");
+    setExploringWithoutAI(true);
+    const startInstallChat = vi.fn(async () => true);
+    await library.acquire(
+      library.editors.find((item) => item.id === "opendaw")!,
+      { startInstallChat },
+    );
+    expect(startInstallChat).not.toHaveBeenCalled();
+  },
+);

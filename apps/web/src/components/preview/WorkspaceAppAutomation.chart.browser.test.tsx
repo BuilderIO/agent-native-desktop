@@ -35,7 +35,7 @@ const chat = assistantDiscussionThreadPrefix("posthog") + "a";
 // agent, the shell grants the chat the server opened, and the broker's `readSelection` request
 // is answered by the real automation host.
 it("answers a chart read for the mentioned chat from mention to guest navigation", async () => {
-  using _bridge = stubGlobal("desktopBridge", {});
+  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
   const frame = document.createElement("iframe");
   document.body.append(frame);
   const guest = frame.contentWindow!;

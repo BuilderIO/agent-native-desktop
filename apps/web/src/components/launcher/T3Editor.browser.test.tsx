@@ -89,20 +89,24 @@ it("shows the live window or brings it back even with the mods drawer closed", a
     act(() => notify(true));
     await button("Close mods").click();
     await expect.element(screen.getByText("T3 Code is open in a separate window")).toBeVisible();
-    await button("Bring to front").click();
+    const choose = async (name: string) => {
+      await button("App options").click();
+      await screen.getByRole("menuitem", { name }).click();
+    };
+    await choose("Bring to front");
     expect(mocks.call.mock.calls.filter(([request]) => request.action === "pop")).toHaveLength(1);
     state.fail = "dock";
-    await button("Open here").click();
+    await choose("Open here");
     await expect
       .element(screen.getByRole("alert"))
       .toHaveTextContent("Could not change the window.");
     state.fail = "";
-    await button("Open here").click();
+    await choose("Open here");
     expect(mocks.call.mock.calls.filter(([request]) => request.action === "dock")).toHaveLength(2);
     await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
-    await expect.element(button("Open here")).toBeVisible();
+    await expect.element(button("App options")).toBeVisible();
     act(() => notify(false));
-    await expect.element(button("Open here")).not.toBeInTheDocument();
+    await expect.element(button("App options")).not.toBeInTheDocument();
     expect(mocks.call).not.toHaveBeenCalledWith({ action: "close" });
     expect(mocks.call).not.toHaveBeenCalledWith({ action: "open" });
   }
