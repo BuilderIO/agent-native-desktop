@@ -556,6 +556,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "comfyui-trace-inputs": msg(
     "Right-click a node to select everything that feeds it. Press Esc to clear.",
   ),
+  "open-webui-compare-answers": msg(
+    "See which words or lines changed between two replies to the same prompt.",
+  ),
+  "open-webui-collect-code": msg(
+    "Download every code block in a reply as one Markdown file, in order.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",

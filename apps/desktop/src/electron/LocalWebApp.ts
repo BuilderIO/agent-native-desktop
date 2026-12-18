@@ -342,6 +342,10 @@ export function createLocalWebApp(
       // A mod change closes and reopens the tab, so the choice is read once per launch.
       const catalog = await modsFor(root, manifest);
       const enabled = await readEnabled(root, catalog);
+      const active = catalog.filter((mod) => enabled.has(mod.id));
+      const downloadFilenames = active.flatMap((mod) =>
+        mod.downloadFilename ? [mod.downloadFilename] : [],
+      );
       for (const mod of catalog) await mod.prepare?.(profile, enabled.has(mod.id));
       const project = await options?.project?.();
       const loopback = manifest.run.transport === "loopback";
@@ -413,7 +417,7 @@ export function createLocalWebApp(
                 ...(manifest.pageFix
                   ? [{ id: "app-fix", name: "", description: "", script: manifest.pageFix }]
                   : []),
-                ...catalog.filter((mod) => enabled.has(mod.id)),
+                ...active,
               ],
             }),
           );
@@ -427,7 +431,8 @@ export function createLocalWebApp(
             guest: {
               storage,
               headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
-              blobUrls: manifest.guest?.blobUrls === true,
+              blobUrls: manifest.guest?.blobUrls === true || downloadFilenames.length > 0,
+              ...(downloadFilenames.length ? { downloadFilenames } : {}),
               ...(manifest.guest?.allowedReadOrigins?.length
                 ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }
                 : {}),

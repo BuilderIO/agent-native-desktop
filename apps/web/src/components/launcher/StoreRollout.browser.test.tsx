@@ -71,6 +71,7 @@ it("finds VS Code (Open Source) via VS Code aliases and installs it from Store s
 it.each([
   ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
   ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
+  ["open-webui", "compare-answers", "Compare answers", "collect-code", "Collect code"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
   [
     "openclaw",

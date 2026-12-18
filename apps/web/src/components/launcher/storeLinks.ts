@@ -60,6 +60,8 @@ const nestedMods = new Map([
   ["memos:split-headings", "memos"],
   ["comfyui:compare-workflows", "comfyui"],
   ["comfyui:trace-inputs", "comfyui"],
+  ["open-webui:compare-answers", "open-webui"],
+  ["open-webui:collect-code", "open-webui"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
