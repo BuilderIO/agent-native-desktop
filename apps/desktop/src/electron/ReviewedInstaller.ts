@@ -304,9 +304,18 @@ export function createReviewedInstaller(driver: {
               }
             : committed.get(item.id)?.attempt;
           const canAdapt = !item.installed && !!conflicts(item);
+          const batch = running.get(item.appId);
+          // An applying driver can still report a commit after its signal is aborted.
+          // Once this card is out of apply, unrelated work need not delay its retry.
+          const finalCancellation =
+            task?.phase === "cancelled" &&
+            task.operation === "install" &&
+            !item.installed &&
+            !(batch?.applying && batch.ids.includes(item.id));
           return {
             ...item,
             ...(attempt && { attempt }),
+            ...(finalCancellation && { finalCancellation: true as const }),
             ...(item.installed && replacement ? { updateAvailable: true } : {}),
             ...(task ? { operation: task.operation } : {}),
             canAdapt,
