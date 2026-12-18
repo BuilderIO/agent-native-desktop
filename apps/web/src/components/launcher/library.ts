@@ -919,7 +919,7 @@ export function closeEditor(id: string, error = "") {
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
 }
-export async function createNewApp(chat: (workspace: string) => Promise<DraftId>) {
+export async function createNewApp(chat: (workspace: string, prompt: string) => Promise<DraftId>) {
   const current = session.newApp;
   if (session.busy || current?.tag === "Creating" || current?.tag === "Opening") return;
   let app;
@@ -940,7 +940,7 @@ export async function createNewApp(chat: (workspace: string) => Promise<DraftId>
   const { id, workspace } = app;
   patch({ newApp: { tag: "Opening", id, workspace } });
   try {
-    const draft = await chat(workspace);
+    const draft = await chat(workspace, "");
     startLocalApp(id, draft);
     patch({ newApp: { tag: "Open", id } });
   } catch {
