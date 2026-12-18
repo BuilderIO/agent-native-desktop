@@ -713,13 +713,13 @@ export function createGitHubApps(
     },
 
     // Pinned installs never move; only a new reviewed pin changes them. Unpinned ones follow the default branch.
-    async checkUpdates() {
+    async checkUpdates(eligible?: (id: string) => Promise<boolean>) {
       const found: Array<{ id: string; repo: string; revision: string; update: string }> = [];
       if (!(await stat(base))) return found;
       for (const id of (await NodeFSP.readdir(base)).filter((name) => appId.test(name))) {
         await locked(id, async () => {
           const meta = await readMeta(id).catch(() => undefined);
-          if (!meta || meta.pinned || meta.pending) return;
+          if (!meta || meta.pinned || meta.pending || (eligible && !(await eligible(id)))) return;
           const latest = await access(meta.repo, meta.isPrivate, lsRemote).then(
             (result) => result.value,
             () => undefined,

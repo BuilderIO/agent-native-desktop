@@ -158,6 +158,10 @@ it("round-trips public mod aliases and nested details", () => {
     "cadcraft-group-circles",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "solidcraft-check-bed-fit",
+    "solidcraft-compare-blanks",
+    "texturecraft-check-seams",
+    "texturecraft-budget-maps",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
@@ -187,6 +191,15 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   ).toBeUndefined();
   expect(collectionLink("installed", "personal", null)).toBe(base + "?tab=apps");
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
+});
+
+it.each(["check-overlaps", "check-anchors"])("opens the Plannotator %s listing", (id) => {
+  const modId = "plannotator:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=plannotator-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/plannotator-" + id))).toMatchObject({
+    appId: "plannotator",
+    modId,
+  });
 });
 
 it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", (id) => {
@@ -261,6 +274,22 @@ it.each(["rank-sharpness", "compare-details"])("opens the Immich %s listing", (i
   expect(modLink(modId)).toBe(base + "?tab=mods&mod=immich-" + id);
   expect(storeDestination(readStoreLink(protocol + "mod/immich-" + id))).toMatchObject({
     appId: "immich",
+    modId,
+  });
+});
+
+it.each([
+  ["svgedit", "select-matching-paint"],
+  ["svgedit", "merge-shades"],
+  ["graphviz", "trace-branch"],
+  ["graphviz", "shortest-route"],
+  ["jsoncrack", "create-patch"],
+  ["jsoncrack", "find-outliers"],
+] as const)("opens the %s %s local web mod listing", (appId, id) => {
+  const modId = `${appId}:${id}`;
+  expect(modLink(modId)).toBe(`${base}?tab=mods&mod=${appId}-${id}`);
+  expect(storeDestination(readStoreLink(`${protocol}mod/${appId}-${id}`))).toMatchObject({
+    appId,
     modId,
   });
 });

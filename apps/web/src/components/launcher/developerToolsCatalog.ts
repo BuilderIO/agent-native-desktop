@@ -11,7 +11,16 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
 
 export interface LocalWebModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId | "comfyui" | "memos" | "syncthing" | "immich";
+  readonly appId:
+    | DeveloperToolId
+    | "comfyui"
+    | "memos"
+    | "plannotator"
+    | "syncthing"
+    | "immich"
+    | "svgedit"
+    | "graphviz"
+    | "jsoncrack";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -64,6 +73,20 @@ export const immichModListings = [
 export const localWebModListings: readonly LocalWebModListing[] = [
   ...immichModListings,
   {
+    id: "check-overlaps",
+    appId: "plannotator",
+    promoId: "plannotator-check-overlaps",
+    name: msg("Check overlaps"),
+    summary: msg("Jump between edits that touch the same words before you send feedback."),
+  },
+  {
+    id: "check-anchors",
+    appId: "plannotator",
+    promoId: "plannotator-check-anchors",
+    name: msg("Check anchors"),
+    summary: msg("Jump from a link that goes nowhere to its place in the Markdown."),
+  },
+  {
     id: "test-ignores",
     appId: "syncthing",
     promoId: "syncthing-test-ignores",
@@ -93,7 +116,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "memos",
     promoId: "memos-carry-unfinished",
     name: msg("Carry unfinished"),
-    summary: msg("Start a linked draft with only the unchecked tasks from a memo."),
+    summary: msg("Copy unchecked tasks into a new memo linked to the original."),
   },
   {
     id: "compare-workflows",
@@ -109,7 +132,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "comfyui",
     promoId: "comfyui-trace-inputs",
     name: msg("Trace inputs"),
-    summary: msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+    summary: msg("Right-click a node to select all the nodes that feed into it."),
   },
   {
     id: "responsive-bar",
@@ -145,6 +168,60 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     name: msg("Responsive Viewport Bar"),
     summary: msg(
       "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+    ),
+  },
+  {
+    id: "select-matching-paint",
+    appId: "svgedit",
+    promoId: "svgedit-select-matching-paint",
+    name: msg("Select matching paint"),
+    summary: msg(
+      "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+    ),
+  },
+  {
+    id: "merge-shades",
+    appId: "svgedit",
+    promoId: "svgedit-merge-shades",
+    name: msg("Merge shades"),
+    summary: msg(
+      "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+    ),
+  },
+  {
+    id: "trace-branch",
+    appId: "graphviz",
+    promoId: "graphviz-trace-branch",
+    name: msg("Trace branch"),
+    summary: msg(
+      "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
+    ),
+  },
+  {
+    id: "shortest-route",
+    appId: "graphviz",
+    promoId: "graphviz-shortest-route",
+    name: msg("Shortest route"),
+    summary: msg(
+      "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+    ),
+  },
+  {
+    id: "create-patch",
+    appId: "jsoncrack",
+    promoId: "jsoncrack-create-patch",
+    name: msg("Create patch"),
+    summary: msg(
+      "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
+    ),
+  },
+  {
+    id: "find-outliers",
+    appId: "jsoncrack",
+    promoId: "jsoncrack-find-outliers",
+    name: msg("Find outliers"),
+    summary: msg(
+      "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
     ),
   },
 ];

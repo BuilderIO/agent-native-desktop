@@ -127,7 +127,7 @@ it("opens a T3 Code mod's detail even while the installer is unavailable", async
   await expect.element(screen.getByText(t3Mod.instructions)).toBeVisible();
 });
 
-it("says which app a mod Get installs first and follows its download", async () => {
+it("follows the app download of a mod Get without a caption beforehand", async () => {
   await setup();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -135,12 +135,16 @@ it("says which app a mod Get installs first and follows its download", async () 
     </GTProvider>,
   );
   const card = screen.getByRole("article", { name: "Compress multiple images" });
-  await expect.element(card.getByText("Installs Squoosh")).toBeVisible();
+  await expect
+    .element(card.getByRole("button", { name: "Get Compress multiple images" }))
+    .toBeVisible();
+  expect(card.element().textContent).not.toMatch(/Installs/);
   expect(page.getByRole("dialog").query()).toBeNull();
   await act(() => setGetStage("squoosh", "downloading"));
   await expect.element(card.getByText("Downloading Squoosh…")).toBeVisible();
   await act(() => setGetStage("squoosh", null));
-  await expect.element(card.getByText("Installs Squoosh")).toBeVisible();
+  await expect.element(card.getByText("Downloading Squoosh…")).not.toBeInTheDocument();
+  expect(card.element().textContent).not.toMatch(/Installs/);
 });
 
 it("starts a new mod from the Store Mods header", async () => {
@@ -162,8 +166,11 @@ it("keeps My Apps personal and recommends only Store apps below it", async () =>
     .element(screen.getByRole("heading", { name: "Add your first app to My Apps" }))
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Browse Store" }).first()).toBeVisible();
-  const recommended = screen.getByRole("region", { name: "Ready to open" });
-  await expect.element(recommended.getByRole("heading", { name: "Ready to open" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Ready to open" }).query()).toBeNull();
+  const recommended = screen.getByRole("region", { name: "Recommended apps" });
+  await expect
+    .element(recommended.getByRole("heading", { name: "Recommended apps" }))
+    .toBeVisible();
   await expect.element(recommended.getByText("Agent-Native Mail", { exact: true })).toBeVisible();
   for (const hidden of [
     "Agent-Native Docs",
@@ -187,11 +194,11 @@ it("shows short built-in names in My Apps, hides one and brings it back from Ins
     const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
     await expect.element(tile.getByText("Mail", { exact: true })).toBeVisible();
     expect(screen.getByText("AN Mail").query()).toBeNull();
-    const recommended = screen.getByRole("region", { name: "Ready to open" });
+    const recommended = screen.getByRole("region", { name: "Recommended apps" });
     expect(recommended.getByText("Agent-Native Mail", { exact: true }).query()).toBeNull();
     await screen.getByRole("searchbox", { name: "Search" }).fill("figcraft");
     await expect.element(screen.getByText("No apps found.")).toBeVisible();
-    expect(screen.getByRole("region", { name: "Ready to open" }).query()).toBeNull();
+    expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
     await screen.getByRole("searchbox", { name: "Search" }).fill("");
     await tile.click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Hide", exact: true }).click();
@@ -225,7 +232,7 @@ it("leaves a hidden built-in app out of My Apps and its recommendations", async 
   await expect
     .element(screen.getByRole("heading", { name: "Add your first app to My Apps" }))
     .toBeVisible();
-  const recommended = screen.getByRole("region", { name: "Ready to open" });
+  const recommended = screen.getByRole("region", { name: "Recommended apps" });
   await expect.element(recommended).toBeVisible();
   expect(recommended.getByText("Agent-Native Mail", { exact: true }).query()).toBeNull();
 });

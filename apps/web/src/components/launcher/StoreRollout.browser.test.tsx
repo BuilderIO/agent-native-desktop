@@ -83,6 +83,9 @@ it.each([
     "session-brief-export",
     "Copy a handoff",
   ],
+  ["svgedit", "select-matching-paint", "Select matching paint", "merge-shades", "Merge shades"],
+  ["graphviz", "trace-branch", "Trace branch", "shortest-route", "Shortest route"],
+  ["jsoncrack", "create-patch", "Create patch", "find-outliers", "Find outliers"],
 ] as const)(
   "lets %s add and remove one mod without changing the other",
   async (appId, first, firstName, second, secondName) => {
@@ -111,6 +114,9 @@ it.each([
         </GTProvider>,
       );
       const button = (name: string) => screen.getByRole("button", { name, exact: true });
+      const appName = editors.find((app) => app.id === appId)!.name;
+      await expect.element(button(`Get ${secondName}`)).toBeVisible();
+      expect(screen.container.textContent).not.toContain(`Installs ${appName} first`);
       await button(`Get ${secondName}`).click();
       await button(`Manage ${secondName}`).click();
       await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
@@ -132,6 +138,9 @@ it.each([
   { id: "openclaw", name: "OpenClaw", kind: "localWeb", version: "2026.12.13" },
   { id: "open-webui", name: "Open WebUI", kind: "localWeb", version: "0.14.0" },
   { id: "comfyui", name: "ComfyUI", kind: "localWeb", version: "0.49.0" },
+  { id: "svgedit", name: "SVG-Edit", kind: "localWeb", version: "7.5.0" },
+  { id: "graphviz", name: "Graphviz Online", kind: "localWeb", version: "1.0.0" },
+  { id: "jsoncrack", name: "JSON Crack", kind: "localWeb", version: "5.0.0" },
 ] as const)("searches and gets $name in the Store", async ({ id, name, kind, version }) => {
   source.mockImplementation(async (request: { action: string; id?: string }) => {
     if (kind === "native" && request.id === id) {

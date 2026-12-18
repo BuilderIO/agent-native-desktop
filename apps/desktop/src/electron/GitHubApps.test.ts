@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { exportManifest, readManifest } from "./CommunityManifest.ts";
 import { checkListing, createGitHubApps, parseRepo } from "./GitHubApps.ts";
+import { createAppUsage } from "./AppUsage.ts";
 import { createLocalApps } from "./LocalApps.ts";
 
 const observe = vi.hoisted(() => ({
@@ -299,6 +300,29 @@ it("fails cleanly for unreadable repos and gives an actionable GitHub CLI path",
   expect(
     (await NodeFSP.readdir(join(root.path, "projects"))).filter((n) => n.startsWith("app-")),
   ).toEqual([]);
+});
+
+it("only contacts upstream for recently opened apps during a passive check", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, { "a.txt": "one" });
+  let now = 1_800_000_000_000;
+  const usage = createAppUsage(root.path, () => now);
+  const remote = vi.fn(() => "file://" + repo.bare);
+  const { hub } = setup(root.path, { remote });
+  const { id } = await hub.importRepo("acme/tool");
+  const next = await repo.commit({ "a.txt": "two" });
+  remote.mockClear();
+  expect(await hub.checkUpdates(usage.recent)).toEqual([]);
+  await usage.opened(id);
+  now--;
+  expect(await hub.checkUpdates(usage.recent)).toEqual([]);
+  now += 30 * 86_400_000 + 2;
+  expect(await hub.checkUpdates(usage.recent)).toEqual([]);
+  expect(remote).not.toHaveBeenCalled();
+  expect(await hub.checkUpdates()).toMatchObject([{ id, update: next }]);
+  now--;
+  expect(await hub.checkUpdates(usage.recent)).toMatchObject([{ id, update: next }]);
+  expect(remote).toHaveBeenCalledTimes(2);
 });
 
 it("keeps a public app intact when its repository becomes unavailable", async () => {

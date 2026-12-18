@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
+import type { GhosttyHudBackendBridge } from "./GhosttyHud.ts";
 import {
   LAUNCHER_GET_STAGE_CHANNEL,
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
@@ -52,6 +53,8 @@ import {
   isNativeExternalAppId,
 } from "./NativeExternalApp.ts";
 import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
+import { createCliApps } from "./CliApps.ts";
+import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
@@ -368,6 +371,8 @@ export const sourceRequest = Schema.Struct({
     "teamWithdraw",
     "updates",
     "localList",
+    "cliOpen",
+    "appOpened",
     "localWorkspace",
     "localPreview",
     "localOpen",
@@ -660,6 +665,7 @@ export function createSourceLauncher(
   transport?: CommunityTransport,
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
   editorEditionsOptions?: EditorSourceEditionsOptions,
+  ghosttyHudBackend?: GhosttyHudBackendBridge,
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
@@ -667,12 +673,15 @@ export function createSourceLauncher(
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
   const drafts = privateAppDrafts(apps, transport);
   const community = createCommunityApps(apps, github, transport ? { transport } : {});
-  const check = () => void github.checkUpdates().catch(() => {});
+  const cli = createCliApps();
+  const usage = createAppUsage(root);
+  const check = () => void github.checkUpdates(usage.recent).catch(() => {});
   // @effect-diagnostics-next-line globalTimers:off -- The polling timer belongs to the launcher and stops on disposal.
-  const appUpdates = setInterval(check, 12 * 60 * 60 * 1000);
+  const appUpdates = setInterval(check, 24 * 60 * 60 * 1000);
   appUpdates.unref();
   check();
-  const review = createPlannotator(NodePath.join(root, "plannotator"));
+  const reviewApp = createPlannotator(NodePath.join(root, "plannotator"));
+  const review = reviewApp.tab;
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
@@ -736,7 +745,7 @@ export function createSourceLauncher(
     defaultNativeExternalRunner((appId, stage) => {
       // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the download.
       reportGetStage(appId, stage, Date.now());
-    }),
+    }, ghosttyHudBackend),
   );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
@@ -1568,6 +1577,9 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
     commit?: (flip: () => void) => void | Promise<void>,
   ) {
+    if (request.action === "appOpened" && request.id && !disposed) {
+      return usage.opened(request.id).then(() => ({ recorded: true }));
+    }
     if (request.action === "productionBuild") {
       const { id, command } = request;
       if (
@@ -2511,6 +2523,18 @@ export function createSourceLauncher(
         };
     }
     if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove") {
+      if (macToolsSupported && id === "plannotator") {
+        if (action === "localWebMods") return { localWebMods: await reviewApp.mods() };
+        if (action === "localWebSetMod") {
+          if (!modId || typeof enabled !== "boolean")
+            throw new Error("Choose a mod and an enabled state.");
+          await reviewApp.setMod(modId, enabled);
+          return { localWebMods: await reviewApp.mods() };
+        }
+        await review.close();
+        await review.remove();
+        return {};
+      }
       if (macToolsSupported && isDeveloperToolAppId(id)) {
         if (action === "localWebMods") return { localWebMods: await developerTools.mods(id) };
         if (action === "localWebSetMod") {
@@ -2540,7 +2564,32 @@ export function createSourceLauncher(
       return { verification: await verifyLocalApp({ apps, id: localId, waitMs }) };
     }
     if (action === "create") return apps.create();
-    if (action === "localList") return { apps: await apps.list() };
+    if (action === "localList") {
+      const [projects, installed] = await Promise.all([apps.list(), cli.list().catch(() => [])]);
+      return { apps: [...projects, ...installed] };
+    }
+    if (action === "cliOpen") {
+      if (!id || !owner || owner.isDestroyed()) throw new Error("Choose an installed app.");
+      const opened = await cli.open(id, async (name, folder) => {
+        const { m } = await import("../i18n/messages.ts");
+        const approved = await showSetupDialog(
+          {
+            type: "question",
+            message: m(msg("Open {name} with an-mod?"), { name }),
+            detail:
+              m(msg("This runs project code on your Mac. Only open it if you trust this folder.")) +
+              "\n\n" +
+              folder,
+            buttons: [m(msg("Open")), m(msg("Cancel"))],
+            defaultId: 1,
+            cancelId: 1,
+          },
+          owner,
+        );
+        return approved && !disposed;
+      });
+      return { opened };
+    }
     if (action === "localImport") {
       const folder = await chooseFolder("Import app", "Import", owner);
       return folder ? apps.create(folder) : {};
@@ -2560,6 +2609,7 @@ export function createSourceLauncher(
         case "localOpen": {
           const url = await apps.open(id);
           const caps = await apps.capabilities(id, "saved");
+          await usage.opened(id).catch(() => {});
           return {
             url,
             ...(caps?.crossOriginIsolated ? { crossOriginIsolated: true } : {}),

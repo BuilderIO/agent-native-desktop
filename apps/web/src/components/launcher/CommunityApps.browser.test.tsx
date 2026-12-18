@@ -952,11 +952,8 @@ it("gets a catalog repository with a connected Builder.io account without asking
 it.each([
   ["drawDB", "drawdb-io/drawdb"],
   ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor"],
-  ["JSON Crack", "AykutSarac/jsoncrack.com"],
   ["StackEdit", "benweet/stackedit"],
-  ["SVG-Edit", "SVG-Edit/svgedit"],
   // JS Paint opens its website with no import: StoreInstall covers it.
-  ["Graphviz Online", "dreampuf/GraphvizOnline"],
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
   async (name, repo) => {
