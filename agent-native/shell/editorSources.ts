@@ -322,9 +322,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
       },
       {
-        name: "Quick Export Presets",
+        name: sourcePackages["figcraft-export-presets"].manifest.title,
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
+        previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
       },
     ],
     webDir: "apps/figcraft-web",

@@ -119,7 +119,8 @@ export const sourcePackages = {
   },
   "figcraft-export-presets": {
     manifest: figcraftExportPresets,
-    patchId: "686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98",
+    patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
+    previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
   },
   "photocraft-history": {
     manifest: photocraftHistory,
