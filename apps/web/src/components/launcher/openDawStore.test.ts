@@ -1,3 +1,4 @@
+import type { AppInstall } from "./installChat";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
@@ -9,7 +10,7 @@ afterEach(() => {
 });
 
 async function studio(
-  build: { saved?: boolean; setupIssue?: string; setupError?: string },
+  build: { saved?: boolean; setupIssue?: string | undefined; setupError?: string },
   appId = "opendaw",
 ) {
   const storage = new Map<string, string>();
@@ -78,33 +79,63 @@ it("keeps Pireel closed if its setup is cancelled", async () => {
   expect(library.activeEditor()).not.toBe("pireel");
 });
 
-it("starts one Store install chat before a long build and never recurses on tool failure", async () => {
-  const { library, actions } = await studio({
-    setupIssue: "failed",
-    setupError:
-      "openDAW needs Rust nightly through rustup with rust-src and the wasm32-unknown-unknown target.",
-  });
+function session() {
+  const abort = new AbortController();
+  const install = {
+    signal: abort.signal,
+    cancel: () => abort.abort(),
+    finish: vi.fn(),
+    current: () => true,
+    connect: async () => undefined,
+    thread: Promise.resolve(null),
+    run: vi.fn<AppInstall["run"]>(async () => false),
+  } satisfies AppInstall;
+  return { current: install.current, install };
+}
+
+it("retains the selection until a scoped tool claims it and verifies a dependency repair", async () => {
+  const build = {
+    saved: false,
+    setupError: "Missing Rust nightly with rust-src",
+    setupIssue: "failed" as string | undefined,
+  };
+  const { library, actions } = await studio(build);
   const app = library.editors.find((item) => item.id === "opendaw")!;
-  const startInstallChat = vi.fn(async () => true);
-  await library.acquire(app, { startInstallChat, current: () => true });
-  expect(startInstallChat).toHaveBeenCalledOnce();
+  const request = session();
+  const connected = Promise.withResolvers<void>();
+  const results: string[] = [];
+  request.install.run.mockImplementation(async (resume) => {
+    await connected.promise;
+    const failed = await resume!(request.current);
+    results.push(failed.status);
+    build.saved = true;
+    build.setupIssue = undefined;
+    const repaired = await resume!(request.current);
+    results.push(repaired.status);
+    return true;
+  });
+  const job = library.acquire(app, request);
   expect(actions()).toEqual([]);
-  expect(await library.acquireById(app.id, "get")).toMatchObject({ status: "failed" });
-  expect(startInstallChat).toHaveBeenCalledOnce();
-  expect(actions()).toEqual(["editorInstall"]);
+  connected.resolve();
+  await job;
+  expect(results).toEqual(["failed", "opened"]);
+  expect(request.install.run).toHaveBeenCalledOnce();
+  expect(actions()).toEqual(["editorInstall", "editorInstall", "open"]);
+  expect(request.install.finish).toHaveBeenCalledWith("installed");
 });
 
-it.each([{ saved: true }, { setupIssue: "cancelled" }])(
-  "respects Explore without AI with %j",
-  async (build) => {
-    const { library } = await studio(build);
-    const { setExploringWithoutAI } = await import("../../lib/appLauncher");
-    setExploringWithoutAI(true);
-    const startInstallChat = vi.fn(async () => true);
-    await library.acquire(
-      library.editors.find((item) => item.id === "opendaw")!,
-      { startInstallChat, current: () => true },
-    );
-    expect(startInstallChat).not.toHaveBeenCalled();
-  },
-);
+it("does not start setup when connection is dismissed or a cancelled turn calls back", async () => {
+  const { library, actions } = await studio({ saved: true });
+  const request = session();
+  request.install.run.mockImplementation(async (resume) => {
+    request.install.cancel();
+    await resume!(request.current);
+    return false;
+  });
+  await library.acquire(
+    library.editors.find((item) => item.id === "opendaw")!,
+    request,
+  );
+  expect(actions()).toEqual([]);
+  expect(request.install.finish).toHaveBeenCalledWith("cancelled");
+});

@@ -129,10 +129,10 @@ import {
   isLocalBuild,
   t3App,
   togglePin,
-  setWorkspaceInstalled,
   useLibrary,
 } from "./library";
 
+import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { nativeExternalListing } from "./nativeExternalClient";
@@ -1086,19 +1086,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     } else setDetail(app);
   }
   function workspaceAction(app: ShellAppEntry, prominent = false) {
-    const installed = inMyApps(app);
-    const action = installed ? gt("Open") : gt("Get");
     return (
-      <StoreActionButton
-        installed={installed}
+      <WorkspaceGet
+        app={app}
+        name={label(app)}
+        installed={inMyApps(app)}
         prominent={prominent}
-        aria-label={gt("{action} {name}", { action, name: label(app) })}
-        onClick={() => {
-          if (installed || setWorkspaceInstalled(app, true)) open(app);
-        }}
-      >
-        {action}
-      </StoreActionButton>
+        open={() => open(app)}
+      />
     );
   }
   const describe = (app: App) =>
@@ -1119,7 +1114,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           onClick={(event) => {
             if ("appId" in app) {
               if (workspaceDetails) setDetail(app, event.currentTarget);
-              else open(app);
+              else if (inMyApps(app)) open(app);
             } else if (isLocalApp(app)) open(app);
             else setDetail(app, event.currentTarget);
           }}

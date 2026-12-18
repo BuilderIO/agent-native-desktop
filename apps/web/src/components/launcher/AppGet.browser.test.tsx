@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
@@ -63,7 +64,7 @@ function fixture() {
   let failed: string | undefined;
   source.mockReset().mockImplementation(async ({ action, ids, retryStartup }) => {
     actions.push(action);
-    if (action === "open") return retryStartup ? { version: "1" } : opening.promise;
+    if (action === "open") return retryStartup || actions.filter(a=>a==="open").length > 1 ? { version: "1" } : opening.promise;
     if (action === "reviewedInstall") {
       added.add(ids[0]);
       if (failed === ids[0]) failed = undefined;
@@ -157,17 +158,15 @@ it("opens T3 Code on first use without an extensions sheet or a locked Store", a
   expect(job.added.size).toBe(0);
 });
 
-it("retries a failed app download from the Store without any extension step", async () => {
+it("recovers a failed download through the same tool without a second Get", async () => {
   await using job = fixture();
   requestStoreDetail("t3");
   await using screen = await render(<Store />);
   await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
   await act(() => job.opening.reject(new Error("T3 download failed (503).")));
   const alert = screen.getByRole("alert");
-  await expect.element(alert.getByText(/^Could not (?:install|download) T3 Code\b/)).toBeVisible();
-  expect(alert.element().textContent).not.toMatch(/T3 download failed|503/);
-  expect(activeEditor()).toBeNull();
-  await alert.getByRole("button", { name: "Retry", exact: true }).click();
+  expect(screen.container.textContent).not.toMatch(/T3 download failed|503/);
+  expect(screen.getByRole("button", {name:"Retry",exact:true}).query()).toBeNull();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
   await expect.element(alert).not.toBeInTheDocument();
   await expect.element(dialog()).not.toBeInTheDocument();
