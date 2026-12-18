@@ -110,3 +110,23 @@ it("withdraws a claimed tool on Stop without allowing a delayed write or a secon
   expect(save).not.toHaveBeenCalled();
   expect(item.finish).toHaveBeenCalledWith("cancelled");
 });
+
+it("never credits a late success to a stopped tool", async () => {
+  const item = session();
+  chat.claimInstallMod.mockReturnValue(true);
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<boolean>();
+  const work = runModInstall("t3", "late", "Late", router, async () => {
+    started.resolve();
+    return late.promise;
+  });
+  await item.thread;
+  const result = claimModTool(thread, request("late"));
+  await started.promise;
+  item.controller.abort();
+  late.resolve(true);
+  item.turn.resolve(false);
+  expect(await result).toMatchObject({ status: "unavailable" });
+  expect(await work).toBe(false);
+  expect(item.finish).toHaveBeenCalledWith("cancelled");
+});
