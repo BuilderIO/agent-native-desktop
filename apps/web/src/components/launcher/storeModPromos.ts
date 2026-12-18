@@ -10,6 +10,12 @@ import type { MessageResolver } from "~/i18n/messages";
 // The Store's own mod picks. `search` narrows the Mods tab to the mod.
 const picks = [
   {
+    id: "zed-open-workspace",
+    appId: "zed",
+    name: msg("Open workspace"),
+    search: "open workspace",
+  },
+  {
     id: "photocraft-darkroom",
     appId: "photocraft",
     name: msg("Darkroom Layout"),
