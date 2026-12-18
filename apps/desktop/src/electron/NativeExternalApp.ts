@@ -9,6 +9,22 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
+import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
+import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
+import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
+import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
+import { MIXXX_NATIVE_MANIFEST } from "./MixxxSupport.ts";
+import { MUSESCORE_NATIVE_MANIFEST } from "./MuseScoreSupport.ts";
+import {
+  buildZedWorkspaceScript,
+  ZED_OPEN_WORKSPACE_KEYSTROKE,
+  ZED_OPEN_WORKSPACE_MOD_ID,
+  ZED_OPEN_WORKSPACE_TASK_LABEL,
+  zedWorkspaceKeymapEntries,
+  zedWorkspaceScriptPath,
+  zedWorkspaceTasks,
+} from "./ZedWorkspaceSupport.ts";
 import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_BROWSER_MANIFESTS,
@@ -22,7 +38,19 @@ export { NATIVE_BROWSER_APP_IDS, supportsLocalWebExtensionLaunch, type NativeBro
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
-export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
+export type NativeExternalAppId =
+  | "zed"
+  | "ghostty"
+  | "zen"
+  | "brave"
+  | "lapce"
+  | "codeedit"
+  | "compositor"
+  | "rustyfiles"
+  | "musescore"
+  | "helio"
+  | "audacity"
+  | "mixxx";
 
 export interface NativeExternalLaunchOptions {
   /** Opt-in unpacked local WebExtension directories for this isolated launch (disabled by default). */
@@ -77,6 +105,8 @@ export interface NativeExternalStoredState {
   managedParents?: Record<string, ManagedJsonParentRecord> | undefined;
   managedTasks?: Record<string, unknown> | undefined;
   tasksFileCreated?: boolean | undefined;
+  managedKeymaps?: Record<string, unknown> | undefined;
+  keymapFileCreated?: boolean | undefined;
   managedFileCreated?: boolean | undefined;
   canRollbackEdit?: boolean | undefined;
   installedAt?: number | undefined;
@@ -94,6 +124,8 @@ export interface NativeExternalProfileCleanupResult {
 type ProfileCleanupResult = NativeExternalProfileCleanupResult;
 
 export interface NativeExternalManifest {
+  readonly minDarwinMajor?: number | undefined;
+  readonly minDarwinMinor?: number | undefined;
   readonly id: NativeExternalAppId;
   readonly name: string;
   readonly version: string;
@@ -138,7 +170,12 @@ export interface NativeExternalManifest {
     profileDir: string,
     baseEnv: NodeJS.ProcessEnv,
     options?: ResolvedNativeExternalLaunchOptions,
-  ) => { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv };
+    enabledMods?: ReadonlySet<string> | readonly string[],
+  ) => {
+    readonly args: readonly string[];
+    readonly env: NodeJS.ProcessEnv;
+    readonly sandboxProfile?: string;
+  };
 }
 
 export interface NativeExternalSpawnedProcess {
@@ -167,9 +204,30 @@ export interface NativeExternalRunner {
   readonly startupCheckMs?: number | undefined;
 }
 
+function execNativeExternalFile(
+  file: string,
+  args: readonly string[],
+): Promise<{ readonly stdout: string; readonly stderr: string }> {
+  if (file !== "/usr/bin/hdiutil" || args[0] !== "attach") {
+    return execFileAsync(file, [...args], { maxBuffer: 4 * 1024 * 1024, timeout: 120_000 });
+  }
+  return new Promise((resolve, reject) => {
+    const child = NodeChildProcess.execFile(
+      file,
+      [...args],
+      { maxBuffer: 4 * 1024 * 1024, timeout: 120_000, env: { ...process.env, PAGER: "cat" } },
+      (error, stdout, stderr) => {
+        if (error) reject(error);
+        else resolve({ stdout, stderr });
+      },
+    );
+    child.stdin?.on("error", () => {});
+    child.stdin?.end("Y\n");
+  });
+}
+
 const defaultRunner: NativeExternalRunner = {
-  execFile: (file, args) =>
-    execFileAsync(file, [...args], { maxBuffer: 4 * 1024 * 1024, timeout: 120_000 }),
+  execFile: execNativeExternalFile,
   spawn: (file, args, env) => {
     const child = NodeChildProcess.spawn(file, [...args], { detached: true, stdio: "ignore", env });
     child.unref();
@@ -193,6 +251,41 @@ const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>
     "minimap.show": "never",
     "tabs.git_status": true,
     "tabs.file_icons": true,
+  },
+  "minimal-focus": {
+    "tab_bar.show": false,
+    "git.inline_blame.enabled": false,
+    current_line_highlight: "none",
+    "indent_guides.enabled": false,
+    "title_bar.show_sign_in": false,
+    "title_bar.show_user_picture": false,
+    "git_panel.button": false,
+    "agent.button": false,
+    "debugger.button": false,
+    "terminal.button": false,
+    "toolbar.breadcrumbs": false,
+    "toolbar.quick_actions": false,
+    "toolbar.selections_menu": false,
+    "toolbar.agent_review": false,
+    "title_bar.show_branch_icon": false,
+    "title_bar.show_onboarding_banner": false,
+    "title_bar.show_menus": false,
+    "status_bar.active_language_button": false,
+    "status_bar.cursor_position_button": true,
+    "gutter.folds": false,
+    "gutter.runnables": false,
+    "scrollbar.show": "never",
+    "outline_panel.button": false,
+    "collaboration_panel.button": false,
+    "notification_panel.button": false,
+    "chat_panel.button": "never",
+    "inlay_hints.enabled": false,
+    "diagnostics.inline.enabled": false,
+    show_whitespaces: "none",
+    cursor_blink: false,
+    ui_font_size: 15,
+    buffer_font_size: 15,
+    "buffer_line_height.custom": 1.65,
   },
 };
 
@@ -1088,14 +1181,26 @@ function validateZedEditableFile(file: string, content: string): void {
 async function syncZedTasksFile(
   profileDir: string,
   configDir: string,
-  enabled: boolean,
+  enabledMods: ReadonlySet<string>,
   state: StoredState,
 ): Promise<{
   readonly managedTasks?: Record<string, unknown> | undefined;
   readonly tasksFileCreated?: boolean | undefined;
 }> {
   const tasksPath = NodePath.join(configDir, "tasks.json");
-  const helperPath = zedHandoffScriptPath(profileDir);
+  const handoffHelperPath = zedHandoffScriptPath(profileDir);
+  const workspaceHelperPath = zedWorkspaceScriptPath(profileDir);
+  const agentTasksEnabled = enabledMods.has("agent-tasks");
+  const workspaceEnabled = enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID);
+  const desiredList: Array<Record<string, unknown> & { readonly label: string }> = [
+    ...(agentTasksEnabled ? zedAgentTasks(profileDir) : []),
+    ...(workspaceEnabled ? zedWorkspaceTasks(profileDir) : []),
+  ];
+  const allKnownManagedTasks: Array<Record<string, unknown> & { readonly label: string }> = [
+    ...zedAgentTasks(profileDir),
+    ...zedWorkspaceTasks(profileDir),
+  ];
+  const desiredLabels = new Set(desiredList.map((task) => task.label));
   const prevManagedTasks: Record<string, unknown> = { ...state.managedTasks };
   const hadTrackedTasks = Object.keys(prevManagedTasks).length > 0;
   let rawContent: string | undefined;
@@ -1112,12 +1217,16 @@ async function syncZedTasksFile(
     }
   }
 
-  // Skip touching tasks.json when agent-tasks is off and no managed entries are present.
+  // Skip touching tasks.json when no task mod is enabled and no managed entries are present.
   if (
-    !enabled &&
-    (!existed || (!hadTrackedTasks && !rawContent?.includes(ZED_AGENT_TASKS_PREFIX)))
+    desiredList.length === 0 &&
+    (!existed ||
+      (!hadTrackedTasks &&
+        !rawContent?.includes(ZED_AGENT_TASKS_PREFIX) &&
+        !rawContent?.includes(ZED_OPEN_WORKSPACE_TASK_LABEL)))
   ) {
-    await NodeFSP.rm(helperPath, { force: true }).catch(() => {});
+    await NodeFSP.rm(handoffHelperPath, { force: true }).catch(() => {});
+    await NodeFSP.rm(workspaceHelperPath, { force: true }).catch(() => {});
     return { managedTasks: undefined, tasksFileCreated: undefined };
   }
 
@@ -1161,133 +1270,91 @@ async function syncZedTasksFile(
     }
   }
 
-  const desiredList = zedAgentTasks(profileDir);
+  if (agentTasksEnabled) {
+    await writeFileIfChanged(handoffHelperPath, buildZedHandoffScript(), 0o700);
+  }
+  if (workspaceEnabled) {
+    await writeFileIfChanged(
+      workspaceHelperPath,
+      buildZedWorkspaceScript(buildRuntimeResolverPrelude()),
+      0o700,
+    );
+  }
 
-  if (enabled) {
-    await writeFileIfChanged(helperPath, buildZedHandoffScript(), 0o700);
-    const tasksFileCreated = state.tasksFileCreated ?? !existed;
-    const nextManagedTasks: Record<string, unknown> = {};
-    const labelsToRemove = new Set<string>();
-    const tasksToInsert: Array<(typeof desiredList)[number]> = [];
+  const tasksFileCreated =
+    desiredList.length > 0 ? (state.tasksFileCreated ?? !existed) : state.tasksFileCreated;
+  const nextManagedTasks: Record<string, unknown> = {};
+  const labelsToRemove = new Set<string>();
+  const tasksToInsert: Array<Record<string, unknown> & { readonly label: string }> = [];
 
-    for (const desiredTask of desiredList) {
-      const existingEntry = existing.find(
-        (entry) => isPlainRecord(entry) && entry.label === desiredTask.label,
-      );
-      if (existingEntry === undefined) {
-        if (Object.hasOwn(prevManagedTasks, desiredTask.label)) {
-          // User explicitly deleted this managed task while agent-tasks stayed on; preserve deletion until re-enable.
-          nextManagedTasks[desiredTask.label] = prevManagedTasks[desiredTask.label];
-        } else {
-          tasksToInsert.push(desiredTask);
-          nextManagedTasks[desiredTask.label] = desiredTask;
-        }
-      } else if (NodeUtil.isDeepStrictEqual(existingEntry, desiredTask)) {
-        nextManagedTasks[desiredTask.label] = desiredTask;
-      } else if (
-        Object.hasOwn(prevManagedTasks, desiredTask.label) &&
-        NodeUtil.isDeepStrictEqual(existingEntry, prevManagedTasks[desiredTask.label])
-      ) {
-        labelsToRemove.add(desiredTask.label);
+  for (const desiredTask of desiredList) {
+    const existingEntry = existing.find(
+      (entry) => isPlainRecord(entry) && entry.label === desiredTask.label,
+    );
+    if (existingEntry === undefined) {
+      if (Object.hasOwn(prevManagedTasks, desiredTask.label)) {
+        // User explicitly deleted this managed task while the mod stayed on; preserve deletion until re-enable.
+        nextManagedTasks[desiredTask.label] = prevManagedTasks[desiredTask.label];
+      } else {
         tasksToInsert.push(desiredTask);
         nextManagedTasks[desiredTask.label] = desiredTask;
-      } else if (Object.hasOwn(prevManagedTasks, desiredTask.label)) {
-        // User edited a previously managed task; preserve their edits and keep original metadata.
-        nextManagedTasks[desiredTask.label] = prevManagedTasks[desiredTask.label];
       }
+    } else if (NodeUtil.isDeepStrictEqual(existingEntry, desiredTask)) {
+      nextManagedTasks[desiredTask.label] = desiredTask;
+    } else if (
+      Object.hasOwn(prevManagedTasks, desiredTask.label) &&
+      NodeUtil.isDeepStrictEqual(existingEntry, prevManagedTasks[desiredTask.label])
+    ) {
+      labelsToRemove.add(desiredTask.label);
+      tasksToInsert.push(desiredTask);
+      nextManagedTasks[desiredTask.label] = desiredTask;
+    } else if (Object.hasOwn(prevManagedTasks, desiredTask.label)) {
+      // User edited a previously managed task; preserve their edits and keep original metadata.
+      nextManagedTasks[desiredTask.label] = prevManagedTasks[desiredTask.label];
     }
+  }
 
-    if (existed && labelsToRemove.size === 0 && tasksToInsert.length === 0) {
-      return {
-        managedTasks: Object.keys(nextManagedTasks).length > 0 ? nextManagedTasks : undefined,
-        tasksFileCreated,
-      };
+  // Remove unmodified managed tasks belonging to mods that are no longer enabled.
+  const isRemovableTask = (entry: unknown): boolean => {
+    if (!isPlainRecord(entry) || typeof entry.label !== "string") return false;
+    if (labelsToRemove.has(entry.label)) {
+      return NodeUtil.isDeepStrictEqual(entry, prevManagedTasks[entry.label]);
     }
+    if (desiredLabels.has(entry.label)) return false;
+    if (Object.hasOwn(prevManagedTasks, entry.label)) {
+      return NodeUtil.isDeepStrictEqual(entry, prevManagedTasks[entry.label]);
+    }
+    if (!hadTrackedTasks && desiredList.length === 0) {
+      return allKnownManagedTasks.some((task) => NodeUtil.isDeepStrictEqual(entry, task));
+    }
+    return false;
+  };
 
-    const expectedNext = [
-      ...existing.filter(
-        (entry) =>
-          !(
-            isPlainRecord(entry) &&
-            typeof entry.label === "string" &&
-            labelsToRemove.has(entry.label) &&
-            NodeUtil.isDeepStrictEqual(entry, prevManagedTasks[entry.label])
-          ),
-      ),
-      ...tasksToInsert,
-    ];
+  const preserved = existing.filter((entry) => !isRemovableTask(entry));
+  const removedAny = preserved.length !== existing.length;
+  const expectedNext = [...preserved, ...tasksToInsert];
 
-    let nextRaw =
-      rawContent && rawContent.trim()
-        ? commentOnly
-          ? `${rawContent.replace(/\s*$/, "")}\n[]\n`
-          : rawContent
-        : "[]\n";
-    if (labelsToRemove.size > 0) {
-      while (true) {
-        const arr = parseJsoncArrayTree(nextRaw);
-        if (!arr) {
-          throw new Error("Could not parse Zed's isolated tasks.json as a JSONC array.");
-        }
-        let removeIndex = -1;
-        for (let i = arr.items.length - 1; i >= 0; i--) {
-          const item = arr.items[i]!;
-          const parsedItem = JSON.parse(
-            stripJsoncCommentsAndTrailingCommas(nextRaw.slice(item.start, item.end)),
-          ) as unknown;
-          if (
-            isPlainRecord(parsedItem) &&
-            typeof parsedItem.label === "string" &&
-            labelsToRemove.has(parsedItem.label) &&
-            NodeUtil.isDeepStrictEqual(parsedItem, prevManagedTasks[parsedItem.label])
-          ) {
-            removeIndex = i;
-            break;
-          }
-        }
-        if (removeIndex === -1) break;
-        nextRaw = removeJsoncArrayItem(nextRaw, arr, arr.items[removeIndex]!);
-      }
-    }
-    for (const task of tasksToInsert) {
-      const arr = parseJsoncArrayTree(nextRaw);
-      if (!arr) {
-        throw new Error("Could not parse Zed's isolated tasks.json as a JSONC array.");
-      }
-      nextRaw = insertJsoncArrayItem(nextRaw, arr, task);
-    }
+  if (
+    !agentTasksEnabled &&
+    !expectedNext.some((entry) => taskReferencesHelper(entry, handoffHelperPath))
+  ) {
+    await NodeFSP.rm(handoffHelperPath, { force: true }).catch(() => {});
+  }
+  if (
+    !workspaceEnabled &&
+    !expectedNext.some((entry) => taskReferencesHelper(entry, workspaceHelperPath))
+  ) {
+    await NodeFSP.rm(workspaceHelperPath, { force: true }).catch(() => {});
+  }
 
-    const verified = JSON.parse(stripJsoncCommentsAndTrailingCommas(nextRaw)) as unknown;
-    if (!Array.isArray(verified) || !NodeUtil.isDeepStrictEqual(verified, expectedNext)) {
-      throw new Error("Could not safely update Zed's isolated tasks.json.");
-    }
-    await atomicWriteFile(tasksPath, nextRaw.endsWith("\n") ? nextRaw : `${nextRaw}\n`);
+  if (existed && !removedAny && tasksToInsert.length === 0) {
     return {
       managedTasks: Object.keys(nextManagedTasks).length > 0 ? nextManagedTasks : undefined,
-      tasksFileCreated,
+      tasksFileCreated: desiredList.length > 0 ? tasksFileCreated : undefined,
     };
   }
 
-  // Disabling agent-tasks: remove only unmodified managed tasks, preserving user-edited/custom tasks.
-  const isRemovableManagedTask = (entry: unknown): boolean => {
-    if (!isPlainRecord(entry) || typeof entry.label !== "string") return false;
-    if (hadTrackedTasks) {
-      return (
-        Object.hasOwn(prevManagedTasks, entry.label) &&
-        NodeUtil.isDeepStrictEqual(entry, prevManagedTasks[entry.label])
-      );
-    }
-    return desiredList.some((task) => NodeUtil.isDeepStrictEqual(entry, task));
-  };
-
-  const preserved = existing.filter((entry) => !isRemovableManagedTask(entry));
-  const removedAny = preserved.length !== existing.length;
-  const helperStillReferenced = preserved.some((entry) => taskReferencesHelper(entry, helperPath));
-  if (!helperStillReferenced) {
-    await NodeFSP.rm(helperPath, { force: true }).catch(() => {});
-  }
-
-  if (!removedAny) {
+  if (!existed && expectedNext.length === 0) {
     return { managedTasks: undefined, tasksFileCreated: undefined };
   }
 
@@ -1297,37 +1364,253 @@ async function syncZedTasksFile(
         ? `${rawContent.replace(/\s*$/, "")}\n[]\n`
         : rawContent
       : "[]\n";
-  while (true) {
+  if (removedAny) {
+    while (true) {
+      const arr = parseJsoncArrayTree(nextRaw);
+      if (!arr) {
+        throw new Error("Could not parse Zed's isolated tasks.json as a JSONC array.");
+      }
+      let removeIndex = -1;
+      for (let i = arr.items.length - 1; i >= 0; i--) {
+        const item = arr.items[i]!;
+        const parsedItem = JSON.parse(
+          stripJsoncCommentsAndTrailingCommas(nextRaw.slice(item.start, item.end)),
+        ) as unknown;
+        if (isRemovableTask(parsedItem)) {
+          removeIndex = i;
+          break;
+        }
+      }
+      if (removeIndex === -1) break;
+      nextRaw = removeJsoncArrayItem(nextRaw, arr, arr.items[removeIndex]!);
+    }
+  }
+  for (const task of tasksToInsert) {
     const arr = parseJsoncArrayTree(nextRaw);
     if (!arr) {
       throw new Error("Could not parse Zed's isolated tasks.json as a JSONC array.");
     }
-    let removeIndex = -1;
-    for (let i = arr.items.length - 1; i >= 0; i--) {
-      const item = arr.items[i]!;
-      const parsedItem = JSON.parse(
-        stripJsoncCommentsAndTrailingCommas(nextRaw.slice(item.start, item.end)),
-      ) as unknown;
-      if (isRemovableManagedTask(parsedItem)) {
-        removeIndex = i;
-        break;
-      }
-    }
-    if (removeIndex === -1) break;
-    nextRaw = removeJsoncArrayItem(nextRaw, arr, arr.items[removeIndex]!);
+    nextRaw = insertJsoncArrayItem(nextRaw, arr, task);
   }
 
-  if (preserved.length === 0 && state.tasksFileCreated === true && !hasJsoncComments(nextRaw)) {
+  if (
+    desiredList.length === 0 &&
+    expectedNext.length === 0 &&
+    state.tasksFileCreated === true &&
+    !hasJsoncComments(nextRaw)
+  ) {
     await NodeFSP.rm(tasksPath, { force: true }).catch(() => {});
     return { managedTasks: undefined, tasksFileCreated: undefined };
   }
 
   const verified = JSON.parse(stripJsoncCommentsAndTrailingCommas(nextRaw)) as unknown;
-  if (!Array.isArray(verified) || !NodeUtil.isDeepStrictEqual(verified, preserved)) {
+  if (!Array.isArray(verified) || !NodeUtil.isDeepStrictEqual(verified, expectedNext)) {
     throw new Error("Could not safely update Zed's isolated tasks.json.");
   }
   await atomicWriteFile(tasksPath, nextRaw.endsWith("\n") ? nextRaw : `${nextRaw}\n`);
-  return { managedTasks: undefined, tasksFileCreated: undefined };
+  return {
+    managedTasks: Object.keys(nextManagedTasks).length > 0 ? nextManagedTasks : undefined,
+    tasksFileCreated: desiredList.length > 0 ? tasksFileCreated : undefined,
+  };
+}
+
+function keymapEntryMatchesKeystroke(entry: unknown, keystroke: string): boolean {
+  return (
+    isPlainRecord(entry) &&
+    isPlainRecord(entry.bindings) &&
+    Object.hasOwn(entry.bindings, keystroke)
+  );
+}
+
+async function syncZedKeymapFile(
+  configDir: string,
+  enabledMods: ReadonlySet<string>,
+  state: StoredState,
+): Promise<{
+  readonly managedKeymaps?: Record<string, unknown> | undefined;
+  readonly keymapFileCreated?: boolean | undefined;
+}> {
+  const keymapPath = NodePath.join(configDir, "keymap.json");
+  const workspaceEnabled = enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID);
+  const desiredList = workspaceEnabled
+    ? zedWorkspaceKeymapEntries().map((entry) => ({
+        key: ZED_OPEN_WORKSPACE_KEYSTROKE,
+        entry,
+      }))
+    : [];
+  const allKnownManagedKeymaps = zedWorkspaceKeymapEntries();
+  const desiredKeys = new Set(desiredList.map((item) => item.key));
+  const prevManagedKeymaps: Record<string, unknown> = { ...state.managedKeymaps };
+  const hadTrackedKeymaps = Object.keys(prevManagedKeymaps).length > 0;
+  let rawContent: string | undefined;
+  let existing: unknown[] = [];
+  let existed = false;
+  let commentOnly = false;
+  try {
+    const raw = await NodeFSP.readFile(keymapPath, "utf8");
+    rawContent = raw;
+    existed = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+      throw new Error("Could not read Zed's isolated keymap.json.", { cause: error });
+    }
+  }
+
+  if (
+    desiredList.length === 0 &&
+    (!existed || (!hadTrackedKeymaps && !rawContent?.includes(ZED_OPEN_WORKSPACE_KEYSTROKE)))
+  ) {
+    return { managedKeymaps: undefined, keymapFileCreated: undefined };
+  }
+
+  if (existed && rawContent !== undefined) {
+    const trimmed = rawContent.trim();
+    if (trimmed) {
+      let stripped: string;
+      try {
+        stripped = stripJsoncCommentsAndTrailingCommas(trimmed).trim();
+      } catch (error) {
+        throw new Error(
+          "Could not update Zed's isolated keymap.json because it contains invalid JSON. Fix the file before changing mods.",
+          { cause: error },
+        );
+      }
+      if (!stripped) {
+        commentOnly = true;
+      } else {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(stripped) as unknown;
+        } catch (error) {
+          throw new Error(
+            "Could not update Zed's isolated keymap.json because it contains invalid JSON. Fix the file before changing mods.",
+            { cause: error },
+          );
+        }
+        const duplicateKey = findDuplicateJsoncObjectKey(trimmed);
+        if (duplicateKey !== null) {
+          throw new Error(
+            `Could not update Zed's isolated keymap.json because it contains duplicate key ${JSON.stringify(duplicateKey)}. Fix the file before changing mods.`,
+          );
+        }
+        if (!Array.isArray(parsed)) {
+          throw new Error(
+            "Could not update Zed's isolated keymap.json because its top-level value is not a JSON array.",
+          );
+        }
+        existing = parsed;
+      }
+    }
+  }
+
+  const keymapFileCreated =
+    desiredList.length > 0 ? (state.keymapFileCreated ?? !existed) : state.keymapFileCreated;
+  const nextManagedKeymaps: Record<string, unknown> = {};
+  const keysToReplace = new Set<string>();
+  const entriesToInsert: unknown[] = [];
+
+  for (const { key, entry: desiredEntry } of desiredList) {
+    const existingEntry = existing.find((item) => keymapEntryMatchesKeystroke(item, key));
+    if (existingEntry === undefined) {
+      if (Object.hasOwn(prevManagedKeymaps, key)) {
+        nextManagedKeymaps[key] = prevManagedKeymaps[key];
+      } else {
+        entriesToInsert.push(desiredEntry);
+        nextManagedKeymaps[key] = desiredEntry;
+      }
+    } else if (NodeUtil.isDeepStrictEqual(existingEntry, desiredEntry)) {
+      nextManagedKeymaps[key] = desiredEntry;
+    } else if (
+      Object.hasOwn(prevManagedKeymaps, key) &&
+      NodeUtil.isDeepStrictEqual(existingEntry, prevManagedKeymaps[key])
+    ) {
+      keysToReplace.add(key);
+      entriesToInsert.push(desiredEntry);
+      nextManagedKeymaps[key] = desiredEntry;
+    } else if (Object.hasOwn(prevManagedKeymaps, key)) {
+      nextManagedKeymaps[key] = prevManagedKeymaps[key];
+    }
+  }
+
+  const isRemovableKeymap = (item: unknown): boolean => {
+    for (const [key, prev] of Object.entries(prevManagedKeymaps)) {
+      if (keysToReplace.has(key) && NodeUtil.isDeepStrictEqual(item, prev)) return true;
+      if (!desiredKeys.has(key) && NodeUtil.isDeepStrictEqual(item, prev)) return true;
+    }
+    if (!hadTrackedKeymaps && desiredList.length === 0) {
+      return allKnownManagedKeymaps.some((known) => NodeUtil.isDeepStrictEqual(item, known));
+    }
+    return false;
+  };
+
+  const preserved = existing.filter((item) => !isRemovableKeymap(item));
+  const removedAny = preserved.length !== existing.length;
+  const expectedNext = [...preserved, ...entriesToInsert];
+
+  if (existed && !removedAny && entriesToInsert.length === 0) {
+    return {
+      managedKeymaps: Object.keys(nextManagedKeymaps).length > 0 ? nextManagedKeymaps : undefined,
+      keymapFileCreated: desiredList.length > 0 ? keymapFileCreated : undefined,
+    };
+  }
+  if (!existed && expectedNext.length === 0) {
+    return { managedKeymaps: undefined, keymapFileCreated: undefined };
+  }
+
+  let nextRaw =
+    rawContent && rawContent.trim()
+      ? commentOnly
+        ? `${rawContent.replace(/\s*$/, "")}\n[]\n`
+        : rawContent
+      : "[]\n";
+  if (removedAny) {
+    while (true) {
+      const arr = parseJsoncArrayTree(nextRaw);
+      if (!arr) {
+        throw new Error("Could not parse Zed's isolated keymap.json as a JSONC array.");
+      }
+      let removeIndex = -1;
+      for (let i = arr.items.length - 1; i >= 0; i--) {
+        const item = arr.items[i]!;
+        const parsedItem = JSON.parse(
+          stripJsoncCommentsAndTrailingCommas(nextRaw.slice(item.start, item.end)),
+        ) as unknown;
+        if (isRemovableKeymap(parsedItem)) {
+          removeIndex = i;
+          break;
+        }
+      }
+      if (removeIndex === -1) break;
+      nextRaw = removeJsoncArrayItem(nextRaw, arr, arr.items[removeIndex]!);
+    }
+  }
+  for (const entry of entriesToInsert) {
+    const arr = parseJsoncArrayTree(nextRaw);
+    if (!arr) {
+      throw new Error("Could not parse Zed's isolated keymap.json as a JSONC array.");
+    }
+    nextRaw = insertJsoncArrayItem(nextRaw, arr, entry);
+  }
+
+  if (
+    desiredList.length === 0 &&
+    expectedNext.length === 0 &&
+    state.keymapFileCreated === true &&
+    !hasJsoncComments(nextRaw)
+  ) {
+    await NodeFSP.rm(keymapPath, { force: true }).catch(() => {});
+    return { managedKeymaps: undefined, keymapFileCreated: undefined };
+  }
+
+  const verified = JSON.parse(stripJsoncCommentsAndTrailingCommas(nextRaw)) as unknown;
+  if (!Array.isArray(verified) || !NodeUtil.isDeepStrictEqual(verified, expectedNext)) {
+    throw new Error("Could not safely update Zed's isolated keymap.json.");
+  }
+  await atomicWriteFile(keymapPath, nextRaw.endsWith("\n") ? nextRaw : `${nextRaw}\n`);
+  return {
+    managedKeymaps: Object.keys(nextManagedKeymaps).length > 0 ? nextManagedKeymaps : undefined,
+    keymapFileCreated: desiredList.length > 0 ? keymapFileCreated : undefined,
+  };
 }
 
 async function syncZedSettingsFile(
@@ -1541,13 +1824,32 @@ async function syncZedProfile(
     readonly managedTasks?: Record<string, unknown> | undefined;
     readonly tasksFileCreated?: boolean | undefined;
   } = { managedTasks: state.managedTasks, tasksFileCreated: state.tasksFileCreated };
+  let keymapMeta: {
+    readonly managedKeymaps?: Record<string, unknown> | undefined;
+    readonly keymapFileCreated?: boolean | undefined;
+  } = { managedKeymaps: state.managedKeymaps, keymapFileCreated: state.keymapFileCreated };
   const nextSettingsState = await syncZedSettingsFile(configDir, enabledMods, state, async () => {
-    taskMeta = await syncZedTasksFile(profileDir, configDir, enabledMods.has("agent-tasks"), state);
+    const keymapRaw = await NodeFSP.readFile(NodePath.join(configDir, "keymap.json"), "utf8").catch(
+      (error) => {
+        if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return undefined;
+        throw new Error("Could not read Zed's isolated keymap.json.", { cause: error });
+      },
+    );
+    if (
+      keymapRaw !== undefined &&
+      (enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID) || state.managedKeymaps)
+    ) {
+      validateZedEditableFile("keymap.json", keymapRaw);
+    }
+    taskMeta = await syncZedTasksFile(profileDir, configDir, enabledMods, state);
+    keymapMeta = await syncZedKeymapFile(configDir, enabledMods, state);
   });
   return {
     ...nextSettingsState,
     managedTasks: taskMeta.managedTasks,
     tasksFileCreated: taskMeta.tasksFileCreated,
+    managedKeymaps: keymapMeta.managedKeymaps,
+    keymapFileCreated: keymapMeta.keymapFileCreated,
   };
 }
 
@@ -1562,15 +1864,32 @@ async function cleanupZedProfile(
   let remainingManagedParents = state.managedParents;
   let remainingManagedTasks = state.managedTasks;
   let remainingTasksFileCreated = state.tasksFileCreated;
+  let remainingManagedKeymaps = state.managedKeymaps;
+  let remainingKeymapFileCreated = state.keymapFileCreated;
 
-  // Clean up tasks.json + helper independently so invalid settings.json does not leave tasks behind.
+  // Clean up tasks.json, keymap.json and settings.json independently so one invalid file does not block others.
   try {
-    const cleanedTasks = await syncZedTasksFile(profileDir, configDir, false, state);
+    const cleanedTasks = await syncZedTasksFile(profileDir, configDir, new Set(), state);
     remainingManagedTasks = cleanedTasks.managedTasks;
     remainingTasksFileCreated = cleanedTasks.tasksFileCreated;
   } catch (error) {
-    remainingMods.add("agent-tasks");
+    if (state.enabledMods.includes("agent-tasks")) remainingMods.add("agent-tasks");
+    if (state.enabledMods.includes(ZED_OPEN_WORKSPACE_MOD_ID)) {
+      remainingMods.add(ZED_OPEN_WORKSPACE_MOD_ID);
+    }
+    if (!remainingMods.has("agent-tasks") && !remainingMods.has(ZED_OPEN_WORKSPACE_MOD_ID)) {
+      remainingMods.add("agent-tasks");
+    }
     errors.push(error instanceof Error ? error.message : "Could not clean up Zed tasks.json.");
+  }
+
+  try {
+    const cleanedKeymaps = await syncZedKeymapFile(configDir, new Set(), state);
+    remainingManagedKeymaps = cleanedKeymaps.managedKeymaps;
+    remainingKeymapFileCreated = cleanedKeymaps.keymapFileCreated;
+  } catch (error) {
+    remainingMods.add(ZED_OPEN_WORKSPACE_MOD_ID);
+    errors.push(error instanceof Error ? error.message : "Could not clean up Zed keymap.json.");
   }
 
   try {
@@ -1578,7 +1897,11 @@ async function cleanupZedProfile(
     remainingManagedKeys = cleaned.managedKeys;
     remainingManagedParents = cleaned.managedParents;
   } catch (error) {
-    if (state.enabledMods.includes("quiet-defaults") || state.managedKeys) {
+    const settingsMods = Object.keys(ZED_MOD_PATCHES);
+    for (const modId of state.enabledMods) {
+      if (settingsMods.includes(modId)) remainingMods.add(modId);
+    }
+    if (state.managedKeys && !settingsMods.some((modId) => remainingMods.has(modId))) {
       remainingMods.add("quiet-defaults");
     }
     errors.push(error instanceof Error ? error.message : "Could not clean up Zed settings.json.");
@@ -1600,6 +1923,11 @@ async function cleanupZedProfile(
           ? remainingManagedTasks
           : undefined,
       tasksFileCreated: remainingTasksFileCreated,
+      managedKeymaps:
+        remainingManagedKeymaps && Object.keys(remainingManagedKeymaps).length > 0
+          ? remainingManagedKeymaps
+          : undefined,
+      keymapFileCreated: remainingKeymapFileCreated,
     },
     errors,
   };
@@ -1714,6 +2042,12 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       `Zed · Isolated profile customization\n\nEdit only files inside this isolated Agent Native Zed profile (${workspaceDir}): settings.json, keymap.json, tasks.json or themes/. Never touch ~/.config/zed, ~/Library/Application Support/Zed or global system settings. Keep changes valid JSON and easy to revert.`,
     mods: [
       {
+        id: ZED_OPEN_WORKSPACE_MOD_ID,
+        name: "Open workspace",
+        summary:
+          "Open a VS Code workspace file and watch every local project folder appear together in Zed.",
+      },
+      {
         id: "agent-tasks",
         name: "Assistant handoff & Git tasks",
         summary:
@@ -1724,6 +2058,12 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
         name: "Focused editor defaults",
         summary:
           "Disables telemetry, hides the minimap and enables autosave, format on save and Git status on tabs in your isolated Zed profile.",
+      },
+      {
+        id: "minimal-focus",
+        name: "Minimal focus workspace",
+        summary:
+          "Strips the breadcrumbs, toolbar buttons, scrollbars, gutter icons, inline diagnostics and extra panel buttons, keeps a lean status bar and opens up text spacing in your isolated Zed profile.",
       },
     ],
     syncProfile: syncZedProfile,
@@ -1782,6 +2122,13 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     }),
   },
+  compositor: COMPOSITOR_NATIVE_MANIFEST,
+  rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
+  ...NATIVE_CODE_EDITOR_MANIFESTS,
+  audacity: AUDACITY_NATIVE_MANIFEST,
+  mixxx: MIXXX_NATIVE_MANIFEST,
+  musescore: MUSESCORE_NATIVE_MANIFEST,
+  helio: HELIO_NATIVE_MANIFEST,
   ...NATIVE_BROWSER_MANIFESTS,
 };
 
@@ -1979,9 +2326,15 @@ function defaultSystemSearchPaths(manifest: NativeExternalManifest): readonly st
 function createSingleNativeExternalApp(
   manifest: NativeExternalManifest,
   appRoot: string,
-  supported: boolean,
+  platformSupported: boolean,
   runner: NativeExternalRunner,
 ) {
+  const [major = 0, minor = 0] = NodeOS.release().split(".").map(Number);
+  const supported =
+    platformSupported &&
+    (manifest.minDarwinMajor === undefined ||
+      major > manifest.minDarwinMajor ||
+      (major === manifest.minDarwinMajor && minor >= (manifest.minDarwinMinor ?? 0)));
   const base = NodePath.resolve(appRoot);
   const managedAppPath = NodePath.join(base, manifest.bundleName);
   const statePath = NodePath.join(base, "state.json");
@@ -2031,6 +2384,11 @@ function createSingleNativeExternalApp(
           : undefined,
         tasksFileCreated:
           typeof parsed.tasksFileCreated === "boolean" ? parsed.tasksFileCreated : undefined,
+        managedKeymaps: isPlainRecord(parsed.managedKeymaps)
+          ? (parsed.managedKeymaps as Record<string, unknown>)
+          : undefined,
+        keymapFileCreated:
+          typeof parsed.keymapFileCreated === "boolean" ? parsed.keymapFileCreated : undefined,
         managedFileCreated:
           typeof parsed.managedFileCreated === "boolean" ? parsed.managedFileCreated : undefined,
         canRollbackEdit: parsed.canRollbackEdit === true,
@@ -2123,7 +2481,22 @@ function createSingleNativeExternalApp(
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         return null;
       }
-      if (!line.includes(profileDir)) return null;
+      if (manifest.id === "musescore" || manifest.id === "helio") {
+        const executable = NodePath.join(
+          managedAppPath,
+          "Contents",
+          "MacOS",
+          manifest.executableName,
+        );
+        const command = line.slice(firstToken.length).trimStart();
+        if (
+          parsed.source !== "managed" ||
+          parsed.appPath !== managedAppPath ||
+          (command !== executable && !command.startsWith(executable + " "))
+        ) {
+          return null;
+        }
+      } else if (!line.includes(profileDir)) return null;
       return { pid: parsed.pid, source: parsed.source, appPath: parsed.appPath };
     } catch {
       return null;
@@ -2213,6 +2586,13 @@ function createSingleNativeExternalApp(
 
   async function install(): Promise<NativeExternalAppStatus> {
     if (!supported) {
+      if (platformSupported && manifest.minDarwinMajor) {
+        const minimum =
+          manifest.minDarwinMajor >= 25 ? manifest.minDarwinMajor + 1 : manifest.minDarwinMajor - 9;
+        throw new Error(
+          `${manifest.name} requires macOS ${minimum}${manifest.minDarwinMinor ? "." + manifest.minDarwinMinor : ""} or later.`,
+        );
+      }
       throw new Error(`${manifest.name} desktop installation requires an Apple silicon Mac.`);
     }
     return serialize(async () => {
@@ -2422,6 +2802,8 @@ function createSingleNativeExternalApp(
             managedParents: synced.managedParents,
             managedTasks: synced.managedTasks,
             tasksFileCreated: synced.tasksFileCreated,
+            managedKeymaps: synced.managedKeymaps,
+            keymapFileCreated: synced.keymapFileCreated,
           }),
         );
         const prevBackupDir = `${backupDir}.prev-${NodeCrypto.randomUUID()}`;
@@ -2475,6 +2857,8 @@ function createSingleNativeExternalApp(
         managedParents?: Record<string, ManagedJsonParentRecord>;
         managedTasks?: Record<string, unknown>;
         tasksFileCreated?: boolean;
+        managedKeymaps?: Record<string, unknown>;
+        keymapFileCreated?: boolean;
       };
       if (manifest.preserveLiveManagedStateOnRollback) {
         await inspectDirectoryRoot(editableWorkspace, `${manifest.name} layout`);
@@ -2599,6 +2983,8 @@ function createSingleNativeExternalApp(
                 managedParents: parsed.managedParents,
                 managedTasks: parsed.managedTasks,
                 tasksFileCreated: parsed.tasksFileCreated,
+                managedKeymaps: parsed.managedKeymaps,
+                keymapFileCreated: parsed.keymapFileCreated,
                 canRollbackEdit: false,
               },
         );
@@ -2666,7 +3052,10 @@ function createSingleNativeExternalApp(
         );
       }
       if (running && running.source === "managed" && running.appPath === detected.appPath) {
-        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        // A bare Launch Services retry can race process exit and reopen the personal profile.
+        if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
+          await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        }
         return statusImpl();
       }
       if (running && manifest.guardWhileRunning) {
@@ -2682,8 +3071,22 @@ function createSingleNativeExternalApp(
       await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
 
-      const { args, env } = manifest.buildLaunch(profileDir, process.env, resolvedOptions);
-      const child = runner.spawn(detected.execPath, args, env);
+      const { args, env, sandboxProfile } = manifest.buildLaunch(
+        profileDir,
+        manifest.id === "zed"
+          ? { ...process.env, AGENT_NATIVE_ZED_APP: detected.appPath }
+          : process.env,
+        resolvedOptions,
+        synced.enabledMods,
+      );
+      const child =
+        sandboxProfile === undefined
+          ? runner.spawn(detected.execPath, args, env)
+          : runner.spawn(
+              "/usr/bin/sandbox-exec",
+              ["-p", sandboxProfile, detected.execPath, ...args],
+              env,
+            );
       const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
       if (startup.kind === "error") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
@@ -2734,6 +3137,7 @@ function createSingleNativeExternalApp(
         state.managedKeys ||
         state.managedParents ||
         state.managedTasks ||
+        state.managedKeymaps ||
         state.managedFileCreated
       ) {
         if (manifest.cleanupProfile) {
@@ -2750,6 +3154,8 @@ function createSingleNativeExternalApp(
               managedParents: state.managedParents,
               managedTasks: state.managedTasks,
               tasksFileCreated: state.tasksFileCreated,
+              managedKeymaps: state.managedKeymaps,
+              keymapFileCreated: state.keymapFileCreated,
             };
             cleanupErrors = [
               error instanceof Error
@@ -2785,6 +3191,7 @@ function createSingleNativeExternalApp(
     rollbackEdit,
     remove,
     profileDir,
+    runningPid: async () => (await readRunningLaunch())?.pid,
   };
 }
 
@@ -2822,5 +3229,6 @@ export function createNativeExternalApps(
     rollbackEdit: (id: NativeExternalAppId) => resolve(id).rollbackEdit(),
     remove: (id: NativeExternalAppId) => resolve(id).remove(),
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
+    runningPid: (id: NativeExternalAppId) => resolve(id).runningPid(),
   };
 }

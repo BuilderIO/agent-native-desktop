@@ -1,9 +1,11 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { t3Artwork } from "@agent-native/shell/sourcePackages";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
+import type { ReactNode } from "react";
 
 import { guestCrops } from "./StoreModArt";
 import { ModArtwork } from "./ModArtwork";
@@ -210,6 +212,8 @@ export function T3ModCard({
   onDetail,
   pending,
   onCancel,
+  note,
+  actionsDisabled,
 }: {
   readonly mod: SourceMod;
   readonly kind?: Artwork;
@@ -220,6 +224,8 @@ export function T3ModCard({
   readonly onDetail?: (() => void) | undefined;
   readonly pending?: boolean | undefined;
   readonly onCancel?: (() => void) | undefined;
+  readonly note?: ReactNode;
+  readonly actionsDisabled?: boolean | undefined;
 }) {
   const gt = useGT();
   const summary = summaryFor(kind) ?? mod.intent ?? mod.instructions;
@@ -239,6 +245,10 @@ export function T3ModCard({
       icon={<T3ModArtwork kind={kind} />}
       onDetail={onDetail}
       appId="t3"
+      appName={T3_APP_NAME}
+      grouped
+      note={note}
+      actionsDisabled={actionsDisabled}
       promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
       compact={
         !featured || installed || !!current?.installed || !!reopen || !!action?.pending || !!pending

@@ -199,6 +199,17 @@ export async function installLocalUpdate(
   }
 }
 
+/** Installing stops the backends, which kills a working turn: only the person may allow that. */
+export async function confirmInstallWhileWorking(
+  threads: ReadonlyArray<Parameters<typeof isThreadWorking>[0]>,
+  message: string,
+): Promise<boolean> {
+  if (!threads.some((thread) => isThreadWorking(thread))) return true;
+  return ensureLocalApi()
+    .dialogs.confirm(message, { initialFocus: "confirm" })
+    .catch(() => false);
+}
+
 export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
@@ -327,16 +338,14 @@ function SidebarUpdateControl() {
       // One click starts the update, with no confirmation step to click through. The one thing
       // that must not be silent is a working turn: installing stops the backends, which kills a
       // turn mid-flight (M5: an in-flight app-tool call died with a 503 when the app updated).
-      if (threads.some((thread) => isThreadWorking(thread))) {
-        const stopIt = await ensureLocalApi()
-          .dialogs.confirm(gt("A turn is still running. Stop it and start the update now?"), {
-            initialFocus: "confirm",
-          })
-          .catch(() => false);
-        if (!stopIt) {
-          setIsActionPending(false);
-          return;
-        }
+      if (
+        !(await confirmInstallWhileWorking(
+          threads,
+          gt("A turn is still running. Stop it and start the update now?"),
+        ))
+      ) {
+        setIsActionPending(false);
+        return;
       }
       void installLocalUpdate(bridge).finally(() => setIsActionPending(false));
       return;

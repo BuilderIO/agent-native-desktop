@@ -1,0 +1,393 @@
+import * as NodeAssert from "node:assert/strict";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeTest from "node:test";
+import * as NodeVM from "node:vm";
+import {
+  BROWSER_TOOLS_ROOT,
+  CHROMIUM_BROWSER_TOOLS_ID,
+  ZEN_EXTENSION_ID,
+  buildChromiumManifest,
+  stageBrowserToolsExtension,
+} from "../scripts/build.ts";
+
+NodeTest.test("stages deterministic Firefox and Chromium MV3 bundles cleanly", async () => {
+  const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "browser-tools-test-"));
+  try {
+    const ffDir = NodePath.join(tmp, "firefox");
+    const crDir = NodePath.join(tmp, "chromium");
+    await stageBrowserToolsExtension({ target: "firefox", outDir: ffDir });
+    await stageBrowserToolsExtension({
+      target: "chromium",
+      outDir: crDir,
+      enabledConfig: { commandCenter: true, ask: true, redesign: false },
+    });
+
+    const ffManifest = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(ffDir, "manifest.json"), "utf8"),
+    );
+    NodeAssert.equal(ffManifest.manifest_version, 3);
+    NodeAssert.equal(ffManifest.browser_specific_settings.gecko.id, ZEN_EXTENSION_ID);
+    NodeAssert.equal(ffManifest.sidebar_action.default_panel, "panel.html");
+    NodeAssert.deepEqual(ffManifest.optional_permissions, ["history"]);
+    NodeAssert.ok(await NodeFSP.stat(NodePath.join(ffDir, "panel.html")));
+    NodeAssert.ok(await NodeFSP.stat(NodePath.join(ffDir, "lasso.js")));
+    NodeAssert.ok(await NodeFSP.stat(NodePath.join(ffDir, "redesign-content.js")));
+    NodeAssert.ok(await NodeFSP.stat(NodePath.join(ffDir, "icons", "icon-128.png")));
+
+    const crManifest = await buildChromiumManifest();
+    NodeAssert.equal(crManifest.manifest_version, 3);
+    NodeAssert.equal("sidebar_action" in crManifest, false);
+    NodeAssert.equal("browser_specific_settings" in crManifest, false);
+    NodeAssert.deepEqual(crManifest.background, { service_worker: "background.js" });
+    NodeAssert.match(CHROMIUM_BROWSER_TOOLS_ID, /^[a-p]{32}$/);
+
+    const crPopup = await NodeFSP.readFile(NodePath.join(crDir, "popup.html"), "utf8");
+    NodeAssert.equal(crPopup.includes("little.js"), false);
+    NodeAssert.equal(crPopup.includes("organize.js"), false);
+    NodeAssert.equal(crPopup.includes("lasso.js"), false);
+    NodeAssert.equal(crPopup.includes("ask.js"), true);
+    NodeAssert.equal(crPopup.includes("enabled-mods.js"), true);
+    NodeAssert.ok(await NodeFSP.stat(NodePath.join(crDir, "redesign-content.js")));
+  } finally {
+    await NodeFSP.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("registers all seven browserTools modules without colliding globals", async () => {
+  const ctx: Record<string, unknown> = {
+    URL,
+    Date,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Promise,
+    Math,
+    JSON,
+    RegExp,
+    Error,
+    console,
+    document: { createElement: () => ({}) },
+  };
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  NodeVM.createContext(ctx);
+  for (const file of ["init.js", "ask.js", "lasso.js", "redesign.js", "little.js", "organize.js"]) {
+    const src = await NodeFSP.readFile(NodePath.join(BROWSER_TOOLS_ROOT, file), "utf8");
+    NodeVM.runInContext(src, ctx, { filename: file });
+  }
+  const tools = ctx.browserTools as Record<string, unknown>;
+  for (const key of ["ask", "lasso", "handle", "redesign", "little", "cleanup", "history"]) {
+    NodeAssert.equal(
+      typeof tools[key],
+      "function",
+      `Expected globalThis.browserTools.${key} function`,
+    );
+  }
+});
+
+NodeTest.test(
+  "background.js enforces in-memory review handoff and handles Firefox stripped fragment",
+  async () => {
+    const src = await NodeFSP.readFile(NodePath.join(BROWSER_TOOLS_ROOT, "background.js"), "utf8");
+    let onMessage: ((msg: unknown, sender: unknown) => unknown) | undefined;
+    let sidebarPanel: string | null = null;
+    let nextTabId = 100;
+    const updatedTabs: Array<{ id: number; props: Record<string, unknown> }> = [];
+
+    const ext = {
+      runtime: {
+        id: "zen-tools@agent-native.com",
+        getURL: (p: string) => `moz-extension://test-uuid/${p}`,
+        onMessage: {
+          addListener: (fn: (msg: unknown, sender: unknown) => unknown) => {
+            onMessage = fn;
+          },
+        },
+      },
+      sidebarAction: {
+        setPanel: async ({ panel }: { panel: string }) => {
+          sidebarPanel = panel;
+        },
+      },
+      tabs: {
+        create: async () => ({ id: ++nextTabId }),
+        update: async (id: number, props: Record<string, unknown>) => {
+          updatedTabs.push({ id, props });
+          return { id };
+        },
+        onRemoved: { addListener: () => {} },
+      },
+    };
+
+    const ctx: Record<string, unknown> = {
+      browser: ext,
+      Map,
+      Promise,
+      setTimeout: () => 1,
+      URL,
+      String,
+      RegExp,
+    };
+    ctx.globalThis = ctx;
+    NodeVM.runInNewContext(src, ctx, { filename: "background.js" });
+
+    NodeAssert.equal(sidebarPanel, "https://labs.agent-native.com/");
+    NodeAssert.ok(onMessage);
+
+    // Reject incognito or non-http senders
+    NodeAssert.equal(
+      onMessage!(
+        { type: "review-selection", text: "secret" },
+        {
+          id: ext.runtime.id,
+          tab: { id: 1, incognito: true },
+          frameId: 0,
+          url: "https://example.com",
+        },
+      ),
+      undefined,
+    );
+
+    // Accept valid review-selection and allow take-selection even when Firefox strips #review fragment
+    const ok = await onMessage!(
+      { type: "review-selection", text: "Selected passage to review" },
+      {
+        id: ext.runtime.id,
+        tab: { id: 2, incognito: false, windowId: 1 },
+        frameId: 0,
+        url: "https://example.com/article",
+      },
+    );
+    NodeAssert.equal(ok, true);
+    NodeAssert.equal(updatedTabs.length, 1);
+    const reviewTabId = updatedTabs[0]!.id;
+
+    const taken = await onMessage!(
+      { type: "take-selection" },
+      {
+        id: ext.runtime.id,
+        tab: { id: reviewTabId },
+        frameId: 0,
+        url: "moz-extension://test-uuid/popup.html",
+      },
+    );
+    NodeAssert.equal(taken, "Selected passage to review");
+
+    // Single-use: second take-selection returns null
+    const takenAgain = await onMessage!(
+      { type: "take-selection" },
+      {
+        id: ext.runtime.id,
+        tab: { id: reviewTabId },
+        frameId: 0,
+        url: "moz-extension://test-uuid/popup.html",
+      },
+    );
+    NodeAssert.equal(takenAgain, null);
+  },
+);
+
+NodeTest.test(
+  "ask.js excludes incognito tabs in mixed windows and guards against navigation during permission prompt",
+  async () => {
+    const askSrc = await NodeFSP.readFile(NodePath.join(BROWSER_TOOLS_ROOT, "ask.js"), "utf8");
+    const initSrc = await NodeFSP.readFile(NodePath.join(BROWSER_TOOLS_ROOT, "init.js"), "utf8");
+    class Node {
+      tagName: string;
+      textContent = "";
+      className = "";
+      type = "";
+      value = "";
+      placeholder = "";
+      checked = false;
+      disabled = false;
+      style: Record<string, string> = {};
+      attrs = new Map<string, string>();
+      children: Node[] = [];
+      listeners = new Map<string, Array<(e?: unknown) => unknown>>();
+      constructor(tag: string) {
+        this.tagName = tag.toUpperCase();
+      }
+      get isConnected() {
+        return true;
+      }
+      setAttribute(k: string, v: string) {
+        this.attrs.set(k, v);
+      }
+      append(...ns: Node[]) {
+        this.children.push(...ns);
+      }
+      appendChild(n: Node) {
+        this.children.push(n);
+        return n;
+      }
+      replaceChildren(...ns: Node[]) {
+        this.children = [...ns];
+      }
+      addEventListener(k: string, fn: (e?: unknown) => unknown) {
+        const arr = this.listeners.get(k) ?? [];
+        arr.push(fn);
+        this.listeners.set(k, arr);
+      }
+      findAll(pred: (n: Node) => boolean): Node[] {
+        const out: Node[] = [];
+        const walk = (n: Node) => {
+          if (pred(n)) out.push(n);
+          for (const c of n.children) walk(c);
+        };
+        walk(this);
+        return out;
+      }
+      async click() {
+        for (const fn of this.listeners.get("click") ?? []) {
+          await fn({ preventDefault() {} });
+        }
+      }
+    }
+    const doc = { createElement: (tag: string) => new Node(tag) };
+    const ctx: Record<string, unknown> = {
+      URL,
+      Date,
+      Set,
+      Map,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      Promise,
+      Math,
+      JSON,
+      RegExp,
+      Error,
+      console,
+      document: doc,
+    };
+    ctx.globalThis = ctx;
+    ctx.window = ctx;
+    NodeVM.createContext(ctx);
+    NodeVM.runInContext(initSrc, ctx, { filename: "init.js" });
+    NodeVM.runInContext(askSrc, ctx, { filename: "ask.js" });
+
+    const root = doc.createElement("section");
+    const executedArgs: unknown[][] = [];
+    const tabs = [
+      {
+        id: 1,
+        active: true,
+        incognito: false,
+        windowId: 1,
+        index: 0,
+        title: "Public Page",
+        url: "https://example.com/public",
+      },
+      {
+        id: 2,
+        active: false,
+        incognito: true,
+        windowId: 2,
+        index: 0,
+        title: "Private Banking",
+        url: "https://bank.example.com/secret",
+      },
+      {
+        id: 3,
+        active: false,
+        incognito: false,
+        windowId: 1,
+        index: 1,
+        title: "Personal inbox",
+        url: "https://mail.example.com/",
+      },
+    ];
+    const ask = (ctx.browserTools as Record<string, (api: unknown) => Promise<void>>).ask!;
+    await ask({
+      browser: {
+        tabs: { query: async () => tabs },
+        permissions: { contains: async () => true, request: async () => true },
+        scripting: {
+          executeScript: async ({
+            func,
+            args,
+          }: {
+            func: (...a: unknown[]) => unknown;
+            args: unknown[];
+          }) => {
+            executedArgs.push(args);
+            // Simulate tab navigating to another URL before executeScript ran
+            const prevWindow = (ctx as { location?: unknown }).location;
+            (ctx as { location?: unknown }).location = { href: "https://other.example.com/moved" };
+            try {
+              return [{ result: func(...args) }];
+            } finally {
+              (ctx as { location?: unknown }).location = prevWindow;
+            }
+          },
+        },
+      },
+      root,
+      done: () => {},
+      fail: () => {},
+      tab: tabs[0],
+      back: () => {},
+      review: () => {},
+    });
+
+    // Private Banking tab must never be rendered in the list
+    const renderedText = root
+      .findAll(() => true)
+      .map((n) => n.textContent)
+      .join(" ");
+    NodeAssert.equal(renderedText.includes("Private Banking"), false);
+    NodeAssert.equal(renderedText.includes("Public Page"), true);
+    NodeAssert.deepEqual(
+      root.findAll((n) => n.type === "checkbox").map((n) => n.checked),
+      [true, false],
+    );
+
+    // Clicking review passes expected original URL and aborts read when location.href changed
+    const submit = root.findAll(
+      (n) => n.tagName === "BUTTON" && n.className.includes("primary"),
+    )[0]!;
+    await submit.click();
+    NodeAssert.equal(executedArgs.length, 1);
+    NodeAssert.equal(executedArgs[0]![1], "https://example.com/public");
+  },
+);
+
+NodeTest.test("reading styles only apply and reset on the requested origin", async () => {
+  const source = await NodeFSP.readFile(
+    NodePath.join(BROWSER_TOOLS_ROOT, "redesign-content.js"),
+    "utf8",
+  );
+  const origin = "https://fieldnotes.example.org";
+  const context = NodeVM.createContext({ location: new URL(origin) });
+  NodeVM.runInContext(source, context, { filename: "redesign-content.js" });
+  const controller = context.__anRedesignController as {
+    handleMessage(message: {
+      type: string;
+      origin: string;
+      config?: { theme: string; fontScale: number };
+    }): Promise<unknown> | undefined;
+    getState(): { config: { theme: string; fontScale: number } };
+  };
+  const config = { theme: "high-contrast", fontScale: 115 };
+  const apply = { type: "an-redesign:apply", origin, config };
+  const clear = { type: "an-redesign:clear", origin };
+  const other = origin + ":8443";
+  await controller.handleMessage({ ...apply, origin: other });
+  NodeAssert.equal(controller.getState().config.fontScale, 100);
+  await controller.handleMessage(apply);
+  await controller.handleMessage({ ...clear, origin: other });
+  NodeAssert.equal(controller.getState().config.fontScale, 115);
+  NodeAssert.equal(controller.getState().config.theme, "high-contrast");
+  await controller.handleMessage(clear);
+  NodeAssert.equal(controller.getState().config.fontScale, 100);
+  NodeAssert.equal(controller.getState().config.theme, "original");
+});

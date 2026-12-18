@@ -45,14 +45,34 @@ const descriptions: Readonly<Record<string, string>> = {
   "hyperframes-narration": msg(
     "Listen to a new take before replacing the selected caption. The matching audio changes with the text.",
   ),
-  "squoosh-batch": msg(
-    "Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.",
+  "opendaw-count-in": msg(
+    "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
+  ),
+  "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
+  "squoosh-presets": msg(
+    "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
   ),
+  "opencode-diff-bookmarks": msg(
+    "Pin diff hunks to revisit and track reviewed files across your workspace.",
+  ),
+  "github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "agent-native-git:github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "mailspring-palette": msg("Type an action and apply it to the selected message."),
+  "mailspring-smart-followups": msg(
+    "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
+  ),
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
+  ),
+  "excalidraw-mermaid-import": msg(
+    "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
   ),
   "posthog-dense": msg(
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
@@ -63,21 +83,36 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-alltasks": msg(
     "See every task across Inbox, projects and backlog in one filterable master list.",
   ),
-  "super-productivity-freshstart": msg(
-    "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
+  "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
+  "super-productivity-focus-bar": msg(
+    "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
   ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
+  "figcraft-swatch-pinning": msg(
+    "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+  ),
+  "figcraft-export-presets": msg(
+    "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
+  ),
+  "excalidraw-frame-navigator": msg(
+    "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
   ),
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
-  "openpencil-comments": msg(
-    "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "openpencil-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
+  "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openpencil-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
+  "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
@@ -219,6 +254,15 @@ const descriptions: Readonly<Record<string, string>> = {
   posthog: msg(
     "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
   ),
+  "univer-formula-auditor": msg(
+    "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+  ),
+  "univer-unpivot-columns": msg(
+    "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+  ),
+  "univer-match-names": msg(
+    "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+  ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),
@@ -228,20 +272,74 @@ const descriptions: Readonly<Record<string, string>> = {
   dbeaver: msg(
     "DBeaver is a free, open-source database client and an alternative to TablePlus and DataGrip for browsing tables, writing SQL and moving data. One window connects to PostgreSQL, MySQL, SQLite, DuckDB and over a hundred other databases without touching your existing DBeaver connections.",
   ),
+  "zen-arc-command-chrome": msg(
+    "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-open-workspace": msg(
+    "Open a VS Code .code-workspace file in Zed and load every local project folder together in one multi-folder window. Press Opt+Shift+Cmd+O or run Open workspace from Zed's task runner to open the active .code-workspace file or choose one from Finder. Supports JSON and JSONC comments, relative paths and file:// links while cleanly skipping remote URIs, missing folders and VS Code-only settings. Turn it off to remove the shortcut, task and helper cleanly.",
+  ),
+  "zed-minimal-focus": msg(
+    "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
+  ),
+  "lapce-modal-editing": msg(
+    "Edit with Vim keybindings in Lapce, a fast native editor, without learning a new set of shortcuts. A mode indicator shows when you are in normal or insert mode. Turn it off to return to standard editing.",
+  ),
+  "codeedit-focused-defaults": msg(
+    "Keep CodeEdit centered on the code: no minimap, dimmed inactive splits and an 80-column guide. Turn it off and every setting returns to what it was.",
+  ),
+  "compositor-navigator": msg(
+    "Keep your place when you zoom into a large image. Compositor shows a small map of the whole canvas once you pass 300% zoom, so you can jump anywhere without zooming back out.",
+  ),
+  "rustyfiles-adaptive-layout": msg(
+    "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
+  ),
+  "dbeaver-query-studio": msg(
+    "Give DBeaver a dark theme, Menlo type, line numbers and striped result grids, a calmer query editor than TablePlus or DataGrip. Turn it off to restore your previous look.",
+  ),
   zen: msg(
-    "Zen is an open-source, Firefox-based browser built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View or preview links with Glance inside an isolated profile that never touches your regular setup.",
+    "Zen is an open-source, Firefox-based alternative to Arc and Chrome built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View, preview links in floating windows or pair browsing with Agent Native inside an isolated profile that never touches your regular setup.",
   ),
   brave: msg(
-    "Brave is a privacy-focused web browser that blocks ads and cross-site trackers out of the box. Fine-tune Shields per site, summarize articles with its built-in Leo sidebar and browse inside an isolated profile separate from your everyday tabs.",
+    "Brave is an open-source, privacy-focused alternative to Chrome that blocks ads and cross-site trackers out of the box. Fine-tune Shields per site, compare open tabs with Agent Native and browse inside an isolated profile separate from your everyday tabs.",
   ),
   zed: msg(
     "Zed is a fast, native open-source code editor built in Rust, an alternative to VS Code and Cursor with GPU-accelerated rendering and built-in Git. It runs the verified official macOS release in an isolated profile, so your personal Zed settings stay untouched.",
+  ),
+  lapce: msg(
+    "Lapce is a lightning-fast, open-source code editor written in Rust, an alternative to VS Code and Sublime Text with built-in Vim controls and language server support. It runs the verified official Apple silicon release in an isolated profile, so your personal Lapce settings stay untouched.",
+  ),
+  codeedit: msg(
+    "CodeEdit is an open-source, native macOS code editor written in Swift, an alternative to Xcode and VS Code with a project navigator, tabs, splits and an integrated terminal. It runs the verified official release in an isolated profile, so your personal CodeEdit settings stay untouched.",
+  ),
+  compositor: msg(
+    "Compositor is a native macOS image editor with an infinite, zoomable canvas, an alternative to Photoshop and Pixelmator for layering and arranging images. It runs the verified official release in an isolated profile, so your personal Compositor files and settings stay untouched.",
+  ),
+  rustyfiles: msg(
+    "RustyFiles is a native macOS file manager, an alternative to Finder with tiles, a path bar and fast folder browsing. This beta runs the verified official release in an isolated profile, with nearby sharing and automatic organization left off.",
   ),
   ghostty: msg(
     "Ghostty is a fast, native macOS terminal built in Zig, an alternative to iTerm2 and Terminal with GPU acceleration, tabs and splits. It runs the verified official release with its own isolated configuration, so your personal Ghostty settings stay untouched.",
   ),
   hyperframes: msg(
     "HyperFrames is a video editor for building product demos, explainers and data-driven clips with HTML, CSS and JavaScript. Combine recorded footage, audio and captions with brand-accurate web graphics on a local timeline and scrub through edits in real time.",
+  ),
+  opendaw: msg(
+    "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  immich: msg(
+    "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
+  ),
+  musescore: msg(
+    "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
+  ),
+  helio: msg(
+    "Helio is a free, open-source linear music sequencer and piano roll alternative to FL Studio and Logic Pro for sketching melodies and harmonic arrangements. Organize multi-track MIDI ideas with real-time scale highlighting and built-in versioning inside an isolated Apple silicon profile.",
+  ),
+  audacity: msg(
+    "Audacity is a free, open-source multitrack audio editor and recorder built as an alternative to Adobe Audition and GarageBand. Trim clips, shape waveforms and apply built-in effects offline inside a sandboxed Apple silicon workspace with external plug-ins and cloud sharing off.",
+  ),
+  mixxx: msg(
+    "Mixxx is a free, open-source DJ performance suite built as an alternative to Serato DJ, Rekordbox and Traktor. Beatmatch across dual decks with live waveforms, cue points, loops and BPM sync in a dedicated offline library.",
   ),
   syncthing: msg(
     "Syncthing is an open-source, peer-to-peer file sync tool and a private alternative to Dropbox and iCloud Drive that keeps folders updated directly between your devices. Transfers are encrypted, and nothing is shared or announced on the network until you add folders yourself.",
@@ -344,6 +442,45 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   scrollbar: msg(
     "Make the scrollbars in {appName} ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
+  ),
+  "zen-agent-split-view": msg(
+    "Keep your full Agent Native chat tiled right beside Zen Browser, an open-source alternative to Arc, Chrome and Aside. Launch your isolated Zen profile and both windows snap side by side on macOS so you can research, ask questions and draft replies without switching spaces or maintaining a separate chat client.",
+  ),
+  "zen-command-center": msg(
+    "Press one keyboard shortcut in Zen Browser, an open-source alternative to Arc and Chrome, to switch tabs, jump workspaces and launch Agent Native browser workflows. A floating command palette keeps navigation fast without hunting through crowded toolbars.",
+  ),
+  "zen-ask-my-tabs": msg("Choose pages and edit exactly what goes to your assistant."),
+  "zen-website-redesign": msg("Save a type size and contrast setting for one site."),
+  "zen-tab-cleanup": msg("Close duplicate and idle tabs in one pass and restore them later."),
+  "zen-little-browser": msg(
+    "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
+  ),
+  "zen-smart-history": msg(
+    "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
+  ),
+  "brave-command-center": msg(
+    "Navigate open tabs and trigger Agent Native workflows from a fast keyboard command palette inside Brave Browser, an open-source alternative to Chrome. It loads automatically inside your isolated Brave profile while keeping Brave Shields and security settings untouched.",
+  ),
+  "brave-ask-my-tabs": msg(
+    "Select multiple open tabs in Brave Browser to compare options, extract notes or summarize research in Agent Native. Nothing is sent automatically: URL parameters are omitted and you review every line before copying it into your chat.",
+  ),
+  "chrome-devtools": msg(
+    "Chrome DevTools opens an isolated local page beside Chromium DevTools right inside Agent Native, or in a dedicated unprivileged window. Inspect DOM layout, computed styles, console logs and network requests on your localhost dev server without opening a remote debugging port or touching personal browser profiles.",
+  ),
+  storybook: msg(
+    "Storybook connects directly to your running local Storybook server inside an isolated workspace tab, keeping your component stories, interactive controls and starter CSF3 examples right beside your coding agents. It verifies only the exact localhost URL you enter and never scans ports or executes project scripts automatically.",
+  ),
+  "chrome-devtools-responsive-bar": msg(
+    "Add 390px mobile, 768px tablet and full-width viewport controls right to the Chrome DevTools top bar. Resize the inspected localhost page cleanly inside the split pane without injecting scripts into your app, and turn the mod off anytime to return to stock full-split bounds.",
+  ),
+  "chrome-devtools-quick-ports": msg(
+    "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
+  ),
+  "storybook-story-jump": msg(
+    "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",
+  ),
+  "storybook-viewport-bar": msg(
+    "Check how components behave across phone, tablet and desktop widths right inside the Storybook tab. Toggle 390px, 768px and Full viewport frames from the top bar without injecting scripts into your stories, and disable the mod anytime to restore stock full-width framing.",
   ),
 };
 // Mac App Store style key features: a few scannable lines per app, shown under its overview.
@@ -632,6 +769,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Sync with Google Drive, Dropbox and GitHub repositories"),
     msg("Custom styling, HTML export and direct blog publishing"),
   ],
+  immich: [
+    msg("Upload photos and videos from your computer"),
+    msg("Browse your timeline, albums and favorites"),
+    msg("Sign in with a local Immich account"),
+    msg("Keep your library when you remove and reinstall the app"),
+  ],
   syncthing: [
     msg("Direct device-to-device folder synchronization with no cloud intermediary"),
     msg("End-to-end encrypted transfers across local and remote networks"),
@@ -718,6 +861,31 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Isolated profile separate from your personal Zed config"),
     msg("Reversible starter mods and prompt-driven settings edits"),
   ],
+  lapce: [
+    msg("Native Rust editor with GPU-accelerated rendering"),
+    msg("Built-in Vim keybindings and language server support"),
+    msg("Integrated terminal, search and source control"),
+    msg("Isolated profile separate from your personal Lapce config"),
+    msg("Reversible starter mods for focus and quiet chrome"),
+  ],
+  codeedit: [
+    msg("Native Swift editor with project navigator, tabs and splits"),
+    msg("Integrated terminal and source control panel"),
+    msg("Isolated profile separate from your personal CodeEdit setup"),
+    msg("Reversible starter mods for focus and quiet chrome"),
+  ],
+  compositor: [
+    msg("Zoomable canvas for arranging and layering images"),
+    msg("Native macOS app for Apple silicon on macOS 26 or later"),
+    msg("Isolated profile separate from your personal Compositor setup"),
+    msg("Reversible starter mods for appearance and navigation"),
+  ],
+  rustyfiles: [
+    msg("Fast folder browsing with list and tile layouts"),
+    msg("Native macOS app for Apple silicon on macOS 26 or later"),
+    msg("Isolated profile separate from your personal RustyFiles setup"),
+    msg("Reversible starter mods for contrast and media folders"),
+  ],
   ghostty: [
     msg("GPU-accelerated terminal rendering in a native macOS window"),
     msg("Native tabs, splits and quick terminal support"),
@@ -730,7 +898,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built-in Git diffs and folder-scoped project access"),
     msg("Community extensions from the Open VSX registry"),
     msg("Isolated profile with telemetry and update checks disabled"),
-    msg("Reversible mods for assistant handoff and focused layout"),
+    msg("Optional vertical tabs and a softer workbench in your current theme"),
   ],
   opencode: [
     msg("Live code reading, editing and command execution"),
@@ -834,6 +1002,56 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Build and test check statuses beside proposed changes"),
     msg("Thread tracking for unresolved feedback and merge readiness"),
   ],
+  opendaw: [
+    msg("Multitrack timeline arrangement, piano roll editing and clip automation"),
+    msg("Built-in synthesizers, drum machines, samplers, reverb, EQ and mastering"),
+    msg("48 kHz WebAssembly AudioWorklet engine in an isolated studio tab"),
+    msg("Private local Desktop project storage with portable .odb bundle exports"),
+    msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
+    msg("Optional reversible mods like Compact count-in and direct agent edits"),
+  ],
+  "chrome-devtools": [
+    msg("Live DOM, CSS, Console and Network inspection via Electron's built-in Chromium DevTools"),
+    msg("Dock DevTools on the right or bottom in-tab, or open a dedicated isolated window"),
+    msg("Strict loopback-only origin lock with ephemeral sessions cleared on disconnect"),
+    msg("Zero remote debugging ports and zero access to personal browser profiles"),
+    msg("Optional reversible mods for Responsive Viewport Bar and Quick Dev Server Presets"),
+  ],
+  storybook: [
+    msg("Connect directly to your running local Storybook v5, v3 or iframe server"),
+    msg("Isolated ephemeral browser session locked strictly to your localhost origin"),
+    msg("Bundled TypeScript CSF3 starter story examples ready to copy into any project"),
+    msg("Never scans ports, follows redirects or executes package.json scripts automatically"),
+    msg("Optional reversible mods for Quick Story Jump and Responsive Viewport Bar"),
+  ],
+  musescore: [
+    msg("Engrave orchestral scores, lead sheets, chord symbols and guitar tablature"),
+    msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
+    msg("Audition parts with built-in playback, mixer controls and concert pitch"),
+    msg("Import and export MusicXML, MIDI, PDF and standalone .mscz score files"),
+    msg("Optional New score on launch mod to jump straight into instrument setup"),
+  ],
+  helio: [
+    msg("Compose melodies and chords in a clean, distraction-free piano roll"),
+    msg("Highlight in-scale notes live with customizable harmonic key signatures"),
+    msg("Keep alternate takes and arrangement revisions with built-in versioning"),
+    msg("Import and export standard MIDI files alongside lightweight .helio projects"),
+    msg("Optional Custom scale mod adds an editable Studio Blues scale to the picker"),
+  ],
+  audacity: [
+    msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
+    msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
+    msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
+    msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
+    msg("Optional New project on launch and Larger controls mods for comfortable editing"),
+  ],
+  mixxx: [
+    msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),
+    msg("Set hot cues, beat loops, key lock and smooth three-band EQ transitions"),
+    msg("Organize offline crates and playlists separate from your personal music library"),
+    msg("Supports standard USB MIDI DJ controllers and built-in deck effects"),
+    msg("Optional Classic meters and Larger controls mods for readable booth setups"),
+  ],
 };
 // A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
 const notes: Readonly<Record<string, string>> = {
@@ -851,6 +1069,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   hyperframes: msg(
     "Opens one local Studio project at a time. The embedded editor has no export command; use the full HyperFrames toolchain to render an MP4.",
+  ),
+  opendaw: msg(
+    "Unofficial local build from openDAW's pinned AGPL-3.0-or-later source, not made or endorsed by openDAW's authors. First build requires Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
   ),
   opencut: msg("This listing covers the OpenCut Classic editor."),
   openslide: msg(
@@ -890,6 +1111,30 @@ const notes: Readonly<Record<string, string>> = {
   ghostty: msg(
     "Runs the verified official macOS release with no modified binary. Not endorsed by the Ghostty project.",
   ),
+  lapce: msg(
+    "Runs the verified official Apple silicon release with no modified binary. Not endorsed by the Lapce project.",
+  ),
+  codeedit: msg(
+    "Runs the verified official release with no modified binary. Not endorsed by the CodeEdit project.",
+  ),
+  compositor: msg(
+    "Runs the verified official release with no modified binary. Requires macOS 26 or later. Not endorsed by the Compositor author.",
+  ),
+  rustyfiles: msg(
+    "Runs the verified official beta release with no modified binary. Requires macOS 26 or later. Not endorsed by the RustyFiles author.",
+  ),
+  musescore: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or MuseHub installer. Not endorsed by Muse Group.",
+  ),
+  helio: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or extra sound packs. Not endorsed by Helio.",
+  ),
+  audacity: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) inside a macOS sandbox with external plug-ins and network access off. Not endorsed by Muse Group.",
+  ),
+  mixxx: msg(
+    "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified binary. Not endorsed by the Mixxx Development Team.",
+  ),
   "code-server": msg(
     "Unofficial local edition powered by coder/code-server, not affiliated with Microsoft or Coder. Microsoft Marketplace and account sign-in are not included.",
   ),
@@ -919,6 +1164,12 @@ const notes: Readonly<Record<string, string>> = {
   "merge-2": msg(
     "Connects to your GitHub account to sync pull requests, reviews and status checks.",
   ),
+  "chrome-devtools": msg(
+    "Reuses Chromium DevTools bundled with Electron in an ephemeral session. Connects only to explicit localhost HTTP URLs you enter and never opens a remote debugging port.",
+  ),
+  storybook: msg(
+    "Connects only to a local Storybook server you start yourself. Never scans ports or runs project scripts automatically.",
+  ),
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.
 const summaries: Readonly<Record<string, string>> = {
@@ -932,7 +1183,7 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
-  "openpencil-comments": msg("Mention @Claude in OpenPencil comments."),
+  "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {
   const value = summaries[id];

@@ -1,10 +1,11 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import type { StoreLink } from "@t3tools/shared/storeLink";
-import { STARTER_MODS } from "../onboarding/starterCatalog";
+import { firstPartyStoreApps, type StoreLink } from "@t3tools/shared/storeLink";
+import { storeStarterMods } from "../mods/modState";
 
 const site = "https://www.agent-native.com/apps/";
 
-// Only published catalog IDs can become URLs. Never forward an account, local app, or patch ID.
+// A published link identifies a listing. LauncherHome still checks what this device can open.
+// Never forward an account, local app, or patch ID.
 const apps = new Map([
   ...artcraftCatalog.map(({ id }) => [id, id] as const),
   ...[
@@ -23,29 +24,38 @@ const apps = new Map([
     "jspaint",
     "graphviz",
     "hyperframes",
+    "univer",
+    "opendaw",
     "posthog",
     "plannotator",
+    "chrome-devtools",
+    "storybook",
     "appflowy",
     "dbeaver",
-    "clips",
-    "design",
+    "memos",
+    "openslide",
+    "mailspring",
+    "openpencil",
+    "comfyui",
+    "sculta",
+    "pixelorama",
+    "opencut",
+    "code-server",
+    "zed",
+    "ghostty",
+    "openclaw",
+    "markmap",
+    "zen",
+    "brave",
+    "syncthing",
+    "immich",
+    "open-webui",
+    "worldmonitor",
   ].map((id) => [id, id] as const),
-  ["mail-2", "mail"],
-  ["calendar-2", "calendar"],
-  ["content-2", "docs"],
-  ["merge-2", "merge"],
-]);
-
-// Some mod filters have no standalone public app page.
-const modFilters = new Map([
-  ...apps,
-  ["dispatch", "agent-native"],
-  ["meeting-notes-2", "meetings"],
+  ...firstPartyStoreApps,
 ]);
 
 const nestedMods = new Map([
-  ["content-promise-checklist", "content-2"],
-  ["merge-review-draft-tray", "merge-2"],
   ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:assistant", "dbeaver"],
@@ -53,7 +63,7 @@ const nestedMods = new Map([
 ]);
 
 const mods = new Map([
-  ...STARTER_MODS.map(({ id }) => [id, id] as const),
+  ...storeStarterMods.map(({ id }) => [id, id] as const),
   ...[
     ...nestedMods.keys(),
     "figcraft:agent-mentions",
@@ -63,12 +73,34 @@ const mods = new Map([
     "last-project",
     "excalidraw-dark",
     "excalidraw-slides",
+    "excalidraw-frame-navigator",
+    "figcraft-swatch-pinning",
+    "figcraft-export-presets",
+    "squoosh-presets",
+    "excalidraw-mermaid-import",
+    "openpencil-agent-mentions",
+    "openpencil-spacing-guides",
+    "openpencil-stress-test-text",
+    "univer-formula-auditor",
+    "univer-unpivot-columns",
+    "univer-match-names",
+    "openslide-speaker-notes",
     "photocraft-darkroom",
     "opencode-review",
+    "opencode-diff-bookmarks",
+    "github-desktop-pr-checklist",
+    "mailspring-smart-followups",
     "posthog-dense",
     "super-productivity-focus3",
     "super-productivity-alltasks",
     "super-productivity-freshstart",
+    "super-productivity-focus-bar",
+    "opendaw-count-in",
+    "chrome-devtools:responsive-bar",
+    "chrome-devtools:quick-ports",
+    "storybook:story-jump",
+    "storybook:viewport-bar",
+    "zed:open-workspace",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],
@@ -80,11 +112,13 @@ const mods = new Map([
 ]);
 const categories = new Map([
   ["productivity", "productivity"],
+  ["documents", "documents"],
   ["communication", "communication"],
   ["development", "develop"],
   ["data", "data"],
   ["creative", "creative"],
   ["media", "media"],
+  ["utilities", "utilities"],
 ]);
 
 function desktopId(mapping: Map<string, string>, slug: string) {
@@ -102,7 +136,7 @@ export function storeDestination(request: string | StoreLink | null) {
     modId,
     query: "query" in request ? request.query : "",
     collection: filter && request.tab === "apps" ? desktopId(categories, filter) : undefined,
-    filter: filter && request.tab === "mods" ? desktopId(modFilters, filter) : undefined,
+    filter: filter && request.tab === "mods" ? desktopId(apps, filter) : undefined,
   };
 }
 
@@ -126,7 +160,7 @@ export function collectionLink(
   const query = search.trim();
   if (tab === "discover" && !query) return site;
   const params = new URLSearchParams({ tab: tab === "mods" ? "mods" : "apps" });
-  const app = filter && modFilters.get(filter);
+  const app = filter && apps.get(filter);
   const group = category && categories.get(category);
   if (tab === "mods" && app) params.set("app", app);
   if (tab === "apps" && group && !query) params.set("category", group);

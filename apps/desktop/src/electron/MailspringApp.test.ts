@@ -16,6 +16,7 @@ import {
   createMailspringApp,
   MAILSPRING_RELEASE,
   readMailspringKeyboardModPackage,
+  readMailspringModPackage,
   type MailspringRelease,
   type MailspringRunner,
 } from "./MailspringApp.ts";
@@ -208,6 +209,10 @@ const REVIEWED_KEYBOARD_MOD = NodePath.join(
   import.meta.dirname,
   "../../../../agent-native/mods/mailspring/keyboard-triage",
 );
+const REVIEWED_SMART_FOLLOWUPS_MOD = NodePath.join(
+  import.meta.dirname,
+  "../../../../agent-native/mods/mailspring/mailspring-smart-followups",
+);
 
 describe("the reviewed Mailspring patch", () => {
   it("matches the checksum the launcher pins", async () => {
@@ -225,7 +230,25 @@ describe("the reviewed Mailspring patch", () => {
       kind: "extension",
     });
     expect(pkg.digest).toBe(MAILSPRING_RELEASE.modPackageDigest);
-    expect(pkg.manifest.screenshots.length).toBeGreaterThanOrEqual(1);
+    expect(pkg.manifest.screenshots).toHaveLength(2);
+  });
+
+  it("validates the reviewed mailspring-smart-followups unified mod package and matches its pinned digest", () => {
+    const pkg = readMailspringModPackage(
+      REVIEWED_SMART_FOLLOWUPS_MOD,
+      "mailspring-smart-followups",
+      MAILSPRING_RELEASE,
+    );
+    expect(pkg.manifest).toMatchObject({
+      schemaVersion: 1,
+      id: "mailspring-smart-followups",
+      app: "mailspring",
+      base: MAILSPRING_RELEASE.commit,
+      defaultOn: false,
+      kind: "extension",
+    });
+    expect(pkg.digest).toBe(MAILSPRING_RELEASE.smartFollowupsPackageDigest);
+    expect(pkg.manifest.screenshots).toHaveLength(2);
   });
 
   it("keeps test emails, login items, link handlers and crash uploads off", async () => {
@@ -392,9 +415,70 @@ describe("MailspringApp", () => {
       await NodeFSP.readFile(NodePath.join(installedDir, "package.json"), "utf8"),
     ) as { name: string; version: string };
     expect(pkgJson.name).toBe("keyboard-triage");
-    expect(pkgJson.version).toBe("1.0.0");
+    expect(pkgJson.version).toBe("2.0.0");
+    const mainJs = await NodeFSP.readFile(NodePath.join(installedDir, "lib", "main.js"), "utf8");
+    expect(mainJs).toContain('height: "auto"');
+    const commandsMod = await import(NodePath.join(installedDir, "lib", "commands.js"));
+    const liveKeymaps = {
+      getBindingsForCommand: (cmd: string) =>
+        ({
+          "core:archive-item": ["e"],
+          "application:new-message": ["c", "mod+n"],
+          "core:snooze-item": [],
+        })[cmd] ?? [],
+    };
+    const archive = commandsMod.COMMANDS.find(
+      (c: { command: string }) => c.command === "core:archive-item",
+    );
+    const compose = commandsMod.COMMANDS.find(
+      (c: { command: string }) => c.command === "keyboard-triage:compose",
+    );
+    const snooze = commandsMod.COMMANDS.find(
+      (c: { command: string }) => c.command === "core:snooze-item",
+    );
+    expect(commandsMod.resolveShortcutKeys(archive, liveKeymaps, "darwin")).toEqual(["E"]);
+    expect(commandsMod.resolveShortcutKeys(compose, liveKeymaps, "darwin")).toEqual(["C"]);
+    expect(commandsMod.resolveShortcutKeys(snooze, liveKeymaps, "darwin")).toEqual([]);
+    expect(commandsMod.formatKeystroke("mod+z", "darwin")).toEqual(["⌘Z"]);
+    expect(commandsMod.formatKeystroke("g i", "darwin")).toEqual(["G", "I"]);
     await expect(NodeFSP.stat(NodePath.join(installedDir, "mod.json"))).rejects.toThrow();
     await expect(NodeFSP.stat(NodePath.join(installedDir, "changes.patch"))).rejects.toThrow();
+  });
+
+  it("materializes and cleanly removes mailspring-smart-followups without disturbing keyboard-triage", async () => {
+    const { release } = await makeFixture();
+    const root = await tempDir("ms-root");
+    const realModsDir = NodePath.dirname(REVIEWED_SMART_FOLLOWUPS_MOD);
+    const { runner } = await makeRunner(realModsDir);
+    const app = createMailspringApp(root, true, runner, {
+      ...release,
+      commit: MAILSPRING_RELEASE.commit,
+      modPackageDigest: MAILSPRING_RELEASE.modPackageDigest,
+      smartFollowupsPackageDigest: MAILSPRING_RELEASE.smartFollowupsPackageDigest,
+    });
+
+    const both = await app
+      .setMod(true, "keyboard-triage")
+      .then(() => app.setMod(true, "mailspring-smart-followups"));
+    expect(both.modEnabled).toBe(true);
+    expect(both.smartFollowupsEnabled).toBe(true);
+
+    const installedDir = NodePath.join(app.profileDir, "packages", "mailspring-smart-followups");
+    for (const rel of [
+      "package.json",
+      "lib/followup-engine.js",
+      "lib/followup-header.js",
+      "lib/main.js",
+      "lib/thread-followup-pill.js",
+      "styles/smart-followups.less",
+    ]) {
+      await expect(NodeFSP.stat(NodePath.join(installedDir, rel))).resolves.toBeTruthy();
+    }
+
+    const afterDisable = await app.setMod(false, "mailspring-smart-followups");
+    expect(afterDisable.smartFollowupsEnabled).toBe(false);
+    expect(afterDisable.modEnabled).toBe(true);
+    await expect(NodeFSP.stat(installedDir)).rejects.toThrow();
   });
 
   it("refuses a tampered or mismatched keyboard mod package without touching an installed copy", async () => {

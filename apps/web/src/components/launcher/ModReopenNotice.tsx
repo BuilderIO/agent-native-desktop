@@ -12,6 +12,7 @@ import type { ReviewedMod } from "./useReviewedMods";
 
 type Props = {
   appId: string;
+  fromChat?: boolean;
   items?: readonly ReviewedMod[];
   reopenRequired?: boolean | undefined;
 };
@@ -20,7 +21,7 @@ export function ModReopenNotice(props: Props) {
   return useModReopenNotice(props);
 }
 
-export function useModReopenNotice({ appId, items, reopenRequired }: Props) {
+export function useModReopenNotice({ appId, items, reopenRequired, fromChat }: Props) {
   const gt = useGT();
   const router = useRouter();
   const { tabs } = useLibrary();
@@ -58,9 +59,19 @@ export function useModReopenNotice({ appId, items, reopenRequired }: Props) {
       item.phase === "preparing" ||
       item.phase === "building");
   if (hasPendingGets(appId) || items?.some(working)) return null;
-  if (isT3) return <ReopenT3 />;
+  if (isT3) return <ReopenT3 fromChat={!!fromChat} />;
   const id = stale.app.id;
   const name = stale.photo ? "PhotoCraft" : stale.app.name;
+  if (fromChat && !stale.photo)
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => void reopenEditor(id, name, router, () => latest.current, true)}
+      >
+        {gt("Open {name}", { name })}
+      </Button>
+    );
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
       <p role="status" className="min-w-32 flex-1">
@@ -77,7 +88,7 @@ export function useModReopenNotice({ appId, items, reopenRequired }: Props) {
   );
 }
 
-function ReopenT3() {
+function ReopenT3({ fromChat }: { fromChat: boolean }) {
   const gt = useGT();
   const [state, setState] = useState<"idle" | "opening" | "busy" | "failed">("idle");
   async function reopen() {
@@ -95,6 +106,17 @@ function ReopenT3() {
       setState("failed");
     }
   }
+  if (fromChat && (state === "idle" || state === "opening"))
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={state === "opening"}
+        onClick={() => void reopen()}
+      >
+        {gt("Open {name}", { name: T3_APP_NAME })}
+      </Button>
+    );
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
       <p role="status" className="min-w-32 flex-1">

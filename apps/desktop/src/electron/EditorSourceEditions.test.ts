@@ -1344,6 +1344,36 @@ it("recovers from failure between writes and protects legacy mismatched profiles
         toVersion: "0.19.0",
       }),
     ).toBe("completed");
+    s1.packages.close();
+    const stateFile = NodePath.join(h.storeRoot, app.id, "editions.json");
+    const directory = NodePath.join(h.pkgRoot, app.id);
+    const index = NodePath.join(directory, "installed.json");
+    const installed = JSON.parse(await NodeFSP.readFile(index, "utf8"));
+    const pending = JSON.stringify({ ...installed, pendingRollback: installed.previous });
+    await NodeFSP.writeFile(index, pending);
+    await NodeFSP.rename(stateFile, stateFile + ".offline");
+    const cold = h.makeStack();
+    try {
+      await expect(cold.packages.ensure(app.id, "now")).rejects.toThrow(/confirm/);
+      await NodeFSP.mkdir(stateFile);
+      await expect(cold.packages.status(app.id)).rejects.toThrow();
+      await NodeFSP.rmdir(stateFile);
+      expect(await NodeFSP.readFile(index, "utf8")).toBe(pending);
+      for (const [pin, bytes] of [
+        [h.release1, h.zip1],
+        [h.release2, h.zip2],
+      ] as const)
+        expect(await NodeFSP.readFile(NodePath.join(directory, pin.sha256 + ".zip"))).toEqual(
+          bytes,
+        );
+      await NodeFSP.rename(stateFile + ".offline", stateFile);
+      expect(await cold.packages.status(app.id)).toMatchObject({
+        version: app.v1,
+        sourceVersion: app.v1,
+      });
+    } finally {
+      cold.packages.close();
+    }
     // The earlier saved edition returns with its changes, so it is still rebuildable.
     expect((await s1.editions.status(app.id)).rebuildable).toBe(true);
     await protectDraft(ws, tx!.revert, app.v1);
@@ -3788,7 +3818,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   expect(spec).toBeDefined();
   expect(spec?.kind).toBe("node-angular");
   expect(spec?.reviewedPatchSha256).toMatch(/^[a-f0-9]{64}$/);
-  expect(spec?.additionalReviewedPatches?.length).toBe(2);
+  expect(spec?.additionalReviewedPatches?.length).toBe(3);
 
   const modsDir = NodePath.resolve(
     import.meta.dirname,

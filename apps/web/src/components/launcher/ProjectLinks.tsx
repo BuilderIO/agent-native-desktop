@@ -13,8 +13,8 @@ const compactCount = new Intl.NumberFormat(undefined, {
 });
 export const repo = (app: ArtcraftApp) => app.source.replace(/^https:\/\/github\.com\//, "");
 export const starCount = (app?: ArtcraftApp) =>
-  stars[app ? (app.id === "t3" ? app.id : repo(app)) : frameworkRepo];
-export function GitHubStars({ app }: { readonly app?: ArtcraftApp }) {
+  app && repo(app) !== frameworkRepo ? stars[app.id === "t3" ? app.id : repo(app)] : undefined;
+export function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
   const gt = useGT();
   const count = starCount(app);
   if (count === undefined) return null;
@@ -33,11 +33,7 @@ export function GitHubStars({ app }: { readonly app?: ArtcraftApp }) {
         <StarIcon aria-hidden="true" className="size-3" />
         <span aria-hidden="true">{compactCount.format(count)}</span>
       </TooltipTrigger>
-      <TooltipPopup>
-        {app
-          ? description
-          : gt("Framework on GitHub") + " · " + frameworkRepo + " · " + description}
-      </TooltipPopup>
+      <TooltipPopup>{description}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -56,7 +52,10 @@ const websites = new Map([
   ["openclaw", "https://openclaw.ai/"],
   ["memos", "https://usememos.com/"],
   ["code-server", "https://coder.com/docs/code-server"],
+  ["chrome-devtools", "https://developer.chrome.com/docs/devtools/"],
+  ["storybook", "https://storybook.js.org/"],
   ["syncthing", "https://syncthing.net/"],
+  ["immich", "https://immich.app/"],
   ["open-webui", "https://openwebui.com/"],
   ["comfyui", "https://www.comfy.org/"],
   ["orca", "https://orca.dev/"],
@@ -68,6 +67,14 @@ const websites = new Map([
   ["brave", "https://brave.com/"],
   ["zed", "https://zed.dev/"],
   ["ghostty", "https://ghostty.org/"],
+  ["lapce", "https://lap.dev/"],
+  ["codeedit", "https://www.codeedit.app/"],
+  ["compositor", "https://github.com/robbietilton/Compositor"],
+  ["rustyfiles", "https://github.com/gelenmedya/rustyfiles"],
+  ["musescore", "https://musescore.org/"],
+  ["helio", "https://helio.fm/"],
+  ["audacity", "https://www.audacityteam.org/"],
+  ["mixxx", "https://mixxx.org/"],
   ["solidcraft", "https://solidcraft.io/"],
   ["notecraft", "https://notecraft.cloud/"],
   ["mailcraft", "https://mailcraft.work/"],
@@ -123,7 +130,6 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
         <CodeXmlIcon aria-hidden="true" className="size-3.5" />
         {app ? gt("GitHub repository") : gt("Framework on GitHub")}
       </a>
-      {app ? null : <GitHubStars />}
     </div>
   );
 }

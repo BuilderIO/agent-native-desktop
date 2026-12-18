@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { validEditorPatch } from "./EditorSourceEditions.ts";
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
 import { createEditorModFile, createSourceModStore } from "./SourceModStore.ts";
 import { reviewedRevision, reviewedRevisions, reviewedT3Mods } from "./ReviewedT3Mods.ts";
@@ -112,4 +113,61 @@ it("allows hash-named earlier patches without changing the package digest and re
   NodeFS.rmSync(NodePath.join(previous, "extra.patch"));
   NodeFS.appendFileSync(NodePath.join(previous, name!), "\n");
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
+});
+
+it("validates Flagship Mod Pack 2 patches against their editor path policies", () => {
+  for (const id of [
+    "excalidraw-mermaid-import",
+    "openpencil-spacing-guides",
+    "openslide-speaker-notes",
+    "super-productivity-focus-bar",
+  ] as const) {
+    const entry = sourcePackages[id];
+    const spec = editorSourceById(entry.manifest.app)!;
+    const pkg = readModPackage(NodePath.join(root, entry.manifest.app, id));
+    expect(validEditorPatch(spec, pkg.patch), id).toBe(true);
+    if (id === "openpencil-spacing-guides") {
+      const additions = pkg.patch
+        .split("\n")
+        .filter((line) => line.startsWith("+"))
+        .join("\n");
+      expect(additions).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
+    }
+  }
+});
+
+it("validates Flagship Mod Pack 3 patches against their app path policies", () => {
+  const opencodeEntry = sourcePackages["opencode-diff-bookmarks"];
+  const opencodeSpec = editorSourceById("opencode")!;
+  const opencodePkg = readModPackage(NodePath.join(root, "opencode", "opencode-diff-bookmarks"));
+  expect(validEditorPatch(opencodeSpec, opencodePkg.patch)).toBe(true);
+
+  const ghdPkg = readModPackage(
+    NodePath.join(root, "github-desktop", "github-desktop-pr-checklist"),
+  );
+  expect(ghdPkg.manifest.base).toBe(githubDesktopSource.revision);
+  expect(ghdPkg.manifest.screenshots).toHaveLength(2);
+
+  const msPkg = readModPackage(NodePath.join(root, "mailspring", "mailspring-smart-followups"));
+  expect(msPkg.manifest.kind).toBe("extension");
+  expect(msPkg.manifest.screenshots).toHaveLength(2);
+
+  for (const [id, pkg] of [
+    ["opencode-diff-bookmarks", opencodePkg],
+    ["github-desktop-pr-checklist", ghdPkg],
+    ["mailspring-smart-followups", msPkg],
+  ] as const) {
+    const additions = pkg.patch
+      .split("\n")
+      .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+      .join("\n");
+    expect(additions, id).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
+  }
+  expect(opencodeEntry.manifest.screenshots).toHaveLength(2);
+});
+
+it("validates the hill-climbed Mailspring Mail commands mod", () => {
+  const pkg = readModPackage(NodePath.join(root, "mailspring", "keyboard-triage"));
+  expect(pkg.manifest.title).toBe("Mail commands");
+  expect(pkg.manifest.screenshots).toEqual(["assets/preview-1.webp", "assets/preview-2.webp"]);
 });

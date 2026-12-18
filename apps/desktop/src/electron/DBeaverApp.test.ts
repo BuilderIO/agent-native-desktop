@@ -946,4 +946,68 @@ describe("DBeaverApp", () => {
       ),
     ).toBe("select 1;");
   });
+  describe("dark query studio", () => {
+    async function studioApp() {
+      const root = await makeTempDir();
+      const data = NodePath.join(root, "data");
+      await createFakeBundle(NodePath.join(data, "DBeaver.app"));
+      const settings = NodePath.join(
+        data,
+        "profile",
+        "workspace",
+        ".metadata",
+        ".plugins",
+        "org.eclipse.core.runtime",
+        ".settings",
+      );
+      return { app: createDBeaverApp(data, true, makeRunner()), settings };
+    }
+
+    it("writes the dark theme and editor preferences, then restores a replaced value and removes the rest", async () => {
+      const { app, settings } = await studioApp();
+      await NodeFSP.mkdir(settings, { recursive: true });
+      const themeFile = NodePath.join(settings, "org.eclipse.e4.ui.css.swt.theme.prefs");
+      await NodeFSP.writeFile(
+        themeFile,
+        "eclipse.preferences.version=1\nthemeid=org.eclipse.e4.ui.css.theme.e4_default\n",
+      );
+      expect((await app.status()).studioEnabled).toBe(false);
+      expect((await app.setStudio(true)).studioEnabled).toBe(true);
+      const theme = await NodeFSP.readFile(themeFile, "utf8");
+      expect(theme).toContain("themeid=org.eclipse.e4.ui.css.theme.e4_dark");
+      expect(theme).toContain("themeIsDark.org.eclipse.e4.ui.css.theme.e4_dark=true");
+      expect(
+        await NodeFSP.readFile(NodePath.join(settings, "org.jkiss.dbeaver.core.prefs"), "utf8"),
+      ).toContain("resultset.show.oddRows=true");
+      expect(
+        await NodeFSP.readFile(NodePath.join(settings, "org.eclipse.ui.workbench.prefs"), "utf8"),
+      ).toContain("org.eclipse.jface.textfont=1|Menlo|14.0|0|COCOA|1|");
+
+      expect((await app.setStudio(false)).studioEnabled).toBe(false);
+      expect(await NodeFSP.readFile(themeFile, "utf8")).toBe(
+        "eclipse.preferences.version=1\nthemeid=org.eclipse.e4.ui.css.theme.e4_default\n",
+      );
+      await expect(
+        NodeFSP.stat(NodePath.join(settings, "org.jkiss.dbeaver.core.prefs")),
+      ).rejects.toThrow();
+      await expect(
+        NodeFSP.stat(NodePath.join(settings, "org.eclipse.ui.workbench.prefs")),
+      ).rejects.toThrow();
+    });
+
+    it("applies the choice at launch and leaves a value the person changed alone when it turns off", async () => {
+      const { app, settings } = await studioApp();
+      await app.setStudio(true);
+      const editors = NodePath.join(settings, "org.eclipse.ui.editors.prefs");
+      await NodeFSP.writeFile(
+        editors,
+        (await NodeFSP.readFile(editors, "utf8")).replace("printMargin=false", "printMargin=true"),
+      );
+      await app.launch();
+      await app.setStudio(false);
+      const after = await NodeFSP.readFile(editors, "utf8").catch(() => "");
+      expect(after).toContain("printMargin=true");
+      expect(after).not.toContain("lineNumberRuler");
+    });
+  });
 });

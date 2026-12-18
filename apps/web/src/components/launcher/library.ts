@@ -14,6 +14,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
   editorSourceById,
+  isolatedSourceTabs,
   isSourceEditableEditor,
   releaseStockApps,
 } from "@agent-native/shell/editorSources";
@@ -30,6 +31,7 @@ import {
   nativeExternalListing,
 } from "./nativeExternalClient";
 import { openApps } from "./openApps";
+import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
@@ -37,6 +39,7 @@ export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
   readonly macToolsSupported?: boolean;
+  readonly immichSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
   status?(id: string): Promise<{
@@ -89,6 +92,22 @@ const studioApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
+};
+const opendawApp: ArtcraftApp = {
+  id: "opendaw",
+  name: "openDAW",
+  get summary() {
+    return m(
+      msg(
+        "Compose, sequence and mix music in a multitrack studio. The first build needs Node 23+ and Rust nightly with wasm32.",
+      ),
+    );
+  },
+  get category() {
+    return m(msg("Music", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/andremichelle/openDAW",
 };
 export const posthogApp: ArtcraftApp = {
   id: "posthog",
@@ -243,6 +262,18 @@ const syncthingApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/syncthing/syncthing",
 };
+const immichApp: ArtcraftApp = {
+  id: "immich",
+  name: "Immich",
+  get summary() {
+    return m(msg("Keep photos and videos in a private library on this computer."));
+  },
+  get category() {
+    return m(msg("Photography"));
+  },
+  url: "",
+  source: "https://github.com/immich-app/immich",
+};
 const openWebuiApp: ArtcraftApp = {
   id: "open-webui",
   name: "Open WebUI",
@@ -339,6 +370,7 @@ export const editors = [
   mailspringApp,
   dbeaverApp,
   studioApp,
+  opendawApp,
   plannotator,
   posthogApp,
   ...designApps,
@@ -348,7 +380,9 @@ export const editors = [
   openclawApp,
   memosApp,
   codeServerApp,
+  ...developerToolApps,
   syncthingApp,
+  immichApp,
   openWebuiApp,
   comfyuiApp,
   ...openApps,
@@ -359,7 +393,9 @@ export function isAppTab(id: string) {
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
+    isolatedSourceTabs.has(id) ||
     isLocalWebId(id) ||
+    isDeveloperToolApp(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
   );
@@ -369,6 +405,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 }
 export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function canLaunch(app: ArtcraftApp) {
+  if (app.id === immichApp.id) return hasSource && runtime?.immichSupported === true;
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasMacTools;
@@ -423,6 +460,8 @@ type Library = {
   pins: string[];
   // Workspace launches don't install a package. Keep membership beyond the 16 recent slots.
   workspaceProfiles: string[];
+  // Built-in apps hidden from My Apps. Store > Installed lists them and shows them again.
+  hidden: string[];
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
@@ -495,6 +534,7 @@ type Session = {
   sideChat: boolean;
   styleWorkspace: string | null;
   sourceChat: boolean;
+  composeMod?: "requested" | "preparing" | undefined;
   proposalMessage?: string | undefined;
   proposalWorkspace?: string | undefined;
   panel: "chat" | "mods" | null;
@@ -513,7 +553,13 @@ type Session = {
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
-  const empty: Library = { installed: {}, recent: [], pins: [], workspaceProfiles: [] };
+  const empty: Library = {
+    installed: {},
+    recent: [],
+    pins: [],
+    workspaceProfiles: [],
+    hidden: [],
+  };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
     if (!data || !Array.isArray(data.pins) || !Array.isArray(data.recent) || !data.installed)
@@ -539,6 +585,9 @@ function loadLibrary(): Library {
       workspaceProfiles: Array.isArray(data.workspaceProfiles)
         ? data.workspaceProfiles.filter((v: unknown) => typeof v === "string")
         : recent.filter((id) => id.startsWith("anapp-")),
+      hidden: Array.isArray(data.hidden)
+        ? data.hidden.filter((v: unknown) => typeof v === "string")
+        : [],
     };
   } catch {
     return empty;
@@ -651,6 +700,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.storeOffer = null;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
+    next.composeMod = undefined;
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
     // A saved app keeps its placeholder until its own tab takes over.
@@ -768,9 +818,18 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   else if (!chat) toggleEditorChat();
   if (session.opening) patch({ opening: null });
 }
-export async function openEditorMods(app: ArtcraftApp) {
+export async function openEditorMods(app: ArtcraftApp, intent?: "compose") {
   await acquire(app, "open");
-  if (session.active === app.id) patch({ panel: "mods" });
+  if (session.active !== app.id) return;
+  patch(intent === "compose" ? { panel: null, composeMod: "requested" } : { panel: "mods" });
+}
+export function takeModRequest(id: string) {
+  if (session.active !== id || session.composeMod !== "requested") return;
+  const requestedFrom = selection;
+  patch({ composeMod: "preparing" });
+  return () => {
+    if (selection === requestedFrom) patch({ composeMod: undefined, panel: "mods" });
+  };
 }
 /** Whether the chat column is showing, alone or beside the Mods drawer. */
 export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
@@ -1081,6 +1140,18 @@ export function togglePin(id: string) {
     library: {
       ...library,
       pins: pinned ? [id, ...library.pins] : library.pins.filter((v) => v !== id),
+    },
+  });
+}
+export function setAppHidden(id: string, hidden: boolean) {
+  const library = session.library;
+  patch({
+    library: {
+      ...library,
+      hidden: hidden
+        ? [...library.hidden.filter((v) => v !== id), id]
+        : library.hidden.filter((v) => v !== id),
+      pins: hidden ? library.pins.filter((v) => v !== id) : library.pins,
     },
   });
 }
@@ -1426,23 +1497,38 @@ export async function acquire(
     if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
     const appTab = isAppTab(app.id);
+    if (isolatedSourceTabs.has(app.id) && action === "get") {
+      const built = await source({ action: "editorInstall", id: app.id, authorized: true });
+      if (built.setupIssue === "cancelled" || prerequisite?.aborted) {
+        patch({ busy: null });
+        return;
+      }
+      if (!built.saved || built.setupIssue) {
+        throw new Error(
+          built.setupError ||
+            m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+        );
+      }
+    }
     const guest =
-      prerequisite &&
-      (app.id === "hyperframes" ||
-        app.id === "opencode" ||
-        isLocalWebId(app.id) ||
-        app.id === "plannotator" ||
-        app.id === t3App.id)
-        ? await prepareGuest(app, prerequisite)
-        : appTab
-          ? await source({ action: "open", id: app.id })
-          : app.id === t3App.id
-            ? await source({
-                action: "open",
-                ...(retryStartup && { retryStartup: true }),
-                ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
-              })
-            : null;
+      prerequisite && isolatedSourceTabs.has(app.id)
+        ? { version: editorSourceById(app.id)?.version, setupIssue: undefined, cancelled: false }
+        : prerequisite &&
+            (app.id === "hyperframes" ||
+              app.id === "opencode" ||
+              isLocalWebId(app.id) ||
+              app.id === "plannotator" ||
+              app.id === t3App.id)
+          ? await prepareGuest(app, prerequisite)
+          : appTab
+            ? await source({ action: "open", id: app.id })
+            : app.id === t3App.id
+              ? await source({
+                  action: "open",
+                  ...(retryStartup && { retryStartup: true }),
+                  ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
+                })
+              : null;
     if (guest?.cancelled || (prerequisite && guest && (guest.setupIssue || !guest.version))) {
       patch({ busy: null });
       return;
@@ -2001,6 +2087,8 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
+    else if (isDeveloperToolApp(app.id))
+      await source({ action: "developerToolRemove", id: app.id });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });

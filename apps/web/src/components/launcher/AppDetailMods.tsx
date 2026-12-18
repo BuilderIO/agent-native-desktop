@@ -12,6 +12,7 @@ import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { GitDesktopDetailMods } from "./GitDesktopMods";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
+import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
@@ -79,7 +80,6 @@ function ReviewedCards({
 }) {
   const gt = useGT();
   const items = reviewedCardsForApp(mods, app);
-  const undoable = items.filter((item) => item.canUndo);
   return (
     <>
       {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
@@ -98,7 +98,7 @@ function ReviewedCards({
       )}
       <div className="grid gap-x-6 gap-y-7 empty:hidden @2xl:grid-cols-2">
         {items.map((item) => (
-          <ReviewedCard key={item.id} item={item} mods={mods} singleUndo={undoable.length === 1} />
+          <ReviewedCard key={item.id} item={item} mods={mods} />
         ))}
         {children}
       </div>
@@ -112,20 +112,18 @@ export function ReviewedCard({
   onDetailChange,
   item,
   mods,
-  singleUndo,
 }: {
   onboarding?: boolean;
   onDetailChange?: (showing: boolean) => void;
   item: ReviewedMod;
   mods: ReviewedMods;
-  singleUndo: boolean;
 }) {
   const gt = useGT();
-  const { id, appId, name, phase, installed, disabledReason } = item;
+  const { name, phase, disabledReason } = item;
   const action = useReviewedAction(item, mods)!;
   const working = action.pending;
   const listing = sidebarListing(item);
-  const error = useReviewedError(item);
+  const error = useReviewedError(item) ?? action.undoError;
   const setupNote = useFirstSetupNote(item);
   const controls = (
     <div
@@ -154,25 +152,25 @@ export function ReviewedCard({
       </span>
       {action.run || working ? (
         <ReviewedButton item={item} action={action} />
-      ) : installed && !action.adapt && !working && !onboarding ? (
+      ) : action.remove && !onboarding ? (
         <Button
           size="sm-pill"
           variant="outline"
           disabled={mods.busy || !!disabledReason}
-          aria-label={gt("Remove {name}", { name })}
-          onClick={() => void mods.remove(id)}
+          aria-label={gt("Uninstall mod") + " · " + name}
+          onClick={action.remove.onSelect}
         >
-          {gt("Remove")}
+          {gt("Uninstall mod")}
         </Button>
       ) : null}
-      {appId !== "t3" && singleUndo && item.canUndo && !working && !action.adapt && (
+      {action.rollback && (
         <Button
           size="sm-pill"
           variant="secondary"
           disabled={mods.busy || !!disabledReason}
-          onClick={() => void mods.undo(appId)}
+          onClick={action.rollback.onSelect}
         >
-          {gt("Undo")}
+          {gt("Undo last change")}
         </Button>
       )}
     </div>
@@ -232,7 +230,8 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     );
   }
 
-  if (isLocalWebId(app.id) && canLaunch(app)) return <LocalWebDetailMods appId={app.id} />;
+  if ((isLocalWebId(app.id) || isDeveloperToolApp(app.id)) && canLaunch(app))
+    return <LocalWebDetailMods appId={app.id} />;
   if (isNativeApp(app) && canLaunch(app)) {
     if (isExternalNativeApp(app))
       return <NativeExternalDetailMods key={app.id} appId={app.id} appName={app.name} />;

@@ -77,7 +77,7 @@ it.each(["slow", "failed"])(
               ...item,
               id: "squoosh:batch",
               appId: "squoosh",
-              name: "Batch compression",
+              name: "Compress multiple images",
               phase: "idle",
               installed: false,
             },
@@ -119,7 +119,7 @@ it.each(["slow", "failed"])(
       await expect.element(button("Get Inbox")).not.toBeInTheDocument();
       await expect.element(button("Get Old patch")).not.toBeInTheDocument();
       await filter("Squoosh");
-      await expect.element(button("Get Batch compression")).toBeEnabled();
+      await expect.element(button("Get Compress multiple images")).toBeEnabled();
       await expect.element(login).not.toBeInTheDocument();
       await filter("Agent-Native Mail");
       await expect.element(login).toBeVisible();

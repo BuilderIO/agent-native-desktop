@@ -1,0 +1,141 @@
+# On-demand cloud Linux headless Electron QA lane (smoke + Store journey).
+# Runs on standard GitHub-hosted ubuntu-24.04 runners under xvfb-run.
+#
+#   gh workflow run linux-desktop-qa.yml --ref main
+#   gh workflow run linux-desktop-qa.yml --ref main -f app=figcraft
+name: Linux Desktop QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Store app target for verify-store-journey-headless.ts (default: figcraft)."
+        type: string
+        default: "figcraft"
+      skip_smoke:
+        description: "Skip scripts/smoke-desktop-app.ts and run only the Store journey verifier."
+        type: boolean
+        default: false
+      skip_fault_injection:
+        description: "Skip forced download failure and retry verification."
+        type: boolean
+        default: false
+      skip_cold_reopen:
+        description: "Skip cold reopen persistence verification."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  linux_desktop_qa:
+    name: Headless Electron QA (${{ inputs.app || 'figcraft' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Start installing Xvfb and browser secret helper libraries
+        run: |
+          sudo sed -i -e 's|http://|https://|g' -e 's/^Components: .*/Components: main universe/' \
+            /etc/apt/blacksmith-ubuntu-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
+          (
+            set +e
+            sudo apt-get update -o Acquire::Languages=none \
+              -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+              -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
+              sudo apt-get install -y libsecret-1-dev pkg-config xvfb
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+
+      - name: Cache Electron download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      - name: Finish installing Xvfb and browser secret helper libraries
+        timeout-minutes: 5
+        run: |
+          until test -s "$RUNNER_TEMP/apt-status"; do sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      - name: Build desktop pipeline
+        run: vp run build:desktop
+
+      - name: Verify preload bundle output
+        run: node apps/desktop/scripts/verify-preload-bundle.mjs
+
+      - name: Run headless Electron smoke check
+        if: ${{ !inputs.skip_smoke }}
+        timeout-minutes: 4
+        run: |
+          electron=$(node -p "require('./apps/desktop/node_modules/electron')")
+          xvfb-run -a node scripts/smoke-desktop-app.ts \
+            --executable "$electron" \
+            --app apps/desktop \
+            --artifacts-dir "$RUNNER_TEMP/linux-desktop-qa/smoke"
+
+      - name: Run headless Electron Store journey verifier
+        timeout-minutes: 8
+        env:
+          QA_APP: ${{ inputs.app || 'figcraft' }}
+          SKIP_FAULT_INJECTION: ${{ inputs.skip_fault_injection }}
+          SKIP_COLD_REOPEN: ${{ inputs.skip_cold_reopen }}
+        run: |
+          args=(
+            apps/desktop/scripts/verify-store-journey-headless.ts
+            --app "$QA_APP"
+            --artifacts-dir "$RUNNER_TEMP/linux-desktop-qa/store-journey"
+          )
+          if [[ "$SKIP_FAULT_INJECTION" == "true" ]]; then
+            args+=(--skip-fault-injection)
+          fi
+          if [[ "$SKIP_COLD_REOPEN" == "true" ]]; then
+            args+=(--skip-cold-reopen)
+          fi
+          xvfb-run -a node "${args[@]}"
+
+      - name: Publish Store journey summary
+        if: always()
+        run: |
+          summary="$RUNNER_TEMP/linux-desktop-qa/store-journey/summary.json"
+          if test -f "$summary"; then
+            {
+              echo "## Linux Headless Electron QA"
+              echo ""
+              jq -r '"- **App:** `\(.app)`\n- **Result:** \(if .ok then "PASS" else "FAIL" end) (\(.passed)/\(.passed + .failed) checks)\n- **Page errors:** \(.pageErrors | length)\n- **Console errors:** \(.consoleErrors | length)"' "$summary"
+              echo ""
+              echo "| Check | Status |"
+              echo "| --- | --- |"
+              jq -r '.checks[] | "| `\(.name)` | \(if .ok then "PASS" else "FAIL" end) |"' "$summary"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Linux desktop QA artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-desktop-qa-artifacts
+          path: ${{ runner.temp }}/linux-desktop-qa
+          if-no-files-found: ignore
+          retention-days: 14

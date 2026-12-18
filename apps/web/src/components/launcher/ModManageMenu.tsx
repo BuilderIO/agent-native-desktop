@@ -33,7 +33,7 @@ export function ModManageMenu({
           render={
             <Button
               size="store-pill"
-              variant="store-open"
+              variant="outline"
               data-store-action="open"
               aria-label={gt("Manage {name}", { name })}
             />
@@ -44,7 +44,12 @@ export function ModManageMenu({
         <MenuPopup align="end" width="content">
           {items.map((item) => (
             <MenuItem key={item.label} disabled={item.disabled} onClick={item.onSelect}>
-              {item.label}
+              {/* Reviewed actions share labels with the editor and supply only a localized label. */}
+              {item.label === gt("Remove")
+                ? gt("Uninstall mod")
+                : item.label === gt("Roll back")
+                  ? gt("Undo last change")
+                  : item.label}
             </MenuItem>
           ))}
         </MenuPopup>

@@ -14,6 +14,7 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { starCount } from "./ProjectLinks";
 import { LauncherHome } from "./LauncherHome";
+import { ModsPage } from "../mods/ModsPage";
 import {
   acquire,
   activeEditor,
@@ -121,7 +122,7 @@ it("retries the same editor after a failed first download without installing ext
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect.element(manageTabs).toBeEnabled();
     await manageTabs.click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(getTabs).toBeEnabled();
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
@@ -404,7 +405,7 @@ it.each(["Mailspring", "GitHub Desktop", "Skyline", "Telegram"])(
       </GTProvider>,
     );
     await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+    await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
   },
 );
 
@@ -545,6 +546,10 @@ it("sends each Discover View all link to its full list", async () => {
     .click();
   await expect
     .element(screen.getByRole("tab", { name: "Apps" }))
+    .toHaveAttribute("aria-selected", "true");
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Discover" }))
     .toHaveAttribute("aria-selected", "true");
 });
 
@@ -931,10 +936,10 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
     await expect.element(sidebar.getByText("Installed")).toBeVisible();
-    await expect.element(button("Remove Simple Sidebar")).toBeDisabled();
+    await expect.element(button("Uninstall mod · Simple Sidebar")).toBeDisabled();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Undo")).not.toBeInTheDocument();
-    await button("Remove Simple Sidebar").click();
+    await button("Uninstall mod · Simple Sidebar").click();
     await expect.element(button("Get Simple Sidebar")).toBeVisible();
     expect(commands.slice(2)).toEqual([
       ["reviewedCancel", photo],
@@ -950,13 +955,13 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
   }
 });
 
-it("has a public GitHub star count for every catalog editor and the shared framework", () => {
+it("only counts stars for apps with a repository", () => {
   for (const app of editors) {
     expect(starCount(app), app.name).toBeGreaterThanOrEqual(0);
     expect(app.summary.trim(), app.name).not.toBe("");
     expect(app.summary, app.name).not.toBe(app.category);
   }
-  expect(starCount()).toBeGreaterThanOrEqual(0);
+  expect(starCount()).toBeUndefined();
 });
 
 it("features real workspace previews and drills into the chosen app category", async () => {
@@ -970,25 +975,20 @@ it("features real workspace previews and drills into the chosen app category", a
     ]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  await screen.getByRole("button", { name: "View all Communication apps" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Mail .*GitHub stars/ }))
-    .toBeVisible();
-  await screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }).click();
+  expect(screen.getByRole("button", { name: "View all Communication apps" }).query()).toBeNull();
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  await screen.getByRole("searchbox").fill("Gmail");
+  const mail = screen.getByRole("button", { name: /^Agent-Native Mail / });
+  await expect.element(mail).toBeVisible();
+  expect(mail.element().textContent).not.toContain("GitHub stars");
+  await mail.click();
   await expect
     .element(screen.getByRole("heading", { name: "About Agent-Native Mail" }))
     .toBeVisible();
-  await expect
-    .element(screen.getByText("Fully customizable email that syncs with Gmail.").first())
-    .toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Framework on GitHub" })).toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }))
-    .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
-    .not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "All apps", exact: true }).click();
+  await expect.element(mail).toBeVisible();
+  await screen.getByRole("searchbox").fill("");
   expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
     "calendar-2",
     "excalidraw",
@@ -1016,18 +1016,69 @@ it("features real workspace previews and drills into the chosen app category", a
     await expect.element(row.getByText(app.summary, { exact: true })).toBeVisible();
   }
   const allApps = screen.getByRole("heading", { name: "All apps", exact: true });
-  for (const sort of ["Name", "Most popular"]) {
+  for (const sort of ["Name", "GitHub stars"]) {
     await screen.getByRole("combobox", { name: "Sort by" }).click();
     await page.getByRole("option", { name: sort, exact: true }).click();
     await expect.element(allApps).toBeVisible();
     const section = allApps.element().closest("section")!;
+    if (sort === "GitHub stars") {
+      const rows = [...section.querySelectorAll("button.group")];
+      const unranked = rows.filter((row) => !row.textContent?.includes("GitHub stars"));
+      expect(rows.slice(-unranked.length)).toEqual(unranked);
+      const names = unranked.map((row) => row.querySelector(".font-semibold")!.textContent);
+      expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    }
     for (const name of ["Agent-Native Calendar", "Agent-Native Mail", "AppFlowy"]) {
-      const row = screen.getByRole("button", { name: new RegExp("^" + name + " .*GitHub stars") });
+      const row = screen.getByRole("button", { name: new RegExp("^" + name + " (?!View app)") });
+      expect(row.element().textContent?.includes("GitHub stars")).toBe(name === "AppFlowy");
       expect(section.contains(row.element())).toBe(true);
     }
   }
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeEnabled();
+});
+
+it("ranks newly listed tools without surfacing excluded workspace apps", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await using screen = await renderStore("store", entries);
+  const search = screen.getByRole("searchbox");
+  for (const [query, name] of [
+    ["vscode", "Code OSS"],
+    ["terminal emulator", "Ghostty"],
+    ["folder sync", "Syncthing"],
+    ["make slides", "DeckCraft"],
+  ] as const) {
+    await search.fill(query);
+    await expect
+      .element(screen.getByRole("button", { name: /^Get / }).first())
+      .toHaveAccessibleName("Get " + name);
+  }
+  await search.fill("Agent-Native Forms");
+  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+});
+
+it("searches eligible apps by intent and clears a carried query on the Mods tab", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await using screen = await renderStore("store", entries);
+  const search = screen.getByRole("searchbox");
+  for (const [query, name] of [
+    ["fotoshop", "PhotoCraft"],
+    ["figma", "FigCraft"],
+    ["compress png", "Squoosh"],
+    ["excalidrw", "Excalidraw"],
+  ] as const) {
+    await search.fill(query);
+    await expect
+      .element(screen.getByRole("button", { name: /^Get / }).first())
+      .toHaveAccessibleName("Get " + name);
+  }
+  await search.fill("unknownzzzz");
+  await screen.getByRole("tab", { name: "Mods" }).click();
+  await expect.element(screen.getByText("No mods found matching your search")).toBeVisible();
+  await screen.getByRole("button", { name: "Clear search" }).click();
+  await expect.element(search).toHaveValue("");
+  await search.fill("important mail");
+  await expect.element(screen.getByText("Priority Inbox", { exact: true }).first()).toBeVisible();
 });
 
 it("shows the connected service and Design pitch in narrow workspace search results", async () => {
@@ -1098,11 +1149,10 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
       phase: "idle",
     },
     {
-      id: "super-productivity:8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+      id: "super-productivity:be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
       appId: "super-productivity",
-      name: "Overdue Fresh Start",
-      description:
-        "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+      name: "Reschedule overdue tasks",
+      description: "Move missed plans together without changing deadlines.",
       installed: false,
       canUndo: false,
       phase: "idle",
@@ -1152,7 +1202,7 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Source only");
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
+    const suggestions = ["Daily Focus 3", "All Tasks", "Reschedule overdue tasks"];
     for (const modName of suggestions) {
       await screen.getByRole("button", { name: modName, exact: true }).click();
       await expect
@@ -1291,5 +1341,88 @@ it("offers JS Paint as a website Open that needs no AI connection or GitHub impo
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
+  }
+});
+
+it("manages an installed mod in the Store and returns to the same search", async () => {
+  const navigate = vi.fn();
+  const item = {
+    id: "excalidraw:fixture",
+    appId: "excalidraw",
+    name: "Board layout",
+    description: "Keep the board layout",
+    installed: true,
+    canUndo: false,
+    phase: "installed",
+  };
+  source.mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? {
+          reviewedStatus: {
+            busy: false,
+            canRetry: false,
+            items: [
+              item,
+              {
+                ...item,
+                id: "excalidraw:two",
+                name: "Clear presentation mode",
+                updateAvailable: true,
+              },
+              {
+                ...item,
+                id: "excalidraw:three",
+                name: "Alignment guides",
+                phase: "failed",
+                operation: "update",
+                error: "Check your connection and try again.",
+              },
+            ],
+          },
+        }
+      : { apps: [] },
+  );
+  try {
+    await page.viewport(1024, 700);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome initialPage="mods" entries={[]} onOpenApp={vi.fn()} onOpenMods={navigate} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const search = screen.getByRole("searchbox");
+    await search.fill("Board");
+    await screen.getByRole("button", { name: "Manage installed mods" }).click();
+    await expect.element(screen.getByRole("button", { name: "Manage Board layout" })).toBeVisible();
+    expect(navigate).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Manage Clear presentation mode" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Update", exact: true })).toBeEnabled();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Uninstall mod", exact: true }))
+      .toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+    await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+    await expect.element(search).toHaveValue("Board");
+    await screen.unmount();
+    await using installed = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <ModsPage />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect
+      .element(installed.getByRole("button", { name: "Manage Board layout" }))
+      .toBeEnabled();
+    await page.viewport(390, 800);
+    const retry = installed.getByRole("button", { name: "Manage Alignment guides" });
+    await expect.element(retry).toBeEnabled();
+    expect(retry.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+    await retry.click();
+    await expect.element(page.getByRole("menuitem", { name: "Retry", exact: true })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+  } finally {
+    source.mockResolvedValue({ apps: [] });
   }
 });

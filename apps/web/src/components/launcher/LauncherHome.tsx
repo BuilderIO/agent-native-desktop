@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText } from "./getProgress";
@@ -5,26 +6,36 @@ import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/en
 import { SharingWaitlist } from "./SharingWaitlist";
 import { StoreActionButton } from "./StoreActionButton";
 import { AppGet } from "./AppGet";
+import { useStoreDirectory } from "./StoreDirectory";
+import { matchesAgentMentions } from "./AgentMentionsMod";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import {
   appPinKey,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  DESKTOP_WORKSPACES,
   getPinnedAppKeys,
+  resolveWorkspaceApps,
   subscribeWorkspacePreferences,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { developerToolModListings, isDeveloperToolApp } from "./developerToolsCatalog";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
+  EyeIcon,
+  EyeOffIcon,
   LayoutGridIcon,
   PinIcon,
+  RefreshCwIcon,
   SearchIcon,
   PlusIcon,
+  Trash2Icon,
   XIcon,
 } from "lucide-react";
 import {
@@ -47,9 +58,20 @@ import {
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
 import { RequiresAccount, StoreCapability } from "./StoreCapability";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
 import styles from "./launcher-art.module.css";
 import { canUninstall, showAppMenu, uninstallApp } from "./uninstall";
 import { LaunchTile } from "./LaunchTile";
@@ -59,6 +81,7 @@ import { GitHubStars, ProjectLinks, repo, starCount } from "./ProjectLinks";
 import { AppPreview, AppTile, modAppBadge, featureImage } from "./StoreArt";
 import { FeaturedRail, PromoCard, usePromoShuffle } from "./FeaturedRail";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
+import { sidebarListing } from "./SidebarModCard";
 import { featuredMods } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
@@ -72,8 +95,18 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { StoreListings, StoreMods } from "./StoreMods";
-import { hiddenFromStore } from "./storeHidden";
+import {
+  BuiltInMods,
+  rankListingMods,
+  rankStarterMods,
+  StoreListings,
+  StoreMods,
+} from "./StoreMods";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
+import { ModCollection } from "./ModCard";
+import { InstalledMods } from "../mods/ModsPage";
+import { storeStarterMods } from "../mods/modState";
+import { STARTER_MODS } from "../onboarding/starterCatalog";
 import {
   acquire,
   onStoreOpen,
@@ -102,6 +135,7 @@ import {
   isLocalBuild,
   t3App,
   togglePin,
+  setAppHidden,
   useLibrary,
 } from "./library";
 
@@ -140,6 +174,7 @@ function storeCatalog(environment: string | null, entries: Props["entries"]) {
 const key = (app: App) => ("appId" in app ? app.profileId : app.id);
 const label = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name);
 const stars = (app: App) => starCount("appId" in app ? undefined : app) ?? -1;
+const promoted: ReadonlySet<string> = new Set(emptyDiscoverIds);
 const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].indexOf(app.appId);
 function Title({
   children,
@@ -286,12 +321,20 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
   );
 }
 
-function Updates() {
+type Schedule = "weekly" | "daily" | "manual";
+// Store > Installed: every app in My Apps plus the built-in apps hidden from it, each with one
+// Manage menu. Downloaded apps keep their update checks and version restore there.
+function InstalledApps({
+  apps,
+  open,
+  describe,
+}: {
+  readonly apps: readonly App[];
+  readonly open: (app: App) => void;
+  readonly describe: (app: App) => string;
+}) {
   const { library, busy, tabs } = useLibrary();
   const gt = useGT();
-  const installed = editors.filter(
-    (app) => library.installed[app.id] && (app.id === t3App.id ? hasT3 : localPackage(app)),
-  );
   const [upstream, setUpstream] = useState<Awaited<ReturnType<typeof source>>>({});
   const [checking, setChecking] = useState(false);
   const [issue, setIssue] = useState("");
@@ -312,7 +355,7 @@ function Updates() {
       live = false;
     };
   }, [showSource]);
-  async function check(frequency: "daily" | "manual" | "weekly" | "now") {
+  async function check(frequency: Schedule | "now") {
     setChecking(true);
     setIssue("");
     try {
@@ -322,97 +365,159 @@ function Updates() {
     }
     setChecking(false);
   }
-  return (
-    <div className="space-y-5">
-      {installed.length === 0 ? (
-        <div className="rounded-xl border p-6 text-sm text-muted-foreground">
-          <T>Downloaded apps will appear here. Hosted apps update on their own.</T>
-        </div>
-      ) : null}
-      {installed.map((app) => {
-        const isT3 = app.id === t3App.id;
-        const saved = library.installed[app.id]!;
-        const scheduleValue = isT3 ? (upstream.schedule ?? "weekly") : saved.schedule;
-        const checkedAt = isT3 ? upstream.checkedAt : saved.checkedAt;
-        const running = packageTab(tabs, app.id);
-        return (
-          <section key={app.id} className="flex flex-wrap items-center gap-3 border-b pb-5">
-            <AppTile app={app} />
-            <div className="min-w-40 flex-1">
-              <h3 className="font-semibold">
-                {app.name}{" "}
-                <span className="text-xs font-normal text-muted-foreground">{saved.version}</span>
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {isT3 && issue
-                  ? issue
-                  : isT3 && upstream.available
-                    ? gt("Upstream {version} awaits review.", { version: upstream.available })
-                    : !checkedAt
-                      ? gt("No check yet")
-                      : running && running.version !== saved.version
-                        ? gt("Reopen to finish updating")
-                        : gt("Last checked {time}", { time: new Date(checkedAt).toLocaleString() })}
-              </p>
-            </div>
-            <Select
-              value={scheduleValue}
-              disabled={isT3 && checking}
-              onValueChange={(schedule) => {
-                if (schedule === "weekly" || schedule === "daily" || schedule === "manual") {
-                  if (isT3) void check(schedule);
-                  else preferences(app.id, { schedule });
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-auto"
-                aria-label={gt("Check for {name} updates", { name: app.name })}
-              >
-                <SelectValue>
-                  {scheduleValue === "weekly"
-                    ? gt("Weekly")
-                    : scheduleValue === "daily"
-                      ? gt("Daily")
-                      : gt("Manually")}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value="weekly">
-                  <T>Weekly</T>
-                </SelectItem>
-                <SelectItem value="daily">
-                  <T>Daily</T>
-                </SelectItem>
-                <SelectItem value="manual">
-                  <T>Manually</T>
-                </SelectItem>
-              </SelectPopup>
-            </Select>
-            <Button
-              variant="outline"
-              size="sm"
+  function row(app: App) {
+    const name = label(app);
+    const builtIn = "appId" in app ? app : undefined;
+    const pkg = "appId" in app ? undefined : app;
+    const isT3 = pkg?.id === t3App.id;
+    const saved = pkg && library.installed[pkg.id];
+    const updatable = pkg && saved && (isT3 ? hasT3 : !!localPackage(pkg)) ? pkg : undefined;
+    const updates = !!updatable;
+    const hidden = !!builtIn && library.hidden.includes(builtIn.profileId);
+    const schedule = isT3 ? (upstream.schedule ?? "weekly") : saved?.schedule;
+    const checkedAt = isT3 ? upstream.checkedAt : saved?.checkedAt;
+    const running = pkg && packageTab(tabs, pkg.id);
+    const status = !updates
+      ? describe(app)
+      : isT3 && issue
+        ? issue
+        : isT3 && upstream.available
+          ? gt("Upstream {version} awaits review.", { version: upstream.available })
+          : busy === pkg?.id || (isT3 && checking)
+            ? gt("Checking…")
+            : !checkedAt
+              ? gt("No check yet")
+              : running && running.version !== saved?.version
+                ? gt("Reopen to finish updating")
+                : gt("Last checked {time}", { time: new Date(checkedAt).toLocaleString() });
+    const removable = pkg && !isLocalApp(pkg) && canUninstall(pkg, !!saved) ? pkg : undefined;
+    const menu = (
+      <>
+        {updatable ? (
+          <>
+            <MenuItem
               disabled={!!busy || checking || (!!running && !isT3)}
-              title={
-                running && !isT3 ? gt("Close the app before checking for updates.") : undefined
-              }
-              onClick={() => (isT3 ? void check("now") : void acquire(app, "check"))}
+              onClick={() => (isT3 ? void check("now") : void acquire(updatable, "check"))}
             >
-              {busy === app.id || (isT3 && checking) ? <T>Checking…</T> : <T>Check now</T>}
-            </Button>
-            {isT3 ? (
-              <SourceUpdate />
-            ) : (
-              <PackageRestore
-                key={saved.version + ":" + saved.checkedAt + ":" + !!running}
-                app={app}
-              />
-            )}
-          </section>
-        );
-      })}
-    </div>
+              <RefreshCwIcon />
+              {running && !isT3
+                ? gt("Close the app before checking for updates.")
+                : gt("Check now")}
+            </MenuItem>
+            <MenuSeparator />
+            <MenuGroup>
+              <MenuGroupLabel>{gt("Check for {name} updates", { name })}</MenuGroupLabel>
+              <MenuRadioGroup
+                value={schedule}
+                onValueChange={(value: string) => {
+                  if (value !== "weekly" && value !== "daily" && value !== "manual") return;
+                  if (isT3) void check(value);
+                  else preferences(updatable.id, { schedule: value });
+                }}
+              >
+                <MenuRadioItem value="weekly" disabled={isT3 && checking}>
+                  {gt("Weekly")}
+                </MenuRadioItem>
+                <MenuRadioItem value="daily" disabled={isT3 && checking}>
+                  {gt("Daily")}
+                </MenuRadioItem>
+                <MenuRadioItem value="manual" disabled={isT3 && checking}>
+                  {gt("Manually")}
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuGroup>
+          </>
+        ) : null}
+        {builtIn ? (
+          <MenuItem onClick={() => setAppHidden(builtIn.profileId, !hidden)}>
+            {hidden ? <EyeIcon /> : <EyeOffIcon />}
+            {hidden ? gt("Show in My Apps") : gt("Hide from My Apps")}
+          </MenuItem>
+        ) : null}
+        {removable ? (
+          <>
+            {updates ? <MenuSeparator /> : null}
+            <MenuItem
+              variant="destructive"
+              disabled={!!busy}
+              onClick={() => void uninstallApp(removable, gt)}
+            >
+              <Trash2Icon />
+              {gt("Uninstall")}
+            </MenuItem>
+          </>
+        ) : null}
+      </>
+    );
+    return (
+      <li key={key(app)} className="space-y-2 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <AppTile app={app} />
+          <div className="min-w-40 flex-1">
+            <h3 className="text-sm font-semibold tracking-tight">
+              {name}
+              {updates ? (
+                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                  {saved?.version}
+                </span>
+              ) : null}
+            </h3>
+            <p className="truncate text-xs text-muted-foreground">
+              {hidden ? gt("Hidden from My Apps") : status}
+            </p>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            {updates || removable || builtIn ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      size="store-pill"
+                      variant="store-open"
+                      data-store-action="open"
+                      aria-label={gt("Manage {name}", { name })}
+                    />
+                  }
+                >
+                  {gt("Manage")}
+                </MenuTrigger>
+                <MenuPopup align="end" width="content">
+                  {menu}
+                </MenuPopup>
+              </Menu>
+            ) : null}
+            <StoreActionButton
+              installed
+              disabled={!builtIn && !!busy}
+              onClick={() => open(app)}
+              aria-label={gt("Open {name}", { name })}
+            >
+              <T>Open</T>
+            </StoreActionButton>
+          </div>
+        </div>
+        {isT3 ? (
+          <SourceUpdate />
+        ) : updatable && saved ? (
+          <PackageRestore
+            key={saved.version + ":" + saved.checkedAt + ":" + !!running}
+            app={updatable}
+          />
+        ) : null}
+      </li>
+    );
+  }
+  return (
+    <section className="space-y-4">
+      <h2 className="text-lg font-semibold tracking-tight">{gt("Apps")}</h2>
+      {apps.length ? (
+        <ul className="divide-y rounded-xl border bg-card">{apps.map(row)}</ul>
+      ) : (
+        <p className="rounded-xl border p-6 text-sm text-muted-foreground">
+          {gt("Apps you add or create will appear here.")}
+        </p>
+      )}
+    </section>
   );
 }
 function Detail({
@@ -507,7 +612,7 @@ function Detail({
                     ? canLaunch(app)
                       ? gt("213 MB download")
                       : gt("Requires Agent-Native on an Apple silicon Mac")
-                    : isLocalWebId(app.id)
+                    : isLocalWebId(app.id) || isDeveloperToolApp(app.id)
                       ? canLaunch(app)
                         ? gt("Local app")
                         : gt("Requires Agent-Native on an Apple silicon Mac")
@@ -660,8 +765,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
   const inStore = page !== "home";
+  const storeListed = (app: ShellAppEntry) =>
+    !isWorkspaceApp(app) || firstPartyStoreApps.has(app.catalogId ?? "");
+  const owned = entries
+    .filter((a) => a.appId !== "browser")
+    .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
+  const builtin = owned.filter((a) => !inStore || storeListed(a));
   const [destination] = useState(() => storeDestination(requestedDetail));
   const [mod, setMod] = useState(destination.modId);
+  const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
+  const [manageApp, setManageApp] = useState<string>();
+  const [discoverTop, setDiscoverTop] = useState<number>();
   const [back] = useState(() =>
     page === "store" &&
     !requestedDetail &&
@@ -675,27 +789,33 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       back?.tab ??
       (page === "mods" ? "mods" : page === "updates" ? "installed" : "discover"),
   );
-  const [selection, setSelection] = useState<App | null>(
-    () =>
-      editors.find(
-        (app) =>
-          app.id === destination.appId &&
-          (typeof requestedDetail === "string" ||
-            (canLaunch(app) &&
-              (canGet(app) ||
-                canImportEditor(app) ||
-                opensWebsite(app) ||
-                library.installed[app.id]))),
-      ) ??
-      entries.find(
-        (entry) =>
-          !!destination.appId &&
-          entry.catalogId === destination.appId &&
-          !hiddenFromStore(entry.catalogId) &&
-          hasWorkspaceDetail(entry),
-      ) ??
-      null,
-  );
+  const [selection, setSelection] = useState<App | { id: string; unavailable: App } | null>(() => {
+    const id = destination.appId;
+    if (!id) return null;
+    const editor = editors.find((app) => app.id === id);
+    if (
+      editor &&
+      (typeof requestedDetail === "string" ||
+        (canLaunch(editor) &&
+          (canGet(editor) ||
+            canImportEditor(editor) ||
+            opensWebsite(editor) ||
+            library.installed[id])))
+    ) {
+      return editor;
+    }
+    const entry = builtin.find((app) => app.catalogId === id && hasWorkspaceDetail(app));
+    if (entry) return entry;
+    if (!inStore || destination.tab !== "apps") return null;
+
+    // A published app can be missing on this device or in the current workspace.
+    // Use its public artwork and name only, never an action from the offline catalog.
+    if (editor) return { id, unavailable: editor };
+    if (!firstPartyStoreApps.has(id)) return null;
+    const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+    const app = catalog.entries.find((item) => item.catalogId === id);
+    return app ? { id, unavailable: app } : null;
+  });
   // A link from elsewhere (the New chat Store preview) opens this app's page first.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request is consumed once the page that honors it has mounted
   useEffect(() => {
@@ -703,8 +823,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }, []);
   const scroller = useRef<HTMLElement>(null);
   const origin = useRef<{ top: number; trigger: HTMLElement | null } | null>(null);
-  function setDetail(app: App | null, trigger?: HTMLElement) {
-    if (app && scroller.current) {
+  function rememberOrigin(trigger?: HTMLElement) {
+    if (scroller.current) {
       origin.current = {
         top: scroller.current.scrollTop,
         trigger:
@@ -712,16 +832,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           (document.activeElement instanceof HTMLElement ? document.activeElement : null),
       };
     }
+  }
+  function setDetail(app: App | null, trigger?: HTMLElement) {
+    if (app) rememberOrigin(trigger);
     setMod(undefined);
+    setPromo(undefined);
     setSelection(app);
   }
   const detail =
     selection && "appId" in selection
-      ? entries.find(
+      ? builtin.find(
           (entry) => entry.profileId === selection.profileId && hasWorkspaceDetail(entry),
         )
       : selection;
-  const showingDetail = !!detail;
+  const showingDetail = !!detail || !!promo;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore DOM focus and scroll before the browser paints the destination.
   useLayoutEffect(() => {
     const main = scroller.current;
@@ -748,7 +872,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [collection, setCollection] = useState<string | null>(
     destination.collection ?? back?.collection ?? null,
   );
-  const detailLink = detail && appLink("appId" in detail ? detail.catalogId : detail.id);
+  const detailLink = detail ? appLink("appId" in detail ? detail.catalogId : detail.id) : undefined;
   const copy = useStoreCopy(
     scroller,
     inStore && !active ? tab : null,
@@ -791,65 +915,190 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const available = listed.filter((app) => app.id !== t3App.id && canLaunch(app)).sort(compareApps);
 
   const subtitle = useWorkspaceSubtitle();
-  const searchAliases: Readonly<Record<string, readonly string[]>> = {
-    "code-server": ["VS Code", "vscode", "Visual Studio Code"],
-  };
   const query = search
     .trim()
     .toLowerCase()
     .replace(/^agent native /, "agent-native ");
-  const match = (app: App) =>
-    !query ||
-    [
-      label(app),
-      ...("appId" in app
-        ? [
-            app.displayName,
-            app.catalogId === "design" ? "design" : "",
-            app.workspaceName,
-            app.description,
-            subtitle(app),
-          ]
-        : [
-            app.summary,
-            app.category,
-            repo(app),
-            ...(searchAliases[app.id] ?? []),
-            artcraftCatalog.includes(app) ? publisher : "",
-          ]),
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(query);
+  function describeApp(app: App) {
+    const name = label(app);
+    if ("appId" in app)
+      return {
+        name,
+        id: isWorkspaceApp(app) ? app.catalogId : undefined,
+        text: [
+          app.displayName,
+          app.catalogId === "design" ? "design" : "",
+          app.workspaceName,
+          app.description,
+          subtitle(app),
+        ].join(" "),
+      };
+    const id = isLocalApp(app) ? undefined : app.id;
+    const mods = (
+      id && isDeveloperToolApp(id)
+        ? developerToolModListings.filter((mod) => mod.appId === id)
+        : (id && nativeExternalListing(id)?.mods) || []
+    ).map((mod) => resolveMessage(mod.name));
+    return {
+      id,
+      name,
+      mods,
+      text: [
+        app.summary,
+        app.category,
+        repo(app),
+        artcraftCatalog.includes(app) ? publisher : "",
+        ...mods,
+      ].join(" "),
+    };
+  }
 
-  const builtin = entries
-    .filter(
-      (a) =>
-        a.appId !== "browser" &&
-        !(
-          inStore &&
-          isWorkspaceApp(a) &&
-          (hiddenFromStore(a.catalogId) || a.catalogId === "merge-2" || a.catalogId === "content-2")
-        ),
-    )
-    .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const installed = editors.filter((a) => library.installed[a.id]);
+  const hiddenApp = (app: ShellAppEntry) => library.hidden.includes(app.profileId);
   // A workspace catalog includes every bundled and discovered app, even on first run.
-  const added = builtin.filter(
-    (app) =>
-      library.workspaceProfiles.includes(app.profileId) ||
+  const inMyApps = (app: ShellAppEntry) =>
+    !hiddenApp(app) &&
+    (library.workspaceProfiles.includes(app.profileId) ||
       library.pins.includes(app.profileId) ||
-      (workspacePins.length > 0 && workspacePins.includes(appPinKey(app))),
-  );
+      (workspacePins.length > 0 && workspacePins.includes(appPinKey(app))));
+  const added = builtin.filter(inMyApps);
   const mine: App[] = [...localApps, ...installed, ...added];
   const pinned = library.pins.flatMap((id) => mine.filter((a) => key(a) === id));
   const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))];
+  // Store > Installed also lists apps the Store does not browse and built-in apps hidden from My Apps.
+  const ownedApps: App[] = [
+    ...localApps,
+    ...installed,
+    ...owned.filter(inMyApps),
+    ...owned.filter(hiddenApp),
+  ];
+  // Recommendations come from what the Store can install: the four first-party apps
+  // (Clips, Studio, Mail and Calendar) and Store apps this device can get.
+  const recommended: App[] =
+    page === "home" && !query
+      ? [
+          ...owned.filter(
+            (a) =>
+              rank(a) >= 0 && isWorkspaceApp(a) && storeListed(a) && !inMyApps(a) && !hiddenApp(a),
+          ),
+          ...editors
+            .filter(
+              (app) =>
+                app.id !== t3App.id &&
+                canLaunch(app) &&
+                !library.installed[app.id] &&
+                (canGet(app) || opensWebsite(app) || canImportEditor(app)),
+            )
+            .sort(
+              (a, b) =>
+                Number(promoted.has(b.id)) - Number(promoted.has(a.id)) || stars(b) - stars(a),
+            ),
+        ].slice(0, 6)
+      : [];
+  const readyToOpen = (app: App) =>
+    "appId" in app || opensWebsite(app) || hasInstalledMod(app, reviewed);
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt("Discover")],
     ["apps", gt("Apps")],
     ["mods", gt("Mods")],
     ["installed", gt("Installed")],
   ];
+  // A search on one tab points to matches on the other, so nothing looks missing.
+  const searchApps =
+    !query || (inStore && tab === "installed")
+      ? []
+      : rankStore(
+          inStore ? [...localApps, ...builtin, ...available, ...savedSites] : mainApps,
+          query,
+          describeApp,
+        );
+  const modCount =
+    inStore && query && tab !== "installed"
+      ? rankStarterMods(
+          storeStarterMods.filter(
+            (mod) =>
+              !mod.requiresCatalog ||
+              (starter.resolved && starter.available?.some((id) => id === mod.id)),
+          ),
+          query,
+          resolveMessage,
+        ).length +
+        rankListingMods(query, resolveMessage).length +
+        editors.filter((app) => canLaunch(app) && matchesAgentMentions(app.id, query)).length +
+        rankStore(
+          reviewed.items.filter((item) =>
+            item.appId === t3App.id ? hasT3 : available.some((app) => app.id === item.appId),
+          ),
+          query,
+          (item) => ({
+            modFor: item.appId,
+            name: item.name,
+            text:
+              (available.find((app) => app.id === item.appId)?.name ?? t3App.name) +
+              " " +
+              item.description,
+          }),
+        ).length
+      : 0;
+  const lookingForApps = tab === "mods";
+  const checkOther = !!(
+    hasSource &&
+    inStore &&
+    query &&
+    tab !== "installed" &&
+    (lookingForApps ? !modCount : !searchApps.length)
+  );
+  const directory = useStoreDirectory(
+    lookingForApps ? "communityList" : "modDirectory",
+    checkOther,
+  );
+  const communityCount = !checkOther
+    ? 0
+    : lookingForApps
+      ? rankStore(directory.data?.listings ?? [], query, (app) => ({
+          name: app.name,
+          text: `${app.repo} ${app.description}`,
+        })).length
+      : rankStore(
+          (directory.data?.publicMods ?? []).filter((item) => item.repo && item.revision),
+          query,
+          (item) => ({
+            name: item.listing.title,
+            text: `${item.mod.app} ${item.listing.summary}`,
+          }),
+        ).length;
+  const matchCount = (lookingForApps ? searchApps.length : modCount) + communityCount;
+  const elsewhere =
+    tab === "installed" ? null : !matchCount ? null : lookingForApps ? "apps" : "mods";
+  function manageMods(appId: string) {
+    origin.current = null;
+    setDetail(null);
+    setManageApp(appId);
+    setTab("installed");
+  }
+  function switchResults() {
+    if (!elsewhere) return;
+    setMod(undefined);
+    setPromo(undefined);
+    setTab(elsewhere);
+    setCollection(null);
+    setDiscoverTop(undefined);
+  }
+  const crossTab = elsewhere && (
+    <div className="flex justify-center py-16">
+      <Button onClick={switchResults}>
+        {elsewhere === "mods"
+          ? gt(
+              "{count, plural, one {View {count} matching mod} other {View {count} matching mods}}",
+              { count: matchCount },
+            )
+          : gt(
+              "{count, plural, one {View {count} matching app} other {View {count} matching apps}}",
+              { count: matchCount },
+            )}
+      </Button>
+    </div>
+  );
   const [opening, setOpening] = useState<string[]>([]);
   const busyTile =
     busy && !detail && !inStore && !query && mainApps.some((app) => key(app) === busy);
@@ -870,6 +1119,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       void acquire(app, "open");
     } else setDetail(app);
   }
+  const describe = (app: App) =>
+    "appId" in app ? subtitle(app) : isLocalApp(app) ? app.category : app.summary;
   function row(app: App, newRow: boolean) {
     const workspace = "appId" in app && isWorkspaceApp(app);
     const workspaceDetails = "appId" in app && inStore && hasWorkspaceDetail(app);
@@ -898,9 +1149,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {label(app)}
               </StoreTitle>
               {"appId" in app ? (
-                workspace ? (
-                  <GitHubStars />
-                ) : app.description ? (
+                !workspace && app.description ? (
                   <span className="truncate text-xs text-muted-foreground">
                     {app.workspaceName}
                   </span>
@@ -936,38 +1185,51 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   function list(items: readonly App[]) {
     return (
       <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @6xl:grid-cols-3">
-        {items
-          .filter(match)
-          .map((app, i, visible) =>
-            row(app, i > 0 && isCraft(key(app)) && isCraft(key(visible[i - 1]!))),
-          )}
+        {items.map((app, i, visible) =>
+          row(app, i > 0 && isCraft(key(app)) && isCraft(key(visible[i - 1]!))),
+        )}
       </div>
     );
   }
-  const searchApps = !inStore
-    ? mainApps
-    : query
-      ? [...localApps, ...builtin, ...available, ...savedSites]
-      : [];
+  function changeSearch(value: string) {
+    setMod(undefined);
+    setPromo(undefined);
+    setSearch(value);
+  }
   const emptySearch =
-    query && !searchApps.some(match) ? (
-      hasSource && inStore ? (
+    query && (tab === "mods" || !searchApps.length) ? (
+      elsewhere === "mods" ? (
+        crossTab
+      ) : checkOther && !directory.data && !directory.failure ? null : inStore ? (
         <div className="flex flex-col items-center px-4 py-16 text-center">
           <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-muted">
             <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground" />
           </div>
           <h2 className="text-lg font-semibold tracking-tight">
-            <T>No apps found.</T>
+            {tab === "mods" ? (
+              gt("No mods found matching your search")
+            ) : (
+              <T>No apps found matching your search</T>
+            )}
           </h2>
-          <p className="mt-1 mb-5 text-sm text-muted-foreground">
-            {gt("You can add an app using its GitHub URL.")}
-          </p>
-          <GitHubImport
-            label={gt("Import from GitHub")}
-            search={search}
-            showInstaller={setDetail}
-            disabled={creating || !!busy}
-          />
+          {hasSource && tab !== "mods" && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {gt("You can add an app using its GitHub URL.")}
+            </p>
+          )}
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Button variant="outline" onClick={() => changeSearch("")}>
+              {gt("Clear search")}
+            </Button>
+            {hasSource && tab !== "mods" && (
+              <GitHubImport
+                label={gt("Import from GitHub")}
+                search={search}
+                showInstaller={setDetail}
+                disabled={creating || !!busy}
+              />
+            )}
+          </div>
         </div>
       ) : (
         <p className="text-muted-foreground">
@@ -977,9 +1239,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     ) : null;
   const workspace = inStore ? builtin.filter(isWorkspaceApp) : [];
   function modTarget(id: string) {
-    // A mod can belong to a direct-link app such as Docs outside the browse grid.
     const target =
-      entries.find((app) => app.catalogId === id && isWorkspaceApp(app) && !hiddenFromStore(id)) ??
+      workspace.find((app) => app.catalogId === id) ??
       editors.find((app) => app.id === id && canLaunch(app));
     if (!target) return null;
     const bundled = "appId" in target;
@@ -996,7 +1257,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }
   const groups = inStore ? storeCollections(available, workspace) : [];
   const otherWorkspace = builtin.filter((app) => !isWorkspaceApp(app));
-  const category = detail ? groups.find(({ items }) => items.includes(detail))?.title : undefined;
+  const category =
+    detail && !("unavailable" in detail)
+      ? groups.find(({ items }) => items.includes(detail))?.title
+      : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore the Discover scroller when returning from a category.
+  useLayoutEffect(() => {
+    if (tab === "discover" && discoverTop !== undefined && scroller.current)
+      scroller.current.scrollTop = discoverTop;
+  }, [tab, discoverTop, scroller]);
   const selected = groups.find(({ id }) => id === collection);
   const featuredIds: readonly string[] =
     tab === "apps" ? ["calendar-2", "excalidraw"] : emptyDiscoverIds;
@@ -1032,20 +1301,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .filter(({ items }) => items.length > 0);
   function categorySection({ id, title: category, items }: (typeof groups)[number]) {
     const browsing = tab === "discover";
-    const viewAll = browsing && (
-      <Button
-        variant="ghost-muted"
-        size="sm"
-        aria-label={gt("View all {category} apps", { category })}
-        onClick={() => {
-          setCollection(id);
-          setTab("apps");
-        }}
-      >
-        {gt("View all apps")}
-        <ChevronRightIcon />
-      </Button>
-    );
     // Two cards fit side by side. Borrow from Featured only if the category
     // needs another screenshot to scroll or a separator between Craft apps.
     const categoryItems = groups.find((group) => group.id === id)?.items ?? items;
@@ -1061,8 +1316,29 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       }
     }
     const highlights = promoMix(shuffle(candidates), key).slice(0, 4);
+    // On Discover a card above the short list already shows its app, so the list skips it.
+    const rowApps =
+      browsing && highlights.length >= 2 ? items.filter((app) => !highlights.includes(app)) : items;
+    const visibleRows = browsing ? rowApps.slice(0, 6) : rowApps;
+    const viewAll = browsing &&
+      categoryItems.length >
+        visibleRows.length + (highlights.length >= 2 ? highlights.length : 0) && (
+        <Button
+          variant="ghost-muted"
+          size="sm"
+          aria-label={gt("View all {category} apps", { category })}
+          onClick={() => {
+            setDiscoverTop(scroller.current?.scrollTop ?? 0);
+            setCollection(id);
+            setTab("apps");
+          }}
+        >
+          {gt("See all")}
+          <ChevronRightIcon />
+        </Button>
+      );
     // Reorder only the visible picks so Discover keeps the same six listings.
-    const rows = list(mixCraft(browsing ? items.slice(0, 6) : items, key));
+    const rows = list(mixCraft(visibleRows, key));
     if (highlights.length >= 2) {
       return (
         <FeaturedRail key={id} label={category} title={category} action={viewAll} below={rows}>
@@ -1120,8 +1396,29 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ? [{ id, app }]
             : [];
         });
-  const viewMod = (search: string) => {
-    setSearch(search);
+  const modApp = (appId: string) => {
+    const starterApp = STARTER_MODS.find((mod) => mod.appCatalogId === appId)?.appName;
+    return (
+      editors.find((app) => app.id === appId)?.name ??
+      (starterApp ? resolveMessage(starterApp) : undefined)
+    );
+  };
+  const viewMod = (pick: (typeof modPromos)[number], trigger?: HTMLElement) => {
+    const app = editors.find((entry) => entry.id === pick.appId);
+    const available =
+      storeStarterMods.some((item) => item.id === pick.listingId) ||
+      (app &&
+        canLaunch(app) &&
+        (pick.listingId.includes(":") ||
+          reviewed.items.some(
+            (item) => item.appId === pick.appId && sidebarListing(item).promoId === pick.listingId,
+          )));
+    if (available) {
+      rememberOrigin(trigger);
+      setPromo(pick);
+      return;
+    }
+    setSearch(pick.search);
     setTab("mods");
     setCollection(null);
     scroller.current?.scrollTo({ top: 0 });
@@ -1137,7 +1434,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         image={mod.image}
         cta={<T>View mod</T>}
         ctaVisible
-        onSelect={() => viewMod(mod.search)}
+        onSelect={(trigger) => viewMod(mod, trigger)}
       />
     );
   }
@@ -1159,6 +1456,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         {cards}
       </section>
     ) : null;
+  const nativePromo =
+    promo &&
+    editors.find(
+      (app) => app.id === promo.appId && (app.id === "agent-native-git" || app.id === "mailspring"),
+    );
+  const inlinePromo = tab === "mods" && promo && !nativePromo;
   const content = (
     <div
       className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
@@ -1170,7 +1473,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         tabIndex={-1}
         className="@container min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both"
       >
-        <div className="mx-auto flex min-h-full max-w-[1160px] flex-col gap-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
+        <div className="group/store mx-auto flex min-h-full max-w-[1160px] flex-col gap-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className={cn("font-bold", styles.title)}>
@@ -1187,7 +1490,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     {creating ? gt("Creating…") : gt("Create new app")}
                   </Button>
                 ) : null}
-                {hasSource && (!inStore || tab !== "installed") ? (
+                {hasSource && (!inStore || (tab !== "installed" && !query)) ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
                 {tab !== "installed" || !inStore ? (
@@ -1195,10 +1498,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     <Input
                       type="search"
                       value={search}
-                      onChange={(e) => {
-                        setMod(undefined);
-                        setSearch(e.currentTarget.value);
-                      }}
+                      onChange={(e) => changeSearch(e.currentTarget.value)}
                       placeholder={
                         inStore && tab === "mods" ? gt("Search mods") : gt("Search apps")
                       }
@@ -1220,6 +1520,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   variant={tab === id ? "secondary" : "ghost-muted"}
                   onClick={() => {
                     setMod(undefined);
+                    setPromo(undefined);
+                    setManageApp(undefined);
+                    setDiscoverTop(undefined);
                     setTab(id);
                     setCollection(null);
                   }}
@@ -1229,8 +1532,35 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               ))}
             </div>
           ) : null}
+          {inStore && !showingDetail && elsewhere && searchApps.length && modCount ? (
+            <p
+              role="status"
+              className={cn(
+                "-mt-2 flex-wrap items-center gap-x-2 text-sm text-muted-foreground",
+                elsewhere === "apps"
+                  ? "hidden group-has-[[data-store-filter]_article]/store:flex"
+                  : "flex",
+              )}
+            >
+              {elsewhere === "mods"
+                ? gt(
+                    "{count, plural, one {{count} mod also matches.} other {{count} mods also match.}}",
+                    {
+                      count: modCount,
+                    },
+                  )
+                : gt(
+                    "{count, plural, one {{count} app also matches.} other {{count} apps also match.}}",
+                    {
+                      count: searchApps.length,
+                    },
+                  )}
+              <InlineButton onClick={switchResults}>
+                {elsewhere === "mods" ? gt("View mods") : gt("View apps")}
+              </InlineButton>
+            </p>
+          ) : null}
           <SharingWaitlist
-            kind="app"
             key={signedInEmail}
             signedInEmail={signedInEmail ?? ""}
             open={sharing}
@@ -1332,13 +1662,26 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <GetProgressText app={working} name={preparing?.name ?? working} timer={!busyTile} />
             </div>
           ) : null}
-          {detail && "appId" in detail ? (
+          {detail && "unavailable" in detail ? (
+            <>
+              <StoreDetailHeader back={() => setDetail(null)} link={detailLink} />
+              <div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
+                <AppTile app={detail.unavailable} />
+                <h1 className="mt-2 max-w-full text-2xl font-bold tracking-tight">
+                  <StoreTitle>{label(detail.unavailable)}</StoreTitle>
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                  {gt("This app isn’t available on this device.")}
+                </p>
+              </div>
+            </>
+          ) : detail && "appId" in detail ? (
             <WorkspaceAppDetail
               detail={detail}
               category={category}
               back={() => setDetail(null)}
               open={() => open(detail)}
-              onOpenMods={onOpenMods}
+              onOpenMods={inStore ? () => manageMods(detail.catalogId ?? "all") : onOpenMods}
             />
           ) : detail ? (
             <Detail
@@ -1348,13 +1691,34 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               back={() => setDetail(null)}
             />
           ) : null}
+          {promo && !inlinePromo && (
+            <StoreShare
+              value={{
+                copy,
+                mod: promo.listingId,
+                modTarget,
+                clearMod: () => setPromo(undefined),
+                filter: undefined,
+              }}
+            >
+              {nativePromo ? (
+                <AppDetailMods app={nativePromo} reviewed={reviewed} />
+              ) : (
+                <BuiltInMods store query="" catalogId={promo.appId} />
+              )}
+            </StoreShare>
+          )}
           {/* Keep the listing and sticky download notices in the same scroll boundary. */}
-          <div hidden={showingDetail} className="flex flex-1 flex-col gap-6">
+          <div hidden={showingDetail && !inlinePromo} className="flex flex-1 flex-col gap-6">
             {inStore && tab === "installed" ? (
-              <Updates />
+              <ModCollection>
+                <InstalledApps apps={ownedApps} open={open} describe={describe} />
+                <InstalledMods initialApp={manageApp} />
+              </ModCollection>
             ) : inStore && tab === "mods" ? (
               <StoreMods
-                onManage={onOpenMods}
+                empty={elsewhere === "apps" ? crossTab : !modCount ? emptySearch : null}
+                onManage={manageMods}
                 morePromos={splitMods && !query ? promos.slice(-3) : null}
                 query={query}
                 header={query ? null : promos.length ? promoRail : null}
@@ -1363,6 +1727,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </StoreMods>
             ) : query ? (
               <>
+                {searchApps.length > 0 && list(searchApps)}
                 {hasSource && inStore ? (
                   <CommunityApps
                     query={query}
@@ -1373,7 +1738,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 ) : (
                   emptySearch
                 )}
-                {list(searchApps)}
               </>
             ) : page === "home" ? (
               <>
@@ -1392,6 +1756,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           open: () => open(app),
                           share: () => setSharing(true),
                           uninstall: removable ? () => uninstallApp(app, gt) : undefined,
+                          hide:
+                            "appId" in app ? () => setAppHidden(app.profileId, true) : undefined,
                         });
                       };
                       return (
@@ -1427,11 +1793,18 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     <Spinner size="md" aria-hidden />
                   </div>
                 ) : (
-                  <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+                  <div
+                    className={cn(
+                      "flex flex-col items-center justify-center py-10 text-center",
+                      !recommended.length && "flex-1",
+                    )}
+                  >
                     <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
                       <LayoutGridIcon className="size-6" aria-hidden />
                     </div>
-                    <h2 className="text-xl font-semibold tracking-tight">{gt("No apps yet")}</h2>
+                    <h2 className="text-xl font-semibold tracking-tight">
+                      {gt("Add your first app to My Apps")}
+                    </h2>
                     <p className="mt-1 mb-5 text-sm text-muted-foreground">
                       {gt("Apps you add or create will appear here.")}
                     </p>
@@ -1440,6 +1813,29 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     </Button>
                   </div>
                 )}
+                {!(projects === null && !mainApps.length) &&
+                  [
+                    {
+                      title: gt("Ready to open"),
+                      items: recommended.filter(readyToOpen),
+                    },
+                    {
+                      title: gt("Recommended apps"),
+                      items: recommended.filter((app) => !readyToOpen(app)),
+                    },
+                  ].map(
+                    ({ title, items }) =>
+                      items.length > 0 && (
+                        <section
+                          key={title}
+                          aria-label={title}
+                          className="mt-2 border-t border-border/65 pt-6"
+                        >
+                          <Title>{title}</Title>
+                          {list(items)}
+                        </section>
+                      ),
+                  )}
               </>
             ) : tab === "discover" ? (
               <>
@@ -1451,27 +1847,30 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       label={gt("Popular mods")}
                       title={gt("Popular mods")}
                       action={
-                        <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
-                          {gt("View all mods")}
-                          <ChevronRightIcon />
-                        </Button>
+                        modPromos.length > 6 && (
+                          <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
+                            {gt("View all mods")}
+                            <ChevronRightIcon />
+                          </Button>
+                        )
                       }
                       below={
                         <div className="grid gap-x-9 @2xl:grid-cols-2">
                           {modPromos.slice(0, 6).map((mod) => (
-                            <div key={mod.key} className="border-b border-border/65">
+                            <div key={mod.key} className="min-w-0 border-b border-border/65">
                               <ModListing
                                 name={mod.name}
+                                app={modApp(mod.appId)}
                                 summary={mod.pitch}
                                 icon={<ModArtwork id={mod.id} small />}
-                                onSelect={() => viewMod(mod.search)}
+                                onSelect={() => viewMod(mod)}
                                 action={
                                   <Button
                                     size="sm-pill"
                                     variant="secondary"
                                     className="min-w-14 shrink-0"
                                     aria-label={gt("View {name}", { name: mod.name })}
-                                    onClick={() => viewMod(mod.search)}
+                                    onClick={() => viewMod(mod)}
                                   >
                                     {gt("View")}
                                   </Button>
@@ -1494,9 +1893,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <>
                 {selected ? (
                   <section className="space-y-3">
-                    <Button variant="ghost" size="sm" onClick={() => setCollection(null)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setCollection(null);
+                        if (discoverTop !== undefined) setTab("discover");
+                      }}
+                    >
                       <ChevronLeftIcon />
-                      {gt("All apps")}
+                      {discoverTop !== undefined ? gt("Back") : gt("All apps")}
                     </Button>
                     <Title>{selected.title}</Title>
                     {list(mixCraft(selected.items, key))}
@@ -1520,15 +1926,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                                   {sort === "category"
                                     ? gt("Category")
                                     : sort === "popular"
-                                      ? gt("Most popular")
+                                      ? gt("GitHub stars")
                                       : gt("Name")}
                                 </SelectValue>
                               </SelectTrigger>
                               <SelectPopup>
                                 <SelectItem value="category">{gt("Category")}</SelectItem>
-                                <SelectItem value="popular">
-                                  <T>Most popular</T>
-                                </SelectItem>
+                                <SelectItem value="popular">{gt("GitHub stars")}</SelectItem>
                                 <SelectItem value="name">
                                   <T>Name</T>
                                 </SelectItem>
@@ -1575,7 +1979,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     <StoreShare
       value={
         inStore
-          ? { copy, mod, modTarget, clearMod: () => setMod(undefined), filter: destination.filter }
+          ? {
+              copy,
+              mod: inlinePromo ? promo.listingId : mod,
+              modTarget,
+              clearMod: () => {
+                setMod(undefined);
+                setPromo(undefined);
+              },
+              filter: destination.filter,
+            }
           : null
       }
     >

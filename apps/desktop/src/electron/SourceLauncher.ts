@@ -11,6 +11,7 @@ import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
+import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalAppView } from "./LocalTab.ts";
 import { verifyLocalApp } from "./LocalAppVerify.ts";
@@ -20,8 +21,10 @@ import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
+import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
+import { immichSupportedOnHost } from "./ImmichRuntime.ts";
 import { createCodeServerProjectStore } from "./localWeb/codeServerProject.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
@@ -53,7 +56,7 @@ import {
   defaultNativeExternalRunner,
   isNativeExternalAppId,
 } from "./NativeExternalApp.ts";
-import { createEditorBuildTools } from "./EditorBuildTools.ts";
+import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
@@ -61,12 +64,13 @@ import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
 import { isReviewedConflict } from "./ReviewedTransaction.ts";
-import { createReviewedJobStore } from "./ReviewedJobStore.ts";
+import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   editorPatchIntents,
   editorSourceById,
   editorSourceSpecs,
+  isolatedSourceTabs as isolatedEditions,
 } from "@agent-native/shell/editorSources";
 import {
   BuildDiskSpaceError,
@@ -367,6 +371,7 @@ export const sourceRequest = Schema.Struct({
   authorized: Schema.optional(Schema.Boolean),
   requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   attemptId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
+  diagnosisThread: Schema.optional(ReviewedDiagnosisThread),
   repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
   slug: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
@@ -383,6 +388,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedApply",
     "reviewedInspect",
     "reviewedDiscard",
+    "reviewedClaimDiagnosis",
     ...reviewedCommands,
     "teamList",
     "teamSubmit",
@@ -487,6 +493,7 @@ export const sourceRequest = Schema.Struct({
     "studioRemove",
     "reviewRemove",
     "opencodeRemove",
+    "developerToolRemove",
     "localWebMods",
     "localWebSetMod",
     "localWebRemove",
@@ -541,6 +548,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverLaunch",
     "dbeaverLaunchPreview",
     "dbeaverSetAssistant",
+    "dbeaverSetStudio",
     "dbeaverAction",
     "dbeaverRemove",
     "dbeaverSourceStatus",
@@ -853,10 +861,20 @@ export function createSourceLauncher(
     NodePath.join(root, "code-server"),
     (target) => chooseFolder("Choose a project folder for Code OSS", "Open Folder", target),
   );
-  const localWeb = createLocalWebApps((id) => NodePath.join(root, id), {
-    "code-server": { project: () => codeServerProjects.current() },
+  const immichSupported = immichSupportedOnHost();
+  const localWeb = createLocalWebApps(
+    (id) => NodePath.join(root, id),
+    { "code-server": { project: () => codeServerProjects.current() } },
+    immichSupported ? { modsRoot: resolveBundledEditorDir("editor-mods", "immich") } : undefined,
+  );
+  let t3GuestOrigin = "";
+  const developerTools = createDeveloperToolsApps(NodePath.join(root, "developer-tools"), {
+    blockedOrigins: () => [origin, t3GuestOrigin],
   });
-  const tabs = new Map([
+  const tabs = new Map<
+    string,
+    Pick<ReturnType<typeof createAppTab>, "open" | "close" | "remove" | "bounds" | "capture">
+  >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
   ]);
@@ -865,7 +883,17 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
-    for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
+    tabs.set(
+      "opendaw",
+      createOpenDaw({
+        root: NodePath.join(root, "opendaw"),
+        activeDist: () => editorEditions.activeDist("opendaw"),
+      }),
+    );
+    for (const [id, tab] of developerTools.tabs) tabs.set(id, tab);
+  }
+  for (const [id, tab] of localWeb.tabs) {
+    if (id === "immich" || macToolsSupported) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
@@ -1061,6 +1089,7 @@ export function createSourceLauncher(
       await host.stop();
       throw error;
     });
+    t3GuestOrigin = URL.parse(url)?.origin ?? "";
     if (closeRequested) return;
     try {
       if (preview) await view.load(url, undefined, { preview: true });
@@ -1616,7 +1645,8 @@ export function createSourceLauncher(
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
       if (id === "appflowy" && t3Supported)
         return withLocalModWork(() => gets.start(id, requestId, owner, appflowySource.install));
-      const install = id && macToolsSupported && appInstalls.get(id);
+      const install =
+        id && (id === "immich" ? immichSupported : macToolsSupported) && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
       return withLocalModWork(() =>
         gets.start(id, requestId, owner, (signal, beforePublish) =>
@@ -1667,14 +1697,17 @@ export function createSourceLauncher(
   });
   const readNativeSelection = createNativeSelectedTextReader();
   // Runs beside the launch so a slow or refused placement never delays or fails it.
-  function tileNativeApp(owner: Electron.WebContents | undefined, processName: string) {
+  function tileNativeApp(owner: Electron.WebContents | undefined, target: string | number) {
     if (!owner || owner.isDestroyed()) return;
     void import("electron")
       .then(({ BrowserWindow, screen }) => {
         screenFor = (bounds) => screen.getDisplayMatching(bounds).workArea;
         const shell = BrowserWindow.fromWebContents(owner);
         if (!shell) return;
-        return nativeTiler.tile(shell as unknown as TileWindow, processName);
+        const window = shell as unknown as TileWindow;
+        return typeof target === "number"
+          ? nativeTiler.tileProcess(window, target)
+          : nativeTiler.tile(window, target);
       })
       .catch(() => {});
   }
@@ -1733,6 +1766,7 @@ export function createSourceLauncher(
       background,
       requestId,
       attemptId,
+      diagnosisThread,
       repo,
       revision,
       slug,
@@ -2012,6 +2046,11 @@ export function createSourceLauncher(
         environmentId: teamEnv,
       });
     }
+    if (action === "reviewedClaimDiagnosis") {
+      if (!owner || owner.isDestroyed() || ids?.length !== 1 || !attemptId || !diagnosisThread)
+        return { claimed: false };
+      return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
+    }
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
       if (
@@ -2237,7 +2276,12 @@ export function createSourceLauncher(
         mailspring: await mailspring.launch(enabled === undefined ? {} : { modEnabled: enabled }),
       };
     if (action === "mailspringSetMod")
-      return { mailspring: await mailspring.setMod(enabled === true) };
+      return {
+        mailspring: await mailspring.setMod(
+          enabled === true,
+          modId === "mailspring-smart-followups" ? "mailspring-smart-followups" : "keyboard-triage",
+        ),
+      };
     if (action === "mailspringSetAgents")
       return { mailspring: await mailspring.setAgents(enabled === true) };
     if (action === "mailspringRevertSource") return { mailspring: await mailspring.revertSource() };
@@ -2262,6 +2306,8 @@ export function createSourceLauncher(
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
       return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverSetStudio")
+      return { dbeaver: await dbeaver.setStudio(enabled === true) };
     if (action === "dbeaverAction") {
       if (!dbeaverAction) throw new Error("Choose a DBeaver action.");
       return { dbeaverResult: await dbeaver.action(dbeaverAction, dbeaverParams) };
@@ -2322,7 +2368,12 @@ export function createSourceLauncher(
         }
       }
       if (action === "nativeExternalLaunch") {
-        return { nativeExternal: await nativeExternalApps.launch(id) };
+        const nativeExternal = await nativeExternalApps.launch(id);
+        if (id === "zen" && nativeExternal.enabledMods.includes("agent-split-view")) {
+          const pid = await nativeExternalApps.runningPid(id);
+          if (pid) tileNativeApp(owner, pid);
+        }
+        return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
         if (!slug) throw new Error("Choose a mod to update.");
@@ -2461,8 +2512,27 @@ export function createSourceLauncher(
             "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
         };
     }
-    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove") {
+      if (macToolsSupported && isDeveloperToolAppId(id)) {
+        if (action === "localWebMods") return { localWebMods: await developerTools.mods(id) };
+        if (action === "localWebSetMod") {
+          if (!modId || typeof enabled !== "boolean")
+            throw new Error("Choose a mod and an enabled state.");
+          return { localWebMods: await developerTools.setMod(id, modId, enabled) };
+        }
+        const tool = developerTools.tabs.get(id)!;
+        await tool.close();
+        await tool.remove();
+        return {};
+      }
       return localWeb.handle(action, id, modId, enabled);
+    }
+    if (action === "developerToolRemove" && macToolsSupported && isDeveloperToolAppId(id)) {
+      const tool = developerTools.tabs.get(id)!;
+      await tool.close();
+      await tool.remove();
+      return {};
+    }
     if (isLocalWebEditAction(id, action))
       return localWeb.edit(action, id, { workspace: expectedWorkspace, reviewedPatch });
     if (action === "localVerify") {
@@ -2663,7 +2733,8 @@ export function createSourceLauncher(
       // A refusal the user can act on, such as too little free space, reaches the UI as is.
       let setupError: string | undefined;
       const actionable = (error: unknown) => {
-        if (error instanceof BuildDiskSpaceError) setupError = error.message;
+        if (error instanceof BuildDiskSpaceError || error instanceof EditorPrerequisiteError)
+          setupError = error.message;
       };
       const setupReply = (setupIssue: "cancelled" | "failed") => ({
         setupIssue,
@@ -2733,7 +2804,7 @@ export function createSourceLauncher(
       }
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
-        if (id === "hyperframes" || id === "opencode") return reply;
+        if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
         const active = (await editorEditions.activeDist(id!)) ?? releaseStock(id!);
         return {
           ...reply,
@@ -3474,7 +3545,8 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }): Promise<"completed" | "reverted"> {
-      if (!editorEditions.supported(context.id)) return "reverted";
+      if (!editorEditions.supported(context.id))
+        throw new Error("This editor is unavailable. Try restoring it again later.");
       return editorEditions.reconcilePackageRollback(context.id, {
         fromVersion: context.from.version,
         toVersion: context.to.version,
@@ -3492,6 +3564,7 @@ export function createSourceLauncher(
       });
     },
     async editorEdition(id: string, packageVersion?: string) {
+      if (isolatedEditions.has(id)) return undefined;
       if (editorEditions.supported(id)) {
         const active = await editorEditions.activeDist(id);
         if (active) {
@@ -3546,7 +3619,12 @@ export function createSourceLauncher(
       );
       unsubscribe();
       closeRequested = true;
-      await Promise.all([draining, close(), ...Array.from(tabs.values(), (tab) => tab.close())]);
+      await Promise.all([
+        draining,
+        close(),
+        developerTools.dispose(),
+        ...Array.from(tabs.values(), (tab) => tab.close()),
+      ]);
     },
   };
 }

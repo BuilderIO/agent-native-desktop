@@ -55,13 +55,16 @@ it("keeps Undo for a removed mod without listing unrelated uninstalled mods", as
   );
   const remove = screen.getByRole("button", { name: "Manage Code window" });
   await expect.element(remove).toBeEnabled();
+  await screen.getByRole("combobox", { name: "Filter by app" }).click();
+  await expect.element(page.getByRole("option", { name: "Squoosh" })).not.toBeInTheDocument();
+  await page.getByRole("option", { name: "Excalidraw", exact: true }).click();
   await remove.click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await remove.click();
-  const undo = page.getByRole("menuitem", { name: "Undo", exact: true });
+  const undo = page.getByRole("menuitem", { name: "Undo last change", exact: true });
   await expect.element(undo).toBeEnabled();
   await expect
-    .element(page.getByRole("menuitem", { name: "Remove", exact: true }))
+    .element(page.getByRole("menuitem", { name: "Uninstall mod", exact: true }))
     .not.toBeInTheDocument();
   await expect.element(screen.getByText("Not installed", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Unrelated")).not.toBeInTheDocument();

@@ -23,6 +23,8 @@ const live = (assistants: readonly { handle: string; name: string }[]): DBeaverS
   verified: true,
   teamId: null,
   assistantEnabled: true,
+  studioEnabled: false,
+  studioId: "dbeaver-query-studio",
   assistantId: "dbeaver",
   running: true,
   bridge: { ok: true, modVersion: "1.1.0", enabled: true, assistants },

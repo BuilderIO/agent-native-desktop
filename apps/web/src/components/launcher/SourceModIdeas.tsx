@@ -4,23 +4,33 @@ import { msg } from "gt-react";
 import {
   ApertureIcon,
   AudioLinesIcon,
+  BookmarkIcon,
   BracesIcon,
   BrushIcon,
+  CalendarArrowUpIcon,
   CropIcon,
+  DownloadIcon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
-  ListOrderedIcon,
+  PlayIcon,
   MoonIcon,
   MessageCircleIcon,
+  PaletteIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
+  PresentationIcon,
   RefreshCwIcon,
+  RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
+  SlidersHorizontalIcon,
   StarIcon,
   TableIcon,
+  TimerIcon,
+  TypeIcon,
+  WorkflowIcon,
 } from "lucide-react";
 
 const ideas = new Map(
@@ -48,6 +58,24 @@ const ideas = new Map(
         ),
         icon: PanelsTopLeftIcon,
         instructions: editorPatchIntents.figcraft,
+      },
+      {
+        name: msg("Pinned Swatches"),
+        patchSha256: sourcePackages["figcraft-swatch-pinning"].patchId,
+        patchSummary: msg(
+          "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["figcraft-swatch-pinning"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Quick Export Presets"),
+        patchSha256: sourcePackages["figcraft-export-presets"].patchId,
+        patchSummary: msg(
+          "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
+        ),
+        icon: DownloadIcon,
+        instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
@@ -114,6 +142,16 @@ const ideas = new Map(
         instructions: editorPatchIntents.hyperframes,
       },
     ],
+    opendaw: [
+      {
+        name: msg("Compact count-in"),
+        patchSummary: msg(
+          "Move the recording countdown into a compact dial beneath the transport.",
+        ),
+        icon: AudioLinesIcon,
+        instructions: editorPatchIntents.opendaw,
+      },
+    ],
     posthog: [
       {
         name: msg("Dense dashboards"),
@@ -126,10 +164,28 @@ const ideas = new Map(
     ],
     openpencil: [
       {
-        name: msg("Canvas comments"),
-        patchSummary: msg("Tag @Claude in a design comment and get a reply in the same thread."),
+        name: msg("Agent mentions"),
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
+        ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openpencil,
+      },
+      {
+        name: msg("Compare gaps"),
+        patchSha256: sourcePackages["openpencil-spacing-guides"].patchId,
+        patchSummary: msg("Spot the one uneven gap in a row of cards."),
+        icon: RulerIcon,
+        instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Stress test text"),
+        patchSha256: sourcePackages["openpencil-stress-test-text"].patchId,
+        patchSummary: msg(
+          "Stretch labels by 35% to see which buttons break when the design gets translated.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
       },
     ],
     openslide: [
@@ -141,6 +197,13 @@ const ideas = new Map(
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
       },
+      {
+        name: msg("Rehearse slide timing"),
+        patchSha256: sourcePackages["openslide-speaker-notes"].patchId,
+        patchSummary: msg("See which slides run long before you present."),
+        icon: TimerIcon,
+        instructions: sourcePackages["openslide-speaker-notes"].manifest.metadata.intent,
+      },
     ],
     univer: [
       {
@@ -151,6 +214,36 @@ const ideas = new Map(
         icon: ScanTextIcon,
         instructions: editorPatchIntents.univer,
       },
+      {
+        name: msg("Univer: Formula Auditor & Precedent Highlighter"),
+        capture: "univer-formula-auditor" as const,
+        patchSha256: sourcePackages["univer-formula-auditor"].patchId,
+        patchSummary: msg(
+          "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+        ),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Unpivot columns"),
+        capture: "univer-unpivot-columns" as const,
+        patchSha256: sourcePackages["univer-unpivot-columns"].patchId,
+        patchSummary: msg(
+          "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-unpivot-columns"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Match names"),
+        capture: "univer-match-names" as const,
+        patchSha256: sourcePackages["univer-match-names"].patchId,
+        patchSummary: msg(
+          "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
     ],
     opencode: [
       {
@@ -159,14 +252,32 @@ const ideas = new Map(
         icon: ListChecksIcon,
         instructions: editorPatchIntents.opencode,
       },
+      {
+        name: msg("Diff bookmarks"),
+        patchSha256: sourcePackages["opencode-diff-bookmarks"].patchId,
+        patchSummary: msg(
+          "Pin diff hunks to revisit and track reviewed files across your workspace.",
+        ),
+        icon: BookmarkIcon,
+        instructions: sourcePackages["opencode-diff-bookmarks"].manifest.metadata.intent,
+      },
     ],
     squoosh: [
       {
-        name: msg("Batch compression"),
+        name: msg("Compress multiple images"),
         capture: "squoosh-batch" as const,
-        patchSummary: msg("Compare sizes and download JPEGs from a batch of images."),
+        patchSummary: msg("Compare a set of photos and save the finished JPEGs together."),
         icon: LayersIcon,
         instructions: editorPatchIntents.squoosh,
+      },
+      {
+        name: msg("Quality Presets"),
+        patchSha256: sourcePackages["squoosh-presets"].patchId,
+        patchSummary: msg(
+          "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+        ),
+        icon: SlidersHorizontalIcon,
+        instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
       },
     ],
     excalidraw: [
@@ -189,13 +300,31 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
-        name: msg("Slides sidebar"),
+        name: msg("Present frames"),
         patchSha256: sourcePackages["excalidraw-slides"].patchId,
         patchSummary: msg(
-          "Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.",
+          "Use the arrow keys to move between frames and Esc to return to your canvas.",
         ),
-        icon: ListOrderedIcon,
+        icon: PlayIcon,
         instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Frame Navigator"),
+        patchSha256: sourcePackages["excalidraw-frame-navigator"].patchId,
+        patchSummary: msg(
+          "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
+        ),
+        icon: PresentationIcon,
+        instructions: sourcePackages["excalidraw-frame-navigator"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Paste Mermaid Diagrams"),
+        patchSha256: sourcePackages["excalidraw-mermaid-import"].patchId,
+        patchSummary: msg(
+          "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
       },
       {
         name: msg("Editable tables"),
@@ -231,14 +360,21 @@ const ideas = new Map(
         instructions: sourcePackages["super-productivity-alltasks"].manifest.metadata.intent,
       },
       {
-        name: msg("Overdue Fresh Start"),
+        name: msg("Reschedule overdue tasks"),
         capture: "super-productivity-freshstart" as const,
         patchSha256: sourcePackages["super-productivity-freshstart"].patchId,
-        patchSummary: msg(
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-        ),
-        icon: RefreshCwIcon,
+        patchSummary: msg("Move missed plans together without changing deadlines."),
+        icon: CalendarArrowUpIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Compact Focus Timer Bar"),
+        patchSha256: sourcePackages["super-productivity-focus-bar"].patchId,
+        patchSummary: msg(
+          "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
+        ),
+        icon: TimerIcon,
+        instructions: sourcePackages["super-productivity-focus-bar"].manifest.metadata.intent,
       },
     ],
   }),

@@ -123,7 +123,7 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
   expect(rememberNativeInstall).toHaveBeenCalledWith("zed", "1.33.0");
 
   await screen.getByRole("button", { name: "Manage Focused editor defaults" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(getMod).toBeEnabled();
 
   await screen.getByRole("button", { name: "Customize with a prompt" }).click();
@@ -249,3 +249,89 @@ it.each([
     await expect.element(screen.getByRole("button", { name: "Manage " + label })).toBeEnabled();
   },
 );
+
+it("renders custom icons, 2-image 16:10 galleries and independent toggles for all new Zen and Brave browser mods", async () => {
+  await page.viewport(1200, 900);
+  for (const [appId, appName, expectedMods] of [
+    [
+      "zen",
+      "Zen Browser",
+      [
+        ["agent-split-view", "Agent Split View"],
+        ["command-center", "Browser Command Center"],
+        ["ask-my-tabs", "Ask across tabs"],
+        ["website-redesign", "Site reading styles"],
+        ["tab-cleanup", "Archive idle tabs"],
+        ["little-browser", "Little Browser"],
+        ["smart-history", "Smart History"],
+      ],
+    ],
+    [
+      "brave",
+      "Brave Browser",
+      [
+        ["command-center", "Browser Command Center"],
+        ["ask-my-tabs", "Ask My Tabs"],
+      ],
+    ],
+  ] as const) {
+    source.mockReset();
+    const enabled = new Set<string>();
+    source.mockImplementation(
+      async (req: { action: string; id: string; slug?: string; enabled?: boolean }) => {
+        if (req.action === "nativeExternalSetMod" && req.slug) {
+          if (req.enabled) enabled.add(req.slug);
+          else enabled.delete(req.slug);
+        }
+        return {
+          nativeExternal: {
+            id: appId,
+            installed: true,
+            supported: true,
+            canRollbackEdit: false,
+            enabledMods: [...enabled],
+            mods: expectedMods.map(([id, name]) => ({
+              id,
+              name,
+              summary: name,
+              enabled: enabled.has(id),
+            })),
+          },
+        };
+      },
+    );
+
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="bg-background text-foreground p-6">
+          <NativeExternalDetailMods appId={appId} appName={appName} />
+        </div>
+      </GTProvider>,
+    );
+
+    // Every mod renders a real featured cover card with decoded icon and primary 16:10 screenshot
+    for (const [modId, modName] of expectedMods) {
+      const card = screen.container.querySelector<HTMLElement>(
+        `[data-mod-card="${appId}:${modId}"]`,
+      );
+      expect(card, `${appId}:${modId}`).toBeTruthy();
+      const imgs = Array.from(card!.querySelectorAll("img"));
+      expect(imgs.length, `${appId}:${modId} images`).toBeGreaterThanOrEqual(2);
+      await Promise.all(imgs.map((img) => img.decode()));
+      await expect.element(screen.getByRole("button", { name: `Get ${modName}` })).toBeEnabled();
+    }
+
+    // Independent selection: enable only the first mod; all others remain unselected
+    const [firstId, firstName] = expectedMods[0]!;
+    const [, secondName] = expectedMods[1]!;
+    await screen.getByRole("button", { name: `Get ${firstName}` }).click();
+    await expect.element(screen.getByRole("button", { name: `Manage ${firstName}` })).toBeEnabled();
+    await expect.element(screen.getByRole("button", { name: `Get ${secondName}` })).toBeEnabled();
+    expect(source).toHaveBeenCalledWith({
+      action: "nativeExternalSetMod",
+      id: appId,
+      slug: firstId,
+      enabled: true,
+    });
+  }
+});

@@ -716,6 +716,21 @@ export const AppRecentRequest = Schema.Struct({
   query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
   id: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
 });
+/** Runs the launcher's own Mac app, T3 edition and Desktop update actions. */
+export const AppManageRequest = Schema.Struct({
+  operation: Schema.Literal("manageApp"),
+  target: Schema.Literals(["mac_app", "t3", "desktop"]),
+  action: Schema.Literals(["status", "check", "install", "update"]),
+});
+export const AppManageResult = Schema.Struct({
+  status: Schema.Literals(["ok", "declined", "busy", "unavailable", "failed"]),
+  message: Schema.String,
+  installed: Schema.optionalKey(Schema.Boolean),
+  updateAvailable: Schema.optionalKey(Schema.Boolean),
+  version: Schema.optionalKey(Schema.String),
+  reopenBlocked: Schema.optionalKey(Schema.Boolean),
+  updateReady: Schema.optionalKey(Schema.Boolean),
+});
 /** Writes a SQL script into the managed DBeaver workspace and opens it there. Never runs SQL. */
 export const DBeaverScriptRequest = Schema.Struct({
   operation: Schema.Literal("dbeaverScript"),

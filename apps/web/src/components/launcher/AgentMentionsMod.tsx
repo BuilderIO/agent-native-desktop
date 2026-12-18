@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { runtimeMods } from "./runtimeMods";
 import { useState } from "react";
 import { msg, useMessages } from "gt-react";
@@ -5,6 +6,7 @@ import { m } from "~/i18n/messages";
 import { acquire, editors, toggleMod, useLibrary } from "./library";
 import { InstalledMod } from "./T3ModCard";
 import { ModCard } from "./ModCard";
+import { InstallsAppNote } from "./InstallsAppNote";
 
 const title = msg("Agent mentions for {app}");
 const layer = msg("Type @ in Layer comments, choose a local agent and check Send before posting.");
@@ -15,8 +17,12 @@ const pin = msg(
 export function matchesAgentMentions(appId: string, query: string) {
   if (!runtimeMods.mentions.supports(appId)) return false;
   const name = m(title, { app: appId === "figcraft" ? "FigCraft" : "PhotoCraft" });
-  return [name, m(appId === "figcraft" ? pin : layer)].some((text) =>
-    text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  return (
+    rankStore([appId], query, (id) => ({
+      modFor: id,
+      name,
+      text: m(id === "figcraft" ? pin : layer),
+    })).length > 0
   );
 }
 
@@ -46,6 +52,7 @@ export function AgentMentionsMod({
       sidebar={sidebar}
       summary={message(appId === "figcraft" ? pin : layer)}
       installed={installed}
+      note={!sidebar && !install && <InstallsAppNote appId={appId} name={app.name} />}
       installedStatus={sidebar && installed && !preparing && <InstalledMod />}
       pending={preparing === appId}
       disabled={!install && !!busy}

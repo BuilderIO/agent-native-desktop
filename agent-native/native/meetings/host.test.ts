@@ -181,15 +181,17 @@ NodeTest.test("startup sweep stops adopted helpers and leaves owned ones running
       return false;
     }
   };
+  let swept = false;
   try {
     NodeAssert.ok(alive(orphan));
     const stopped = sweepOrphanedCaptureHelpers();
-    NodeAssert.ok(stopped.includes(orphan));
+    swept = stopped.includes(orphan);
+    NodeAssert.ok(swept);
     NodeAssert.ok(!stopped.includes(ownedPid));
     NodeAssert.ok(alive(ownedPid));
   } finally {
     owned.kill("SIGKILL");
-    if (alive(orphan)) process.kill(orphan, "SIGKILL");
+    if (!swept && alive(orphan)) process.kill(orphan, "SIGKILL");
     await NodeFSP.rm(dir, { recursive: true, force: true });
   }
 });

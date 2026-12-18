@@ -36,6 +36,18 @@ export class ElectronDialogPickFilesError extends Schema.TaggedError<ElectronDia
   }
 }
 
+export class ElectronDialogShowSaveDialogError extends Schema.TaggedError<ElectronDialogShowSaveDialogError>()(
+  "ElectronDialogShowSaveDialogError",
+  {
+    defaultPath: Schema.NullOr(Schema.String),
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Failed to open the Electron save dialog with ${this.defaultPath ?? "no default path"}.`;
+  }
+}
+
 export class ElectronDialogShowMessageBoxError extends Schema.TaggedError<ElectronDialogShowMessageBoxError>()(
   "ElectronDialogShowMessageBoxError",
   {
@@ -69,6 +81,7 @@ export class ElectronDialogShowErrorBoxError extends Schema.TaggedError<Electron
 export const ElectronDialogError = Schema.Union([
   ElectronDialogPickFolderError,
   ElectronDialogPickFilesError,
+  ElectronDialogShowSaveDialogError,
   ElectronDialogShowMessageBoxError,
   ElectronDialogShowErrorBoxError,
 ]);
@@ -95,6 +108,10 @@ export class ElectronDialog extends Context.Service<
     readonly pickFiles: (
       input: ElectronDialogPickFilesInput,
     ) => Effect.Effect<readonly string[], ElectronDialogPickFilesError>;
+    /** None when the person cancels. */
+    readonly showSaveDialog: (
+      options: Electron.SaveDialogOptions,
+    ) => Effect.Effect<Option.Option<string>, ElectronDialogShowSaveDialogError>;
     /** Pass `owner` to attach the box to that window so it cannot fall behind it. */
     readonly showMessageBox: (
       options: Electron.MessageBoxOptions,
@@ -165,6 +182,14 @@ export const make = ElectronDialog.of({
         }),
     });
     return result.canceled ? [] : result.filePaths;
+  }),
+  showSaveDialog: Effect.fn("ElectronDialog.showSaveDialog")(function* (options) {
+    const result = yield* Effect.tryPromise({
+      try: () => Electron.dialog.showSaveDialog(options),
+      catch: (cause) =>
+        new ElectronDialogShowSaveDialogError({ defaultPath: options.defaultPath ?? null, cause }),
+    });
+    return result.canceled ? Option.none() : Option.fromNullishOr(result.filePath);
   }),
   showMessageBox: Effect.fn("ElectronDialog.showMessageBox")(function (options, owner) {
     return Effect.tryPromise({

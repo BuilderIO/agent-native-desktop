@@ -26,6 +26,7 @@ export function firstPartyAppName(catalogId: string | undefined, displayName: st
   return "Agent-Native " + name.replace(/^Agent[ -]Native /, "");
 }
 
+// Home screen tiles sit inside Agent-Native, so the product prefix is redundant there.
 export function compactAppName(name: string, workspaceId?: string) {
-  return workspaceId === LABS_WORKSPACE_ID ? name.replace(/^Agent-Native /, "AN ") : name;
+  return workspaceId === LABS_WORKSPACE_ID ? name.replace(/^Agent-Native /, "") : name;
 }

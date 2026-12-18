@@ -115,7 +115,7 @@ it("says Connected while agents can reach the open Mailspring and lets the user 
   const agents = screen.getByRole("button", { name: "Manage Local agents" });
   await expect.element(agents).toBeEnabled();
   await agents.click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: false });
   await expect.element(screen.getByText(/^Connected\./)).not.toBeInTheDocument();
 });
@@ -134,14 +134,12 @@ it("shows Mailspring mods as Store cards and asks before letting agents read mai
     </GTProvider>,
   );
   await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("button", { name: "Manage Keyboard palette" }))
-    .toBeEnabled();
-  await screen.getByRole("button", { name: "Keyboard palette", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Manage Mail commands" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Mail commands", exact: true }).click();
   await expect
     .element(
       screen.getByRole("img", {
-        name: "Mailspring's keyboard palette listing mail commands",
+        name: "Mailspring's Mail commands palette listing mail actions screenshot 1 of 2",
         exact: true,
       }),
     )
@@ -158,7 +156,7 @@ it("shows Mailspring mods as Store cards and asks before letting agents read mai
   await expect.element(screen.getByRole("button", { name: "Manage Local agents" })).toBeEnabled();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: true });
   await screen.getByRole("button", { name: "Manage Local agents" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeEnabled();
   expect(confirm).toHaveBeenCalledTimes(2);
 });
@@ -172,5 +170,40 @@ it("keeps Get unavailable while Mailspring is open or not installed", async () =
     </GTProvider>,
   );
   await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeDisabled();
-  await expect.element(screen.getByRole("button", { name: "Get Keyboard palette" })).toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Get Mail commands" })).toBeEnabled();
+});
+
+it("installs and removes Follow-up nudges via mailspringSetMod", async () => {
+  source.mockReset();
+  let smartFollowupsEnabled = false;
+  source.mockImplementation(async (req: { action: string; enabled?: boolean; modId?: string }) => {
+    if (req.action === "mailspringSetMod" && req.modId === "mailspring-smart-followups") {
+      smartFollowupsEnabled = req.enabled === true;
+    }
+    return { mailspring: { ...status, smartFollowupsEnabled } };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <MailspringDetailMods />
+    </GTProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Get Follow-up nudges" }).click();
+  expect(source).toHaveBeenCalledWith({
+    action: "mailspringSetMod",
+    enabled: true,
+    modId: "mailspring-smart-followups",
+  });
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Follow-up nudges" }))
+    .toBeEnabled();
+
+  await screen.getByRole("button", { name: "Manage Follow-up nudges" }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+  expect(source).toHaveBeenCalledWith({
+    action: "mailspringSetMod",
+    enabled: false,
+    modId: "mailspring-smart-followups",
+  });
+  await expect.element(screen.getByRole("button", { name: "Get Follow-up nudges" })).toBeEnabled();
 });

@@ -63,7 +63,7 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
   onTestFinished(() => refreshTheme());
   await using screen = await render(view());
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  const empty = screen.getByRole("heading", { name: "No apps yet" });
+  const empty = screen.getByRole("heading", { name: "Add your first app to My Apps" });
   await expect.element(screen.getByRole("status", { name: "Loading apps…" })).toBeVisible();
   expect(empty.query()).toBeNull();
   await act(() => apps.resolve({ apps: [] }));
@@ -78,7 +78,14 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
       await expect.element(button("Import")).toBeEnabled();
       await expect.element(button("Browse Store")).toBeEnabled();
       expect(main.querySelectorAll("[data-art], button[aria-busy], article")).toHaveLength(0);
-      expect(screen.getByRole("button", { name: /^Get / }).query()).toBeNull();
+      // Store apps appear only in the separate Recommended apps section below the empty state.
+      const recommended = screen.getByRole("region", { name: "Recommended apps" });
+      await expect.element(recommended).toBeVisible();
+      for (const get of screen.getByRole("button", { name: /^Get / }).elements())
+        expect(recommended.element().contains(get)).toBe(true);
+      expect(empty.element().compareDocumentPosition(recommended.element())).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
       expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
       await page.screenshot({
         element: main,
@@ -87,11 +94,12 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     }
   }
   const search = screen.getByRole("searchbox");
-  for (const query of ["Mail", "FigCraft"]) {
+  for (const query of ["Mail", "FigCraft", "photoshop", "excalidrw", "compress png"]) {
     await search.fill(query);
     await expect.element(screen.getByText("No apps found.")).toBeVisible();
     expect(empty.query()).toBeNull();
     expect(button("Browse Store").query()).toBeNull();
+    expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
   }
   await search.fill("");
   await button("Browse Store").click();
@@ -169,7 +177,8 @@ it("adds a workspace app only after a successful open and only for its profile",
       .click();
     expect(open).toHaveBeenLastCalledWith(mail);
     await act(() => selectLauncherPage("home"));
-    if (!success) await expect.element(screen.getByText("No apps yet")).toBeVisible();
+    if (!success)
+      await expect.element(screen.getByText("Add your first app to My Apps")).toBeVisible();
     else await expect.element(tile).toBeVisible();
     expect(screen.getByRole("button", { name: /Other Mail/ }).query()).toBeNull();
   }

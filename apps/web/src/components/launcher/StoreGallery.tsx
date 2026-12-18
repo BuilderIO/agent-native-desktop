@@ -8,8 +8,17 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
+import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
+import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp";
+import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
+import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
+import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
+
+import missedPlans from "../../../../../agent-native/mods/super-productivity/super-productivity-freshstart/assets/preview-1.webp";
+import movedPlans from "../../../../../agent-native/mods/super-productivity/super-productivity-freshstart/assets/preview-2.webp";
 
 const captures = import.meta.glob<string>("./gallery/*.webp", {
   eager: true,
@@ -17,6 +26,10 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
   import: "default",
 });
 const galleries = new Map<string, string[]>([
+  ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
+  ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
+  ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],
 ]);
@@ -116,8 +129,11 @@ export function ScreenshotGallery({
       role="group"
       aria-label={gt("Screenshots")}
     >
-      <h2 className="text-lg font-semibold tracking-tight text-balance">
+      <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold tracking-tight text-balance">
         <StoreTitle>{heading ?? gt("Screenshots")}</StoreTitle>
+        <span className="text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">
+          {heading && gt("Screenshots")} ({images.length})
+        </span>
       </h2>
       <Dialog>
         <div
@@ -199,18 +215,20 @@ export function ScreenshotGallery({
 type Focus = readonly [zoom: number, x: number, y: number];
 const focus = new Map<string, Focus>([
   ["figcraft-classic", [1.6, 50, 96]],
+  ["figcraft-swatch-pinning", [1.65, 86, 86]],
+  ["figcraft-export-presets", [1.85, 100, 92]],
   ["photocraft-history", [1.55, 36, 27]],
   ["excalidraw-code", [1.8, 50, 47]],
   ["excalidraw-dark", [1.12, 50, 38]],
+  ["excalidraw-frame-navigator", [1.22, 50, 98]],
   ["photocraft-comments", [2.15, 91, 47]],
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],
-  ["squoosh-batch", [1.35, 15, 0]],
+  ["squoosh-presets", [1.65, 100, 74]],
   ["hyperframes-narration", [2, 100, 19]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
   ["super-productivity-alltasks", [1.38, 66, 0]],
-  ["super-productivity-freshstart", [1.34, 65, 12]],
   ["mail-priority-inbox", [1.75, 0, 0]],
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],
@@ -221,7 +239,13 @@ const focus = new Map<string, Focus>([
   ["content-promise-checklist", [1.6, 50, 15]],
   ["merge-review-draft-tray", [1.8, 100, 0]],
   ["opencode-review", [1, 100, 0]],
-  ["mailspring:keyboard-palette", [2, 50, 50]],
+  ["opencode-diff-bookmarks", [1, 50, 50]],
+  ["github-desktop-pr-checklist", [1, 50, 50]],
+  ["agent-native-git:github-desktop-pr-checklist", [1, 50, 50]],
+  ["mailspring:keyboard-palette", [1, 50, 50]],
+  ["mailspring-palette", [1, 50, 50]],
+  ["mailspring-smart-followups", [1, 50, 50]],
+  ["mailspring:mailspring-smart-followups", [1, 50, 50]],
   ["figcraft:original-tabs", [2, 0, 0]],
   ["inbox", [2.4, 50, 50]],
   ["sidebar", [3, 0, 0]],
@@ -249,7 +273,10 @@ export function StoreScreenshot({
           alt={alt}
           className={cn(
             "size-full",
-            modId && modId !== "local-assistant-mentions" && modId !== "browser-element-picker"
+            modId &&
+              modId !== "super-productivity-freshstart" &&
+              modId !== "local-assistant-mentions" &&
+              modId !== "browser-element-picker"
               ? "object-cover"
               : "object-contain",
           )}

@@ -11,10 +11,14 @@ interface EditorCapabilities {
   readonly finalize?: "localFonts" | "offlineAssets" | "skyline";
 }
 
-export const drawingCapabilities = {
+const localEdition = {
   isolate: true,
   allowDraft: true,
   requiresLocalEdition: true,
+} as const satisfies EditorCapabilities;
+
+export const drawingCapabilities = {
+  ...localEdition,
   repairDependencies: true,
   finalize: "localFonts",
 } as const satisfies EditorCapabilities;
@@ -160,12 +164,22 @@ export interface EditorStockPin {
   readonly sha256: string;
 }
 
+export interface NpmWasmEditorSourceSpec extends Omit<
+  NodeViteEditorSourceSpec,
+  "kind" | "id" | "nodeMajor" | "yarnVersion"
+> {
+  readonly kind: "npm-wasm";
+  readonly id: "opendaw";
+  readonly nodeMajor: 23;
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
   | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
+  | NpmWasmEditorSourceSpec
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
 ) &
@@ -180,6 +194,7 @@ export type EditorSourceSpec = (
       readonly name: string;
       readonly description: string;
       readonly sha256: string;
+      readonly previousPatchIds?: readonly string[];
     }[];
   };
 
@@ -244,10 +259,41 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
         "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
       sha256: "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086",
     },
+    {
+      name: sourcePackages["univer-formula-auditor"].manifest.title,
+      description: sourcePackages["univer-formula-auditor"].manifest.description,
+      sha256: sourcePackages["univer-formula-auditor"].patchId,
+    },
+    {
+      name: sourcePackages["univer-unpivot-columns"].manifest.title,
+      description: sourcePackages["univer-unpivot-columns"].manifest.description,
+      sha256: sourcePackages["univer-unpivot-columns"].patchId,
+    },
+    {
+      name: sourcePackages["univer-match-names"].manifest.title,
+      description: sourcePackages["univer-match-names"].manifest.description,
+      sha256: sourcePackages["univer-match-names"].patchId,
+    },
   ],
 };
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
+  {
+    ...localEdition,
+    kind: "npm-wasm",
+    id: "opendaw",
+    name: "openDAW",
+    source: "https://github.com/andremichelle/openDAW",
+    version: "0.5.2",
+    revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
+    reviewedPatchSha256: sourcePackages["opendaw-count-in"].patchId,
+    webDir: "packages/app/studio",
+    nodeMajor: 23,
+    entryMarker: "openDAW Studio",
+    editableRoots: ["packages/app/studio/src/"],
+    extraExtensions: [".sass"],
+    baseOnlyPaths: ["packages/app/studio/src/boot.ts", "packages/lib/dom/src/css-utils.ts"],
+  },
   {
     kind: "rust-trunk",
     id: "figcraft",
@@ -257,6 +303,18 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
     reviewedPatchSha256: sourcePackages["figcraft-classic"].patchId,
     previousReviewedPatchSha256: sourcePackages["figcraft-classic"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Pinned Swatches",
+        description: sourcePackages["figcraft-swatch-pinning"].manifest.description,
+        sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
+      },
+      {
+        name: "Quick Export Presets",
+        description: sourcePackages["figcraft-export-presets"].manifest.description,
+        sha256: sourcePackages["figcraft-export-presets"].patchId,
+      },
+    ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -330,9 +388,20 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-dark"].patchId,
       },
       {
-        name: "Slides sidebar",
+        name: sourcePackages["excalidraw-slides"].manifest.title,
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-slides"].previousPatchIds,
+      },
+      {
+        name: "Frame Navigator",
+        description: sourcePackages["excalidraw-frame-navigator"].manifest.description,
+        sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
+      },
+      {
+        name: "Paste Mermaid Diagrams",
+        description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
+        sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
       },
     ],
     webDir: "excalidraw-app",
@@ -350,6 +419,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.0.0-e8d35e0",
     revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
     reviewedPatchSha256: sourcePackages["squoosh-batch"].patchId,
+    previousReviewedPatchSha256: sourcePackages["squoosh-batch"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Quality Presets",
+        description: sourcePackages["squoosh-presets"].manifest.description,
+        sha256: sourcePackages["squoosh-presets"].patchId,
+      },
+    ],
     webDir: ".",
     nodeMajor: 22,
     entryMarker: "squoosh",
@@ -371,10 +448,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["super-productivity-alltasks"].patchId,
       },
       {
-        name: "Overdue Fresh Start",
-        description:
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+        name: "Reschedule overdue tasks",
+        description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
+      },
+      {
+        name: "Compact Focus Timer Bar",
+        description: sourcePackages["super-productivity-focus-bar"].manifest.description,
+        sha256: sourcePackages["super-productivity-focus-bar"].patchId,
       },
     ],
     webDir: ".",
@@ -448,6 +529,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
     reviewedPatchSha256: sourcePackages["opencode-review"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Diff bookmarks",
+        description: sourcePackages["opencode-diff-bookmarks"].manifest.description,
+        sha256: sourcePackages["opencode-diff-bookmarks"].patchId,
+      },
+    ],
     webDir: "packages/app",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -464,7 +552,21 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/open-pencil/open-pencil",
     version: "0.19.0-beta.1",
     revision: "c67206c77864d0c4cf45d5852e217cc20943f676",
-    reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
+    reviewedPatchSha256: sourcePackages["openpencil-agent-mentions"].patchId,
+    previousReviewedPatchSha256: sourcePackages["openpencil-agent-mentions"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Compare gaps",
+        description: sourcePackages["openpencil-spacing-guides"].manifest.description,
+        sha256: sourcePackages["openpencil-spacing-guides"].patchId,
+        previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
+      },
+      {
+        name: "Stress test text",
+        description: sourcePackages["openpencil-stress-test-text"].manifest.description,
+        sha256: sourcePackages["openpencil-stress-test-text"].patchId,
+      },
+    ],
     webDir: ".",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -481,6 +583,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.6.0",
     revision: "94bd950352398dff9066ef6962dc7b26428fdf9b",
     reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Rehearse slide timing",
+        description: sourcePackages["openslide-speaker-notes"].manifest.description,
+        sha256: sourcePackages["openslide-speaker-notes"].patchId,
+      },
+    ],
     webDir: "apps/demo",
     nodeMajor: 26,
     pnpmVersion: "10.17.0",
@@ -496,6 +605,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   univerEditorSpec,
 ];
 
+// These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
+export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw"]);
+
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
   return editorSourceSpecs.find((spec) => spec.id === id);
 }
@@ -506,6 +618,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
+  opendaw: sourcePackages["opendaw-count-in"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
@@ -516,7 +629,7 @@ export const editorPatchIntents = {
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
   openslide: sourcePackages["openslide-comments"].manifest.metadata.intent,
-  openpencil: sourcePackages["openpencil-comments"].manifest.metadata.intent,
+  openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;
