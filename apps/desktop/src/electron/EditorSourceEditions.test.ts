@@ -4522,6 +4522,83 @@ async function figAdaptationFixture(root: string) {
   return { fixture, mgr, id, cwd, menu, suggest, one };
 }
 
+it("verifies three overlapping FigCraft edits together, including their individual receipts", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "combined-mods-"),
+  );
+  const fixture = await createTestHarness(tmp.path);
+  const mgr = fixture.makeManager();
+  const app = "figcraft";
+  await mgr.ensureReviewed(app, async () => true);
+  const cwd = await mgr.prepare(app);
+  const file = "crates/ui-egui/src/menus.rs";
+  const source =
+    (await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")) + "\n// my own changes\n";
+  await NodeFSP.writeFile(NodePath.join(cwd, file), source);
+  const original = (await mgr.batchPatch(app))!.text;
+  const names = ["Custom V1", "Tools", "Actions"];
+  const mods = names.map((name) => ({
+    version: 1 as const,
+    app: "figcraft" as const,
+    base: fixture.revision(),
+    name,
+    instructions: name,
+    patch: original.replace("Custom V1", name),
+  }));
+  const pins = [
+    undefined,
+    await fixture.add("Tools", mods[1]!.patch),
+    await fixture.add("Actions", mods[2]!.patch),
+  ];
+  const request = { mods, requested: 3 };
+  const { candidate, prompt } = await mgr.adapt(app, { action: "reviewedAdapt", ...request });
+  if (!candidate) throw new Error("Missing combined copy");
+  try {
+    expect(prompt?.match(/Requested mod/g)).toHaveLength(3);
+    const write = async (dir: string, labels: string[]) => {
+      const path = NodePath.join(candidate.workspace, dir, file);
+      await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
+      await NodeFSP.writeFile(path, source.replace("Default", labels.join(" + ")));
+    };
+    await write("all", names);
+    const inspect = () => mgr.adapt(app, { ...request, candidate, action: "reviewedInspect" });
+    expect(await inspect()).toMatchObject({
+      patch: "",
+      repair: expect.stringContaining("without-1/"),
+    });
+    for (const i of [0, 1, 2])
+      await write(
+        "without-" + (i + 1),
+        names.filter((_, n) => n !== i),
+      );
+    const { patch } = await inspect();
+    const apply = () =>
+      mgr.adapt(app, { ...request, candidate, action: "reviewedApply", expected: patch });
+    await write("without-1", ["Other"]);
+    await expect(apply()).rejects.toThrow();
+    expect(await mgr.activeDist(app)).toBeUndefined();
+    await write("without-1", names.slice(1));
+    await inspect();
+    await apply();
+    const restarted = fixture.makeManager();
+    const installed = await Promise.all(pins.map((pin) => restarted.batchPatch(app, pin)));
+    for (const row of installed) expect(row?.installed).toBe(true);
+    expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toBe(
+      source.replace("Default", names.join(" + ")),
+    );
+    const ids = installed[0]!.undo!;
+    expect(ids).toHaveLength(3);
+    await restarted.applyReviewed(app, {
+      operation: "undo",
+      patches: mods.map((mod, i) => ({ id: ids[i]!, patch: mod.patch, name: mod.name })),
+      signal: new AbortController().signal,
+    });
+    expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toBe(source);
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
+});
+
 it("automatic adaptation keeps the original FigCraft checkout on build failure and accepts a retry", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-fail-"));
   const { fixture, mgr, id, one } = await figAdaptationFixture(tmp.path);

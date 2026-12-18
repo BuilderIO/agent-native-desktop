@@ -15676,6 +15676,7 @@
   "e93c6ec8bb8e71b9": "Efter {name}",
   "364f306c95700459": "Näst i kön",
   "8e3718449aeeb9dd": "Ställer in verktyg",
+  "41ca7d7510549e30": "{count, plural, =1 {Installerar modden} other {Installerar {count} moddar}}",
   "92af08cd52fee89e": "Bygger appen",
   "e50f7740914b4dc4": "Öppnar",
   "7d59ecc037eb8cf1": "Tillämpar modden",
