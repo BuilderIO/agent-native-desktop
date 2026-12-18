@@ -2,7 +2,7 @@ import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import {
   acquire,
@@ -13,7 +13,7 @@ import {
   removeEditor,
   setEditor,
 } from "./library";
-import { LocalWebDetailMods } from "./LocalWebMods";
+import { LocalWebDetailMods, useInstalledHostMods } from "./LocalWebMods";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { StoreMods } from "./StoreMods";
 import { appControl } from "./liveAppState";
@@ -44,6 +44,10 @@ function host({ app, mod, name }: { app: string; mod: string; name: string }) {
     if (action === "catalog") return { mods: [], editorPatches: [] };
     if (action === "reviewedList") return { reviewedStatus: { items: [], busy: false } };
     if (id !== app) return {};
+    if (action === "localWebRemove" || action === "nativeExternalRemove") {
+      installed = false;
+      enabled = false;
+    }
     if (action === "open" || action === "nativeExternalInstall") {
       writes.push(action);
       installed = await prepare();
@@ -97,6 +101,19 @@ describe.each(cases)("$app", (item) => {
       </TooltipProvider>
     </GTProvider>
   );
+
+  it("clears Manage when the parent is removed while the Store stays open", async () => {
+    await using fixture = host(item);
+    await using screen = await render(view(true));
+    const get = screen.getByRole("button", { name: "Get " + name, exact: true });
+    await get.click();
+    await expect.element(screen.getByRole("button", { name: "Manage " + name })).toBeEnabled();
+    await act(async () => {
+      expect(await removeEditor(editors.find((entry) => entry.id === app)!)).toBe(true);
+    });
+    expect(fixture.enabled()).toBe(false);
+    await expect.element(get).toBeEnabled();
+  });
 
   it.each([true, false])(
     `${app} prepares the parent before Get, retries and reopens (Store %s)`,
@@ -154,6 +171,31 @@ describe.each(cases)("$app", (item) => {
     pending.resolve(true);
     await expect.element(screen.getByRole("button", { name: "Manage " + name })).toBeEnabled();
     expect(fixture.writes).toEqual([prepare, write, write]);
+  });
+
+  it("updates an open Installed list after chat changes a mod on an existing app", async () => {
+    await using fixture = host(item);
+    await acquire(
+      editors.find((entry) => entry.id === app)!,
+      "get",
+    );
+    function Installed() {
+      const host = useInstalledHostMods([app]);
+      return (
+        <output>
+          {host.loading ? "pending" : host.mods.map((entry) => entry.id).join() || "empty"}
+        </output>
+      );
+    }
+    await using screen = await render(<Installed />);
+    await expect.element(screen.getByText("empty")).toBeVisible();
+    await act(async () => {
+      expect(await appControl({ app, action: "installMod", mods: [mod] }, context)).toMatchObject({
+        status: "ok",
+      });
+    });
+    expect(fixture.enabled()).toBe(true);
+    await expect.element(screen.getByText(mod)).toBeVisible();
   });
 
   it.each([true, false])(
