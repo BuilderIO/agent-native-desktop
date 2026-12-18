@@ -3,7 +3,6 @@ import {
   hideWorkspaceApp,
   openWorkspaceApp,
   reportWorkspaceAppError,
-  useWorkspaceAppEntries,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -62,7 +61,7 @@ export function AppPanePicker({
 }:
   | { readonly onDismiss: () => void; readonly installedApps?: never; readonly appsOnly?: boolean }
   | {
-      readonly installedApps: readonly ArtcraftApp[];
+      readonly installedApps: readonly App[];
       readonly onDismiss?: never;
       readonly appsOnly?: never;
     }) {
@@ -71,7 +70,6 @@ export function AppPanePicker({
   const index = useLocation({ select: isLauncherIndex });
   const thread = useThreadRouteTarget();
   const sideTools = useOfferedSideTools();
-  const entries = useWorkspaceAppEntries();
   const { library, styleWorkspace, sideChat, panel, modsBesideChat, busy, error } = useLibrary();
   const workspace = useWorkspaceApp();
   const mode = useWorkspaceAppMode();
@@ -97,9 +95,7 @@ export function AppPanePicker({
     const first = "appId" in app ? FIRST_APPS.indexOf(app.appId) : -1;
     return 2000 + (first < 0 ? FIRST_APPS.length : first);
   };
-  const apps: App[] = (
-    installedApps ?? [...paneApps, ...entries.filter((entry) => entry.appId !== "browser")]
-  ).toSorted((a, b) => rank(a) - rank(b));
+  const apps: App[] = (installedApps ?? paneApps).toSorted((a, b) => rank(a) - rank(b));
   const filter = query.trim().toLocaleLowerCase();
   const matches = (name: string) => name.toLocaleLowerCase().includes(filter);
   const shown = filter

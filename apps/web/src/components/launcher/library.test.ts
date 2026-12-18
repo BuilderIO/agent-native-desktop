@@ -45,24 +45,32 @@ it("restores installed apps independently of missing pins and invalid recents", 
     const library = await import("./library");
     library.togglePin("figcraft");
     expect(saved().installed).toEqual(installed);
-    expect(saved().workspaceProfiles).toEqual(["starter"]);
+    expect(saved().installedProfiles).toEqual([]);
     expect(saved().recent).toEqual([]);
     vi.resetModules();
   }
 });
 
-it("keeps workspace profiles across recent eviction, last editor removal and restart", async () => {
+it("keeps only explicit workspace installs across recent eviction, editor removal and restart", async () => {
   const { saved } = setup();
   const { encodeAppProfileId } = await import("@agent-native/shell/appProfile");
   const old = encodeAppProfileId("beta", "mail");
   const added = encodeAppProfileId("second", "mail");
   localStorage.setItem(
     key,
-    JSON.stringify({ installed: {}, recent: [old, "figcraft"], pins: [old] }),
+    JSON.stringify({
+      installed: {},
+      workspaceProfiles: [old],
+      recent: [old, "figcraft"],
+      pins: [old],
+    }),
   );
   const library = await import("./library");
-  library.recordLaunch({ profileId: added });
-  library.recordLaunch({ profileId: added });
+  const app = { profileId: added };
+  library.recordLaunch(app);
+  expect(saved().installedProfiles).toEqual([]);
+  expect(library.setWorkspaceInstalled(app, true)).toBe(true);
+  library.setWorkspaceInstalled(app, true);
   for (let i = 0; i < 18; i++) library.recordLaunch("local:" + i);
   expect(saved().recent).toHaveLength(16);
   expect(saved().recent).not.toContain(added);
@@ -71,12 +79,21 @@ it("keeps workspace profiles across recent eviction, last editor removal and res
   expect(saved().installed[editor.id]).toBeDefined();
   await library.removeEditor(editor);
   expect(saved().installed).toEqual({});
-  expect(saved().workspaceProfiles).toEqual([old, added]);
+  expect(saved().installedProfiles).toEqual([added]);
   vi.resetModules();
   const restarted = await import("./library");
   restarted.recordLaunch("figcraft");
-  expect(saved().workspaceProfiles).toEqual([old, added]);
+  expect(saved().installedProfiles).toEqual([added]);
+  restarted.togglePin(added);
+  restarted.setWorkspaceInstalled(app, false);
+  restarted.recordLaunch(app);
   expect(saved().pins).toEqual([old]);
+  vi.resetModules();
+  const reopened = await import("./library");
+  reopened.recordLaunch(app);
+  expect(saved().installedProfiles).toEqual([]);
+  reopened.setWorkspaceInstalled(app, true);
+  expect(saved().installedProfiles).toEqual([added]);
 });
 
 it("retires Craft Anything from the Store without dropping local preferences on the next save", async () => {
@@ -593,7 +610,7 @@ it("separates websites, downloads and source links, and does no work on a dorman
     expect(library.activeEditor()).toBe(app.url ? app.id : null);
     if (app.url) {
       expect(new URL(app.url).protocol).toBe("https:");
-      expect(saved().installed[app.id].version).toBe("web");
+      expect(saved().installed[app.id]).toBeUndefined();
       library.closeEditor(app.id);
       await library.removeEditor(app);
     }
@@ -826,11 +843,11 @@ it.each([
   await library.acquire(editor, "open");
   expect(library.useLibrary).toBeDefined();
   expect(library.activeEditor()).toBe(id);
-  expect(JSON.parse(store.get(key) ?? "{}").installed[id]!.version).toBe("web");
+  expect(library.isAppInstalled(id)).toBe(false);
 
-  // Switching tab edition updates version/url cleanly, and cold reopen uses the active editionUrl.
+  // An open tab is not an install. Cold reopen can discover a saved local edition.
   library.setTabEdition(id, `t3code://${id}.artcraft.invalid/`, version);
-  expect(JSON.parse(store.get(key) ?? "{}").installed[id]!.version).toBe(version);
+  expect(library.isAppInstalled(id)).toBe(false);
   library.closeEditor(id);
 
   editionUrl = `t3code://${id}.artcraft.invalid/`;
@@ -1726,6 +1743,7 @@ it("installs JS Paint from managed static source on desktop, falls back to websi
   expect(ensure).toHaveBeenCalledWith("jspaint", "weekly");
   expect(source).not.toHaveBeenCalled();
 
+  await library.removeEditor(pinned);
   // Without desktop source runtime, JS Paint opens its website with no AI import.
   vi.resetModules();
   vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
@@ -1733,11 +1751,13 @@ it("installs JS Paint from managed static source on desktop, falls back to websi
   const webJspaint = webLibrary.editors.find((app) => app.id === "jspaint")!;
   expect(webLibrary.canOpenSourceEdition(webJspaint)).toBe(false);
   expect(webLibrary.opensWebsite(webJspaint)).toBe(true);
-  expect(webLibrary.canGet(webJspaint)).toBe(false);
+  expect(webLibrary.canGet(webJspaint)).toBe(true);
   expect(webLibrary.canImportEditor(webJspaint)).toBe(false);
   await webLibrary.acquire(webJspaint, "storeOpen");
   expect(webLibrary.activeEditor()).toBe("jspaint");
-  expect(saved().installed.jspaint.version).toBe("web");
+  expect(saved().installed.jspaint).toBeUndefined();
+  await webLibrary.acquire(webJspaint, "get");
+  expect(saved().installed.jspaint.version).toBe("hosted");
   webLibrary.closeEditor("jspaint");
 });
 

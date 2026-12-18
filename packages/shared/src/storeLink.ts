@@ -35,3 +35,8 @@ export function readStoreLink(value: string) {
 }
 
 export type StoreLink = NonNullable<ReturnType<typeof readStoreLink>>;
+
+/** The desktop host is not a Store app. The separately installed T3 Code guest is. */
+export function isDesktopHostId(id: string | undefined) {
+  return id === "agent-native" || id === "agent-native-desktop";
+}
