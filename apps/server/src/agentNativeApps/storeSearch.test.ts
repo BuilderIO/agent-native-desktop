@@ -31,6 +31,10 @@ describe("store search", () => {
     for (const liveId of [
       "zed",
       "ghostty",
+      "lapce",
+      "codeedit",
+      "compositor",
+      "rustyfiles",
       "zen",
       "brave",
       "univer",
@@ -74,6 +78,10 @@ describe("store search", () => {
     expect(searchStoreApps("brave", undefined)[0]?.mods.join()).toContain("Vertical tabs");
     expect(searchStoreApps("zed", undefined)[0]?.mods.join()).toContain("Focused editor defaults");
     expect(searchStoreApps("ghostty", undefined)[0]?.mods.join()).toContain("macOS comfort");
+    expect(searchStoreApps("lapce", undefined)[0]?.mods.join()).toContain("Vim controls");
+    expect(searchStoreApps("codeedit", undefined)[0]?.mods.join()).toContain("Option as Meta");
+    expect(searchStoreApps("compositor", undefined)[0]?.mods.join()).toContain("Show Navigator");
+    expect(searchStoreApps("rustyfiles", undefined)[0]?.mods.join()).toContain("Solid windows");
     expect(searchStoreApps("univer", undefined)[0]?.mods.join()).toContain("Formula Helper");
   });
 
