@@ -4809,6 +4809,7 @@
   "4e8856f68b5f3cf8": "A entrada do simulador não está disponível",
   "4e96712d839ccbff": "{who} disse {choice}",
   "4ea4f1e966e8db9e": "Agent-Native on {host} was too busy to answer.",
+  "4ea6c9e4a77b36fc": "Intercalar digitalizações",
   "4eb50e42d4002560": "For your apps",
   "4eb599c7f36c99ba": "Esse arquivo de tema não é um JSON válido.",
   "4ebc13b08e0dc6f4": "Aviso",
@@ -4863,6 +4864,7 @@
       "v": "v"
     }
   ],
+  "4fb6b71cb74e3f8a": "Combina uma pilha de frentes e uma pilha invertida de versos em um único PDF na ordem correta.",
   "4fbde10ab07d40dd": [
     {
       "i": 1,
@@ -9360,6 +9362,7 @@
   "99a8c45121157edd": "Não foi possível salvar a tarefa agendada",
   "99ab4b9c352f4896": "Diferenciar maiúsculas e minúsculas",
   "99af2d06aa2b6d12": "Redefinir",
+  "99b1d9c6b91acd86": "Transforma uma digitalização com duas páginas de livro por imagem em páginas individuais legíveis em ordem.",
   "99b21e0f15a7583a": "{count}s",
   "99bb27b91bab1824": "Trocar de conta",
   "99c183d2407cd36d": "Adicione um projeto para começar",
@@ -15398,6 +15401,7 @@
   "fd96685d569a9c40": "Cole a URL. Escolha OAuth.",
   "fd97bb02b958b003": "Automação",
   "fd9fd1bdd6e1c4c4": "Limpar token de acesso",
+  "fda724506a035104": "Dividir páginas duplas",
   "fdbd92bdf4b9ba33": "Next featured app",
   "fdc0e086438a3045": "Configurações do projeto {project}",
   "fdc458e45d7f4aa8": "Na próxima sexta",

@@ -28,6 +28,10 @@ import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
 import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
+import interleaveDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp";
+import interleaveMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp";
+import splitSpreadsDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp";
+import splitSpreadsResult from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -45,6 +49,8 @@ const galleries = new Map<string, string[]>([
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
+  ["pdfcraft-interleave-scans", [interleaveDialog, interleaveMenu]],
+  ["pdfcraft-split-spreads", [splitSpreadsDialog, splitSpreadsResult]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],

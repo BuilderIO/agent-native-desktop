@@ -4811,6 +4811,7 @@
   "4e8856f68b5f3cf8": "Simulatorinmatning är inte tillgänglig",
   "4e96712d839ccbff": "{who} svarade {choice}",
   "4ea4f1e966e8db9e": "Agent-Native on {host} was too busy to answer.",
+  "4ea6c9e4a77b36fc": "Sammanfläta skanningar",
   "4eb50e42d4002560": "For your apps",
   "4eb599c7f36c99ba": "Temafilen är inte giltig JSON.",
   "4ebc13b08e0dc6f4": "Varning",
@@ -4865,6 +4866,7 @@
       "v": "v"
     }
   ],
+  "4fb6b71cb74e3f8a": "Kombinerar en bunt framsidor och en omvänd bunt baksidor till en korrekt ordnad PDF.",
   "4fbde10ab07d40dd": [
     {
       "i": 1,
@@ -9366,6 +9368,7 @@
   "99a8c45121157edd": "Kunde inte spara den schemalagda uppgiften",
   "99ab4b9c352f4896": "Matcha versaler/gemener",
   "99af2d06aa2b6d12": "Återställ",
+  "99b1d9c6b91acd86": "Gör om en skanning med två boksidor per bild till individuellt läsbara sidor i ordning.",
   "99b21e0f15a7583a": "{count} s",
   "99bb27b91bab1824": "Byt konto",
   "99c183d2407cd36d": "Lägg till ett projekt för att starta",
@@ -15405,6 +15408,7 @@
   "fd96685d569a9c40": "Klistra in URL:en. Välj OAuth.",
   "fd97bb02b958b003": "Automatisering",
   "fd9fd1bdd6e1c4c4": "Rensa åtkomsttoken",
+  "fda724506a035104": "Dela uppslag",
   "fdbd92bdf4b9ba33": "Next featured app",
   "fdc0e086438a3045": "Projektinställningar för {project}",
   "fdc458e45d7f4aa8": "Nästa fredag",

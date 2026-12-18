@@ -2168,6 +2168,14 @@ agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp
 agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp
   Local PDFCraft build with Find blanks enabled on a synthetic duplex scan of purchasing records.
 
+agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp
+agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp
+  Local PDFCraft build with Interleave scans enabled on synthetic front and reversed back scan stacks.
+
+agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp
+agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp
+  Local PDFCraft build with Split spreads enabled on a synthetic two-page book spread scan.
+
 agent-native/mods/univer/univer-match-names/assets/preview-1.webp
 agent-native/mods/univer/univer-match-names/assets/preview-2.webp
   Local Univer Sheets build with Match names enabled on synthetic company name lists.

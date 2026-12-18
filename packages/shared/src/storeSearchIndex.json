@@ -149,5 +149,7 @@
   "immich": "google photos | photo albums | photo library | private photos | self hosted photos | backup photos timeline favorites",
   "immich:Library shortcuts": "keyboard shortcuts | jump to albums | favorites shortcut | photos navigation",
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
-  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails"
+  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails",
+  "pdfcraft:Interleave scans": "interleave | duplex scan | fronts and backs | reverse backs | odd even pages | alternate pages | collate pdf | simplex scanner",
+  "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half"
 }

@@ -23,6 +23,8 @@ const captures = [
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "pdfcraft-find-blanks",
+  "pdfcraft-interleave-scans",
+  "pdfcraft-split-spreads",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -68,6 +70,8 @@ export function modScreenshots(id: string): readonly string[] {
     id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
     id === "pdfcraft-find-blanks" ||
+    id === "pdfcraft-interleave-scans" ||
+    id === "pdfcraft-split-spreads" ||
     id === "photocraft-darkroom"
   )
     return images;

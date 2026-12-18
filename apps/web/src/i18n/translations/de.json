@@ -4808,6 +4808,7 @@
   "4e8856f68b5f3cf8": "Simulatoreingabe ist nicht verfügbar",
   "4e96712d839ccbff": "{who} hat {choice} gesagt",
   "4ea4f1e966e8db9e": "Agent-Native on {host} was too busy to answer.",
+  "4ea6c9e4a77b36fc": "Scans verschachteln",
   "4eb50e42d4002560": "For your apps",
   "4eb599c7f36c99ba": "Diese Design-Datei ist kein gültiges JSON.",
   "4ebc13b08e0dc6f4": "Warnung",
@@ -4862,6 +4863,7 @@
       "v": "v"
     }
   ],
+  "4fb6b71cb74e3f8a": "Führt einen Stapel Vorderseiten und einen umgekehrten Stapel Rückseiten zu einer korrekt sortierten PDF-Datei zusammen.",
   "4fbde10ab07d40dd": [
     {
       "i": 1,
@@ -9364,6 +9366,7 @@
   "99a8c45121157edd": "Geplante Aufgabe konnte nicht gespeichert werden",
   "99ab4b9c352f4896": "Groß-/Kleinschreibung beachten",
   "99af2d06aa2b6d12": "Zurücksetzen",
+  "99b1d9c6b91acd86": "Verwandelt einen Scan mit zwei Buchseiten pro Bild in einzeln lesbare Seiten in der richtigen Reihenfolge.",
   "99b21e0f15a7583a": "{count} s",
   "99bb27b91bab1824": "Konto wechseln",
   "99c183d2407cd36d": "Füge ein Projekt hinzu, um zu starten",
@@ -15400,6 +15403,7 @@
   "fd96685d569a9c40": "Füge die URL ein. Wähle OAuth.",
   "fd97bb02b958b003": "Automatisierung",
   "fd9fd1bdd6e1c4c4": "Zugriffstoken entfernen",
+  "fda724506a035104": "Doppelseiten teilen",
   "fdbd92bdf4b9ba33": "Next featured app",
   "fdc0e086438a3045": "Projekteinstellungen für {project}",
   "fdc458e45d7f4aa8": "Nächsten Freitag",

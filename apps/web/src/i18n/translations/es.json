@@ -4808,6 +4808,7 @@
   "4e8856f68b5f3cf8": "La entrada del simulador no está disponible",
   "4e96712d839ccbff": "{who} dijo {choice}",
   "4ea4f1e966e8db9e": "Agent-Native on {host} was too busy to answer.",
+  "4ea6c9e4a77b36fc": "Intercalar escaneos",
   "4eb50e42d4002560": "For your apps",
   "4eb599c7f36c99ba": "Ese archivo de tema no es un JSON válido.",
   "4ebc13b08e0dc6f4": "Advertencia",
@@ -4862,6 +4863,7 @@
       "v": "v"
     }
   ],
+  "4fb6b71cb74e3f8a": "Combina una pila de anversos y una pila invertida de reversos en un único PDF en orden correcto.",
   "4fbde10ab07d40dd": [
     {
       "i": 1,
@@ -9357,6 +9359,7 @@
   "99a8c45121157edd": "No se pudo guardar la tarea programada",
   "99ab4b9c352f4896": "Coincidir mayúsculas y minúsculas",
   "99af2d06aa2b6d12": "Restablecerlo",
+  "99b1d9c6b91acd86": "Convierte un escaneo con dos páginas de libro por imagen en páginas individuales legibles en orden.",
   "99b21e0f15a7583a": "{count} s",
   "99bb27b91bab1824": "Cambiar de cuenta",
   "99c183d2407cd36d": "Añade un proyecto para empezar",
@@ -15394,6 +15397,7 @@
   "fd96685d569a9c40": "Pega la URL. Elige OAuth.",
   "fd97bb02b958b003": "Automatización",
   "fd9fd1bdd6e1c4c4": "Borrar token de acceso",
+  "fda724506a035104": "Dividir pliegos",
   "fdbd92bdf4b9ba33": "Next featured app",
   "fdc0e086438a3045": "Ajustes del proyecto {project}",
   "fdc458e45d7f4aa8": "El próximo viernes",

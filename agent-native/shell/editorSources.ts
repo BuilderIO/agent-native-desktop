@@ -431,6 +431,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["pdfcraft-find-blanks"].manifest.description,
         sha256: sourcePackages["pdfcraft-find-blanks"].patchId,
       },
+      {
+        name: sourcePackages["pdfcraft-interleave-scans"].manifest.title,
+        description: sourcePackages["pdfcraft-interleave-scans"].manifest.description,
+        sha256: sourcePackages["pdfcraft-interleave-scans"].patchId,
+      },
+      {
+        name: sourcePackages["pdfcraft-split-spreads"].manifest.title,
+        description: sourcePackages["pdfcraft-split-spreads"].manifest.description,
+        sha256: sourcePackages["pdfcraft-split-spreads"].patchId,
+      },
     ],
     webDir: "apps/pdfcraft-web",
     cargoBin: "pdfcraft-web",
