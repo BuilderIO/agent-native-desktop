@@ -8,6 +8,7 @@ import * as NodeUtil from "node:util";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 vi.mock("node:os", { spy: true });
+vi.mock("./MacAppletCompiler.ts", { spy: true });
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const url = "https://labs.agent-native.com/mail-2";
@@ -58,6 +59,41 @@ it("opens a local Store app by its catalog ID", async () => {
   const { macAppScript } = await import("./MacAppShortcuts.ts");
   const script = macAppScript("/Applications/Agent-Native.app", "agentnative-app://open/figcraft");
   expect(script).toContain('"--launcher-open-app=agentnative-app://open/figcraft"');
+});
+
+it("passes the custom icon and normalized URL to the staged applet and can retry a failed build", async () => {
+  await using home = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mac-app-"));
+  const shortcuts = await account(home.path);
+  const compiler = await import("./MacAppletCompiler.ts");
+  const apps = NodePath.join(home.path, "Applications");
+  const target = NodePath.join(apps, "Mail (Agent Native).app");
+  const error = new Error("Compilation failed");
+  vi.mocked(compiler.compileMacApplet)
+    .mockRejectedValueOnce(error)
+    .mockImplementationOnce(async (applet, script, icon) => {
+      expect(NodePath.dirname(applet)).not.toBe(apps);
+      expect(icon).toMatchObject({ name: "App", displayName: "Mail (Agent Native)", size: 1024 });
+      expect(icon?.source()).toEqual({ filename: "icon.png", data: Buffer.from("icon bytes") });
+      expect(icon?.fallbackSvg?.()).toBe(shortcuts.macAppIconSvg("Mail", url));
+      await NodeFSP.mkdir(applet);
+      await NodeFSP.writeFile(NodePath.join(applet, "script"), script);
+    });
+
+  const spec = {
+    name: "Mail",
+    url: "https://LABS.agent-native.com/mail-2",
+    icon: `data:image/png;base64,${Buffer.from("icon bytes").toString("base64")}`,
+  };
+  await expect(shortcuts.installMacApp(spec)).rejects.toBe(error);
+  expect(await NodeFSP.readdir(apps)).toEqual([]);
+  await expect(shortcuts.installMacApp(spec)).resolves.toEqual({
+    supported: true,
+    installed: true,
+  });
+  expect(await NodeFSP.readFile(NodePath.join(target, "script"), "utf8")).toBe(
+    shortcuts.macAppScript("/Applications/Agent-Native.app", url),
+  );
+  expect(await NodeFSP.readdir(apps)).toEqual([NodePath.basename(target)]);
 });
 
 it.runIf(NodeFS.existsSync("/usr/bin/osacompile"))(
