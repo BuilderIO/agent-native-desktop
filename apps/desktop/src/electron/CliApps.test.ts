@@ -1,9 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolated old an-mod installs with real filesystem links and published refs.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { createCliApps } from "./CliApps.ts";
 
 const { join } = NodePath;
@@ -74,3 +75,46 @@ it("keeps same-slug copies distinct and refuses forged, redirected or changed la
   await expect(cli.open(two.id, async () => true)).rejects.toThrow("no longer available");
   await expect(cli.open("../canvas", async () => true)).rejects.toThrow("no longer available");
 });
+
+it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "falls back to cached npx on a denied CLI launch but never retries a started command",
+  async () => {
+    await using temp = await NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "an-mod-"));
+    const home = await NodeFSP.realpath(temp.path);
+    const { id } = await install(home);
+    const cli = createCliApps(home);
+    const bin = join(home, "an-mod");
+    const args = join(home, "args");
+    await NodeFSP.writeFile(bin, "#!/bin/sh\nexit 1\n", { mode: 0o600 });
+    await NodeFSP.writeFile(
+      join(home, "npx"),
+      `#!/bin/sh
+if [ "$3" != "an-mods" ]; then
+  echo 'npm error code ENOTCACHED' >&2
+  exit 1
+fi
+printf '%s\\n' "$@" > "$HOME/args"
+echo '{"state":"started"}'
+`,
+      { mode: 0o700 },
+    );
+    vi.stubEnv("PATH", home);
+    try {
+      expect(await cli.open(id, async () => true)).toBe(true);
+      expect((await NodeFSP.readFile(args, "utf8")).trim().split("\n")).toEqual([
+        "--offline",
+        "--yes",
+        "an-mods",
+        "open",
+        "canvas",
+        "--dir",
+        join(home, "my apps"),
+        "--json",
+      ]);
+      await NodeFSP.chmod(bin, 0o700);
+      await expect(cli.open(id, async () => true)).rejects.toThrow("Could not open");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
