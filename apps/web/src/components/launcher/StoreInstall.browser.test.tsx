@@ -529,6 +529,20 @@ it("opens the Store on Discover with its four tabs and no duplicate My Apps butt
     .not.toBeInTheDocument();
 });
 
+it("keeps the host out of Discover, Apps and search on first use", async () => {
+  await using screen = await renderStore("store");
+  const host = screen.getByRole("button", { name: /^(Get|Install) (Agent[ -]Native|T3 Code)$/ });
+  await expect.element(screen.getByRole("tab", { name: "Discover" })).toBeVisible();
+  expect(host.query()).toBeNull();
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  await expect.element(screen.getByRole("button", { name: "Get FigCraft" }).first()).toBeVisible();
+  expect(host.query()).toBeNull();
+  for (const query of ["T3 Code", "Agent Native"]) {
+    await screen.getByRole("searchbox").fill(query);
+    expect(host.query()).toBeNull();
+  }
+});
+
 it("sends each Discover View all link to its full list", async () => {
   await using screen = await renderStore("store");
   await screen.getByRole("button", { name: "View all mods" }).click();
@@ -954,7 +968,9 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
       .toBeVisible();
     expect(screen.container.textContent).not.toContain("Local build failed");
     await button("Retry Simple Sidebar").click();
-    await expect.element(sidebar.getByText("Installed")).toBeVisible();
+    await expect
+      .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
+      .toBeVisible();
     await expect.element(button("Open T3 Code")).toBeVisible();
     await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
@@ -963,11 +979,14 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await tab.click();
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
-    await expect.element(sidebar.getByText("Installed")).toBeVisible();
-    await expect.element(button("Uninstall mod · Simple Sidebar")).toBeDisabled();
+    await expect
+      .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
+      .toBeVisible();
+    await expect.element(button("Manage Simple Sidebar")).toBeDisabled();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Undo")).not.toBeInTheDocument();
-    await button("Uninstall mod · Simple Sidebar").click();
+    await button("Manage Simple Sidebar").click();
+    await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(button("Get Simple Sidebar")).toBeVisible();
     expect(commands.slice(2)).toEqual([
       ["reviewedCancel", photo],
