@@ -508,7 +508,7 @@ const TabsTool = Tool.make("agent_native_tabs", {
 const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   ...shared,
   description:
-    "Import a GitHub repository as a local app, exactly like Import from GitHub in the launcher: same agent setup, progress, retry and error text. Use when asked to import, add or build an app from a GitHub repo (owner/repo). For catalog apps use agent_native_app_get. Reports opened (the import agent started), unavailable or failed with the dialog's own error; on failed the dialog stays open with Retry.",
+    "Import a GitHub repository as a local app (owner/repo). For catalog apps use agent_native_app_get. For an authorized Store import, follow the returned workspace instructions in this chat and call agent_native_app_verify_import. Otherwise the launcher handles confirmation and setup. An opened result alone does not mean the app is installed.",
   parameters: Schema.Struct({ repo: AppImportRequest.fields.repo }),
   success: AppAcquireResult,
 })
