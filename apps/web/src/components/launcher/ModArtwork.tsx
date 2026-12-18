@@ -106,6 +106,18 @@ const summaries = new Map([
     "pdfcraft-find-blanks",
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
+  [
+    "gridcraft-unpivot-columns",
+    msg(
+      "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+    ),
+  ],
+  [
+    "gridcraft-compare-sheets",
+    msg(
+      "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+    ),
+  ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   [
     "opendaw-select-alternates",

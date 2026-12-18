@@ -34,7 +34,7 @@ export const drawingCapabilities = {
 
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
-  readonly id: "figcraft" | "photocraft" | "pdfcraft";
+  readonly id: "figcraft" | "photocraft" | "pdfcraft" | "gridcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -443,6 +443,31 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["apps/pdfcraft-web/", "crates/"],
   },
   {
+    kind: "rust-trunk",
+    id: "gridcraft",
+    name: "GridCraft",
+    source: "https://github.com/storytold/gridcraft",
+    version: "0.20.0",
+    revision: "fc9fd456b70041e7beced6d295085b83349c3ea3",
+    reviewedPatchSha256: sourcePackages["gridcraft-unpivot-columns"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["gridcraft-compare-sheets"].manifest.title,
+        description: sourcePackages["gridcraft-compare-sheets"].manifest.description,
+        sha256: sourcePackages["gridcraft-compare-sheets"].patchId,
+      },
+    ],
+    webDir: "apps/gridcraft-web",
+    cargoBin: "gridcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "gridcraft_canvas",
+    editableRoots: ["apps/gridcraft-web/", "crates/"],
+  },
+  {
     kind: "node-vite",
     ...drawingCapabilities,
     baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
@@ -747,6 +772,7 @@ export const editorPatchIntents = {
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
+  gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,

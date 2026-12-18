@@ -22,6 +22,18 @@ const picks = [
     search: "find blanks",
   },
   {
+    id: "gridcraft-unpivot-columns",
+    appId: "gridcraft",
+    name: msg("Unpivot columns"),
+    search: "unpivot columns",
+  },
+  {
+    id: "gridcraft-compare-sheets",
+    appId: "gridcraft",
+    name: msg("Compare sheets"),
+    search: "compare sheets",
+  },
+  {
     id: "zed-open-workspace",
     appId: "zed",
     name: msg("Open workspace"),

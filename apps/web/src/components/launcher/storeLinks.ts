@@ -109,6 +109,8 @@ const mods = new Map([
     "openslide-print-handouts",
     "openslide-loop-slides",
     "pdfcraft-find-blanks",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
     "photocraft-darkroom",
     "photocraft-separate-texture",
     "opencode-review",

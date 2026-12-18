@@ -202,6 +202,27 @@ const ideas = new Map(
         instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
       },
     ],
+    gridcraft: [
+      {
+        name: msg("Unpivot columns"),
+        capture: "gridcraft-unpivot-columns" as const,
+        patchSummary: msg(
+          "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+        ),
+        icon: TableIcon,
+        instructions: editorPatchIntents.gridcraft,
+      },
+      {
+        name: msg("Compare sheets"),
+        capture: "gridcraft-compare-sheets" as const,
+        patchSha256: sourcePackages["gridcraft-compare-sheets"].patchId,
+        patchSummary: msg(
+          "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+        ),
+        icon: Columns2Icon,
+        instructions: sourcePackages["gridcraft-compare-sheets"].manifest.metadata.intent,
+      },
+    ],
     hyperframes: [
       {
         name: msg("Replace narration"),

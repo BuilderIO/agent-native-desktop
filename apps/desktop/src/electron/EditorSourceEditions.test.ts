@@ -2435,6 +2435,42 @@ it("registers managed PdfCraft 0.23.2 rust-trunk source spec and enforces editab
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
+it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces editable patch boundaries", async () => {
+  const { editorSourceById, isSourceEditableEditor } =
+    await import("@agent-native/shell/editorSources");
+  const spec = editorSourceById("gridcraft");
+  expect(spec?.kind).toBe("rust-trunk");
+  expect(spec?.version).toBe("0.20.0");
+  expect(spec?.revision).toBe("fc9fd456b70041e7beced6d295085b83349c3ea3");
+  expect(isSourceEditableEditor("gridcraft")).toBe(true);
+  if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust-trunk gridcraft spec");
+  expect(spec.wasmBindgen).toBe("0.2.129");
+  expect(spec.minRustMinor).toBe(95);
+  expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
+  expect(spec.canvasId).toBe("gridcraft_canvas");
+
+  const allowedPatch = [
+    "diff --git a/crates/engine/src/cmd/data/unpivot.rs b/crates/engine/src/cmd/data/unpivot.rs",
+    "--- a/crates/engine/src/cmd/data/unpivot.rs",
+    "+++ b/crates/engine/src/cmd/data/unpivot.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const blockedPatch = [
+    "diff --git a/apps/gridcraft-web/Trunk.toml b/apps/gridcraft-web/Trunk.toml",
+    "--- a/apps/gridcraft-web/Trunk.toml",
+    "+++ b/apps/gridcraft-web/Trunk.toml",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, allowedPatch)).toBe(true);
+  expect(validEditorPatch(spec, blockedPatch)).toBe(false);
+});
+
 it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, cold reopen, and rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-src-"));
   const upstreamDir = NodePath.join(tmp.path, "hyperframes-upstream");
