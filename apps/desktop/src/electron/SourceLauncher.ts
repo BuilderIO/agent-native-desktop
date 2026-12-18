@@ -11,7 +11,8 @@ import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts"
 import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
-import { publishModRepository } from "./ModRepository.ts";
+import { storeAccount, reviewStatus, githubDestination } from "./StorePublication.ts";
+import { modSlug, publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
@@ -47,6 +48,7 @@ import {
   createNativeWindowTiler,
   defaultNativeWindowMode,
   type NativeWindowMode,
+  type TileOptions,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
 import {
@@ -60,7 +62,7 @@ import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTo
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
-import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
+import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
@@ -505,6 +507,7 @@ export const sourceRequest = Schema.Struct({
     "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
+    "appflowyRemoveLegacy",
     "appflowySourceStatus",
     "appflowySourcePrepare",
     "appflowySourceReview",
@@ -581,6 +584,9 @@ export const sourceRequest = Schema.Struct({
   ),
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
+  selectedChange: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  includeDestination: Schema.optional(Schema.Boolean),
+  account: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   modUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
   listingEdit: Schema.optional(
@@ -591,6 +597,7 @@ export const sourceRequest = Schema.Struct({
     }),
   ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
   ),
@@ -683,7 +690,7 @@ export function createSourceLauncher(
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const github = createGitHubApps(NodePath.join(root, "projects"), apps);
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
-  const drafts = privateAppDrafts(apps, transport);
+  const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
   const community = createCommunityApps(apps, github, transport ? { transport } : {});
   const cli = createCliApps();
   const usage = createAppUsage(root);
@@ -798,11 +805,10 @@ export function createSourceLauncher(
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
-            const launched = await nativeExternalApps.launch(id);
-            if (id === "zen" && launched.enabledMods.includes("agent-split-view")) {
-              const pid = await nativeExternalApps.runningPid(id);
-              if (pid) tileNativeApp(owner as Electron.WebContents | undefined, pid);
-            }
+            await nativeExternalApps.launch(id);
+            const pid = await nativeExternalApps.runningPid(id);
+            if (pid)
+              tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
       ]),
@@ -1794,8 +1800,14 @@ export function createSourceLauncher(
     workAreaFor: (bounds) => screenFor(bounds),
   });
   const readNativeSelection = createNativeSelectedTextReader();
+  // Chat plus the install picker need this much shell; the app keeps at least a usable window.
+  const nativeExternalTile: TileOptions = { shellWidth: 880, nativeMinimumWidth: 480 };
   // Runs beside the launch so a slow or refused placement never delays or fails it.
-  function tileNativeApp(owner: Electron.WebContents | undefined, target: string | number) {
+  function tileNativeApp(
+    owner: Electron.WebContents | undefined,
+    target: string | number,
+    tileOptions?: TileOptions,
+  ) {
     if (!owner || owner.isDestroyed()) return;
     void import("electron")
       .then(({ BrowserWindow, screen }) => {
@@ -1804,7 +1816,7 @@ export function createSourceLauncher(
         if (!shell) return;
         const window = shell as unknown as TileWindow;
         return typeof target === "number"
-          ? nativeTiler.tileProcess(window, target)
+          ? nativeTiler.tileProcess(window, target, tileOptions)
           : nativeTiler.tile(window, target);
       })
       .catch(() => {});
@@ -1893,9 +1905,13 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      includeDestination,
+      selectedChange,
+      account,
       modUrl,
       listingEdit,
       receiptId,
+      profileEditId,
       checkpointId,
       teamKey,
       teamBase,
@@ -2389,6 +2405,8 @@ export function createSourceLauncher(
       if (!appflowyAction) throw new Error("Choose an AppFlowy action.");
       return { appflowyResult: await appflowy.action(appflowyAction, appflowyParams) };
     }
+    if (action === "appflowyRemoveLegacy")
+      return withLocalModWork(async () => ({ appflowy: await appflowy.removeLegacy() }));
     if (action === "appflowyRemove") {
       return withLocalModWork(async () => {
         await appflowy.remove();
@@ -2553,10 +2571,10 @@ export function createSourceLauncher(
       }
       if (action === "nativeExternalLaunch") {
         const nativeExternal = await nativeExternalApps.launch(id);
-        if (id === "zen" && nativeExternal.enabledMods.includes("agent-split-view")) {
-          const pid = await nativeExternalApps.runningPid(id);
-          if (pid) tileNativeApp(owner, pid);
-        }
+        // Records the fingerprint of what just launched, so later edits read as changes to reload.
+        await nativeAppReload.status(id).catch(() => undefined);
+        const pid = await nativeExternalApps.runningPid(id);
+        if (pid) tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
@@ -2572,7 +2590,9 @@ export function createSourceLauncher(
         };
       }
       if (action === "nativeExternalRollbackEdit") {
-        return { nativeExternal: await nativeExternalApps.rollbackEdit(id) };
+        return {
+          nativeExternal: await nativeExternalApps.rollbackEdit(id, profileEditId ?? "legacy"),
+        };
       }
       return { nativeExternal: await nativeExternalApps.remove(id) };
     }
@@ -2618,6 +2638,7 @@ export function createSourceLauncher(
         id,
         pin,
         listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
+        selectedChange,
       );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
       if (action === "modProposal")
@@ -2625,9 +2646,12 @@ export function createSourceLauncher(
           modDraft: proposal,
           proposalDigest: proposalHash(proposal),
           // The draft is local. A review status that cannot be read must not hide it.
-          ...(await modReview.status(proposal).then(
-            (receipt) => ({ receipt }),
-            (error: Error) => ({ receiptError: error.message }),
+          ...(await reviewStatus(
+            transport,
+            () => modReview.status(proposal),
+            includeDestination,
+            root,
+            modSlug(id, proposalHash(proposal)),
           )),
         };
       if (!owner || owner.isDestroyed() || !reviewedDigest)
@@ -2643,14 +2667,21 @@ export function createSourceLauncher(
         if (!service) throw new TeamModError("unavailable");
         return submitTeam(service, preview, id as SourceModAppId, proposal.mod, proposal.listing);
       }
+      if (!account || proposalHash(proposal) !== reviewedDigest)
+        throw new Error("Review the mod and account again.");
+      await storeAccount(transport, account);
       if (action === "modPublish") {
+        if (!repo || !receiptId) throw new Error("Review the GitHub destination again.");
         return {
-          receipt: await modReview.publish(proposal, reviewedDigest, () =>
-            publishModRepository(proposal, reviewedDigest),
+          receipt: await modReview.publish(
+            proposal,
+            reviewedDigest,
+            () => publishModRepository(proposal, reviewedDigest, undefined, repo),
+            { account, receiptId, repo },
           ),
         };
       }
-      return { receipt: await modReview.submit(proposal, reviewedDigest) };
+      return { receipt: await modReview.submit(proposal, reviewedDigest, account) };
     }
     if (action === "communityList") return { listings: await community.list() };
     if (action === "githubImport") {
@@ -2682,16 +2713,38 @@ export function createSourceLauncher(
       if (action === "communityPreview") {
         await checkListing(await apps.workspace(id));
         const listing = await community.preview(id);
-        return { listing, proposalDigest: (await drafts.snapshot(id, listing)).digest };
+        const { digest: proposalDigest, body } = await drafts.snapshot(id, listing);
+        return {
+          listing,
+          proposalDigest,
+          files: body?.files.map((file) => file.path),
+          ...(await reviewStatus(
+            transport,
+            () => drafts.status(proposalDigest),
+            includeDestination,
+            root,
+            slugify(listing.name),
+            listing.repo,
+          )),
+        };
       }
       if (action === "communityPublish" || action === "communityDraft") {
         if (!owner || owner.isDestroyed()) throw new Error("Open the app to publish.");
         if (!reviewedDigest) throw new Error("Review the listing before submitting.");
         const listing = await community.preview(id);
+        if (!account) throw new Error("Review the Store account again.");
+        await storeAccount(transport, account);
         if (action === "communityDraft")
-          return { receipt: await drafts.submit(id, listing, reviewedDigest) };
-        await drafts.verify(id, listing, reviewedDigest);
-        return { submission: await community.publish(id, slug) };
+          return { receipt: await drafts.submit(id, listing, reviewedDigest, account) };
+        if (!repo || (!listing.repo && !receiptId))
+          throw new Error("Review the GitHub destination again.");
+        await drafts.verify(id, listing, reviewedDigest, receiptId);
+        const destination = listing.repo ?? (await githubDestination(slugify(listing.name), root));
+        if (repo !== destination)
+          throw new Error("The GitHub account changed. Review the listing again.");
+        const submission = await community.publish(id, undefined, { account, repo });
+        if (!listing.repo) await drafts.published(reviewedDigest, submission.repo);
+        return { submission };
       }
       if (action === "communityGenerate")
         return {
@@ -2738,8 +2791,14 @@ export function createSourceLauncher(
     if (action === "localVerify") {
       if (!expectedWorkspace) throw new Error("Missing local app workspace.");
       const localId = await apps.findByWorkspace(expectedWorkspace);
-      if (!localId) throw new Error("No local app matches this workspace.");
-      return { verification: await verifyLocalApp({ apps, id: localId, waitMs }) };
+      if (!localId || (background && id !== localId))
+        throw new Error("No local app matches this workspace.");
+      const verification = await verifyLocalApp({ apps, id: localId, waitMs, background });
+      const caps =
+        background &&
+        verification.previewUrl &&
+        (await apps.capabilities(localId, verification.previewUrl));
+      return { verification, ...(caps && caps.downloads ? { downloads: true } : {}) };
     }
     if (action === "create") return apps.create();
     if (action === "localList") {
@@ -2994,10 +3053,12 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
+              if (background && (action === "editorReview" || action === "editorPreview"))
+                return false;
               approvals.set(plan.appId, setup);
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
-              // A background request is never one the person just made, so it always asks.
+              // Background installs and preparation still require confirmation.
               if (
                 authorized &&
                 !background &&
@@ -3762,8 +3823,10 @@ export function createSourceLauncher(
         return;
       }
       await installer.removeApp(id, async () => {
-        await styles.remove(id);
+        const spec = editorSourceById(id);
+        if (spec) await stockDownloads.remove(spec);
         await editorEditions.remove(id);
+        await styles.remove(id);
       });
     },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {

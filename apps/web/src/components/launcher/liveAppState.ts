@@ -36,6 +36,7 @@ import {
 import { removeCliMods } from "./useLocalApps";
 import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
+import { confirmModPublication } from "./modPublication";
 import { latestSourceTurn, preparedSourceCheckout } from "./sourceTurn";
 import { isPending, reviewedModsForAgent, type ReviewedMod } from "./useReviewedMods";
 
@@ -175,7 +176,11 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       id: row.id,
       title: row.name,
       installed: row.installed,
-      enabled: row.installed,
+      enabled:
+        row.installed &&
+        !row.reopenRequired &&
+        !tab?.pendingMods?.has(row.id) &&
+        !tab?.loadingMods?.has(row.id),
       ...(row.updateAvailable && { updateAvailable: true }),
     })),
     ...runtimeModRows(appId),
@@ -189,7 +194,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       id: mod.id,
       title: mod.name,
       installed: mod.enabled,
-      enabled: mod.enabled,
+      enabled: mod.reopenRequired ? false : (mod.active ?? mod.enabled),
     })),
   ];
   const failed = reviewed.find((row) => row.phase === "failed" && !isPending(row));
@@ -299,6 +304,7 @@ async function setMods(
     );
   const queued: string[] = [];
   const done: string[] = [];
+  const pending: string[] = [];
   const refused: string[] = [];
   for (const id of ids) {
     const runtime = Object.values(runtimeMods).find((mod) => mod.id === id && mod.supports(appId));
@@ -312,13 +318,15 @@ async function setMods(
     ) {
       const outcome = await changeHostMod(appId, id, install);
       if (outcome === "cancelled") return result("failed", "Mod installation cancelled.", current);
-      done.push(id);
+      (outcome === "reload" ? pending : done).push(id);
       continue;
     }
     const row = current.reviewed.find((item) => item.id === id)!;
     if (isPending(row)) refused.push(id);
-    else if (row.installed === install) done.push(id);
-    else if (install && row.disabledReason && !row.canAdapt) refused.push(id);
+    else if (row.installed === install) {
+      const active = current.mods.find((mod) => mod.id === id)?.enabled;
+      (install && !active ? pending : done).push(id);
+    } else if (install && row.disabledReason && !row.canAdapt) refused.push(id);
     else if (install) queued.push(id);
     else {
       await reviewedModsForAgent.remove(id);
@@ -333,6 +341,9 @@ async function setMods(
       ? `Installing ${queued.join(", ")} in the background, like Get in the Store; check app_get_state for progress.`
       : "",
     done.length ? `${install ? "Installed" : "Removed"}: ${done.join(", ")}.` : "",
+    pending.length
+      ? `Saved: ${pending.join(", ")}. The changes are not active yet. Save your work and choose Reopen. Do not repeat the change.`
+      : "",
     refused.length
       ? `Not changed: ${refused.join(", ")} (busy, unavailable here, or the app is not installed).`
       : "",
@@ -413,11 +424,47 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
       current,
       { workspace },
     );
-  showModListing(
+  const turn = latestSourceTurn(appId, workspace, threadId);
+  const checked = await source({
+    action: "modProposal",
+    id: appId,
     workspace,
-    latestSourceTurn(appId, workspace, threadId)?.messageId ?? `publish:${Date.now()}`,
-    appId,
-  );
+    includeDestination: true,
+    ...(turn?.selectedChange ? { selectedChange: turn.selectedChange } : {}),
+  }).catch((error: unknown) => ({
+    problem: error instanceof Error ? error.message : "Check the listing.",
+  }));
+  if ("problem" in checked) return result("needs_listing", checked.problem, current, { workspace });
+  if (!checked.modDraft || !checked.proposalDigest)
+    return result(
+      "needs_listing",
+      "Check the saved change, listing and screenshots locally.",
+      current,
+      { workspace },
+    );
+  showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
+  if (checked.signInRequired) {
+    const service = checked.signInRequired === "store" ? "Agent Native" : "GitHub CLI";
+    return result(
+      "ok",
+      `The listing is ready locally. Tell the person to sign in to ${service} and refresh the listing. No confirmation button is available. Do not sign in, submit or publish for them.`,
+      current,
+      { workspace },
+    );
+  }
+  if (checked.receiptError)
+    return result(
+      "ok",
+      "The listing is ready locally. Review status is unavailable. Tell the person to refresh the listing. No submission is available.",
+      current,
+      { workspace },
+    );
+  if (checked.receipt?.repo && checked.receipt.revision)
+    return result(
+      "ok",
+      "Verified https://github.com/" + checked.receipt.repo + "/tree/" + checked.receipt.revision,
+      current,
+    );
   return result(
     "ok",
     visibleChatEditor() === appId
@@ -476,6 +523,8 @@ async function control(
       ? result("ok", "Removed the selected mods with an-mod.")
       : result("unavailable", "Removal was declined. Do not retry unless asked.");
   }
+  if (input.action === "publish" && input.confirmation !== undefined)
+    return confirmModPublication(context.threadKey, app, input.confirmation);
   const current = await snapshot(app, context.threadId);
   if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
   switch (input.action) {

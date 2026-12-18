@@ -7,6 +7,8 @@ import { editors, useLibrary } from "./library";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
 import { changeHostMod, hostModActions, useHostMods } from "./hostMods";
+import { ModReopenNotice } from "./ModReopenNotice";
+import { removeNativeMod } from "./removalRecovery";
 import { hasSource } from "./sourceClient";
 
 /** Apps whose mods the host keeps as on/off choices: local web apps, developer tools and Plannotator. */
@@ -74,9 +76,9 @@ export function useInstalledHostMods(appIds: readonly string[]) {
   // A refused change re-reads too, so the list shows what the host kept.
   async function remove(appId: string, modId: string) {
     // Native changes already notify the Installed list through native-mods-changed.
-    if (nativeExternalListing(appId)) return changeHostMod(appId, modId, false);
-    await changeHostMod(appId, modId, false).catch(() => undefined);
-    setVersion((value) => value + 1);
+    return removeNativeMod(appId, modId, () => changeHostMod(appId, modId, false)).finally(() => {
+      if (!nativeExternalListing(appId)) setVersion((value) => value + 1);
+    });
   }
 
   const current = !key ? { mods: [], failed: false } : read?.key === key ? read : null;
@@ -89,12 +91,13 @@ export function useInstalledHostMods(appIds: readonly string[]) {
   };
 }
 
-export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
+export function useLocalWebModCards(appId: string, enabled: boolean) {
   const gt = useGT();
   const m = useMessages();
   const { library } = useLibrary();
   const installed = !!library.installed[appId];
-  const { status, error } = useHostMods(appId);
+  const { status, error } = useHostMods(appId, enabled);
+  if (!enabled) return { mods: [], error: "", loading: false, reopenRequired: false };
   const requiresApp = installed ? undefined : editors.find((app) => app.id === appId)?.name;
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
@@ -157,9 +160,20 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     requiresApp,
     ...hostModActions(appId, mod.id),
   }));
+  return {
+    mods,
+    error,
+    loading: !status && !error,
+    reopenRequired: status?.mods.some((mod) => "reopenRequired" in mod && mod.reopenRequired),
+  };
+}
+
+export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
+  const { mods, error, reopenRequired } = useLocalWebModCards(appId, true);
   return (
     <>
       {error && <p role="alert">{error}</p>}
+      {reopenRequired && <ModReopenNotice appId={appId} />}
       <NativeMods appId={appId} mods={mods} />
     </>
   );

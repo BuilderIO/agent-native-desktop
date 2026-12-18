@@ -1,3 +1,4 @@
+import { updateAgent } from "../../../test/modUpdateAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -35,6 +36,7 @@ vi.mock("./library", async () => {
     useLibrary: () => ({
       tabs: [useSyncExternalStore(subscribe, () => host.tab)],
     }),
+    editionTabs: () => [host.tab],
     t3App: { id: "t3" },
     didReloadT3: vi.fn(),
     isLocalBuildId: () => false,
@@ -81,11 +83,21 @@ vi.mock("./sourceClient", () => ({
     if (action === "editorStatus")
       return { editionUrl: url, saved: true, activeVersion: "2", version: "2" };
     if (action === "reviewedUpdate")
-      host.server = host.server.map((row) =>
-        ids?.includes((row as ReviewedMod).id)
-          ? { ...(row as ReviewedMod), updateAvailable: false }
-          : row,
-      );
+      host.server = host.server.map((row) => {
+        const item = row as ReviewedMod;
+        return ids?.includes(item.id)
+          ? {
+              ...item,
+              updateAvailable: false,
+              attempt: {
+                id: "saved-" + item.id,
+                requestedId: item.id,
+                operation: "update",
+                phase: "committed",
+              },
+            }
+          : row;
+      });
     return {
       reviewedStatus: { items: structuredClone(host.server), busy: false, canRetry: false },
     };
@@ -151,6 +163,7 @@ async function updateWhileOpen(id: string) {
 }
 
 it("reloads a clean open Excalidraw onto the saved edition after an in-session Update", async () => {
+  using agent = updateAgent("excalidraw", "excalidraw:clean");
   await using session = await updateWhileOpen("excalidraw:clean");
   const { screen, frame } = session;
   const guest = frame.contentWindow!;
@@ -170,6 +183,7 @@ it("reloads a clean open Excalidraw onto the saved edition after an in-session U
   });
   await act(() => screen.container.querySelector("button")!.click());
   await expect.element(screen.getByRole("button", { name: "Up to date" })).toBeVisible();
+  await vi.waitFor(() => expect(agent.receipts).toEqual(["ok"]));
   await vi.waitFor(() =>
     expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
   );
@@ -187,6 +201,7 @@ it("reloads a clean open Excalidraw onto the saved edition after an in-session U
 });
 
 it("keeps an unsaved Excalidraw drawing and offers Reopen after an in-session Update", async () => {
+  using agent = updateAgent("excalidraw", "excalidraw:dirty");
   await using session = await updateWhileOpen("excalidraw:dirty");
   const { screen, frame } = session;
   const guest = frame.contentWindow!;
@@ -198,6 +213,7 @@ it("keeps an unsaved Excalidraw drawing and offers Reopen after an in-session Up
   frame.addEventListener("load", loaded);
   await act(() => screen.container.querySelector("button")!.click());
   await expect.element(screen.getByRole("button", { name: "Up to date" })).toBeVisible();
+  await vi.waitFor(() => expect(agent.receipts).toEqual(["ok"]));
   await vi.waitFor(() =>
     expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
   );

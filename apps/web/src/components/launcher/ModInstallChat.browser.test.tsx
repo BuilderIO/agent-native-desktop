@@ -27,8 +27,9 @@ import {
 } from "./library";
 
 const agent = vi.hoisted(() => {
-  vi.stubGlobal("launcherPackages", { remove: vi.fn().mockResolvedValue(undefined) });
-  return { connected: false };
+  const remove = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("launcherPackages", { remove });
+  return { connected: false, remove };
 });
 vi.mock("~/state/environments", async (original) => ({
   ...(await original<typeof import("~/state/environments")>()),
@@ -99,6 +100,7 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
     const draft = { ...thread, threadId: ThreadId.make("new-chat") };
     const drafts = useComposerDraftStore.getState();
     const claimed: string[] = [];
+    const success = outcome !== "stopped" && outcome !== "dismiss";
     const connecting =
       outcome === "dismiss" || outcome === "reconnect" || outcome === "cancel-first";
     agent.connected = !connecting;
@@ -121,7 +123,12 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       expect((await claimModTool(ref, input))?.status).toBe("unavailable");
     });
     const app = editors.find((a) => a.id === "excalidraw")!;
-    expect(isAppInstalled(app.id)).toBe(false);
+    const expectMembership = (installed: boolean) => {
+      expect(isAppInstalled(app.id)).toBe(installed);
+      const saved = JSON.parse(localStorage.getItem("agent-native:launcher-library:v1") ?? "{}");
+      expect(!!saved.installed?.[app.id]).toBe(installed);
+    };
+    expectMembership(false);
     const build = Promise.withResolvers<{ editionUrl: string } | { setupIssue: string }>();
     const names = ["Code window", "Fixed Dark Mode", "Present frames"];
     const installed: string[] = [];
@@ -191,7 +198,8 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
           : { setupIssue: "cancelled" },
       );
       await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(false));
-      const success = outcome !== "stopped" && outcome !== "dismiss";
+      expectMembership(success);
+      expect(agent.remove).not.toHaveBeenCalled();
       const expected = names.map((_, i) => app.id + ":" + outcome + i);
       if (outcome === "cancel-first") expected.shift();
       expect(installed).toEqual(success ? expected : []);
@@ -200,7 +208,11 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
         expect(createThread).toHaveBeenCalledOnce();
         expect(sendTurn).toHaveBeenCalledTimes(expected.length + (connecting ? 0 : 1));
       }
-      if (outcome === "dismiss") expect(sendTurn).not.toHaveBeenCalled();
+      if (outcome === "dismiss") {
+        expect(claimed).toEqual([]);
+        expect(sendTurn).not.toHaveBeenCalled();
+        expect(source.mock.calls.some(([r]) => r.action === "editorInstall")).toBe(false);
+      }
       expect(drafts.getComposerDraft(draft)?.prompt).toBe("Keep my draft");
       expect(getModBatch(app.id)?.items.map((row) => row.state)).toEqual(
         names.map((_, i) =>
@@ -213,7 +225,13 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       closeConnectAi();
       build.resolve({ setupIssue: "cancelled" });
       setEditor(null);
-      expect(await removeEditor(app)).toBe(true);
+      if (success) {
+        expect(await removeEditor(app)).toBe(true);
+        expect(agent.remove).toHaveBeenCalledExactlyOnceWith(app.id);
+      } else {
+        expect(agent.remove).not.toHaveBeenCalled();
+      }
+      expectMembership(false);
     }
   },
 );

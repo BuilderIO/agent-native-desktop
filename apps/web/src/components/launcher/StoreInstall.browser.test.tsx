@@ -311,9 +311,16 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     await open.click();
     await expect.element(screen.getByText("Local app", { exact: true })).toBeVisible();
     await expect.element(open).toBeVisible();
-    await act(() => closeEditor(app.id));
     await expect.element(hosted).not.toBeInTheDocument();
     await expect.element(open).toBeVisible();
+    remove.mockRejectedValueOnce(new Error("Finish editing before uninstalling."));
+    confirmRemoval.mockResolvedValueOnce(true);
+    await screen.getByRole("button", { name: "Uninstall" }).click();
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(app.id));
+    await expect.element(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+    expect(installedIds()).toContain(app.id);
+    expect(activeEditor()).toBe(app.id);
+
     confirmRemoval.mockResolvedValueOnce(true);
     await screen.getByRole("button", { name: "Uninstall" }).click();
     expect(confirmRemoval).toHaveBeenCalledWith(
@@ -322,7 +329,21 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     );
     await expect.element(screen.getByRole("button", { name: "Uninstall" })).not.toBeInTheDocument();
     expect(ensure).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(installedIds()).not.toContain(app.id);
+    expect(activeEditor()).not.toBe(app.id);
+    await expect.element(get).toBeVisible();
+    source.mockImplementation(async ({ action }) =>
+      action === "editorInstall"
+        ? { editionUrl: "t3code://excalidraw.artcraft.invalid/", activeVersion: "0.18.1" }
+        : { apps: [] },
+    );
+    await get.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(installedIds()).toContain(app.id);
+    expect(
+      source.mock.calls.filter(([request]) => request.action === "editorInstall"),
+    ).toHaveLength(2);
     expect(
       source.mock.calls.every(
         ([request]) =>
@@ -1565,5 +1586,36 @@ it("manages an installed mod in the Store and returns to the same search", async
     await userEvent.keyboard("{Escape}");
   } finally {
     source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it("delivers a palette Get once to the matching Store row and never runs a search link", async () => {
+  const { requestStoreGet } = await import("./storeGet");
+  const app = editors.find((entry) => entry.id === "figcraft")!;
+  const before = ensure.mock.calls.length;
+  ensure.mockResolvedValueOnce({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  try {
+    requestStoreDetail({ tab: "apps", query: "FigCraft", filter: null });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Get FigCraft" }).first())
+      .toBeVisible();
+    expect(ensure.mock.calls.length).toBe(before);
+    await act(() => requestStoreGet("apps", "FigCraft", app.id));
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(ensure.mock.calls.length).toBe(before + 1);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
   }
 });

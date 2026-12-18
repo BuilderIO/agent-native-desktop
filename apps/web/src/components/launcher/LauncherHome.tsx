@@ -1,3 +1,11 @@
+import { StoreGet, storeGetForVisit } from "./storeGet";
+import {
+  appKey as key,
+  appLabel as label,
+  useDescribeApp,
+  useWorkspaceSubtitle,
+  rankListingMods,
+} from "./storeCatalogSearch";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
@@ -17,13 +25,9 @@ import {
   resolveWorkspaceApps,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import {
-  isDeveloperToolApp,
-  localWebModListings,
-  hasLocalWebListings,
-} from "./developerToolsCatalog";
+import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -48,7 +52,7 @@ import {
 import { BackgroundChat } from "./BackgroundChat";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { useLocalApps } from "./useLocalApps";
-import { hasWorkspaceDetail, useWorkspaceSubtitle, WorkspaceAppDetail } from "./WorkspaceAppDetail";
+import { hasWorkspaceDetail, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { cn } from "~/lib/utils";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Spinner } from "../ui/spinner";
@@ -83,12 +87,12 @@ import {
 } from "./FeaturedRail";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { sidebarListing } from "./SidebarModCard";
-import { featuredMods } from "./storeModPromos";
+import { featuredMods, inlineModIds } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
 import { mixCraft, splitHighlights } from "./storeMix";
 import { storeCollections, storeId } from "./storeCollections";
-import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
+import { compactAppName } from "@agent-native/shell/appNames";
 import { storePalettes, type StorePalette } from "./storePalette";
 import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
@@ -97,13 +101,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import {
-  BuiltInMods,
-  rankListingMods,
-  rankStarterMods,
-  StoreListings,
-  StoreMods,
-} from "./StoreMods";
+import { BuiltInMods, rankStarterMods, StoreListings, StoreMods } from "./StoreMods";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import { ModCollection } from "./ModCard";
 import { InstalledMods } from "../mods/ModsPage";
@@ -145,7 +143,6 @@ import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { nativeExternalListing } from "./nativeExternalClient";
-const publisher = "ArtCraft";
 
 type Props = {
   readonly initialPage?: import("./library").LauncherPage;
@@ -178,8 +175,6 @@ function storeCatalog(environment: string | null, entries: Props["entries"]) {
       .sort(),
   ]);
 }
-const key = (app: App) => ("appId" in app ? app.profileId : app.id);
-const label = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name);
 const stars = (app: App) => starCount("appId" in app ? undefined : app) ?? -1;
 const promoted: ReadonlySet<string> = new Set(emptyDiscoverIds);
 const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].indexOf(app.appId);
@@ -681,6 +676,9 @@ function Detail({
     </div>
   );
 }
+
+const preferredHighlights = new Set(["zen", "zed"]);
+
 function categoryHighlights(
   groups: ReturnType<typeof storeCollections>,
   picks: readonly App[],
@@ -689,9 +687,10 @@ function categoryHighlights(
   const featuredColors = storePalettes(picks.map((app) => storeId(app)!));
   let previous = featuredColors;
   const categories = [];
+  const priority = (app: App) => Number(preferredHighlights.has(storeId(app) ?? ""));
   for (const group of groups) {
     const { highlights, rows } = splitHighlights(
-      shuffle(group.items),
+      shuffle(group.items).toSorted((a, b) => priority(b) - priority(a)),
       (app) => storeId(app) ?? "",
       (app) => {
         const id = storeId(app);
@@ -794,6 +793,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .filter(isLauncherApp)
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const builtin = owned.filter(storeListed);
+  const [get] = useState(() => storeGetForVisit(requestedDetail));
   const [destination] = useState(() => storeDestination(requestedDetail));
   const [mod, setMod] = useState(destination.modId);
   const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
@@ -937,40 +937,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .trim()
     .toLowerCase()
     .replace(/^agent native /, "agent-native ");
-  function describeApp(app: App) {
-    const name = label(app);
-    if ("appId" in app)
-      return {
-        name,
-        id: isWorkspaceApp(app) ? app.catalogId : undefined,
-        text: [
-          app.displayName,
-          app.catalogId === "design" ? "design" : "",
-          app.workspaceName,
-          app.description,
-          subtitle(app),
-        ].join(" "),
-      };
-    const id = isLocalApp(app) ? undefined : app.id;
-    const mods = (
-      id && !canImportEditor(app) && hasLocalWebListings(id)
-        ? localWebModListings.filter((mod) => mod.appId === id)
-        : (id && nativeExternalListing(id)?.mods) || []
-    ).map((mod) => resolveMessage(mod.name));
-    return {
-      id,
-      name,
-      mods,
-      text: [
-        app.summary,
-        app.category,
-        repo(app),
-        artcraftCatalog.includes(app) ? publisher : "",
-        ...mods,
-      ].join(" "),
-    };
-  }
-
+  const describeApp = useDescribeApp();
   const installed = editors.filter((a) => library.installed[a.id]);
   const inMyApps = (app: ShellAppEntry) => library.installedProfiles.includes(app.profileId);
   const mine: App[] = [...localApps, ...installed, ...owned.filter(inMyApps)];
@@ -1440,11 +1407,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     modPicks.map((mod) => mod.id),
     lastColors,
   );
-  function modPromo(mod: (typeof modPromos)[number], index: number) {
+  function modPromo(mod: (typeof modPromos)[number], palette: StorePalette | undefined) {
     return (
       <PromoCard
         key={mod.key}
-        palette={modColors[index]}
+        palette={palette}
         modBadge={modAppBadge(mod.appId)}
         id={mod.id}
         name={mod.name}
@@ -1455,6 +1422,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         onSelect={(trigger) => viewMod(mod, trigger)}
       />
     );
+  }
+  const modHighlights = (
+    <HighlightGrid>{modPicks.map((mod, i) => modPromo(mod, modColors[i]))}</HighlightGrid>
+  );
+  const spotlights = new Map<string, (palette: StorePalette) => ReactNode>();
+  if (tab === "mods" && !query) {
+    for (const id of inlineModIds) {
+      const mod = modRows.find((entry) => entry.id === id);
+      if (mod) spotlights.set(mod.listingId, (palette) => modPromo(mod, palette));
+    }
   }
   const featured = picks.length ? (
     <FeaturedRail>
@@ -1727,13 +1704,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <StoreMods
                 empty={elsewhere === "apps" ? crossTab : !modCount ? emptySearch : null}
                 onManage={manageMods}
+                spotlights={spotlights}
                 highlighted={query ? [] : modPicks.map((mod) => mod.listingId)}
                 query={query}
                 header={
                   !query && modPicks.length ? (
-                    <section aria-label={gt("Featured")}>
-                      <HighlightGrid>{modPicks.map(modPromo)}</HighlightGrid>
-                    </section>
+                    <section aria-label={gt("Featured")}>{modHighlights}</section>
                   ) : null
                 }
               >
@@ -1868,7 +1844,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       >
                         {gt("Popular mods")}
                       </Title>
-                      <HighlightGrid>{modPicks.map(modPromo)}</HighlightGrid>
+                      {modHighlights}
                       {modRows.length ? (
                         <DiscoverGrid label={gt("Popular mods")}>
                           {modRows.map((mod) => (
@@ -2003,7 +1979,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           : null
       }
     >
-      {content}
+      <StoreGet
+        value={
+          inStore && search === destination.query && tab === destination.tab && !showingDetail
+            ? get
+            : undefined
+        }
+      >
+        {content}
+      </StoreGet>
     </StoreShare>
   );
 }

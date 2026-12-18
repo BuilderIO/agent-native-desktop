@@ -240,6 +240,7 @@ it.each(["t3", "excalidraw"])(
     expect(build).toHaveBeenCalledWith(id, workspace, "edited", "edit");
     done.resolve({ applied: true, changeId: "change", owner: "edit" });
     await expect.element(screen.getByText("Installed")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Publish mod" })).toBeVisible();
     await screen.rerender(view("other", finished("other")));
     await screen.rerender(view("edit", finished("edit")));
     await expect.element(screen.getByText("Installed")).toBeVisible();

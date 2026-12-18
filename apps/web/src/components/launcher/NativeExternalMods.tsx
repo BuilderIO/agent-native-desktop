@@ -12,8 +12,11 @@ import {
   nativeExternalListing,
   nativeExternalPrepareEdit,
   nativeExternalRollbackEdit,
+  nativeExternalStatus,
   type NativeExternalAppId,
+  type NativeExternalAppStatus,
 } from "./nativeExternalClient";
+import { restoreReport, useRestoreRecovery } from "./RestoreRecovery";
 import { useSourceChat } from "./useSourceChat";
 
 export function NativeExternalDetailMods({
@@ -32,6 +35,7 @@ export function NativeExternalDetailMods({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const listing = nativeExternalListing(appId);
+  const { chat, recover } = useRestoreRecovery({ appId, modId: "native-profile" });
 
   const router = useRouter();
   async function prepareCustomization() {
@@ -78,38 +82,67 @@ export function NativeExternalDetailMods({
       });
   }
 
-  function rollbackPromptEdits() {
-    if (busyEdit) return;
+  async function rollbackPromptEdits() {
+    if (busyEdit || state?.id !== appId || !state.canRollbackEdit) return;
     setBusyEdit("rollback");
     setError("");
     setNotice("");
-    void Promise.resolve(
+    const confirmed = await Promise.resolve(
       requestConfirmDialog(
         gt("Restore your previous isolated {name} profile files? Starter mods stay as toggled.", {
           name: appName,
         }),
       ),
-    )
-      .then((confirmed) => {
-        if (confirmed !== true) return;
-        return nativeExternalRollbackEdit(appId).then((next) => {
-          setState(next);
-          setNotice(gt("Restored previous {name} profile files.", { name: appName }));
-        });
-      })
-      .then(
-        () => undefined,
-        (cause: unknown) => {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : gt("Could not restore {name} profile files.", { name: appName }),
+    ).catch(() => false);
+    if (confirmed !== true) {
+      setBusyEdit(null);
+      return;
+    }
+    const reply = await nativeExternalRollbackEdit(appId, state.profileEditId).catch(
+      () => undefined,
+    );
+    const read = async () => {
+      const current = await nativeExternalStatus(appId);
+      if (current.id !== appId || current.editableWorkspace !== state.editableWorkspace) {
+        throw new Error("Profile changed.");
+      }
+      return current;
+    };
+    const verified = (current: NativeExternalAppStatus) =>
+      current.canRollbackEdit === false &&
+      current.mods.length === state.mods.length &&
+      state.mods.every((mod) =>
+        current.mods.some((item) => item.id === mod.id && item.enabled === mod.enabled),
+      ) &&
+      (state.profileEditId
+        ? current.restoredEditId === state.profileEditId
+        : reply?.id === appId && reply.canRollbackEdit === false);
+    let current = reply && (await read().catch(() => undefined));
+    if (!current || !verified(current)) {
+      const recovered = await recover(gt("Check a profile restore"), read, (value) => {
+        if (verified(value))
+          return restoreReport(
+            "ok",
+            "The isolated profile was restored and starter mods are unchanged.",
           );
-        },
-      )
-      .finally(() => {
-        setBusyEdit(null);
+        return restoreReport(
+          "failed",
+          value.canRollbackEdit && value.profileEditId === state.profileEditId
+            ? value.running
+              ? "The isolated app is running and the backup is still available. Preserve the backup. Do not quit the app or repeat the restore."
+              : "The backup is still available. Preserve both versions and check the isolated profile before asking for new consent."
+            : "The original backup is unavailable or changed. Restore is unverified. Do not overwrite the current profile or change starter mods.",
+        );
       });
+      current = recovered ?? current;
+    }
+    if (current) setState(current);
+    if (current && verified(current)) {
+      setNotice(gt("Restored previous {name} profile files.", { name: appName }));
+    } else {
+      setError(gt("Could not verify the restored profile."));
+    }
+    setBusyEdit(null);
   }
 
   const copyById = new Map(listing?.mods.map((mod) => [mod.id, mod]) ?? []);
@@ -166,8 +199,14 @@ export function NativeExternalDetailMods({
               <MessageSquareIcon className="size-3.5" />
               {busyEdit === "edit" ? gt("Opening chat…") : gt("Customize with a prompt")}
             </Button>
+            {chat}
             {state?.canRollbackEdit ? (
-              <Button size="sm" variant="ghost" disabled={!!busyEdit} onClick={rollbackPromptEdits}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!!busyEdit}
+                onClick={() => void rollbackPromptEdits()}
+              >
                 <RotateCcwIcon className="size-3.5" />
                 {busyEdit === "rollback" ? gt("Restoring…") : gt("Undo prompt edits")}
               </Button>

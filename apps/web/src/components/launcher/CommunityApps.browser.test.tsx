@@ -7,11 +7,13 @@ import { claimModTool } from "./modInstall";
 import { ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { appControl } from "./liveAppState";
+import type { publicationTurn } from "./publicationChat";
 import { ModCollection } from "./ModCard";
 import { ReviewMod, CommunityMods } from "./CommunityMods";
 import "~/index.css";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { StrictMode } from "react";
 import { RegistryContext } from "@effect/atom-react";
@@ -28,7 +30,8 @@ import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
 import { completeConnectAi, readConnectAi, closeConnectAi } from "~/lib/connectAi";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { activeEditor, selectLauncherPage, closeEditor } from "./library";
+import { activeEditor, selectLauncherPage, closeEditor, requestStoreDetail } from "./library";
+import { requestStoreGet } from "./storeGet";
 import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
@@ -37,6 +40,7 @@ import second from "./gallery/figcraft-2.webp";
 vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { macToolsSupported: false });
 });
+const destination = { account: "d".repeat(64), name: "Designer" };
 const background = vi.hoisted(() => vi.fn());
 vi.mock("./backgroundAction", async (original) => ({
   ...(await original<typeof import("./backgroundAction")>()),
@@ -48,6 +52,29 @@ const { source, nav } = vi.hoisted(() => ({
   nav: vi.fn(),
 }));
 vi.unstubAllGlobals();
+vi.mock("./publicationChat", () => ({
+  publicationTurn: (async (id, _workspace, button, _title, instructions, register) => {
+    const threadKey = "local:publisher";
+    const confirmation = "clicked";
+    const invoke = (app: string, key: string) =>
+      appControl(
+        { action: "publish", app, confirmation },
+        { threadKey: key, threadId: "publisher", installReviewed: vi.fn() },
+      );
+    expect(instructions(confirmation)).toContain("app_open_publish_mod");
+    const release = register!(threadKey, confirmation, () => button.isConnected);
+    try {
+      expect((await invoke(id, "local:other")).status).toBe("unavailable");
+      expect((await invoke("other", threadKey)).status).toBe("unavailable");
+      const result = invoke(id, threadKey);
+      expect((await invoke(id, threadKey)).status).toBe("unavailable");
+      expect((await result).status).toBe("ok");
+      return "completed";
+    } finally {
+      release();
+    }
+  }) satisfies typeof publicationTurn,
+}));
 vi.mock("./library", async (original) => ({
   ...(await original<typeof import("./library")>()),
   acquireForMod: async () => true,
@@ -91,9 +118,11 @@ vi.mock("./modAppChat", async (original) => ({
 vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
 let number = 0;
 let currentConfig: unknown;
-function account() {
+function setupAccount() {
+  // Reconnecting updates the same fixture within a test.
+  if (currentConfig) return;
   const read = appAtomRegistry.get.bind(appAtomRegistry);
-  vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => {
+  const account = vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => {
     if (atom === primaryEnvironmentIdAtom) return "local";
     if (atom === environmentServerConfigsAtom) return new Map([["local", currentConfig]]);
     return read(atom);
@@ -103,11 +132,10 @@ function account() {
     threadId: ThreadId.make("import-" + ++number),
   }));
   send.mockClear();
-  return {
-    [Symbol.dispose]() {
-      vi.restoreAllMocks();
-    },
-  };
+  onTestFinished(() => {
+    account.mockRestore();
+    currentConfig = undefined;
+  });
 }
 const listing = {
   name: "Studio",
@@ -125,9 +153,15 @@ function setup(
   additional: "chatgpt" | { work: "ready" | "empty" | "legacy" } | null = null,
   provider = { instanceId: "claude", driver: "claudeAgent", displayName: "Claude" },
 ) {
+  setupAccount();
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "communityList") return { listings: [listing] };
-    if (action === "communityPreview") return { listing, proposalDigest: "b".repeat(64) };
+    if (action === "communityPreview")
+      return {
+        listing,
+        destination: { ...destination, repo: listing.repo },
+        proposalDigest: "b".repeat(64),
+      };
     if (action === "communityPublish")
       return { submission: { repo: listing.repo, status: "pending" } };
     if (action === "githubImport")
@@ -229,7 +263,6 @@ function Store() {
 }
 it("only opens the latest chat import when two requests name the same repository", async () => {
   using _bridge = stubGlobal("desktopBridge", {});
-  using _account = account();
   const start = setup();
   nav.mockClear();
   broker.respond.mockClear();
@@ -301,7 +334,6 @@ it("only opens the latest chat import when two requests name the same repository
 });
 
 it("offers a GitHub import for an unmatched app and keeps a pasted repository URL", async () => {
-  using _account = account();
   setup("claude-opus-5-5");
   await page.viewport(1120, 740);
   await using screen = await render(<Store />);
@@ -335,7 +367,6 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
 });
 
 it("puts Import mod in the Mods tab and keeps a pasted mod link", async () => {
-  using _account = account();
   setup("claude-opus-5-5");
   await page.viewport(1120, 740);
   await using screen = await render(<Store />);
@@ -360,7 +391,6 @@ it("puts Import mod in the Mods tab and keeps a pasted mod link", async () => {
 });
 
 it("keeps the URL but withdraws the import when account setup is dismissed", async () => {
-  using _account = account();
   setup(null);
   await using screen = await render(<Store />);
   await screen.getByRole("button", { name: "Import", exact: true }).click();
@@ -378,7 +408,6 @@ it("keeps the URL but withdraws the import when account setup is dismissed", asy
 });
 
 it("continues GitHub import with a newly connected Claude without requiring Sonnet", async () => {
-  using _account = account();
   setup(null);
   await using screen = await render(<Store />);
   try {
@@ -415,7 +444,6 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
 it.each(["ready", "empty", "legacy"] as const)(
   "keeps the second Claude account from Connect AI with %s models",
   async (work) => {
-    using _account = account();
     setup(null);
     await using screen = await render(<Store />);
     try {
@@ -457,7 +485,6 @@ it.each(["ready", "empty", "legacy"] as const)(
 it.each(["My Apps", "Store"])(
   "imports from %s through the shared GitHub dialog",
   async (destination) => {
-    using _account = account();
     const start = setup();
     nav.mockClear();
     await page.viewport(1120, 780);
@@ -548,7 +575,6 @@ it.each(["My Apps", "Store"])(
   },
 );
 it("keeps an upstream update in its background conversation while staging the exact revision", async () => {
-  using _account = account();
   setup();
   nav.mockClear();
   let staged = false;
@@ -608,7 +634,6 @@ it("keeps an upstream update in its background conversation while staging the ex
   }
 });
 it("installs the reviewed revision from Community", async () => {
-  using _account = account();
   setup();
   await using screen = await render(<Store />);
   try {
@@ -627,7 +652,6 @@ it("installs the reviewed revision from Community", async () => {
   }
 });
 it("offers generation for a missing listing and distinguishes a malformed listing on refresh", async () => {
-  using _account = account();
   setup();
   const prefix = "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: ";
   source
@@ -661,7 +685,6 @@ it.each([
   "This project appears to require a native desktop app. Use the project's installer or choose a repository that builds a static web app.",
   "GitHub couldn't find this revision. Check the commit or default branch and try again.",
 ])("keeps the import recovery step in the dialog and chat for %s", async (detail) => {
-  using _account = account();
   const start = setup();
   const onSettled = vi.fn();
   source.mockRejectedValueOnce(
@@ -683,7 +706,6 @@ it.each([
 });
 
 it("reports a provider-neutral connection prompt for a chat import without an account", async () => {
-  using _account = account();
   setup(null);
   const onSettled = vi.fn();
   await using _screen = await render(
@@ -701,7 +723,6 @@ it("reports a provider-neutral connection prompt for a chat import without an ac
 });
 
 it("submits only on explicit confirmation and shows pending review", async () => {
-  using _account = account();
   setup();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -735,7 +756,7 @@ it("shows both public listing screenshots and explains who receives them before 
       extras: { icon: "🎯" },
     },
   };
-  source.mockReset().mockResolvedValue({ modDraft, proposalDigest: "a".repeat(64) });
+  source.mockReset().mockResolvedValue({ modDraft, destination, proposalDigest: "a".repeat(64) });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ReviewMod id="figcraft" workspace="/local/studio" />
@@ -760,6 +781,7 @@ it("shows both public listing screenshots and explains who receives them before 
     .toBeVisible();
   expect(source).toHaveBeenCalledExactlyOnceWith({
     action: "modProposal",
+    includeDestination: true,
     id: "figcraft",
     workspace: "/local/studio",
   });
@@ -820,7 +842,7 @@ it("requires review of the selected change and shows a blocked submission", asyn
   };
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: "a".repeat(64) })
+    .mockResolvedValueOnce({ modDraft, destination, proposalDigest: "a".repeat(64) })
     .mockResolvedValueOnce({
       receipt: { id: "one", status: "blocked", reason: "Remove private content." },
     });
@@ -836,8 +858,10 @@ it("requires review of the selected change and shows a blocked submission", asyn
   expect(source).toHaveBeenCalledTimes(1);
   expect(page.getByRole("button", { name: "Share with team" }).query()).toBeNull();
   await submit.click();
+  await expect.element(page.getByText(/Remove private content/)).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modSubmit",
+    account: destination.account,
     id: "figcraft",
     workspace: "/local/studio",
     reviewedDigest: "a".repeat(64),
@@ -880,8 +904,8 @@ it("saves local details, then submits exactly the updated mod once for private r
   const reviewedDigest = "b".repeat(64);
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: "a".repeat(64) })
-    .mockResolvedValueOnce({ modDraft: revised, proposalDigest: reviewedDigest })
+    .mockResolvedValueOnce({ modDraft, destination, proposalDigest: "a".repeat(64) })
+    .mockResolvedValueOnce({ modDraft: revised, destination, proposalDigest: reviewedDigest })
     .mockResolvedValueOnce({ receipt: { id: "review-001", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -898,6 +922,7 @@ it("saves local details, then submits exactly the updated mod once for private r
   await expect.element(screen.getByText(listingEdit.title)).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modProposal",
+    includeDestination: true,
     id: "posthog",
     workspace,
     reviewedDigest: "a".repeat(64),
@@ -908,6 +933,7 @@ it("saves local details, then submits exactly the updated mod once for private r
   expect(source).toHaveBeenCalledTimes(3);
   expect(source).toHaveBeenLastCalledWith({
     action: "modSubmit",
+    account: destination.account,
     id: "posthog",
     workspace,
     reviewedDigest,
@@ -940,6 +966,21 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
       receipt: { id: "one", status: "approved", repo: listing.repo, revision: listing.revision },
     })
     .mockResolvedValueOnce({ receipt: { id: "one", status: "withdrawn" } })
+    .mockResolvedValueOnce({
+      modDraft: {
+        mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+        listing: {
+          title: "Focus mode",
+          summary: "Keep the current panel in view.",
+          screenshots: listing.tiles,
+          extras: { icon: "🎯" },
+        },
+      },
+      proposalDigest: digest,
+      destination,
+      receipt: { id: "one", status: "withdrawn" },
+    })
+
     .mockResolvedValueOnce({ receipt: { id: "two", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -962,7 +1003,7 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   await withdraw.click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect.element(screen.getByText("Withdrawn")).toBeVisible();
-  expect(source).toHaveBeenLastCalledWith({
+  expect(source).toHaveBeenCalledWith({
     action: "modWithdraw",
     reviewedDigest: digest,
     receiptId: "one",
@@ -988,9 +1029,20 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
     .mockResolvedValueOnce({
       listing: { ...listing, repo: undefined, revision: undefined },
       proposalDigest: "c".repeat(64),
+      destination,
     })
     .mockResolvedValueOnce({ receipt: { id: "one", status: "pending" } })
-    .mockResolvedValueOnce({ receipt: { id: "one", status: "approved" } })
+    .mockResolvedValueOnce({
+      listing: { ...listing, repo: undefined, revision: undefined },
+      proposalDigest: "c".repeat(64),
+      receipt: { id: "one", status: "pending" },
+    })
+    .mockResolvedValueOnce({
+      listing: { ...listing, repo: undefined, revision: undefined },
+      proposalDigest: "c".repeat(64),
+      destination: { ...destination, repo: "example/studio" },
+      receipt: { id: "one", status: "approved" },
+    })
     .mockResolvedValueOnce({ submission: { repo: "example/studio", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -1005,9 +1057,22 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   expect(source).toHaveBeenLastCalledWith({
     id: "studio",
     action: "communityDraft",
+    account: destination.account,
     reviewedDigest: "c".repeat(64),
   });
   await screen.getByRole("button", { name: "Check review status" }).click();
+  await screen.getByRole("button", { name: "Check review status" }).click();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "communityPreview",
+    id: "studio",
+    includeDestination: true,
+  });
+  expect(
+    source.mock.calls.filter(([request]) => request.action === "communityPreview"),
+  ).toHaveLength(3);
+  expect(source.mock.calls.filter(([request]) => request.action === "communityDraft")).toHaveLength(
+    1,
+  );
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   await expect.element(screen.getByText(/stay public if you withdraw/)).toBeVisible();
   await screen.getByRole("button", { name: "Publish on GitHub" }).click();
@@ -1020,7 +1085,6 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
 });
 
 it("gets a catalog repository with a connected Builder.io account without asking for a URL", async () => {
-  using _account = account();
   const start = setup("builder/test-model", null, {
     instanceId: "builder",
     driver: "pi",
@@ -1061,7 +1125,6 @@ it.each([
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
   async (name, repo, localMod) => {
-    using _account = account();
     const start = setup();
     await using screen = await render(<Store />);
     const search = screen.getByRole("searchbox", { name: "Search" });
@@ -1101,7 +1164,12 @@ it("requires a separate public action for approved mods and links the pinned sou
   const github = { repo: "designer/focus", revision: listing.revision };
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: digest, receipt })
+    .mockResolvedValueOnce({
+      modDraft,
+      proposalDigest: digest,
+      receipt,
+      destination: { ...destination, repo: github.repo },
+    })
     .mockResolvedValueOnce({ receipt: { ...receipt, ...github } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -1111,6 +1179,7 @@ it("requires a separate public action for approved mods and links the pinned sou
   const publish = page.getByRole("button", { name: "Publish on GitHub" });
   await expect.element(publish).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
+  await expect.element(page.getByText("github.com/designer/focus")).toBeVisible();
   await expect.element(page.getByText(/mod, listing and screenshots go public/)).toBeVisible();
   const files = page.getByRole("button", { name: "View files" });
   files.element().focus();
@@ -1123,8 +1192,12 @@ it("requires a separate public action for approved mods and links the pinned sou
   await expect.element(files).toHaveFocus();
   expect(source).toHaveBeenCalledTimes(1);
   await publish.click();
+  await expect.element(page.getByRole("link", { name: /View source on GitHub/ })).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modPublish",
+    account: destination.account,
+    receiptId: receipt.id,
+    repo: github.repo,
     id: "figcraft",
     workspace: "/saved",
     reviewedDigest: digest,
@@ -1157,7 +1230,6 @@ it("requires a separate public action for approved mods and links the pinned sou
 });
 
 it("keeps failed Community search retryable and shows the empty state only for no matches", async () => {
-  using _account = account();
   setup();
   const directory = Promise.withResolvers<void>();
   let offline = true;
@@ -1219,7 +1291,6 @@ it("keeps failed Community search retryable and shows the empty state only for n
 });
 
 it("offers Get only for eligible Community mods and ignores a late result after leaving", async () => {
-  using _account = account();
   setup();
   const ready = Promise.withResolvers<{ patch: string; item: { name: string } }>();
   const entry = {
@@ -1290,7 +1361,6 @@ it("offers Get only for eligible Community mods and ignores a late result after 
 });
 
 it("retries an offline Community mod directory without losing the search or showing a late error", async () => {
-  using _account = account();
   setup();
   const pending = Promise.withResolvers<never>();
   const entry = {
@@ -1331,8 +1401,35 @@ it("retries an offline Community mod directory without losing the search or show
     .not.toBeInTheDocument();
 });
 
+it("sends only the selected community mod to the install chat when titles match", async () => {
+  setup();
+  const title = "Compact inbox";
+  const publicMods = ["first", "second"].map((digest) => ({
+    digest,
+    repo: "example/" + digest,
+    revision: listing.revision,
+    listing: { title, summary: "Shorten labels", screenshots: [], extras: {} },
+    mod: { app: "t3", base: t3Guest.revision, name: title, patch: digest },
+  }));
+  source
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === "modDirectory" ? { publicMods } : { apps: [] },
+    );
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => requestStoreDetail(null));
+  requestStoreGet("mods", title, "community:second");
+  await using screen = await render(<Store />);
+  const applications = () =>
+    source.mock.calls.map(([request]) => request).filter((request) => request.action === "apply");
+  await vi.waitFor(() =>
+    expect(applications()).toEqual([{ action: "apply", reviewedDigest: "second" }]),
+  );
+  await expect.element(screen.getByRole("button", { name: "Get Compact inbox" })).toHaveLength(2);
+  expect(applications()).toHaveLength(1);
+});
+
 it("rechecks the displayed T3 listing and opens only a current revision for review", async () => {
-  using _account = account();
   setup();
   const entry = {
     digest: "inbox",
@@ -1372,7 +1469,6 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
 });
 
 it("keeps the offline retry button in view when another request fails", async () => {
-  using _account = account();
   setup();
   const retry = Promise.withResolvers<never>();
   let retrying = false;
@@ -1403,7 +1499,6 @@ it("keeps the offline retry button in view when another request fails", async ()
 });
 
 it("routes a known desktop repository to the supported installer instead of cloning a web approximation", async () => {
-  using _account = account();
   const start = setup();
   await using screen = await render(<Store />);
   await screen.getByRole("button", { name: "Import", exact: true }).click();

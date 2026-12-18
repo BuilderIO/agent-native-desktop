@@ -1,9 +1,9 @@
 diff --git a/crates/ui-egui/src/focus_peaking.rs b/crates/ui-egui/src/focus_peaking.rs
 new file mode 100644
-index 000000000..0ea27e9d5
+index 000000000..0c834fd77
 --- /dev/null
 +++ b/crates/ui-egui/src/focus_peaking.rs
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,315 @@
 +//! Focus peaking: View ▸ Loupe Overlay ▸ Focus Peaking marks, on the photo the loupe shows, where
 +//! its fine detail is sharp. It reads the pixels of the loupe's render, never the photo, the
 +//! catalog or the develop settings, so nothing is saved and an export is untouched.
@@ -20,14 +20,19 @@ index 000000000..0ea27e9d5
 +use crate::render::Slot;
 +use crate::theme::Tokens;
 +
-+/// The share of the frame the strongest edges may fill: what stands out in this frame is marked,
++/// The share of the frame the strongest edge pixels may fill: what stands out in this frame is marked,
 +/// dark or bright, with no setting to tune.
-+const KEEP: f32 = 0.05;
++const KEEP: f32 = 0.08;
 +/// Weakest edge ever marked (a gradient of this much of the tone range per pixel): a frame with
 +/// nothing sharp in it, or only noise, is left unmarked.
 +const FLOOR: f32 = 0.08;
 +/// Histogram bins the percentile is read from.
 +const BINS: usize = 1024;
++/// Pixels along each side of the render where no edge is looked for: the edge of the photo is where
++/// the picture ends, not detail in it. The marks are one pixel wide, so a few clean pixels stay around the photo.
++const MARGIN: usize = 4;
++/// How much of the caution colour shows, so the photo's own texture stays readable under a mark.
++const OPACITY: f32 = 0.9;
 +
 +/// Luminance of `img` (0..=1, from the encoded values: it is the look of the edge that counts).
 +pub fn luminance(img: &ColorImage) -> Vec<f32> {
@@ -74,28 +79,38 @@ index 000000000..0ea27e9d5
 +    floor
 +}
 +
-+/// `marks` with every marked pixel's eight neighbours marked too (once per call), so a line
-+/// stays readable at the size of the screen.
-+pub fn thicken(marks: &[bool], w: usize, h: usize) -> Vec<bool> {
-+    let at = |x: usize, y: usize| marks.get(y * w + x).copied().unwrap_or(false);
-+    let mut out = vec![false; w * h];
++/// `edges` with the `margin` pixels along every side set to 0.
++pub fn clear_border(edges: &mut [f32], w: usize, h: usize, margin: usize) {
 +    for y in 0..h {
 +        for x in 0..w {
-+            out[y * w + x] = (y.saturating_sub(1)..=(y + 1).min(h - 1)).any(|yy| (x.saturating_sub(1)..=(x + 1).min(w - 1)).any(|xx| at(xx, yy)));
++            if x < margin || y < margin || x + margin >= w || y + margin >= h {
++                edges[y * w + x] = 0.0;
++            }
 +        }
 +    }
-+    out
++}
++
++/// Whether the edge at `(x, y)` is the crest of its ridge (strongest across it, horizontally or
++/// vertically), so a line is marked one pixel wide rather than as a band.
++pub fn is_crest(edges: &[f32], w: usize, h: usize, x: usize, y: usize) -> bool {
++    let e = edges[y * w + x];
++    let beyond = |dx: isize, dy: isize| {
++        let (nx, ny) = (x as isize + dx, y as isize + dy);
++        if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize { 0.0 } else { edges[ny as usize * w + nx as usize] }
++    };
++    (e > beyond(-1, 0) && e >= beyond(1, 0)) || (e > beyond(0, -1) && e >= beyond(0, 1))
 +}
 +
 +/// The edge map of `img` marked in `color` (transparent elsewhere), and how many pixels it marks.
 +pub fn overlay_of(img: &ColorImage, color: Color32) -> (ColorImage, usize) {
 +    let [w, h] = img.size;
-+    let edges = edge_strength(&luminance(img), w, h);
++    let mut edges = edge_strength(&luminance(img), w, h);
++    clear_border(&mut edges, w, h, MARGIN);
 +    let from = threshold(&edges, KEEP, FLOOR);
-+    let marks: Vec<bool> = edges.iter().map(|&e| e >= from).collect();
-+    let marks = thicken(&thicken(&marks, w, h), w, h);
++    let marks: Vec<bool> = (0..w * h).map(|i| edges[i] >= from && is_crest(&edges, w, h, i % w, i / w)).collect();
 +    let marked = marks.iter().filter(|m| **m).count();
-+    let pixels = marks.iter().map(|&m| if m { color } else { Color32::TRANSPARENT }).collect();
++    let shown = color.gamma_multiply(OPACITY);
++    let pixels = marks.iter().map(|&m| if m { shown } else { Color32::TRANSPARENT }).collect();
 +    (ColorImage::new([w, h], pixels), marked)
 +}
 +
@@ -237,19 +252,64 @@ index 000000000..0ea27e9d5
 +        let img = ColorImage::new([w, h], (0..w * h).map(|i| Color32::from_gray(if square(i) { 240 } else { 60 })).collect());
 +        let (map, marked) = overlay_of(&img, Color32::RED);
 +        assert!(marked > 0 && marked < 1000, "{marked}");
-+        assert_ne!(map.pixels[32 * w + 28], Color32::TRANSPARENT, "the square's edge");
++        assert!((27..=28).any(|x| map.pixels[32 * w + x] != Color32::TRANSPARENT), "the square's edge");
 +        assert_eq!(map.pixels[10 * w + 10], Color32::TRANSPARENT, "the flat background");
 +    }
 +
 +    #[test]
-+    fn thickening_adds_the_neighbours_and_stays_in_the_frame() {
-+        let (w, h) = (5, 4);
-+        let mut marks = vec![false; w * h];
-+        marks[0] = true;
-+        let thick = thicken(&marks, w, h);
-+        assert_eq!(thick.iter().filter(|m| **m).count(), 4, "a corner pixel and its three neighbours");
-+        assert!(thick[0] && thick[1] && thick[w] && thick[w + 1]);
-+        assert!(thicken(&[], 0, 0).is_empty());
++    fn a_line_is_a_thin_crest_not_a_band() {
++        let (w, h) = (32, 16);
++        let step = |x: usize| if x < 16 { 0.0 } else { 1.0 };
++        let edges = edge_strength(&columns(w, h, step), w, h);
++        let row: Vec<usize> = (0..w).filter(|&x| is_crest(&edges, w, h, x, 8)).collect();
++        assert_eq!(row.len(), 1, "{row:?}");
++        assert!((15..=16).contains(&row[0]));
++        let img = ColorImage::new([w, h], (0..w * h).map(|i| Color32::from_gray(if step(i % w) > 0.5 { 255 } else { 0 })).collect());
++        let (map, _) = overlay_of(&img, Color32::RED);
++        let on_row = (0..w).filter(|&x| map.pixels[8 * w + x] != Color32::TRANSPARENT).count();
++        assert_eq!(on_row, 1, "one mark across the step, not a thick band");
++    }
++
++    #[test]
++    fn the_edge_of_the_photo_is_left_clean() {
++        // a dark rim around bright detail, as a photo with a dark strip at its edge would give
++        let (w, h) = (48, 40);
++        let img = ColorImage::new(
++            [w, h],
++            (0..w * h)
++                .map(|i| {
++                    let (x, y) = (i % w, i / w);
++                    let detail = (x * 7 + y * 3) % 11 < 4;
++                    let tone = if x < 2 || y < 2 {
++                        20
++                    } else if detail {
++                        230
++                    } else {
++                        90
++                    };
++                    Color32::from_gray(tone)
++                })
++                .collect(),
++        );
++        let (map, marked) = overlay_of(&img, Color32::RED);
++        assert!(marked > 0, "the detail inside is marked");
++        for y in 0..h {
++            for x in 0..w {
++                if x < MARGIN || y < MARGIN || x + MARGIN >= w || y + MARGIN >= h {
++                    assert_eq!(map.pixels[y * w + x], Color32::TRANSPARENT, "({x}, {y}) is in the margin");
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn a_mark_is_translucent() {
++        let (w, h) = (16, 16);
++        let img = ColorImage::new([w, h], (0..w * h).map(|i| Color32::from_gray(if i % w < 8 { 0 } else { 255 })).collect());
++        let (map, marked) = overlay_of(&img, Color32::from_rgb(240, 180, 40));
++        assert!(marked > 0);
++        let mark = map.pixels.iter().find(|c| **c != Color32::TRANSPARENT).unwrap();
++        assert!(mark.a() > 0 && mark.a() < 255, "{}", mark.a());
 +    }
 +
 +    #[test]

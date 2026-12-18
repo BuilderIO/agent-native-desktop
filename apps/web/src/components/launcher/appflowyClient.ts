@@ -67,7 +67,7 @@ async function status(
     | "appflowySetAssistant"
     | "appflowySetMentions"
     | "appflowySetMarkdown"
-    | "appflowyRemove",
+    | "appflowyRemoveLegacy",
   enabled?: boolean,
 ): Promise<AppFlowyStatus> {
   const reply = await source({ action, ...(enabled === undefined ? {} : { enabled }) });
@@ -137,7 +137,7 @@ export function ensureAppFlowy(signal?: AbortSignal, mod?: AppFlowyMod): Promise
 export const appflowyLaunch = (assistantEnabled?: boolean) =>
   status("appflowyLaunch", assistantEnabled);
 export const appflowyLaunchPreview = () => status("appflowyLaunchPreview");
-export const appflowyRemove = () => status("appflowyRemove");
+export const appflowyRemoveLegacy = () => status("appflowyRemoveLegacy");
 export const appflowySetMentions = (enabled: boolean) => status("appflowySetMentions", enabled);
 export const appflowySetMarkdown = (enabled: boolean) => status("appflowySetMarkdown", enabled);
 export const appflowySetAssistant = (enabled: boolean) => status("appflowySetAssistant", enabled);

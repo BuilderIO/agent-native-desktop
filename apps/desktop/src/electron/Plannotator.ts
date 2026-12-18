@@ -9,7 +9,7 @@ import { bindAppGateway } from "./AppGateway.ts";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalWebModStore } from "./LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
-import { plannotatorMods } from "./localWeb/plannotatorMods.ts";
+import { plannotatorMods, updatePlannotatorMods } from "./localWeb/plannotatorMods.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
 
@@ -165,7 +165,7 @@ async function start(
   if (file) {
     try {
       await file.writeFile(
-        "# Plan\n\nChoose Edit to replace this text with your Markdown. Save, then select a passage to comment.\n\nSend returns your feedback to this tab for copying. No agent is connected.\n",
+        "# Plan\n\nChoose Edit to replace this text with your Markdown. Save, then select a passage to comment.\n\nSend returns your feedback to this tab so you can copy it into chat.\n",
       );
     } finally {
       await file.close();
@@ -232,17 +232,14 @@ async function start(
       if (stdout.replace(/^f[0-9]+\n/gm, "").trim() !== `p${child.pid}\nn127.0.0.1:${port}`)
         throw new Error("Unexpected review listener.");
       child.stderr.resume();
-      // The reviewer listens on loopback only. The gateway is the one origin the tab loads: it
-      // adds the mods the person turned on, and only this tab's token reaches it. A mod change
-      // closes and reopens the tab, so the choice is read once per launch.
-      const active = await mods.enabled();
+      // Keep the review session and its unsent annotations alive. The same reversible
+      // installers run on first load, after navigation, and when a sibling is added.
       const token = NodeCrypto.randomBytes(32).toString("base64url");
       const gateway = await bindAppGateway(root, (gatewayPort) =>
         startLocalWebGateway({
           upstreamPort: Number(port),
           token,
           port: gatewayPort,
-          mods: () => active,
           jsonGet: { path: "/api/draft", map: (value) => reviewDraft(plan, value) },
         }),
       );
@@ -252,6 +249,10 @@ async function start(
         origin: gateway.origin,
         url: gateway.url,
         version,
+        onLoaded: mods.live.open(signal, gateway.origin, [], {
+          enabled: mods.enabled,
+          script: updatePlannotatorMods,
+        }),
         exited,
         guest: {
           storage: await directory(NodePath.join(root, "web")),

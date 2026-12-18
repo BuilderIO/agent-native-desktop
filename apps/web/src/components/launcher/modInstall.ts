@@ -112,19 +112,33 @@ export async function runModInstall(
   modId: string,
   name: string,
   router: AnyRouter,
-  apply: (signal: AbortSignal) => Promise<boolean>,
+  apply: (signal: AbortSignal) => Promise<boolean | "reload">,
   options: Options = {},
 ) {
   const session = startModInstall(appId, modId, name, router, options);
-  let installed = false;
+  let installed: boolean | "reload" = false;
   try {
     const reply = await session.claimed;
     if (!reply || session.signal.aborted) return false;
-    installed = (await apply(session.signal).catch(() => false)) && !session.signal.aborted;
-    if (installed) reply("ok", "The selected mod was installed and verified.");
+    const outcome = await apply(session.signal).catch(() => false);
+    installed = !session.signal.aborted && outcome;
+    if (installed === "reload")
+      reply(
+        "ok",
+        "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
+      );
+    else if (installed) reply("ok", "The selected mod was installed and verified.");
     else reply("failed", "The installation could not be verified. Do not report success.");
-    return installed;
+    return !!installed;
   } finally {
-    session.finish(installed ? "installed" : session.signal.aborted ? "cancelled" : "unverified");
+    session.finish(
+      installed === "reload"
+        ? "reload"
+        : installed
+          ? "installed"
+          : session.signal.aborted
+            ? "cancelled"
+            : "unverified",
+    );
   }
 }

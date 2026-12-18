@@ -160,6 +160,19 @@ export function getModBatch(appId: string): ModBatch | undefined {
 export function clearModBatch(appId: string) {
   if (batches.delete(appId)) notify();
 }
+// Forget only the verified removal. Other selections in the same Get remain live.
+export function forgetModGet(appId: string, id: string) {
+  const entry = entries.get(id);
+  if (entry && pending(entry)) return;
+  if (entry?.item.appId === appId) entries.delete(id);
+  const batch = batches.get(appId);
+  if (batch?.items.some((item) => item.id === id)) {
+    const items = batch.items.filter((item) => item.id !== id);
+    if (items.length) batches.set(appId, { appId, items });
+    else batches.delete(appId);
+  }
+  notify();
+}
 // The host has removed the app and its mod receipts. Drop local Retry overlays,
 // retaining chat history without offering a retry against a deleted checkout.
 export function forgetAppGets(appId: string) {
@@ -495,7 +508,11 @@ type GetInput = {
 } & (
   | { install: (id: string, jobId: string) => Promise<void>; update?: never }
   | {
-      update: { job: ModJob; claim: (thread: ScopedThreadRef) => Promise<boolean> };
+      update: {
+        job: ModJob;
+        thread?: ScopedThreadRef;
+        claim: (thread: ScopedThreadRef) => Promise<boolean>;
+      };
       install?: never;
     }
 );
@@ -792,7 +809,13 @@ export function enqueueGet(input: GetInput) {
         "Installation queued. Check app_get_state for this mod before reporting success.",
       );
     }
-    if (!session && item.canAdapt && !prior && !connected(host, null, input.provider))
+    if (
+      !session &&
+      !input.update?.thread &&
+      item.canAdapt &&
+      !prior &&
+      !connected(host, null, input.provider)
+    )
       throw new RepairError({ kind: "needs-account" });
     await Promise.all(
       previous.map(async (other) => {
@@ -853,7 +876,8 @@ export function enqueueGet(input: GetInput) {
     }
     // Only agent copies depend on the previous repair. A native Get can run
     // while a private copy waits for a provider or user approval.
-    const available = !!session || !!prior || connected(host, null, input.provider);
+    const available =
+      !!session || !!input.update?.thread || !!prior || connected(host, null, input.provider);
     if (entry.submitted && previous.length && available)
       await Promise.all(
         previous.filter((other) => !other.controller.signal.aborted).map((other) => other.done),
@@ -938,10 +962,14 @@ export function enqueueGet(input: GetInput) {
         modJobStore.patch(member.jobId, (j) => ({ ...j, repair: { phase: "repairing" } }));
       if (session && !(await session.turn)) throw new RepairError({ kind: "stopped" });
       combined.throwIfAborted();
-      const liveHost = session ? { ...host, config: host.currentConfig() } : host;
-      const ref = await session?.thread;
+      const liveHost =
+        session || input.update?.thread ? { ...host, config: host.currentConfig() } : host;
+      const bound = input.update?.thread;
+      const ref = bound ?? (await session?.thread);
       if (session && !ref) throw new RepairError({ kind: "stopped" });
       const target = ref ? await installTarget(liveHost, ref, combined) : null;
+      if (bound && !(await input.update!.claim(bound))) throw new RepairError({ kind: "stopped" });
+      combined.throwIfAborted();
       await applyReviewedGet(
         liveHost,
         {
@@ -973,6 +1001,11 @@ export function enqueueGet(input: GetInput) {
         throw repairFailure(error);
       });
       await input.refresh();
+      if (bound) {
+        const updated = input.latest();
+        if (!updated?.installed || updated.updateAvailable || updated.appId !== appId)
+          throw new RepairError({ kind: "unapplied" });
+      }
       // A shared build can publish some items before another one fails.
       // Verify each exact receipt independently, including a late catalog update.
       const check = !input.update && (session || diagnosis || latest.selection);
