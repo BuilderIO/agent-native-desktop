@@ -155,6 +155,25 @@ export function getModBatch(appId: string): ModBatch | undefined {
 export function clearModBatch(appId: string) {
   if (batches.delete(appId)) notify();
 }
+// The host has removed the app and its mod receipts. Drop local Retry overlays,
+// retaining chat history without offering a retry against a deleted checkout.
+export function forgetAppGets(appId: string) {
+  batches.delete(appId);
+  for (const [id, entry] of entries) {
+    if (entry.item.appId === appId && !pending(entry)) entries.delete(id);
+  }
+  for (const job of modJobStore.list()) {
+    if (
+      job.status !== "running" &&
+      !job.superseded &&
+      job.items.some((item) => item.appId === appId)
+    ) {
+      modJobStore.patch(job.id, (previous) => ({ ...previous, superseded: true }));
+    }
+  }
+  notify();
+}
+
 export function hasPendingGets(appId: string) {
   return [...active].some((entry) => entry.item.appId === appId);
 }
