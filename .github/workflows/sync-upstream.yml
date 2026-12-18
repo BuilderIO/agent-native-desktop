@@ -98,10 +98,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Preserve Desktop's fast Haiku default in the live feed as well as the bundle.
           curl -fsS --retry 2 https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json |
             jq -e 'select(.version == 1 and (.updatedAt | fromdateiso8601) and
               (.providers.codex.models | length > 0) and (.providers.claudeAgent.models | length > 0))
-              | {version, updatedAt, currentModels, providers}' > catalog.json
+              | {version, updatedAt, currentModels, providers}
+              | (.providers.claudeAgent.profiles["haiku-5-5"].capabilities.optionDescriptors[]?
+                 | select(.id == "effort" and any(.options[]?; .id == "low")).options[]) |=
+                (if .id == "low" then .isDefault = true else del(.isDefault) end)' > catalog.json
           url=https://api.github.com/repos/BuilderIO/agent-native-desktop-releases/contents/model-manifest.json
           status=$(curl -sS --retry 2 -w '%{http_code}' -o current.json "$url")
           case "$status" in

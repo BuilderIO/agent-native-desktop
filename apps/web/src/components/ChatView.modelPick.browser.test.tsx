@@ -45,6 +45,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 it("a model picked for an existing thread reaches the server before any message is sent", async ({
   onTestFinished,
 }) => {
+  await page.viewport(1280, 800);
   // Browser suites can share a saved theme. Only the default theme follows model changes.
   const previousTheme = readThemePreference();
   setTheme("agent-native");
@@ -107,6 +108,8 @@ it("a model picked for an existing thread reaches the server before any message 
   await expect.element(oldAstra).not.toBeInTheDocument();
   await page.getByText("Show more", { exact: true }).click();
   await expect.element(oldAstra).toBeVisible();
+  await page.getByText("Show less", { exact: true }).click();
+  await expect.element(oldAstra).not.toBeInTheDocument();
   await page.getByRole("option", { name: /GPT-6\.3/ }).click();
   await vi.waitFor(() =>
     expect(modelSets()).toEqual([
