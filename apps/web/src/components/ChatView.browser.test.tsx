@@ -105,7 +105,7 @@ function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
   return { calls, release, [Symbol.dispose]: () => answer[Symbol.dispose]() };
 }
 
-// The socket is the only fake layer; see test/appScenarios.renders.tsx.
+// The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -447,7 +447,7 @@ it("a new draft does not load its reserved thread before the server lists it", a
 });
 
 const workspaceGate = vi.hoisted(() => ({ pending: null as Promise<void> | null }));
-vi.mock(import("~/hooks/useHandleNewThread"), async (original) => {
+vi.mock(import("~/lib/draftWorkspaceDefaults"), async (original) => {
   const actual = await original();
   return {
     ...actual,
@@ -1516,7 +1516,7 @@ it("keeps Open app pane clickable beside the full-width chat controls", async ()
       await acquire(app, "open");
       setEditor(app.id, true);
     });
-    const close = page.getByRole("button", { name: "Close app pane", exact: true });
+    const close = page.getByRole("button", { name: "Hide app pane", exact: true });
     await close.click();
     const open = page.getByRole("button", { name: "Open app pane", exact: true });
     await expect.element(open).toBeVisible();

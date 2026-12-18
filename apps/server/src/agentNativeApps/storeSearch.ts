@@ -83,6 +83,8 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Archive idle tabs: Close duplicate and idle tabs in one pass and restore them later.",
     "Little Browser: Preview external links in a lightweight floating window and promote keepers to a full tab.",
     "Smart History: Search local browsing history by topic, site or date range without uploading data.",
+    "Snooze tabs: Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+    "Link scrolling: Scroll two versions of a document together in split view.",
     "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
     "Right-hand tabs: Move the tab sidebar to the right edge of the window.",
     "Separate address bar: Give the full address its own toolbar above the page.",

@@ -1,12 +1,12 @@
 import { useGT } from "gt-react";
 import {
-  AppWindowIcon,
   DownloadIcon,
   EllipsisIcon,
+  LinkIcon,
   PauseIcon,
   PlayIcon,
   RefreshCwIcon,
-  Trash2Icon,
+  UnlinkIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
@@ -52,7 +52,7 @@ export function ManagedAppMenu({
   // Nothing saved means nothing to rebuild: no items, so no separators around them either.
   const buildItems =
     builds && build?.rebuildable !== false ? <BuildActions appId={appId} status={build} /> : null;
-  // A Store app that opens in a tab can also be its own Mac app. T3 and native apps already are.
+  // Standalone Mac apps already have their own launcher.
   const listed = editors.find((entry) => entry.id === appId);
   const shortcut = useMacAppShortcut(
     listed && appId !== "t3" && !isNativeApp(listed) && canLaunch(listed)
@@ -61,12 +61,14 @@ export function ManagedAppMenu({
   );
   const shortcutItem = shortcut && (
     <MenuItem disabled={shortcut.disabled} onClick={shortcut.toggle}>
-      {shortcut.installed ? (
-        <Trash2Icon className="text-muted-foreground" />
-      ) : (
-        <AppWindowIcon className="text-muted-foreground" />
-      )}
-      {shortcut.installed ? gt("Remove Mac app") : gt("Install as Mac app")}
+      {shortcut.installed ? <UnlinkIcon /> : <LinkIcon />}
+      {shortcut.installed === undefined
+        ? gt("Checking Mac shortcut…")
+        : shortcut.installed === null
+          ? gt("Mac shortcut unavailable")
+          : shortcut.installed
+            ? gt("Remove Mac shortcut")
+            : gt("Add Mac shortcut")}
     </MenuItem>
   );
   const sections = [
@@ -282,7 +284,7 @@ function MacActions({
       ) : null}
       {onDesktop ? (
         <MenuItem onClick={() => void run("remove")}>
-          <Trash2Icon className="text-muted-foreground" />
+          <UnlinkIcon className="text-muted-foreground" />
           {gt("Remove from Desktop")}
         </MenuItem>
       ) : null}

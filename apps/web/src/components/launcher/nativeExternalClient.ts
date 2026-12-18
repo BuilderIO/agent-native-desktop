@@ -200,6 +200,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         ),
       },
       {
+        id: "snooze-tabs",
+        name: msg("Snooze tabs"),
+        summary: msg(
+          "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+        ),
+      },
+      {
+        id: "link-scrolling",
+        name: msg("Link scrolling"),
+        summary: msg("Scroll two versions of a document together in split view."),
+      },
+      {
         id: "compact-sidebar",
         name: msg("Compact sidebar"),
         summary: msg("Hide the sidebar until you hover over it. Keep the address bar visible."),
@@ -316,6 +328,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
+      {
+        id: "fix-this-error",
+        name: msg("Fix errors"),
+        summary: msg("Select an error and press ⇧⌘I to ask Agent Native how to fix it."),
+      },
+      {
+        id: "natural-language-terminal",
+        name: msg("Suggest commands"),
+        summary: msg(
+          "Press ⌘I to describe what you want and ask Agent Native for a shell command.",
+        ),
+      },
       {
         id: "assistant-handoff",
         name: msg("Assistant scrollback & screen handoff"),

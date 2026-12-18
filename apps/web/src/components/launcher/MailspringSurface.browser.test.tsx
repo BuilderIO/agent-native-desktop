@@ -173,6 +173,29 @@ it("keeps Get unavailable while Mailspring is open or not installed", async () =
   await expect.element(screen.getByRole("button", { name: "Get Mail commands" })).toBeEnabled();
 });
 
+it("opens Check recipients from the Store and toggles only that extension", async () => {
+  source.mockReset();
+  const modId = "mailspring-check-recipients";
+  source.mockImplementation(async (req: { enabled?: boolean; modId?: string }) => ({
+    mailspring: { ...status, checkRecipientsEnabled: req.modId === modId && req.enabled },
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <MailspringDetailMods />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Check recipients", exact: true }).click();
+  await expect
+    .element(screen.getByRole("img", { name: "Reply recipients in Mailspring screenshot 1 of 2" }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Get Check recipients" }).click();
+  expect(source).toHaveBeenCalledWith({ action: "mailspringSetMod", modId, enabled: true });
+  await screen.getByRole("button", { name: "Manage Check recipients" }).click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  expect(source).toHaveBeenCalledWith({ action: "mailspringSetMod", modId, enabled: false });
+  await expect.element(screen.getByRole("button", { name: "Get Check recipients" })).toBeEnabled();
+});
+
 it("installs and removes Follow-up nudges via mailspringSetMod", async () => {
   source.mockReset();
   let smartFollowupsEnabled = false;

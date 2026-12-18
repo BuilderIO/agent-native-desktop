@@ -575,6 +575,8 @@ describe("createNativeExternalApps", () => {
 
     await apps.setMod("ghostty", "assistant-handoff", true);
     await apps.setMod("ghostty", "macos-comfort", true);
+    await apps.setMod("ghostty", "natural-language-terminal", true);
+    await apps.setMod("ghostty", "fix-this-error", true);
     await apps.launch("ghostty");
 
     expect(spawned).toHaveLength(1);
@@ -593,6 +595,11 @@ describe("createNativeExternalApps", () => {
     expect(modsContent).toContain("write_scrollback_file:copy");
     expect(modsContent).toContain("macos-option-as-alt = true");
     expect(modsContent).toContain("toggle_quick_terminal");
+    expect(modsContent).toContain("keybind = super+i=");
+    expect(modsContent).toContain("keybind = super+shift+i=");
+    expect(modsContent).not.toMatch(/keybind\s*=\s*super\+(?:k|alt\+i)=/);
+    const overrides = await NodeFSP.readFile(entryConfig, "utf8");
+    expect(overrides.indexOf("?user.ghostty")).toBeGreaterThan(overrides.indexOf("?mods.ghostty"));
     const ghosttyHelper = NodePath.join(profileDir, "bin", "an-ghostty-handoff.sh");
     expect(
       await NodeFSP.stat(ghosttyHelper).then(
@@ -1357,6 +1364,8 @@ describe("createNativeExternalApps", () => {
       "tab-cleanup",
       "little-browser",
       "smart-history",
+      "snooze-tabs",
+      "link-scrolling",
       "compact-sidebar",
       "right-sidebar",
       "dual-toolbar",
@@ -2195,6 +2204,8 @@ describe("createNativeExternalApps", () => {
       "tab-cleanup",
       "little-browser",
       "smart-history",
+      "snooze-tabs",
+      "link-scrolling",
     ]) {
       await apps.setMod("zen", modId, true);
     }
@@ -2215,9 +2226,19 @@ describe("createNativeExternalApps", () => {
     const enabledJs = await NodeFSP.readFile(stagedEnabled, "utf8");
     expect(enabledJs).toContain('"ask":true');
     expect(enabledJs).toContain('"cleanup":true');
+    expect(enabledJs).toContain('"snooze":true');
+    expect(enabledJs).toContain('"linkScrolling":true');
     expect(enabledJs).toContain('"history":true');
     expect(enabledJs).toContain('"little":true');
     expect(enabledJs).toContain('"redesign":true');
+
+    expect(ffManifest.permissions).toContain("alarms");
+    await apps.setMod("zen", "snooze-tabs", false);
+    const remaining = await NodeFSP.readFile(stagedEnabled, "utf8");
+    expect(remaining).toContain('"snooze":false');
+    expect(remaining).toContain('"linkScrolling":true');
+    const withoutSnooze = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
+    expect(withoutSnooze.permissions).not.toContain("sessions");
 
     // Revert every mod and confirm complete cleanup
     for (const modId of [
@@ -2228,6 +2249,8 @@ describe("createNativeExternalApps", () => {
       "tab-cleanup",
       "little-browser",
       "smart-history",
+      "snooze-tabs",
+      "link-scrolling",
     ]) {
       await apps.setMod("zen", modId, false);
     }

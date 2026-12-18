@@ -1,6 +1,9 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const checkRecipientsPatchSha256 =
+  "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
   readonly baseOnlyPaths?: readonly string[];
@@ -274,6 +277,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-match-names"].manifest.description,
       sha256: sourcePackages["univer-match-names"].patchId,
     },
+    {
+      name: sourcePackages["univer-agent-mentions"].manifest.title,
+      description: sourcePackages["univer-agent-mentions"].manifest.description,
+      sha256: sourcePackages["univer-agent-mentions"].patchId,
+    },
   ],
 };
 
@@ -287,6 +295,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.5.2",
     revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
     reviewedPatchSha256: sourcePackages["opendaw-count-in"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Strip silence",
+        description: sourcePackages["opendaw-strip-silence"].manifest.description,
+        sha256: sourcePackages["opendaw-strip-silence"].patchId,
+      },
+    ],
     webDir: "packages/app/studio",
     nodeMajor: 23,
     entryMarker: "openDAW Studio",
@@ -310,9 +325,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
       },
       {
-        name: "Quick Export Presets",
+        name: sourcePackages["figcraft-export-presets"].manifest.title,
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
+        previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
       },
       {
         name: "Compare gaps",
@@ -357,6 +373,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description:
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         sha256: "6b6e4f1a4538a1d0352a1af85724a1191f608b3443d7bc4f82927f112a860cf4",
+      },
+      {
+        name: sourcePackages["photocraft-separate-texture"].manifest.title,
+        description: sourcePackages["photocraft-separate-texture"].manifest.description,
+        sha256: sourcePackages["photocraft-separate-texture"].patchId,
       },
     ],
     canvasId: "photocraft_canvas",
@@ -413,6 +434,26 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
         sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
       },
+      {
+        name: sourcePackages["excalidraw-paste-table"].manifest.title,
+        description: sourcePackages["excalidraw-paste-table"].manifest.description,
+        sha256: sourcePackages["excalidraw-paste-table"].patchId,
+      },
+      {
+        name: sourcePackages["excalidraw-insert-equation"].manifest.title,
+        description: sourcePackages["excalidraw-insert-equation"].manifest.description,
+        sha256: sourcePackages["excalidraw-insert-equation"].patchId,
+      },
+      {
+        name: "Export grid",
+        description: sourcePackages["excalidraw-export-grid"].manifest.description,
+        sha256: sourcePackages["excalidraw-export-grid"].patchId,
+      },
+      {
+        name: "Highlight words",
+        description: sourcePackages["excalidraw-highlight-words"].manifest.description,
+        sha256: sourcePackages["excalidraw-highlight-words"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
@@ -436,6 +477,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["squoosh-presets"].manifest.description,
         sha256: sourcePackages["squoosh-presets"].patchId,
         previousPatchIds: sourcePackages["squoosh-presets"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["squoosh-crop-freely"].manifest.title,
+        description: sourcePackages["squoosh-crop-freely"].manifest.description,
+        sha256: sourcePackages["squoosh-crop-freely"].patchId,
+      },
+      {
+        name: sourcePackages["squoosh-choose-background"].manifest.title,
+        description: sourcePackages["squoosh-choose-background"].manifest.description,
+        sha256: sourcePackages["squoosh-choose-background"].patchId,
       },
     ],
     webDir: ".",
@@ -483,6 +534,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.10.42",
     revision: "929059f380980ee733dcf44edc1784ac25eabab1",
     reviewedPatchSha256: sourcePackages["hyperframes-narration"].patchId,
+    previousReviewedPatchSha256: sourcePackages["hyperframes-narration"].previousPatchIds,
     webDir: "packages/studio",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -574,6 +626,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
       {
+        name: "Remap fonts",
+        description: sourcePackages["openpencil-remap-fonts"].manifest.description,
+        sha256: sourcePackages["openpencil-remap-fonts"].patchId,
+      },
+      {
         name: "Stress test text",
         description: sourcePackages["openpencil-stress-test-text"].manifest.description,
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
@@ -594,12 +651,28 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/open-slide/open-slide",
     version: "2.6.0",
     revision: "94bd950352398dff9066ef6962dc7b26428fdf9b",
-    reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
+    reviewedPatchSha256: sourcePackages["openslide-agent-mentions"].patchId,
+    previousReviewedPatchSha256: sourcePackages["openslide-agent-mentions"].previousPatchIds,
     additionalReviewedPatches: [
+      {
+        name: "Skip slides",
+        description: sourcePackages["openslide-skip-slides"].manifest.description,
+        sha256: sourcePackages["openslide-skip-slides"].patchId,
+      },
       {
         name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
         sha256: sourcePackages["openslide-speaker-notes"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-print-handouts"].manifest.title,
+        description: sourcePackages["openslide-print-handouts"].manifest.description,
+        sha256: sourcePackages["openslide-print-handouts"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-loop-slides"].manifest.title,
+        description: sourcePackages["openslide-loop-slides"].manifest.description,
+        sha256: sourcePackages["openslide-loop-slides"].patchId,
       },
     ],
     webDir: "apps/demo",
@@ -640,7 +713,7 @@ export const editorPatchIntents = {
   excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
-  openslide: sourcePackages["openslide-comments"].manifest.metadata.intent,
+  openslide: sourcePackages["openslide-agent-mentions"].manifest.metadata.intent,
   openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
