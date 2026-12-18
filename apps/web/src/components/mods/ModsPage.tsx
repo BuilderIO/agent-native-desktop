@@ -12,6 +12,7 @@ import { editors, useLibrary, type LocalApp } from "../launcher/library";
 import { useInstalledHostMods } from "../launcher/LocalWebMods";
 import { nativeExternalListing } from "../launcher/nativeExternalClient";
 import { ModBatchNotice, ModReopenNotice, type ModBatchEntry } from "../launcher/ModReopenNotice";
+import { removeWithRecovery } from "../launcher/removalRecovery";
 import { ReviewedAction, ReviewedGroupUndo } from "../launcher/ReviewedAction";
 import { hasSource } from "../launcher/sourceClient";
 import { removeCliMods, useLocalApps } from "../launcher/useLocalApps";
@@ -364,7 +365,15 @@ function InstalledModsList({
                 {"cli" in item ? (
                   <InstalledModMenu
                     name={item.name}
-                    remove={() => removeCliMods(item.cli, [item.id])}
+                    remove={async () => {
+                      const result = await removeWithRecovery(
+                        { appId: item.appId, modId: item.id },
+                        async () =>
+                          (await removeCliMods(item.cli, [item.id])) ? "ok" : "declined",
+                      );
+                      if (result !== "ok" && result !== "declined")
+                        throw new Error(gt("Could not remove this mod."));
+                    }}
                   />
                 ) : (
                   !reviewed.error && (

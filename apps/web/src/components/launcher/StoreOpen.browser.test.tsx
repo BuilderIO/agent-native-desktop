@@ -25,6 +25,7 @@ import {
 
 const source = vi.hoisted(() => {
   localStorage.removeItem("agent-native:launcher-library:v1");
+  vi.stubGlobal("launcherPackages", { remove: vi.fn().mockResolvedValue(undefined) });
   return vi.fn();
 });
 vi.mock("./sourceClient", async (load) => ({
@@ -40,6 +41,8 @@ vi.mock("~/lib/appLauncher", async (load) => ({
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
+
+vi.unstubAllGlobals();
 
 const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
 
@@ -262,7 +265,7 @@ it.each([
         reviewedStatus: { items, busy: false, canRetry: false },
       };
     });
-    await removeEditor(app);
+    expect(await removeEditor(app)).toBe(true);
     selectLauncherPage("store");
     try {
       await using screen = await render(
@@ -316,7 +319,7 @@ it.each([
       expect(main.element().scrollTop).toBe(top);
     } finally {
       closeEditor(appId);
-      await removeEditor(app);
+      expect(await removeEditor(app)).toBe(true);
     }
   },
 );
@@ -342,7 +345,7 @@ it.each(["select", "finish", "dismiss"])(
         canUndo: false,
       }),
     );
-    await removeEditor(app);
+    expect(await removeEditor(app)).toBe(true);
     selectLauncherPage("store");
     source.mockReset().mockImplementation(async ({ action, ids }) => {
       if (action === "editorStock") {
@@ -463,7 +466,7 @@ it.each(["select", "finish", "dismiss"])(
       stock.resolve();
       build.resolve();
       closeEditor(app.id);
-      await removeEditor(app);
+      expect(await removeEditor(app)).toBe(true);
     }
   },
 );

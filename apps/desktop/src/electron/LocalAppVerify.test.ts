@@ -56,7 +56,28 @@ describe("verifyLocalApp", () => {
     expect(result.previewUrl).toBeUndefined();
   });
 
-  it("snapshots, passes capabilities to the probe, and reports ready without saving", async () => {
+  it("keeps the existing preview and workspace intact if edits changed before repair", async () => {
+    await using root = await temp();
+    const apps = createLocalApps(join(root.path, "projects"), "t3code-dev://app");
+    const { id, workspace } = await apps.create();
+    const index = join(workspace, "public/index.html");
+    await NodeFSP.writeFile(index, "first");
+    const prior = await apps.preview(id);
+    await NodeFSP.writeFile(index, "newer");
+    const result = await verifyLocalApp({
+      apps,
+      id,
+      background: true,
+      probe: async () => {
+        throw new Error("Do not launch a replacement.");
+      },
+    });
+    expect(result.status).toBe("repairable");
+    expect(await (await apps.serve(new Request(prior))).text()).toBe("first");
+    expect(await NodeFSP.readFile(index, "utf8")).toBe("newer");
+  });
+
+  it.each([false, true])("verifies without saving (background=%s)", async (background) => {
     await using root = await temp();
     const apps = createLocalApps(join(root.path, "projects"), "t3code-dev://app");
     const { id, workspace } = await apps.create();
@@ -69,12 +90,18 @@ describe("verifyLocalApp", () => {
     );
     await NodeFSP.writeFile(join(workspace, "public/index.html"), "<canvas></canvas>");
 
+    const prior = await apps.preview(id);
     const result = await verifyLocalApp({
       apps,
       id,
       waitMs: 1200,
+      background,
       probe: async (input) => {
-        expect(input.capabilities).toEqual({ crossOriginIsolated: true, permissions: ["midi"] });
+        expect(input.capabilities).toEqual(
+          background
+            ? { crossOriginIsolated: true }
+            : { crossOriginIsolated: true, permissions: ["midi"] },
+        );
         expect(input.waitMs).toBe(1200);
         const res = await input.serve(new Request(input.url));
         expect(res.headers.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
@@ -99,11 +126,14 @@ describe("verifyLocalApp", () => {
     });
 
     expect(result.status).toBe("ready");
+    if (background) expect(result.previewUrl).toBe(prior);
     expect(result.previewUrl).toMatch(/^t3code-dev:\/\//);
     expect(result.crossOriginIsolated).toBe(true);
     expect(result.hasSharedArrayBuffer).toBe(true);
     expect(result.blank).toBe(false);
-    expect(result.screenshotPath).toBe(join(workspace, ".verify-preview.png"));
+    expect(result.screenshotPath).toBe(
+      background ? undefined : join(workspace, ".verify-preview.png"),
+    );
     // Never auto-saves: apps.open must still reject because the user has not clicked Keep.
     await expect(apps.open(id)).rejects.toThrow("Save");
   });

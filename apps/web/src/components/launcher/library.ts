@@ -688,6 +688,26 @@ if (typeof window !== "undefined") {
     for (const fn of subscribers) fn();
   });
 }
+// Older versions counted a personal Ghostty installation as a Store copy.
+// Only retire that cached receipt if the native check still describes this entry.
+async function reconcileGhosttyInstall() {
+  const previous = session.library.installed.ghostty;
+  if (!previous || !hasT3) return;
+  const reply = await source({ action: "nativeExternalStatus", id: "ghostty" }).catch(() => null);
+  const status = reply?.nativeExternal;
+  if (
+    status?.id !== "ghostty" ||
+    !status.supported ||
+    status.installed !== false ||
+    session.library.installed.ghostty !== previous
+  )
+    return;
+  const installed = { ...session.library.installed };
+  delete installed.ghostty;
+  patch({ library: { ...session.library, installed } });
+}
+void reconcileGhosttyInstall();
+
 function snapshot() {
   return session;
 }
@@ -2764,10 +2784,20 @@ export async function applyPackageChange(
   }
 }
 
-export async function removeEditor(app: ArtcraftApp) {
+// Hold the exact receipt the user confirmed. Another Get can replace it while
+// a dialog or a recovery chat is open, even at the same version.
+export function removalReceipt(id: string) {
+  return session.library.installed[id];
+}
+
+export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<boolean>) {
+  const receipt = removalReceipt(app.id);
   if (session.busy || appBusy(app.id)) return false;
   patch({ busy: app.id, error: "" });
-  closeEditor(app.id);
+  // The host can refuse cleanup while the user has pending edits. Keep the
+  // live source document open until its removal has succeeded.
+  const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
+  if (!sourceEditor) closeEditor(app.id);
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
@@ -2779,20 +2809,34 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (isExternalNativeApp(app)) await source({ action: "nativeExternalRemove", id: app.id });
-    else if (app.web && runtime) await runtime.remove(app.id);
+    else if (sourceEditor || app.web) {
+      if (!runtime) throw new Error(m(msg("Could not remove this app.")));
+      await runtime.remove(app.id);
+    }
     const library = session.library;
-    const installed = { ...library.installed };
+    if (library.installed[app.id] !== receipt || (verify && !(await verify())))
+      throw new Error(m(msg("Could not verify that all mods were removed. Try again.")));
+    // Another app can finish installing while its sibling is being checked.
+    const latest = session.library;
+    if (latest.installed[app.id] !== library.installed[app.id])
+      throw new Error(m(msg("This app changed. Try again.")));
+    const installed = { ...latest.installed };
     delete installed[app.id];
-    patch({
-      busy: null,
-      library: {
-        ...library,
-        installed,
-        pins: library.pins.filter((v) => v !== app.id),
-        recent: library.recent.filter((v) => v !== app.id),
+    patch(
+      {
+        busy: null,
+        library: {
+          ...latest,
+          installed,
+          pins: latest.pins.filter((v) => v !== app.id),
+          recent: latest.recent.filter((v) => v !== app.id),
+        },
       },
-    });
+      { requireSave: true },
+    );
+    if (isAppInstalled(app.id)) return false;
     window.dispatchEvent(new Event("launcher-mods-changed"));
+    if (sourceEditor) closeEditor(app.id);
     return true;
   } catch (error) {
     patch({

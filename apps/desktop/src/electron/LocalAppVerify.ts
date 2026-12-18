@@ -34,7 +34,7 @@ export interface LocalAppProbeInput {
   readonly serve: (request: Request) => Promise<Response>;
   readonly capabilities?: LocalAppCapabilities | undefined;
   readonly waitMs: number;
-  readonly screenshotPath: string;
+  readonly screenshotPath: string | undefined;
 }
 
 export interface LocalAppProbeOutput {
@@ -277,17 +277,19 @@ async function probeLocalAppInElectron(input: LocalAppProbeInput): Promise<Local
     for (const item of dom?.dialogs ?? []) pushBounded(dialogs, item);
 
     let screenshotPath: string | undefined;
-    try {
-      const image = await Promise.race([
-        contents.capturePage(),
-        delay(5_000).then(() => undefined),
-      ]);
-      const png = image && !image.isEmpty() ? image.toPNG() : undefined;
-      if (png && png.byteLength > 0) {
-        await NodeFSP.writeFile(input.screenshotPath, png);
-        screenshotPath = input.screenshotPath;
-      }
-    } catch {}
+    if (input.screenshotPath) {
+      try {
+        const image = await Promise.race([
+          contents.capturePage(),
+          delay(5_000).then(() => undefined),
+        ]);
+        const png = image && !image.isEmpty() ? image.toPNG() : undefined;
+        if (png && png.byteLength > 0) {
+          await NodeFSP.writeFile(input.screenshotPath, png);
+          screenshotPath = input.screenshotPath;
+        }
+      } catch {}
+    }
 
     const blank =
       !dom ||
@@ -411,12 +413,13 @@ export async function verifyLocalApp(options: {
   readonly id: string;
   readonly waitMs?: number | undefined;
   readonly probe?: LocalAppProbe | undefined;
+  readonly background?: boolean | undefined;
 }): Promise<LocalAppVerificationResult> {
   const { apps, id } = options;
   const workspace = await apps.workspace(id);
   let previewUrl: string;
   try {
-    previewUrl = await apps.preview(id);
+    previewUrl = await apps.preview(id, { preservePreview: options.background === true });
   } catch (error) {
     const snapshotError = error instanceof Error ? error.message : String(error);
     return {
@@ -427,11 +430,15 @@ export async function verifyLocalApp(options: {
     };
   }
   const capabilities = await apps.capabilities(id, previewUrl);
-  const screenshotPath = NodePath.join(workspace, ".verify-preview.png");
+  const screenshotPath = options.background
+    ? undefined
+    : NodePath.join(workspace, ".verify-preview.png");
   const probe = await (options.probe ?? probeLocalAppInElectron)({
     url: previewUrl,
     serve: (request) => apps.serve(request),
-    capabilities,
+    capabilities: options.background
+      ? { crossOriginIsolated: capabilities?.crossOriginIsolated }
+      : capabilities,
     waitMs: clampWaitMs(options.waitMs),
     screenshotPath,
   });

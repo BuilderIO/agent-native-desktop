@@ -160,6 +160,19 @@ export function getModBatch(appId: string): ModBatch | undefined {
 export function clearModBatch(appId: string) {
   if (batches.delete(appId)) notify();
 }
+// Forget only the verified removal. Other selections in the same Get remain live.
+export function forgetModGet(appId: string, id: string) {
+  const entry = entries.get(id);
+  if (entry && pending(entry)) return;
+  if (entry?.item.appId === appId) entries.delete(id);
+  const batch = batches.get(appId);
+  if (batch?.items.some((item) => item.id === id)) {
+    const items = batch.items.filter((item) => item.id !== id);
+    if (items.length) batches.set(appId, { appId, items });
+    else batches.delete(appId);
+  }
+  notify();
+}
 // The host has removed the app and its mod receipts. Drop local Retry overlays,
 // retaining chat history without offering a retry against a deleted checkout.
 export function forgetAppGets(appId: string) {
