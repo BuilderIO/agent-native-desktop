@@ -407,6 +407,60 @@ it("lets only Skyline reach Telegram's web transport", async () => {
   }
 });
 
+it("provides the missing PhotoCraft 0.24.6 font manifest on the publisher ZIP and checks the font", async () => {
+  await using cache = await tempCache();
+  const data = zip({ "index.html": "upstream" });
+  const app = { id: "photocraft", web: pin(data, "0.24.6") };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(data))
+    .mockResolvedValueOnce(new Response("incorrect font"));
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    const { url } = await packages.ensure(app.id, "weekly");
+    const manifest = await packages.serve(new Request(url + "fonts/manifest.txt"));
+    expect(manifest.status).toBe(200);
+    const row = (await manifest.text()).split(" | ");
+    expect(row[3]).toBe("Jpan,Hans,Latn");
+    expect(download).toHaveBeenCalledOnce();
+    await expect(packages.serve(new Request(url + row[2]))).rejects.toThrow(
+      "font SHA-256 mismatch",
+    );
+    expect((await packages.serve(new Request(url + "fonts/unknown.ttf"))).status).toBe(404);
+  } finally {
+    packages.close();
+  }
+});
+
+it("serves PhotoCraft's downloaded manifest and font to a custom build, never downloaded code", async () => {
+  await using cache = await tempCache();
+  const edited = NodePath.join(cache.path, "edited");
+  await NodeFSP.mkdir(edited);
+  const font = "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf";
+  const data = zip({
+    "index.html": "stock",
+    "agent-native.js": "stock",
+    "fonts/manifest.txt": font,
+    [font]: "offline font",
+  });
+  const app = { id: "photocraft", web: pin(data, "0.24.6") };
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(data));
+  const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
+    resolveEdition: async () => ({ dir: edited, id: "modified" }),
+  });
+  try {
+    const { url } = await packages.ensure(app.id, "weekly");
+    const get = (path: string) => packages.serve(new Request(url + path));
+    expect(await (await get("fonts/manifest.txt")).text()).toBe(font);
+    expect(await (await get(font)).text()).toBe("offline font");
+    expect((await get("agent-native.js")).status).toBe(404);
+    expect((await get("index.html")).status).toBe(404);
+    expect(download).toHaveBeenCalledOnce();
+  } finally {
+    packages.close();
+  }
+});
+
 it("loads offline PhotoCraft fonts across editions without falling back to bundled code", async () => {
   await using cache = await tempCache();
   const bundled = NodePath.join(cache.path, "bundled");

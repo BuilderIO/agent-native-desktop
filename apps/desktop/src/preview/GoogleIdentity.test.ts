@@ -11,9 +11,15 @@ import { session } from "electron";
 import { CRM_ORIGIN, registerAppNavigationReporter } from "@agent-native/shell/authPolicy";
 
 vi.mock("electron", () => ({
-  app: { getVersion: () => "0.0.0", on: () => {}, removeListener: () => {} },
+  app: {
+    getVersion: () => "0.0.0",
+    userAgentFallback: "",
+    on: () => {},
+    removeListener: () => {},
+    getPreferredSystemLanguages: () => [],
+  },
   BrowserWindow: {},
-  session: { fromPartition: vi.fn() },
+  session: { defaultSession: { setUserAgent: vi.fn() }, fromPartition: vi.fn() },
 }));
 
 import { copyGoogleCookies, googleCookieDetails } from "./GoogleIdentity.ts";
@@ -76,6 +82,9 @@ function navigationFixture(origin: string) {
       storagePath: null,
       getUserAgent: () => "Mozilla/5.0 Electron/44.0.0",
       setUserAgent: vi.fn(),
+      availableSpellCheckerLanguages: [],
+      getSpellCheckerLanguages: () => [],
+      setSpellCheckerLanguages: vi.fn(),
       setPermissionRequestHandler: vi.fn(),
       setPermissionCheckHandler: vi.fn(),
       setDisplayMediaRequestHandler: vi.fn(),

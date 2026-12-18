@@ -1,9 +1,18 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
-import { activeEditor, editors, isAppInstalled, removeEditor, setEditor } from "./library";
+import {
+  acquire,
+  activeEditor,
+  editors,
+  isAppInstalled,
+  liveTab,
+  removeEditor,
+  setEditor,
+} from "./library";
 import { LocalWebDetailMods } from "./LocalWebMods";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { StoreMods } from "./StoreMods";
@@ -192,4 +201,20 @@ it("asks for Ghostty Accessibility consent before Store and chat can install Tog
   expect(await install()).toMatchObject({ status: "ok" });
   await expect.element(screen.getByRole("button", { name: "Manage Toggle tabs" })).toBeEnabled();
   expect(fixture.writes).toEqual(["nativeExternalInstall", "nativeExternalSetMod"]);
+});
+
+it("leaves an open Memos guest and its unsaved document intact when changing a mod", async () => {
+  await using fixture = host(cases[0]);
+  const app = editors.find((item) => item.id === "memos")!;
+  await acquire(app, "get");
+  const tab = liveTab(app.id);
+  expect(tab).toBeDefined();
+  const change = (action: "installMod" | "removeMod") =>
+    appControl({ app: app.id, action, mods: [cases[0].mod] }, context);
+  expect((await change("installMod")).status).toBe("ok");
+  expect(fixture.enabled()).toBe(true);
+  expect((await change("removeMod")).status).toBe("ok");
+  expect(fixture.enabled()).toBe(false);
+  expect(liveTab(app.id)).toBe(tab);
+  expect(source).not.toHaveBeenCalledWith({ action: "close", id: app.id });
 });

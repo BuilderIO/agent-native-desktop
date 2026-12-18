@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -282,5 +283,7 @@ it("turns the assistant on and off from a Store card once a built AppFlowy exist
   const get = screen.getByRole("button", { name: "Get Ask an assistant about selected text" });
   await expect.element(get).toBeEnabled();
   await get.click();
-  expect(source).toHaveBeenCalledWith({ action: "appflowySetAssistant", enabled: true });
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({ action: "appflowySetAssistant", enabled: true }),
+  );
 });
