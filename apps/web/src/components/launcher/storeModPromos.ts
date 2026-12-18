@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "hyperframes-zoom-clicks",
+    appId: "hyperframes",
+    name: msg("Zoom clicks"),
+    search: "zoom clicks",
+  },
+  {
     id: "hyperframes-copy-chapters",
     appId: "hyperframes",
     name: msg("Copy chapters"),

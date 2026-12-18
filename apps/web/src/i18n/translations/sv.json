@@ -15549,5 +15549,7 @@
   "324b6da32327bc9e": "Flytta med ofärdiga uppgifter",
   "dc6f1e5de3379806": "Skapa ett länkat utkast med enbart de omarkerade uppgifterna i en anteckning.",
   "f82dbf0118f157a4": "Dela upp efter rubrik",
-  "fc198bbd36bf1d09": "Granska och skapa en länkad anteckning för varje Markdown-rubrik."
+  "fc198bbd36bf1d09": "Granska och skapa en länkad anteckning för varje Markdown-rubrik.",
+  "1ac05939407c41b7": "Zooma på klick",
+  "3804758ab67387a9": "Zooma in på klickade kontroller med hjälp av inspelningens klicklogg."
 }

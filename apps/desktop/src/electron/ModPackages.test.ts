@@ -69,6 +69,19 @@ it("binds every offered source mod to the reviewed package, base and installed i
   }
 });
 
+it("offers Zoom clicks and Copy chapters as independent HyperFrames mods", () => {
+  const editions = editorSourceById("hyperframes")?.additionalReviewedPatches;
+  const ids = ["hyperframes-zoom-clicks", "hyperframes-copy-chapters"] as const;
+  const touchedPaths = ids.map((id) => {
+    const { manifest, patchId } = sourcePackages[id];
+    expect(manifest.defaultOn).toBe(false);
+    expect(editions).toContainEqual(expect.objectContaining({ sha256: patchId }));
+    const { patch } = readModPackage(NodePath.join(root, "hyperframes", id));
+    return [...patch.matchAll(/^diff --git a\/(\S+) b\/\S+$/gm)].map((match) => match[1]);
+  });
+  expect(touchedPaths[0]?.some((path) => touchedPaths[1]?.includes(path))).toBe(false);
+});
+
 it("recognizes all nine previous revisions without offering them as current", () => {
   const old = reviewedRevisions.flatMap((row) => row.previous);
   expect(old).toHaveLength(9);

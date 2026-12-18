@@ -626,6 +626,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
           "Paste a finished list of chapter titles and timestamps straight into a video description.",
         sha256: sourcePackages["hyperframes-copy-chapters"].patchId,
       },
+      {
+        name: sourcePackages["hyperframes-zoom-clicks"].manifest.title,
+        description: sourcePackages["hyperframes-zoom-clicks"].manifest.description,
+        sha256: sourcePackages["hyperframes-zoom-clicks"].patchId,
+      },
     ],
     webDir: "packages/studio",
     nodeMajor: 22,

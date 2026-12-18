@@ -14,6 +14,8 @@ import mentionReply from "../../../../../agent-native/mods/univer/univer-agent-m
 import mentionQuestion from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
 import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import zoomClicks1 from "../../../../../agent-native/mods/hyperframes/hyperframes-zoom-clicks/assets/preview-1.webp";
+import zoomClicks2 from "../../../../../agent-native/mods/hyperframes/hyperframes-zoom-clicks/assets/preview-2.webp";
 import chapters1 from "../../../../../agent-native/mods/hyperframes/hyperframes-copy-chapters/assets/preview-1.webp";
 import chapters2 from "../../../../../agent-native/mods/hyperframes/hyperframes-copy-chapters/assets/preview-2.webp";
 import narrationDetail from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-1.webp";
@@ -53,6 +55,7 @@ const galleries = new Map<string, string[]>([
   ["openpencil-remap-fonts", [remapDetail, remapPage]],
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["hyperframes-zoom-clicks", [zoomClicks1, zoomClicks2]],
   ["hyperframes-copy-chapters", [chapters1, chapters2]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
