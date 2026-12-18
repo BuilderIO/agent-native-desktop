@@ -38,6 +38,7 @@ function scope(app: Listing) {
   }
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
+  if (app.id === "opendaw") return "opendaw";
   if (app.url && !localPackage(app)) {
     if (canOpenSourceEdition(app) && (app.id === "excalidraw" || app.id === "squoosh"))
       return "switch";
@@ -128,6 +129,10 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt("DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.");
       case "studio":
         return gt("Edit one local project. Rendering and export aren’t available here.");
+      case "opendaw":
+        return gt(
+          "Runs locally in a cross-origin-isolated studio tab with private project storage. The first build needs Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
+        );
       case "stock":
         return gt("Use the original app. Source editing isn’t available here.");
       case "reviewed":

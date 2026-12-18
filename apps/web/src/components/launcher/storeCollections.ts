@@ -88,6 +88,7 @@ const collections = [
     id: "media",
     title: msg("Audio and video"),
     apps: [
+      "opendaw",
       "hyperframes",
       "filmcraft",
       "soundcraft",

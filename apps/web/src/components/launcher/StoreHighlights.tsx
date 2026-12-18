@@ -15,6 +15,35 @@ import {
 type FeatureGroup = readonly [heading: string, first: string, second: string];
 type Workflow = { readonly icon: LucideIcon; readonly ask: string; readonly done: string };
 const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup, FeatureGroup]>> = {
+  opendaw: [
+    [
+      msg("Multitrack DAW and synthesis"),
+      msg(
+        "Free, open-source alternative to Ableton Live, Logic Pro and GarageBand with multitrack arrangement, piano roll editing and automation.",
+      ),
+      msg(
+        "Compose with built-in synthesizers, samplers, drum machines, reverb, EQ and mastering effects out of the box.",
+      ),
+    ],
+    [
+      msg("WASM AudioWorklet engine"),
+      msg(
+        "Runs a full WebAssembly DSP engine and 48 kHz AudioWorklets inside a cross-origin-isolated studio tab.",
+      ),
+      msg(
+        "Keep projects and imported audio in your private Desktop profile and export portable .odb bundles or audio mixes anytime.",
+      ),
+    ],
+    [
+      msg("Local and customizable"),
+      msg(
+        "Built locally from openDAW's pinned AGPL-3.0-or-later source with no account, cloud tracking or telemetry.",
+      ),
+      msg(
+        "Add optional reversible mods like Compact count-in or customize the studio source directly with your coding agent.",
+      ),
+    ],
+  ],
   "super-productivity": [
     [
       msg("Daily planning"),

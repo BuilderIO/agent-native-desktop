@@ -45,6 +45,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "hyperframes-narration": msg(
     "Listen to a new take before replacing the selected caption. The matching audio changes with the text.",
   ),
+  "opendaw-count-in": msg(
+    "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
+  ),
   "squoosh-batch": msg(
     "Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.",
   ),
@@ -242,6 +245,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   hyperframes: msg(
     "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
+  ),
+  opendaw: msg(
+    "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Compose melodies in the piano roll, arrange multitrack clips and automation on the timeline, and shape sounds with built-in synthesizers, samplers, reverb and mastering effects powered by a WebAssembly AudioWorklet engine. Projects stay privately in your local Desktop profile with one-click bundle exports (.odb) and optional reversible mods like Compact count-in. This is an unofficial local build from openDAW's AGPL-3.0-or-later source.",
   ),
   syncthing: msg(
     "Syncthing keeps folders in step between your own devices, with no cloud in the middle. It starts private: nothing is shared, announced or found on the network until you add a folder and a device yourself. Each Mac keeps its own copy of Syncthing's settings in an app folder. This is an unofficial edition: Agent Native runs the published Syncthing release on your Mac.",

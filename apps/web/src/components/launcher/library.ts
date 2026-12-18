@@ -14,6 +14,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
   editorSourceById,
+  isolatedSourceTabs,
   isSourceEditableEditor,
   releaseStockApps,
 } from "@agent-native/shell/editorSources";
@@ -89,6 +90,22 @@ const studioApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
+};
+const opendawApp: ArtcraftApp = {
+  id: "opendaw",
+  name: "openDAW",
+  get summary() {
+    return m(
+      msg(
+        "Compose, sequence and mix music in a multitrack studio. The first build needs Node 23+ and Rust nightly with wasm32.",
+      ),
+    );
+  },
+  get category() {
+    return m(msg("Music", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/andremichelle/openDAW",
 };
 export const posthogApp: ArtcraftApp = {
   id: "posthog",
@@ -339,6 +356,7 @@ export const editors = [
   mailspringApp,
   dbeaverApp,
   studioApp,
+  opendawApp,
   plannotator,
   posthogApp,
   ...designApps,
@@ -359,6 +377,7 @@ export function isAppTab(id: string) {
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
+    isolatedSourceTabs.has(id) ||
     isLocalWebId(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
@@ -1426,23 +1445,38 @@ export async function acquire(
     if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
     const appTab = isAppTab(app.id);
+    if (isolatedSourceTabs.has(app.id) && action === "get") {
+      const built = await source({ action: "editorInstall", id: app.id, authorized: true });
+      if (built.setupIssue === "cancelled" || prerequisite?.aborted) {
+        patch({ busy: null });
+        return;
+      }
+      if (!built.saved || built.setupIssue) {
+        throw new Error(
+          built.setupError ||
+            m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+        );
+      }
+    }
     const guest =
-      prerequisite &&
-      (app.id === "hyperframes" ||
-        app.id === "opencode" ||
-        isLocalWebId(app.id) ||
-        app.id === "plannotator" ||
-        app.id === t3App.id)
-        ? await prepareGuest(app, prerequisite)
-        : appTab
-          ? await source({ action: "open", id: app.id })
-          : app.id === t3App.id
-            ? await source({
-                action: "open",
-                ...(retryStartup && { retryStartup: true }),
-                ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
-              })
-            : null;
+      prerequisite && isolatedSourceTabs.has(app.id)
+        ? { version: editorSourceById(app.id)?.version, setupIssue: undefined, cancelled: false }
+        : prerequisite &&
+            (app.id === "hyperframes" ||
+              app.id === "opencode" ||
+              isLocalWebId(app.id) ||
+              app.id === "plannotator" ||
+              app.id === t3App.id)
+          ? await prepareGuest(app, prerequisite)
+          : appTab
+            ? await source({ action: "open", id: app.id })
+            : app.id === t3App.id
+              ? await source({
+                  action: "open",
+                  ...(retryStartup && { retryStartup: true }),
+                  ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
+                })
+              : null;
     if (guest?.cancelled || (prerequisite && guest && (guest.setupIssue || !guest.version))) {
       patch({ busy: null });
       return;

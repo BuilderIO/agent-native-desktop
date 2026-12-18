@@ -24,6 +24,7 @@ import mermaid from "./icons/hosted/mermaid.svg";
 import notecraft from "./icons/hosted/notecraft.svg";
 import opencode from "./icons/hosted/opencode.png";
 import opencut from "./icons/hosted/opencut.png";
+import opendaw from "./icons/hosted/opendaw.svg";
 import openpencil from "./icons/hosted/openpencil.svg";
 import openslide from "./icons/hosted/openslide.svg";
 import pixelorama from "./icons/hosted/pixelorama.png";
@@ -75,6 +76,7 @@ const artwork = new Map([
   ["comfyui", comfyui],
   ["opencode", opencode],
   ["opencut", opencut],
+  ["opendaw", opendaw],
   ["openpencil", openpencil],
   ["openslide", openslide],
   ["plannotator", plannotator],

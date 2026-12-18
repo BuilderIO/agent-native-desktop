@@ -11,10 +11,14 @@ interface EditorCapabilities {
   readonly finalize?: "localFonts" | "offlineAssets" | "skyline";
 }
 
-export const drawingCapabilities = {
+const localEdition = {
   isolate: true,
   allowDraft: true,
   requiresLocalEdition: true,
+} as const satisfies EditorCapabilities;
+
+export const drawingCapabilities = {
+  ...localEdition,
   repairDependencies: true,
   finalize: "localFonts",
 } as const satisfies EditorCapabilities;
@@ -160,12 +164,22 @@ export interface EditorStockPin {
   readonly sha256: string;
 }
 
+export interface NpmWasmEditorSourceSpec extends Omit<
+  NodeViteEditorSourceSpec,
+  "kind" | "id" | "nodeMajor" | "yarnVersion"
+> {
+  readonly kind: "npm-wasm";
+  readonly id: "opendaw";
+  readonly nodeMajor: 23;
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
   | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
+  | NpmWasmEditorSourceSpec
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
 ) &
@@ -248,6 +262,22 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
 };
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
+  {
+    ...localEdition,
+    kind: "npm-wasm",
+    id: "opendaw",
+    name: "openDAW",
+    source: "https://github.com/andremichelle/openDAW",
+    version: "0.5.2",
+    revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
+    reviewedPatchSha256: sourcePackages["opendaw-count-in"].patchId,
+    webDir: "packages/app/studio",
+    nodeMajor: 23,
+    entryMarker: "openDAW Studio",
+    editableRoots: ["packages/app/studio/src/"],
+    extraExtensions: [".sass"],
+    baseOnlyPaths: ["packages/app/studio/src/boot.ts", "packages/lib/dom/src/css-utils.ts"],
+  },
   {
     kind: "rust-trunk",
     id: "figcraft",
@@ -496,6 +526,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   univerEditorSpec,
 ];
 
+// These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
+export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw"]);
+
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
   return editorSourceSpecs.find((spec) => spec.id === id);
 }
@@ -506,6 +539,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
+  opendaw: sourcePackages["opendaw-count-in"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,

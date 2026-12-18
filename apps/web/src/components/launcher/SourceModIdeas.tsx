@@ -114,6 +114,16 @@ const ideas = new Map(
         instructions: editorPatchIntents.hyperframes,
       },
     ],
+    opendaw: [
+      {
+        name: msg("Compact count-in"),
+        patchSummary: msg(
+          "Move the recording countdown into a compact dial beneath the transport.",
+        ),
+        icon: AudioLinesIcon,
+        instructions: editorPatchIntents.opendaw,
+      },
+    ],
     posthog: [
       {
         name: msg("Dense dashboards"),

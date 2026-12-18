@@ -30,6 +30,14 @@ https://raw.githubusercontent.com/open-slide/open-slide/94bd950352398dff9066ef69
 Unofficial local build from upstream MIT source; not made or endorsed by Open Slide's authors.
 The MIT license text appears below under "MIT License".
 
+openDAW (AGPL-3.0-or-later), copyright Andre Michelle and openDAW contributors.
+openDAW is a trademark of its authors. No endorsement or trademark license is implied.
+The application icon uses the unmodified vector mark from packages/app/studio/public/favicon.svg at commit 8984bf5adf302d12e2da3a00200fc24e086d946e on a dark studio tile:
+https://github.com/andremichelle/openDAW/blob/8984bf5adf302d12e2da3a00200fc24e086d946e/packages/app/studio/public/favicon.svg
+Screenshots are local Electron 44 captures of our local build of openDAW Studio 0.5.2 (8984bf5adf302d12e2da3a00200fc24e086d946e).
+Unofficial local build from upstream AGPL-3.0-or-later source; not made or endorsed by openDAW's authors.
+The GNU Affero General Public License v3 text appears below under "Readest and drawDB".
+
 PostHog: the HogFlix demo dashboard from PostHog's dashboard documentation.
 https://posthog.com/docs/product-analytics/dashboards
 https://res.cloudinary.com/dmukukwp6/image/upload/dashboard_light_61b3bab3b6.png

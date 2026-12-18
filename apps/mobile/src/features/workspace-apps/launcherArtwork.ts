@@ -23,6 +23,7 @@ import artmarkmap from "../../../assets/launcher/markmap.png";
 import artmail from "../../../assets/launcher/mail.png";
 import artjsoncrack from "../../../assets/launcher/jsoncrack.png";
 import arthyperframes from "../../../assets/launcher/hyperframes.png";
+import artopendaw from "../../../assets/launcher/opendaw.png";
 import artgraphviz from "../../../assets/launcher/graphviz.png";
 import artforms from "../../../assets/launcher/forms.png";
 import artdocs from "../../../assets/launcher/docs.png";
@@ -108,6 +109,7 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   docs: artdocs,
   graphviz: artgraphviz,
   hyperframes: arthyperframes,
+  opendaw: artopendaw,
   jsoncrack: artjsoncrack,
   markmap: artmarkmap,
   meetings: artmeetings,
