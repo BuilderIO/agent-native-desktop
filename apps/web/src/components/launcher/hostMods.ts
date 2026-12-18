@@ -44,7 +44,10 @@ export function useHostMods(appId: string, readSaved = true) {
     status: Status | null;
     error: string;
   }>();
-  const current = readSaved && read?.appId === appId && read.installed === installed ? read : null;
+  // Keep the preparing cards mounted through installation. A removed parent
+  // invalidates its saved choices immediately, even before the next read.
+  const current =
+    readSaved && read?.appId === appId && (!read.installed || installed) ? read : null;
   const setStatus = (status: Status) => setRead({ appId, installed, status, error: "" });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop host owns the saved choices.
   useEffect(() => {
