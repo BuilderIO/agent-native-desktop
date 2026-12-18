@@ -568,10 +568,17 @@ describe("DBeaverApp", () => {
     ]);
     await expect(NodeFSP.readFile(configMarker, "utf8")).resolves.toContain("running DBeaver");
 
+    expect((await app.setStudio(true)).studioRestartRequired).toBe(true);
+    expect((await app.setStudio(false)).studioRestartRequired).toBe(false);
+    await app.setStudio(true);
+
     // Once that process is gone (or the pid belongs to something else) Launch starts a fresh one.
     alive = false;
     await app.launch({ assistantEnabled: false });
     expect(spawned).toHaveLength(2);
+    expect((await app.status()).studioRestartRequired).toBe(false);
+    alive = true;
+    expect((await app.setStudio(false)).studioRestartRequired).toBe(true);
   });
 
   it("will not swap editions under a running DBeaver", async () => {
@@ -946,7 +953,7 @@ describe("DBeaverApp", () => {
       ),
     ).toBe("select 1;");
   });
-  describe("dark query studio", () => {
+  describe("query studio", () => {
     async function studioApp() {
       const root = await makeTempDir();
       const data = NodePath.join(root, "data");
@@ -960,10 +967,10 @@ describe("DBeaverApp", () => {
         "org.eclipse.core.runtime",
         ".settings",
       );
-      return { app: createDBeaverApp(data, true, makeRunner()), settings };
+      return { app: createDBeaverApp(data, true, makeRunner()), settings, data };
     }
 
-    it("writes the dark theme and editor preferences, then restores a replaced value and removes the rest", async () => {
+    it("keeps the workspace theme and removes the compact grid and editor settings on uninstall", async () => {
       const { app, settings } = await studioApp();
       await NodeFSP.mkdir(settings, { recursive: true });
       const themeFile = NodePath.join(settings, "org.eclipse.e4.ui.css.swt.theme.prefs");
@@ -974,14 +981,24 @@ describe("DBeaverApp", () => {
       expect((await app.status()).studioEnabled).toBe(false);
       expect((await app.setStudio(true)).studioEnabled).toBe(true);
       const theme = await NodeFSP.readFile(themeFile, "utf8");
-      expect(theme).toContain("themeid=org.eclipse.e4.ui.css.theme.e4_dark");
-      expect(theme).toContain("themeIsDark.org.eclipse.e4.ui.css.theme.e4_dark=true");
-      expect(
-        await NodeFSP.readFile(NodePath.join(settings, "org.jkiss.dbeaver.core.prefs"), "utf8"),
-      ).toContain("resultset.show.oddRows=true");
-      expect(
-        await NodeFSP.readFile(NodePath.join(settings, "org.eclipse.ui.workbench.prefs"), "utf8"),
-      ).toContain("org.eclipse.jface.textfont=1|Menlo|14.0|0|COCOA|1|");
+      expect(theme).toBe(
+        "eclipse.preferences.version=1\nthemeid=org.eclipse.e4.ui.css.theme.e4_default\n",
+      );
+      const core = await NodeFSP.readFile(
+        NodePath.join(settings, "org.jkiss.dbeaver.core.prefs"),
+        "utf8",
+      );
+      expect(core).toContain("resultset.show.oddRows=true");
+      expect(core).toContain("resultset.show.filterPanel=false");
+      expect(core).toContain("resultset.show.rightJustifyNumbers=true");
+      expect(core).toContain("ui.statusBar.show.statusLine=false");
+      expect(core).not.toContain("resultset.automatic.row.count");
+      const fonts = await NodeFSP.readFile(
+        NodePath.join(settings, "org.eclipse.ui.workbench.prefs"),
+        "utf8",
+      );
+      expect(fonts).toContain("org.eclipse.jface.textfont=1|Menlo|13.0|0|COCOA|1|");
+      expect(fonts).toContain("org.jkiss.dbeaver.sql.resultset.font=1|Menlo|12.0|0|COCOA|1|");
 
       expect((await app.setStudio(false)).studioEnabled).toBe(false);
       expect(await NodeFSP.readFile(themeFile, "utf8")).toBe(
@@ -993,6 +1010,55 @@ describe("DBeaverApp", () => {
       await expect(
         NodeFSP.stat(NodePath.join(settings, "org.eclipse.ui.workbench.prefs")),
       ).rejects.toThrow();
+    });
+
+    it("retains an older studio theme until uninstall and releases automatic row counting", async () => {
+      const { app, settings, data } = await studioApp();
+      const node = "org.eclipse.e4.ui.css.swt.theme";
+      const theme = NodePath.join(settings, node + ".prefs");
+      const core = NodePath.join(settings, "org.jkiss.dbeaver.core.prefs");
+      const dark = "org.eclipse.e4.ui.css.theme.e4_dark";
+      const previous = "org.eclipse.e4.ui.css.theme.e4_default";
+      await NodeFSP.mkdir(settings, { recursive: true });
+      await NodeFSP.writeFile(theme, `themeid=${dark}\n`);
+      await NodeFSP.writeFile(core, "resultset.automatic.row.count=true\n");
+      await NodeFSP.writeFile(
+        NodePath.join(data, "state.json"),
+        JSON.stringify({
+          studioEnabled: true,
+          managedPrefs: {
+            [node]: { themeid: { value: dark, hadPrevious: true, previous } },
+            "org.jkiss.dbeaver.core": {
+              "resultset.automatic.row.count": { value: "true", hadPrevious: false },
+            },
+          },
+        }),
+      );
+      await app.launch();
+      expect(await NodeFSP.readFile(theme, "utf8")).toContain(`themeid=${dark}`);
+      expect(await NodeFSP.readFile(core, "utf8")).not.toContain("resultset.automatic.row.count");
+      await app.setStudio(false);
+      expect(await NodeFSP.readFile(theme, "utf8")).toContain(`themeid=${previous}`);
+    });
+
+    it("restores custom toolbar settings and keeps changes made while using the studio", async () => {
+      const { app, settings } = await studioApp();
+      await NodeFSP.mkdir(settings, { recursive: true });
+      const core = NodePath.join(settings, "org.jkiss.dbeaver.core.prefs");
+      const next =
+        "org.jkiss.dbeaver.toolBarConfiguration.toolbars.[resultsetViewer.bottom].items.[org.jkiss.dbeaver.core.resultset.row.next]";
+      const initial = `eclipse.preferences.version=1\n${next}.isSet=true\n${next}.visibility=true\n`;
+      await NodeFSP.writeFile(core, initial);
+      await app.setStudio(true);
+      const applied = await NodeFSP.readFile(core, "utf8");
+      expect(applied).toContain(`${next}.visibility=false`);
+      expect(applied).toContain("row.first].isSet=true");
+      await NodeFSP.writeFile(core, applied.replace("filterPanel=false", "filterPanel=true"));
+      await app.setStudio(true);
+      await app.setStudio(false);
+      expect(await NodeFSP.readFile(core, "utf8")).toBe(
+        initial + "resultset.show.filterPanel=true\n",
+      );
     });
 
     it("applies the choice at launch and leaves a value the person changed alone when it turns off", async () => {

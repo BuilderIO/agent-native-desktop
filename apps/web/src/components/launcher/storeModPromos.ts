@@ -167,6 +167,18 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "openpencil-simulate-colorblindness",
+    appId: "openpencil",
+    name: msg("Simulate colorblindness"),
+    search: "simulate colorblindness",
+  },
+  {
+    id: "openpencil-merge-shades",
+    appId: "openpencil",
+    name: msg("Merge shades"),
+    search: "merge shades",
+  },
+  {
     id: "univer-agent-mentions",
     appId: "univer",
     name: msg("Agent mentions"),
@@ -176,8 +188,8 @@ const picks = [
   {
     id: "univer-formula-auditor",
     appId: "univer",
-    name: msg("Univer: Formula Auditor & Precedent Highlighter"),
-    search: "formula auditor",
+    name: msg("Audit formulas"),
+    search: "audit formulas",
   },
   {
     id: "univer-unpivot-columns",

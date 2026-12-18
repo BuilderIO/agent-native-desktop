@@ -1,42 +1,59 @@
 diff --git a/examples/src/mods/formula-auditor.ts b/examples/src/mods/formula-auditor.ts
 new file mode 100644
-index 0000000..1cc3019
+index 0000000..5140fac
 --- /dev/null
 +++ b/examples/src/mods/formula-auditor.ts
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,24 @@
 +import type { FUniver } from '@univerjs/core/facade';
++import { ContextMenuGroup, ContextMenuPosition, RibbonFormulasGroup } from '@univerjs/ui';
 +import { createElement } from 'react';
-+import { AuditButton } from '../sheets/auditor/AuditButton';
++import { AuditPanel } from '../sheets/auditor/AuditPanel';
++import { labels } from '../sheets/auditor/labels';
 +
-+document.addEventListener(
-+    'univer-ready',
-+    () => {
-+        const { univerAPI: api } = window as typeof window & { univerAPI?: FUniver };
-+        if (!api) return;
-+        api.registerUIPart(api.Enum.BuiltInUIPart.HEADER_MENU, () => createElement(AuditButton, { api }));
-+    },
-+    { once: true }
-+);
-diff --git a/examples/src/sheets/auditor/AuditButton.tsx b/examples/src/sheets/auditor/AuditButton.tsx
++document.addEventListener('univer-ready', () => {
++    const { univerAPI: api } = window as typeof window & { univerAPI?: FUniver };
++    if (!api) return;
++    const id = 'sheets.audit-formulas';
++    const { title } = labels();
++    api.registerComponent(id, () => createElement(AuditPanel, { api }));
++    const menu = api.createMenu({
++        id,
++        title,
++        icon: 'FeatureSearchIcon',
++        gridLayout: { row: 1, column: 3, rowSpan: 2, columnSpan: 2, showLabel: true },
++        action: () => {
++            api.openSidebar({ id, width: 320, header: { title }, children: { label: id } });
++        },
++    });
++    menu.appendTo(RibbonFormulasGroup.OTHERS);
++    menu.appendTo([ContextMenuPosition.MAIN_AREA, ContextMenuGroup.DATA]);
++}, { once: true });
+diff --git a/examples/src/sheets/auditor/AuditPanel.tsx b/examples/src/sheets/auditor/AuditPanel.tsx
 new file mode 100644
-index 0000000..bbb617d
+index 0000000..0f4b778
 --- /dev/null
-+++ b/examples/src/sheets/auditor/AuditButton.tsx
-@@ -0,0 +1,269 @@
++++ b/examples/src/sheets/auditor/AuditPanel.tsx
+@@ -0,0 +1,216 @@
 +import type { IDisposable } from '@univerjs/core';
 +import type { FUniver } from '@univerjs/core/facade';
 +import type { Audit } from './audit';
-+import { SetSelectionsOperation } from '@univerjs/preset-sheets-core';
++import { ScrollToRangeOperation, SetSelectionsOperation } from '@univerjs/preset-sheets-core';
 +import { Button } from '@univerjs/design';
-+import { ArrowRightIcon, CloseIcon, FxIcon } from '@univerjs/icons';
++import { IRenderManagerService } from '@univerjs/engine-render';
++import { ArrowRightIcon } from '@univerjs/icons';
 +import { useEffect, useRef, useState } from 'react';
-+import { createPortal } from 'react-dom';
++import { ISidebarService, useDependency, useObservable } from '@univerjs/ui';
 +import { audit } from './audit';
 +import { labels } from './labels';
 +
-+type Selection = { address: string; formula: string; value: string; left: boolean; details?: Audit | null };
++type Selection = { address: string; formula: string; value: string; details?: Audit | null };
 +
-+function observe(api: FUniver, host: HTMLElement, update: (selection?: Selection) => void) {
++function revealActiveCell(api: FUniver) {
++    const cell = api.getActiveWorkbook()?.getActiveCell();
++    if (cell) api.syncExecuteCommand(ScrollToRangeOperation.id, { range: cell.getRange() });
++}
++
++function observe(api: FUniver, renders: IRenderManagerService, host: HTMLElement, update: (selection?: Selection) => void) {
 +    const engine = api.getFormula();
 +    const marks: IDisposable[] = [];
 +    let revision = 0;
@@ -53,14 +70,12 @@ index 0000000..bbb617d
 +        const current = revision;
 +        const book = api.getActiveWorkbook();
 +        const cell = book?.getActiveCell();
-+        const formula = cell?.getFormula();
-+        if (!book || !cell || !formula || editing) {
++        const formula = cell?.getFormula() ?? '';
++        if (!book || !cell || editing) {
 +            update();
 +            return;
 +        }
-+        const visible = book.getActiveSheet().getVisibleRange();
-+        const left = !!visible && cell.getColumn() > (visible.startColumn + visible.endColumn) / 2;
-+        const selected = { address: cell.getA1Notation(), formula, value: cell.getDisplayValue(), left };
++        const selected = { address: cell.getA1Notation(), formula, value: cell.getDisplayValue() };
 +        update(selected);
 +        busy = true;
 +        try {
@@ -72,10 +87,11 @@ index 0000000..bbb617d
 +                [details.outputs, 'orange'],
 +            ] as const) {
 +                const stroke = style.getPropertyValue('--univer-' + color + '-500').trim();
-+                for (const { range } of targets
-+                    .filter(target => target.range.getSheetId() === cell.getSheetId())
-+                    .slice(0, 64)) {
++                let count = 0;
++                for (const { range } of targets) {
++                    if (range.getSheetId() !== cell.getSheetId()) continue;
 +                    marks.push(range.highlight({ stroke, fill: stroke + '20', strokeWidth: 2 }));
++                    if (++count === 64) break;
 +                }
 +            }
 +            update({ ...selected, details });
@@ -117,8 +133,13 @@ index 0000000..bbb617d
 +        }),
 +        engine.calculationResultApplied(schedule),
 +    ];
++    // Univer resizes the canvas asynchronously after the sidebar takes space.
++    const book = api.getActiveWorkbook();
++    const render = book && renders.getRenderUnitById(book.getId());
++    const resize = render?.engine.onTransformChange$.subscribeEvent(() => revealActiveCell(api));
 +    schedule();
 +    return () => {
++        resize?.unsubscribe();
 +        stopped = true;
 +        revision++;
 +        cancelAnimationFrame(frame);
@@ -127,25 +148,21 @@ index 0000000..bbb617d
 +    };
 +}
 +
-+export function AuditButton({ api }: { api: FUniver }) {
++export function AuditPanel({ api }: { api: FUniver }) {
++    // Univer keeps the sidebar content mounted when it closes.
++    const sidebar = useDependency(ISidebarService);
++    const { visible } = useObservable(sidebar.sidebarOptions$, sidebar.options);
++    return visible ? <Breakdown api={api} /> : null;
++}
++
++function Breakdown({ api }: { api: FUniver }) {
 +    const text = labels();
-+    const button = useRef<HTMLButtonElement>(null);
-+    const [host, setHost] = useState<HTMLElement | null>(null);
-+    const [limit, setLimit] = useState(24);
++    const renders = useDependency(IRenderManagerService);
++    const host = useRef<HTMLDivElement>(null);
 +    const [selection, setSelection] = useState<Selection>();
 +    useEffect(() => {
-+        if (host)
-+            return observe(api, host, next => {
-+                if (!next?.details) setLimit(24);
-+                setSelection(next);
-+            });
-+    }, [api, host]);
-+
-+    function close() {
-+        setHost(null);
-+        setSelection(undefined);
-+        button.current?.focus();
-+    }
++        if (host.current) return observe(api, renders, host.current, setSelection);
++    }, [api, renders]);
 +
 +    function jump({ range }: Audit['inputs'][number]) {
 +        const book = api.getActiveWorkbook();
@@ -153,148 +170,89 @@ index 0000000..bbb617d
 +        if (!book || !sheet) return;
 +        if (book.getActiveSheet().getSheetId() !== range.getSheetId()) book.setActiveSheet(sheet);
 +        range.activate();
-+        sheet.scrollToCell(range.getRow(), range.getColumn());
++        revealActiveCell(api);
 +    }
 +
 +    const details = selection?.details;
 +    return (
-+        <>
-+            <div>
-+                <Button
-+                    ref={button}
-+                    onKeyDown={event => {
-+                        event.stopPropagation();
-+                        if (host && event.key === 'Escape') close();
-+                    }}
-+                    variant={host ? 'primary' : 'text'}
-+                    size="small"
-+                    aria-label={text.toggle}
-+                    title={host && !selection ? text.hint : text.toggle}
-+                    aria-pressed={!!host}
-+                    onClick={() =>
-+                        host
-+                            ? close()
-+                            : setHost(
-+                                  button.current
-+                                      ?.closest('[data-u-comp=workbench-layout]')
-+                                      ?.querySelector<HTMLElement>('[data-range-selector]') ?? null
-+                              )
-+                    }
-+                >
-+                    <span className="univer-flex univer-items-center univer-gap-1.5">
-+                        <FxIcon />
-+                        <span className="univer-hidden sm:univer-inline">{text.toggle}</span>
-+                    </span>
-+                </Button>
++        <div ref={host} className="univer-text-sm univer-tabular-nums" aria-live="polite">
++            {selection && (selection.formula || details?.outputs.length) ? (
++                <>
++                    <div className="univer-flex univer-items-center univer-justify-between univer-gap-3 univer-py-2">
++                        <span className="univer-font-medium univer-text-primary-600 dark:univer-text-primary-300">
++                            {selection.address}
++                        </span>
++                        <span className="univer-break-all univer-text-base univer-font-semibold">{selection.value}</span>
++                    </div>
++                    {selection.formula && (
++                        <div dir="ltr" className="univer-break-all univer-rounded-md univer-bg-gray-50 univer-p-3 univer-font-mono dark:univer-bg-gray-800">
++                            {selection.formula}
++                        </div>
++                    )}
++                    {details?.steps.map(step => (
++                        <div key={step.formula} dir="ltr" className="univer-mt-3 univer-flex univer-justify-between univer-gap-3">
++                            <span className="univer-break-all univer-font-mono univer-text-xs univer-text-gray-600 dark:univer-text-gray-300">{step.formula}</span>
++                            <span className="univer-max-w-[45%] univer-break-all">{step.value}</span>
++                        </div>
++                    ))}
++                    {details && selection.formula && (
++                        <References group="inputs" targets={details.inputs} jump={jump} />
++                    )}
++                    {details && <References group="outputs" targets={details.outputs} jump={jump} />}
++                </>
++            ) : details && (
++                <div className="univer-py-2 univer-text-gray-600 dark:univer-text-gray-300">{text.hint}</div>
++            )}
++            {(details === null || details?.incomplete) && text.unavailable}
++        </div>
++    );
++}
++
++function References({ group, targets, jump }: {
++    group: 'inputs' | 'outputs';
++    targets: Audit['inputs'];
++    jump: (target: Audit['inputs'][number]) => void;
++}) {
++    const [limit, setLimit] = useState(24);
++    const text = labels();
++    return (
++        <section className="univer-mt-4 univer-border-0 univer-border-t univer-border-solid univer-border-gray-200 univer-pt-3 dark:univer-border-gray-700">
++            <div className="univer-mb-1 univer-flex univer-items-center univer-gap-2 univer-font-medium">
++                <span className={`univer-size-2.5 univer-rounded-sm ${group === 'inputs' ? 'univer-bg-green-500' : 'univer-bg-orange-500'}`} />
++                {text[group]}
++                <span className="univer-text-xs univer-font-normal univer-text-gray-500 dark:univer-text-gray-300">
++                    {targets.length || text.none}
++                </span>
 +            </div>
-+            {host &&
-+                selection &&
-+                createPortal(
-+                    <aside
-+                        aria-label={text.title}
-+                        onKeyDown={event => {
-+                            event.stopPropagation();
-+                            if (event.key === 'Escape') close();
-+                        }}
-+                        className={`univer-absolute univer-z-10 univer-w-80 univer-max-w-[calc(100%-32px)]
-+                        univer-overflow-auto univer-rounded-lg univer-border univer-border-solid univer-border-gray-200
-+                        univer-bg-gray-0 univer-text-sm univer-text-gray-900 univer-shadow-lg
-+                        univer-top-9 univer-max-h-[calc(100%-56px)] max-sm:univer-top-auto max-sm:univer-bottom-4
-+                        ${selection.left ? 'univer-left-4' : 'univer-right-4'}`}
++            {targets.slice(0, limit).map(target => {
++                const { range, address } = target;
++                const value = range.getWidth() === 1 && range.getHeight() === 1 ? range.getDisplayValue() : '';
++                return (
++                    <Button
++                        key={address}
++                        variant="text"
++                        className="univer-w-full"
++                        aria-label={address}
++                        title={address}
++                        onClick={() => jump(target)}
 +                    >
-+                        <div className="univer-flex univer-items-center univer-gap-2 univer-px-3 univer-py-2">
-+                            <FxIcon className="univer-text-primary-600" />
-+                            <strong className="univer-font-semibold">{text.title}</strong>
-+                            <span className="univer-text-primary-600">{selection.address}</span>
-+                            <div className="univer-ms-auto">
-+                                <Button variant="text" size="small" aria-label={text.close} onClick={close}>
-+                                    <CloseIcon className="univer-text-gray-600" />
-+                                </Button>
-+                            </div>
-+                        </div>
-+                        <div className="univer-mx-3 univer-rounded-md univer-bg-gray-50 univer-p-3 univer-text-xs">
-+                            <div dir="ltr" className="univer-break-all univer-font-mono">
-+                                {selection.formula}
-+                            </div>
-+                            {details?.steps.map(step => (
-+                                <div
-+                                    key={step.formula}
-+                                    dir="ltr"
-+                                    className="univer-mt-2 univer-flex univer-items-center univer-gap-2 univer-text-gray-600"
-+                                >
-+                                    <span className="univer-flex-1 univer-break-all univer-font-mono">{step.formula}</span>
-+                                    <ArrowRightIcon />
-+                                    <span className="univer-max-w-[45%] univer-break-all univer-tabular-nums">
-+                                        {step.value}
-+                                    </span>
-+                                </div>
-+                            ))}
-+                            <div className="univer-mt-2 univer-flex univer-justify-between univer-gap-2 univer-font-medium">
-+                                {text.result}
-+                                <strong className="univer-break-all univer-text-sm univer-tabular-nums univer-text-primary-600">
-+                                    {selection.value}
-+                                </strong>
-+                            </div>
-+                        </div>
-+                        <div className="univer-space-y-3 univer-p-3 univer-text-xs" aria-live="polite">
-+                            {details === undefined && '…'}
-+                            {(details === null || details?.incomplete) && text.unavailable}
-+                            {details &&
-+                                (['inputs', 'outputs'] as const).map(key => (
-+                                    <div key={key}>
-+                                        <div className="univer-mb-1.5 univer-flex univer-items-center univer-gap-2 univer-font-medium">
-+                                            <span
-+                                                className={`univer-size-2 univer-rounded-full ${key === 'inputs' ? 'univer-bg-green-500' : 'univer-bg-orange-500'}`}
-+                                            />
-+                                            {text[key]}
-+                                            <span className="univer-text-gray-500">{details[key].length || text.none}</span>
-+                                        </div>
-+                                        <div className="univer-flex univer-flex-wrap univer-gap-1.5">
-+                                            {details[key].slice(0, limit).map(target => (
-+                                                <Button
-+                                                    key={target.address}
-+                                                    size="small"
-+                                                    variant="text"
-+                                                    aria-label={target.address}
-+                                                    className={
-+                                                        key === 'inputs'
-+                                                            ? 'univer-bg-green-50 hover:univer-bg-green-100'
-+                                                            : 'univer-bg-orange-50 hover:univer-bg-orange-100'
-+                                                    }
-+                                                    onClick={() => jump(target)}
-+                                                >
-+                                                    <span
-+                                                        className={`univer-max-w-52 univer-truncate ${key === 'inputs' ? 'univer-text-green-700' : 'univer-text-orange-700'}`}
-+                                                    >
-+                                                        {target.address}
-+                                                    </span>
-+                                                    <ArrowRightIcon
-+                                                        className={
-+                                                            key === 'inputs'
-+                                                                ? 'univer-text-green-700'
-+                                                                : 'univer-text-orange-700'
-+                                                        }
-+                                                    />
-+                                                </Button>
-+                                            ))}
-+                                            {details[key].length > limit && (
-+                                                <Button variant="text" size="small" onClick={() => setLimit(limit + 24)}>
-+                                                    +{details[key].length - limit}
-+                                                </Button>
-+                                            )}
-+                                        </div>
-+                                    </div>
-+                                ))}
-+                        </div>
-+                    </aside>,
-+                    host
-+                )}
-+        </>
++                        <span dir="ltr" className="univer-min-w-0 univer-flex-1 univer-truncate univer-text-left univer-font-mono">
++                            {address}
++                        </span>
++                        <span className="univer-max-w-[45%] univer-truncate univer-font-normal">{value}</span>
++                        <ArrowRightIcon className="univer-text-gray-500 dark:univer-text-gray-300" />
++                    </Button>
++                );
++            })}
++            {targets.length > limit && (
++                <Button variant="link" size="small" onClick={() => setLimit(limit + 24)}>+{targets.length - limit}</Button>
++            )}
++        </section>
 +    );
 +}
 diff --git a/examples/src/sheets/auditor/__tests__/audit.spec.ts b/examples/src/sheets/auditor/__tests__/audit.spec.ts
 new file mode 100644
-index 0000000..9846a5e
+index 0000000..afef3f0
 --- /dev/null
 +++ b/examples/src/sheets/auditor/__tests__/audit.spec.ts
 @@ -0,0 +1,22 @@
@@ -302,14 +260,14 @@ index 0000000..9846a5e
 +import { bounds, expressions } from '../audit';
 +
 +describe('formula audit', () => {
-+    it('evaluates nested steps once, inside out, without requesting raw ranges or the root again', () => {
++    it('evaluates nested steps once, inside out, without requesting references or the root again', () => {
 +        const ref = { value: 'B2:B6', children: [], startIndex: 8 };
 +        const sum = { value: 'SUM(B2:B6)', children: [ref], startIndex: 4 };
 +        const abs = { value: 'ABS(SUM(B2:B6))', children: [sum], startIndex: 0 };
 +        const tax = { value: "'Rates Q4'!$A$2", children: [], startIndex: 16 };
 +        expect(
 +            expressions({ value: abs.value + '+' + tax.value + '+' + sum.value, children: [abs, tax, sum], startIndex: -1 })
-+        ).toEqual([sum.value, abs.value, tax.value]);
++        ).toEqual([sum.value, abs.value]);
 +        expect(expressions(null)).toEqual([]);
 +    });
 +
@@ -322,7 +280,7 @@ index 0000000..9846a5e
 +});
 diff --git a/examples/src/sheets/auditor/audit.ts b/examples/src/sheets/auditor/audit.ts
 new file mode 100644
-index 0000000..5835c07
+index 0000000..bdfa10a
 --- /dev/null
 +++ b/examples/src/sheets/auditor/audit.ts
 @@ -0,0 +1,93 @@
@@ -340,11 +298,8 @@ index 0000000..5835c07
 +    function visit(node: Expression) {
 +        if (steps.size >= 24) return;
 +        node.children.forEach(visit);
-+        // Never materialize an entire column or range to display an intermediate value.
-+        if (
-+            node !== root &&
-+            (node.children.length || /^[A-Z.]+\(/i.test(node.value) || /(?:^|!)\$?[A-Z]+\$?\d+$/i.test(node.value))
-+        ) {
++        // References already have live, formatted values in the precedents list.
++        if (node !== root && (node.children.length || /^[A-Z.]+\(/i.test(node.value))) {
 +            steps.add(node.value);
 +        }
 +    }
@@ -369,7 +324,9 @@ index 0000000..5835c07
 +    const row = cell.getRow();
 +    const column = cell.getColumn();
 +    const formula = cell.getFormula();
-+    const tree = await engine.getCellDependencyTree({ unitId, sheetId, row, column }, 4000);
++    const tree = formula ? await engine.getCellDependencyTree({ unitId, sheetId, row, column }, 4000) : undefined;
++    const dependents = tree?.parents ??
++        await engine.getRangeDependents([{ unitId, sheetId, range: cell.getRange() }], 4000);
 +    const inputs = new Map<string, Target>();
 +    const outputs = new Map<string, Target>();
 +
@@ -386,13 +343,14 @@ index 0000000..5835c07
 +    for (const ref of tree?.rangeList ?? []) {
 +        if (ref.unitId === unitId) add(inputs, ref.sheetId, ref.range);
 +    }
-+    for (const parent of tree?.parents ?? []) {
++    for (const parent of dependents) {
 +        if (parent.unitId !== unitId) continue;
 +        const { row: r, column: c } = parent;
 +        add(outputs, parent.subUnitId, { startRow: r, endRow: r, startColumn: c, endColumn: c });
 +    }
 +
 +    const steps: { formula: string; value: string }[] = [];
++    if (!formula) return { inputs: [], outputs: [...outputs.values()], steps, incomplete: false };
 +    let incomplete = !tree;
 +    try {
 +        const root = engine.getFormulaExpressTree(formula, unitId);
@@ -421,25 +379,25 @@ index 0000000..5835c07
 +export type Audit = Awaited<ReturnType<typeof audit>>;
 diff --git a/examples/src/sheets/auditor/labels.ts b/examples/src/sheets/auditor/labels.ts
 new file mode 100644
-index 0000000..ce97066
+index 0000000..94460f6
 --- /dev/null
 +++ b/examples/src/sheets/auditor/labels.ts
 @@ -0,0 +1,18 @@
 +const translations = {
-+    en: ['Audit Formulas', 'Formula audit', 'Precedents', 'Dependents', 'Result', 'None', 'Close', 'Select a formula cell', 'Some details are unavailable.'],
-+    de: ['Formeln prüfen', 'Formelprüfung', 'Vorgänger', 'Nachfolger', 'Ergebnis', 'Keine', 'Schließen', 'Formelzelle auswählen', 'Einige Details sind nicht verfügbar.'],
-+    es: ['Auditar fórmulas', 'Auditoría de fórmulas', 'Precedentes', 'Dependientes', 'Resultado', 'Ninguna', 'Cerrar', 'Selecciona una celda con fórmula', 'Faltan algunos detalles.'],
-+    fr: ['Auditer les formules', 'Audit de formule', 'Antécédents', 'Dépendants', 'Résultat', 'Aucun', 'Fermer', 'Sélectionnez une cellule avec une formule', 'Certains détails sont indisponibles.'],
-+    ja: ['数式の検証', '数式の検証', '参照元', '参照先', '結果', 'なし', '閉じる', '数式のセルを選択', '一部の詳細を表示できません。'],
-+    ko: ['수식 분석', '수식 분석', '참조하는 셀', '참조되는 셀', '결과', '없음', '닫기', '수식이 있는 셀 선택', '일부 정보를 표시할 수 없습니다.'],
-+    pt: ['Auditar fórmulas', 'Auditoria de fórmula', 'Precedentes', 'Dependentes', 'Resultado', 'Nenhuma', 'Fechar', 'Selecione uma célula com fórmula', 'Alguns detalhes estão indisponíveis.'],
-+    ru: ['Проверка формул', 'Проверка формулы', 'Влияющие ячейки', 'Зависимые ячейки', 'Результат', 'Нет', 'Закрыть', 'Выберите ячейку с формулой', 'Некоторые сведения недоступны.'],
-+    sv: ['Granska formler', 'Formelgranskning', 'Överordnade', 'Underordnade', 'Resultat', 'Inga', 'Stäng', 'Markera en formelcell', 'Vissa detaljer är inte tillgängliga.'],
-+    zh: ['审核公式', '公式审核', '引用单元格', '从属单元格', '结果', '无', '关闭', '请选择公式单元格', '部分详情不可用。'],
++    en: ['Audit formulas', 'Precedents', 'Dependents', 'None', 'Select a formula cell', 'Some details are unavailable.'],
++    de: ['Formeln prüfen', 'Vorgänger', 'Nachfolger', 'Keine', 'Formelzelle auswählen', 'Einige Details sind nicht verfügbar.'],
++    es: ['Auditar fórmulas', 'Precedentes', 'Dependientes', 'Ninguna', 'Selecciona una celda con fórmula', 'Faltan algunos detalles.'],
++    fr: ['Auditer les formules', 'Antécédents', 'Dépendants', 'Aucun', 'Sélectionnez une cellule avec une formule', 'Certains détails sont indisponibles.'],
++    ja: ['数式の検証', '参照元', '参照先', 'なし', '数式のセルを選択', '一部の詳細を表示できません。'],
++    ko: ['수식 분석', '참조하는 셀', '참조되는 셀', '없음', '수식이 있는 셀 선택', '일부 정보를 표시할 수 없습니다.'],
++    pt: ['Auditar fórmulas', 'Precedentes', 'Dependentes', 'Nenhuma', 'Selecione uma célula com fórmula', 'Alguns detalhes estão indisponíveis.'],
++    ru: ['Проверка формул', 'Влияющие ячейки', 'Зависимые ячейки', 'Нет', 'Выберите ячейку с формулой', 'Некоторые сведения недоступны.'],
++    sv: ['Granska formler', 'Överordnade', 'Underordnade', 'Inga', 'Markera en formelcell', 'Vissa detaljer är inte tillgängliga.'],
++    zh: ['审核公式', '引用单元格', '从属单元格', '无', '请选择公式单元格', '部分详情不可用。'],
 +} as const;
 +
 +export function labels() {
 +    const language = navigator.language.slice(0, 2) as keyof typeof translations;
-+    const [toggle, title, inputs, outputs, result, none, close, hint, unavailable] = translations[language] ?? translations.en;
-+    return { toggle, title, inputs, outputs, result, none, close, hint, unavailable };
++    const [title, inputs, outputs, none, hint, unavailable] = translations[language] ?? translations.en;
++    return { title, inputs, outputs, none, hint, unavailable };
 +}

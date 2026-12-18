@@ -37,6 +37,7 @@ export interface DBeaverStatus {
   readonly assistantId: string;
   readonly studioEnabled: boolean;
   readonly studioId: string;
+  readonly studioRestartRequired: boolean;
   readonly running: boolean;
   readonly bridge: DBeaverBridgeContext | null;
 }

@@ -27,7 +27,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Code window",
     "Fixed Dark Mode",
     "Present frames",
-    "Paste Mermaid Diagrams",
     "Paste table",
     "Insert equation",
     "Export grid",
@@ -38,9 +37,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
     "Present frames",
   );
-  expect(
-    editorPatchIdea("excalidraw", sourcePackages["excalidraw-mermaid-import"].patchId)?.name,
-  ).toBe("Paste Mermaid Diagrams");
 });
 
 it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => {
@@ -70,17 +66,17 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
 
 it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
-    ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
+    ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
+    ["openpencil", "openpencil-merge-shades", "Merge shades"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
-    ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
+    ["univer", "univer-formula-auditor", "Audit formulas"],
     ["openslide", "openslide-skip-slides", "Skip slides"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["openslide", "openslide-print-handouts", "Print handouts"],
     ["openslide", "openslide-loop-slides", "Loop slides"],
-    ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);
