@@ -208,7 +208,6 @@ const focus = new Map<string, Focus>([
   ["photocraft-comments", [2.15, 91, 47]],
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],
-  ["squoosh-batch", [1.35, 15, 0]],
   ["squoosh-presets", [1.65, 100, 74]],
   ["hyperframes-narration", [2, 100, 19]],
   ["pdfcraft-ocr", [1.95, 100, 0]],

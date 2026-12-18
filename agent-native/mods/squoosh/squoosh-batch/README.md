@@ -1,14 +1,15 @@
-# Batch compression
+# Compress multiple images
 
-Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.
+Compare a set of photos and save the finished JPEGs together.
 
 ## Behavior and checks
 
-Let me drop several images into Squoosh to compress them one at a time. Show each thumbnail, original and JPEG sizes, a total, Download, Compare and Remove with Undo. Give duplicate names distinct filenames. Keep successful results available when an image fails, when I leave Compare or when I undo a removal. Leave original files untouched and keep the single-image editor.
+Compress multiple images one at a time. Open a photo in Compare, show original and JPEG sizes, and save the finished JPEGs together in one ZIP or individually. Keep duplicate names distinct. Preserve successful results after a failure, returning from Compare, or undoing a removal. Leave originals and the single-image editor untouched.
 
 ## Source and adaptation
 
 - `src/client/initial-app/App/index.tsx`
+- `src/client/lazy-app/Batch/archive.ts`
 - `src/client/lazy-app/Batch/index.tsx`
 - `src/client/lazy-app/Batch/rows.ts`
 - `src/client/lazy-app/Batch/style.css`
@@ -19,4 +20,4 @@ Start with the pinned squoosh source and read the hunks in `changes.patch` along
 
 ## Verify and undo
 
-Build with the host adapter. Check “Compress several images and save each JPEG.” in the running app, reopen the document or workspace and verify neighboring controls still work. Compare the staged diff before accepting it. Discard a failed preview. Use Undo to restore the previous edition and verify its behavior and saved content.
+Build with the host adapter. Check “Compare a set of photos and save the finished JPEGs together.” in the running app, reopen the document or workspace and verify neighboring controls still work. Compare the staged diff before accepting it. Discard a failed preview. Use Undo to restore the previous edition and verify its behavior and saved content.

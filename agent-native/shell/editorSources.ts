@@ -402,6 +402,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.0.0-e8d35e0",
     revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
     reviewedPatchSha256: sourcePackages["squoosh-batch"].patchId,
+    previousReviewedPatchSha256: sourcePackages["squoosh-batch"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Quality Presets",

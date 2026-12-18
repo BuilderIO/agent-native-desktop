@@ -216,9 +216,9 @@ const ideas = new Map(
     ],
     squoosh: [
       {
-        name: msg("Batch compression"),
+        name: msg("Compress multiple images"),
         capture: "squoosh-batch" as const,
-        patchSummary: msg("Compare sizes and download JPEGs from a batch of images."),
+        patchSummary: msg("Compare a set of photos and save the finished JPEGs together."),
         icon: LayersIcon,
         instructions: editorPatchIntents.squoosh,
       },
