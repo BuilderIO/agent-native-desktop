@@ -97,6 +97,7 @@ it("reopens a rebuilt edition at the page its guest last reported", async () => 
   {
     await using screen = await render(editor(guest + "/"));
     const frame = screen.container.querySelector("iframe")!;
+    expect(frame.getAttribute("allow")).toBe("fullscreen 'src'");
     expect(frame.getAttribute("src")).toBe(guest + "/?control");
     report(frame, "/project/1/dashboard/7?control&tab=a#panel");
     report(frame, "//elsewhere.test/");
@@ -110,6 +111,7 @@ it("reopens a rebuilt edition at the page its guest last reported", async () => 
     );
   }
   await using screen = await render(editor("https://us.posthog.com/"));
+  expect(screen.container.querySelector("iframe")!.hasAttribute("allow")).toBe(false);
   expect(screen.container.querySelector("iframe")!.getAttribute("src")).toBe(
     "https://us.posthog.com/?control",
   );

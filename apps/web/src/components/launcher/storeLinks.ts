@@ -127,6 +127,7 @@ const mods = new Map([
     "gridcraft-compare-sheets",
     "photocraft-darkroom",
     "photocraft-separate-texture",
+    "posthog-rotate-dashboards",
     "opencode-review",
     "opencode-diff-bookmarks",
     "mailspring-smart-followups",

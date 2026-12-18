@@ -73,6 +73,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "squoosh-presets": msg(
     "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
+  "posthog-rotate-dashboards": msg(
+    "Open Fullscreen and choose Rotate dashboards. Pick dashboards from this project and show each for 30 seconds, 60 seconds or 2 minutes. Each keeps its own filters. Press Escape to stop.",
+  ),
   "opencode-review": msg(
     "Mark a file as reviewed to jump to the next unreviewed file. New edits clear its mark.",
   ),

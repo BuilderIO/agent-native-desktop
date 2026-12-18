@@ -469,6 +469,16 @@ const ideas = new Map(
         instructions: sourcePackages["univer-highlight-duplicates"].manifest.metadata.intent,
       },
     ],
+    posthog: [
+      {
+        name: msg("Rotate dashboards"),
+        patchSummary: msg(
+          "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+        ),
+        icon: RepeatIcon,
+        instructions: editorPatchIntents.posthog,
+      },
+    ],
     opencode: [
       {
         name: msg("Review progress"),

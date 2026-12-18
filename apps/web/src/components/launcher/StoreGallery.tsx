@@ -272,6 +272,7 @@ const focus = new Map<string, Focus>([
   ["calendar-conflict-preview", [1.6, 100, 40]],
   ["content-promise-checklist", [1.6, 50, 15]],
   ["merge-review-draft-tray", [1.8, 100, 0]],
+  ["posthog-rotate-dashboards", [1, 50, 50]],
   ["opencode-review", [1, 100, 0]],
   ["opencode-diff-bookmarks", [1, 50, 50]],
   ["mailspring:keyboard-palette", [1, 50, 50]],

@@ -172,6 +172,12 @@ const summaries = new Map([
     "super-productivity-quick-capture",
     msg("Type a task, date, #project and duration in one line. Press Enter to save."),
   ],
+  [
+    "posthog-rotate-dashboards",
+    msg(
+      "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+    ),
+  ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
     "opencode-diff-bookmarks",
