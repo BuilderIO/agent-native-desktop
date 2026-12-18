@@ -1,5 +1,6 @@
 import { storePalettes, type StorePalette } from "./storePalette";
 import { cn } from "~/lib/utils";
+import { ModChatLink } from "./ModChatLink";
 import { StoreTitle } from "./StoreTitle";
 import { useGT, useMessages } from "gt-react";
 import { createContext, Fragment, useContext, useRef, useState, type ReactNode } from "react";
@@ -12,6 +13,7 @@ import { ModAction, ModAppLabel, ModListing } from "./ModListing";
 import { ModBatchRow, ModDetailOpen } from "./ModManageMenu";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { ModArtwork, modDescription, modImages, modSummary } from "./ModArtwork";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { modAppBadge } from "./StoreArt";
 import { ScreenshotGallery, StoreScreenshot } from "./StoreGallery";
 import styles from "./launcher-art.module.css";
@@ -61,6 +63,7 @@ type ModCardProps = {
   | {
       installed: boolean;
       pending?: boolean | undefined;
+      viewProgress?: (() => Promise<void>) | undefined;
       disabled?: boolean | undefined;
       onGet: () => void;
       onRemove?: (() => void) | undefined;
@@ -70,7 +73,7 @@ type ModCardProps = {
 
 /** Whether a card renders as a big promo tile, rather than a compact row. */
 export function isPromoTile(
-  props: Pick<ModCardProps, "promoId" | "compact" | "installedStatus" | "sidebar"> & {
+  props: Pick<ModCardProps, "appId" | "promoId" | "compact" | "installedStatus" | "sidebar"> & {
     installed?: boolean;
   },
 ) {
@@ -79,7 +82,9 @@ export function isPromoTile(
     !!modImages(props.promoId)[0] &&
     !props.compact &&
     !props.installedStatus &&
-    !(props.sidebar && props.installed)
+    (!props.sidebar ||
+      !props.installed ||
+      (props.appId !== undefined && isExternalNativeApp({ id: props.appId })))
   );
 }
 
@@ -194,6 +199,15 @@ export function ModCard(props: ModCardProps) {
   ) : (
     control
   );
+  const viewProgress = "viewProgress" in props ? props.viewProgress : undefined;
+  const tile = isPromoTile({ ...props, promoId });
+  const chat = viewProgress ? (
+    <ModChatLink
+      progress={"pending" in props && !!props.pending}
+      showLabel={tile || detail}
+      onClick={() => void viewProgress()}
+    />
+  ) : null;
   const message = (props.feedback || error) && (
     <>
       {props.feedback}
@@ -253,6 +267,7 @@ export function ModCard(props: ModCardProps) {
               value={props.appId && !props.sidebar ? store?.modTarget(props.appId) : null}
             >
               <ModBatchRow value={null}>{action}</ModBatchRow>
+              {chat}
             </ModDetailOpen>
           </div>
         </div>
@@ -307,7 +322,7 @@ export function ModCard(props: ModCardProps) {
       </>
     );
   }
-  if (images[0] && isPromoTile({ ...props, promoId })) {
+  if (images[0] && tile) {
     const palette = props.palette ?? storePalettes([promoId!])[0]!;
     return (
       <article
@@ -342,7 +357,8 @@ export function ModCard(props: ModCardProps) {
             </span>
             <div className={styles.modActions}>
               {action}
-              {setupNote && (
+              {chat}
+              {!chat && setupNote && (
                 <span role="status" className="min-w-0 truncate text-xs font-medium">
                   {setupNote}
                 </span>
@@ -363,7 +379,17 @@ export function ModCard(props: ModCardProps) {
         setupNote={setupNote}
         app={app}
         icon={icon}
-        action={props.installedStatus || action}
+        action={
+          props.installedStatus ||
+          ("viewProgress" in props && !props.sidebar ? (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              {chat ?? <span aria-hidden className="size-7" />}
+              {action}
+            </span>
+          ) : (
+            action
+          ))
+        }
         triggerRef={restoreTrigger}
         onSelect={showDetails}
       />

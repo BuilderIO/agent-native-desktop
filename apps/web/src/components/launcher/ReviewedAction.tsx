@@ -20,7 +20,8 @@ import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs"
 import { getQueueSnapshot } from "./reviewedGetQueue";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
-import { MessageCircleIcon, Undo2Icon } from "lucide-react";
+import { ModChatLink } from "./ModChatLink";
+import { Undo2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { StoreActionButton } from "./StoreActionButton";
@@ -308,23 +309,13 @@ function ViewChat({
   const router = useRouter();
   const gt = useGT();
   const open = typeof chat === "function" ? chat : () => void openModChat(router, chat);
-  const label = progress ? gt("View progress") : gt("View chat");
   if (primary)
     return (
       <StoreActionButton installed={false} onClick={open}>
         {gt("Continue in chat")}
       </StoreActionButton>
     );
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={open} />}
-      >
-        <MessageCircleIcon />
-      </TooltipTrigger>
-      <TooltipPopup>{label}</TooltipPopup>
-    </Tooltip>
-  );
+  return <ModChatLink onClick={open} progress={!!progress} />;
 }
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {

@@ -39,20 +39,20 @@ export function NativeRollback({
           name,
         }),
       );
-      if (confirmed !== true) return;
-      const next = await nativeExternalRollbackEdit(appId);
-      if (next.id === appId) onRestored(next);
-      else setError(gt("Could not restore {name} profile files.", { name }));
+      if (confirmed === true) {
+        const next = await nativeExternalRollbackEdit(appId);
+        if (next.id === appId) onRestored(next);
+        else setError(gt("Could not restore {name} profile files.", { name }));
+      }
     } catch (cause) {
       setError(
         cause instanceof Error
           ? cause.message
           : gt("Could not restore {name} profile files.", { name }),
       );
-    } finally {
-      setBusy(false);
-      onBusyChange?.(false);
     }
+    setBusy(false);
+    onBusyChange?.(false);
   }
 
   return (

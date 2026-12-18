@@ -10,6 +10,15 @@ import { NativeExternalDetailMods } from "./NativeExternalMods";
 const source = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 
+const openModChat = vi.hoisted(() => vi.fn());
+vi.mock("./modAppChat", async (original) => ({
+  ...(await original<typeof import("./modAppChat")>()),
+  openModChat,
+}));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
 const openPromptChat = vi.hoisted(() => vi.fn());
 
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
@@ -410,65 +419,82 @@ it("does not start customization after a declined host installation", async () =
   expect(openPromptChat).not.toHaveBeenCalled();
 });
 
-it("keeps the Zed card, its neighbours and Get position stable during and after an install", async () => {
-  await page.viewport(1280, 960);
-  const save = Promise.withResolvers<void>();
-  let enabled = false;
-  source.mockReset().mockImplementation(async ({ action }) => {
-    if (action === "nativeReloadStatus")
-      return { nativeReload: { running: true, changesPending: true, autoReload: false } };
-    if (action === "nativeExternalSetMod") {
-      await save.promise;
-      enabled = true;
-    }
-    return {
-      nativeExternal: {
-        ...makeStatus("zed", { installed: true }),
-        mods: [
-          { id: "cursor-mode", name: "Cursor mode", summary: "Cursor mode", enabled },
-          { id: "agent-tasks", name: "Ask from Zed", summary: "Ask from Zed", enabled: false },
-        ],
-      },
+it.each([1100, 340])(
+  "keeps the Zed card, adjacent cards and Get position stable at %i px",
+  async (width) => {
+    openModChat.mockClear();
+    await page.viewport(1280, 960);
+    const save = Promise.withResolvers<void>();
+    let enabled = false;
+    source.mockReset().mockImplementation(async ({ action }) => {
+      if (action === "nativeReloadStatus")
+        return { nativeReload: { running: true, changesPending: true, autoReload: false } };
+      if (action === "nativeExternalSetMod") {
+        await save.promise;
+        enabled = true;
+      }
+      return {
+        nativeExternal: {
+          ...makeStatus("zed", { installed: true }),
+          mods: [
+            { id: "cursor-mode", name: "Cursor mode", summary: "Cursor mode", enabled },
+            { id: "agent-tasks", name: "Ask from Zed", summary: "Ask from Zed", enabled: false },
+          ],
+        },
+      };
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="@container" style={{ width }}>
+          <NativeExternalDetailMods appId="zed" appName="Zed" />
+        </div>
+      </GTProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Get Cursor mode" });
+    await expect.element(button).toBeEnabled();
+    const card = screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')!;
+    const sibling = screen.getByRole("button", { name: "Get Ask from Zed" });
+    await Promise.all(Array.from(card.querySelectorAll("img"), (image) => image.decode()));
+    const top = sibling.element().getBoundingClientRect().top;
+    const center = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
     };
-  });
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <div className="@container" style={{ width: 1100 }}>
-        <NativeExternalDetailMods appId="zed" appName="Zed" />
-      </div>
-    </GTProvider>,
-  );
-  const button = screen.getByRole("button", { name: "Get Cursor mode" });
-  await expect.element(button).toBeEnabled();
-  const card = screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')!;
-  const sibling = screen.getByRole("button", { name: "Get Ask from Zed" });
-  await Promise.all(Array.from(card.querySelectorAll("img"), (image) => image.decode()));
-  const top = sibling.element().getBoundingClientRect().top;
-  const center = (element: Element) => {
-    const rect = element.getBoundingClientRect();
-    return [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
-  };
-  const start = center(button.element());
-  await page.screenshot({ element: screen.container, path: "test-results/zed-get.png" });
-  try {
-    await button.click();
-    const spinner = screen.getByRole("progressbar", { name: /Cursor mode/ });
-    await expect.element(spinner).toBeVisible();
-    expect(center(spinner.element())).toEqual(start);
-    await page.screenshot({ element: screen.container, path: "test-results/zed-progress.png" });
-    await expect.element(sibling).toBeEnabled();
-  } finally {
-    save.resolve();
-  }
-  await expect.element(screen.getByRole("button", { name: "Manage Cursor mode" })).toBeEnabled();
-  expect(screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')).toBe(card);
-  expect(sibling.element().getBoundingClientRect().top).toBe(top);
-  await page.screenshot({ element: screen.container, path: "test-results/zed-manage.png" });
-  expect(screen.getByText("Auto-reload").query()).toBeNull();
-  expect(
-    screen
-      .getByRole("button", { name: "Customize with a prompt" })
-      .element()
-      .getBoundingClientRect().top,
-  ).toBeGreaterThan(top);
-});
+    const start = center(button.element());
+
+    try {
+      await button.click();
+      const spinner = screen.getByRole("progressbar", { name: /Cursor mode/ });
+      await expect.element(spinner).toBeVisible();
+      const progress = screen.getByRole("button", { name: "View progress" });
+      await expect.element(progress).toBeVisible();
+      expect(center(spinner.element())).toEqual(start);
+      expect(openModChat).not.toHaveBeenCalled();
+      await progress.click();
+      expect(openModChat).toHaveBeenCalledExactlyOnceWith(
+        screen.router,
+        {
+          environmentId: "local",
+          threadId: "install",
+        },
+        true,
+      );
+      expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+      await expect.element(sibling).toBeEnabled();
+    } finally {
+      save.resolve();
+    }
+    await expect.element(screen.getByRole("button", { name: "Manage Cursor mode" })).toBeEnabled();
+    expect(screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')).toBe(card);
+    await expect.element(screen.getByRole("button", { name: "View chat" })).toBeVisible();
+    expect(sibling.element().getBoundingClientRect().top).toBe(top);
+    expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    expect(screen.getByText("Auto-reload").query()).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Customize with a prompt" })
+        .element()
+        .getBoundingClientRect().top,
+    ).toBeGreaterThan(top);
+  },
+);

@@ -3,6 +3,7 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useRouter } from "@tanstack/react-router";
 import { pendingAppSetup, waitForAppSetup } from "./library";
+import { useModInstallProgress } from "./useModInstallProgress";
 import { runModInstall } from "./modInstall";
 import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { isExternalNativeApp } from "./nativeExternalClient";
@@ -56,6 +57,7 @@ export interface NativeMod {
 interface Request {
   id: string;
   abort: AbortController;
+  installing: boolean;
   phase: "waiting" | "running" | "saving";
   done: Promise<void>;
 }
@@ -111,7 +113,13 @@ export function NativeModCard({
     };
     const previous = current.jobs.at(-1)?.done;
     const completion = Promise.withResolvers<void>();
-    const job: Request = { id: mod.id, abort, phase: "waiting", done: completion.promise };
+    const job: Request = {
+      installing: enable,
+      id: mod.id,
+      abort,
+      phase: "waiting",
+      done: completion.promise,
+    };
     update(appId, { jobs: [...current.jobs, job], errors: { ...current.errors, [mod.id]: "" } });
 
     async function apply(signal: AbortSignal) {
@@ -162,13 +170,14 @@ export function NativeModCard({
   const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
   const reason = mod.unavailable;
 
-  const storeProfile = !sidebar && !compact && isExternalNativeApp({ id: appId });
+  const viewProgress = useModInstallProgress(appId, mod.id);
+  const externalCard = !compact && isExternalNativeApp({ id: appId });
   const common = {
     name: mod.name,
     summary: mod.summary,
     screenshotName: mod.screenshotName,
     requiresApp: job?.phase === "running" ? mod.requiresApp : undefined,
-    feedback: !storeProfile && mod.status && (
+    feedback: !externalCard && mod.status && (
       <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
         {mod.status}
       </p>
@@ -184,7 +193,7 @@ export function NativeModCard({
           {reason}
         </p>
       ) : null}
-      {storeProfile && mod.status && <p className="text-sm text-muted-foreground">{mod.status}</p>}
+      {externalCard && mod.status && <p className="text-sm text-muted-foreground">{mod.status}</p>}
       {mod.detail}
     </>
   );
@@ -197,6 +206,7 @@ export function NativeModCard({
       installedStatus={!job && installedStatus}
       installed={mod.installed}
       pending={!!job}
+      viewProgress={!sidebar && (job ? job.installing : mod.installed) ? viewProgress : undefined}
       onCancel={
         job && (job.phase === "waiting" || (job.phase === "running" && mod.abortable))
           ? () => {
