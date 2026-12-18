@@ -422,9 +422,19 @@ it.each([
     current: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
   },
   {
+    name: "Simple Sidebar",
+    previous: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
+    current: "b7aff61ae760dd7f48dd74d313e4b6fafa6a615e53dbf4de93a029f6ef1b1a35",
+  },
+  {
     name: "Inbox",
     previous: "a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
     current: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+  },
+  {
+    name: "Inbox",
+    previous: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+    current: "e414efec6ab3ff0022750ddadf931df1277d75e6597d541c4a1ec8af1cdb804c",
   },
   {
     name: "Simple Sidebar",

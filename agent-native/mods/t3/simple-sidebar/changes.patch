@@ -147,7 +147,7 @@ index 13bbeb53fd..80e3ba8287 100644
                  onAcknowledgeWoke={noop}
                />
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 0deb918a51..3fc0e40b4a 100644
+index 0deb918a51..cc47cec162 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -141,6 +141,7 @@ import { InlineButton } from "../ui/button";
@@ -226,7 +226,7 @@ index 0deb918a51..3fc0e40b4a 100644
      onUnpin,
      readOpensPullRequestsInRightPanel,
      renamingTitle,
-@@ -926,13 +951,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -926,13 +951,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      wokeAtDate !== null &&
      (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
      thread.settledOverride !== "settled";
@@ -237,16 +237,9 @@ index 0deb918a51..3fc0e40b4a 100644
 -    isActive: props.isActive,
 -    isSelected,
 -  });
-+  // A simple row keeps a busy chat at full contrast: its glyph and minutes already say it is working.
-+  // A parked chat (idle session, waiting on the user) is not busy and recedes as before.
-+  const simpleBusy =
-+    variant === "slim" &&
-+    variantAction === "settle" &&
-+    (status === "preparing" ||
-+      status === "working" ||
-+      (status === "waiting" && thread.runtime?.status === "running"));
++  const slim = variant === "slim";
 +  const shouldRecede =
-+    !simpleBusy &&
++    !slim &&
 +    shouldRecedeThreadListRow({
 +      status,
 +      isUnread,
@@ -257,15 +250,15 @@ index 0deb918a51..3fc0e40b4a 100644
    const runStatus =
      status === "preparing" || status === "working"
        ? {
-@@ -1046,6 +1081,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1046,6 +1074,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        branchMismatch={branchMismatch}
        terminalStatus={terminalStatus}
        terminalProcessCount={terminalProcessCount}
-+      hidePullRequests={variant === "slim" && variantAction === "settle"}
++      hidePullRequests={slim && variantAction === "settle"}
      />
    );
  
-@@ -1125,6 +1161,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1125,6 +1154,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      event.stopPropagation();
      onUnsnooze(threadRef);
    };
@@ -277,25 +270,54 @@ index 0deb918a51..3fc0e40b4a 100644
    const handleUnpinClick = (event: ReactMouseEvent) => {
      event.preventDefault();
      event.stopPropagation();
-@@ -1288,7 +1329,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
-                 "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+@@ -1178,7 +1212,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+ 
+   const rowSurfaceClassName = cn(
+     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+-    variantAction === "unsettle" &&
++    !slim &&
++      variantAction === "unsettle" &&
+       !props.isActive &&
+       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
+     props.isActive
+@@ -1273,26 +1308,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
+         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+         shouldRecede ? "font-normal" : "font-medium",
+-        isRegeneratingTitle
+-          ? "relative truncate text-muted-foreground"
+-          : variant !== "slim"
+-            ? cn(
++        slim
++          ? cn("truncate text-foreground", isRegeneratingTitle && "relative")
++          : isRegeneratingTitle
++            ? "relative truncate text-muted-foreground"
++            : cn(
+                 titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
                  shouldRecede
-                   ? "text-secondary-label"
+                   ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                   : status === "failed" && !isUnread && !isWoke
+                     ? "text-sidebar-foreground/95"
+                     : "text-sidebar-foreground",
+-              )
+-            : cn(
+-                "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+-                shouldRecede
+-                  ? "text-secondary-label"
 -                  : props.isActive || isWoke || status === "input" || status === "request"
-+                  : props.isActive ||
-+                      isWoke ||
-+                      simpleBusy ||
-+                      status === "input" ||
-+                      status === "request"
-                     ? "text-foreground"
-                     : isUnread
-                       ? "text-muted-foreground"
-@@ -1765,6 +1810,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+-                    ? "text-foreground"
+-                    : isUnread
+-                      ? "text-muted-foreground"
+-                      : "text-secondary-label/70",
+               ),
+       )}
+       dir={textDirection(thread.title)}
+@@ -1765,6 +1791,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      const outline = variant === "outline";
      const multiline = variant === "folder-multiline" || outline;
      const inFolder = variant === "folder" || multiline;
 +    // Simple sidebar row: the title, then a status glyph or an age, with Pin and Settle on hover.
-+    const simpleRow = variant === "slim" && variantAction === "settle";
++    const simpleRow = slim && variantAction === "settle";
 +    const simpleSnooze = showSnoozeButton && !simpleRow;
 +    const simplePin = simpleRow && props.pinningSupported && canOperateThread;
 +    // An idle session reads as "waiting" upstream, but it is finished, not in progress: no spinner.
@@ -313,7 +335,7 @@ index 0deb918a51..3fc0e40b4a 100644
      // content-visibility clips a box's contents to that box, and an outline row's connector crosses
      // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
      // sizes the content box, so the surface's hint leaves out its own block padding.
-@@ -1856,7 +1917,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1856,7 +1898,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          >
            {/* `contents` keeps one-line rows a single flex row. */}
            <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
@@ -322,7 +344,7 @@ index 0deb918a51..3fc0e40b4a 100644
                <span
                  className={cn(
                    "flex shrink-0 items-center transition-opacity",
-@@ -1874,7 +1935,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1874,7 +1916,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                </span>
              )}
              {outline ? projectFavicon : null}
@@ -343,7 +365,7 @@ index 0deb918a51..3fc0e40b4a 100644
              {title}
              {outline ? (
                // The title keeps most of the line: a long machine name truncates first.
-@@ -1884,10 +1957,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1884,10 +1938,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              ) : multiline ? (
                titleLineItems
              ) : null}
@@ -358,13 +380,13 @@ index 0deb918a51..3fc0e40b4a 100644
              {isRegeneratingTitle ? (
                <span role="status" className="sr-only">
                  <T>Regenerating title</T>
-@@ -1906,16 +1979,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1906,16 +1960,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                >
                  <span
                    className={cn(
 -                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
 +                    "inline-flex justify-end tabular-nums transition-opacity",
-+                    simpleBusy ? "text-foreground" : "text-secondary-label",
++                    simpleRow ? "text-foreground" : "text-secondary-label",
                      !isWoke && "group-any-hover/sidebar-row:opacity-0",
                      // Snooze and Settle are wider than the time, so they take its place instead of
                      // covering the title. Hidden, it must not take their clicks.
@@ -380,7 +402,7 @@ index 0deb918a51..3fc0e40b4a 100644
                    )}
                  >
                    {pendingSync ? (
-@@ -1963,14 +2039,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1963,14 +2020,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                        {outline ? null : topStatus.label}
                      </span>
                    ) : outline ? null : (
@@ -408,7 +430,7 @@ index 0deb918a51..3fc0e40b4a 100644
                      </span>
                    )}
                  </span>
-@@ -1991,7 +2072,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1991,7 +2053,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                      </button>
                    )
                  ) : !props.settlementSupported &&
@@ -418,7 +440,7 @@ index 0deb918a51..3fc0e40b4a 100644
                    "unsettle" ? (
                    <SharedTooltipTrigger
                      side="right"
-@@ -2020,13 +2102,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2020,13 +2083,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                    <span
                      className={cn(
                        "pointer-events-none absolute inset-y-0 right-0 -mr-2 flex items-stretch self-stretch opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
@@ -437,7 +459,7 @@ index 0deb918a51..3fc0e40b4a 100644
                        <SnoozeMenuButton
                          open={snoozeMenuOpen}
                          onOpenChange={setSnoozeMenuOpen}
-@@ -2035,6 +2119,36 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2035,6 +2100,36 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                          environmentId={thread.environmentId}
                        />
                      ) : null}
