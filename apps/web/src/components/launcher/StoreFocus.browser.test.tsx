@@ -13,6 +13,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { StoreMods } from "./StoreMods";
@@ -135,6 +136,79 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
 });
 
 const catalog = { status: "ready", overrides: {}, available: DISPATCH_STARTER_SETUP_IDS };
+
+it("keeps an uninstall confirmed after a refresh starts when its stale reply arrives last", async () => {
+  const id = "calendar-focus-blocks";
+  const installed = { ...catalog, overrides: { [id]: true } };
+  const stale = Promise.withResolvers<typeof installed>();
+  read.mockReset().mockResolvedValue(installed);
+  onGuest.mockReturnValue(() => {});
+  apply.mockReset().mockResolvedValue([{ status: "applied", id, enabled: false }]);
+  persist
+    .mockReset()
+    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  using _config = vi
+    .spyOn(appAtomRegistry, "get")
+    .mockReturnValue({ settings: { enabledStarterMods: [id], pausedStarterMods: [] } });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <ConfirmDialogHost />
+        <LauncherHome initialPage="updates" entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const manage = screen.getByRole("button", { name: "Manage Focus Blocks" });
+  await manage.click();
+  await page.getByRole("menuitem", { name: "Uninstall mod" }).click();
+  const dialog = page.getByRole("alertdialog", { name: /Uninstall Focus Blocks/ });
+  await expect.element(dialog).toBeVisible();
+
+  const previousReads = read.mock.calls.length;
+  read.mockReturnValueOnce(stale.promise);
+  try {
+    await act(() => window.dispatchEvent(new Event("focus")));
+    expect(read).toHaveBeenCalledTimes(previousReads + 1);
+    await dialog.getByRole("button", { name: "Uninstall mod", exact: true }).click();
+    await expect.element(manage).not.toBeInTheDocument();
+    expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [{ id, enabled: false }]);
+    expect(persist).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "focus-test",
+      input: { patch: { enabledStarterMods: [], pausedStarterMods: [] } },
+    });
+  } finally {
+    await act(() => stale.resolve(installed));
+  }
+  await expect.element(manage).not.toBeInTheDocument();
+});
+
+it("keeps the last installed mods on a failed refresh and recovers through Retry", async () => {
+  const id = "calendar-focus-blocks";
+  const installed = { ...catalog, overrides: { [id]: true }, available: [id] };
+  read.mockReset().mockResolvedValue(installed);
+  onGuest.mockReturnValue(() => {});
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome initialPage="updates" entries={[]} onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const manage = screen.getByRole("button", { name: "Manage Focus Blocks" });
+  await expect.element(manage).toBeEnabled();
+  read.mockResolvedValueOnce({ status: "unavailable" });
+  await act(() => window.dispatchEvent(new Event("focus")));
+  const banner = screen
+    .getByRole("alert")
+    .filter({ hasText: "Could not check your installed mods." });
+  await expect.element(banner).toBeVisible();
+  await expect.element(manage).toBeDisabled();
+  await expect.element(screen.getByText("No mods installed yet.")).not.toBeInTheDocument();
+  await banner.getByRole("button", { name: "Retry" }).click();
+  await expect.element(banner).not.toBeInTheDocument();
+  await expect.element(manage).toBeEnabled();
+});
+
 it.each(["browse", "installed"])(
   "opens the installed mod's actual Mail profile from the %s detail only",
   async (view) => {
