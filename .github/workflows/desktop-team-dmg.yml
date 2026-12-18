@@ -531,3 +531,172 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/attach-intel-team-dmg.sh "$GITHUB_REPOSITORY" team-latest
+
+  # Linux runs beside the Mac builds and nothing on the Mac path needs it. A failed or slow
+  # Linux build can never hold back, replace or roll back a DMG.
+  linux:
+    name: AppImage (${{ matrix.arch }})
+    if: ${{ !inputs.background_proof }}
+    needs: editors
+    concurrency: desktop-linux-${{ matrix.arch }}-${{ github.ref }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      # Same one-shot fetch as the Mac jobs: the vendored .repos tree breaks actions/checkout's cleanup.
+      - name: Checkout
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
+          git -c "http.extraheader=$header" fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install Linux desktop build libraries
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 xvfb
+          if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get install -y imagemagick
+          fi
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+
+      # electron-builder fetches the AppImage runtime and 7-Zip from GitHub releases on every build.
+      # It checks an archive found here against a pinned SHA-256, so only raw archives are cached.
+      - name: Cache Linux packaging tool archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/electron-builder/appimage@*/appimage-tools-runtime-*.tar.gz
+            ~/.cache/electron-builder/fpm@*/fpm-*.7z
+            ~/.cache/electron-builder/7zip@*/7zip-linux-*.tar.gz
+          key: electron-builder-linux-tools-${{ matrix.arch }}-${{ hashFiles('node_modules/.pnpm/app-builder-lib@*/node_modules/app-builder-lib/out/toolsets/linux.js', 'node_modules/.pnpm/app-builder-lib@*/node_modules/app-builder-lib/out/toolsets/7zip.js') }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: editor-figcraft
+          path: apps/desktop/prod-resources/editor-defaults/figcraft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: editor-photocraft
+          path: apps/desktop/prod-resources/editor-defaults/photocraft
+
+      # No T3CODE_DESKTOP_UPDATE_REPOSITORY: Linux has no update feed yet, so the app reports
+      # updates as unavailable and electron-builder keeps its versioned file name.
+      - name: Build AppImage
+        shell: bash
+        env:
+          AGENT_NATIVE_POSTHOG_API_KEY: ${{ secrets.AGENT_NATIVE_POSTHOG_API_KEY }}
+          AGENT_NATIVE_AMPLITUDE_API_KEY: ${{ secrets.AGENT_NATIVE_AMPLITUDE_API_KEY }}
+        run: |
+          set -euo pipefail
+          vp run dist:desktop:artifact --platform linux --target AppImage --arch "$ARCH" --verbose --build-version "0.2.${GITHUB_RUN_NUMBER}"
+
+      - name: Verify preload bundle output
+        run: node apps/desktop/scripts/verify-preload-bundle.mjs
+
+      - name: Smoke test the packaged AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimages=(release/*.AppImage)
+          test "${#appimages[@]}" = 1
+          chmod +x "${appimages[0]}"
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/${appimages[0]}" --appimage-extract >/dev/null)
+          app="$RUNNER_TEMP/squashfs-root"
+          test "$(ELECTRON_RUN_AS_NODE=1 "$app/t3code" -p process.arch)" = "$ARCH"
+          ls "$app/resources"
+          node scripts/brand-url-guard.mjs "$app/resources/app.asar"
+          xvfb-run -a node scripts/smoke-desktop-app.ts --artifacts-dir "$RUNNER_TEMP/desktop-smoke" --executable "$app/t3code"
+          mkdir linux-release
+          cp "${appimages[0]}" "linux-release/Agent-Native-$ARCH.AppImage"
+
+      - name: Stage the verified AppImage
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: linux-appimage-${{ env.ARCH }}
+          path: linux-release/Agent-Native-${{ env.ARCH }}.AppImage
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  # Waits for the Mac publish only so team-latest exists and is on this version.
+  # It never gates it, and one failed architecture does not stop the other.
+  publish-linux:
+    needs: [publish, linux]
+    if: ${{ !cancelled() && needs.publish.outputs.current == 'true' }}
+    concurrency: desktop-team-linux-${{ github.ref }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: linux-appimage-*
+          path: appimages
+          merge-multiple: true
+      - name: Publish AppImages to the team-latest download
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(appimages/*.AppImage)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No Linux AppImage was built for this run."
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            [[ "${file##*/}" =~ ^Agent-Native-(x64|arm64)\.AppImage$ ]]
+          done
+          # A newer run may have published while this one built. Never put an older build over it.
+          latest_dir="$RUNNER_TEMP/team-latest-current"
+          mkdir -p "$latest_dir"
+          gh release download team-latest --pattern latest-mac.yml --dir "$latest_dir"
+          published_version=$(awk '$1 == "version:" { print $2; exit }' "$latest_dir/latest-mac.yml")
+          if [[ "$published_version" != "0.2.$GITHUB_RUN_NUMBER" ]]; then
+            echo "team-latest is at $published_version; run $GITHUB_RUN_NUMBER will not add its AppImage."
+            exit 0
+          fi
+          gh release upload team-latest "${files[@]}" --clobber
+          release=$(gh api "repos/$GH_REPO/releases/tags/team-latest")
+          for file in "${files[@]}"; do
+            sha=$(sha256sum "$file" | awk '{print $1}')
+            jq -e --arg name "${file##*/}" --arg digest "sha256:$sha" '
+              any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
+            ' <<<"$release" >/dev/null || { echo "::error::Could not verify ${file##*/} on team-latest."; exit 1; }
+            echo "Published https://github.com/$GH_REPO/releases/download/team-latest/${file##*/}"
+          done
