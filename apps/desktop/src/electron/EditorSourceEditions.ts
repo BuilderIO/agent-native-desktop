@@ -59,7 +59,7 @@ import { extractPatchFiles, sourceModKey, type SourceModAppId } from "./SourceMo
 import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 import * as Schema from "effect/Schema";
 
-import { ReviewedError } from "./ReviewedFailure.ts";
+import { reviewedBlock, ReviewedError } from "./ReviewedFailure.ts";
 const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
@@ -1411,7 +1411,7 @@ export function createEditorSourceEditions(
         return draft;
       }
 
-      async function replay(base: Checkout, saved: Edition, expected: string) {
+      async function replay(base: Checkout, saved: Edition, expected: string, retiring?: string) {
         await git([
           "fetch",
           "--quiet",
@@ -1428,7 +1428,16 @@ export function createEditorSourceEditions(
         if (edited !== expected) {
           throw new Error(`The saved ${spec.name} edition changed during the update.`);
         }
-        const userPatch = await patch(priorBase, edited);
+        let retained = edited;
+        if (retiring) {
+          // Remove the old mod on the base it was built for, before replaying unrelated edits.
+          await indexed(["read-tree", edited]);
+          await indexed(["apply", "--cached", "--reverse", "-"], retiring);
+          retained = await tree();
+          await indexed(["apply", "--cached", "-"], retiring);
+          if ((await tree()) !== edited) throw reviewedBlock("stale-revision");
+        }
+        const userPatch = await patch(priorBase, retained);
         const newBase = await baseTree();
         if (!userPatch) return newBase;
 
@@ -1458,7 +1467,7 @@ export function createEditorSourceEditions(
         } catch {
           const baseCommit = await side(priorBase, base.revision);
           const upstream = await side(newBase, baseCommit);
-          const local = await side(edited, baseCommit);
+          const local = await side(retained, baseCommit);
           const merged = await git(["merge-tree", "--write-tree", upstream, local]).catch(
             (cause) => {
               throw new Error(
@@ -3132,9 +3141,35 @@ export function createEditorSourceEditions(
           spec.kind === "node-angular"
             ? await trackJob("upgrade", () => candidate.build(patchedBase, undefined, []))
             : undefined;
-        const merged = state.saved
-          ? await candidate.replay(state.active, state.saved, expected)
+        // A new bundled patch can change the same lines as a retired mod. In that case the
+        // old version cannot be reconstructed on the new base to compute an ordinary update.
+        const prior =
+          install?.operation === "update" && install.patches.length === 1
+            ? install.patches[0]
+            : undefined;
+        let retiring: ReviewedChange["patches"][number] | undefined;
+        if (prior?.replacement && state.saved) {
+          await candidate.indexed(["read-tree", patchedBase]);
+          const compatible = await candidate
+            .indexed(["apply", "--cached", "--check", "-"], prior.patch)
+            .then(() => true, patchMismatch);
+          if (!compatible) retiring = prior;
+        }
+        let merged = state.saved
+          ? await candidate.replay(state.active, state.saved, expected, retiring?.patch)
           : undefined;
+        if (retiring?.replacement && merged) {
+          const replacement = retiring.replacement.patch;
+          await candidate.indexed(["read-tree", merged]);
+          await candidate.indexed(["apply", "--cached", "-"], replacement);
+          const target = await candidate.tree();
+          await candidate.indexed(["apply", "--cached", "--reverse", "-"], replacement);
+          if ((await candidate.tree()) !== merged) throw reviewedBlock("stale-revision");
+          if (/^deleted file mode /m.test(await candidate.patch(expected, target, "base")))
+            throw reviewedBlock("deletion-prevented");
+          await candidate.replace(merged, target);
+          merged = target;
+        }
         install?.signal.throwIfAborted();
         const mods =
           sameRevision && state.saved && merged
@@ -3145,6 +3180,7 @@ export function createEditorSourceEditions(
             throw new Error(`The ${spec.name} update changed during setup.`);
           }
           saved = await trackJob("upgrade", () => candidate.build(merged, undefined, mods));
+          if (retiring) await verify(saved);
         }
         const updated: State = {
           active: nextRef,
@@ -3155,7 +3191,8 @@ export function createEditorSourceEditions(
         };
         // A Get on an older bundled base is one transaction. Keep the previous
         // checkout live until both replay and the selected change have succeeded.
-        const next = install ? await commitIsolated(updated, candidate, install, mods) : updated;
+        const next =
+          install && !retiring ? await commitIsolated(updated, candidate, install, mods) : updated;
         if (install) installed = next.saved;
         if (carried) {
           const target = await candidate.savedTree(next.saved);
@@ -3194,7 +3231,7 @@ export function createEditorSourceEditions(
         }
         install?.signal.throwIfAborted();
         checkpointTitle = install ? reviewedTitle(install) : `Updated ${spec.name}`;
-        if (install?.operation === "install") install.beforePublish?.();
+        if (install?.operation === "install" || retiring) install?.beforePublish?.();
         await publish(state, next);
       } catch (error) {
         if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });
