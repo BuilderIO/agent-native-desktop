@@ -26,6 +26,7 @@ import {
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
+  ScissorsIcon,
   SlidersHorizontalIcon,
   StarIcon,
   TableIcon,
@@ -151,6 +152,15 @@ const ideas = new Map(
         ),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.opendaw,
+      },
+      {
+        name: msg("Strip silence"),
+        patchSha256: sourcePackages["opendaw-strip-silence"].patchId,
+        patchSummary: msg(
+          "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+        ),
+        icon: ScissorsIcon,
+        instructions: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
       },
     ],
     posthog: [

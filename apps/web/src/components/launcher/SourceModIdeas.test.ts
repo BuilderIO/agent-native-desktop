@@ -68,6 +68,7 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
 it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
+    ["opendaw", "opendaw-strip-silence", "Strip silence"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
