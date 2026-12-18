@@ -42,6 +42,7 @@ vi.mock("./getProgress", () => ({ readGetStage: () => host.stage }));
 vi.mock("./library", () => ({
   editors: [
     { id: "figcraft", name: "FigCraft" },
+    { id: "photocraft", name: "PhotoCraft" },
     { id: "t3", name: "T3" },
     { id: "ghostty", name: "Ghostty" },
     { id: "plannotator", name: "Plannotator" },
@@ -328,6 +329,20 @@ it("lists Plannotator's enabled mods from the host, the same source as Installed
     ),
   ).toMatchObject({ status: "ok" });
   expect(host.changeLocalWeb).toHaveBeenLastCalledWith("plannotator", "check-anchors", true);
+});
+
+it("reports a blocked PhotoCraft reload without claiming the new version is active", async () => {
+  const { handleAppReloads } = await import("./appRestarts");
+  const stop = handleAppReloads(async () => false);
+  try {
+    host.tabs.set("photocraft", { url: "https://photocraft.artcraft.invalid/" });
+    expect(await appControl({ app: "photocraft", action: "rebuild" }, context)).toMatchObject({
+      status: "busy",
+      message: expect.stringContaining("Save your changes"),
+    });
+  } finally {
+    stop();
+  }
 });
 
 it("rebuilds and reloads an embedded app, and relaunches a native one", async () => {

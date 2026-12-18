@@ -179,7 +179,7 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
   await button("Back to mods").click();
   await expect.element(input).toHaveValue("top bar");
   const row = screen.getByRole("article", { name: "Classic UI" });
-  await expect.element(row.getByText("Installed", { exact: true })).toBeVisible();
+  await expect.element(row.getByRole("button", { name: "Manage Classic UI" })).toBeVisible();
   expect(row.element().querySelector("img:not([width])")).toBeNull();
   expect(button("Roll back").query()).toBeNull();
   await button("Classic UI").click();
@@ -513,7 +513,7 @@ it.each([
   await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
   await button("Back to mods").click();
   await expect.element(button(name)).toBeVisible();
-  await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
+  await expect.element(button("Manage " + name)).toBeVisible();
   await expect.element(button("Update " + neighbor.name)).toBeEnabled();
 });
 
@@ -557,7 +557,7 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   const view = <Drawer id="excalidraw" onEditionChange={updated} />;
   await using screen = await render(view);
   const update = button("Update Excalidraw");
-  const installed = () => screen.getByText("Installed", { exact: true });
+  const installed = () => screen.getByRole("button", { name: /^Manage / });
   await expect.element(installed()).toHaveLength(2);
   await expect.element(update).toBeEnabled();
   const writes = () =>
@@ -592,7 +592,9 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   for (const name of ["Code window", "Fixed Dark Mode"]) {
     await expect
       .element(
-        screen.getByRole("article", { name, exact: true }).getByText("Installed", { exact: true }),
+        screen
+          .getByRole("article", { name, exact: true })
+          .getByRole("button", { name: "Manage " + name }),
       )
       .toBeVisible();
   }
@@ -649,8 +651,7 @@ it("shows both installed mods and one preview notice without exposing either upd
   const notice = screen.getByText("Save or discard your unsaved edits in Custom mods first.");
   await expect.element(notice).toHaveLength(1);
   for (const name of ["Code window", "Fixed Dark Mode"]) {
-    const card = screen.getByRole("article", { name, exact: true });
-    await expect.element(card.getByText("Installed", { exact: true })).toBeVisible();
+    await expect.element(button("Manage " + name)).toBeDisabled();
   }
   expect(screen.getByText(disabledReason).query()).toBeNull();
   expect(screen.getByRole("alert").query()).toBeNull();
@@ -776,3 +777,42 @@ it.each([
     await expect.element(get).toBeVisible();
   },
 );
+
+it("shows Get before installed mods and keeps Manage available while a reopen is pending", async () => {
+  const photoMod = (name: string) => ({
+    ...patch("photocraft"),
+    name,
+    id:
+      "photocraft:" +
+      editorSourceById("photocraft")!.additionalReviewedPatches!.find((mod) => mod.name === name)!
+        .sha256,
+  });
+  const installed = {
+    ...photoMod("Darkroom Layout"),
+    installed: true,
+    phase: "installed",
+    reopenRequired: true,
+    canUndo: true,
+  };
+  const available = photoMod("Check fringes");
+  source.mockReset().mockImplementation(async () => ({
+    reviewedStatus: { items: [installed, available], busy: false, canRetry: false },
+  }));
+  await using screen = await render(<Drawer id="photocraft" />);
+  const manage = button("Manage Darkroom Layout");
+  await expect.element(manage).toBeVisible();
+  const heading = screen.getByRole("heading", { name: "Installed" }).element();
+  for (const name of ["Check fringes", "Agent mentions for PhotoCraft"]) {
+    expect(
+      button("Get " + name)
+        .element()
+        .compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  expect(
+    heading.compareDocumentPosition(manage.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await manage.click();
+  await expect.element(page.getByRole("menuitem", { name: "Uninstall mod" })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: "Undo last change" })).toBeVisible();
+});

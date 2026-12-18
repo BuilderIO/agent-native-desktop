@@ -485,6 +485,7 @@ export function ReviewedGroupUndo({
 }
 
 export function ReviewedAction({
+  hideReopen = false,
   item,
   controller,
   management = false,
@@ -492,6 +493,7 @@ export function ReviewedAction({
   item: ReviewedMod;
   controller: ReviewedMods;
   management?: boolean;
+  hideReopen?: boolean;
 }) {
   const gt = useGT();
   const activity = useContext(ModBatchRow);
@@ -534,7 +536,7 @@ export function ReviewedAction({
       role="status"
     >
       {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
-      {!(activity && action.reopen) &&
+      {!((activity || hideReopen) && action.reopen) &&
       (!menuAction || hasRepairChat) &&
       (!management || item.installed || item.phase !== "idle") &&
       !(item.installed && !item.updateAvailable && action.ready) ? (

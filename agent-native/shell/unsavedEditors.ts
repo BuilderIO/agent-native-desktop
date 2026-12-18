@@ -5,6 +5,16 @@
  */
 export const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
 
+// Tell the mounted editor which changes this navigation can acknowledge after paint.
+export const RELOAD_EDITOR_EVENT = "agent-native:reload-editor";
+
+export function reloadEditorFrame(frame: HTMLIFrameElement) {
+  const guest = frame.contentWindow;
+  if (!guest) return;
+  frame.dispatchEvent(new Event(RELOAD_EDITOR_EVENT));
+  guest.location.replace(frame.src);
+}
+
 export type EditorProtection = { readonly title: string; readonly known: boolean };
 
 const SILENT = new Set([
