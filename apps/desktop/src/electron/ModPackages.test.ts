@@ -6,12 +6,14 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
 import {
+  dbeaverComparePatchSha256,
   appFlowyMentionsSha256,
   appFlowyMarkdownSha256,
   checkRecipientsPatchSha256,
   splitInboxPatchSha256,
   editorSourceById,
 } from "@agent-native/shell/editorSources";
+import { DBEAVER_COMPARE, readDBeaverPackage } from "./DBeaverApp.ts";
 import { APPFLOWY_SOURCE } from "./AppFlowySource.ts";
 import { validEditorPatch } from "./EditorSourceEditions.ts";
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
@@ -23,6 +25,18 @@ const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mod
 const pins: Record<string, string> = JSON.parse(
   NodeFS.readFileSync(NodePath.join(root, "source-lock.json"), "utf8"),
 );
+
+it("pins the Compare results source, bundle and gallery", () => {
+  const pkg = readDBeaverPackage(
+    NodePath.join(root, "dbeaver", DBEAVER_COMPARE.packageId),
+    DBEAVER_COMPARE,
+  );
+  expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(dbeaverComparePatchSha256);
+  expect(
+    NodeCrypto.hash("sha256", NodeFS.readFileSync(NodePath.join(root, "dbeaver/compare.jar"))),
+  ).toBe(DBEAVER_COMPARE.jarSha256);
+  expect(pkg.manifest.screenshots).toHaveLength(2);
+});
 
 it.each([
   ["export-markdown", appFlowyMarkdownSha256],
@@ -67,6 +81,19 @@ it("binds every offered source mod to the reviewed package, base and installed i
       });
     }
   }
+});
+
+it("offers Zoom clicks and Copy chapters as independent HyperFrames mods", () => {
+  const editions = editorSourceById("hyperframes")?.additionalReviewedPatches;
+  const ids = ["hyperframes-zoom-clicks", "hyperframes-copy-chapters"] as const;
+  const touchedPaths = ids.map((id) => {
+    const { manifest, patchId } = sourcePackages[id];
+    expect(manifest.defaultOn).toBe(false);
+    expect(editions).toContainEqual(expect.objectContaining({ sha256: patchId }));
+    const { patch } = readModPackage(NodePath.join(root, "hyperframes", id));
+    return [...patch.matchAll(/^diff --git a\/(\S+) b\/\S+$/gm)].map((match) => match[1]);
+  });
+  expect(touchedPaths[0]?.some((path) => touchedPaths[1]?.includes(path))).toBe(false);
 });
 
 it("recognizes all nine previous revisions without offering them as current", () => {
@@ -135,6 +162,8 @@ it("validates additional source patches against their editor path policies", () 
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "opendaw-select-alternates",
+    "pireel-import-captions",
+    "pireel-correct-all",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",

@@ -203,6 +203,26 @@ const ideas = new Map(
         icon: FileSearchIcon,
         instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
       },
+      {
+        name: msg("Interleave scans"),
+        capture: "pdfcraft-interleave-scans" as const,
+        patchSha256: sourcePackages["pdfcraft-interleave-scans"].patchId,
+        patchSummary: msg(
+          "Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF.",
+        ),
+        icon: LayersIcon,
+        instructions: sourcePackages["pdfcraft-interleave-scans"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Split spreads"),
+        capture: "pdfcraft-split-spreads" as const,
+        patchSha256: sourcePackages["pdfcraft-split-spreads"].patchId,
+        patchSummary: msg(
+          "Turn a scan with two book pages per image into individually readable pages in order.",
+        ),
+        icon: Columns2Icon,
+        instructions: sourcePackages["pdfcraft-split-spreads"].manifest.metadata.intent,
+      },
     ],
     deckcraft: [
       {
@@ -317,6 +337,23 @@ const ideas = new Map(
         ),
         icon: AudioLinesIcon,
         instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
+      },
+    ],
+    pireel: [
+      {
+        name: msg("Import captions"),
+        patchSummary: msg("Bring an SRT file onto the timeline as editable captions."),
+        icon: TypeIcon,
+        instructions: editorPatchIntents.pireel,
+      },
+      {
+        name: msg("Find and replace"),
+        patchSha256: sourcePackages["pireel-correct-all"].patchId,
+        patchSummary: msg(
+          "Correct a name or phrase across captions without changing their timing.",
+        ),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["pireel-correct-all"].manifest.metadata.intent,
       },
     ],
     openpencil: [
