@@ -37,6 +37,7 @@ import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
 import squooshCropFreely from "../mods/squoosh/squoosh-crop-freely/mod.json" with { type: "json" };
 import squooshChooseBackground from "../mods/squoosh/squoosh-choose-background/mod.json" with { type: "json" };
+import squooshLimitSize from "../mods/squoosh/squoosh-limit-size/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import opencodeDiffBookmarks from "../mods/opencode/opencode-diff-bookmarks/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
@@ -221,6 +222,10 @@ export const sourcePackages = {
   "squoosh-choose-background": {
     manifest: squooshChooseBackground,
     patchId: "dc25a35d688c68651c12cf1b139dca8868eb77a166c1e4fc45d28a8115b58e14",
+  },
+  "squoosh-limit-size": {
+    manifest: squooshLimitSize,
+    patchId: "c98050fb1ff106efef1b5f13412b41390b1b0cdf0a002770d609b301a7bab24b",
   },
   "opencode-review": {
     manifest: opencodeReview,

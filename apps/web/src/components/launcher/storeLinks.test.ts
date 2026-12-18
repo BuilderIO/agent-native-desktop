@@ -105,6 +105,7 @@ it("round-trips public mod aliases and nested details", () => {
     "simple-sidebar",
     "squoosh-crop-freely",
     "squoosh-choose-background",
+    "squoosh-limit-size",
     "mail-priority-inbox",
     "calendar-conflict-preview",
     "browser-element-picker",

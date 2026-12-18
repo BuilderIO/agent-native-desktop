@@ -58,7 +58,13 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
     ["opendaw", ["Strip silence", "Select alternates"]],
     [
       "squoosh",
-      ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
+      [
+        "Compress multiple images",
+        "Compression recipes",
+        "Crop freely",
+        "Choose background",
+        "Limit size",
+      ],
     ],
   ] as const) {
     const spec = editorSourceById(appId)!;
