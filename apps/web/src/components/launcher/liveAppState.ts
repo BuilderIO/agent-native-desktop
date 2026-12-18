@@ -395,6 +395,12 @@ async function rebuild(current: Snapshot, threadId: string): Promise<AppControlR
   }
   const reloaded = current.state.running && (await reloadApp(appId));
   const after = await snapshot(appId, threadId);
+  if (appId === "photocraft" && current.state.running && !reloaded)
+    return result(
+      "busy",
+      "PhotoCraft stayed open to protect your work. Save your changes before reloading.",
+      after,
+    );
   return result(
     built || reloaded ? "ok" : "unavailable",
     built
