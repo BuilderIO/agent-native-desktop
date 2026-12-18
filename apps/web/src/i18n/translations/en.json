@@ -651,6 +651,7 @@
       "v": "v"
     }
   ],
+  "0bcfec34adbcb754": "Retouch skin texture and tone separately.",
   "0bd41ff995d36a66": "Cache read",
   "0bd938825ffcf992": "+{percent}% of pool",
   "0bd950151ddc6407": "Leave without saving? Your changes to this file are lost.",
@@ -1670,6 +1671,7 @@
   "1c70364624c9ff9d": "This change has more files than the host will report ticks for in one read, so the count is short and some boxes below start empty.",
   "1c71fcbee02fa64a": "Tried to start writing review guides",
   "1c7254ae11bf7cdc": "{days}d",
+  "1c756ec9a13a7593": "Separate texture",
   "1c7779f13bc9f4c3": "{status, select, inProgress {Canceling a queued run} completed {Requested cancellation of a queued run} failed {Failed to cancel a queued run} declined {Declined to cancel a queued run} stopped {Stopped canceling a queued run} other {Canceling a queued run}}",
   "1c77d2b9d07c4922": "Cancel a delegated task",
   "1c791a860267f7cb": "Native permissions",
@@ -14047,6 +14049,7 @@
   "e90b89937ff730e5": "Capture quick notes and thoughts in a private notebook on this Mac.",
   "e913ae62f3907911": "You are signed out of its sites. Server browser tabs open in this profile close now.",
   "e917841cb66f9af1": "Available when a project is open.",
+  "e91d1137af659d65": "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
   "e91d7bcfc952ecdc": "Delete branch",
   "e91e30033a833aaf": "Performance",
   "e921179e6eb4fbd7": "T3 Connect tunnels in use",

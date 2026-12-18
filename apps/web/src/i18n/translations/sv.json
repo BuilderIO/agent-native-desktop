@@ -651,6 +651,7 @@
       "v": "v"
     }
   ],
+  "0bcfec34adbcb754": "Retuschera hudstruktur och hudton var för sig.",
   "0bd41ff995d36a66": "Cacheläsning",
   "0bd938825ffcf992": "+{percent} % av poolen",
   "0bd950151ddc6407": "Lämna utan att spara? Dina ändringar i filen går förlorade.",
@@ -1670,6 +1671,7 @@
   "1c70364624c9ff9d": "Den här ändringen har fler filer än värden rapporterar bockar för i en läsning, så antalet är för lågt och vissa rutor nedan börjar tomma.",
   "1c71fcbee02fa64a": "Försökte börja skriva granskningsguider",
   "1c7254ae11bf7cdc": "{days} d",
+  "1c756ec9a13a7593": "Separera struktur",
   "1c7779f13bc9f4c3": "{status, select, inProgress {Avbryter en köad körning} completed {Begärde avbrytande av en köad körning} failed {Kunde inte avbryta en köad körning} declined {Avböjde att avbryta en köad körning} stopped {Slutade avbryta en köad körning} other {Avbryter en köad körning}}",
   "1c77d2b9d07c4922": "Avbryt en delegerad uppgift",
   "1c791a860267f7cb": "Native permissions",
@@ -14046,6 +14048,7 @@
   "e90b89937ff730e5": "Fånga snabba anteckningar och tankar i ett privat block på den här Macen.",
   "e913ae62f3907911": "Du loggas ut från dess webbplatser. Serverns webbläsarflikar som är öppna i profilen stängs nu.",
   "e917841cb66f9af1": "Tillgängligt när ett projekt är öppet.",
+  "e91d1137af659d65": "Dra i radiereglaget tills hudstrukturen skiljs från hudtonen och retuschera sedan varje lager för sig.",
   "e91d7bcfc952ecdc": "Ta bort gren",
   "e91e30033a833aaf": "Prestanda",
   "e921179e6eb4fbd7": "T3 Connect-tunnlar som används",

@@ -338,6 +338,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         sha256: "6b6e4f1a4538a1d0352a1af85724a1191f608b3443d7bc4f82927f112a860cf4",
       },
+      {
+        name: sourcePackages["photocraft-separate-texture"].manifest.title,
+        description: sourcePackages["photocraft-separate-texture"].manifest.description,
+        sha256: sourcePackages["photocraft-separate-texture"].patchId,
+      },
     ],
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],

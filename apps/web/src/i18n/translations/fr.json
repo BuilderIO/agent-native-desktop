@@ -651,6 +651,7 @@
       "v": "v"
     }
   ],
+  "0bcfec34adbcb754": "Retouchez séparément le grain et la teinte de la peau.",
   "0bd41ff995d36a66": "Lecture du cache",
   "0bd938825ffcf992": "+{percent} % du quota",
   "0bd950151ddc6407": "Quitter sans enregistrer ? Vos modifications de ce fichier seront perdues.",
@@ -1670,6 +1671,7 @@
   "1c70364624c9ff9d": "Cette modification contient plus de fichiers que l’hôte n’en signale en une lecture ; le décompte est donc incomplet et certaines cases ci-dessous sont vides au départ.",
   "1c71fcbee02fa64a": "Tentative de lancer la rédaction des guides de revue",
   "1c7254ae11bf7cdc": "{days} j",
+  "1c756ec9a13a7593": "Séparer la texture",
   "1c7779f13bc9f4c3": "{status, select, inProgress {Annulation d’une exécution en file d’attente} completed {Annulation d’une exécution en file d’attente demandée} failed {Impossible d’annuler une exécution en file d’attente} declined {Refus d’annuler une exécution en file d’attente} stopped {Arrêt de l’annulation d’une exécution en file d’attente} other {Annulation d’une exécution en file d’attente}}",
   "1c77d2b9d07c4922": "Annuler une tâche déléguée",
   "1c791a860267f7cb": "Native permissions",
@@ -14039,6 +14041,7 @@
   "e90b89937ff730e5": "Capturez des notes et des idées rapides dans un carnet privé sur ce Mac.",
   "e913ae62f3907911": "Vous êtes déconnecté de ses sites. Les onglets du navigateur serveur ouverts dans ce profil se ferment maintenant.",
   "e917841cb66f9af1": "Disponible lorsqu’un projet est ouvert.",
+  "e91d1137af659d65": "Déplacez le curseur de rayon pour séparer le grain de la peau de sa teinte, puis retouchez chaque calque indépendamment.",
   "e91d7bcfc952ecdc": "Supprimer la branche",
   "e91e30033a833aaf": "Performance",
   "e921179e6eb4fbd7": "Tunnels T3 Connect utilisés",

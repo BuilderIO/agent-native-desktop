@@ -72,6 +72,7 @@ const summaries = new Map([
     msg("1-click @1x, @2x, @3x PNG, SVG, WebP, and Retina export presets."),
   ],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
+  ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],

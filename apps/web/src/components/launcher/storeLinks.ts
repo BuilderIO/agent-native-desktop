@@ -81,6 +81,7 @@ const mods = new Map([
     "univer-formula-auditor",
     "openslide-speaker-notes",
     "photocraft-darkroom",
+    "photocraft-separate-texture",
     "opencode-review",
     "opencode-diff-bookmarks",
     "github-desktop-pr-checklist",
