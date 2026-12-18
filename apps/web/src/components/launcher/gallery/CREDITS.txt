@@ -1266,6 +1266,9 @@ https://creativecommons.org/licenses/by-sa/4.0/
 DBeaver (screenshot converted to WebP)
 Captured from DBeaver Community 26.3.0 (Apache-2.0) running locally with a synthetic SQLite database created for the screenshot.
 
+Plannotator mod previews (mod-promo/plannotator-check-anchors-*.webp and plannotator-check-overlaps-*.webp)
+Captured locally in Plannotator 0.29.29 with a synthetic Markdown document and annotations.
+
 Plannotator, annotate and guided-review from https://github.com/backnotprop/plannotator/tree/ce32bf3046a9ce0f835013e313f39c86193eb368/.github/assets
 MIT License
 
@@ -2317,9 +2320,11 @@ agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp
 agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp
 agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp
 agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
-Captured locally from the compiled LightCraft 0.22.0 WebAssembly build running the bundled
-synthetic demo photos with each source mod applied. Icon SVGs are original artwork under the MIT
-license of this repository.
+Captured locally in LightCraft 0.22.0 with each source mod applied. Focus peaking shows
+Ansel Adams, The Tetons and the Snake River (1942), U.S. National Archives, public domain.
+The photo was cropped from LightCraft's docs/images/hero-tetons.jpg and imported into the Loupe.
+Blink compare uses bundled demo photos. Icon SVGs are original artwork under the MIT license
+of this repository.
 
 DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
 WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)
