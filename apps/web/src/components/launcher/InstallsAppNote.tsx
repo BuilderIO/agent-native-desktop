@@ -15,8 +15,8 @@ export function appInstalledByMod(appId: string | undefined, installed: Record<s
 // Get stays one click. This line says which app comes with the mod, then follows its download.
 export function InstallsAppNote({ appId, name }: { appId: string; name: string }) {
   const gt = useGT();
-  const { busy } = useLibrary();
-  const running = !!useGetStage(appId) || busy === appId;
+  const { busy, getting } = useLibrary();
+  const running = !!useGetStage(appId) || busy === appId || getting.includes(appId);
   return (
     <span
       data-installs-app={appId}

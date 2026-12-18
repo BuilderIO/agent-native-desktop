@@ -1236,6 +1236,10 @@ it("shares a first Get with early and ready mod selections before the picker clo
   const pick = () => acquireForMod(t3App, new AbortController().signal);
   expect(pendingAppSetup(t3App.id)).toBeDefined();
   const early = Promise.all([pick(), pick(), pick()]);
+  const controller = new AbortController();
+  const cancelled = acquireForMod(t3App, controller.signal);
+  controller.abort();
+  await expect(cancelled).resolves.toBe(false);
   opening.resolve({ version: "1" });
   await expect(early).resolves.toEqual([true, true, true]);
   expect(beforeOpen).toHaveBeenCalledOnce();

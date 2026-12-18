@@ -1399,7 +1399,17 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
   if (app.id === "worldmonitor" || app.id === "drawdb") return true;
   if (session.library.installed[app.id]) return true;
   const opening = pendingAppSetup(app.id);
-  if (opening) return (await opening) && !signal.aborted;
+  if (opening) {
+    // A cancelled mod stops waiting without cancelling the shared Store download.
+    const cancelled = Promise.withResolvers<false>();
+    const stop = () => cancelled.resolve(false);
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      return (await Promise.race([opening, cancelled.promise])) && !signal.aborted;
+    } finally {
+      signal.removeEventListener("abort", stop);
+    }
+  }
   if (appBusy(app.id)) {
     await new Promise<void>((resolve) => {
       const done = () => {
