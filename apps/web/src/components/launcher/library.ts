@@ -1561,6 +1561,12 @@ export async function acquire(
   patch({ busy: app.id, error: "", ...(opening && { opening }), storeOffer: offer ? app : null });
   // Only a Store click can dispatch a turn. A tool invocation runs the installer
   // itself, so it cannot recursively open another conversation.
+  // Only messages authored by the launcher may be rendered when chat is unavailable.
+  let installSummary: string | undefined;
+  function installFailure(summary: string) {
+    installSummary = summary;
+    return new Error(summary);
+  }
   let offered = false;
   const stillHere = () => requestedFrom === selection;
   async function startInstall(issue: string) {
@@ -1724,7 +1730,7 @@ export async function acquire(
         ? // Fetches the pinned release build when there is one. A failed download stops
           // here with Retry: it never falls back to the website or to source setup.
           await source({ action: "editorStock", id: app.id }).catch(() => {
-            throw new Error(m(msg("Could not download {name}"), { name: app.name }));
+            throw installFailure(m(msg("Could not download {name}"), { name: app.name }));
           })
         : null;
     const stockReady = !!stockStatus?.editionUrl;
@@ -1745,7 +1751,9 @@ export async function acquire(
         id: app.id,
         authorized: true,
       }).catch(() => {
-        throw new Error(m(msg("Could not prepare {name} source. Try again."), { name: app.name }));
+        throw installFailure(
+          m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+        );
       });
       if (installed.setupIssue === "cancelled") {
         trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
@@ -1753,7 +1761,7 @@ export async function acquire(
         return;
       }
       if (!installed.editionUrl)
-        throw new Error(
+        throw installFailure(
           m(
             msg(
               "Could not set up {name} source. Check your connection and free space, then try again.",
@@ -1911,7 +1919,7 @@ export async function acquire(
       if (!stillHere()) return patch({ busy: null });
       return patch({
         busy: null,
-        error: m(msg("Could not install {name}. Try again."), { name: app.name }),
+        error: installSummary ?? m(msg("Could not install {name}. Try again."), { name: app.name }),
         retry: () => void acquire(app, input, modId, true),
       });
     }
