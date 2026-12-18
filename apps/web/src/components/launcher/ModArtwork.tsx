@@ -128,10 +128,7 @@ const summaries = new Map([
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
-  [
-    "openslide-speaker-notes",
-    msg("Rehearse with per-slide notes, pacing targets and a live timer."),
-  ],
+  ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
   ["openpencil-spacing-guides", msg("Inspect live pixel spacing and Figma-style redlines.")],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],

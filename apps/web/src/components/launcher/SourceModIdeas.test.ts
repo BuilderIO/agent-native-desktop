@@ -66,7 +66,7 @@ it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", ()
   for (const [appId, modId, expectedName] of [
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["openpencil", "openpencil-spacing-guides", "Smart Spacing & Redline Guides"],
-    ["openslide", "openslide-speaker-notes", "Presenter Speaker Notes & Timer"],
+    ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {
     const pkg = sourcePackages[modId];

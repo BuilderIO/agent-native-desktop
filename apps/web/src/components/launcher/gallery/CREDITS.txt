@@ -2158,7 +2158,8 @@ agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
   Captured from the local OpenPencil build with Smart Spacing & Redline Guides enabled.
 
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
-  Captured from the local Open Slide build with Presenter Speaker Notes & Timer enabled.
+agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
+  Captured from the local Open Slide build with Rehearse slide timing enabled using a synthetic board deck.
 
 agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
   Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
