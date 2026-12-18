@@ -696,8 +696,18 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, getting, choosing, error, active, retry, requestedDetail, newApp } =
-    useLibrary();
+  const {
+    library,
+    busy,
+    getting,
+    cancelEditorGet,
+    choosing,
+    error,
+    active,
+    retry,
+    requestedDetail,
+    newApp,
+  } = useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
   const working =
     getting.filter((id) => id !== choosing).at(-1) ?? (busy === choosing ? null : busy);
@@ -737,6 +747,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     </div>
   ) : null;
   const preparing = [...editors, ...localApps].find((app) => app.id === working);
+  const progressApp = appFlowyRequest ? { id: "appflowy", name: "AppFlowy" } : preparing;
+  const cancelGet = appFlowyRequest
+    ? () => void cancelAppFlowyInstall(appFlowyRequest)
+    : working
+      ? cancelEditorGet.get(working)
+      : undefined;
   const errorText = splitLauncherError(error ?? "");
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
@@ -1604,19 +1620,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </div>
             </div>
           ) : null}
-          {appFlowyRequest ? (
+          {progressApp && cancelGet ? (
             <div
               role="status"
               className={cn(noticeDock, "flex items-center gap-2 rounded-lg bg-muted px-4 py-2")}
             >
               <Spinner size="sm" aria-hidden />
-              <GetProgressText app="appflowy" name="AppFlowy" />
-              <Button
-                size="sm"
-                variant="outline"
-                className="ml-auto"
-                onClick={() => void cancelAppFlowyInstall(appFlowyRequest)}
-              >
+              <GetProgressText app={progressApp.id} name={progressApp.name} />
+              <Button size="sm" variant="outline" className="ml-auto" onClick={cancelGet}>
                 <T>Cancel</T>
               </Button>
             </div>
