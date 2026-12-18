@@ -251,3 +251,17 @@ export const mods: readonly LocalWebMod[] = [
   style: editorStyle,
   script: `window.${i === 0 ? "anJoin" : "anKeys"}=()=>(${openDraw})(window,${i === 0},${editorDialog},${diagramKeys},${missingIndexes},${joinOptions});`,
 }));
+
+// Only the built-in scripts can run here. The open document may have autosave disabled.
+export function updateDrawMods(active: readonly LocalWebMod[]) {
+  return `delete window.anJoin; delete window.anKeys;
+    ${active.map((mod) => mod.script).join("\n")}
+    document.querySelectorAll('link[href^="/__local-web/"], #an-draw-style').forEach(el => el.remove());
+    if (window.anJoin || window.anKeys) {
+      const style = document.createElement("style");
+      style.id = "an-draw-style";
+      style.textContent = ${JSON.stringify(editorStyle)};
+      document.head.append(style);
+    }
+    window.dispatchEvent(new Event("an-draw-mods"));`;
+}

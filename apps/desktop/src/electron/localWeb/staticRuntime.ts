@@ -8,11 +8,13 @@ import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
 import { bindAppGateway } from "../AppGateway.ts";
 import { createAppTab } from "../AppTab.ts";
+import { loadLocalGuest } from "../GuestRecovery.ts";
 import { readEditionFile } from "../LauncherPackages.ts";
 import { createLocalWebModStore, directory } from "../LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
 import { downloadPinned, verifyTool } from "../T3BuildTools.ts";
-import { mods as drawdb } from "./drawdbMods.ts";
+import { importDrawDB } from "./drawdbStorage.ts";
+import { mods as drawdb, updateDrawMods } from "./drawdbMods.ts";
 import { mods as mermaid } from "./mermaidMods.ts";
 import { mods as stackedit } from "./stackeditMods.ts";
 import { connectEditor, type StaticEditor } from "./staticEditors.ts";
@@ -90,39 +92,29 @@ export async function editorFile(
   const bytes = await readEditionFile(root, name);
   if (!bytes) return;
   const type = Option.getOrElse(Mime.getType(name), () => "application/octet-stream");
-  if (enabled && name === editor.bundle)
+  if ((enabled || editor.id === "drawdb") && name === editor.bundle)
     return { type, data: Buffer.from(connectEditor(editor, Buffer.from(bytes).toString("utf8"))) };
   return { type, data: bytes };
 }
 
 export function createStaticEditor(editor: StaticEditor, base: string) {
   const store = createLocalWebModStore(base, async () => catalogs[editor.id]);
+  let refresh: (() => Promise<void>) | undefined;
   const tab = createAppTab({
     id: editor.id,
     name: editor.name,
-    // People with diagrams saved under drawdb.app can return to that isolated original
-    // by disabling both mods. Its IndexedDB is never shared with the local edition.
-    ...(editor.id === "drawdb"
-      ? {
-          originalProfile: async () => {
-            const existing = await NodeFSP.lstat(NodePath.join(base, "IndexedDB")).catch(
-              () => undefined,
-            );
-            return existing?.isDirectory() && !(await store.enabled()).length ? base : undefined;
-          },
-        }
-      : {}),
     async start(signal) {
       const installed = await installStaticEditor(editor, base, signal);
       const root = await directory(base);
       const storage = await directory(NodePath.join(root, "web"));
       const runtime = NodePath.join(root, "runtime");
       const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".site-"));
-      const active = await store.enabled();
+      let active = await store.enabled();
       const token = NodeCrypto.randomBytes(32).toString("base64url");
       const closed = Promise.withResolvers<void>();
       let close: (() => Promise<void>) | undefined;
       async function stop() {
+        refresh = undefined;
         await close?.();
         closed.resolve();
         await NodeFSP.rm(stage, { recursive: true, force: true });
@@ -150,6 +142,22 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
           version: installed,
           exited: closed.promise,
           stop,
+          async onLoaded(contents: Electron.WebContents) {
+            if (editor.id !== "drawdb") return;
+            if (await importDrawDB(root, contents)) {
+              await loadLocalGuest(contents, gateway.origin + editor.path, { signal });
+            }
+            refresh = async () => {
+              const next = await store.enabled();
+              if (contents.isDestroyed() || new URL(contents.getURL()).origin !== gateway.origin)
+                return;
+              if (next.length === active.length && next.every((mod, i) => mod === active[i]))
+                return;
+              await contents.executeJavaScript(updateDrawMods(next));
+              active = next;
+            };
+            await refresh();
+          },
           guest: {
             storage,
             headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
@@ -171,5 +179,12 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
       await NodeFSP.rm(NodePath.join(base, "mods.json"), { force: true });
     },
   });
-  return { tab, mods: store.mods, setMod: store.setMod };
+  return {
+    tab,
+    mods: store.mods,
+    async setMod(id: string, enabled: boolean) {
+      await store.setMod(id, enabled);
+      await refresh?.();
+    },
+  };
 }
