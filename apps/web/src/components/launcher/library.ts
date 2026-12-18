@@ -1,8 +1,6 @@
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { macAppIcon } from "./macAppIcon";
-import { openAppArtwork } from "./openAppIcons";
-import { artcraftIcons } from "./icons";
 import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
@@ -1479,6 +1477,11 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
   };
 }
 
+async function dockIcon(id: string) {
+  const { openAppArtwork } = await import("./openAppIcons");
+  return macAppIcon(openAppArtwork(id) ?? (await import("./icons")).artcraftIcons[id]);
+}
+
 /** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
 export async function acquireById(id: string, action: "get" | "open" | "pin_to_dock") {
   if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
@@ -1501,8 +1504,7 @@ export async function acquireById(id: string, action: "get" | "open" | "pin_to_d
     if (!hasT3Shortcut || (id !== "t3" && !session.library.installed[id]))
       return { status: "unavailable" as const };
     try {
-      const icon =
-        id === "t3" ? undefined : await macAppIcon(openAppArtwork(id) ?? artcraftIcons[id]);
+      const icon = id === "t3" ? undefined : await dockIcon(id);
       const result = await source({
         action: "macAppPin",
         id,
