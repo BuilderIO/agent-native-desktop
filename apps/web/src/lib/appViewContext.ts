@@ -167,13 +167,19 @@ export function modContext(
   label: string,
   instructions: string,
   installAppId?: string,
+  modMention?: { appId: string; modId: string },
 ): UnknownContextRecord {
   const record = {
     version: 1 as const,
     kind: APP_VIEW_CONTEXT_KIND,
     contextId: toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID()),
     label: sanitizeComposerContextLabel(label, "Mod"),
-    payload: { mod: true, instructions, ...(installAppId && { installAppId }) },
+    payload: {
+      mod: true,
+      instructions,
+      ...(modMention && { modMention }),
+      ...(installAppId && { installAppId }),
+    },
   };
   if (JSON.stringify(record.payload).length > 64_000) throw new Error("Mod context is too large.");
   return record;

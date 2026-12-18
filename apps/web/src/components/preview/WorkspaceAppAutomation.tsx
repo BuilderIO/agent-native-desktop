@@ -1,3 +1,8 @@
+import type { StoreMod } from "../launcher/storeModCatalog";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts";
+import { requestMentionedMod } from "../chat/composerMods";
+import { requestStoreGet } from "../launcher/storeGet";
+import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
@@ -125,6 +130,12 @@ const decodeInput = Schema.decodeUnknownSync(
   ]),
 );
 
+function previousUser(messages: readonly OrchestrationV2ConversationMessage[] | undefined) {
+  if (!messages) return;
+  const last = messages.findLastIndex((message) => message.role === "user");
+  return messages.findLast((message, index) => index < last && message.role === "user");
+}
+
 export function WorkspaceAppAutomation({
   environmentId,
   visibleThreadId,
@@ -149,6 +160,11 @@ export function WorkspaceAppAutomation({
   const registry = useContext(RegistryContext);
   const router = useRouter();
   const host = useAdaptationHost(null);
+  const navigate = useNavigateToLauncher();
+  const getMod = useEffectEvent(async (mod: StoreMod) => {
+    await navigate("store");
+    requestStoreGet("mods", mod.name, mod.id, mod.modFor);
+  });
   const installReviewed = useEffectEvent((ids: readonly string[]) =>
     reviewedModsForAgent.install(ids, { router, host }),
   );
@@ -269,7 +285,19 @@ export function WorkspaceAppAutomation({
               // App state and controls belong to the app, not to a chat on screen, so a hidden or
               // background chat reaches them too.
               const thread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
+              const messages = () =>
+                registry.get(environmentThreadDetails.quietThreadAtom(thread))?.projection.messages;
+              const lastUser = () =>
+                (messages() ?? []).findLast((message) => message.role === "user");
+              const previous = input.action === "installMod" ? previousUser(messages()) : undefined;
               response = await (claimModTool(thread, input) ??
+                requestMentionedMod(
+                  input,
+                  lastUser,
+                  () => !disposed && isVisible(request.threadId),
+                  getMod,
+                  previous,
+                ) ??
                 appControl(input, {
                   threadId: request.threadId,
                   threadKey: scopedThreadKey(thread),

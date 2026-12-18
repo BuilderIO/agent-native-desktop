@@ -1064,6 +1064,25 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
   }),
 );
 
+it.effect("keeps workflow discovery and mod references separate from authoring", () =>
+  Effect.gen(function* () {
+    const search = yield* appContextTurn("/find-mods help me trace dependencies", undefined);
+    assert.include(search.workspaceApps, "store_find_apps");
+    assert.include(search.workspaceApps, "app_list_mods");
+    assert.include(search.workspaceApps, "Want me to build that?");
+    assert.notInclude(search.workspaceApps, "<mod_authoring_skill>");
+    const tagged = yield* appContextTurn("Tell me about this", undefined, {
+      view: { mod: true, modMention: { appId: "graphviz", modId: "shortest-route" } },
+    });
+    assert.include(tagged.workspaceApps, "modMention");
+    assert.notInclude(tagged.workspaceApps, "<mod_authoring_skill>");
+    const standalone = yield* appContextTurn("/find-mods", undefined, { guide: "" });
+    assert.equal(standalone.workspaceApps, "");
+    const ordinary = yield* appContextTurn("Explain /find-mods", undefined);
+    assert.equal(ordinary.workspaceApps, "connected app guide");
+  }),
+);
+
 const localAppWorkspace =
   "/home/user/launcher-packages/projects/app-0123456789abcdef01234567/workspace";
 

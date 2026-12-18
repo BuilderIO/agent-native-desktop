@@ -1,3 +1,4 @@
+import { findingMods, modMentions } from "./composerMods";
 import {
   appEntryForTag,
   appTagMenuItems,
@@ -11,7 +12,11 @@ import {
 } from "@agent-native/shell";
 import { createStoreSearch } from "@t3tools/shared/storeSearch";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
-import type { AppAcquireRequest, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  AppAcquireRequest,
+  ScopedThreadRef,
+  OrchestrationMessageContext,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -75,10 +80,17 @@ export async function acquireAppForMessage(
   thread: ScopedThreadRef,
   input: typeof AppAcquireRequest.Type,
   current: () => boolean,
-  readMessage: () => { id: string; text: string } | undefined,
+  readMessage: () =>
+    | { id: string; text: string; context?: OrchestrationMessageContext | undefined }
+    | undefined,
 ) {
   if (readLauncherPreview() && input.action !== "pin_to_dock" && !isInstallThread(thread)) {
     const message = readMessage();
+    if (
+      message &&
+      (findingMods(message.text) || (input.action === "get" && modMentions(message).length))
+    )
+      return { status: "unavailable" as const };
     if (message?.text.includes("](app:")) {
       const requested = explicitAppOpen(message.text);
       if (requested && !matchesTarget(requested, input.app))
