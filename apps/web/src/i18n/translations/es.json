@@ -1,6 +1,7 @@
 {
   "000310b0dc4f286d": "Salta entre ediciones que afectan a las mismas palabras antes de enviar tus comentarios.",
   "04a5cd53a6cf4859": "Salta desde un enlace roto hasta su lugar en el Markdown.",
+  "1eec496a8f4f3779": "No aparece en la Tienda. Instala solo mods de personas de confianza.",
   "2477c4f709b9813f": "Revisar solapamientos",
   "43c164fd281ab10a": "Repetir selección",
   "603a99a200cb2ea5": "Marca una eliminación y un comentario sobre las mismas palabras y elige Revisar solapamientos en el encabezado de Anotaciones para saltar entre las marcas en conflicto. Pulsa Escape para quitar el contorno.",
@@ -7165,7 +7166,6 @@
   "756e41fd7e0b044c": "carpetas seguidas multi repo espacio de trabajo code-workspace volver a escanear añadir carpeta",
   "7578705bfbac4a0e": "Las comprobaciones de recursos siguen en curso. Puedes elegir una máquina en el cuadro de mensaje.",
   "757c752842c88658": "Usa números no negativos para los precios.",
-  "75845d53ca8ca488": "Este mod no aparece en la Tienda. Instala solo mods de personas de confianza.",
   "7588b19c1e03be40": "No se puede copiar la ruta de la grabación",
   "758a1c6877c98c7b": "Conectado a ChatGPT.",
   "75948010e112a8f4": "Redirección",

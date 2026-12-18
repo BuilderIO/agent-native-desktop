@@ -69,8 +69,11 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
   expect(source).toHaveBeenCalledWith({ action: "modUrlPreview", modUrl: link });
   await expect.element(screen.getByText("Compact label")).toBeVisible();
   await expect.element(screen.getByText("for Squoosh", { exact: false })).toBeVisible();
+  await expect.element(screen.getByText("Changes 1 file")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Details" }).click();
   await expect.element(screen.getByText("Changes 1 file")).toBeVisible();
-  await expect.element(screen.getByText(/isn’t listed in the Store/)).toBeVisible();
+  await expect.element(screen.getByText("src/client/lazy-app/Compress/index.tsx")).toBeVisible();
+  await expect.element(screen.getByText(/Not listed in the Store/)).toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: /example\/compact/ }))
     .toHaveAttribute("href", link + "/tree/main");
@@ -107,7 +110,12 @@ it("refuses to install a mod written for another version of its app", async () =
   await screen.getByRole("button", { name: "Import mod" }).click();
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
-  await expect.element(screen.getByText(/different version of/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent(
+      "This mod was made for a different version of Squoosh, so it can’t be installed yet.",
+    );
+  await expect.element(screen.getByText(/Not listed in the Store/)).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Install" })).toBeDisabled();
   await screen.getByRole("button", { name: "Back" }).click();
   await expect.element(screen.getByRole("textbox", { name: "GitHub mod URL" })).toBeEnabled();

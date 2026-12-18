@@ -15,23 +15,31 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { reviewTarget } from "./CommunityMods";
-import { InstallsAppNote, appInstalledByMod } from "./InstallsAppNote";
+import { GetProgressText, useGetStage } from "./getProgress";
 import { formatLauncherError } from "./launcherError";
-import { editors, openEditorMods, selectSourceMod, useLibrary } from "./library";
+import { editors, openEditorMods, selectSourceMod } from "./library";
 import { ModAppLabel, ModIcon } from "./ModListing";
+import { Spinner } from "../ui/spinner";
 import { StoreTitle } from "./StoreTitle";
 import { source, type GitHubModPreview } from "./sourceClient";
 
 const modLink = /^(?:https:\/\/(?:www\.)?(?:github\.com|raw\.githubusercontent\.com)\/|github:)/i;
 const looksLikeModLink = (text: string) => modLink.test(text.trim());
 
+function unsupportedNote(preview: GitHubModPreview, gt: ReturnType<typeof useGT>) {
+  const app = editors.find((entry) => entry.id === preview.mod.app);
+  return app
+    ? gt("This mod was made for a different version of {app}, so it can’t be installed yet.", {
+        app: app.name,
+      })
+    : gt("This mod is for an app that isn’t available on this computer.");
+}
+
 function Preview({ preview }: { preview: GitHubModPreview }) {
   const gt = useGT();
-  const { library } = useLibrary();
   const [open, setOpen] = useState(false);
   const app = editors.find((entry) => entry.id === preview.mod.app);
-  const installs = appInstalledByMod(preview.mod.app, library.installed);
-  const supported = reviewTarget(preview);
+  const progress = useGetStage(preview.mod.app);
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3.5">
@@ -50,24 +58,17 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
               ? (app ? " · " : "") + gt("by {author}", { author: preview.author })
               : null}
           </div>
-          {installs && <InstallsAppNote appId={installs.id} name={installs.name} />}
         </div>
       </div>
       <p className="text-sm wrap-anywhere">{preview.summary}</p>
-      {!supported && (
-        <p role="alert" className="text-sm text-destructive">
-          {app
-            ? gt(
-                "This mod was made for a different version of {app}, so it can’t be installed yet.",
-                {
-                  app: app.name,
-                },
-              )
-            : gt("This mod is for an app that isn’t available on this computer.")}
+      {progress && app && (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Spinner size="xs" aria-hidden />
+          <GetProgressText app={app.id} name={app.name} />
         </p>
       )}
       <Collapsible open={open} onOpenChange={setOpen}>
-        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
           <a
             className="inline-flex min-w-0 items-center gap-1.5 hover:text-foreground"
             href={preview.source.url}
@@ -78,7 +79,7 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
             <span className="truncate">{preview.source.repo}</span>
             <ArrowUpRightIcon className="size-3 shrink-0" />
           </a>
-          <CollapsibleTrigger className="group/details -me-2 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70">
+          <CollapsibleTrigger className="group/details -me-2 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70">
             {gt("Details")}
             <ChevronRightIcon className="size-3.5 group-data-panel-open/details:rotate-90" />
           </CollapsibleTrigger>
@@ -90,7 +91,7 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
                 count: preview.files.length,
               })}
             </p>
-            <ul className="space-y-0.5 font-mono text-[11px] text-foreground/80">
+            <ul className="space-y-0.5 font-mono text-2xs text-foreground/80">
               {preview.files.map((file) => (
                 <li key={file} className="wrap-anywhere">
                   {file}
@@ -173,11 +174,17 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
       <DialogPopup showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>{gt("Import mod from GitHub")}</DialogTitle>
-          <DialogDescription>
-            {found
-              ? gt("This mod isn’t listed in the Store. Only install mods from people you trust.")
-              : gt("Paste a link to a mod’s repository, folder or mod.json.")}
-          </DialogDescription>
+          {found && !reviewTarget(found.preview) ? (
+            <p role="alert" className="text-sm text-destructive">
+              {unsupportedNote(found.preview, gt)}
+            </p>
+          ) : (
+            <DialogDescription>
+              {found
+                ? gt("Not listed in the Store. Only install mods from people you trust.")
+                : gt("Paste a link to a mod’s repository, folder or mod.json.")}
+            </DialogDescription>
+          )}
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">

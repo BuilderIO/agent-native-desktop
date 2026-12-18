@@ -1,6 +1,7 @@
 {
   "000310b0dc4f286d": "Hoppa mellan ändringar som rör samma ord innan du skickar din feedback.",
   "04a5cd53a6cf4859": "Hoppa från en länk som inte leder någonstans till dess plats i Markdown.",
+  "1eec496a8f4f3779": "Finns inte i butiken. Installera bara modd från personer du litar på.",
   "2477c4f709b9813f": "Kontrollera överlappningar",
   "43c164fd281ab10a": "Upprepa markering",
   "603a99a200cb2ea5": "Markera en borttagning och en kommentar på samma ord och välj sedan Kontrollera överlappningar i rubriken Anteckningar för att hoppa mellan de krockande markeringarna. Tryck på Escape för att ta bort konturen.",
@@ -7172,7 +7173,6 @@
   "756e41fd7e0b044c": "spårade mappar multi repo arbetsyta code-workspace skanna om lägg till mapp",
   "7578705bfbac4a0e": "Resurskontrollerna pågår fortfarande. Du kan välja en dator i inmatningsfältet.",
   "757c752842c88658": "Använd icke-negativa tal för priser.",
-  "75845d53ca8ca488": "Den här modden finns inte i butiken. Installera bara modd från personer du litar på.",
   "7588b19c1e03be40": "Det gick inte att kopiera inspelningens sökväg",
   "758a1c6877c98c7b": "Ansluten till ChatGPT.",
   "75948010e112a8f4": "Omstyrning",

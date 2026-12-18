@@ -1,6 +1,7 @@
 {
   "000310b0dc4f286d": "Jump between edits that touch the same words before you send feedback.",
   "04a5cd53a6cf4859": "Jump from a link that goes nowhere to its place in the Markdown.",
+  "1eec496a8f4f3779": "Not listed in the Store. Only install mods from people you trust.",
   "2477c4f709b9813f": "Check overlaps",
   "43c164fd281ab10a": "Loop selection",
   "603a99a200cb2ea5": "Mark a deletion and a comment on the same words, then choose Check overlaps in the Annotations header to jump between the clashing marks. Press Escape to clear the outline.",
@@ -7174,7 +7175,6 @@
   "756e41fd7e0b044c": "tracked folders multi repo workspace code-workspace rescan add folder",
   "7578705bfbac4a0e": "Resource checks are still running. You can choose a machine in the composer.",
   "757c752842c88658": "Use non-negative numbers for prices.",
-  "75845d53ca8ca488": "This mod isn’t listed in the Store. Only install mods from people you trust.",
   "7588b19c1e03be40": "Unable to copy recording path",
   "758a1c6877c98c7b": "Connected to ChatGPT.",
   "75948010e112a8f4": "Steer",
