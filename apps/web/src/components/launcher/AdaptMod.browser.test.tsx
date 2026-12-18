@@ -1,3 +1,4 @@
+import { updateAgent } from "../../../test/modUpdateAgent";
 import "~/index.css";
 import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";
@@ -102,12 +103,27 @@ it("sends only the clicked installed revision to Update and retries a failed upd
     canUndo: false,
     updateAvailable: true,
   };
+  using agent = updateAgent(item.appId, item.id);
+  const attempt = { requestedId: item.id, operation: "update" } as const;
   let current = item;
   using resume = vi.spyOn(modJobStore, "resume");
   catalog.mockReset().mockImplementation(async ({ action }) => {
     if (action === "reviewedUpdate")
-      current = { ...item, phase: "failed", operation: "update", error: "Build failed" };
-    if (action === "reviewedRetry") current = { ...item, id: "t3:current", updateAvailable: false };
+      current =
+        current === item
+          ? {
+              ...item,
+              phase: "failed",
+              operation: "update",
+              error: "Build failed",
+              attempt: { ...attempt, id: "first", phase: "failed" },
+            }
+          : {
+              ...item,
+              id: "t3:current",
+              updateAvailable: false,
+              attempt: { ...attempt, id: "second", phase: "committed" },
+            };
     return {
       reviewedStatus: { items: [current], busy: false, canRetry: current.phase === "failed" },
     };
@@ -130,13 +146,15 @@ it("sends only the clicked installed revision to Update and retries a failed upd
   expect(commands()).toEqual([]);
   await update.click();
   await expect.element(screen.getByText("Build failed")).toBeVisible();
+  await vi.waitFor(() => expect(agent.receipts).toEqual(["failed"]));
   await page.screenshot({ path: "test-results/reviewed-update-failure.png" });
   await screen.getByRole("button", { name: "Retry Inbox" }).click();
   await expect.element(screen.getByText("Manage", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/reviewed-updated.png" });
+  await vi.waitFor(() => expect(agent.receipts).toEqual(["failed", "ok"]));
   expect(resume).not.toHaveBeenCalled();
   expect(commands()).toEqual([
     { action: "reviewedUpdate", ids: [item.id] },
-    { action: "reviewedRetry", ids: [item.id] },
+    { action: "reviewedUpdate", ids: [item.id] },
   ]);
 });
