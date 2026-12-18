@@ -30,10 +30,13 @@ export async function dispatchInstall(
     },
   });
   const timeout = setTimeout(release, 10 * 60_000);
+  let runId: string | undefined;
   const unsubscribe = appAtomRegistry.subscribe(
     environmentThreadShells.quietThreadShellAtom(thread),
     (shell) => {
+      runId ??= shell?.latestRun?.runId;
       if (
+        (runId && shell?.latestRun?.runId !== runId) ||
         shell?.archivedAt ||
         shell?.deletedAt ||
         shell?.source.latestRunStopRequested ||
@@ -64,7 +67,8 @@ export async function acquireFromChat(
   const handoff = pending.get(scopedThreadKey(thread));
   if (action === "get" && handoff?.app === app) {
     return handoff.claim(visible);
-  } else if (!visible()) {
+  }
+  if (!visible()) {
     return { status: "unavailable" as const };
   }
   if (action === "open") return acquireById(app, action);

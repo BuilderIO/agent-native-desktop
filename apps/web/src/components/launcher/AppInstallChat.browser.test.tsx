@@ -2,6 +2,9 @@ import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentThreadShells } from "~/state/threads";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat } from "./installChat";
 import { render } from "../../../test/render";
@@ -181,4 +184,30 @@ it("finishes only the requested Get from its own chat after switching, preservin
     drafts.setPrompt(other, "");
     setEditor(null);
   }
+});
+
+it("releases a stopped install chat without authorizing a later background Get", async () => {
+  vi.clearAllMocks();
+  const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("stopped") };
+  createThread.mockResolvedValue(thread);
+  const shell = Atom.make({
+    source: { latestRunStopRequested: false },
+    latestRun: { runId: "first", status: "running" },
+  });
+  using _shell = vi
+    .spyOn(environmentThreadShells, "quietThreadShellAtom")
+    .mockReturnValue(shell as never);
+  await using screen = await render(<View id="pireel" />);
+  const get = screen.getByRole("button", { name: "Get Pireel" });
+  await get.click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  appAtomRegistry.set(shell, {
+    source: { latestRunStopRequested: true },
+    latestRun: { runId: "first", status: "interrupted" },
+  });
+  await expect.element(get).toBeEnabled();
+  expect(await acquireFromChat(thread, "pireel", "get", () => false)).toMatchObject({
+    status: "unavailable",
+  });
+  expect(source).not.toHaveBeenCalled();
 });
