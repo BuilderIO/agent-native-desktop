@@ -9,6 +9,7 @@ import {
   BrushIcon,
   CropIcon,
   DownloadIcon,
+  EyeOffIcon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -183,6 +184,15 @@ const ideas = new Map(
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
+      },
+      {
+        name: msg("Skip slides"),
+        patchSha256: sourcePackages["openslide-skip-slides"].patchId,
+        patchSummary: msg(
+          "Give the short version of a talk without deleting the technical slides from your deck.",
+        ),
+        icon: EyeOffIcon,
+        instructions: sourcePackages["openslide-skip-slides"].manifest.metadata.intent,
       },
       {
         name: msg("Rehearse slide timing"),

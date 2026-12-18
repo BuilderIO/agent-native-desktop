@@ -159,6 +159,10 @@ const summaries = new Map([
   ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-skip-slides",
+    msg("Give the short version of a talk without deleting the technical slides from your deck."),
+  ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],

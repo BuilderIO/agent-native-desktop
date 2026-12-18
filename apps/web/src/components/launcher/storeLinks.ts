@@ -79,6 +79,7 @@ const mods = new Map([
     "excalidraw-mermaid-import",
     "openpencil-spacing-guides",
     "univer-formula-auditor",
+    "openslide-skip-slides",
     "openslide-speaker-notes",
     "photocraft-darkroom",
     "opencode-review",

@@ -110,6 +110,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openslide-skip-slides": msg(
+    "Give the short version of a talk without deleting the technical slides from your deck.",
+  ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
