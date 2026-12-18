@@ -47,6 +47,7 @@ import wordcraftFindRepeats from "../mods/wordcraft/wordcraft-find-repeats/mod.j
 import wordcraftCheckAcronyms from "../mods/wordcraft/wordcraft-check-acronyms/mod.json" with { type: "json" };
 import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
 import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
+import hyperframesZoomClicks from "../mods/hyperframes/hyperframes-zoom-clicks/mod.json" with { type: "json" };
 import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
@@ -291,6 +292,10 @@ export const sourcePackages = {
   "gridcraft-compare-sheets": {
     manifest: gridcraftCompareSheets,
     patchId: "ecf5efba5565c7a1ca232ca3e2f9e58a253f835ecaabc9f16d6d6a4f6e5d6376",
+  },
+  "hyperframes-zoom-clicks": {
+    manifest: hyperframesZoomClicks,
+    patchId: "97423fbcad24ed0520efba5614d75b20dfc2fd8e167aab5ffa38d638decb5246",
   },
   "hyperframes-copy-chapters": {
     manifest: hyperframesCopyChapters,
