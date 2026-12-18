@@ -155,6 +155,10 @@ it("validates additional source patches against their editor path policies", () 
   for (const id of [
     "excalidraw-agent-mentions",
     "figcraft-merge-shades",
+    "deckcraft-estimate-pacing",
+    "deckcraft-flag-overflow",
+    "wordcraft-find-repeats",
+    "wordcraft-check-acronyms",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "opendaw-select-alternates",

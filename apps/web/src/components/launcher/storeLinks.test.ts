@@ -146,6 +146,10 @@ it("round-trips public mod aliases and nested details", () => {
     "opencode-review",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
+    "deckcraft-estimate-pacing",
+    "deckcraft-flag-overflow",
+    "wordcraft-find-repeats",
+    "wordcraft-check-acronyms",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
   ];
