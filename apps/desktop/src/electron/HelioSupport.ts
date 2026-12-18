@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron main manages one optional Helio resource in the Store home.
+// @effect-diagnostics nodeBuiltinImport:off -- Electron main manages optional Helio resources in the Store home.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -16,17 +16,18 @@ const customScale = {
 const arpeggioPatterns = {
   id: "arpeggio-patterns",
   name: "Arpeggio patterns",
-  summary: "Add five ready-to-play patterns to Helio’s Arpeggiate menu.",
+  summary: "Try five arpeggio patterns on selected chords.",
 };
 
-// Keys follow Helio’s chord map: 0 root, 2 third, 4 fifth, 6 top note, odd keys sit one step above.
+// Index the lowest three chord tones. Every three steps go up a period.
+// Helio’s mapper adds a diatonic seventh for key 6 on triads, so use period 1 instead.
 // Ticks are sixteenths of a beat. Accents land on the beat.
 const arpeggios: ReadonlyArray<{ name: string; step: number; keys: readonly number[] }> = [
-  { name: "Up", step: 8, keys: [0, 2, 4, 6, 0, 2, 4, 6] },
-  { name: "Down", step: 8, keys: [6, 4, 2, 0, 6, 4, 2, 0] },
-  { name: "Up and down", step: 8, keys: [0, 2, 4, 6, 5, 4, 2, 1] },
-  { name: "Alberti", step: 4, keys: [0, 4, 2, 4, 0, 4, 2, 4, 0, 4, 2, 4, 0, 4, 2, 4] },
-  { name: "Sparkle", step: 4, keys: [0, 2, 4, 6, 0, 2, 4, 6, 0, 2, 4, 6, 0, 2, 4, 6] },
+  { name: "Up", step: 8, keys: [0, 1, 2, 3, 0, 1, 2, 3] },
+  { name: "Down", step: 8, keys: [3, 2, 1, 0, 3, 2, 1, 0] },
+  { name: "Up and down", step: 8, keys: [0, 1, 2, 1, 0, 1, 2, 1] },
+  { name: "Alberti", step: 4, keys: [0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2] },
+  { name: "Sparkle", step: 4, keys: [0, 2, 4, 3, 1, 3, 5, 4, 2, 4, 5, 3, 1, 4, 2, 1] },
 ];
 
 function arpeggioResource() {
@@ -34,8 +35,8 @@ function arpeggioResource() {
     name,
     sequence: {
       key: keys.map((key, i) => ({
-        key,
-        period: 0,
+        key: (key % 3) * 2,
+        period: Math.floor(key / 3),
         ts: i * step,
         len: step,
         vol: (i * step) % 16 === 0 ? 800 : 600,
@@ -126,6 +127,9 @@ async function syncResource(
     return { ...state, managedKeys: rest };
   }
 
+  // Saving another scale or pattern in Helio rewrites that entire collection.
+  // Leave native changes in place without blocking launches or the other mod.
+  if (previous !== undefined && stat?.isFile() && stat.nlink === 1 && !owned) return state;
   if ((stat && !owned) || (await inspectFile(NodePath.join(library, managed.file)))) {
     throw new Error(
       `Helio already has custom ${managed.label}. Turn off ${managed.modId} to keep using them.`,

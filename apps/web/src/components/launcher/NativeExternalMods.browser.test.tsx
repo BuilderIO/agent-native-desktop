@@ -258,7 +258,7 @@ it.each([
   },
 );
 
-it("renders custom icons, 2-image 16:10 galleries and independent toggles for all new Zen and Brave browser mods", async () => {
+it("renders custom icons, 2-image 16:10 galleries and independent toggles for Zen, Brave and Helio mods", async () => {
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
     [
@@ -275,6 +275,7 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
       ],
     ],
     ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
+    ["helio", "Helio", [["arpeggio-patterns", "Arpeggio patterns"]]],
   ] as const) {
     source.mockReset();
     const enabled = new Set<string>();

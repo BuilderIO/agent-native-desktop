@@ -116,7 +116,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       {
         id: "arpeggio-patterns",
         name: msg("Arpeggio patterns"),
-        summary: msg("Add five ready-to-play patterns to Helio’s Arpeggiate menu."),
+        summary: msg("Try five arpeggio patterns on selected chords."),
       },
     ],
   },

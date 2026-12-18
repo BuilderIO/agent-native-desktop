@@ -186,7 +186,9 @@ it("adds playable Helio arpeggios, keeps the scale mod independent and preserves
     arpeggiators: {
       arpeggiator: Array<{
         name: string;
-        sequence: { key: Array<{ key: number; ts: number; len: number; barStart?: boolean }> };
+        sequence: {
+          key: Array<{ key: number; period: number; ts: number; len: number; barStart?: boolean }>;
+        };
       }>;
     };
   };
@@ -197,14 +199,20 @@ it("adds playable Helio arpeggios, keeps the scale mod independent and preserves
     "Alberti",
     "Sparkle",
   ]);
+  const pitches = arpeggiators.arpeggiator.map(({ sequence }) =>
+    sequence.key.map(({ key, period }) => [60, 64, 67][key / 2]! + period * 12),
+  );
+  expect(pitches[0]).toEqual([60, 64, 67, 72, 60, 64, 67, 72]);
+  expect(pitches[1]).toEqual(pitches[0]!.toReversed());
+  expect(new Set(pitches.map((notes) => notes.join(","))).size).toBe(5);
   for (const { sequence } of arpeggiators.arpeggiator) {
     const keys = sequence.key;
     // One bar of four beats (16 ticks each), gapless, and every key maps onto a chord of 3 or more notes.
     expect(keys.filter((k) => k.barStart)).toHaveLength(1);
     expect(keys[0]?.barStart).toBe(true);
     keys.forEach((k, i) => {
-      expect(k.key).toBeGreaterThanOrEqual(0);
-      expect(k.key).toBeLessThanOrEqual(6);
+      expect([0, 2, 4]).toContain(k.key);
+      expect([0, 1]).toContain(k.period);
       expect(k.ts).toBe(i === 0 ? 0 : keys[i - 1]!.ts + keys[i - 1]!.len);
     });
     const last = keys.at(-1)!;
@@ -237,6 +245,8 @@ it("leaves a Helio arpeggio file the user saved after enabling in place on disab
   const arps = NodePath.join(f.profile, "Documents/Helio/arpeggiators.json");
   await f.apps.setMod("helio", "arpeggio-patterns", true);
   await NodeFSP.writeFile(arps, '{"arpeggiators":{"arpeggiator":[{"name":"Mine"}]}}');
+  await f.apps.setMod("helio", "custom-scale", true);
+  await f.apps.setMod("helio", "custom-scale", false);
   await f.apps.setMod("helio", "arpeggio-patterns", false);
   expect(await NodeFSP.readFile(arps, "utf8")).toContain("Mine");
 });
