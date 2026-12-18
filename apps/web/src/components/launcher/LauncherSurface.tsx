@@ -1,3 +1,9 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
+import { sessionForThread, subscribeInstalls } from "./installSession";
+import { hasLocalWebMods } from "./LocalWebMods";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import type { LauncherControl } from "@agent-native/shell/launcherControl";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
@@ -5,6 +11,7 @@ import { registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
 import {
   useLayoutEffect,
+  useSyncExternalStore,
   useEffect,
   useRef,
   useState,
@@ -28,6 +35,9 @@ import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/
 import { cn } from "~/lib/utils";
 import {
   closeEditor,
+  editors,
+  restoreEditorTab,
+  showModsDrawer,
   subscribeLauncherControl,
   canMatchTheme,
   isAppTab,
@@ -48,7 +58,7 @@ import { AppFlowySurface } from "./AppFlowySurface";
 import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
 import { EditorModStore } from "./EditorModStore";
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { editorSourceById, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
@@ -262,7 +272,13 @@ function AppTab({
   return <div ref={slot} className="size-full" />;
 }
 
-export function LauncherSurface({ children }: { readonly children: ReactNode }) {
+export function LauncherSurface({
+  children,
+  thread,
+}: {
+  readonly children: ReactNode;
+  readonly thread?: ScopedThreadRef | null;
+}) {
   useLocalWebEditableProject();
   const {
     tabs,
@@ -276,7 +292,6 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     proposalMessage,
     proposalWorkspace,
     opening,
-    storeOffer,
   } = useLibrary();
   const workspaceApp = useWorkspaceApp();
   const drawer = panel === "mods";
@@ -474,6 +489,58 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const show =
     enabled &&
     ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
+  const session = useSyncExternalStore(subscribeInstalls, () =>
+    enabled && thread ? sessionForThread(thread)?.snapshot : undefined,
+  );
+  const request = session?.items.findLast((item) => !item.modId);
+  const app = session && editors.find((editor) => editor.id === session.appId);
+  const verified = request
+    ? request.state === "installed"
+    : session?.items.some((item) => item.state === "installed" || item.state === "reload");
+  const owner = thread && scopedThreadKey(thread);
+  const [dismissed, dismiss] = useState<AbortSignal>();
+  const offer =
+    app &&
+    request &&
+    !workspaceApp &&
+    !pickerOpen &&
+    !opening &&
+    !appPaneHidden &&
+    (!active || active === app.id) &&
+    request.signal !== dismissed &&
+    ["queued", "starting", "installing", "connecting", "storage"].includes(request.state) &&
+    hasSource &&
+    (editorSourceById(app.id)?.reviewedPatchSha256 || hasLocalWebMods(app.id))
+      ? app
+      : null;
+  const preparing = !show && offer;
+  const previousOffer = useRef<AbortSignal | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- transfer the visible picker to the editor's drawer only when its own guest arrives.
+  useLayoutEffect(() => {
+    const previous = previousOffer.current;
+    previousOffer.current = preparing ? request?.signal : undefined;
+    if (previous && previous === request?.signal && show && app?.id === active && sideChat)
+      showModsDrawer();
+  }, [preparing, request?.signal, show, app, active, sideChat]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a background install has no tab until its conversation is visited. Respect an explicitly hidden or closed pane.
+  useLayoutEffect(() => {
+    if (
+      !owner ||
+      owner !== threadSelection.current ||
+      !app ||
+      !verified ||
+      active ||
+      opening ||
+      pickerOpen ||
+      workspaceApp ||
+      useLauncherThreads.getState().has(owner) ||
+      !library.installed[app.id] ||
+      isExternalNativeApp(app)
+    )
+      return;
+    showThreadTab(owner, `editor:${app.id}`, true, app.name);
+    restoreEditorTab(app.id, true);
+  }, [owner, app, verified, active, opening, pickerOpen, workspaceApp, library.installed]);
   const split = opening ? opening.chat !== undefined : sideChat;
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
@@ -508,19 +575,20 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           {children}
         </LauncherSideChatContext>
       </LauncherChatPane>
-      {enabled && home && !show && storeOffer && <EditorModStore preparing={storeOffer} />}
 
       <section
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
-          !show && "hidden",
+          drawer && show && "@container/editor",
+          preparing && "w-(--launcher-pane) max-w-1/2 flex-none",
+          !show && !preparing && "hidden",
         )}
         aria-label={gt("Editor")}
       >
         {show && !workspaceApp ? (
           <LauncherTabs localAppActions={setLocalAppActions} reloadEdition={reloadEdition} />
         ) : null}
-        <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1 @max-[680px]/editor:flex-col">
           {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
           {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
           <div
@@ -666,13 +734,21 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
               ),
             )}
           </div>
-          {drawer &&
-          show &&
-          tab &&
-          !isLocalApp(tab.app) &&
-          !isNativeApp(tab.app) &&
-          (!isAppTab(tab.app.id) || isSourceEditableEditor(tab.app.id)) &&
-          tab.app.id !== "t3" ? (
+          {preparing ? (
+            <EditorModStore
+              key={preparing.id}
+              preparing={preparing}
+              onDismiss={() => dismiss(request?.signal)}
+            />
+          ) : drawer &&
+            show &&
+            tab &&
+            !isLocalApp(tab.app) &&
+            !isNativeApp(tab.app) &&
+            (!isAppTab(tab.app.id) ||
+              isSourceEditableEditor(tab.app.id) ||
+              hasLocalWebMods(tab.app.id)) &&
+            tab.app.id !== "t3" ? (
             <EditorModStore key={tab.app.id} tab={tab} />
           ) : null}
           {show && pickerOpen ? (
