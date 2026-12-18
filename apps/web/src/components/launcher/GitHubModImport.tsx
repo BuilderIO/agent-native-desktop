@@ -1,8 +1,9 @@
 import { IconBrandGithub } from "@tabler/icons-react";
 import { useGT } from "gt-react";
-import { ArrowUpRightIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
   Dialog,
   DialogDescription,
@@ -27,19 +28,20 @@ const looksLikeModLink = (text: string) => modLink.test(text.trim());
 function Preview({ preview }: { preview: GitHubModPreview }) {
   const gt = useGT();
   const { library } = useLibrary();
+  const [open, setOpen] = useState(false);
   const app = editors.find((entry) => entry.id === preview.mod.app);
   const installs = appInstalledByMod(preview.mod.app, library.installed);
   const supported = reviewTarget(preview);
   return (
-    <div className="space-y-3">
-      <div className="flex items-start gap-3">
+    <div className="space-y-4">
+      <div className="flex items-start gap-3.5">
         {preview.icon ? (
-          <img alt="" src={preview.icon} className="size-11 shrink-0 rounded-xl shadow-xs" />
+          <img alt="" src={preview.icon} className="size-12 shrink-0 rounded-xl shadow-xs" />
         ) : (
           <ModIcon id="custom" />
         )}
         <div className="min-w-0 flex-1">
-          <StoreTitle className="text-sm leading-tight font-semibold tracking-tight">
+          <StoreTitle className="text-base leading-tight font-semibold tracking-tight">
             {preview.title}
           </StoreTitle>
           <div className="mt-1 text-xs leading-4 text-muted-foreground">
@@ -48,31 +50,11 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
               ? (app ? " · " : "") + gt("by {author}", { author: preview.author })
               : null}
           </div>
-          <p className="mt-2 text-sm wrap-anywhere">{preview.summary}</p>
           {installs && <InstallsAppNote appId={installs.id} name={installs.name} />}
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <a
-          className="inline-flex min-w-0 items-center gap-1 hover:text-foreground wrap-anywhere"
-          href={preview.source.url}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {preview.source.repo}
-          <ArrowUpRightIcon className="size-3 shrink-0" />
-        </a>
-        <span>
-          {gt("{count, plural, one {Changes {count} file} other {Changes {count} files}}", {
-            count: preview.files.length,
-          })}
-        </span>
-      </div>
-      {supported ? (
-        <p className="text-xs text-muted-foreground">
-          {gt("This mod isn’t listed in the Store. Only install mods from people you trust.")}
-        </p>
-      ) : (
+      <p className="text-sm wrap-anywhere">{preview.summary}</p>
+      {!supported && (
         <p role="alert" className="text-sm text-destructive">
           {app
             ? gt(
@@ -84,6 +66,40 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
             : gt("This mod is for an app that isn’t available on this computer.")}
         </p>
       )}
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+          <a
+            className="inline-flex min-w-0 items-center gap-1.5 hover:text-foreground"
+            href={preview.source.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <IconBrandGithub aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">{preview.source.repo}</span>
+            <ArrowUpRightIcon className="size-3 shrink-0" />
+          </a>
+          <CollapsibleTrigger className="group/details -me-2 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70">
+            {gt("Details")}
+            <ChevronRightIcon className="size-3.5 group-data-panel-open/details:rotate-90" />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsiblePanel animate={false}>
+          <div className="mt-2 space-y-1.5 rounded-lg border border-border/60 bg-muted/20 p-3 text-xs text-muted-foreground">
+            <p>
+              {gt("{count, plural, one {Changes {count} file} other {Changes {count} files}}", {
+                count: preview.files.length,
+              })}
+            </p>
+            <ul className="space-y-0.5 font-mono text-[11px] text-foreground/80">
+              {preview.files.map((file) => (
+                <li key={file} className="wrap-anywhere">
+                  {file}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
     </div>
   );
 }
@@ -158,34 +174,37 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
         <DialogHeader>
           <DialogTitle>{gt("Import mod from GitHub")}</DialogTitle>
           <DialogDescription>
-            {gt("Paste a link to a mod’s repository, folder or mod.json.")}
+            {found
+              ? gt("This mod isn’t listed in the Store. Only install mods from people you trust.")
+              : gt("Paste a link to a mod’s repository, folder or mod.json.")}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Input
-                aria-label={gt("GitHub mod URL")}
-                aria-describedby={hint}
-                placeholder="https://github.com/owner/repo"
-                value={url}
-                disabled={!!busy || !!found}
-                autoFocus
-                onChange={(e) => setUrl(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    if (!found) void resolve();
-                  }
-                }}
-              />
-              {!found && (
+            {found ? (
+              <Preview preview={found.preview} />
+            ) : (
+              <div className="space-y-2">
+                <Input
+                  aria-label={gt("GitHub mod URL")}
+                  aria-describedby={hint}
+                  placeholder="https://github.com/owner/repo"
+                  value={url}
+                  disabled={!!busy}
+                  autoFocus
+                  onChange={(e) => setUrl(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void resolve();
+                    }
+                  }}
+                />
                 <p id={hint} className="text-xs text-muted-foreground">
                   {gt("Public repositories only. Branch and folder links work too.")}
                 </p>
-              )}
-            </div>
-            {found && <Preview preview={found.preview} />}
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-sm text-destructive wrap-anywhere">
                 {error}
