@@ -360,10 +360,6 @@ function AgentSetup({
             <Button disabled={busy} onClick={() => void run()}>
               {gt("Connect AI")}
             </Button>
-          ) : task.action === "githubImport" && !signal && valid ? (
-            <Button disabled={busy} onClick={() => void run()}>
-              {gt("Connect AI")}
-            </Button>
           ) : (
             <Button
               onClick={() =>

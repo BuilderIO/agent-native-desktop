@@ -1,10 +1,19 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { flushSync } from "react-dom";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { useGT } from "gt-react";
-import { CheckCircle2Icon, PackageIcon, XIcon } from "lucide-react";
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  ClockIcon,
+  LoaderCircleIcon,
+  MinusCircleIcon,
+} from "lucide-react";
 import { threadSelection } from "~/launcherThreadTabs";
+import { isStoreTurn, storeTurn, type StoreTurnMessage } from "~/lib/appViewContext";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { useQuietThreadProjection } from "~/state/entities";
 import { Button } from "../ui/button";
 import { getStageLabel, useGetStage } from "./getProgress";
 import { acquireFromChat } from "./installChat";
@@ -18,144 +27,147 @@ import {
   stageVerifiedLocalPreview,
 } from "./library";
 import { useModJobForThread } from "./modJobs";
-import { ReviewedProgress } from "./ReviewedProgress";
-import { AppTile } from "./StoreArt";
 
-export { isStoreTurn } from "~/lib/appViewContext";
+export { isStoreTurn };
 
-export function InstallStatus({ thread }: { thread: ScopedThreadRef }) {
-  const session = useSyncExternalStore(subscribeInstalls, () => sessionForThread(thread)?.snapshot);
-  return session ? <InstallChip thread={thread} session={session} /> : null;
+type Snapshot = NonNullable<NonNullable<ReturnType<typeof sessionForThread>>["snapshot"]>;
+type SnapshotItem = Snapshot["items"][number];
+
+const ACTIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+const STOPPED_RUN = new Set(["interrupted", "cancelled", "rolled_back"]);
+
+function useSnapshot(thread: ScopedThreadRef) {
+  return useSyncExternalStore(subscribeInstalls, () => sessionForThread(thread)?.snapshot);
 }
 
-function InstallChip({
+// One compact line. Every state keeps the same height and icon size so the timeline never jumps.
+function Line({
+  icon,
+  children,
+  detail,
+  actions,
+}: {
+  icon: ReactNode;
+  children: ReactNode;
+  detail?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div
+      className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-sm"
+      role="status"
+    >
+      <span className="grid size-4 shrink-0 place-items-center text-muted-foreground">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-medium">{children}</div>
+        {detail ? <div className="truncate text-xs text-muted-foreground">{detail}</div> : null}
+      </div>
+      {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+    </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <LoaderCircleIcon
+      aria-hidden
+      ref={observeVisibleAnimation}
+      className="size-4 motion-safe:visible-animate-spin"
+    />
+  );
+}
+
+function CancelButton({ name, onCancel }: { name: string; onCancel: () => void }) {
+  const gt = useGT();
+  return (
+    <Button size="sm" variant="ghost" aria-label={gt("Cancel {name}", { name })} onClick={onCancel}>
+      {gt("Cancel")}
+    </Button>
+  );
+}
+
+/** The install's own line in its user turn. Past turns read their outcome from the run. */
+export function InstallTurnStatus({
   thread,
-  session,
+  message,
 }: {
   thread: ScopedThreadRef;
-  session: NonNullable<NonNullable<ReturnType<typeof sessionForThread>>["snapshot"]>;
+  message: StoreTurnMessage;
+}) {
+  const target = storeTurn(message);
+  return target ? (
+    <TurnLine thread={thread} messageId={message.id} appId={target.appId} label={target.label} />
+  ) : null;
+}
+
+function TurnLine({
+  thread,
+  messageId,
+  appId,
+  label,
+}: {
+  thread: ScopedThreadRef;
+  messageId: string;
+  appId: string;
+  label: string | undefined;
 }) {
   const gt = useGT();
-  const app = editors.find((candidate) => candidate.id === session.appId);
-  const stage = useGetStage(session.appId);
+  const session = useSnapshot(thread);
+  const projection = useQuietThreadProjection(thread);
   const { library, tabs } = useLibrary();
-  const pending = session.items.filter(
-    (item) => !["installed", "review", "reload", "cancelled", "unverified"].includes(item.state),
-  );
-  const current = pending[0];
+  const stage = useGetStage(appId);
   const job = useModJobForThread(thread.environmentId, thread.threadId);
+  const app = editors.find((candidate) => candidate.id === appId);
+  const run = projection?.projection.runs.find((entry) => entry.userMessageId === messageId);
+  const items = session?.appId === appId ? session.items : [];
+  const working = run ? ACTIVE_RUN.has(run.status) : false;
+  const owner = items.find((item) => item.messageIds?.includes(messageId));
+  // A follow-up turn for the same item carries its outcome.
+  if (owner && owner.messageIds?.at(-1) !== messageId) return null;
+  const live = owner;
+  const name = live?.name ?? label ?? app?.name ?? session?.name ?? appId;
+  const visible = () => threadSelection.current === scopedThreadKey(thread);
+  const installed = !!library.installed[appId];
+  const state =
+    live && !["queued", "connecting", "storage"].includes(live.state) ? live.state : null;
+
   const progress =
-    current?.modId && job?.installChat && job.status === "running"
-      ? job.items.find((row) => row.appId === session.appId && row.id === current.modId)
+    live?.modId && job?.installChat && job.status === "running"
+      ? job.items.find((row) => row.appId === appId && row.id === live.modId)
       : undefined;
   const step = stage?.stage ?? (progress?.phase === "building" ? "building" : undefined);
-  const detail =
-    current?.state === "storage"
-      ? gt("Local storage is unavailable or full.")
-      : progress && job?.repair?.phase === "applying"
+
+  if (state === "starting" || state === "installing" || (!state && working)) {
+    const detail =
+      progress && job?.repair?.phase === "applying"
         ? gt("Applying the fix")
         : progress && job?.repair?.phase === "repairing"
           ? gt("Resolving conflict with agent")
           : undefined;
-  const finished = session.items.filter(
-    (item) => item.state === "installed" || item.state === "reload",
-  );
-  const reload = finished.some((item) => item.state === "reload");
-  const visible = () => threadSelection.current === scopedThreadKey(thread);
-  const ready =
-    session.imported?.preview && session.items.some((item) => item.state === "review")
-      ? session.imported
-      : null;
-  const unverified = session.items
-    .filter((item) => item.state === "unverified")
-    .map((item) => item.name);
-  if (!current && !finished.length && !ready && !unverified.length) return null;
-  const incomplete = gt("Not verified") + " · " + unverified.join(", ");
-  const canOpen =
-    finished.length > 0 &&
-    !session.items.some((item) => !item.modId && item.state === "unverified");
-  const installed = !!library.installed[session.appId];
-  const labels = finished.map((item) => item.name).join(", ");
-  return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-2">
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-sm"
-        role="status"
+    return (
+      <Line
+        icon={<Spinner />}
+        detail={detail}
+        actions={live ? <CancelButton name={name} onCancel={live.cancel} /> : null}
       >
-        {app ? <AppTile small app={app} /> : <PackageIcon className="size-5" />}
-        <div className="min-w-0 flex-1">
-          <div className="font-medium wrap-anywhere">
-            {current
-              ? current.state === "connecting"
-                ? gt("Connect AI to finish installing {name}", { name: current.name })
-                : current.state === "storage"
-                  ? gt("Paused") + " · " + current.name
-                  : step
-                    ? getStageLabel(gt, stage ? session.name : current.name, step)
-                    : gt("Installing {name}", { name: current.name })
-              : ready
-                ? gt("Ready to review")
-                : !finished.length
-                  ? incomplete
-                  : reload
-                    ? gt("Saved version") + " · " + labels
-                    : gt("Installed {names}", { names: labels })}
-          </div>
-          {unverified.length > 0 && (current || ready || finished.length > 0) && (
-            <div className="text-xs text-muted-foreground">{incomplete}</div>
-          )}
-          {detail && <div className="text-xs text-muted-foreground">{detail}</div>}
-          {pending.slice(1).map((item) => (
-            <div
-              className="flex items-center gap-1 text-xs text-muted-foreground"
-              key={item.modId ?? item.name}
-            >
-              <span>{gt("Queued")}</span>
-              <span>{item.name}</span>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Cancel {name}", { name: item.name })}
-                onClick={item.cancel}
-              >
-                <XIcon />
-              </Button>
-            </div>
-          ))}
-          {!current && canOpen && (
-            <div className="text-xs text-muted-foreground">
-              {reload
-                ? gt("Changes saved. Reopen {appName} to apply them.", { appName: session.name })
-                : gt("What would you like to do next?")}
-            </div>
-          )}
-        </div>
-        {current ? (
-          <>
-            {current.proceed ? (
-              <Button size="sm" onClick={current.proceed}>
-                {current.state === "storage" ? gt("Continue") : gt("Connect AI")}
-              </Button>
-            ) : (
-              <ReviewedProgress
-                name={current.name}
-                label={gt("Installing")}
-                onCancel={current.cancel}
-              />
-            )}
-            {current.proceed && (
-              <Button size="sm" variant="ghost" onClick={current.cancel}>
-                {gt("Cancel")}
-              </Button>
-            )}
-          </>
-        ) : ready ? (
+        {step
+          ? getStageLabel(gt, stage ? (session?.name ?? name) : name, step)
+          : gt("Installing {name}", { name })}
+      </Line>
+    );
+  }
+
+  if (state === "review" && session?.imported?.preview) {
+    const ready = session.imported;
+    return (
+      <Line
+        icon={<CheckCircle2Icon className="size-4" />}
+        actions={
           <Button
             size="sm"
             variant="outline"
             onClick={() => {
-              if (!visible()) return;
-              if (!ready.preview) return;
+              if (!visible() || !ready.preview) return;
               flushSync(() => {
                 if (tabs.some((tab) => tab.app.id === "local:" + ready.id))
                   setEditor("local:" + ready.id, true);
@@ -166,30 +178,126 @@ function InstallChip({
           >
             {gt("Review")}
           </Button>
-        ) : canOpen ? (
-          <>
-            <CheckCircle2Icon className="size-4 text-muted-foreground" />
-            {app && installed && (
+        }
+      >
+        {gt("Ready to review")}
+      </Line>
+    );
+  }
+
+  const done = state === "installed" || state === "reload";
+  if (done) {
+    return (
+      <Line
+        icon={<CheckCircle2Icon className="size-4" />}
+        detail={
+          state === "reload"
+            ? gt("Changes saved. Reopen {appName} to apply them.", { appName: app?.name ?? name })
+            : undefined
+        }
+        actions={
+          // An app whose own install is not verified is not offered for use.
+          items.some((item) => !item.modId && item.state === "unverified") ? null : (
+            <>
+              {app && installed && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    if (visible()) void openEditorMods(app, "compose");
+                  }}
+                >
+                  {gt("Edit app")}
+                </Button>
+              )}
               <Button
                 size="sm"
-                variant="ghost"
-                onClick={() => {
-                  if (visible()) void openEditorMods(app, "compose");
-                }}
+                variant="outline"
+                onClick={() => void acquireFromChat(thread, appId, "open", visible)}
               >
-                {gt("Edit app")}
+                {gt("Use app")}
               </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void acquireFromChat(thread, session.appId, "open", visible)}
-            >
-              {gt("Use app")}
-            </Button>
-          </>
-        ) : null}
-      </div>
+            </>
+          )
+        }
+      >
+        {state === "reload"
+          ? gt("Saved version") + " · " + name
+          : gt("Installed {names}", { names: name })}
+      </Line>
+    );
+  }
+
+  if (state === "cancelled" || (!state && run && STOPPED_RUN.has(run.status))) {
+    return (
+      <Line icon={<MinusCircleIcon className="size-4" />}>{gt("Cancelled") + " · " + name}</Line>
+    );
+  }
+  if (state === "unverified") {
+    return (
+      <Line icon={<AlertCircleIcon className="size-4" />}>{gt("Not verified") + " · " + name}</Line>
+    );
+  }
+  if (!state && run?.status === "failed") {
+    return (
+      <Line icon={<AlertCircleIcon className="size-4" />}>
+        {gt("Could not install {name}", { name })}
+      </Line>
+    );
+  }
+  return null;
+}
+
+/** Items with no turn yet: queued behind another install, or waiting for AI or storage. */
+export function useHasPendingInstalls(thread: ScopedThreadRef | null) {
+  const session = useSyncExternalStore(subscribeInstalls, () =>
+    thread ? sessionForThread(thread)?.snapshot : undefined,
+  );
+  return !!session?.items.some((item) => waiting(item));
+}
+
+function waiting(item: SnapshotItem) {
+  return item.state === "queued" || item.state === "connecting" || item.state === "storage";
+}
+
+export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
+  const gt = useGT();
+  const session = useSnapshot(thread);
+  const rows = session?.items.filter(waiting) ?? [];
+  if (!rows.length) return null;
+  return (
+    <div className="chat-content-lane flex flex-col gap-1.5 py-1">
+      {rows.map((item) => (
+        <Line
+          key={(item.modId ?? "app") + item.name}
+          icon={
+            item.state === "queued" ? (
+              <ClockIcon className="size-4" />
+            ) : (
+              <AlertCircleIcon className="size-4" />
+            )
+          }
+          detail={
+            item.state === "storage" ? gt("Local storage is unavailable or full.") : undefined
+          }
+          actions={
+            <>
+              {item.proceed && (
+                <Button size="sm" onClick={item.proceed}>
+                  {item.state === "storage" ? gt("Continue") : gt("Connect AI")}
+                </Button>
+              )}
+              <CancelButton name={item.name} onCancel={item.cancel} />
+            </>
+          }
+        >
+          {item.state === "connecting"
+            ? gt("Connect AI to finish installing {name}", { name: item.name })
+            : item.state === "storage"
+              ? gt("Paused") + " · " + item.name
+              : gt("Queued") + " · " + item.name}
+        </Line>
+      ))}
     </div>
   );
 }

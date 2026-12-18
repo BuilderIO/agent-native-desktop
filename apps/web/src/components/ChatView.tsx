@@ -1,5 +1,5 @@
 import { isInstallThread } from "./launcher/installSession";
-import { InstallStatus, isStoreTurn } from "./launcher/InstallStatus";
+import { PendingInstalls, isStoreTurn, useHasPendingInstalls } from "./launcher/InstallStatus";
 import { ModChatStatus } from "./launcher/ModActivity";
 import { IS_AGENT_NATIVE } from "../branding";
 import { trackDesktopEvent } from "../lib/analytics";
@@ -4175,9 +4175,6 @@ export default function ChatView(props: ChatViewProps) {
             <ThreadFind onClose={focusComposerStable} />
             {computerUseBanners.dialog}
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            {launcherPreview && !embedded && canOperateThread && (
-              <InstallStatus thread={routeThreadRef} />
-            )}
             {launcherPreview && (
               <ModChatStatus
                 environmentId={activeThread.environmentId}

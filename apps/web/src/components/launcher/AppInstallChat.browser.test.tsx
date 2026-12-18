@@ -21,7 +21,9 @@ import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
 import { matchesInstallRun } from "./installSession";
-import { InstallStatus } from "./InstallStatus";
+import { InstallTurnStatus, PendingInstalls } from "./InstallStatus";
+import { subscribeInstalls } from "./installSession";
+import { useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
 import { render } from "../../../test/render";
@@ -417,13 +419,7 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   const drafts = useComposerDraftStore.getState();
   drafts.setPrompt(thread, "Keep my notes");
-  await screen.rerender(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <InstallStatus thread={thread} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
+  await screen.rerender(<Timeline thread={thread} />);
   await expect.element(screen.getByText("Installing Pireel")).toBeVisible();
   end(thread.threadId, "failed");
   await screen.getByRole("button", { name: "Connect AI" }).click();
@@ -676,17 +672,11 @@ it.each(["Continue", "Cancel"])(
     expect((await claim()).status).toBe("failed");
     expect((await claim()).status).toBe("unavailable");
     end(thread.threadId);
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <InstallStatus thread={thread} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    await expect.element(screen.getByText("Local storage is unavailable or full.")).toBeVisible();
+    await using screen = await render(<Timeline thread={thread} />);
+    await expect.element(screen.getByText(/Local storage is unavailable or full\./)).toBeVisible();
     expect(resume).toHaveBeenCalledOnce();
     expect(sendTurn).toHaveBeenCalledOnce();
-    await screen.getByRole("button", { name: action }).click();
+    await screen.getByRole("button", { name: new RegExp("^" + action) }).click();
     if (action === "Continue") {
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
       expect(resume).toHaveBeenCalledOnce();
@@ -813,18 +803,13 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   await result;
   app.finish("unverified");
   cancelled.cancel();
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <InstallStatus thread={thread} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
+  await using screen = await render(<Timeline thread={thread} />);
   await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
   expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry/);
+  // A mod that never sent its own turn has no place in the timeline to report an outcome.
   mod.finish("installed");
-  await expect.element(screen.getByText("Installed Notes")).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Use app|Edit app/);
+  await screen.rerender(<Timeline thread={thread} />);
+  expect(screen.container.textContent).not.toMatch(/Installed|Use app|Edit app/);
   await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
   expect(sendTurn).toHaveBeenCalledOnce();
   expect(resume).toHaveBeenCalledOnce();
