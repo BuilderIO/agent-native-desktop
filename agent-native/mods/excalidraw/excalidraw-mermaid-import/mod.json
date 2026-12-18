@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "excalidraw-mermaid-import",
+  "app": "excalidraw",
+  "title": "Paste Mermaid Diagrams",
+  "description": "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
+  "summary": "Paste Mermaid syntax into editable Excalidraw shapes.",
+  "base": "a2ec2889babf7d2295469c6d90ebe77fae57df84",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview-1.webp",
+  "screenshots": ["assets/preview-1.webp", "assets/preview-2.webp"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Add a one-click Import Mermaid button to the top-right bar and a Cmd/Ctrl+Shift+M shortcut that opens a split Mermaid import dialog with starter templates for Flowchart, Sequence, Architecture and Class diagrams. Strip Markdown code fences automatically when pasting, preview native Excalidraw shapes with a live shape count, and insert editable shapes centered on the canvas in a single undoable step."
+  }
+}

@@ -381,6 +381,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-frame-navigator"].manifest.description,
         sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
       },
+      {
+        name: "Paste Mermaid Diagrams",
+        description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
+        sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
@@ -429,6 +434,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description:
           "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
+      },
+      {
+        name: "Compact Focus Timer Bar",
+        description: sourcePackages["super-productivity-focus-bar"].manifest.description,
+        sha256: sourcePackages["super-productivity-focus-bar"].patchId,
       },
     ],
     webDir: ".",
@@ -519,6 +529,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.19.0-beta.1",
     revision: "c67206c77864d0c4cf45d5852e217cc20943f676",
     reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Smart Spacing & Redline Guides",
+        description: sourcePackages["openpencil-spacing-guides"].manifest.description,
+        sha256: sourcePackages["openpencil-spacing-guides"].patchId,
+      },
+    ],
     webDir: ".",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -535,6 +552,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.6.0",
     revision: "94bd950352398dff9066ef6962dc7b26428fdf9b",
     reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Presenter Speaker Notes & Timer",
+        description: sourcePackages["openslide-speaker-notes"].manifest.description,
+        sha256: sourcePackages["openslide-speaker-notes"].patchId,
+      },
+    ],
     webDir: "apps/demo",
     nodeMajor: 26,
     pnpmVersion: "10.17.0",

@@ -54,6 +54,7 @@ const summaries = new Map([
     "excalidraw-frame-navigator",
     msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
   ],
+  ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
@@ -79,6 +80,10 @@ const summaries = new Map([
   ["super-productivity-focus3", msg("Pin three tasks for today and fold the rest away.")],
   ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
   ["super-productivity-freshstart", msg("Reschedule overdue tasks without moving deadlines.")],
+  [
+    "super-productivity-focus-bar",
+    msg("Keep a compact Pomodoro and active-task strip pinned up top."),
+  ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   ["posthog-dense", msg("Fit more charts on each dashboard.")],
   ["calendar-focus-blocks", msg("Block focus time")],
@@ -123,7 +128,12 @@ const summaries = new Map([
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-speaker-notes",
+    msg("Rehearse with per-slide notes, pacing targets and a live timer."),
+  ],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
+  ["openpencil-spacing-guides", msg("Inspect live pixel spacing and Figma-style redlines.")],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
     "zen-command-center",
