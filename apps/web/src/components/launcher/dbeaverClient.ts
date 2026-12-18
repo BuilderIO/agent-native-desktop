@@ -35,6 +35,8 @@ export interface DBeaverStatus {
   readonly teamId: string | null;
   readonly assistantEnabled: boolean;
   readonly assistantId: string;
+  readonly studioEnabled: boolean;
+  readonly studioId: string;
   readonly running: boolean;
   readonly bridge: DBeaverBridgeContext | null;
 }
@@ -58,6 +60,7 @@ async function status(
     | "dbeaverLaunch"
     | "dbeaverLaunchPreview"
     | "dbeaverSetAssistant"
+    | "dbeaverSetStudio"
     | "dbeaverRemove",
   enabled?: boolean,
 ): Promise<DBeaverStatus> {
@@ -72,6 +75,7 @@ export const dbeaverLaunch = (assistantEnabled?: boolean) =>
   status("dbeaverLaunch", assistantEnabled);
 export const dbeaverLaunchPreview = () => status("dbeaverLaunchPreview");
 export const dbeaverSetAssistant = (enabled: boolean) => status("dbeaverSetAssistant", enabled);
+export const dbeaverSetStudio = (enabled: boolean) => status("dbeaverSetStudio", enabled);
 
 export async function dbeaverAction(
   name: "sync_assistants" | "claim_pending_mentions" | "post_thread_reply" | "writeScript",

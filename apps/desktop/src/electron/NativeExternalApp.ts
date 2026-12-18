@@ -194,6 +194,41 @@ const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>
     "tabs.git_status": true,
     "tabs.file_icons": true,
   },
+  "minimal-focus": {
+    "tab_bar.show": false,
+    "git.inline_blame.enabled": false,
+    current_line_highlight: "none",
+    "indent_guides.enabled": false,
+    "title_bar.show_sign_in": false,
+    "title_bar.show_user_picture": false,
+    "git_panel.button": false,
+    "agent.button": false,
+    "debugger.button": false,
+    "terminal.button": false,
+    "toolbar.breadcrumbs": false,
+    "toolbar.quick_actions": false,
+    "toolbar.selections_menu": false,
+    "toolbar.agent_review": false,
+    "title_bar.show_branch_icon": false,
+    "title_bar.show_onboarding_banner": false,
+    "title_bar.show_menus": false,
+    "status_bar.active_language_button": false,
+    "status_bar.cursor_position_button": true,
+    "gutter.folds": false,
+    "gutter.runnables": false,
+    "scrollbar.show": "never",
+    "outline_panel.button": false,
+    "collaboration_panel.button": false,
+    "notification_panel.button": false,
+    "chat_panel.button": "never",
+    "inlay_hints.enabled": false,
+    "diagnostics.inline.enabled": false,
+    show_whitespaces: "none",
+    cursor_blink: false,
+    ui_font_size: 15,
+    buffer_font_size: 15,
+    "buffer_line_height.custom": 1.65,
+  },
 };
 
 const ZED_AGENT_TASKS_PREFIX = "Agent Native: ";
@@ -1578,7 +1613,11 @@ async function cleanupZedProfile(
     remainingManagedKeys = cleaned.managedKeys;
     remainingManagedParents = cleaned.managedParents;
   } catch (error) {
-    if (state.enabledMods.includes("quiet-defaults") || state.managedKeys) {
+    const settingsMods = Object.keys(ZED_MOD_PATCHES);
+    for (const modId of state.enabledMods) {
+      if (settingsMods.includes(modId)) remainingMods.add(modId);
+    }
+    if (state.managedKeys && !settingsMods.some((modId) => remainingMods.has(modId))) {
       remainingMods.add("quiet-defaults");
     }
     errors.push(error instanceof Error ? error.message : "Could not clean up Zed settings.json.");
@@ -1724,6 +1763,12 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
         name: "Focused editor defaults",
         summary:
           "Disables telemetry, hides the minimap and enables autosave, format on save and Git status on tabs in your isolated Zed profile.",
+      },
+      {
+        id: "minimal-focus",
+        name: "Minimal focus workspace",
+        summary:
+          "Strips the breadcrumbs, toolbar buttons, scrollbars, gutter icons, inline diagnostics and extra panel buttons, keeps a lean status bar and opens up text spacing in your isolated Zed profile.",
       },
     ],
     syncProfile: syncZedProfile,

@@ -19,6 +19,7 @@ import {
   dbeaverLaunch,
   dbeaverLaunchPreview,
   dbeaverSetAssistant,
+  dbeaverSetStudio,
   dbeaverSourceDiscard,
   dbeaverSourcePrepare,
   dbeaverSourcePreview,
@@ -245,6 +246,16 @@ function DBeaverCards({
     }
     setState(await dbeaverSetAssistant(enabled));
   }
+  async function setStudio(enabled: boolean) {
+    let current = state;
+    if (enabled && !current?.installed) {
+      current = await dbeaverInstall();
+      setState(current);
+      if (!current.installed) throw new Error(gt("Could not install DBeaver. Try again."));
+      rememberNativeInstall("dbeaver", current.version ?? DBEAVER_VERSION);
+    }
+    setState(await dbeaverSetStudio(enabled));
+  }
   const note = assistantNote(gt, "DBeaver", state, assistants);
   const mods: NativeMod[] = state
     ? [
@@ -259,6 +270,20 @@ function DBeaverCards({
           get: () => set(true),
           remove: () => set(false),
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
+        },
+        {
+          id: "query-studio",
+          name: gt("Dark query studio"),
+          summary: gt(
+            "Switch DBeaver to a dark theme with Menlo type, line numbers, a current-line highlight and striped, type-colored result grids. Turn it off to restore your previous look.",
+          ),
+          installed: state.studioEnabled,
+          requiresApp: !state.installed ? "DBeaver" : undefined,
+          status: state.studioEnabled
+            ? gt("Active in your isolated DBeaver profile. Reopen DBeaver to apply.")
+            : undefined,
+          get: () => setStudio(true),
+          remove: () => setStudio(false),
         },
       ]
     : [];

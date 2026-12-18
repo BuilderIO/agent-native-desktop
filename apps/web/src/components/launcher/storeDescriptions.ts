@@ -228,6 +228,15 @@ const descriptions: Readonly<Record<string, string>> = {
   dbeaver: msg(
     "DBeaver is a free, open-source database client and an alternative to TablePlus and DataGrip for browsing tables, writing SQL and moving data. One window connects to PostgreSQL, MySQL, SQLite, DuckDB and over a hundred other databases without touching your existing DBeaver connections.",
   ),
+  "zen-arc-command-chrome": msg(
+    "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-minimal-focus": msg(
+    "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
+  ),
+  "dbeaver-query-studio": msg(
+    "Give DBeaver a dark theme, Menlo type, line numbers and striped result grids, a calmer query editor than TablePlus or DataGrip. Turn it off to restore your previous look.",
+  ),
   zen: msg(
     "Zen is an open-source, Firefox-based browser built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View or preview links with Glance inside an isolated profile that never touches your regular setup.",
   ),
