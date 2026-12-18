@@ -170,6 +170,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),
+  "figcraft-check-tap-zones": msg(
+    "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),
@@ -178,6 +181,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "photocraft-separate-texture": msg(
     "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
+  ),
+  "photocraft-check-fringes": msg(
+    "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
   ),
   "openpencil-agent-mentions": msg(
     "Tag @Claude or @ChatGPT on a design pin. Read the reply there and choose which changes to apply.",
