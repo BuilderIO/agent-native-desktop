@@ -113,6 +113,11 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
           "Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
         ),
       },
+      {
+        id: "arpeggio-patterns",
+        name: msg("Arpeggio patterns"),
+        summary: msg("Try five arpeggio patterns on selected chords."),
+      },
     ],
   },
   {

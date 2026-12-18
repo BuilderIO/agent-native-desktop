@@ -4257,6 +4257,7 @@ describe("source setup the user already authorized", () => {
     return {
       app,
       owner: windowOwner(),
+      tmp,
       dispose: async () => {
         vi.mocked(BrowserWindow.fromWebContents).mockReset();
         desktop.showMessageBox.mockReset();
@@ -4278,6 +4279,53 @@ describe("source setup the user already authorized", () => {
       const reply = await app.handle({ ...request, id: "squoosh" }, owner);
       expect(desktop.showMessageBox).not.toHaveBeenCalled();
       expect(reply).not.toHaveProperty("setupIssue");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each([
+    ["git", "fetch"],
+    ["node", "*/npm-cli.js"],
+  ])("drains an ordinary Get during %s, leaves no edition and retries", async (tool, command) => {
+    const { app, owner, tmp, dispose } = await launcher();
+    const id = "squoosh";
+    const request = { action: "editorInstall", id, authorized: true, requestId: "first" } as const;
+    const cancel = { action: "cancelOpen", requestId: request.requestId } as const;
+    try {
+      const executable = NodePath.join(tmp, "bin", tool);
+      const original = await NodeFSP.readFile(executable, "utf8");
+      const pidFile = NodePath.join(tmp, "pending");
+      await NodeFSP.writeFile(
+        executable,
+        `#!/bin/sh
+case "$1" in
+  ${command})
+    /bin/sleep 60 &
+    echo "$$ $!" > "${pidFile}"
+    wait ;;
+esac
+${original}`,
+      );
+      const pending = app.handle(request, owner);
+      await vi.waitFor(
+        async () => expect(await NodeFSP.readFile(pidFile, "utf8")).toMatch(/^\d+ \d+/),
+        { timeout: 10000 },
+      );
+      expect(await app.handle(cancel, windowOwner())).toEqual({ cancelled: false });
+      expect(await app.handle(cancel, owner)).toEqual({ cancelled: true });
+      await expect(pending).resolves.toMatchObject({ setupIssue: "cancelled" });
+      for (const pid of (await NodeFSP.readFile(pidFile, "utf8")).trim().split(" ")) {
+        await vi.waitFor(() => expect(() => process.kill(Number(pid), 0)).toThrow());
+      }
+      const status = await app.handle({ action: "editorStatus", id }, owner);
+      expect(status).toMatchObject({ saved: false });
+      expect(status).not.toHaveProperty("editionUrl");
+      await NodeFSP.writeFile(executable, original);
+      await expect(app.handle({ ...request, requestId: "retry" }, owner)).resolves.toMatchObject({
+        saved: true,
+        editionUrl: expect.any(String),
+      });
     } finally {
       await dispose();
     }

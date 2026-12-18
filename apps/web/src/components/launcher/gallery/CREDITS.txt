@@ -2266,6 +2266,9 @@ helio-1.webp: Captured from the verified official Apple silicon Helio.app scale 
   with the Custom scale mod enabled (Studio Blues scale in Documents/Helio/scales.json).
 helio-2.webp: Captured from Helio.app after applying Studio Blues to a synthetic piano
   roll project and reopening it from the isolated Store profile.
+../mod-promo/helio-arpeggio-patterns-{1,2}.webp: Close and full views of the native
+  arpeggiator playing Up on a synthetic four-chord progression in the isolated profile.
+  Captured at 2x with the Arpeggio patterns mod enabled.
 Helio icon extracted at 256px from Contents/Resources/Icon.icns of helio-3.18.dmg.
 
 Audacity 4.0.2, https://github.com/audacity/audacity (GPL-3.0-only)

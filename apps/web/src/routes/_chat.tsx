@@ -730,7 +730,7 @@ function ChatRouteLayout() {
 }
 
 const renderAppPaneMenu: WorkspaceAppHeaderMenu = (entry, pane) => (
-  <AppPaneMoreMenu entry={entry} mode={pane.mode} triggerClassName={pane.className} />
+  <AppPaneMoreMenu entry={entry} mode={pane.mode} />
 );
 
 // Per-app native settings render inside the app's own pane (per-app settings placement decision).

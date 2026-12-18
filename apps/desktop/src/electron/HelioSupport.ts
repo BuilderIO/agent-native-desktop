@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron main manages one optional Helio resource in the Store home.
+// @effect-diagnostics nodeBuiltinImport:off -- Electron main manages optional Helio resources in the Store home.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -12,6 +12,42 @@ const customScale = {
   name: "Custom scale",
   summary: "Add an editable scale to Helio’s scale picker. Start with a blues scale.",
 };
+
+const arpeggioPatterns = {
+  id: "arpeggio-patterns",
+  name: "Arpeggio patterns",
+  summary: "Try five arpeggio patterns on selected chords.",
+};
+
+// Index the lowest three chord tones. Every three steps go up a period.
+// Helio’s mapper adds a diatonic seventh for key 6 on triads, so use period 1 instead.
+// Ticks are sixteenths of a beat. Accents land on the beat.
+const arpeggios: ReadonlyArray<{ name: string; step: number; keys: readonly number[] }> = [
+  { name: "Up", step: 8, keys: [0, 1, 2, 3, 0, 1, 2, 3] },
+  { name: "Down", step: 8, keys: [3, 2, 1, 0, 3, 2, 1, 0] },
+  { name: "Up and down", step: 8, keys: [0, 1, 2, 1, 0, 1, 2, 1] },
+  { name: "Alberti", step: 4, keys: [0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2] },
+  { name: "Sparkle", step: 4, keys: [0, 2, 4, 3, 1, 3, 5, 4, 2, 4, 5, 3, 1, 4, 2, 1] },
+];
+
+function arpeggioResource() {
+  const arpeggiator = arpeggios.map(({ name, step, keys }) => ({
+    name,
+    sequence: {
+      key: keys.map((key, i) => ({
+        key: (key % 3) * 2,
+        period: Math.floor(key / 3),
+        ts: i * step,
+        len: step,
+        vol: (i * step) % 16 === 0 ? 800 : 600,
+        ...(i === 0 ? { barStart: true } : {}),
+      })),
+    },
+  }));
+  return JSON.stringify({ arpeggiators: { arpeggiator } }) + "\n";
+}
+
+const arpeggioVersion = "1";
 
 function parseScale(content: string) {
   const value: unknown = JSON.parse(content);
@@ -54,14 +90,25 @@ async function inspectFile(path: string) {
   });
 }
 
-async function syncScale(profile: string, enabled: boolean, state: NativeExternalStoredState) {
-  const previous = state.managedKeys?.scale?.value;
+type Managed = { key: string; file: string; label: string; modId: string };
+
+// Helio reads Documents/Helio/<type>.json after its built-ins, with a fallback in Library/Helio.
+// Never shadow or overwrite an existing user collection, and remove only a file that still matches.
+async function syncResource(
+  profile: string,
+  managed: Managed,
+  enabled: boolean,
+  state: NativeExternalStoredState,
+  text: (value: string) => string,
+  next: () => string,
+) {
+  const previous = state.managedKeys?.[managed.key]?.value;
   if (!enabled && previous === undefined) return state;
 
   const documents = NodePath.join(profile, "Documents/Helio");
   const library = NodePath.join(profile, "Library/Helio");
   await Promise.all([privateDirectory(documents), privateDirectory(library)]);
-  const path = NodePath.join(documents, "scales.json");
+  const path = NodePath.join(documents, managed.file);
   const stat = await inspectFile(path);
   const owned =
     stat?.isFile() &&
@@ -69,29 +116,36 @@ async function syncScale(profile: string, enabled: boolean, state: NativeExterna
     stat.size <= 4096 &&
     typeof previous === "string" &&
     previous.length <= 4096 &&
-    readPreference(path) === resource(parseScale(previous));
+    readPreference(path) === text(previous);
+
+  const others = { ...state.managedKeys };
+  delete others[managed.key];
+  const rest = Object.keys(others).length > 0 ? others : undefined;
 
   if (!enabled) {
     if (owned) await NodeFSP.unlink(path);
-    return { ...state, managedKeys: undefined };
+    return { ...state, managedKeys: rest };
   }
 
-  // Helio falls back to Library/Helio. Never shadow or overwrite an existing user collection.
-  if ((stat && !owned) || (await inspectFile(NodePath.join(library, "scales.json")))) {
-    throw new Error("Helio already has custom scales. Turn off Custom scale to keep using them.");
+  // Saving another scale or pattern in Helio rewrites that entire collection.
+  // Leave native changes in place without blocking launches or the other mod.
+  if (previous !== undefined && stat?.isFile() && stat.nlink === 1 && !owned) return state;
+  if ((stat && !owned) || (await inspectFile(NodePath.join(library, managed.file)))) {
+    throw new Error(
+      `Helio already has custom ${managed.label}. Turn off ${managed.modId} to keep using them.`,
+    );
   }
-  const input = scale.read(profile);
-  const value = JSON.stringify(input);
+  const value = next();
   if (owned && previous === value) return state;
-  const temp = NodePath.join(documents, `.scale-${NodeCrypto.randomUUID()}`);
+  const temp = NodePath.join(documents, `.${managed.key}-${NodeCrypto.randomUUID()}`);
   try {
-    await NodeFSP.writeFile(temp, resource(input), { flag: "wx", mode: 0o600 });
+    await NodeFSP.writeFile(temp, text(value), { flag: "wx", mode: 0o600 });
     if (owned) await NodeFSP.rename(temp, path);
     else await NodeFSP.link(temp, path);
   } finally {
     await NodeFSP.rm(temp, { force: true });
   }
-  return { ...state, managedKeys: { scale: { value, hadPrevious: false } } };
+  return { ...state, managedKeys: { ...others, [managed.key]: { value, hadPrevious: false } } };
 }
 
 export const HELIO_NATIVE_MANIFEST: NativeExternalManifest = {
@@ -113,13 +167,33 @@ export const HELIO_NATIVE_MANIFEST: NativeExternalManifest = {
   systemAppNames: [],
   verifyGatekeeper: true,
   stripCopyMetadataPreserveQuarantine: true,
-  mods: [customScale],
+  mods: [customScale, arpeggioPatterns],
   ...scale.settings,
   editPrompt: (workspace) =>
     `Edit only scale.json in ${workspace}. Use a unique name of up to 40 characters starting with a letter or digit and an intervals array of 2 to 12 positive integers in semitones totaling 12. Example {"name":"Studio Blues","intervals":[3,2,1,1,3,2]}. Enable Custom scale and reopen Helio from the Store. Leave projects, other scale collections, audio, MIDI and plug-ins untouched.`,
   async syncProfile(profile, enabled, state) {
     await scale.prepare(profile);
-    return syncScale(profile, enabled.has(customScale.id), state);
+    const withScale = await syncResource(
+      profile,
+      { key: "scale", file: "scales.json", label: "scales", modId: customScale.name },
+      enabled.has(customScale.id),
+      state,
+      (value) => resource(parseScale(value)),
+      () => JSON.stringify(scale.read(profile)),
+    );
+    return syncResource(
+      profile,
+      {
+        key: "arpeggios",
+        file: "arpeggiators.json",
+        label: "arpeggiators",
+        modId: arpeggioPatterns.name,
+      },
+      enabled.has(arpeggioPatterns.id),
+      withScale,
+      arpeggioResource,
+      () => arpeggioVersion,
+    );
   },
   buildLaunch: (profile) => ({ args: [], env: scale.env(profile) }),
 };

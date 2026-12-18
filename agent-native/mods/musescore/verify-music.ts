@@ -87,16 +87,22 @@ for (const id of ["musescore", "helio"] as const) {
       id === "musescore" ? "score.mscz" : "song.helio",
     );
     await NodeFSP.writeFile(project, "fixture", { flag: "wx" });
-    const enabled =
-      id === "helio" ? await apps.setMod(id, helio.storeMods[0]!.id, true) : installed;
+    let enabled = installed;
+    const resources = id === "helio" ? helio.storeMods : [];
+    for (const mod of resources) {
+      enabled = await apps.setMod(id, mod.id, true);
+      await NodeFSP.access(NodePath.join(profile, mod.resource));
+    }
     const launch = manifest.buildLaunch(profile, {}, undefined, enabled.enabledMods);
     NodeAssert.equal(launch.env.HOME, profile);
     NodeAssert.equal(launch.env.CFFIXED_USER_HOME, profile);
     NodeAssert.deepEqual(launch.args, []);
-    const scales = NodePath.join(profile, helio.storeMods[0]!.resource);
-    if (id === "helio") await NodeFSP.access(scales);
     NodeAssert.equal((await apps.remove(id)).installed, false);
-    if (id === "helio") await NodeAssert.rejects(NodeFSP.stat(scales), { code: "ENOENT" });
+    for (const mod of resources) {
+      await NodeAssert.rejects(NodeFSP.stat(NodePath.join(profile, mod.resource)), {
+        code: "ENOENT",
+      });
+    }
     NodeAssert.equal(await NodeFSP.readFile(project, "utf8"), "fixture");
   });
 }

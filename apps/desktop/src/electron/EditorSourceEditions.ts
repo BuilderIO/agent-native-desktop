@@ -1963,7 +1963,9 @@ export function createEditorSourceEditions(
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
           } else if (spec.kind === "node-vite") {
-            warm = (await ensureNodeDeps(before, recovery?.signal)) !== "installed";
+            warm =
+              (await ensureNodeDeps(before, buildSignals.get(id) ?? recovery?.signal)) !==
+              "installed";
             if (recovery?.retrying) await checkRepair(before, recovery.signal, 512_000_000);
             const viteBin = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
             await run(
@@ -3222,8 +3224,9 @@ export function createEditorSourceEditions(
     }
 
     // PostHog has no packaged stock build, so the first install builds the unmodified source.
-    async function installBase() {
-      await prepare();
+    async function installBase(signal?: AbortSignal, beforePublish?: () => void) {
+      await prepare(signal);
+      signal?.throwIfAborted();
       const state = await read();
       if (!state) throw new Error(`Prepare ${spec.name} source before installing it.`);
       if (state.saved) return status();
@@ -3232,8 +3235,14 @@ export function createEditorSourceEditions(
       if (before !== (await active.baseTree())) {
         throw new Error("Review or discard your source changes before installing.");
       }
-      const candidate = await trackJob("preview", () => active.build(before, undefined, []));
+      const candidate = await trackJob(
+        "preview",
+        () => active.build(before, undefined, []),
+        signal,
+      );
       try {
+        signal?.throwIfAborted();
+        beforePublish?.();
         await publish(state, { ...state, preview: candidate });
         previewing.add(id);
         showingOriginal.delete(id);
@@ -4386,7 +4395,8 @@ export function createEditorSourceEditions(
     applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
     rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),
-    installBase: (id: string) => serial(id, () => appManager(id).installBase()),
+    installBase: (id: string, signal?: AbortSignal, beforePublish?: () => void) =>
+      serial(id, () => appManager(id).installBase(signal, beforePublish)),
     save: (id: string) => serial(id, () => appManager(id).save()),
     discard: (id: string, reviewedPatch?: string) =>
       serial(id, () => appManager(id).discard(reviewedPatch)),

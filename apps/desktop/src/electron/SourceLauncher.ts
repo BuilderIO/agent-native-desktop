@@ -2967,13 +2967,16 @@ export function createSourceLauncher(
         blocked: identityBlocked ? ("identity" as const) : undefined,
         workspace: undefined,
       });
-      async function setupEditor(): Promise<"cancelled" | "failed" | undefined> {
+      async function setupEditor(
+        cancel?: AbortSignal,
+      ): Promise<"cancelled" | "failed" | undefined> {
         if (editorEditions.blocked(id!)) {
           identityBlocked = true;
           return "failed";
         }
         let cancelled = false;
         const setup = new AbortController();
+        const signal = cancel ? AbortSignal.any([cancel, setup.signal]) : setup.signal;
         try {
           await editorEditions.ensureTools(
             id!,
@@ -2988,7 +2991,7 @@ export function createSourceLauncher(
                 (action === "editorInstall" || action === "editorPrepare") &&
                 editorSourceById(plan.appId)
               ) {
-                if (disposed) return false;
+                if (disposed || signal.aborted) return false;
                 reportPreparing();
                 return true;
               }
@@ -3000,7 +3003,7 @@ export function createSourceLauncher(
               const startedAt = Date.now();
               if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
               try {
-                const approved = !disposed && (await confirmEditorSetup(plan, owner, setup.signal));
+                const approved = !disposed && (await confirmEditorSetup(plan, owner, signal));
                 cancelled = !approved || disposed;
               } finally {
                 if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
@@ -3008,12 +3011,12 @@ export function createSourceLauncher(
               if (!cancelled) reportPreparing();
               return !cancelled;
             },
-            setup.signal,
+            signal,
           );
           return disposed ? "cancelled" : undefined;
         } catch (error) {
           actionable(error);
-          return cancelled || setup.signal.aborted ? "cancelled" : "failed";
+          return cancelled || signal.aborted ? "cancelled" : "failed";
         } finally {
           if (approvals.get(id!) === setup) approvals.delete(id!);
         }
@@ -3053,9 +3056,16 @@ export function createSourceLauncher(
         case "editorPrepare":
           return prepareEditorSource();
         case "editorInstall": {
-          const ready = await prepareEditorSource();
-          if (ready.setupIssue) return ready;
-          return withEditionUrl(await editorEditions.installBase(id!));
+          const install = async (signal?: AbortSignal, beforePublish?: () => void) => {
+            const issue = await setupEditor(signal);
+            if (issue) return setupReply(issue);
+            // installBase prepares its own checkout. Keep it in the same cancellable job
+            // as dependency installation, and wait for all child processes to exit.
+            return withEditionUrl(await editorEditions.installBase(id, signal, beforePublish));
+          };
+          if (!requestId) return install();
+          if (!owner) throw new Error("Missing app window.");
+          return gets.run(id, requestId, owner, install);
         }
         case "editorReview": {
           if (await editorEditions.reviewNeedsTools(id)) {

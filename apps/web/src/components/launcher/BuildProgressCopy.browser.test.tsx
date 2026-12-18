@@ -50,7 +50,9 @@ it("warns about a first build only when the host reports a cold one", async () =
   setGetStage("pdfcraft", "building", 1_000_000);
   await using screen = await render(card({}));
   await expect.element(screen.getByText("Slowest the first time. Then seconds.")).toBeVisible();
-  await expect.element(screen.getByText("Building app")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar"))
+    .toHaveAttribute("aria-description", "Building app");
   setGetStage("pdfcraft", null);
 });
 
@@ -67,12 +69,16 @@ it("quotes the last measured build when the host has one", async () => {
 
 it("names the step an agent is on while it resolves a conflict, with the thread one click away", async () => {
   await using screen = await render(card({ phase: "preparing", adaptationChat: chat, setupGB: 0 }));
-  await expect.element(screen.getByText("Resolving conflict with agent")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Resolving conflict with agent Dark pages" }))
+    .toBeVisible();
   await expect.element(screen.getByText("Overlap found.")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "View chat" })).toBeVisible();
 });
 
-it("says what a queued mod waits for", async () => {
+it("announces the queued mod without a second status label", async () => {
   await using screen = await render(card({ phase: "waiting", setupGB: 0 }));
-  await expect.element(screen.getByText("Next in line")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Queued Dark pages" }))
+    .toBeVisible();
 });
