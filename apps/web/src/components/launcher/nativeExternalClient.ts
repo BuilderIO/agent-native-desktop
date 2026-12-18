@@ -317,6 +317,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     storeEnabled: true,
     mods: [
       {
+        id: "fix-this-error",
+        name: msg("Fix errors"),
+        summary: msg("Select an error and press ⇧⌘I to ask Agent Native how to fix it."),
+      },
+      {
+        id: "natural-language-terminal",
+        name: msg("Suggest commands"),
+        summary: msg(
+          "Press ⌘I to describe what you want and ask Agent Native for a shell command.",
+        ),
+      },
+      {
         id: "assistant-handoff",
         name: msg("Assistant scrollback & screen handoff"),
         summary: msg(
