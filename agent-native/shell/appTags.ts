@@ -1,10 +1,17 @@
 import { workspaceRpcAppId, type ShellAppEntry } from "./appProfile.ts";
 
+export type AppTagEntry =
+  | ShellAppEntry
+  | (Pick<ShellAppEntry, "workspaceId" | "workspaceName" | "appId" | "displayName"> & {
+      readonly artwork: string | undefined;
+      readonly available: boolean;
+    });
+
 /** The `@` menu shows at most this many apps. */
 export const APP_TAG_MENU_LIMIT = 7;
 
 export interface AppTagMatch {
-  readonly entry: ShellAppEntry;
+  readonly entry: AppTagEntry;
   /** Indexes into `entry.displayName` the query matched, for highlighting. */
   readonly matched: ReadonlyArray<number>;
   /** The group header shown above this row: a workspace name, `appsLabel`, or none. */
@@ -25,40 +32,36 @@ function matchName(name: string, query: string): { prefix: boolean; matched: num
 }
 
 /**
- * Apps for an `@` query: prefix matches first, then subsequence matches, each in workspace order
- * and then catalogue order. Pass entries in catalogue order; pins do not pull an app forward.
+ * Exact names, prefixes, then subsequences. Preserve the caller's order within
+ * each tier so an installed editor is not buried below an entire workspace.
  * One workspace gets a single `appsLabel` header; several get one header per workspace run.
  */
 export function matchAppTags(
-  entries: ReadonlyArray<ShellAppEntry>,
+  entries: ReadonlyArray<AppTagEntry>,
   rawQuery: string,
   appsLabel: string,
   limit = APP_TAG_MENU_LIMIT,
 ): AppTagMatch[] {
   const query = rawQuery.trim().toLowerCase();
-  const workspaces: string[] = [];
-  for (const entry of entries) {
-    if (!workspaces.includes(entry.workspaceId)) workspaces.push(entry.workspaceId);
-  }
   const ranked = entries
-    .flatMap((entry, order) => {
+    .flatMap((entry) => {
       const match = matchName(entry.displayName, query);
-      return match ? [{ entry, order, ...match }] : [];
+      return match ? [{ entry, ...match }] : [];
     })
     .toSorted(
       (left, right) =>
-        Number(right.prefix) - Number(left.prefix) ||
-        workspaces.indexOf(left.entry.workspaceId) - workspaces.indexOf(right.entry.workspaceId) ||
-        left.order - right.order,
+        Number(right.entry.displayName.toLowerCase() === query) -
+          Number(left.entry.displayName.toLowerCase() === query) ||
+        Number(right.prefix) - Number(left.prefix),
     )
     .slice(0, limit);
-  const multiple = workspaces.length > 1;
+  const multiple = entries.some((entry) => entry.workspaceId !== entries[0]?.workspaceId);
   return ranked.map(({ entry, matched }, index) => {
     const previous = ranked[index - 1]?.entry.workspaceId;
     const header = multiple
       ? previous === entry.workspaceId
         ? null
-        : entry.workspaceName
+        : entry.workspaceName || appsLabel
       : index === 0
         ? appsLabel
         : null;
@@ -95,6 +98,10 @@ export function collectAppTags(text: string): AppTagOccurrence[] {
   }));
 }
 
+export function appTagsToPlainText(text: string) {
+  return text.replace(APP_TAG_PATTERN, "@$1");
+}
+
 /** The text as the user reads it: tags and the space each leaves behind are removed. */
 export function stripAppTags(text: string): string {
   const tags = collectAppTags(text);
@@ -118,21 +125,15 @@ export function stripAppTags(text: string): string {
 
 /** The app an id from a tag or a tool call names, if this build knows it. */
 export function appEntryForTag(
-  entries: ReadonlyArray<ShellAppEntry>,
+  entries: ReadonlyArray<AppTagEntry>,
   app: string,
-): ShellAppEntry | undefined {
-  return (
-    entries.find((entry) => workspaceRpcAppId(entry) === app) ??
-    entries.find((entry) => entry.appId === app)
-  );
+): AppTagEntry | undefined {
+  return entries.find((entry) => workspaceRpcAppId(entry) === app);
 }
 
 /** Tagged apps in first-tag order, each once; tags for apps this build lacks are skipped. */
-export function taggedAppEntries(
-  text: string,
-  entries: ReadonlyArray<ShellAppEntry>,
-): ShellAppEntry[] {
-  const found: ShellAppEntry[] = [];
+export function taggedAppEntries(text: string, entries: ReadonlyArray<AppTagEntry>): AppTagEntry[] {
+  const found: AppTagEntry[] = [];
   for (const tag of collectAppTags(text)) {
     const entry = appEntryForTag(entries, tag.app);
     if (entry && !found.includes(entry)) found.push(entry);
@@ -180,11 +181,13 @@ export function appsUsedByRun(items: Iterable<AppToolItem>): ReadonlyMap<string,
 export function messageAppChipEntries(
   text: string,
   usedApps: ReadonlyArray<string>,
-  entries: ReadonlyArray<ShellAppEntry>,
-): ShellAppEntry[] {
+  entries: ReadonlyArray<AppTagEntry>,
+): AppTagEntry[] {
   const chips = taggedAppEntries(text, entries);
   for (const app of usedApps) {
-    const entry = appEntryForTag(entries, app);
+    const entry =
+      appEntryForTag(entries, app) ??
+      entries.find((candidate) => "profileId" in candidate && candidate.appId === app);
     if (entry && !chips.includes(entry)) chips.push(entry);
   }
   return chips;
@@ -192,7 +195,7 @@ export function messageAppChipEntries(
 
 /** `@` menu items for the composer, in the shape its command menu takes. */
 export function appTagMenuItems(
-  entries: ReadonlyArray<ShellAppEntry>,
+  entries: ReadonlyArray<AppTagEntry>,
   query: string,
   appsLabel: string,
 ) {
