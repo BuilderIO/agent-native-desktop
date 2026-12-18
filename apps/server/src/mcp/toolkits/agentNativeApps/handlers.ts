@@ -22,6 +22,7 @@ import {
   AppUpdateSuggestion,
   isRuntimeModeAbove,
   resolveWorkspaceAppPath,
+  SourceProof,
   workspaceAppLocationMatches,
   type WorkspaceAppPaneResult,
   type WorkspaceAppTabClaimResult,
@@ -912,6 +913,7 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
 });
 
 const maxScreenshotBytes = 8 * 1024 * 1024;
+const isSourceProof = Schema.is(SourceProof);
 const pngHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 const pngEnd = Buffer.from("0000000049454e44ae426082", "hex");
 const isAppScreenshot = Schema.is(
@@ -925,13 +927,14 @@ const isAppScreenshot = Schema.is(
 // The visible app beside this chat, as a PNG that is checked before the model sees it.
 const captureVisibleApp = Effect.fn("AgentNativeApps.captureVisibleApp")(function* (
   scope: McpInvocationContext.McpThreadInvocationScope,
+  proof?: SourceProof,
 ) {
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker
     .invoke<unknown>({
       scope,
       operation: "workspaceApp",
-      input: { operation: "captureVisibleApp" },
+      input: proof ? { operation: "captureVisibleApp", proof } : { operation: "captureVisibleApp" },
       timeoutMs: 10000,
       updateCurrentTab: false,
     })
@@ -1205,7 +1208,10 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
   );
   if (result?.applied === true && result.loaded === true) {
     // The agent sees the reloaded app before it replies, so it can fix a miss in this chat.
-    const screenshot = yield* captureVisibleApp(scope);
+    // Only the app this build saved may be shown: without proof, or once another app is on screen,
+    // no image attaches and the reply cannot claim a verified result.
+    const proof = isSourceProof(result.proof) ? result.proof : undefined;
+    const screenshot = proof ? yield* captureVisibleApp(scope, proof) : Option.none();
     if (Option.isSome(screenshot))
       return {
         applied: true,
@@ -1221,7 +1227,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
           applied: true,
           loaded: true,
           message:
-            "Saved, and the open app reloaded the new build. Check the requested change with agent_native_screenshot before telling the user it is done.",
+            "Saved, and the app reloaded the new build, but it could not be shown beside this chat to check, so the result is unverified. Do not tell the user it is done. Once this app is visible beside this chat, check it with agent_native_screenshot.",
         }
       : {
           applied: true,
@@ -1235,13 +1241,19 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
     message:
       result?.reason === "clean"
         ? "No source changes found in this app's checkout."
-        : result?.reason === "changed"
-          ? "The source changed during the build. Call this tool again once your edits are done."
-          : result?.reason === "rejected"
-            ? "Not saved: the source changed while this edit was building (another chat or a later edit), and the app keeps that newer change. Re-read the files you edited, redo your change on top of the current version without undoing the other change, then call this tool again."
-            : detail !== undefined
-              ? `The build failed, so the app still runs its previous version. Fix these errors, then call this tool again:\n${detail}`
-              : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
+        : result?.reason === "hidden"
+          ? "Not built yet: this app was switched away from this chat before the build started. Nothing was saved, discarded or failed, and the edits stay in the checkout. If the user returns to this chat and app they are applied then. Do not call this tool again and do not call it failed or done: tell the user it is pending until they return."
+          : result?.reason === "dirty"
+            ? "Not built: the checkout already held unsaved edits when this turn started, so they stay untouched for the user to review. Do not call this tool again; tell the user those edits were left for them to apply."
+            : result?.reason === "unknown"
+              ? "Not built: this turn's starting point could not be confirmed, so nothing was saved or discarded and the edits stay in the checkout for the user. Do not call this tool again."
+              : result?.reason === "changed"
+                ? "The source changed during the build. Call this tool again once your edits are done."
+                : result?.reason === "rejected"
+                  ? "Not saved: the source changed while this edit was building (another chat or a later edit), and the app keeps that newer change. Re-read the files you edited, redo your change on top of the current version without undoing the other change, then call this tool again."
+                  : detail !== undefined
+                    ? `The build failed, so the app still runs its previous version. Fix these errors, then call this tool again:\n${detail}`
+                    : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
   };
 });
 

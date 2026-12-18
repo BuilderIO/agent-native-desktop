@@ -503,6 +503,7 @@ it.effect(
 );
 
 // A valid 1x1 PNG, as the desktop returns for a captured app.
+const proof = { app: "drawdb", workspace: "/managed/drawdb" };
 const appPng =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
 
@@ -2019,7 +2020,7 @@ describe("agent_native_app_open", () => {
           expect(text(result)).not.toContain(appPng);
           expect(invocations.map((item) => item.input)).toEqual([
             { operation: "applySource" },
-            { operation: "captureVisibleApp" },
+            { operation: "captureVisibleApp", proof },
           ]);
           expect(invocations[0]).toMatchObject({ operation: "workspaceApp", timeoutMs: 3_600_000 });
         }),
@@ -2029,9 +2030,66 @@ describe("agent_native_app_open", () => {
         paneResponse: (request) =>
           (request.input as { operation?: string }).operation === "captureVisibleApp"
             ? { data: appPng, width: 1, height: 1 }
-            : { applied: true, loaded: true },
+            : { applied: true, loaded: true, proof },
       },
     ),
+  );
+  it.effect("attaches no image when the app switched, and never calls the result verified", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
+          expect(result.content.map((entry) => entry.type)).toEqual(["text"]);
+          expect(text(result)).toContain("unverified");
+          expect(text(result)).not.toContain("the app now");
+          expect(invocations).toHaveLength(2);
+        }),
+      [],
+      { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      {
+        // The pane refuses a capture whose proof no longer matches the visible app.
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "captureVisibleApp"
+            ? {}
+            : { applied: true, loaded: true, proof },
+      },
+    ),
+  );
+  it.effect("never captures without a proof from the build", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_apply_source", {});
+          expect(result.content.map((entry) => entry.type)).toEqual(["text"]);
+          expect(invocations).toHaveLength(1);
+        }),
+      [],
+      { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      { paneResponse: () => ({ applied: true, loaded: true }) },
+    ),
+  );
+  it.effect("says a dirty or unknown start was not built, with no retry", () =>
+    Effect.gen(function* () {
+      for (const reason of ["dirty", "unknown", "hidden"])
+        yield* run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              const result = yield* call("agent_native_apply_source", {});
+              expect(result.structuredContent).toMatchObject({ applied: false });
+              expect(text(result)).toContain("Not built");
+              expect(text(result)).not.toContain("build failed");
+              expect(text(result)).toContain("Do not call this tool again");
+              expect(text(result)).not.toContain("changed during the build");
+            }),
+          [],
+          undefined,
+          { paneResponse: () => ({ applied: false, reason }) },
+        );
+    }),
   );
   it.effect("still asks for an on-screen check when the reloaded app cannot be captured", () =>
     run(
@@ -2042,7 +2100,7 @@ describe("agent_native_app_open", () => {
           expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
           expect(result.content.map((entry) => entry.type)).toEqual(["text"]);
           expect(text(result)).toContain("agent_native_screenshot");
-          expect(invocations).toHaveLength(2);
+          expect(invocations).toHaveLength(1);
         }),
       [],
       undefined,

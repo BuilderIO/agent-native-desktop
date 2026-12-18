@@ -177,7 +177,7 @@ it.each(["tool", "completion"])(
       if (flow === "tool") {
         expect(await applySource("chat", "chat", flow)).toEqual({
           applied: false,
-          reason: "changed",
+          reason: "dirty",
         });
       } else {
         await using screen = await render(status(flow, "chat"));
@@ -325,7 +325,7 @@ it("keeps Review for a source chat turn whose late baseline read finds edits", a
     released.resolve();
     expect(await applySource("chat", "chat", "late")).toEqual({
       applied: false,
-      reason: "changed",
+      reason: "unknown",
     });
     expect(host.patches).toEqual([]);
     expect(host.dirty).toBe(added);
@@ -336,8 +336,9 @@ it("keeps Review for a source chat turn whose late baseline read finds edits", a
   }
 });
 
-// Closing the chat's tab while a build waits on a late baseline read leaves nothing to build.
-it("builds nothing when the tab closes while the build waits on a late baseline read", async () => {
+// Leaving the chat's app while a build waits on a late baseline read leaves nothing to build, and
+// the reply is pending rather than failed: the edits stay put and are not retried by the agent.
+it("builds nothing, and reports pending not failed, when the app is left while the build waits", async () => {
   const host = await preparedChat();
   const released = Promise.withResolvers<void>();
   try {
@@ -349,7 +350,7 @@ it("builds nothing when the tab closes while the build waits on a late baseline 
     setEditor(null);
     host.lock = undefined;
     released.resolve();
-    expect(await reply).toEqual({ applied: false, reason: "failed" });
+    expect(await reply).toEqual({ applied: false, reason: "hidden" });
     expect(sourceBaseline("late", app, checkout)?.digest).toBe("");
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorReview" }));
     expect(host.patches).toEqual([]);
@@ -519,7 +520,11 @@ it("reports a save as not yet loaded while the open app still shows the old buil
       expect(tab.container.querySelector("output")?.dataset.pending).toBe("1"),
     );
     await act(() => vi.advanceTimersByTimeAsync(15_000));
-    expect(await reply).toEqual({ applied: true, loaded: false });
+    expect(await reply).toEqual({
+      applied: true,
+      loaded: false,
+      proof: { app: posthogApp.id, workspace },
+    });
     expect(saves).toBe(1);
   } finally {
     closeEditor(posthogApp.id);

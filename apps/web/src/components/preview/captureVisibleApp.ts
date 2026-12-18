@@ -25,13 +25,20 @@ function visibleTarget() {
 // but only for the same app: a switch to another app must never return its pixels.
 const attempts = 3;
 
-export async function captureVisibleApp(isVisibleThread: () => boolean) {
+// `expected` binds the pixels to the app a build saved: a switch to another app or checkout before
+// or during capture returns nothing instead of that other app's screen.
+export async function captureVisibleApp(
+  isVisibleThread: () => boolean,
+  expected?: { app: string; owns: () => boolean },
+) {
+  const bound = () => !expected || (visibleChatEditor() === expected.app && expected.owns());
   for (let attempt = 0; attempt < attempts; attempt++) {
-    if (!isVisibleThread()) return {};
+    if (!isVisibleThread() || !bound()) return {};
     const target = visibleTarget();
     if (!target || target.kind === "unsupported") return {};
+    if (expected && target.appId !== expected.app) return {};
     const result = await captureAppTarget(target);
-    if (!isVisibleThread()) return {};
+    if (!isVisibleThread() || !bound()) return {};
     const current = visibleTarget();
     if (current !== target) {
       if (current?.key === target.key && current.appId === target.appId) continue;

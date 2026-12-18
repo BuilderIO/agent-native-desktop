@@ -155,3 +155,47 @@ it("returns nothing when another app takes the pane during a delayed remount", a
   expect(await captureVisibleApp(() => true)).toEqual({});
   expect(state.capture).toHaveBeenCalledOnce();
 });
+function editor(id: string, token = "0") {
+  registerAppCaptureTarget({
+    key: "editor:" + id,
+    token,
+    appId: id,
+    appName: id,
+    kind: "app-tab",
+  });
+}
+it("returns the bound app's pixels when nothing switched", async () => {
+  using _fixture = setup();
+  state.editor = "A";
+  editor("A");
+  expect(await captureVisibleApp(() => true, { app: "A", owns: () => true })).toEqual({
+    data,
+    width: 1,
+    height: 1,
+  });
+});
+it("returns nothing when the visible app was already switched before capture", async () => {
+  using _fixture = setup();
+  state.editor = "B";
+  editor("B");
+  expect(await captureVisibleApp(() => true, { app: "A", owns: () => true })).toEqual({});
+  expect(state.capture).not.toHaveBeenCalled();
+});
+it("returns nothing when another checkout owns the editor", async () => {
+  using _fixture = setup();
+  state.editor = "A";
+  editor("A");
+  expect(await captureVisibleApp(() => true, { app: "A", owns: () => false })).toEqual({});
+  expect(state.capture).not.toHaveBeenCalled();
+});
+it("drops pixels when the app switches away and back is not assumed during capture", async () => {
+  using _fixture = setup();
+  state.editor = "A";
+  editor("A");
+  let owns = true;
+  state.capture.mockImplementationOnce(async () => {
+    owns = false;
+    return reply;
+  });
+  expect(await captureVisibleApp(() => true, { app: "A", owns: () => owns })).toEqual({});
+});

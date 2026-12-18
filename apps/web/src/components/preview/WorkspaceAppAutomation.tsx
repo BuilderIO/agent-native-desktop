@@ -44,6 +44,7 @@ import { hasSource, source } from "../launcher/sourceClient";
 import { readProject, readThreadShell } from "~/state/entities";
 import {
   latestSourceTurn,
+  unbuiltTurnReason,
   preparedSourceCheckout,
   settledSourceTurns,
 } from "../launcher/sourceTurn";
@@ -69,6 +70,7 @@ import {
   AppImportRequest,
   AppManageRequest,
   AppVerifyImportRequest,
+  CaptureVisibleAppRequest,
   DBeaverScriptRequest,
   EditorApplySourceRequest,
   EditorPrepareSourceRequest,
@@ -110,7 +112,7 @@ const decodeInput = Schema.decodeUnknownSync(
     EditorChartReadRequest,
     EditorApplySourceRequest,
     EditorPrepareSourceRequest,
-    Schema.Struct({ operation: Schema.Literal("captureVisibleApp") }),
+    CaptureVisibleAppRequest,
     Schema.Struct({
       app: Schema.String,
       baseUrl: Schema.String,
@@ -180,7 +182,16 @@ export function WorkspaceAppAutomation({
             )
               cancelWorkspaceAppRouting();
             if (input.operation === "captureVisibleApp") {
-              response = await captureVisibleApp(() => !disposed && isVisible(request.threadId));
+              const { proof } = input;
+              response = await captureVisibleApp(
+                () => !disposed && isVisible(request.threadId),
+                proof && {
+                  app: proof.app,
+                  owns: () =>
+                    (visibleSourceWorkspace() ??
+                      preparedSourceCheckout(proof.app, request.threadId)) === proof.workspace,
+                },
+              );
             } else if (input.operation === "createContent") {
               response = await createVisibleContent(
                 input,
@@ -214,25 +225,34 @@ export function WorkspaceAppAutomation({
                 after?.checkout === before?.checkout ? (after?.checkout ?? null) : null;
               const turn =
                 id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
+              // Nothing is built unless the turn is known to have started clean. Say why, so the
+              // agent never retries a "changed" build that never ran, and unsaved work stays put.
               const built =
                 id && workspace && turn?.digest === ""
                   ? await buildSourceEdits(id, workspace, undefined, turn.messageId)
                   : null;
               response =
                 !id || !workspace
-                  ? { applied: false, reason: "failed" }
-                  : !built
-                    ? { applied: false, reason: "changed" }
-                    : built.applied
-                      ? built.owner === turn?.messageId
-                        ? {
-                            applied: true,
-                            // Saved is not loaded: report whether the open app reloaded the new
-                            // build, so the agent checks the screen before claiming success.
-                            loaded: await waitForModLoaded(built.changeId, 15_000),
-                          }
-                        : { applied: false, reason: "clean" }
-                      : built;
+                  ? // A chat that owned the source editor but lost it while waiting is pending, not
+                    // failed: the visible-turn status builds it once the user is back.
+                    { applied: false, reason: before ? "hidden" : "failed" }
+                  : unbuiltTurnReason(turn)
+                    ? { applied: false, reason: unbuiltTurnReason(turn) }
+                    : !built
+                      ? { applied: false, reason: "changed" }
+                      : built.applied
+                        ? built.owner === turn?.messageId
+                          ? {
+                              applied: true,
+                              // Saved is not loaded: report whether the open app reloaded the
+                              // new build, so the agent checks the screen before claiming success.
+                              loaded: await waitForModLoaded(built.changeId, 15_000),
+                              // The screenshot that follows is bound to this app and checkout, so
+                              // a switch during the build or reload never yields another app's pixels.
+                              proof: { app: id, workspace },
+                            }
+                          : { applied: false, reason: "clean" }
+                        : built;
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {

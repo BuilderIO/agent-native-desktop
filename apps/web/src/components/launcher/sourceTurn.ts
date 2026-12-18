@@ -154,6 +154,14 @@ export function latestSourceTurn(id: string, workspace: string, thread?: string)
   return latest ?? null;
 }
 
+/**
+ * Why a turn's edits are not built here, or null when it started clean. "unknown" is a missing or
+ * timed-out baseline, "dirty" is earlier unsaved work; neither is a source change to retry.
+ */
+export function unbuiltTurnReason(turn: { digest: string | null } | null) {
+  return !turn || turn.digest === null ? "unknown" : turn.digest !== "" ? "dirty" : null;
+}
+
 export function noteSourceOutcome(messageId: string | undefined, outcome: "saved" | "rejected") {
   if (messageId && baselines.has(messageId)) outcomes.set(messageId, outcome);
 }

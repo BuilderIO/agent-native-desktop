@@ -630,6 +630,16 @@ export type CanvasCreateReason = typeof CanvasCreateReason.Type;
 /** Asks the visible side chat to build its edited source checkout and reload the running app. */
 export const EditorApplySourceRequest = Schema.Struct({ operation: Schema.Literal("applySource") });
 
+/** The app and checkout a build saved, so a later capture returns only that app's pixels. */
+export const SourceProof = Schema.Struct({ app: Schema.String, workspace: Schema.String });
+export type SourceProof = typeof SourceProof.Type;
+
+/** Captures the visible app; with `proof`, only while the visible chat still owns that checkout. */
+export const CaptureVisibleAppRequest = Schema.Struct({
+  operation: Schema.Literal("captureVisibleApp"),
+  proof: Schema.optionalKey(SourceProof),
+});
+
 // The server resolves these identifiers from the current user turn. The tool accepts no target.
 export const EditorPrepareSourceRequest = Schema.Struct({
   operation: Schema.Literal("prepareSource"),
