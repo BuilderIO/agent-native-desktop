@@ -36,6 +36,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { setEditor, useLibrary } from "./library";
 import { editableAppProject } from "~/lib/editableAppProject";
+import { resolveAppInstallThread } from "./installSession";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { LauncherHome } from "./LauncherHome";
 
@@ -127,20 +128,31 @@ function AppRecent({
   const [failed, setFailed] = useState(false);
   const start = useEffectEvent(async (signal: AbortSignal) => {
     if (!environment) return;
-    const bound = await editableAppProject(environment, tab);
-    const project = bound?.project ?? (await scratch.openScratchProject(environment));
-    if (signal.aborted || !isLauncherIndex(router.state.location)) return;
-    if (!project) return null;
-    const ref = await appThread(project, tab, name, entry, bound?.project.id);
-    if (signal.aborted || !isLauncherIndex(router.state.location)) return;
-    const key = scopedThreadKey(ref);
-    if (bound?.workspace && tab.startsWith("editor:") && takeFreshAppThread(ref)) {
-      setEditor(tab.slice("editor:".length), true, { source: bound.workspace });
+    const origin = router.state.location.href;
+    const current = () =>
+      !signal.aborted &&
+      isLauncherIndex(router.state.location) &&
+      router.state.location.href === origin;
+    const id = tab.startsWith("editor:") ? tab.slice("editor:".length) : "";
+    const native = isExternalNativeApp({ id });
+    let ref = native ? await resolveAppInstallThread(id) : null;
+    if (!current() || (ref && ref.environmentId !== environment)) return;
+    if (!ref) {
+      const bound = await editableAppProject(environment, tab);
+      const project = bound?.project ?? (await scratch.openScratchProject(environment));
+      if (!current()) return;
+      if (!project) return null;
+      ref = await appThread(project, tab, name, entry, bound?.project.id);
+      if (!current()) return;
+      if (bound?.workspace && id && takeFreshAppThread(ref)) {
+        setEditor(id, true, { source: bound.workspace });
+      }
     }
+    const key = scopedThreadKey(ref);
     const saved = readThreadLayout(key);
     if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
     const chat =
-      (tab.startsWith("editor:") && isExternalNativeApp({ id: tab.slice("editor:".length) })) ||
+      native ||
       (openingJobs && bindOpeningModJobs(modJobStore, openingJobs, ref)) ||
       (useLauncherThreads.getState().get(key)?.chat ??
         (!!entry && currentWorkspaceAppMode() === "panel"));

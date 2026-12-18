@@ -1358,7 +1358,8 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
   expect(readSideChatKeys().has(key)).toBe(true);
   try {
     await click("Get Cursor mode");
-    const explicitOpen = resolveModInstallThread("zed");
+    const progress = resolveModInstallThread("zed");
+    const explicitOpen = resolveAppInstallThread("zed");
     const picker = readConnectAi();
     expect(picker).toBeTruthy();
     await click("Get Compare syntax");
@@ -1374,9 +1375,11 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
     const search = screen.getByRole("textbox", { name: "Store search" });
     (search.element() as HTMLElement).focus();
     opening.resolve(thread);
+    expect(await progress).toEqual(thread);
     expect(await explicitOpen).toEqual(thread);
     for (const [index, id] of ["cursor-mode", "open-workspace"].entries()) {
       await vi.waitFor(() => expect(sendTurn.mock.calls.length).toBeGreaterThan(index));
+      expect(await resolveAppInstallThread("zed")).toEqual(thread);
       const [ref, , , options] = sendTurn.mock.calls[index]!;
       expect(ref).toEqual(thread);
       const run = { id, userMessageId: options.messageId, status: "running" };
@@ -1408,6 +1411,7 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
     await screen.rerender(<div />);
     await screen.rerender(view);
     await expect.element(screen.getByRole("button", { name: "Get Compare syntax" })).toBeEnabled();
+    expect(await resolveAppInstallThread("zed")).toBeNull();
     expect(await resolveModInstallThread("zed")).toEqual(thread);
     expect(openModChat).not.toHaveBeenCalled();
   } finally {
