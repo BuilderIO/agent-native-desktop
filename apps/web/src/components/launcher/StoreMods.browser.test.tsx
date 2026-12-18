@@ -114,9 +114,9 @@ it("keeps refresh available when a search misses a newly reviewed mod", async ()
   await expect.element(screen.getByText("Canvas tools")).not.toBeInTheDocument();
   const empty = screen.getByText("No results found.");
   await expect.element(empty).toBeVisible();
-  await screen.rerender(store("compare ocr"));
+  await screen.rerender(store("compare scanned text"));
   await expect
-    .element(screen.getByRole("button", { name: "Open PdfCraft for Compare OCR" }))
+    .element(screen.getByRole("button", { name: "Open PdfCraft for Compare scanned text" }))
     .toBeVisible();
   await screen.rerender(store("compress multiple images"));
   await expect
@@ -379,7 +379,7 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
     .element(screen.getByRole("button", { name: "Open Squoosh for Compress multiple images" }))
     .toBeVisible();
   await expect.element(screen.getByText("Welcome question")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Compare OCR")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Compare scanned text")).not.toBeInTheDocument();
   await filter.click();
   await page.getByRole("option", { name: "All apps", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
@@ -410,7 +410,7 @@ it("places installed apps before other downloads without starting setup", async 
     await expect.element(mine).toBeVisible();
     await expect.element(more).toBeVisible();
     expect(mine.element().closest("section")?.textContent).toContain("Compress multiple images");
-    expect(more.element().closest("section")?.textContent).toContain("Compare OCR");
+    expect(more.element().closest("section")?.textContent).toContain("Compare scanned text");
     expect(more.element().closest("section")?.textContent).toContain("Welcome question");
     expect(
       source.mock.calls.every(

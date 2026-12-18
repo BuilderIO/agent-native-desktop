@@ -44,6 +44,7 @@ const supported = new Set<string>([
 export function modScreenshots(id: string): readonly string[] {
   if (
     id === "pdfcraft-agent-mentions" ||
+    id === "pdfcraft-ocr" ||
     id === "squoosh-presets" ||
     id === "super-productivity-focus3"
   )

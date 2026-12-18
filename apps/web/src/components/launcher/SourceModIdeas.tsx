@@ -175,11 +175,9 @@ const ideas = new Map(
     ],
     pdfcraft: [
       {
-        name: msg("Compare OCR"),
+        name: msg("Compare scanned text"),
         capture: "pdfcraft-ocr" as const,
-        patchSummary: msg(
-          "Compare embedded text with a new scan and choose which regions to replace.",
-        ),
+        patchSummary: msg("Check what changed and replace only the words you choose."),
         icon: ScanTextIcon,
         instructions: editorPatchIntents.pdfcraft,
       },

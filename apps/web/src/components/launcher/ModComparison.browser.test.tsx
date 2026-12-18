@@ -155,7 +155,6 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "simple-sidebar",
     "figcraft-classic",
     "photocraft-history",
-    "pdfcraft-ocr",
     "squoosh-batch",
     "excalidraw-code",
     "mail-unanswered-questions",
@@ -169,7 +168,7 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     expect(modScreenshots(id)).toEqual([frames[1]]);
   }
   expect(modScreenshots("hyperframes-narration")).toEqual(galleryImages("hyperframes-narration"));
-  for (const id of ["squoosh-presets", "super-productivity-focus3"]) {
+  for (const id of ["pdfcraft-ocr", "squoosh-presets", "super-productivity-focus3"]) {
     expect(modScreenshots(id)).toHaveLength(2);
   }
   const plans = galleryImages("super-productivity-freshstart");
