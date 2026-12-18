@@ -11,6 +11,7 @@
     },
     "./layoutPreferences": "./layoutPreferences.ts",
     "./nativeBridge": "./nativeBridge.ts",
+    "./workspaceAppStarterSetup": "./workspaceAppStarterSetup.ts",
     "./appProfile": "./appProfile.ts",
     "./artcraftCatalog": "./artcraftCatalog.ts",
     "./skylineSource": "./skylineSource.ts",
