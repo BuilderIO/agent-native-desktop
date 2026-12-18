@@ -174,6 +174,20 @@ const designApps: readonly ArtcraftApp[] = [
     source: "https://github.com/open-pencil/open-pencil",
   },
   {
+    id: "opendesign",
+    name: "OpenDesign",
+    get summary() {
+      return m(
+        msg("Explore a prototype, inspect its code and pin questions to individual elements."),
+      );
+    },
+    get category() {
+      return m(msg("Design", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/nexu-io/open-design",
+  },
+  {
     id: "openslide",
     name: "Open Slide",
     get summary() {
@@ -188,6 +202,18 @@ const designApps: readonly ArtcraftApp[] = [
     },
     url: "",
     source: "https://github.com/open-slide/open-slide",
+  },
+  {
+    id: "presenton",
+    name: "Presenton",
+    get summary() {
+      return m(msg("Edit slide content and layouts, then ask for feedback on a specific slide."));
+    },
+    get category() {
+      return m(msg("Presentations", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/presenton/presenton",
   },
 ];
 // These apps have no packaged build. Each is built from its pinned source on this device.

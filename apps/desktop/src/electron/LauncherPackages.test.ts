@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
+import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
@@ -1393,6 +1394,82 @@ it("updates a closed package only while the reviewed request is still authorized
       canRollback: true,
     });
     expect(download).toHaveBeenCalledTimes(2);
+  } finally {
+    packages.close();
+  }
+});
+
+it("routes only the active OpenDesign service paths and keeps source assets read-only", async () => {
+  await using cache = await tempCache();
+  await NodeFSP.writeFile(NodePath.join(cache.path, "index.html"), "<body>editor</body>");
+  const handleRuntime = vi.fn(async () => new Response("daemon"));
+  let active = true;
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () =>
+      active ? { dir: cache.path, id: "edition", handleRuntime } : undefined,
+  });
+  const serve = (id: string, path: string, method = "GET") =>
+    packages.serve(new Request("t3code-dev://" + id + ".artcraft.invalid/" + path, { method }));
+  for (const path of ["api/projects", "artifacts/deck", "frames/slide"]) {
+    expect(await (await serve("opendesign", path)).text()).toBe("daemon");
+  }
+  expect((await serve("opendesign", "api/projects", "POST")).status).toBe(200);
+  expect((await serve("opendesign", "index.html", "POST")).status).toBe(405);
+  expect((await serve("opendesign", "api-other/projects", "POST")).status).toBe(405);
+  expect((await serve("openpencil", "api/projects", "POST")).status).toBe(405);
+  expect((await serve("openpencil", "")).headers.get("content-security-policy")).toContain(
+    "frame-src 'none'",
+  );
+  expect((await serve("opendesign", "")).headers.get("content-security-policy")).toContain(
+    "frame-src 'self' blob:",
+  );
+  active = false;
+  expect((await serve("opendesign", "api/projects")).status).toBe(404);
+  expect(handleRuntime).toHaveBeenCalledTimes(4);
+});
+
+it("keeps Presenton server files private and only lets its editor use the local service", async () => {
+  await using cache = await tempCache();
+  const guest = "t3code-dev://presenton.artcraft.invalid";
+  await NodeFSP.writeFile(NodePath.join(cache.path, "server.js"), "private");
+  const handleRuntime = vi.fn(async (request: Request) => {
+    expect(request.headers.has(PRESENTON_FRAME_HEADER)).toBe(false);
+    if (["/", "/app_data/uploads/example.html"].includes(new URL(request.url).pathname))
+      return new Response("<html><body>Deck</body></html>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    return new Response("saved");
+  });
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir: cache.path, id: "edition", handleRuntime }),
+  });
+  try {
+    const index = await packages.serve(new Request(guest + "/"));
+    expect(await index.text()).toContain("<script>");
+    expect(index.headers.get("content-security-policy")).toContain("frame-ancestors");
+    expect((await packages.serve(new Request(guest + "/server.js"))).status).toBe(403);
+    const url = guest + "/api/v1/presentation";
+    for (const frameUrl of [guest + "/", "t3code-dev://openpencil.artcraft.invalid/"]) {
+      const headers = presentonRequestGate.stamp({
+        url,
+        requestHeaders: { [PRESENTON_FRAME_HEADER]: "forged" },
+        frame: { url: frameUrl },
+      });
+      const result = await packages.serve(
+        new Request(url, { method: "POST", headers, body: "test" }),
+      );
+      expect(result.status).toBe(frameUrl === guest + "/" ? 200 : 403);
+    }
+    const upload = guest + "/app_data/uploads/example.html";
+    const uploadHeaders = presentonRequestGate.stamp({
+      url: upload,
+      frame: { url: guest + "/" },
+      requestHeaders: {},
+    });
+    expect((await packages.serve(new Request(upload, { headers: uploadHeaders }))).status).toBe(
+      403,
+    );
+    expect(handleRuntime).toHaveBeenCalledTimes(3);
   } finally {
     packages.close();
   }

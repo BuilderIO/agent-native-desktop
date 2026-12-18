@@ -662,6 +662,8 @@ it("shows a single Code window ring through Get, failure, retry and success", as
 });
 
 it.each([
+  ["opendesign", "Design feedback"],
+  ["presenton", "Deck feedback"],
   ["openpencil", "Agent mentions"],
   ["openslide", "Agent mentions"],
   ["posthog", "Pin baseline"],
