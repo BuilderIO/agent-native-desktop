@@ -8,11 +8,9 @@ export const GHOSTTY_AGENT_MOD_IDS: readonly GhosttyAgentModId[] = [
 ];
 
 // Upstream Ghostty 1.4.0 macOS binds Cmd+K to clear_screen and Cmd+Option+I to inspector:toggle;
-// Cmd+I and Cmd+Shift+I are free in default macOS keybinds.
-export const GHOSTTY_KEYBIND_NATURAL_LANGUAGE = "super+i";
-export const GHOSTTY_KEYBIND_FIX_ERROR = "super+shift+i";
-export const GHOSTTY_CSI_NATURAL_LANGUAGE = "9001~";
-export const GHOSTTY_CSI_FIX_ERROR = "9002~";
+// Cmd+I and Shift+Cmd+I are free in default macOS keybinds and handled by the isolated HUD helper.
+export const GHOSTTY_HUD_SHORTCUT_NATURAL_LANGUAGE = "⌘I";
+export const GHOSTTY_HUD_SHORTCUT_FIX_ERROR = "⇧⌘I";
 
 const GHOSTTY_DRAFT_HOST = "ghostty-draft";
 export const GHOSTTY_DRAFT_TTL_MS = 5 * 60 * 1000;
@@ -27,14 +25,32 @@ export const GHOSTTY_AGENT_MOD_SPECS: readonly NativeExternalModSpec[] = [
   {
     id: "fix-this-error",
     name: "Fix errors",
-    summary: "Select an error and press ⇧⌘I to ask Agent Native how to fix it.",
+    summary:
+      "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
   },
   {
     id: "natural-language-terminal",
     name: "Suggest commands",
-    summary: "Press ⌘I to describe what you want and ask Agent Native for a shell command.",
+    summary: "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
   },
 ];
+
+export function sanitizeGhosttyInsertCommand(raw: string): string {
+  const cleaned = raw
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\u001b[@-Z\\-_]/g, "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  // Strip any trailing newlines and collapse multi-line output into a single safe line
+  // so pasting into Ghostty can never auto-execute a command.
+  return cleaned
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .join(" && ")
+    .replace(/[\r\n]+/g, "");
+}
 
 export interface GhosttyDraftDeepLink {
   readonly scheme: string;

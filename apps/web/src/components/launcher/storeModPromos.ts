@@ -1,4 +1,4 @@
-import { immichModListings } from "./developerToolsCatalog";
+import { immichModListings, staticEditorListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
@@ -60,6 +60,18 @@ const picks = [
     search: "split spreads",
   },
   {
+    id: "jspaint-mirror-brush",
+    appId: "jspaint",
+    name: msg("Mirror brush"),
+    search: "mirror brush symmetry flip horizontal vertical paint",
+  },
+  {
+    id: "jspaint-tile-preview",
+    appId: "jspaint",
+    name: msg("Tile preview"),
+    search: "tile preview seamless pattern repeat 3x3 texture sprite",
+  },
+  {
     id: "deckcraft-estimate-pacing",
     appId: "deckcraft",
     name: msg("Estimate pacing"),
@@ -108,6 +120,54 @@ const picks = [
     search: "group circles diameter drill hole schedule radius centers count layers",
   },
   {
+    id: "filmcraft-copy-chapters",
+    appId: "filmcraft",
+    name: msg("Copy chapters"),
+    search: "copy chapters youtube timestamps timeline markers video",
+  },
+  {
+    id: "filmcraft-zoom-clicks",
+    appId: "filmcraft",
+    name: msg("Zoom clicks"),
+    search: "zoom clicks recording pointer cursor motion keyframes tutorial",
+  },
+  {
+    id: "soundcraft-select-alternates",
+    appId: "soundcraft",
+    name: msg("Select alternates"),
+    search: "select alternates midi every other note offbeat velocity pitch",
+  },
+  {
+    id: "soundcraft-strum-chords",
+    appId: "soundcraft",
+    name: msg("Strum chords"),
+    search: "strum chords midi roll guitar piano stagger chord notes",
+  },
+  {
+    id: "materialcraft-find-dead-ends",
+    appId: "materialcraft",
+    name: msg("Find dead ends"),
+    search: "find dead ends unused nodes disconnected graph branches outputs",
+  },
+  {
+    id: "materialcraft-trace-impact",
+    appId: "materialcraft",
+    name: msg("Trace impact"),
+    search: "trace impact connections downstream dependency paths graph outputs",
+  },
+  {
+    id: "effectcraft-find-gaps",
+    appId: "effectcraft",
+    name: msg("Find gaps"),
+    search: "find gaps uncovered frames empty timeline work area duration",
+  },
+  {
+    id: "effectcraft-find-busy-frames",
+    appId: "effectcraft",
+    name: msg("Find busy frames"),
+    search: "find busy frames concurrent layers overlap peak timeline work area",
+  },
+  {
     id: "gridcraft-unpivot-columns",
     appId: "gridcraft",
     name: msg("Unpivot columns"),
@@ -118,6 +178,78 @@ const picks = [
     appId: "gridcraft",
     name: msg("Compare sheets"),
     search: "compare sheets",
+  },
+  {
+    id: "notecraft-show-backlinks",
+    appId: "notecraft",
+    name: msg("Show backlinks"),
+    search: "show backlinks",
+  },
+  {
+    id: "notecraft-find-broken-links",
+    appId: "notecraft",
+    name: msg("Find broken links"),
+    search: "find broken links",
+  },
+  {
+    id: "mailcraft-split-inbox",
+    appId: "mailcraft",
+    name: msg("Split inbox"),
+    search: "split inbox",
+  },
+  {
+    id: "mailcraft-check-audience",
+    appId: "mailcraft",
+    name: msg("Check audience"),
+    search: "check audience",
+  },
+  {
+    id: "vectorcraft-compare-gaps",
+    appId: "vectorcraft",
+    name: msg("Compare gaps"),
+    search: "compare gaps",
+  },
+  {
+    id: "vectorcraft-flag-fractional-edges",
+    appId: "vectorcraft",
+    name: msg("Flag fractional edges"),
+    search: "flag fractional edges",
+  },
+  {
+    id: "lightcraft-focus-peaking",
+    appId: "lightcraft",
+    name: msg("Focus peaking"),
+    search: "focus peaking",
+  },
+  {
+    id: "lightcraft-blink-compare",
+    appId: "lightcraft",
+    name: msg("Blink compare"),
+    search: "blink compare",
+  },
+  {
+    id: "solidcraft-check-bed-fit",
+    appId: "solidcraft",
+    name: msg("Check bed fit"),
+    search: "check bed fit",
+  },
+  {
+    id: "solidcraft-compare-blanks",
+    appId: "solidcraft",
+    name: msg("Compare blanks"),
+    search: "compare blanks",
+  },
+  {
+    id: "texturecraft-check-seams",
+    appId: "texturecraft",
+    name: msg("Check seams"),
+    search: "check seams",
+  },
+  {
+    id: "texturecraft-budget-maps",
+    appId: "texturecraft",
+    name: msg("Budget maps"),
+    search: "budget maps",
   },
   {
     id: "zed-open-workspace",
@@ -430,6 +562,11 @@ const picks = [
     name: msg("Check anchors"),
     search: "check anchors",
   },
+  ...staticEditorListings.map((mod) => ({
+    ...mod,
+    id: mod.promoId,
+    listingId: mod.appId + ":" + mod.id,
+  })),
   {
     id: "open-webui-compare-answers",
     listingId: "open-webui:compare-answers",
@@ -457,6 +594,48 @@ const picks = [
     appId: "storybook",
     name: msg("Responsive Viewport Bar"),
     search: "storybook responsive viewport",
+  },
+  {
+    id: "svgedit-select-matching-paint",
+    listingId: "svgedit:select-matching-paint",
+    appId: "svgedit",
+    name: msg("Select matching paint"),
+    search: "select matching paint",
+  },
+  {
+    id: "svgedit-merge-shades",
+    listingId: "svgedit:merge-shades",
+    appId: "svgedit",
+    name: msg("Merge shades"),
+    search: "svgedit merge shades",
+  },
+  {
+    id: "graphviz-trace-branch",
+    listingId: "graphviz:trace-branch",
+    appId: "graphviz",
+    name: msg("Trace branch"),
+    search: "trace branch",
+  },
+  {
+    id: "graphviz-shortest-route",
+    listingId: "graphviz:shortest-route",
+    appId: "graphviz",
+    name: msg("Shortest route"),
+    search: "shortest route",
+  },
+  {
+    id: "jsoncrack-create-patch",
+    listingId: "jsoncrack:create-patch",
+    appId: "jsoncrack",
+    name: msg("Create patch"),
+    search: "create patch rfc 6902",
+  },
+  {
+    id: "jsoncrack-find-outliers",
+    listingId: "jsoncrack:find-outliers",
+    appId: "jsoncrack",
+    name: msg("Find outliers"),
+    search: "find outliers",
   },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   {

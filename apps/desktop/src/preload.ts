@@ -183,6 +183,8 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     },
     ensure: (id: string, frequency: "weekly" | "daily" | "manual" | "now") =>
       invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
+    appOpened: (id: string) =>
+      invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, { action: "appOpened", id }),
     status: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_STATUS_CHANNEL, id),
     rollback: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, id),
     remove: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),

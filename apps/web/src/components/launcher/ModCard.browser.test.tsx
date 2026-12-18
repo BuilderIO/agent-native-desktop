@@ -102,8 +102,28 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "designcraft-weigh-copies",
     "cadcraft-total-paths",
     "cadcraft-group-circles",
+    "filmcraft-copy-chapters",
+    "filmcraft-zoom-clicks",
+    "soundcraft-select-alternates",
+    "soundcraft-strum-chords",
+    "materialcraft-find-dead-ends",
+    "materialcraft-trace-impact",
+    "effectcraft-find-gaps",
+    "effectcraft-find-busy-frames",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
+    "solidcraft-check-bed-fit",
+    "solidcraft-compare-blanks",
+    "texturecraft-check-seams",
+    "texturecraft-budget-maps",
     "calendar-focus-blocks",
     "code-server:route-comments",
     "code-server:modern-workbench",
@@ -118,6 +138,12 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "open-webui:collect-code",
     "openclaw:prompt-preflight",
     "openclaw:session-brief-export",
+    "svgedit:select-matching-paint",
+    "svgedit:merge-shades",
+    "graphviz:trace-branch",
+    "graphviz:shortest-route",
+    "jsoncrack:create-patch",
+    "jsoncrack:find-outliers",
     "dbeaver:query-studio",
     "mail-priority-inbox",
     "mail-split-pane",
@@ -145,10 +171,44 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("designcraft-weigh-copies")).toEqual(galleryImages("designcraft-weigh-copies"));
   expect(modImages("cadcraft-total-paths")).toEqual(galleryImages("cadcraft-total-paths"));
   expect(modImages("cadcraft-group-circles")).toEqual(galleryImages("cadcraft-group-circles"));
+  expect(modImages("filmcraft-copy-chapters")).toEqual(galleryImages("filmcraft-copy-chapters"));
+  expect(modImages("filmcraft-zoom-clicks")).toEqual(galleryImages("filmcraft-zoom-clicks"));
+  expect(modImages("soundcraft-select-alternates")).toEqual(
+    galleryImages("soundcraft-select-alternates"),
+  );
+  expect(modImages("soundcraft-strum-chords")).toEqual(galleryImages("soundcraft-strum-chords"));
+  expect(modImages("materialcraft-find-dead-ends")).toEqual(
+    galleryImages("materialcraft-find-dead-ends"),
+  );
+  expect(modImages("materialcraft-trace-impact")).toEqual(
+    galleryImages("materialcraft-trace-impact"),
+  );
+  expect(modImages("effectcraft-find-gaps")).toEqual(galleryImages("effectcraft-find-gaps"));
+  expect(modImages("effectcraft-find-busy-frames")).toEqual(
+    galleryImages("effectcraft-find-busy-frames"),
+  );
   expect(modImages("gridcraft-unpivot-columns")).toEqual(
     galleryImages("gridcraft-unpivot-columns"),
   );
   expect(modImages("gridcraft-compare-sheets")).toEqual(galleryImages("gridcraft-compare-sheets"));
+  for (const id of [
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
+  ]) {
+    expect(modImages(id)).toEqual(galleryImages(id));
+  }
+  expect(modImages("solidcraft-check-bed-fit")).toEqual(galleryImages("solidcraft-check-bed-fit"));
+  expect(modImages("solidcraft-compare-blanks")).toEqual(
+    galleryImages("solidcraft-compare-blanks"),
+  );
+  expect(modImages("texturecraft-check-seams")).toEqual(galleryImages("texturecraft-check-seams"));
+  expect(modImages("texturecraft-budget-maps")).toEqual(galleryImages("texturecraft-budget-maps"));
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));
@@ -352,4 +412,28 @@ it("keeps installed mods compact and puts sidebar actions below the title", asyn
       path: `test-results/sidebar-${width}.png`,
     });
   }
+});
+
+it("loads two distinct 16:10 previews for each local diagram and writing command", async () => {
+  const seen = new Set<string>();
+  for (const id of [
+    "drawdb:copy-join",
+    "drawdb:find-unindexed-keys",
+    "stackedit:paste-table",
+    "stackedit:check-anchors",
+    "mermaid:rename-node",
+    "mermaid:number-edges",
+  ]) {
+    const images = modImages(id);
+    expect(images, id).toHaveLength(2);
+    for (const url of images) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      expect(image.naturalWidth * 10).toBe(image.naturalHeight * 16);
+      expect(image.naturalWidth).toBeGreaterThanOrEqual(1280);
+      seen.add(url);
+    }
+  }
+  expect(seen.size).toBe(12);
 });

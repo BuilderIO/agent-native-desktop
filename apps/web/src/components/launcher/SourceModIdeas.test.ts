@@ -167,9 +167,114 @@ it("maps GridCraft source patches to their own distinct cards", () => {
   expect(editorPatchIdea("gridcraft", "unknown")).toBeNull();
 });
 
+it("maps NoteCraft and MailCraft source patches to their own distinct cards", () => {
+  const backlinks = sourcePackages["notecraft-show-backlinks"];
+  const ncPrimary = editorPatchIdea("notecraft");
+  expect(ncPrimary).not.toBeNull();
+  expect(ncPrimary!.name).toBe("Show backlinks");
+  expect(ncPrimary!.patchSummary).toBe(backlinks.manifest.description);
+  expect(ncPrimary!.instructions).toBe(backlinks.manifest.metadata.intent);
+
+  const broken = sourcePackages["notecraft-find-broken-links"];
+  const ncAdditional = editorPatchIdea("notecraft", broken.patchId);
+  expect(ncAdditional).not.toBeNull();
+  expect(ncAdditional!.name).toBe("Find broken links");
+  expect(ncAdditional!.patchSummary).toBe(broken.manifest.description);
+  expect(ncAdditional!.instructions).toBe(broken.manifest.metadata.intent);
+  expect(editorPatchIdea("notecraft", "unknown")).toBeNull();
+
+  const split = sourcePackages["mailcraft-split-inbox"];
+  const mcPrimary = editorPatchIdea("mailcraft");
+  expect(mcPrimary).not.toBeNull();
+  expect(mcPrimary!.name).toBe("Split inbox");
+  expect(mcPrimary!.patchSummary).toBe(split.manifest.description);
+  expect(mcPrimary!.instructions).toBe(split.manifest.metadata.intent);
+
+  const audience = sourcePackages["mailcraft-check-audience"];
+  const mcAdditional = editorPatchIdea("mailcraft", audience.patchId);
+  expect(mcAdditional).not.toBeNull();
+  expect(mcAdditional!.name).toBe("Check audience");
+  expect(mcAdditional!.patchSummary).toBe(audience.manifest.description);
+  expect(mcAdditional!.instructions).toBe(audience.manifest.metadata.intent);
+  expect(editorPatchIdea("mailcraft", "unknown")).toBeNull();
+});
+
+it("maps VectorCraft and LightCraft source patches to their own distinct cards", () => {
+  for (const [app, primary, additional, names] of [
+    [
+      "vectorcraft",
+      "vectorcraft-compare-gaps",
+      "vectorcraft-flag-fractional-edges",
+      ["Compare gaps", "Flag fractional edges"],
+    ],
+    [
+      "lightcraft",
+      "lightcraft-focus-peaking",
+      "lightcraft-blink-compare",
+      ["Focus peaking", "Blink compare"],
+    ],
+  ] as const) {
+    const first = sourcePackages[primary];
+    const idea = editorPatchIdea(app);
+    expect(idea).not.toBeNull();
+    expect(idea!.name).toBe(names[0]);
+    expect(idea!.patchSummary).toBe(first.manifest.description);
+    expect(idea!.instructions).toBe(first.manifest.metadata.intent);
+
+    const second = sourcePackages[additional];
+    const other = editorPatchIdea(app, second.patchId);
+    expect(other).not.toBeNull();
+    expect(other!.name).toBe(names[1]);
+    expect(other!.patchSummary).toBe(second.manifest.description);
+    expect(other!.instructions).toBe(second.manifest.metadata.intent);
+    expect(editorPatchIdea(app, "unknown")).toBeNull();
+  }
+});
+
+it("maps SolidCraft source patches to their own distinct cards", () => {
+  const bedFit = sourcePackages["solidcraft-check-bed-fit"];
+  const primary = editorPatchIdea("solidcraft");
+  expect(primary).not.toBeNull();
+  expect(primary!.name).toBe("Check bed fit");
+  expect(primary!.patchSummary).toBe(bedFit.manifest.description);
+  expect(primary!.instructions).toBe(bedFit.manifest.metadata.intent);
+
+  const blanks = sourcePackages["solidcraft-compare-blanks"];
+  const additional = editorPatchIdea("solidcraft", blanks.patchId);
+  expect(additional).not.toBeNull();
+  expect(additional!.name).toBe("Compare blanks");
+  expect(additional!.patchSummary).toBe(blanks.manifest.description);
+  expect(additional!.instructions).toBe(blanks.manifest.metadata.intent);
+
+  expect(editorPatchIdea("solidcraft", "unknown")).toBeNull();
+});
+
+it("maps TextureCraft source patches to their own distinct cards", () => {
+  const seams = sourcePackages["texturecraft-check-seams"];
+  const primary = editorPatchIdea("texturecraft");
+  expect(primary).not.toBeNull();
+  expect(primary!.name).toBe("Check seams");
+  expect(primary!.patchSummary).toBe(seams.manifest.description);
+  expect(primary!.instructions).toBe(seams.manifest.metadata.intent);
+
+  const budget = sourcePackages["texturecraft-budget-maps"];
+  const additional = editorPatchIdea("texturecraft", budget.patchId);
+  expect(additional).not.toBeNull();
+  expect(additional!.name).toBe("Budget maps");
+  expect(additional!.patchSummary).toBe(budget.manifest.description);
+  expect(additional!.instructions).toBe(budget.manifest.metadata.intent);
+
+  expect(editorPatchIdea("texturecraft", "unknown")).toBeNull();
+});
+
 it.each([
+  ["filmcraft", "filmcraft-copy-chapters", "filmcraft-zoom-clicks"],
+  ["soundcraft", "soundcraft-select-alternates", "soundcraft-strum-chords"],
+  ["materialcraft", "materialcraft-find-dead-ends", "materialcraft-trace-impact"],
+  ["effectcraft", "effectcraft-find-gaps", "effectcraft-find-busy-frames"],
   ["deckcraft", "deckcraft-estimate-pacing", "deckcraft-flag-overflow"],
   ["wordcraft", "wordcraft-find-repeats", "wordcraft-check-acronyms"],
+  ["jspaint", "jspaint-mirror-brush", "jspaint-tile-preview"],
 ] as const)("keeps the two %s review commands independently addressable", (id, first, second) => {
   const primary = sourcePackages[first];
   const extra = sourcePackages[second];

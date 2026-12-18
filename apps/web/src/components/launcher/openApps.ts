@@ -2,6 +2,7 @@ import { jspaintRelease } from "@agent-native/shell/jspaintSource";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { hasSource } from "./sourceClient";
 
 export const openApps: readonly ArtcraftApp[] = [
   {
@@ -145,7 +146,7 @@ export const openApps: readonly ArtcraftApp[] = [
     get category() {
       return m(msg("Data", { $context: "application category" }));
     },
-    url: "https://jsoncrack.com/editor",
+    url: "",
     source: "https://github.com/AykutSarac/jsoncrack.com",
   },
   {
@@ -169,7 +170,7 @@ export const openApps: readonly ArtcraftApp[] = [
     get category() {
       return m(msg("Drawing", { $context: "application category" }));
     },
-    url: "https://svgedit.netlify.app/",
+    url: "",
     source: "https://github.com/SVG-Edit/svgedit",
   },
   {
@@ -181,7 +182,7 @@ export const openApps: readonly ArtcraftApp[] = [
     get category() {
       return m(msg("Drawing", { $context: "application category" }));
     },
-    url: "https://jspaint.app/",
+    url: hasSource && !jspaintRelease ? "" : "https://jspaint.app/",
     source: "https://github.com/1j01/jspaint",
     ...(jspaintRelease ? { web: jspaintRelease } : {}),
   },
@@ -194,7 +195,7 @@ export const openApps: readonly ArtcraftApp[] = [
     get category() {
       return m(msg("Diagrams", { $context: "application category" }));
     },
-    url: "https://dreampuf.github.io/GraphvizOnline/",
+    url: "",
     source: "https://github.com/dreampuf/GraphvizOnline",
   },
 ];

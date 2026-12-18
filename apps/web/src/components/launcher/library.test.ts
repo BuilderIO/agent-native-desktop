@@ -27,8 +27,9 @@ function setup() {
     checkedAt: 1000,
   }));
   const remove = vi.fn(async () => {});
-  vi.stubGlobal("launcherPackages", { ensure, remove });
-  return { ensure, remove, saved: () => JSON.parse(store.get(key) ?? "{}") };
+  const appOpened = vi.fn(async (_id: string) => {});
+  vi.stubGlobal("launcherPackages", { ensure, remove, appOpened });
+  return { ensure, remove, appOpened, saved: () => JSON.parse(store.get(key) ?? "{}") };
 }
 
 it("restores installed apps independently of missing pins and invalid recents", async () => {
@@ -424,7 +425,7 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
   vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
   const library = await import("./library");
   const byId = (id: string) => library.editors.find((app) => app.id === id)!;
-  for (const id of ["drawdb", "worldmonitor", "markmap", "fontcraft", "skyline"]) {
+  for (const id of ["worldmonitor", "markmap", "fontcraft", "skyline"]) {
     expect(library.canGet(byId(id))).toBe(false);
     await library.acquire(byId(id), "get");
   }
@@ -527,7 +528,7 @@ it("does not open a hosted editor's website when its edition status cannot be re
 });
 
 it("keeps open documents on one release until close, including manual checks and mod installs", async () => {
-  const { ensure, remove, saved } = setup();
+  const { ensure, remove, saved, appOpened } = setup();
   const library = await import("./library");
   const editor = library.editors.find((app) => app.id === "figcraft")!;
   await library.acquire(editor, "open");
@@ -548,8 +549,10 @@ it("keeps open documents on one release until close, including manual checks and
   library.closeEditor(editor.id);
   await library.acquire(editor, "check");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
+  expect(appOpened.mock.calls).toEqual([["figcraft"], ["figcraft"]]);
   await library.acquire(editor, "open");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "daily");
+  expect(appOpened).toHaveBeenCalledTimes(3);
   expect(saved().installed.figcraft.mods).toEqual([
     "original-tabs",
     "agent-mentions",
@@ -1726,25 +1729,20 @@ it("still cancels a Get against its Remove, and a reload ends an update's hold",
   expect(pending()).toEqual([]);
 });
 
-it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
+it("installs JS Paint from managed static source on desktop, falls back to website without source, and honors a pinned package", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({}));
-  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source });
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source, macToolsSupported: false });
   const library = await import("./library");
   const jspaint = library.editors.find((app) => app.id === "jspaint")!;
   expect(jspaint.web).toBeUndefined();
+  expect(jspaint.url).toBe("");
+  expect(library.canOpenSourceEdition(jspaint)).toBe(true);
   expect(library.canImportEditor(jspaint)).toBe(false);
-  expect(library.opensWebsite(jspaint)).toBe(true);
-  expect(library.canGet(jspaint)).toBe(false);
+  expect(library.opensWebsite(jspaint)).toBe(false);
+  expect(library.canGet(jspaint)).toBe(true);
   // Other GitHub listings keep the import.
   expect(library.canImportEditor(library.editors.find((app) => app.id === "mermaid")!)).toBe(true);
-
-  await library.acquire(jspaint, "storeOpen");
-  expect(library.activeEditor()).toBe("jspaint");
-  expect(saved().installed.jspaint.version).toBe("web");
-  expect(source).not.toHaveBeenCalled();
-  expect(ensure).not.toHaveBeenCalled();
-  library.closeEditor("jspaint");
 
   const pinned = {
     ...jspaint,
@@ -1756,6 +1754,20 @@ it("opens JS Paint's website with no AI import until its package is pinned, then
   await library.acquire(pinned, "get");
   expect(ensure).toHaveBeenCalledWith("jspaint", "weekly");
   expect(source).not.toHaveBeenCalled();
+
+  // Without desktop source runtime, JS Paint opens its website with no AI import.
+  vi.resetModules();
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
+  const webLibrary = await import("./library");
+  const webJspaint = webLibrary.editors.find((app) => app.id === "jspaint")!;
+  expect(webLibrary.canOpenSourceEdition(webJspaint)).toBe(false);
+  expect(webLibrary.opensWebsite(webJspaint)).toBe(true);
+  expect(webLibrary.canGet(webJspaint)).toBe(false);
+  expect(webLibrary.canImportEditor(webJspaint)).toBe(false);
+  await webLibrary.acquire(webJspaint, "storeOpen");
+  expect(webLibrary.activeEditor()).toBe("jspaint");
+  expect(saved().installed.jspaint.version).toBe("web");
+  webLibrary.closeEditor("jspaint");
 });
 
 // A mod Get needs its app open first. Another app's open or status check holds the launcher

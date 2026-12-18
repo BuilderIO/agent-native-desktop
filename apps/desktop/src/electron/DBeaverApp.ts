@@ -54,7 +54,7 @@ export const DBEAVER_COMPARE = {
   version: "1.0.0",
   jarSha256: "6c17f1b5d8242bef4e907cc8901089599e84a3da9553ff392686d7c16d348a63",
   packageId: "dbeaver-compare-results",
-  packageDigest: "87bef3d4b238764490229b7fc392ba4b6ed9c926454db99bd05db3445b2202e6",
+  packageDigest: "24b53d9f9c7d307f480ceedae499c1b560ce0e2927a526abff2835f0998d9b6c",
 } as const;
 
 const DBEAVER_QUERY_STUDIO = { id: "dbeaver-query-studio" } as const;
@@ -479,6 +479,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
 
   /** The DBeaver this app started and that is still running on the private workspace, if any. */
   async function readRunningLaunch(): Promise<{
+    readonly pid: number;
     readonly execPath: string;
     readonly assistant: boolean;
   } | null> {
@@ -497,7 +498,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         "command=",
       ]);
       return stdout.includes(workspaceDir)
-        ? { execPath: parsed.execPath, assistant: parsed.assistant === true }
+        ? { pid: parsed.pid, execPath: parsed.execPath, assistant: parsed.assistant === true }
         : null;
     } catch {
       return null;
@@ -1074,5 +1075,17 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     action,
     remove,
     workspaceDir,
+    runningPid: async () => (await readRunningLaunch())?.pid,
+    /** Changes when a setting that DBeaver reads only at start changes. */
+    reloadFingerprint: async () => {
+      const state = await readState();
+      return JSON.stringify([
+        state.assistantEnabled,
+        state.studioEnabled === true,
+        state.mermaidEnabled === true,
+        state.compareEnabled === true,
+        Boolean(state.managedPrefs),
+      ]);
+    },
   };
 }

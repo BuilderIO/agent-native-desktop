@@ -1,8 +1,10 @@
+import { staticEditorListings } from "./developerToolsCatalog";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
 const descriptions: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(staticEditorListings.map((m) => [m.promoId, m.summary])),
   "forms-2": msg(
     "Forms is a form builder and an alternative to Google Forms and Typeform for creating surveys, signups and intake requests. Arrange your questions, share a link in seconds and review every response together in one organized workspace.",
   ),
@@ -51,6 +53,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-split-spreads": msg(
     "Turn a scan with two book pages per image into individually readable pages in order.",
   ),
+  "jspaint-mirror-brush": msg(
+    "Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring.",
+  ),
+  "jspaint-tile-preview": msg(
+    "Preview seamless patterns in a live 3x3 grid while painting the center tile.",
+  ),
   "deckcraft-estimate-pacing": msg(
     "Spot slides whose speaker notes take longer to read than the time you set.",
   ),
@@ -67,11 +75,67 @@ const descriptions: Readonly<Record<string, string>> = {
     "Add up path lengths by layer and copy the totals for a cutting estimate.",
   ),
   "cadcraft-group-circles": msg("Compare circle diameters and copy center coordinates by layer."),
+  "filmcraft-copy-chapters": msg(
+    "Preview timeline markers as YouTube chapters and copy the timestamps.",
+  ),
+  "filmcraft-zoom-clicks": msg(
+    "Turn recorded clicks into editable zoom keyframes on a video clip.",
+  ),
+  "soundcraft-select-alternates": msg(
+    "Select every other hit of each MIDI pitch to adjust its velocity.",
+  ),
+  "soundcraft-strum-chords": msg(
+    "Stagger MIDI chord notes from low to high or high to low in one edit.",
+  ),
+  "materialcraft-find-dead-ends": msg("Jump to branches that never reach a material output."),
+  "materialcraft-trace-impact": msg(
+    "See the shortest path from a selected node to each output it affects.",
+  ),
+  "effectcraft-find-gaps": msg("Jump to frames in the work area with no enabled visual layer."),
+  "effectcraft-find-busy-frames": msg(
+    "Jump to the busiest spans and see which visible layers overlap.",
+  ),
   "gridcraft-unpivot-columns": msg(
     "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
   ),
   "gridcraft-compare-sheets": msg(
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+  ),
+  "notecraft-show-backlinks": msg(
+    "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+  ),
+  "notecraft-find-broken-links": msg(
+    "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+  ),
+  "mailcraft-split-inbox": msg(
+    "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+  ),
+  "mailcraft-check-audience": msg(
+    "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
+  ),
+  "vectorcraft-compare-gaps": msg(
+    "Mark the one uneven gap in a row of selected shapes right on the canvas.",
+  ),
+  "vectorcraft-flag-fractional-edges": msg(
+    "List shapes whose edges land between whole pixels at your export scale before you export.",
+  ),
+  "lightcraft-focus-peaking": msg(
+    "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
+  ),
+  "lightcraft-blink-compare": msg(
+    "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+  ),
+  "solidcraft-check-bed-fit": msg(
+    "Test a solid in all six axis orientations against your printer volume and edge clearance.",
+  ),
+  "solidcraft-compare-blanks": msg(
+    "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
+  ),
+  "texturecraft-check-seams": msg(
+    "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
+  ),
+  "texturecraft-budget-maps": msg(
+    "Estimate delivery memory by set and channel with mip levels, comparing full and half resolution formats.",
   ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "posthog-pin-baseline": msg(
@@ -591,14 +655,12 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
-  "memos-carry-unfinished": msg("Start a linked draft with only the unchecked tasks from a memo."),
+  "memos-carry-unfinished": msg("Copy unchecked tasks into a new memo linked to the original."),
   "memos-split-headings": msg("Review and create a linked memo for each Markdown heading."),
   "comfyui-compare-workflows": msg(
     "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
   ),
-  "comfyui-trace-inputs": msg(
-    "Right-click a node to select everything that feeds it. Press Esc to clear.",
-  ),
+  "comfyui-trace-inputs": msg("Right-click a node to select all the nodes that feed into it."),
   "open-webui-compare-answers": msg(
     "See which words or lines changed between two replies to the same prompt.",
   ),
@@ -610,6 +672,24 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "plannotator-check-anchors": msg(
     "When a link points to a heading that does not exist, Check anchors appears beside Copy file. Choose it to open the Markdown with the broken link selected. Press Escape to clear it.",
+  ),
+  "svgedit-select-matching-paint": msg(
+    "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+  ),
+  "svgedit-merge-shades": msg(
+    "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+  ),
+  "graphviz-trace-branch": msg(
+    "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
+  ),
+  "graphviz-shortest-route": msg(
+    "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+  ),
+  "jsoncrack-create-patch": msg(
+    "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
+  ),
+  "jsoncrack-find-outliers": msg(
+    "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
   ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(

@@ -128,14 +128,18 @@ const KEEP = 20;
 const STORAGE_KEY = "agent-native.modJobs.v1";
 
 export const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
-  "blocked-preview": msg("Review your unsaved changes in Custom mods."),
+  "blocked-preview": msg("Save or discard your unsaved edits in Custom mods first."),
   "operation-unavailable": msg("This change can no longer be undone."),
-  "stale-revision": msg("This update is no longer available. Refresh the catalog."),
+  "stale-revision": msg(
+    "This mod changed since you opened the Store. Reopen the Store and try again.",
+  ),
   "deletion-prevented": msg("This update would delete a file. Your current version was kept."),
   "no-change": msg("No changes found."),
-  conflict: msg("This mod overlaps installed changes. Retry to resolve the conflict."),
+  conflict: msg(
+    "This mod overlaps another one you installed. Retry to have an agent combine them.",
+  ),
   irreversible: msg("This change could not be made safely reversible, so it was not installed."),
-  "draft-changed": msg("Your draft changed while the mod was installing."),
+  "draft-changed": msg("Your edits changed while this installed. Nothing was overwritten."),
   "unsaved-edits": msg(
     "Your unsaved changes are in the way. Save or discard them, then try again.",
   ),

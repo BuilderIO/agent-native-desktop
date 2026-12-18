@@ -678,7 +678,17 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "wordcraft",
       "designcraft",
       "cadcraft",
+      "filmcraft",
+      "soundcraft",
+      "materialcraft",
+      "effectcraft",
       "gridcraft",
+      "notecraft",
+      "mailcraft",
+      "vectorcraft",
+      "lightcraft",
+      "solidcraft",
+      "texturecraft",
       "excalidraw",
       "squoosh",
       "super-productivity",
@@ -688,6 +698,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "openpencil",
       "openslide",
       "pireel",
+      "jspaint",
       "univer",
     ],
     installedPatches: [],
@@ -922,7 +933,12 @@ it("opens a created app through an isolated origin and persists exactly the prev
   expect(await app.handle({ action: "localList" })).toMatchObject({
     apps: [{ id, name: "My planner" }],
   });
+  const usage = NodePath.join(app.root, "usage", id + ".json");
+  await expect(NodeFSP.stat(usage)).rejects.toMatchObject({ code: "ENOENT" });
   const reopened = await app.handle({ action: "localOpen", id });
+  expect(JSON.parse(await NodeFSP.readFile(usage, "utf8"))).toMatchObject({
+    lastOpenedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+  });
   expect(reopened).toHaveProperty("url", expect.stringContaining(".localapp.invalid/"));
   expect(await app.handle({ action: "localList" })).toMatchObject({ apps: [{ id }] });
   await expect(

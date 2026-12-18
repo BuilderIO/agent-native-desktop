@@ -3,10 +3,9 @@ import { isLocalApp, liveTab, removeEditor, t3App } from "./library";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import type { useGT } from "gt-react";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
-import { isDeveloperToolApp } from "./developerToolsCatalog";
+import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { source } from "./sourceClient";
 import { forgetAppGets } from "./reviewedGetQueue";
@@ -32,7 +31,7 @@ async function unsavedEditor(id: string) {
 
 async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) {
   const { id } = app;
-  if (isLocalWebId(id) || isDeveloperToolApp(id)) {
+  if (hasLocalWebMods(id)) {
     const [mods, edits] = await Promise.all([
       source({ action: "localWebMods", id }).catch(() => null),
       source({ action: "localWebEditStatus", id }).catch(() => null),

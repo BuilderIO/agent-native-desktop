@@ -238,7 +238,7 @@ function DBeaverCards({
   assistants?: readonly { readonly name: string }[];
 }) {
   const gt = useGT();
-  async function set(toggle: typeof dbeaverSetAssistant, enabled: boolean) {
+  async function set(toggle: typeof dbeaverSetAssistant, enabled: boolean, signal?: AbortSignal) {
     let current = state;
     if (enabled && !current?.installed) {
       current = await dbeaverInstall();
@@ -246,6 +246,7 @@ function DBeaverCards({
       if (!current.installed) throw new Error(gt("Could not install DBeaver. Try again."));
       rememberNativeInstall("dbeaver", current.version ?? DBEAVER_VERSION);
     }
+    signal?.throwIfAborted();
     setState(await toggle(enabled));
   }
   const note = assistantNote(gt, "DBeaver", state, assistants);
@@ -259,7 +260,8 @@ function DBeaverCards({
           ),
           installed: state.assistantEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
-          get: () => set(dbeaverSetAssistant, true),
+          abortable: true,
+          get: (signal) => set(dbeaverSetAssistant, true, signal),
           remove: () => set(dbeaverSetAssistant, false),
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
         },
@@ -270,9 +272,10 @@ function DBeaverCards({
           installed: state.mermaidEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
           status: state.mermaidEnabled
-            ? gt("Reopen DBeaver, select tables, then right-click and choose Copy Mermaid.")
+            ? gt("Select tables, then right-click and choose Copy Mermaid.")
             : undefined,
-          get: () => set(dbeaverSetMermaid, true),
+          abortable: true,
+          get: (signal) => set(dbeaverSetMermaid, true, signal),
           remove: () => set(dbeaverSetMermaid, false),
         },
         {
@@ -282,9 +285,10 @@ function DBeaverCards({
           installed: state.compareEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
           status: state.compareEnabled
-            ? gt("Reopen DBeaver, then right-click a results grid and choose Compare results.")
+            ? gt("Right-click a results grid and choose Compare results.")
             : undefined,
-          get: () => set(dbeaverSetCompare, true),
+          abortable: true,
+          get: (signal) => set(dbeaverSetCompare, true, signal),
           remove: () => set(dbeaverSetCompare, false),
         },
         {
@@ -295,8 +299,8 @@ function DBeaverCards({
           ),
           installed: state.studioEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
-          status: state.studioRestartRequired ? gt("Reopen DBeaver to apply changes.") : undefined,
-          get: () => set(dbeaverSetStudio, true),
+          abortable: true,
+          get: (signal) => set(dbeaverSetStudio, true, signal),
           remove: () => set(dbeaverSetStudio, false),
         },
       ]

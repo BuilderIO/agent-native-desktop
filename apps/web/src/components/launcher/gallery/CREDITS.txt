@@ -2273,6 +2273,24 @@ Captured locally from the compiled GridCraft 0.20.0 WebAssembly build running sy
 and quote workbooks with each source mod applied. Icon SVGs are original artwork under the MIT
 license of this repository.
 
+VectorCraft 0.25.3, https://github.com/storytold/vectorcraft (MIT OR Apache-2.0)
+agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-1.webp
+agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-2.webp
+agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-1.webp
+agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-2.webp
+Captured locally from the compiled VectorCraft 0.25.3 WebAssembly build running synthetic vector
+documents with each source mod applied. Icon SVGs are original artwork under the MIT license of
+this repository.
+
+LightCraft 0.22.0, https://github.com/storytold/lightcraft (MIT OR Apache-2.0)
+agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp
+agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp
+agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp
+agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
+Captured locally from the compiled LightCraft 0.22.0 WebAssembly build running the bundled
+synthetic demo photos with each source mod applied. Icon SVGs are original artwork under the MIT
+license of this repository.
+
 DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
 WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)
 agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-{1,2}.webp
@@ -2282,3 +2300,56 @@ agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-{1,2}.webp
 Captured from locally compiled WebAssembly builds with the review commands enabled, using
 DeckCraft's Northern Lights sample with edited timings, notes and shapes, and a synthetic
 WordCraft launch brief. The four original icons are licensed under this repository's MIT license.
+
+NoteCraft 0.0.34, https://github.com/AlienTechSoftware/notecraft (MIT OR Apache-2.0)
+agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-1.webp
+agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-2.webp
+agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-1.webp
+agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-2.webp
+Captured locally from the compiled NoteCraft 0.0.34 WebAssembly build running synthetic project
+notebooks with each source mod applied. Icon SVGs are original artwork under the MIT license of
+this repository.
+
+MailCraft 0.17.1, https://github.com/UCSLabs/mailcraft (MIT OR Apache-2.0)
+agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-1.webp
+agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-2.webp
+agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp
+agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp
+Captured locally from the compiled MailCraft 0.17.1 WebAssembly build running the built-in sample
+mailbox with each source mod applied. Icon SVGs are original artwork under the MIT license of
+this repository.
+
+FilmCraft 0.21.1, https://github.com/storytold/filmcraft (MIT OR Apache-2.0)
+SoundCraft 0.21.0, https://github.com/storytold/soundcraft (MIT OR Apache-2.0)
+agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-{1,2}.webp
+agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-{1,2}.webp
+agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-{1,2}.webp
+agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-{1,2}.webp
+Captured from local stock and modified WebAssembly builds using the FilmCraft demo with
+custom timeline markers and recorded clicks, and SoundCraft's Midnight Groove demo.
+The four original icons are licensed under this repository's MIT license.
+
+JS Paint 1.1.0, https://github.com/1j01/jspaint (MIT)
+agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-{1,2}.webp
+agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-{1,2}.webp
+Captured locally from the pinned JS Paint 1.1.0 static checkout (bd7ae78e33405b1b0632a9c6e6aeb5afc96575fa)
+in Classic theme with original synthetic butterfly, 4-way mandala, and seamless tile art.
+The two original mod icons are licensed under this repository's MIT license.
+
+SolidCraft 0.62.0, https://github.com/tangency-labs/solidcraft (MIT OR Apache-2.0)
+agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp
+agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp
+agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp
+agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-2.webp
+Captured locally from the compiled SolidCraft 0.62.0 WebAssembly build running its built-in
+parametric sample part with each source mod applied. Icon SVGs are original artwork under the MIT
+license of this repository.
+
+TextureCraft 0.7.3, https://github.com/storytold/texturecraft (MIT OR Apache-2.0)
+agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-1.webp
+agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-2.webp
+agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-1.webp
+agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
+Captured locally from the compiled TextureCraft 0.7.3 WebAssembly build running the bundled
+Material Ball sample project with each source mod applied. Icon SVGs are original artwork under the
+MIT license of this repository.

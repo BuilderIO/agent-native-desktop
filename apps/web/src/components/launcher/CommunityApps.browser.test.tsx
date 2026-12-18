@@ -33,10 +33,15 @@ import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
 
+// Exercise the GitHub fallback on hosts without the managed editor installers.
+vi.hoisted(() => {
+  vi.stubGlobal("launcherPackages", { macToolsSupported: false });
+});
 const { source, nav } = vi.hoisted(() => ({
   source: vi.fn(),
   nav: vi.fn(),
 }));
+vi.unstubAllGlobals();
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./sourceClient", async (original) => ({
@@ -928,11 +933,7 @@ it("gets a catalog repository with a connected Builder.io account without asking
 it.each([
   ["drawDB", "drawdb-io/drawdb"],
   ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor"],
-  ["JSON Crack", "AykutSarac/jsoncrack.com"],
   ["StackEdit", "benweet/stackedit"],
-  ["SVG-Edit", "SVG-Edit/svgedit"],
-  // JS Paint opens its website with no import: StoreInstall covers it.
-  ["Graphviz Online", "dreampuf/GraphvizOnline"],
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
   async (name, repo) => {

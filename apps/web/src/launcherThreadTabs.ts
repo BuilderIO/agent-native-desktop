@@ -50,14 +50,16 @@ export function showThreadTab(
 // Capture the strip at the click. The draft is created asynchronously.
 // A new chat gets the same open apps, but no messages or composer contents.
 export function copyTabsForNewChat(key: string | null, environmentId: EnvironmentId) {
-  const source = key && useLauncherThreads.getState().get(key);
-  if (!source || !source.active) return {};
+  if (!key) return {};
+  const source = useLauncherThreads.getState().get(key) ?? { tabs: [], active: null, chat: true };
   return {
     onFreshDraft(threadId: ThreadId) {
       const destination = scopedThreadKey({ environmentId, threadId });
-      const threads = useLauncherThreads.getState();
+      const threads = new Map(useLauncherThreads.getState());
+      // Even an empty strip owns its draft when the project's current draft changes.
+      if (!threads.has(key)) threads.set(key, source);
       useLauncherThreads.setState(
-        new Map(threads).set(destination, {
+        threads.set(destination, {
           ...source,
           visitedAt: Date.now(),
           tabs: [...source.tabs],

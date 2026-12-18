@@ -2,11 +2,11 @@ import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   canLaunch,
+  usesLocalWeb,
   canOpenSourceEdition,
   isNativeApp,
   localPackage,
@@ -27,7 +27,7 @@ function scope(app: Listing) {
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
   if (isDeveloperToolApp(app.id)) return app.id;
-  if (isLocalWebId(app.id)) return "local";
+  if (usesLocalWeb(app.id)) return "local";
   if (isNativeApp(app)) {
     if (app.id === "zen" || app.id === "brave") return "browser";
     if (app.id === "zed") return "zed";
@@ -182,7 +182,9 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           );
         if ("id" in app && app.id === "opencode")
           return gt("OpenCode runs a local server and web client with a separate profile.");
-        return gt("Mods run in a local web build. Desktop-only features may be unavailable.");
+        return gt(
+          "Mods run in a local copy of the web app, so some desktop features may be unavailable.",
+        );
       case "workspace":
       case "plan":
         return null;
