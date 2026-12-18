@@ -605,6 +605,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "open-webui-collect-code": msg(
     "Download every code block in a reply as one Markdown file, in order.",
   ),
+  "plannotator-check-overlaps": msg(
+    "Mark a deletion and a comment on the same words, then choose Check overlaps in the Annotations header to jump between the clashing marks. Press Escape to clear the outline.",
+  ),
+  "plannotator-check-anchors": msg(
+    "When a link points to a heading that does not exist, Check anchors appears beside Copy file. Choose it to open the Markdown with the broken link selected. Press Escape to clear it.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",
