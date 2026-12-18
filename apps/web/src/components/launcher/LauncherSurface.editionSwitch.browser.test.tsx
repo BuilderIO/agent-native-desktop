@@ -181,9 +181,11 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
     await screen.getByRole("button", { name: "New tab", exact: true }).click();
     const picker = screen.getByTestId("app-pane-picker");
     await expect.element(picker).toBeVisible();
+    await expect.element(picker.getByRole("textbox")).toHaveFocus();
     expect(prepare()).toBeUndefined();
     await userEvent.keyboard("{Escape}");
     await expect.element(picker).not.toBeInTheDocument();
+    await expect.element(screen.getByTitle("Excalidraw", { exact: true })).toHaveFocus();
     decision.resolve(true);
     expect(await pending).toBe(false);
     expect(await draw(stale)).toBe(false);

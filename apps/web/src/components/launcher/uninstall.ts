@@ -1,5 +1,15 @@
+import { closeWorkspaceAppTab, shellAppKey, type ShellAppEntry } from "@agent-native/shell";
+import { workspaceAppName } from "@agent-native/shell/appNames";
+import { forgetThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isLocalApp, liveTab, removeEditor, t3App } from "./library";
+import {
+  isLocalApp,
+  liveTab,
+  opensWebsite,
+  removeEditor,
+  setWorkspaceInstalled,
+  t3App,
+} from "./library";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -13,7 +23,7 @@ import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 
 export function canUninstall(app: ArtcraftApp, installed: boolean) {
-  return installed && app.id !== t3App.id;
+  return installed && !isLocalApp(app);
 }
 
 async function unsavedEditor(id: string) {
@@ -103,8 +113,25 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
   };
 }
 
-/** The one uninstall flow: confirm, close any open tab, delete local files, drop it from My Apps. */
-export async function uninstallApp(app: ArtcraftApp, gt: ReturnType<typeof useGT>) {
+async function uninstallEditor(app: ArtcraftApp) {
+  if (await removeEditor(app)) forgetAppGets(app.id);
+}
+
+export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnType<typeof useGT>) {
+  if ("appId" in app || opensWebsite(app) || app.id === t3App.id) {
+    const confirmed = await confirmDesktopAction({
+      title: gt("Uninstall {name}?", { name: "appId" in app ? workspaceAppName(app) : app.name }),
+      description: gt("This removes the app from this device. Your data and chats are kept."),
+      confirm: gt("Uninstall"),
+    });
+    if (!confirmed) return;
+    if (!("appId" in app)) return uninstallEditor(app);
+    if (!(await closeWorkspaceAppTab(app)) || !setWorkspaceInstalled(app, false)) return;
+    for (const owner of useLauncherThreads.getState().keys()) {
+      forgetThreadTab(owner, `workspace:${shellAppKey(app)}`);
+    }
+    return;
+  }
   const [details, dirty] = await Promise.all([
     uninstallDetails(app, gt).catch(() => undefined),
     unsavedEditor(app.id),
@@ -129,10 +156,9 @@ export async function uninstallApp(app: ArtcraftApp, gt: ReturnType<typeof useGT
     items: names,
     confirm: gt("Uninstall"),
   });
-  if (confirmed && (await removeEditor(app))) forgetAppGets(app.id);
+  if (confirmed) await uninstallEditor(app);
 }
 
-/** The My Apps right-click menu: Open and Share for every app, Hide for built-in apps, Uninstall when it can be removed. */
 export async function showAppMenu(
   event: Pick<ReactMouseEvent, "clientX" | "clientY" | "type" | "button" | "detail">,
   gt: (message: string, options?: { name: string }) => string,
@@ -140,7 +166,6 @@ export async function showAppMenu(
     open: () => void;
     share: () => void;
     uninstall?: (() => Promise<void>) | undefined;
-    hide?: (() => void) | undefined;
   },
 ) {
   const api = readLocalApi();
@@ -149,7 +174,6 @@ export async function showAppMenu(
     [
       { id: "open", label: gt("Open") },
       { id: "share", label: gt("Share...") },
-      ...(actions.hide ? [{ id: "hide", label: gt("Hide") }] : []),
       ...(actions.uninstall
         ? [{ id: "uninstall", label: gt("Uninstall..."), destructive: true, separatorBefore: true }]
         : []),
@@ -159,6 +183,5 @@ export async function showAppMenu(
   );
   if (choice === "open") actions.open();
   else if (choice === "share") actions.share();
-  else if (choice === "hide") actions.hide?.();
   else if (choice === "uninstall") await actions.uninstall?.();
 }

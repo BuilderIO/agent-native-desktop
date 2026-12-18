@@ -1,3 +1,4 @@
+import { useSidebarAppFilter } from "./launcher/library";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isListedThreadLineage } from "@t3tools/contracts";
@@ -139,9 +140,11 @@ export function DesktopAppRail({ onExpand }: { readonly onExpand: () => void }) 
   const home = gt("Home", { $context: "the home screen" });
   const context = useHandleNewThread();
   const chatsDot = useChatsDot();
+  const includeApp = useSidebarAppFilter();
   const setChatsSectionCollapsed = useUiStateStore((state) => state.setChatsSectionCollapsed);
   return (
     <WorkspaceAppRail
+      includeApp={includeApp}
       onOpen={(entry) =>
         void openAppWithChat({
           entry,

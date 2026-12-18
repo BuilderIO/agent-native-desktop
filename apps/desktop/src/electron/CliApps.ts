@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Read an-mod's local registry and launch the CLI only on confirmation.
+import { isDesktopHostId } from "@t3tools/shared/storeLink";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -202,7 +203,7 @@ export function createCliApps(profile = process.env.AGENT_NATIVE_PROFILE_ROOT ||
         if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
         const id = "cli-" + file.slice(0, -5);
         const app = await readApp(home, id).catch(() => undefined);
-        if (!app) continue;
+        if (!app || isDesktopHostId(app.id)) continue;
         apps.push({
           id,
           name: app.name,
