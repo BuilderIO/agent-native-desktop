@@ -29,11 +29,11 @@ const nodeViteBlockedBasenames = new Set([
 ]);
 
 type NativePolicy = {
-  readonly kind: "dart" | "maven" | "git";
+  readonly kind: "dart" | "maven";
   readonly editableRoots: readonly string[];
 };
 
-export function validSourcePath(path: string): boolean {
+function validSourcePath(path: string): boolean {
   return (
     !!path &&
     !path.includes("\0") &&
@@ -79,8 +79,6 @@ export function sourcePathAllowed(
         name !== "build.properties" &&
         name !== ".gitignore"
       );
-    case "git":
-      return inRoots && !path.includes("..");
   }
   if (parts.some((part) => part.startsWith(".") || /^(?:node_modules|target)$/i.test(part)))
     return false;

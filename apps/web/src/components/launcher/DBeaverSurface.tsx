@@ -20,6 +20,7 @@ import {
   dbeaverLaunchPreview,
   dbeaverSetAssistant,
   dbeaverSetStudio,
+  dbeaverSetMermaid,
   dbeaverSourceDiscard,
   dbeaverSourcePrepare,
   dbeaverSourcePreview,
@@ -236,7 +237,7 @@ function DBeaverCards({
   assistants?: readonly { readonly name: string }[];
 }) {
   const gt = useGT();
-  async function set(enabled: boolean) {
+  async function set(toggle: typeof dbeaverSetAssistant, enabled: boolean) {
     let current = state;
     if (enabled && !current?.installed) {
       current = await dbeaverInstall();
@@ -244,17 +245,7 @@ function DBeaverCards({
       if (!current.installed) throw new Error(gt("Could not install DBeaver. Try again."));
       rememberNativeInstall("dbeaver", current.version ?? DBEAVER_VERSION);
     }
-    setState(await dbeaverSetAssistant(enabled));
-  }
-  async function setStudio(enabled: boolean) {
-    let current = state;
-    if (enabled && !current?.installed) {
-      current = await dbeaverInstall();
-      setState(current);
-      if (!current.installed) throw new Error(gt("Could not install DBeaver. Try again."));
-      rememberNativeInstall("dbeaver", current.version ?? DBEAVER_VERSION);
-    }
-    setState(await dbeaverSetStudio(enabled));
+    setState(await toggle(enabled));
   }
   const note = assistantNote(gt, "DBeaver", state, assistants);
   const mods: NativeMod[] = state
@@ -267,23 +258,33 @@ function DBeaverCards({
           ),
           installed: state.assistantEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
-          get: () => set(true),
-          remove: () => set(false),
+          get: () => set(dbeaverSetAssistant, true),
+          remove: () => set(dbeaverSetAssistant, false),
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
         },
         {
+          id: "copy-mermaid",
+          name: gt("Copy Mermaid"),
+          summary: gt("Paste an editable database relationship diagram straight into a README."),
+          installed: state.mermaidEnabled,
+          requiresApp: !state.installed ? "DBeaver" : undefined,
+          status: state.mermaidEnabled
+            ? gt("Reopen DBeaver, select tables, then right-click and choose Copy Mermaid.")
+            : undefined,
+          get: () => set(dbeaverSetMermaid, true),
+          remove: () => set(dbeaverSetMermaid, false),
+        },
+        {
           id: "query-studio",
-          name: gt("Dark query studio"),
+          name: gt("Query studio"),
           summary: gt(
-            "Switch DBeaver to a dark theme with Menlo type, line numbers, a current-line highlight and striped, type-colored result grids. Turn it off to restore your previous look.",
+            "See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
           ),
           installed: state.studioEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
-          status: state.studioEnabled
-            ? gt("Active in your isolated DBeaver profile. Reopen DBeaver to apply.")
-            : undefined,
-          get: () => setStudio(true),
-          remove: () => setStudio(false),
+          status: state.studioRestartRequired ? gt("Reopen DBeaver to apply changes.") : undefined,
+          get: () => set(dbeaverSetStudio, true),
+          remove: () => set(dbeaverSetStudio, false),
         },
       ]
     : [];

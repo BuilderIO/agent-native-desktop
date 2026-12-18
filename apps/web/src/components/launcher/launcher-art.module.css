@@ -51,10 +51,6 @@
   background: linear-gradient(120deg, #c8efeb, #94d9ed);
   color: #0e3c56;
 }
-.cover[data-art="agent-native-git"] {
-  background: linear-gradient(130deg, #25236b, #5a56c4);
-  color: white;
-}
 .cover[data-art="orca"] {
   background: linear-gradient(135deg, #15356a, #4077bb);
   color: white;
@@ -342,13 +338,6 @@
   background: linear-gradient(125deg, #ffe5cb, #ffae9b);
   color: #581b21;
 }
-[data-mod="zen-command-center"].cover,
-[data-mod="zen:command-center"].cover,
-[data-mod="zen-little-browser"].cover,
-[data-mod="zen:little-browser"].cover {
-  background: linear-gradient(125deg, #d7e7ff, #8ea8ff);
-  color: #14275b;
-}
 [data-mod="zen-ask-my-tabs"].cover,
 [data-mod="zen:ask-my-tabs"].cover,
 [data-mod="zen-link-scrolling"].cover,
@@ -365,8 +354,6 @@
   background: linear-gradient(125deg, #e7dcff, #b394ff);
   color: #29185c;
 }
-[data-mod="brave-command-center"].cover,
-[data-mod="brave:command-center"].cover,
 [data-mod="brave-ask-my-tabs"].cover,
 [data-mod="brave:ask-my-tabs"].cover {
   background: linear-gradient(125deg, #322254, #6c3a94);

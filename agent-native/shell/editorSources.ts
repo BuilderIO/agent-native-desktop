@@ -1,8 +1,12 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const dbeaverMermaidPatchSha256 =
+  "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+export const appFlowyMarkdownSha256 =
+  "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
 
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
@@ -266,6 +270,7 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       name: sourcePackages["univer-formula-auditor"].manifest.title,
       description: sourcePackages["univer-formula-auditor"].manifest.description,
       sha256: sourcePackages["univer-formula-auditor"].patchId,
+      previousPatchIds: sourcePackages["univer-formula-auditor"].previousPatchIds,
     },
     {
       name: sourcePackages["univer-unpivot-columns"].manifest.title,
@@ -281,6 +286,16 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       name: sourcePackages["univer-agent-mentions"].manifest.title,
       description: sourcePackages["univer-agent-mentions"].manifest.description,
       sha256: sourcePackages["univer-agent-mentions"].patchId,
+    },
+    {
+      name: sourcePackages["univer-compare-sheets"].manifest.title,
+      description: sourcePackages["univer-compare-sheets"].manifest.description,
+      sha256: sourcePackages["univer-compare-sheets"].patchId,
+    },
+    {
+      name: sourcePackages["univer-split-rows"].manifest.title,
+      description: sourcePackages["univer-split-rows"].manifest.description,
+      sha256: sourcePackages["univer-split-rows"].patchId,
     },
   ],
 };
@@ -329,6 +344,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
         previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
+      },
+      {
+        name: "Merge shades",
+        description: sourcePackages["figcraft-merge-shades"].manifest.description,
+        sha256: sourcePackages["figcraft-merge-shades"].patchId,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -383,6 +403,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
     additionalReviewedPatches: [
       {
+        name: sourcePackages["pdfcraft-agent-mentions"].manifest.title,
+        description: sourcePackages["pdfcraft-agent-mentions"].manifest.description,
+        sha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+      },
+      {
         name: sourcePackages["pdfcraft-find-blanks"].manifest.title,
         description: sourcePackages["pdfcraft-find-blanks"].manifest.description,
         sha256: sourcePackages["pdfcraft-find-blanks"].patchId,
@@ -425,11 +450,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Frame Navigator",
         description: sourcePackages["excalidraw-frame-navigator"].manifest.description,
         sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
-      },
-      {
-        name: "Paste Mermaid Diagrams",
-        description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
-        sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
       },
       {
         name: sourcePackages["excalidraw-paste-table"].manifest.title,
@@ -507,20 +527,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [
       {
-        name: "All Tasks",
-        description:
-          "See every task across Inbox, projects and backlog in one filterable master list.",
-        sha256: sourcePackages["super-productivity-alltasks"].patchId,
-      },
-      {
         name: "Reschedule overdue tasks",
         description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
-      },
-      {
-        name: "Compact Focus Timer Bar",
-        description: sourcePackages["super-productivity-focus-bar"].manifest.description,
-        sha256: sourcePackages["super-productivity-focus-bar"].patchId,
       },
     ],
     webDir: ".",
@@ -636,6 +645,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Stress test text",
         description: sourcePackages["openpencil-stress-test-text"].manifest.description,
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
+      },
+      {
+        name: "Simulate colorblindness",
+        description: sourcePackages["openpencil-simulate-colorblindness"].manifest.description,
+        sha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
+      },
+      {
+        name: "Merge shades",
+        description: sourcePackages["openpencil-merge-shades"].manifest.description,
+        sha256: sourcePackages["openpencil-merge-shades"].patchId,
       },
     ],
     webDir: ".",

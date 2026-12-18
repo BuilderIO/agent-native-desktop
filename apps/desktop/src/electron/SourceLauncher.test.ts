@@ -2638,46 +2638,6 @@ describe("setup for a window the user hid", () => {
       await dispose();
     }
   });
-
-  it("holds confirmGitDesktopSetup until a hidden window is shown and ends cleanly on close", async () => {
-    const { app, owner, parent, state, dispose } = await hidden();
-    desktop.showMessageBox.mockImplementationOnce(async () => ({ response: 1 }));
-    try {
-      const pending = app.handle({ action: "gitSourcePrepare" }, owner);
-      await vi.waitFor(() => expect(parent.listenerCount("show")).toBe(1));
-      expect(desktop.showMessageBox).not.toHaveBeenCalled();
-      expect(parent.show).not.toHaveBeenCalled();
-      expect(parent.focus).not.toHaveBeenCalled();
-      state.visible = true;
-      parent.emit("show");
-      expect(await pending).toMatchObject({ setupIssue: "cancelled" });
-      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
-      expect(listeners(parent)).toBe(0);
-
-      const { BrowserWindow } = await import("electron");
-      const closing = Object.assign(new NodeEvents.EventEmitter(), {
-        isDestroyed: () => false,
-        isFocusable: () => true,
-        isVisible: () => false,
-        isMinimized: () => false,
-        restore: vi.fn(),
-        show: vi.fn(),
-        focus: vi.fn(),
-      });
-      vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
-        closing as unknown as Electron.BrowserWindow,
-      );
-      desktop.showMessageBox.mockClear();
-      const second = app.handle({ action: "gitSourcePrepare" }, owner);
-      await vi.waitFor(() => expect(closing.listenerCount("closed")).toBe(1));
-      closing.emit("closed");
-      expect(await second).toMatchObject({ setupIssue: "cancelled" });
-      expect(listeners(closing)).toBe(0);
-      expect(desktop.showMessageBox).not.toHaveBeenCalled();
-    } finally {
-      await dispose();
-    }
-  });
 });
 
 it("stages the selected Store revision for review without a file and refuses stale or duplicate requests", async () => {

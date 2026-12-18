@@ -68,7 +68,7 @@ export function editorAnswer(
 
 const TRAILING_NOISE = new Set(["checkpoint", "system_notice", "notification"]);
 
-export const NO_FINAL_REPLY = "No final reply received. Check the assistant conversation.";
+const NO_FINAL_REPLY = "No final reply received. Check the assistant conversation.";
 export const REPLY_FAILED =
   "The assistant stopped before replying. Check the assistant conversation.";
 

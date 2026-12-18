@@ -379,7 +379,6 @@ it("keeps unlisted apps, unsupported websites and source-only projects out of th
     "worldmonitor",
     "fontcraft",
     "mailspring",
-    "agent-native-git",
     "skyline",
     "orca",
   ]) {
@@ -394,20 +393,17 @@ it("keeps unlisted apps, unsupported websites and source-only projects out of th
   await expect.element(screen.getByRole("button", { name: /^Get / }).first()).toBeVisible();
 });
 
-it.each(["Mailspring", "GitHub Desktop", "Skyline", "Telegram"])(
-  "omits %s from Store search",
-  async (name) => {
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-    await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
-  },
-);
+it.each(["Mailspring", "Skyline", "Telegram"])("omits %s from Store search", async (name) => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("searchbox", { name: "Search" }).fill(name);
+  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+});
 
 it.each(["pixelorama", "readest", "marimo"])(
   "keeps a saved %s out of Store browsing but openable from search with its project links",
@@ -1155,7 +1151,7 @@ it("keeps a connected Mail namesake out of first-party promotions", async () => 
   await expect.element(screen.getByText("Framework")).not.toBeInTheDocument();
 });
 
-it("lists Super Productivity in the Store with Get, its mod limits as text and all three Before/After mod cards", async () => {
+it("lists Super Productivity with Get, its mod limits and both remaining mod cards", async () => {
   const app = editors.find((entry) => entry.id === "super-productivity")!;
   const reviewedItems = [
     {
@@ -1163,16 +1159,6 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
       appId: "super-productivity",
       name: "Super Productivity",
       description: "",
-      installed: false,
-      canUndo: false,
-      phase: "idle",
-    },
-    {
-      id: "super-productivity:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
-      appId: "super-productivity",
-      name: "All Tasks",
-      description:
-        "See every task across Inbox, projects and backlog in one filterable master list.",
       installed: false,
       canUndo: false,
       phase: "idle",
@@ -1231,7 +1217,7 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Source only");
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const suggestions = ["Today three", "All Tasks", "Reschedule overdue tasks"];
+    const suggestions = ["Today three", "Reschedule overdue tasks"];
     for (const modName of suggestions) {
       await screen.getByRole("button", { name: modName, exact: true }).click();
       await expect

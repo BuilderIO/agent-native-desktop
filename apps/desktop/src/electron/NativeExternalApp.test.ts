@@ -1399,11 +1399,9 @@ describe("createNativeExternalApps", () => {
     );
     expect(zen.mods.map((m) => m.id)).toEqual([
       "agent-split-view",
-      "command-center",
       "ask-my-tabs",
       "website-redesign",
       "tab-cleanup",
-      "little-browser",
       "smart-history",
       "snooze-tabs",
       "link-scrolling",
@@ -1425,7 +1423,6 @@ describe("createNativeExternalApps", () => {
       "https://github.com/brave/brave-browser/releases/download/v1.101.66/Brave-Browser-arm64.dmg",
     );
     expect(brave.mods.map((m) => m.id)).toEqual([
-      "command-center",
       "ask-my-tabs",
       "vertical-tabs",
       "clean-toolbar",
@@ -2239,11 +2236,9 @@ describe("createNativeExternalApps", () => {
 
     for (const modId of [
       "agent-split-view",
-      "command-center",
       "ask-my-tabs",
       "website-redesign",
       "tab-cleanup",
-      "little-browser",
       "smart-history",
       "snooze-tabs",
       "link-scrolling",
@@ -2252,10 +2247,8 @@ describe("createNativeExternalApps", () => {
     }
 
     const userJs = await NodeFSP.readFile(userJsPath, "utf8");
-    expect(userJs).toContain('user_pref("zen.urlbar.behavior", "float");');
     expect(userJs).toContain('user_pref("zen.boosts.custom-fonts", true);');
     expect(userJs).toContain('user_pref("zen.view.show-clear-tabs-button", true);');
-    expect(userJs).toContain('user_pref("zen.little-window.float-over-fullscreen", true);');
     expect(userJs).toContain('user_pref("browser.urlbar.suggest.history", true);');
     expect(userJs).not.toContain("xpinstall.signatures.required");
 
@@ -2270,7 +2263,7 @@ describe("createNativeExternalApps", () => {
     expect(enabledJs).toContain('"snooze":true');
     expect(enabledJs).toContain('"linkScrolling":true');
     expect(enabledJs).toContain('"history":true');
-    expect(enabledJs).toContain('"little":true');
+    expect(enabledJs).toContain('"little":false');
     expect(enabledJs).toContain('"redesign":true');
 
     expect(ffManifest.permissions).toContain("alarms");
@@ -2284,11 +2277,9 @@ describe("createNativeExternalApps", () => {
     // Revert every mod and confirm complete cleanup
     for (const modId of [
       "agent-split-view",
-      "command-center",
       "ask-my-tabs",
       "website-redesign",
       "tab-cleanup",
-      "little-browser",
       "smart-history",
       "snooze-tabs",
       "link-scrolling",
@@ -2309,7 +2300,7 @@ describe("createNativeExternalApps", () => {
     ).toBe(false);
   });
 
-  it("stages and loads Chromium browser-tools automatically for Brave Command Center and Ask My Tabs, and cleans up on disable", async () => {
+  it("stages and loads Chromium browser-tools automatically for Brave Ask My Tabs, and cleans up on disable", async () => {
     const root = await makeTempDir();
     const managedBrave = NodePath.join(root, "brave", "Brave Browser.app");
     await createFakeBundle(managedBrave, "brave", "159.1.101.66");
@@ -2339,19 +2330,20 @@ describe("createNativeExternalApps", () => {
     const stagedDir = NodePath.join(profileDir, "extensions", "browser-tools");
     const stagedManifest = NodePath.join(stagedDir, "manifest.json");
 
-    await apps.setMod("brave", "command-center", true);
     await apps.setMod("brave", "ask-my-tabs", true);
 
     const crManifest = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
     expect(crManifest.manifest_version).toBe(3);
     expect(crManifest.background).toEqual({ service_worker: "background.js" });
     expect("sidebar_action" in crManifest).toBe(false);
+    expect(await NodeFSP.readFile(NodePath.join(stagedDir, "enabled-mods.js"), "utf8")).toContain(
+      '"commandCenter":false',
+    );
 
     await apps.launch("brave");
     expect(spawned).toHaveLength(1);
     expect(spawned[0]!.args).toContain(`--load-extension=${stagedDir}`);
 
-    await apps.setMod("brave", "command-center", false);
     await apps.setMod("brave", "ask-my-tabs", false);
     expect(
       await NodeFSP.stat(stagedManifest).then(

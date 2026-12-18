@@ -16,9 +16,7 @@ licensed under the MIT License as well.
 - Base patch: `001-local.patch`
 - Reviewed mods (under each package directory):
   - `Today three` (`super-productivity-focus3/changes.patch`): pins up to 3 Today tasks with a collapsible queue while keeping urgent and deadline items visible.
-  - `All Tasks` (`super-productivity-alltasks/changes.patch`): adds a unified master view across Inbox, projects and backlog with filter chips and search.
   - `Reschedule overdue tasks` (`super-productivity-freshstart/changes.patch`): adds explicit selection and one-click rescheduling with Undo for soft-planned overdue tasks while leaving hard deadlines, scheduled times, reminders and repeat rules untouched.
-  - `Compact Focus Timer Bar` (`super-productivity-focus-bar/changes.patch`): pins a compact Pomodoro and active-task focus strip directly beneath the main header with presets, synced native time tracking, quick task completion and daily session tracking.
 
 Agent Native does not redistribute a prebuilt Super Productivity binary. Get
 fetches the pinned upstream revision, applies `001-local.patch`, builds the

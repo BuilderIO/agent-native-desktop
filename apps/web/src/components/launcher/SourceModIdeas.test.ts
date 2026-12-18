@@ -28,7 +28,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Fixed Dark Mode",
     "Present frames",
     "Frame Navigator",
-    "Paste Mermaid Diagrams",
     "Paste table",
     "Insert equation",
     "Export grid",
@@ -42,15 +41,12 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   expect(
     editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
   ).toBe("Frame Navigator");
-  expect(
-    editorPatchIdea("excalidraw", sourcePackages["excalidraw-mermaid-import"].patchId)?.name,
-  ).toBe("Paste Mermaid Diagrams");
 });
 
 it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
-    ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets"]],
-    ["pdfcraft", ["Compare OCR", "Find blanks"]],
+    ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets", "Merge shades"]],
+    ["pdfcraft", ["Compare OCR", "Agent mentions", "Find blanks"]],
     [
       "squoosh",
       ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
@@ -73,18 +69,18 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
 
 it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
-    ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["opendaw", "opendaw-strip-silence", "Strip silence"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
+    ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
+    ["openpencil", "openpencil-merge-shades", "Merge shades"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
-    ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
+    ["univer", "univer-formula-auditor", "Audit formulas"],
     ["openslide", "openslide-skip-slides", "Skip slides"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["openslide", "openslide-print-handouts", "Print handouts"],
     ["openslide", "openslide-loop-slides", "Loop slides"],
-    ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);
@@ -102,8 +98,10 @@ it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card",
   expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
 });
 
-it("maps Univer Unpivot columns and Match names patches to their own distinct cards", () => {
+it("maps Univer source patches to their own distinct cards", () => {
   for (const [modId, expectedName] of [
+    ["univer-compare-sheets", "Compare sheets"],
+    ["univer-split-rows", "Split rows"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],
   ] as const) {

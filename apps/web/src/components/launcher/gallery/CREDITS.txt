@@ -95,6 +95,7 @@ https://github.com/zed-industries/zed/blob/v1.33.0/crates/zed/resources/app-icon
 Pinned official Apple silicon release: v1.33.0 (Zed-aarch64.dmg, SHA-256 5d80497d046a802b9b9f418a35a3ff6ff31ccb691bcbba4328a8f0168e626938, Apple Developer Team ID MQ55VZLNZQ).
 Zed is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
 Open workspace mod assets (agent-native/mods/zed/zed-open-workspace/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic multi-folder workspace captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
+Compare syntax mod assets (agent-native/mods/zed/zed-compare-syntax/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic syntax diff captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
 
 Ghostty (MIT), copyright Mitchell Hashimoto and Ghostty contributors. Ghostty is a trademark of its respective owners.
 The unmodified application icon identifies Ghostty and is images/icons/icon_256.png at v1.4.0.
@@ -1268,15 +1269,6 @@ Telegram is a trademark of its owner, and Skyline is not made or endorsed by Tel
 AppFlowy (AGPL-3.0) is a trademark of AppFlowy.IO. Its unmodified application icon, taken from the signed 0.15.3 release, identifies the app. https://github.com/AppFlowy-IO/AppFlowy
 Edited AppFlowy builds are labelled as modified. This listing is not made or endorsed by AppFlowy.
 
-Agent Native Git
-The tile icon is the rebranded icon of the Agent Native Git fork, unchanged. It ships in this repository as
-app/static/logos/prod/icon-logo-legacy.icns inside agent-native/mods/github-desktop/002-rebrand-and-gates.patch,
-released under the MIT license of this repository. It does not use GitHub's logo or mascot.
-The card artwork (previews/agent-native-git.webp) is an original illustration made for this project under the same
-license. It shows abstract added and removed lines and a comment bubble, not a capture of the app.
-Agent Native Git is an unofficial fork of GitHub Desktop (MIT, https://github.com/desktop/desktop). It is not made or
-endorsed by GitHub.
-
 Mailspring
 The Mailspring tile icon is original artwork made for this project, released under the MIT license of this
 repository. It does not use Mailspring's logo. The listing is an unofficial build of Mailspring
@@ -2153,10 +2145,6 @@ agent-native/mods/openslide/openslide-agent-mentions/assets/preview-1.webp
 agent-native/mods/openslide/openslide-agent-mentions/assets/preview-2.webp
   Local Open Slide build with Agent mentions enabled and a simulated reply.
 
-agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-1.webp
-agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-2.webp
-  Captured from the local Excalidraw build with Paste Mermaid Diagrams enabled.
-
 agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
 agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-2.webp
   Captured from the local OpenPencil build with Compare gaps enabled.
@@ -2167,7 +2155,7 @@ agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp
 
 agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp
 agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp
-  Local Univer Sheets build with Formula Auditor enabled on a synthetic Q4 budget.
+  Local Univer Sheets build with Audit formulas enabled on a sample sales forecast and project budget.
 
 agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp
 agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp
@@ -2197,16 +2185,9 @@ agent-native/mods/openslide/openslide-loop-slides/assets/preview-1.webp
 agent-native/mods/openslide/openslide-loop-slides/assets/preview-2.webp
   Product Launch Brief in a local Open Slide build with Loop slides enabled.
 
-agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
-  Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
-
 agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-1.webp
 agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-2.webp
   Captured from OpenCode with Diff bookmarks enabled using synthetic diff fixtures.
-
-agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-1.webp
-agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-2.webp
-  Captured from GitHub Desktop with Pre-push checks enabled using synthetic repository fixtures.
 
 agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-1.webp
 agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-2.webp
