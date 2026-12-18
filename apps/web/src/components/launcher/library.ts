@@ -2104,7 +2104,20 @@ export async function acquire(
     if (action === "get") {
       // Only known categories are safe for the model. Build logs may contain private paths.
       const detail = formatLauncherError(error, "");
-      const issue = installIssue(detail);
+      let issue = installIssue(detail);
+      if (
+        app.id === appflowyApp.id &&
+        /^(?:AppFlowy needs full Xcode with the macOS SDK\.|Open Xcode and finish its setup before getting AppFlowy\.)/.test(
+          detail,
+        )
+      ) {
+        installSummary = m(
+          msg(
+            "AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup, then retry.",
+          ),
+        );
+        issue = installSummary;
+      }
       if (chatRequest) {
         chatRequest.reportIssue(issue);
         return;
