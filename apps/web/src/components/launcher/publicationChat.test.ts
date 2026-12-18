@@ -101,6 +101,7 @@ vi.mock("./modAppChat", () => ({
 vi.mock("./sourceClient", () => ({ source: fixture.source }));
 vi.mock("./sourceTurn", () => ({ rememberSourceDraft: fixture.remember }));
 vi.mock("./library", () => ({
+  editors: [{ id: "figcraft", name: "FigCraft" }],
   activeEditor: () => "figcraft",
   revealEditorChat: () => {
     fixture.visible = true;
@@ -142,7 +143,10 @@ it("dismisses or resumes the selected change once and consumes consent only in i
         threadId: "chat",
         runtimeMode: "approval-required",
         modelSelection: model,
-        message: expect.objectContaining({ attachments: [] }),
+        message: expect.objectContaining({
+          attachments: [],
+          text: expect.stringMatching(/^Publish mod \[FigCraft\]\(/),
+        }),
       }),
     }),
     expect.anything(),

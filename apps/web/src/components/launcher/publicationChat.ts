@@ -23,7 +23,7 @@ import {
   threadEnvironment,
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
-import { activeEditor, revealEditorChat, visibleChatEditor } from "./library";
+import { activeEditor, editors, revealEditorChat, visibleChatEditor } from "./library";
 import { preferredAppChoice, startBoundSourceTurn } from "./sourceAgent";
 import { source } from "./sourceClient";
 import { rememberSourceDraft } from "./sourceTurn";
@@ -206,7 +206,10 @@ export async function publicationTurn(
     if (!inChat() || !shell) return;
     if (shell.interactionMode !== "default" || !selection(ref, modelSelection))
       throw new Error(m(msg("Open the app’s chat to publish this mod.")));
-    const record = modContext(title, instructions(messageId));
+    const record = modContext(
+      editors.find((app) => app.id === id)?.name ?? id,
+      instructions(messageId),
+    );
     const atom = environmentThreadDetails.quietThreadAtom(ref);
     const run = () =>
       appAtomRegistry.get(atom)?.projection.runs.find((item) => item.userMessageId === messageId);
