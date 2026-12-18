@@ -1786,7 +1786,7 @@
   "1df18577b47fe833": "没有匹配的有权访问此仓库的人员。",
   "1df95cbe8d51f396": "输入音量",
   "1dfcf82916a57623": "重试 {name}",
-  "1e00f4e654ca7a70": "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "152eb369c8520812": "在设计评论中直接提及 @Claude 或 @ChatGPT，即可在画布上应用布局和文案修改。",
   "1e02d6062710ffb3": "请在 {host} 上打开“设置 > 共享与访问”，并开启 T3 Connect。",
   "1e0999a44da5da23": "无法批准工作流",
   "1e0a645ef3661af3": "服务",
@@ -4096,7 +4096,6 @@
   "431f261556bd1db8": "自动",
   "4321f91645a6516a": "无法将重新启动命令复制到剪贴板。",
   "43266be8edda12dd": "在你的 Mac 上运行已发布 Memos 版本的非官方本地版。首次注册将创建仅限本地使用的所有者账号。",
-  "432ca37e92c2ab9c": "Tag @Claude in a design comment and get a reply in the same thread.",
   "432e85a50e2e7964": [
     "在",
     " ",
@@ -4247,7 +4246,7 @@
   "4540e02f12cf1e2d": "AppFlowy 已构建。试用后保留或放弃。",
   "454d991748636c68": "无法接收设备画面，请重新连接后重试。",
   "455002c606a67b6d": "选择一个运行中的本地服务器，即可在此浏览器标签页中打开。",
-  "45540cb9a1c6b821": "Mention @Claude in OpenPencil comments.",
+  "13cb7bea3316618e": "从设计评论中应用布局和文案修改。",
   "45674081908ac8aa": "已复制检出工作副本的命令",
   "4568f63340b7a586": "正在加载已归档会话",
   "456fd3fcfe59cbdc": "从任意应用中选择要截图的窗口。",
@@ -7873,7 +7872,7 @@
   ],
   "826aec9b0303008b": "为网页和打印建模 3D 零件，并导出 .glb、.stl 或 .step。",
   "826cb862b4a11fb3": "{label}：",
-  "82709ed90ab3cd18": "Canvas comments",
+  "c91f492056afc727": "提及智能体",
   "8273d53bd6a6f665": [
     "下次运行 ",
     {
@@ -11025,7 +11024,6 @@
   "b67cea5409800e8d": "labs 实验功能 智能体 控制 电脑 应用 屏幕 mac 辅助功能 屏幕录制 权限 设置 停止",
   "b67d6bd5c4e311b7": "需要你的输入",
   "b689606071e7be24": "3D 需要 H.264 视频流",
-  "b6898ff48fccee5d": "Mention @Claude in an OpenPencil comment.",
   "b697dad226502f29": "Retry local",
   "b6a29fff7c7c0808": "无",
   "b6ad307ba765d6f4": "编辑名称和选项",

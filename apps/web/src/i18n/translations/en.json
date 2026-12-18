@@ -1786,7 +1786,7 @@
   "1df18577b47fe833": "Nobody with access matches that.",
   "1df95cbe8d51f396": "Microphone input level",
   "1dfcf82916a57623": "Retry {name}",
-  "1e00f4e654ca7a70": "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "152eb369c8520812": "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   "1e02d6062710ffb3": "On {host}, open Settings > Sharing & access and turn T3 Connect on.",
   "1e0999a44da5da23": "Could not approve workflows",
   "1e0a645ef3661af3": "Service",
@@ -4091,7 +4091,6 @@
   "431f261556bd1db8": "Auto",
   "4321f91645a6516a": "Failed to copy relaunch command to the clipboard.",
   "43266be8edda12dd": "Unofficial local edition running the published Memos release on your Mac. First sign-up creates a local-only owner account.",
-  "432ca37e92c2ab9c": "Tag @Claude in a design comment and get a reply in the same thread.",
   "432e85a50e2e7964": [
     "Show the quota of every account the hub pools, next to the providers on",
     " ",
@@ -4244,7 +4243,7 @@
   "4540e02f12cf1e2d": "Built AppFlowy. Try it, then keep or discard it.",
   "454d991748636c68": "Could not receive the device stream. Reconnect to try again.",
   "455002c606a67b6d": "Select a live local server to open it in this browser tab.",
-  "45540cb9a1c6b821": "Mention @Claude in OpenPencil comments.",
+  "13cb7bea3316618e": "Apply layout and copy fixes from design comments.",
   "45674081908ac8aa": "Checkout command copied",
   "4568f63340b7a586": "Loading archived threads",
   "456fd3fcfe59cbdc": "Choose a window to capture from any app.",
@@ -7868,7 +7867,7 @@
   ],
   "826aec9b0303008b": "Model 3D parts for web and printing, then export .glb, .stl or .step.",
   "826cb862b4a11fb3": "{label}:",
-  "82709ed90ab3cd18": "Canvas comments",
+  "c91f492056afc727": "Agent mentions",
   "8273d53bd6a6f665": [
     "Next run ",
     {
@@ -11026,7 +11025,6 @@
   "b67cea5409800e8d": "labs agents control computer apps screen mac accessibility screen recording permissions setup stop",
   "b67d6bd5c4e311b7": "Needs your input",
   "b689606071e7be24": "3D requires the H.264 stream",
-  "b6898ff48fccee5d": "Mention @Claude in an OpenPencil comment.",
   "b697dad226502f29": "Retry local",
   "b6a29fff7c7c0808": "None",
   "b6ad307ba765d6f4": "Edit name and options",
