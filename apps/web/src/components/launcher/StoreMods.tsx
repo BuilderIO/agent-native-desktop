@@ -7,7 +7,6 @@ import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/ModsPage";
-import { starterInUse } from "./storeModPromos";
 import { FeaturedRail } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
 import { ModCard, ModCollection } from "./ModCard";
@@ -658,8 +657,7 @@ function SourceList({
                   promoId={listing?.promoId ?? fallbackId}
                   actionsDisabled={blocked}
                   compact={
-                    active === "all" ||
-                    (!!item && (item.installed || !!item.reopenRequired || isPending(item)))
+                    active === "all" || (!!item && (item.installed || !!item.reopenRequired))
                   }
                   fallbackGallery={
                     listing?.capture && <ModScreenshot id={listing.capture} name={name} />
@@ -803,7 +801,6 @@ function WorkspaceModAction({
       </span>
       <StoreActionButton
         installed={false}
-        className="min-w-14 shrink-0"
         aria-label={gt("Retry {name}", { name })}
         disabled={disabled}
         onClick={() => void mods.change(mod.id, activity.status)}
@@ -954,7 +951,7 @@ export function BuiltInMods({
         grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
         promoId={mod.id}
-        compact={active === "all" || starterInUse(mods, mod.id)}
+        compact={active === "all" || status !== "available"}
         fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
         name={name}
         appName={m(mod.appName)}

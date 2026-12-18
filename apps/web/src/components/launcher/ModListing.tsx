@@ -40,7 +40,6 @@ export function ModAction({
     return (
       <StoreActionButton
         installed={false}
-        className="min-w-14 shrink-0"
         aria-label={gt("Get {name}", { name })}
         disabled={disabled}
         onClick={() => onChange(true)}
@@ -86,7 +85,7 @@ export function ModListing({
   name: string;
   summary: string | undefined;
   app?: string | undefined;
-  setupNote?: string | undefined;
+  setupNote?: ReactNode;
   icon: ReactNode;
   action: ReactNode;
   onSelect: () => void;
@@ -96,7 +95,7 @@ export function ModListing({
     <article
       aria-label={name}
       className={cn(
-        "flex min-w-0 flex-wrap items-center gap-2",
+        "@container/listing flex min-w-0 flex-wrap items-center gap-2",
         summary === undefined && !app ? "py-1" : "py-3.5",
       )}
     >
@@ -105,7 +104,7 @@ export function ModListing({
         ref={triggerRef}
         aria-label={name}
         onClick={onSelect}
-        className="group flex min-w-0 flex-1 basis-36 items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+        className="group flex min-w-0 flex-1 basis-36 @max-3xs/listing:basis-full items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
       >
         {icon}
         <span className="min-w-0 flex-1">
