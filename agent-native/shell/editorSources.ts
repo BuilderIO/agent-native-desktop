@@ -304,6 +304,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
       },
+      {
+        name: sourcePackages["figcraft-simulate-colorblindness"].manifest.title,
+        description: sourcePackages["figcraft-simulate-colorblindness"].manifest.description,
+        sha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
+      },
     ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",

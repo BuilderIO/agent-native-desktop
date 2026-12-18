@@ -94,6 +94,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-swatch-pinning": msg(
     "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
   ),
+  "figcraft-simulate-colorblindness": msg(
+    "See which red and green chart lines become indistinguishable without changing a single fill.",
+  ),
   "figcraft-export-presets": msg(
     "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
   ),

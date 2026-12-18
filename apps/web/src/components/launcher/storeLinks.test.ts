@@ -116,6 +116,7 @@ it("round-trips public mod aliases and nested details", () => {
     "posthog-dense",
     "opencode-review",
     "photocraft-darkroom",
+    "figcraft-simulate-colorblindness",
     "photocraft-comments",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {

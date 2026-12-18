@@ -9,6 +9,7 @@ import {
   BrushIcon,
   CropIcon,
   DownloadIcon,
+  EyeIcon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -74,6 +75,15 @@ const ideas = new Map(
         ),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Simulate colorblindness"),
+        patchSha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
+        patchSummary: msg(
+          "See which red and green chart lines become indistinguishable without changing a single fill.",
+        ),
+        icon: EyeIcon,
+        instructions: sourcePackages["figcraft-simulate-colorblindness"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
