@@ -142,7 +142,7 @@ it("removes the mod by rebuilding without it", async () => {
     .toBeEnabled();
   calls.length = 0;
   await screen.getByRole("button", { name: "Manage Review progress" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Review progress" })).toBeEnabled();
   expect(calls).toEqual([
     "gitSourceStatus",

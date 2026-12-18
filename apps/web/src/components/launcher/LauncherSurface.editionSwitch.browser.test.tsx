@@ -693,8 +693,9 @@ it.each([true, false])(
       await requestListing("two");
       title = "Focus panel";
       await screen.rerender(view("two"));
-      await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
-      await expect.element(screen.getByText("🔎")).toBeVisible();
+      const listing = screen.getByRole("article", { name: "Focus panel" });
+      await expect.element(listing.getByText("Focus panel", { exact: true })).toBeVisible();
+      await expect.element(listing).toMatchTextContent("🔎");
       const reopen = screen.getByRole("button", { name: "Review mod listing" });
       expect(reopen.query()).toBeNull();
       await expect

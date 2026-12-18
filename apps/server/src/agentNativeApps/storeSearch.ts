@@ -98,6 +98,11 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
   ],
+  immich: [
+    "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",
+    "Selection focus: Dim unselected thumbnails while choosing photos.",
+    "Blur thumbnails: Reveal a thumbnail by pointing at it or focusing it with the keyboard.",
+  ],
   "chrome-devtools": [
     "Responsive Viewport Bar: Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
     "Quick Dev Server Presets: Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
@@ -294,6 +299,12 @@ const localWebApps: readonly BaseStoreApp[] = toBaseApps([
     "Syncthing",
     "Productivity",
     "Keep folders in step with your other devices, privately.",
+  ],
+  [
+    "immich",
+    "Immich",
+    "Photography",
+    "Keep a private photo and video library on x64 Linux with a running local Docker Engine and Docker Compose 2.23.1 or later.",
   ],
   [
     "openclaw",

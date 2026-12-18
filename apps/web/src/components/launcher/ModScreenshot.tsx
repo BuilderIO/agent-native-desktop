@@ -1,7 +1,9 @@
+import { modImages } from "./ModArtwork";
 import { ScreenshotGallery, galleryImages } from "./StoreGallery";
 import compactRows from "./previews/compact-after.jpg";
 
 const captures = [
+  "univer-agent-mentions",
   "univer-compare-sheets",
   "univer-split-rows",
   "univer-formula-auditor",
@@ -20,6 +22,7 @@ const captures = [
   "excalidraw-code",
   "pdfcraft-ocr",
   "squoosh-batch",
+  "squoosh-presets",
   "super-productivity-focus3",
   "super-productivity-alltasks",
   "super-productivity-freshstart",
@@ -38,6 +41,7 @@ const supported = new Set<string>([
 
 // Most archived sets start with a stock QA control. Only show the mod in use.
 export function modScreenshots(id: string): readonly string[] {
+  if (id === "squoosh-presets" || id === "super-productivity-focus3") return modImages(id);
   if (id === "rows") return [compactRows];
   if (id === "sidebar" || id === "inbox") {
     const frames = galleryImages("needs-you") ?? [];
@@ -47,9 +51,11 @@ export function modScreenshots(id: string): readonly string[] {
   const images = galleryImages(id) ?? [];
   if (
     id === "super-productivity-freshstart" ||
+    id === "univer-agent-mentions" ||
     id === "univer-compare-sheets" ||
     id === "univer-split-rows" ||
     id === "univer-formula-auditor" ||
+    id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||
     id === "browser-element-picker" ||

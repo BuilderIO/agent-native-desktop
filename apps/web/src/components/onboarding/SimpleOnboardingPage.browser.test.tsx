@@ -546,7 +546,7 @@ it("opens the desktop store without checking an account or requesting permission
     .toBeVisible();
   const intro = screen.getByText(/Connect an account to start chatting/).element() as HTMLElement;
   expect(intro.innerText).toBe(
-    "Connect an account to start chatting.\nYou can connect more than one.",
+    "Connect an account to start chatting.\nCustomize apps by telling the agent what to change.",
   );
   await expect.element(screen.getByText("ChatGPT", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();

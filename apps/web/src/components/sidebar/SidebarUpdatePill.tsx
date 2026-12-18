@@ -6,8 +6,7 @@ import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, useId, useRef, useState } from "react";
 
-import { ensureLocalApi } from "../../localApi";
-import { useQuietThreadShells } from "../../state/entities";
+import { readThreadShells } from "../../state/entities";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
@@ -21,7 +20,6 @@ import {
   canCheckForUpdate,
   getArm64IntelBuildWarningDescription,
   getDesktopUpdateActionError,
-  getDesktopUpdateButtonTooltip,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
   installDesktopUpdate,
@@ -30,7 +28,11 @@ import {
   shouldShowArm64IntelBuildWarning,
   shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
-import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import {
+  confirmDesktopAction,
+  desktopUpdateTooltip,
+  showDesktopUpdateDownloadedToast,
+} from "../desktopUpdate.toast";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -156,8 +158,10 @@ export async function downloadLocalUpdate(
 ): Promise<boolean> {
   try {
     const result = await bridge.downloadUpdate();
-    if (result.completed && notifyDownloaded) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
+    if (result.accepted && result.completed && notifyDownloaded) {
+      showDesktopUpdateDownloadedToast(bridge, result.state, () =>
+        restartLocalUpdate(bridge, result.state.downloadedVersion),
+      );
     }
     const actionError = shouldToastDesktopUpdateActionResult(result)
       ? getDesktopUpdateActionError(result)
@@ -180,10 +184,7 @@ export async function installLocalUpdate(
 ): Promise<boolean> {
   try {
     const result = await installDesktopUpdate(bridge, expectedVersion);
-    if (!result.accepted) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
-      return false;
-    }
+    if (!result.accepted) return false;
     const actionError = shouldToastDesktopUpdateActionResult(result)
       ? getDesktopUpdateActionError(result)
       : null;
@@ -201,13 +202,30 @@ export async function installLocalUpdate(
 
 /** Installing stops the backends, which kills a working turn: only the person may allow that. */
 export async function confirmInstallWhileWorking(
-  threads: ReadonlyArray<Parameters<typeof isThreadWorking>[0]>,
-  message: string,
+  threads: ReturnType<typeof readThreadShells>,
+  _message?: string,
 ): Promise<boolean> {
-  if (!threads.some((thread) => isThreadWorking(thread))) return true;
-  return ensureLocalApi()
-    .dialogs.confirm(message, { initialFocus: "confirm" })
-    .catch(() => false);
+  const running = threads.filter(isThreadWorking);
+  if (!running.length) return true;
+  return confirmDesktopAction({
+    title: m(msg("Restart to install the update?")),
+    description:
+      running.length === 1
+        ? m(msg("Restarting will stop this task."))
+        : m(msg("Restarting will stop these tasks.")),
+    items: running.map((thread) => thread.title.trim() || m(msg("Untitled thread"))),
+    cancel: m(msg("Keep working")),
+    confirm: m(msg("Stop and restart")),
+  });
+}
+
+export async function restartLocalUpdate(
+  bridge: DesktopBridge,
+  version: string | null,
+  reportError?: ReportLocalUpdateError,
+) {
+  if (!(await confirmInstallWhileWorking(readThreadShells()))) return false;
+  return installLocalUpdate(bridge, reportError, version ?? undefined);
 }
 
 export function SidebarUpdatePill() {
@@ -215,7 +233,6 @@ export function SidebarUpdatePill() {
 }
 
 function SidebarUpdateControl() {
-  const threads = useQuietThreadShells();
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();
@@ -281,7 +298,7 @@ function SidebarUpdateControl() {
     ? everything.summary
     : showUpdateDetails
       ? state
-        ? getDesktopUpdateButtonTooltip(
+        ? desktopUpdateTooltip(
             // No percentage until real bytes arrive: "Downloading update", never a made-up "(0%)".
             isDownloading
               ? { ...state, downloadPercent: ring.indeterminate ? null : ring.percent }
@@ -335,19 +352,9 @@ function SidebarUpdateControl() {
     }
 
     if (action === "install") {
-      // One click starts the update, with no confirmation step to click through. The one thing
-      // that must not be silent is a working turn: installing stops the backends, which kills a
-      // turn mid-flight (M5: an in-flight app-tool call died with a 503 when the app updated).
-      if (
-        !(await confirmInstallWhileWorking(
-          threads,
-          gt("A turn is still running. Stop it and start the update now?"),
-        ))
-      ) {
-        setIsActionPending(false);
-        return;
-      }
-      void installLocalUpdate(bridge).finally(() => setIsActionPending(false));
+      void restartLocalUpdate(bridge, state.downloadedVersion).finally(() =>
+        setIsActionPending(false),
+      );
       return;
     }
 
@@ -396,7 +403,10 @@ function SidebarUpdateControl() {
             }
           : {}),
         ...(bridge && action !== "none"
-          ? { installLocal: (reportError) => installLocalUpdate(bridge, reportError) }
+          ? {
+              installLocal: (reportError) =>
+                restartLocalUpdate(bridge, localUpdateVersion, reportError),
+            }
           : {}),
       }),
     );
@@ -458,7 +468,7 @@ function SidebarUpdateControl() {
                     failures: [],
                     restarting: [],
                   });
-                  if (!(await installLocalUpdate(window.desktopBridge!))) {
+                  if (!(await restartLocalUpdate(window.desktopBridge!, localUpdateVersion))) {
                     clearSavedUpdateEverythingResult();
                   }
                 },

@@ -91,7 +91,7 @@ it("lets LocalWebMods add and remove Vertical Tabs without changing Modern Workb
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
     await button("Get Vertical Tabs").click();
     await button("Manage Vertical Tabs").click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(button("Get Vertical Tabs")).toBeVisible();
     await expect.element(button("Manage Modern Workbench")).toBeVisible();
     expect(mods.map((mod) => mod.enabled)).toEqual([true, false]);

@@ -61,6 +61,14 @@ it("keeps the same repair chat available after the agent stops", async () => {
   expect(openModChat).toHaveBeenCalledWith(expect.anything(), chat);
 });
 
+const sidebar = (row: ReviewedMod, width: number) => (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <div className="bg-background px-4 text-foreground" style={{ width }}>
+      <SidebarModCard listing={sidebarListing(row)} mods={controller} onSelect={vi.fn()} />
+    </div>
+  </GTProvider>
+);
+
 it.each([320, 360])("keeps repair controls reachable in a %ipx mods sidebar", async (width) => {
   const item = {
     ...base,
@@ -68,21 +76,16 @@ it.each([320, 360])("keeps repair controls reachable in a %ipx mods sidebar", as
     name: "Fixed Dark Mode",
     adaptationChat: chat,
   };
-  const sidebar = (row: ReviewedMod) => (
-    <GTProvider translations={{ en: {} }} locale="en">
-      <div className="bg-background px-4 text-foreground" style={{ width }}>
-        <SidebarModCard listing={sidebarListing(row)} mods={controller} onSelect={vi.fn()} />
-      </div>
-    </GTProvider>
-  );
-  await using screen = await render(sidebar(item));
+  await using screen = await render(sidebar(item, width));
   const card = screen.getByRole("article").element();
   await page.screenshot({ element: card, path: `test-results/a03-after-${width}.png` });
   expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   await expect.element(screen.getByRole("button", { name: "View chat" })).toBeVisible();
   await screen.getByRole("button", { name: "Cancel Fixed Dark Mode" }).click();
   expect(controller.cancel).toHaveBeenCalledWith(item.id);
-  await screen.rerender(sidebar({ ...item, phase: "failed", failure: { kind: "conflict" } }));
+  await screen.rerender(
+    sidebar({ ...item, phase: "failed", failure: { kind: "conflict" } }, width),
+  );
   const panel = screen.container.firstElementChild!;
   expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
   expect(screen.getByRole("button", { name: /Retry/ }).query()).toBeNull();
@@ -221,7 +224,7 @@ it.each(["idle", "failed", "cancelled"] as const)(
       </GTProvider>,
     );
     await screen.getByRole("button", { name: "Manage Dark" }).click();
-    for (const name of ["Roll back", "Remove"]) {
+    for (const name of ["Undo last change", "Uninstall mod"]) {
       await expect
         .element(page.getByRole("menuitem", { name }))
         .toHaveAttribute("aria-disabled", "true");
@@ -248,4 +251,30 @@ it("keeps Manage locked for blocked updates and non-update actions while busy", 
     show({ ...item, updateAvailable: true, phase: "failed", operation: "remove" }),
   );
   await expect.element(manage).toBeDisabled();
+});
+
+it("shows Get cancellation immediately and offers Retry only after confirmation", async () => {
+  const item = { ...base, name: "Slides sidebar", phase: "preparing" as const };
+  const card = (row: ReviewedMod) => sidebar(row, 360);
+  await using screen = await render(card(item));
+  const capture = (state: string) =>
+    page.screenshot({
+      element: screen.getByRole("article").element(),
+      path: `test-results/a19-${state}.png`,
+    });
+  await capture("preparing");
+  await screen.getByRole("button", { name: "Cancel Slides sidebar" }).click();
+  await screen.rerender(card({ ...item, stopping: true }));
+  expect(screen.getByRole("button", { name: /Cancel|Retry/ }).query()).toBeNull();
+  await expect.element(screen.getByText("Stopping…")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Stopping… Slides sidebar" }))
+    .toBeVisible();
+  await capture("stopping");
+  await screen.rerender(card({ ...item, phase: "building", applying: true }));
+  await expect.element(screen.getByText("Installing…")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Cancel|Retry/ }).query()).toBeNull();
+  await screen.rerender(card({ ...item, phase: "cancelled" }));
+  await expect.element(screen.getByRole("button", { name: "Retry Slides sidebar" })).toBeVisible();
+  await capture("retry");
 });
