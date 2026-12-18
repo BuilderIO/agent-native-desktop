@@ -11,6 +11,8 @@ import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/
 import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
+import musescoreFindParallels from "../../../../../agent-native/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
+import musescoreCheckPageTurns from "../../../../../agent-native/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -56,6 +58,8 @@ packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedCursorMode.id, zedCursorMode);
 packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
+packaged.set(musescoreFindParallels.id, musescoreFindParallels);
+packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -114,8 +118,10 @@ const summaries = new Map([
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
   ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
+  ["figcraft-check-tap-zones", msg("Audit tap target sizes and hit-area overlaps in Dev Mode.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
+  ["photocraft-check-fringes", msg("Spot white and dark matte halo fringes in Select and Mask.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-agent-mentions", msg("Get a second opinion on a clause in the same comment thread.")],
   ["pdfcraft-ocr", msg("Check what changed and replace only the words you choose.")],
@@ -145,6 +151,16 @@ const summaries = new Map([
   ],
   ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
   ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
+  [
+    "designcraft-size-cover",
+    msg("Calculate the spine, folds and full cover size for a perfect-bound book."),
+  ],
+  ["designcraft-weigh-copies", msg("Estimate the paper weight of one copy or a whole print run.")],
+  [
+    "cadcraft-total-paths",
+    msg("Add up path lengths by layer and copy the totals for a cutting estimate."),
+  ],
+  ["cadcraft-group-circles", msg("Compare circle diameters and copy center coordinates by layer.")],
   [
     "gridcraft-unpivot-columns",
     msg(
@@ -452,6 +468,14 @@ const summaries = new Map([
       "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
     ),
   ],
+  [
+    "musescore-find-parallels",
+    msg("Step through parallel 5ths and octaves between two parts using native selection."),
+  ],
+  [
+    "musescore-check-page-turns",
+    msg("Jump to part page breaks with too little rest to turn the page."),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -520,6 +544,8 @@ const nativeKeys = new Map([
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
   ["storybook:story-jump", "storybook-story-jump"],
   ["storybook:viewport-bar", "storybook-viewport-bar"],
+  ["musescore:find-parallels", "musescore-find-parallels"],
+  ["musescore:check-page-turns", "musescore-check-page-turns"],
 ]);
 
 function keyFor(id: string) {

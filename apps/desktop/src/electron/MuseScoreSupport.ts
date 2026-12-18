@@ -1,4 +1,5 @@
 import { musicProfile } from "./MuseScoreHelioProfile.ts";
+import { MUSESCORE_MOD_SPECS, syncMuseScoreMods } from "./MuseScoreModsSupport.ts";
 import type { NativeExternalManifest } from "./NativeExternalApp.ts";
 
 const version = "4.7.8";
@@ -39,16 +40,29 @@ export const MUSESCORE_NATIVE_MANIFEST: NativeExternalManifest = {
   systemAppNames: [],
   verifyGatekeeper: true,
   stripCopyMetadataPreserveQuarantine: true,
-  mods: [],
+  mods: MUSESCORE_MOD_SPECS,
   ...startup.settings,
   editPrompt: (workspace) =>
     `Edit only startup.json in ${workspace}. Set "session" to "start-empty" for Home or "start-with-new" for the new score wizard. Use {} for the app default. Quit and reopen from the Store to apply. Leave scores, recovery data, plug-ins, sounds and other profiles alone.`,
-  async syncProfile(profile, _enabled, state) {
+  async syncProfile(profile, enabled, state) {
     await startup.prepare(profile);
     startup.read(profile);
-    return state;
+    return syncMuseScoreMods(profile, enabled, state);
   },
-  cleanupProfile: async () => ({ state: { enabledMods: [] }, errors: [] }),
+  async cleanupProfile(profile, state) {
+    try {
+      const cleaned = await syncMuseScoreMods(profile, new Set(), {
+        ...state,
+        enabledMods: [],
+      });
+      return { state: { ...cleaned, enabledMods: [] }, errors: [] };
+    } catch (error) {
+      return {
+        state,
+        errors: [error instanceof Error ? error.message : "Could not clean up MuseScore plug-ins."],
+      };
+    }
+  },
   buildLaunch(profile) {
     const { session } = startup.read(profile);
     return { args: session ? ["--session-type", session] : [], env: startup.env(profile) };
