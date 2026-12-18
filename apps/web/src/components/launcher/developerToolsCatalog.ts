@@ -11,7 +11,7 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
 
 export interface LocalWebModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId | "syncthing";
+  readonly appId: DeveloperToolId | "comfyui" | "syncthing";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -64,6 +64,22 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     ),
   },
   {
+    id: "compare-workflows",
+    appId: "comfyui",
+    promoId: "comfyui-compare-workflows",
+    name: msg("Compare workflows"),
+    summary: msg(
+      "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
+    ),
+  },
+  {
+    id: "trace-inputs",
+    appId: "comfyui",
+    promoId: "comfyui-trace-inputs",
+    name: msg("Trace inputs"),
+    summary: msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+  },
+  {
     id: "responsive-bar",
     appId: "chrome-devtools",
     promoId: "chrome-devtools-responsive-bar",
@@ -101,6 +117,6 @@ export const localWebModListings: readonly LocalWebModListing[] = [
   },
 ];
 
-export function isListedLocalWebApp(id: string) {
+export function hasLocalWebListings(id: string) {
   return localWebModListings.some((mod) => mod.appId === id);
 }

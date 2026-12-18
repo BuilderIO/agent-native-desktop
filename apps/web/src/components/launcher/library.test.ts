@@ -31,6 +31,25 @@ function setup() {
   return { ensure, remove, saved: () => JSON.parse(store.get(key) ?? "{}") };
 }
 
+it("restores installed apps independently of missing pins and invalid recents", async () => {
+  const { saved } = setup();
+  const ids = ["memos", "zed", "figcraft", "photocraft"];
+  const install = { version: "1", checkedAt: 123, schedule: "weekly", mods: [] };
+  const installed = Object.fromEntries(ids.map((id) => [id, install]));
+  localStorage.setItem(
+    key,
+    JSON.stringify({ installed, workspaceProfiles: ["starter"], recent: null }),
+  );
+  for (let restart = 0; restart < 2; restart++) {
+    const library = await import("./library");
+    library.togglePin("figcraft");
+    expect(saved().installed).toEqual(installed);
+    expect(saved().workspaceProfiles).toEqual(["starter"]);
+    expect(saved().recent).toEqual([]);
+    vi.resetModules();
+  }
+});
+
 it("keeps workspace profiles across recent eviction, last editor removal and restart", async () => {
   const { saved } = setup();
   const { encodeAppProfileId } = await import("@agent-native/shell/appProfile");

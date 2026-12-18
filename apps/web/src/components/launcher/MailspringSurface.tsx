@@ -103,6 +103,18 @@ function MailspringCards({
             run("smart-followups", () => mailspringSetMod(false, "mailspring-smart-followups")),
         },
         {
+          id: "split-inbox",
+          name: gt("Split inbox"),
+          screenshotName: gt("Split inbox"),
+          summary: gt(
+            "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
+          ),
+          installed: state.splitInboxEnabled === true,
+          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          get: () => run("split-inbox", () => mailspringSetMod(true, "mailspring-split-inbox")),
+          remove: () => run("split-inbox", () => mailspringSetMod(false, "mailspring-split-inbox")),
+        },
+        {
           id: "check-recipients",
           name: gt("Check recipients"),
           screenshotName: gt("Reply recipients in Mailspring"),

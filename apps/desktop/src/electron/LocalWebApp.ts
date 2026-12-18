@@ -324,7 +324,7 @@ export function createLocalWebApp(
     id: manifest.id,
     name: manifest.name,
     ...(manifest.assistant ? { actions: manifest.assistant.actions } : {}),
-    start: async (signal) => {
+    start: async (signal, forward) => {
       const root = await directory(base);
       const { tool, folder: runtime } = await install(
         manifest,
@@ -406,6 +406,9 @@ export function createLocalWebApp(
               upstreamHeaders: manifest.run.upstreamHeaders?.(context) ?? {},
               websockets: manifest.run.websockets === true,
               hiddenCookies: manifest.run.hiddenCookies ?? [],
+              ...(manifest.id === "code-server" && enabled.has("modern-workbench")
+                ? { onCodeEvent: forward }
+                : {}),
               mods: () => [
                 ...(manifest.pageFix
                   ? [{ id: "app-fix", name: "", description: "", script: manifest.pageFix }]

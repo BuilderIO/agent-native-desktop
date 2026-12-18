@@ -10,6 +10,7 @@ import {
   BrushIcon,
   CalendarArrowUpIcon,
   Columns2Icon,
+  CopyIcon,
   CropIcon,
   DownloadIcon,
   EyeIcon,
@@ -210,6 +211,16 @@ const ideas = new Map(
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
       },
+      {
+        name: msg("Copy chapters"),
+        capture: "hyperframes-copy-chapters" as const,
+        patchSha256: sourcePackages["hyperframes-copy-chapters"].patchId,
+        patchSummary: msg(
+          "Paste a finished list of chapter titles and timestamps straight into a video description.",
+        ),
+        icon: CopyIcon,
+        instructions: sourcePackages["hyperframes-copy-chapters"].manifest.metadata.intent,
+      },
     ],
     opendaw: [
       {
@@ -273,6 +284,15 @@ const ideas = new Map(
         ),
         icon: ApertureIcon,
         instructions: sourcePackages["openpencil-simulate-colorblindness"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Export sets"),
+        patchSha256: sourcePackages["openpencil-export-sets"].patchId,
+        patchSummary: msg(
+          "Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP.",
+        ),
+        icon: DownloadIcon,
+        instructions: sourcePackages["openpencil-export-sets"].manifest.metadata.intent,
       },
       {
         name: msg("Merge shades"),
@@ -392,6 +412,14 @@ const ideas = new Map(
         ),
         icon: Rows3Icon,
         instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Highlight duplicates"),
+        capture: "univer-highlight-duplicates" as const,
+        patchSha256: sourcePackages["univer-highlight-duplicates"].patchId,
+        patchSummary: msg("Spot repeated values or rows and copy clean data to a new sheet."),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["univer-highlight-duplicates"].manifest.metadata.intent,
       },
     ],
     opencode: [
@@ -518,6 +546,24 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-highlight-words"].manifest.metadata.intent,
       },
       {
+        name: msg("Select branch"),
+        patchSha256: sourcePackages["excalidraw-select-branch"].patchId,
+        patchSummary: msg(
+          "Move an entire decision branch in one drag without disturbing the rest of the flowchart.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["excalidraw-select-branch"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Tidy diagram"),
+        patchSha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
+        patchSummary: msg(
+          "Turn a tangled flowchart into readable rows while keeping its arrows attached.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["excalidraw-tidy-diagram"].manifest.metadata.intent,
+      },
+      {
         name: msg("Agent mentions"),
         patchSha256: sourcePackages["excalidraw-agent-mentions"].patchId,
         patchSummary: msg(
@@ -550,6 +596,16 @@ const ideas = new Map(
         patchSummary: msg("Move missed plans together without changing deadlines."),
         icon: CalendarArrowUpIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Quick capture"),
+        capture: "super-productivity-quick-capture" as const,
+        patchSha256: sourcePackages["super-productivity-quick-capture"].patchId,
+        patchSummary: msg(
+          "Type a task, date, #project and duration in one line. Press Enter to save.",
+        ),
+        icon: InboxIcon,
+        instructions: sourcePackages["super-productivity-quick-capture"].manifest.metadata.intent,
       },
     ],
   }),

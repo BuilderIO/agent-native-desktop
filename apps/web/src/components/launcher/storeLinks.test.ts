@@ -84,6 +84,8 @@ it("resolves every public group against Desktop listings without granting Get", 
 
 it("round-trips public mod aliases and nested details", () => {
   const aliases = [
+    ["comfyui:trace-inputs", "comfyui-trace-inputs"],
+    ["comfyui:compare-workflows", "comfyui-compare-workflows"],
     ["agent-inbox", "inbox"],
     ["syncthing:test-ignores", "syncthing-test-ignores"],
     ["figcraft-classic", "figcraft-classic-tools"],
@@ -94,15 +96,19 @@ it("round-trips public mod aliases and nested details", () => {
     ["excalidraw-code", "excalidraw-code-window"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["dbeaver:assistant", "dbeaver-assistant"],
+    ["mailspring:split-inbox", "mailspring-split-inbox"],
     ["mailspring:check-recipients", "mailspring-check-recipients"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
+    ["appflowy:agent-mentions", "appflowy-agent-mentions"],
     ["appflowy:export-markdown", "appflowy-export-markdown"],
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],
     ["photocraft:agent-mentions", "photocraft-agent-mentions"],
   ] as const;
   const direct = [
+    "hyperframes-copy-chapters",
     "univer-agent-mentions",
+    "univer-highlight-duplicates",
     "simple-sidebar",
     "squoosh-crop-freely",
     "squoosh-choose-background",
@@ -116,6 +122,7 @@ it("round-trips public mod aliases and nested details", () => {
     "mail-unanswered-questions",
     "calendar-meeting-briefs",
     "super-productivity-freshstart",
+    "super-productivity-quick-capture",
     "super-productivity-focus3",
     "excalidraw-slides",
     "excalidraw-paste-table",

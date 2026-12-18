@@ -2,6 +2,7 @@
 import * as NodePath from "node:path";
 import { PYTHON_SOURCE_FOLDER, pythonRuntimeEnv } from "../LocalWebPython.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
+import { comfyuiMods } from "./comfyuiMods.ts";
 import { requirementsLock, socketPatch } from "./comfyuiPins.ts";
 import { openWebui } from "./openWebui.ts";
 
@@ -163,4 +164,5 @@ export const comfyui: LocalWebManifest = {
   },
   guest: { blobUrls: true },
   pageFix: earlyResultScript,
+  mods: comfyuiMods,
 };

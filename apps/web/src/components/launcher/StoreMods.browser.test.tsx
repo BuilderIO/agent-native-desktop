@@ -248,6 +248,7 @@ it("adds two T3 Code mods and an editor without blocking the next card, and reco
   for (const item of items) {
     const add = screen.getByRole("button", { name: "Get " + item.name });
     await expect.element(add).toBeEnabled();
+    expect(screen.getByText("Installs T3 Code").query()).toBeNull();
     await add.click();
   }
   await vi.waitFor(() => expect([...started]).toEqual([items[0]!.id, items[2]!.id]));
