@@ -28,6 +28,7 @@ const status = {
   assistantEnabled: false,
   assistantId: "dbeaver",
   studioEnabled: false,
+  studioRestartRequired: false,
   studioId: "dbeaver-query-studio",
   running: false,
   bridge: null,
@@ -73,13 +74,20 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   expect(confirm).not.toHaveBeenCalled();
 });
 
-it("turns the dark query studio on and off without touching the assistant", async () => {
+it("shows a pending restart only until the Query studio change is undone", async () => {
   source.mockReset();
   let studio = false;
   source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
     if (req.action === "dbeaverSetStudio") studio = req.enabled === true;
     return {
-      dbeaver: { ...status, installed: true, version: "26.3.0", studioEnabled: studio },
+      dbeaver: {
+        ...status,
+        installed: true,
+        version: "26.3.0",
+        assistantEnabled: true,
+        studioEnabled: studio,
+        studioRestartRequired: studio,
+      },
     };
   });
   await using screen = await render(
@@ -87,13 +95,20 @@ it("turns the dark query studio on and off without touching the assistant", asyn
       <DBeaverDetailMods />
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: "Get Dark query studio" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: "Manage Dark query studio" }))
-    .toBeEnabled();
-  expect(source).toHaveBeenCalledWith({ action: "dbeaverSetStudio", enabled: true });
-  await screen.getByRole("button", { name: "Manage Dark query studio" }).click();
+  await screen.getByRole("button", { name: "Get Query studio" }).click();
+  await expect.element(screen.getByRole("button", { name: "Manage Query studio" })).toBeEnabled();
+  const restart = screen.getByText("Reopen DBeaver to apply changes.");
+  await expect.element(restart).toBeVisible();
+  await screen.getByRole("button", { name: "Manage Query studio" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
-  await expect.element(screen.getByRole("button", { name: "Get Dark query studio" })).toBeEnabled();
-  expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetStudio", enabled: false });
+  await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
+  await expect.element(restart).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }))
+    .toBeEnabled();
+  expect(source.mock.calls.map(([request]) => request.action)).toEqual([
+    "dbeaverStatus",
+    "dbeaverSetStudio",
+    "dbeaverSetStudio",
+  ]);
 });

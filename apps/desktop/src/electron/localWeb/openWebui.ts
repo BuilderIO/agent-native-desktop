@@ -24,75 +24,8 @@ import uvicorn
 uvicorn.run("open_webui.main:app", uds=sys.argv[1], log_level="error", access_log=False, server_header=False)
 `;
 
-// Both starter mods add one row of buttons to the composer. A button only adds words to the end of
-// the draft, on the same line, so nothing is replaced and nothing is ever sent: no Enter, no
-// submit. The page's own elements and branding are left as they are.
-function composerRow(row: string, edge: "beforebegin" | "afterend", choices: string) {
-  return `(() => {
-  const row = ${JSON.stringify(row)};
-  const add = (editor, words) => {
-    const draft = editor.textContent;
-    if (draft.includes(words.trim())) return editor.focus();
-    editor.focus();
-    const range = document.createRange();
-    range.selectNodeContents(editor.lastElementChild || editor);
-    range.collapse(false);
-    getSelection().removeAllRanges();
-    getSelection().addRange(range);
-    document.execCommand("insertText", false, draft && !/\\s$/.test(draft) ? " " + words : words);
-  };
-  const mount = () => {
-    for (const box of document.querySelectorAll("#message-input-container")) {
-      const near = ${edge === "beforebegin" ? "box.previousElementSibling" : "box.nextElementSibling"};
-      if (near && near.getAttribute("data-local-web-row") === row) continue;
-      const bar = document.createElement("div");
-      bar.setAttribute("data-local-web-row", row);
-      bar.setAttribute("role", "group");
-      bar.setAttribute("aria-label", row);
-      bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:0 6px";
-      for (const [label, words] of ${choices}) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = label;
-        button.style.cssText = "font:inherit;font-size:12px;line-height:16px;padding:4px 10px;border-radius:999px;border:1px solid rgba(127,127,127,.3);background:transparent;color:inherit;opacity:.8;cursor:pointer";
-        button.addEventListener("click", (event) => {
-          event.preventDefault();
-          const editor = box.querySelector('[contenteditable="true"]');
-          if (editor) add(editor, words);
-        });
-        bar.appendChild(button);
-      }
-      box.insertAdjacentElement(${JSON.stringify(edge)}, bar);
-    }
-  };
-  new MutationObserver(mount).observe(document.documentElement, { childList: true, subtree: true });
-  mount();
-})();
-`;
-}
-
-const promptStarters = composerRow(
-  "Prompt starters",
-  "beforebegin",
-  JSON.stringify([
-    ["Summarize", "Summarize this in five short points: "],
-    ["Rewrite", "Rewrite this so it is clear and friendly: "],
-    ["Plan", "Make a step-by-step plan for: "],
-  ]),
-);
-
-const answerStyle = composerRow(
-  "Answer style",
-  "afterend",
-  JSON.stringify([
-    ["Shorter", "Keep the answer short."],
-    ["Show steps", "Show your reasoning step by step."],
-    ["Ask first", "Ask me any questions before you answer."],
-  ]),
-);
-
 // Pinned from the open-webui/open-webui v0.14.0 tag. Open WebUI's license keeps its name and logo
-// in place wherever it is distributed, so no mod here touches branding. The runtime is upstream's
+// in place wherever it is distributed. The runtime is upstream's
 // own slim install: every dependency is hash-locked, nothing needs torch, and no model is bundled.
 export const openWebui: LocalWebManifest = {
   id: "open-webui",
@@ -151,18 +84,4 @@ export const openWebui: LocalWebManifest = {
     ready: "/health",
     websockets: true,
   },
-  mods: [
-    {
-      id: "prompt-starters",
-      name: "Prompt starters",
-      description: "Buttons above the message box that start a summary, rewrite or plan.",
-      script: promptStarters,
-    },
-    {
-      id: "answer-style",
-      name: "Answer style",
-      description: "Buttons under the message box that ask for a shorter or step-by-step answer.",
-      script: answerStyle,
-    },
-  ],
 };
