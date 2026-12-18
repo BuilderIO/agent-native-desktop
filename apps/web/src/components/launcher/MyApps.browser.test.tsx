@@ -78,7 +78,7 @@ const view = (open = vi.fn(), apps: readonly ShellAppEntry[] = entries) => (
   </GTProvider>
 );
 
-it("starts empty despite the bundled catalog and returns from Get with just the acquired app", async () => {
+it("keeps the bundled catalog out of empty My Apps and separates Store search results", async () => {
   const apps = Promise.withResolvers<{ apps: never[] }>();
   localList.mockResolvedValue({ apps: [] }).mockReturnValueOnce(apps.promise);
   selectLauncherPage("home");
@@ -147,6 +147,23 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
   }
   await search.fill("");
+  await expect.element(empty).toBeVisible();
+});
+
+it("returns from Get with just the acquired app in My Apps and Installed", async () => {
+  localList.mockResolvedValue({ apps: [] });
+  selectLauncherPage("home");
+  await page.viewport(1160, 760);
+  onTestFinished(() => refreshTheme());
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  await using screen = await render(view());
+  await loadStoreFont();
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  const empty = screen.getByRole("heading", { name: "Add your first app to My Apps" });
+  const search = screen.getByRole("searchbox");
+  const suggestions = screen.getByRole("region", { name: "In the Store" });
+  const main = screen.getByRole("main").element();
+  await expect.element(empty).toBeVisible();
   await button("Browse Store").click();
   await expect
     .element(screen.getByRole("tab", { name: "Discover" }))

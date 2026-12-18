@@ -137,7 +137,7 @@ it("includes Univer Sheets in the Store and builds it on this device like PostHo
   expect(webOnly.canGet(webOnly.univerApp)).toBe(false);
 });
 
-it.each(["openpencil", "openslide"])(
+it.each(["openpencil", "opendesign", "openslide", "presenton"])(
   "builds %s on Get and reopens the kept source edition",
   async (id) => {
     const { saved } = setup();
@@ -1929,7 +1929,14 @@ it("acquireForMod stops waiting for its own open when cancelled", async () => {
   expect(source).toHaveBeenCalledOnce();
 });
 
-it.each(["posthog", "super-productivity", "openpencil", "openslide"] as const)(
+it.each([
+  "posthog",
+  "super-productivity",
+  "openpencil",
+  "opendesign",
+  "openslide",
+  "presenton",
+] as const)(
   "acquireForMod skips redundant modal base build for source-only %s when no stock archive exists, and syncInstalledSourceApp records it after install",
   async (id) => {
     const { saved } = setup();

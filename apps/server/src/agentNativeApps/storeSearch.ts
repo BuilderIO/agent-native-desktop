@@ -217,10 +217,22 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Turn Figma files into editable layouts, refine components and export React code.",
   ],
   [
+    "opendesign",
+    "OpenDesign",
+    "Design",
+    "Explore a prototype, inspect its code and pin questions to individual elements.",
+  ],
+  [
     "openslide",
     "Open Slide",
     "Presentations",
     "Build interactive decks in React, refine individual slides and present from the same project.",
+  ],
+  [
+    "presenton",
+    "Presenton",
+    "Presentations",
+    "Edit slide content and layouts, then ask for feedback on a specific slide.",
   ],
   [
     "appflowy",
