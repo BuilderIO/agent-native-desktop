@@ -11,7 +11,12 @@
   const done = (message) => {
     status.textContent = message;
   };
-  const fail = (error) => done(error?.message || "Couldn't complete that action. Try again.");
+  const fail = (error) =>
+    done(
+      typeof error === "string"
+        ? error
+        : error?.message || "Couldn't complete that action. Try again.",
+    );
   function isEnabled(key) {
     if (!enabled || typeof enabled !== "object") return true;
     return enabled[key] !== false;
@@ -38,10 +43,16 @@
     root.className = "stack";
     title.textContent = name;
     backButton.hidden = home;
+    backButton.setAttribute("aria-label", "Back to commands");
+    backButton.onclick = () => showCommands().catch(fail);
     done("");
   }
-  function review(text) {
-    screen("Review before sharing");
+  function review(text, returnToTabs) {
+    screen("Edit before sharing");
+    if (returnToTabs) {
+      backButton.setAttribute("aria-label", "Back to tabs");
+      backButton.onclick = returnToTabs;
+    }
     const field = element("textarea");
     field.setAttribute("aria-label", "Editable message");
     field.value = text.replace(/https?:\/\/[^\s<>()]+/gi, (value) => {
@@ -52,31 +63,32 @@
         return value;
       }
     });
+    const actions = element("div", null, "row actions");
     const copy = button(
       "Copy message",
       async () => {
         await navigator.clipboard.writeText(field.value);
-        done("Copied. Paste into the chat you choose.");
+        done("Copied. Paste into your chat to share.");
+        openChat.hidden = false;
+        beside.hidden = !zen || !browser.sidebarAction;
       },
       "primary",
     );
+    const openChat = button("Open chat", () => browser.tabs.create({ url: chat }), "quiet");
+    const beside = button("Side panel", openPanel, "quiet");
+    openChat.hidden = beside.hidden = true;
+    actions.append(beside, openChat, copy);
     root.append(
-      element(
-        "p",
-        "Check for private details. Link parameters are omitted. Nothing is sent automatically.",
-        "muted",
-      ),
+      element("p", "Link parameters removed. Paste into chat to share.", "muted"),
       field,
-      copy,
-      button("Open Agent Native", () => browser.tabs.create({ url: chat })),
+      actions,
     );
-    if (zen && browser.sidebarAction) root.append(button("Open beside this page", openPanel));
     field.focus();
   }
   function openPanel() {
     return browser.sidebarAction.open();
   }
-  async function home() {
+  async function showCommands() {
     const showPalette = zen || isEnabled("commandCenter");
     screen(showPalette ? "Browser Command Center" : "Browser tools", true);
     const search = element("input");
@@ -100,21 +112,55 @@
         hint,
         () => {
           screen(name);
-          return tools[key]({ browser, root, done, fail, tab, back: home, review });
+          const view = element("div", null, "stack");
+          root.append(view);
+          const returnToTabs = () => {
+            screen(name);
+            root.append(view);
+            view.querySelector("input")?.focus();
+          };
+          return tools[key]({
+            browser,
+            root: view,
+            tab,
+            back: showCommands,
+            backButton,
+            done: (message) => {
+              if (view.isConnected) done(message);
+            },
+            fail: (error) => {
+              if (view.isConnected) fail(error);
+            },
+            review: (text) => {
+              if (view.isConnected) review(text, key === "ask" ? returnToTabs : null);
+            },
+          });
         },
       ]);
     }
-    register("ask", "Ask My Tabs", "Compare pages you choose");
+    register(
+      "ask",
+      zen ? "Ask across tabs" : "Ask My Tabs",
+      "Choose pages and edit exactly what goes to your assistant.",
+    );
     if (zen || isEnabled("redesign")) {
-      register("redesign", "Website Redesign", "Change how this site looks");
+      register(
+        "redesign",
+        "Site reading styles",
+        "Save a type size and contrast setting for one site.",
+      );
     }
     if (zen) {
       if (browser.sidebarAction && isEnabled("splitView"))
         commands.push(["Agent Split View", "Open Agent Native beside this page", openPanel]);
       register("lasso", "AI Lasso", "Draw around text to ask about it");
-      register("handle", "Handle with Agent", "Start a draft from a message or selection");
+      register("handle", "Handle with Agent", "Write a reply to a message or selection");
       register("little", "Little Browser", "Open a compact window");
-      register("cleanup", "Tab Cleanup", "Review duplicates and inactive tabs");
+      register(
+        "cleanup",
+        "Archive idle tabs",
+        "Close duplicate and idle tabs in one pass and restore them later.",
+      );
       register("history", "Smart History", "Find pages by title, address or date");
     }
     if (showPalette) {
@@ -158,7 +204,6 @@
     render();
     if (!showPalette && commands.length === 1) await commands[0][2]();
   }
-  backButton.onclick = () => home().catch(fail);
   if (location.hash === "#review") {
     browser.runtime
       .sendMessage({ type: "take-selection" })
@@ -167,5 +212,5 @@
         else done("This selection expired. Select it again on the original page.");
       })
       .catch(fail);
-  } else home().catch(fail);
+  } else showCommands().catch(fail);
 })();

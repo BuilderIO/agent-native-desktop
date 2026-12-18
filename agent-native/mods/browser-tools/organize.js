@@ -160,32 +160,32 @@
   }
 
   function getDirtyRiskReason(tab, parsedUrl) {
-    if (tab.dirty === true) return "dirty: unsaved changes";
-    if (tab.attention === true) return "dirty: needs attention";
+    if (tab.dirty === true) return "unsaved changes";
+    if (tab.attention === true) return "needs attention";
     if (
       tab.sharingState &&
       (tab.sharingState.camera || tab.sharingState.microphone || tab.sharingState.screen)
     ) {
-      return "dirty: sharing media";
+      return "sharing media";
     }
-    if (tab.status === "loading") return "dirty: page loading";
+    if (tab.status === "loading") return "page loading";
     if (typeof tab.title === "string" && UNSAVED_TITLE_RE.test(tab.title.trim())) {
-      return "dirty: unsaved title";
+      return "possible unsaved changes";
     }
     if (parsedUrl) {
       const host = parsedUrl.hostname.toLowerCase();
-      if (DIRTY_HOSTS.has(host)) return "dirty: live editor or call";
+      if (DIRTY_HOSTS.has(host)) return "live editor or call";
       if (
         (host === "zoom.us" || host.endsWith(".zoom.us")) &&
         /^\/(?:wc|j)\//i.test(parsedUrl.pathname)
       ) {
-        return "dirty: live meeting";
+        return "live meeting";
       }
       if (
         DIRTY_PATH_RE.test(parsedUrl.pathname) ||
         DIRTY_QUERY_HASH_RE.test(`${parsedUrl.search}${parsedUrl.hash}`)
       ) {
-        return "dirty: active form or editor";
+        return "active form or editor";
       }
     }
     return null;
@@ -403,7 +403,7 @@
       const age = formatRelativeAge(candidate.ageMs);
       parts.push(age ? `Inactive ${age}` : "Inactive");
     }
-    return parts.join(" - ");
+    return parts.join(" · ");
   }
 
   function cleanup(api) {
@@ -413,6 +413,12 @@
     const activeTabId = api && api.tab && typeof api.tab.id === "number" ? api.tab.id : null;
 
     let disposed = false;
+    let archiveOpen = false;
+    const back = () => {
+      disposed = true;
+      api.back?.();
+    };
+    if (api.backButton) api.backButton.onclick = back;
     let loadSeq = 0;
     let busy = false;
     let filter = "all";
@@ -584,6 +590,7 @@
         if (disposed) return;
 
         lastBatchId = batch.id;
+        archiveOpen = false;
         busy = false;
         const countLabel = verified.length === 1 ? "1 tab" : `${verified.length} tabs`;
         statusMessage =
@@ -591,7 +598,7 @@
             ? `Archived and closed ${countLabel} (${skippedCount} skipped after safety check).`
             : `Archived and closed ${countLabel}.`;
         await refresh(false);
-        notifyDone(api, statusMessage);
+        notifyDone(api, skippedCount ? statusMessage : "");
       } catch (err) {
         if (disposed) return;
         busy = false;
@@ -714,9 +721,6 @@
 
       const now = Date.now();
       const visible = getVisibleCandidates();
-      const visibleSelected = getVisibleSelected();
-      const dupCount = analysis.candidates.filter((c) => c.isDuplicate).length;
-      const inactiveCount = analysis.candidates.filter((c) => c.isInactive).length;
       const lastBatch = lastBatchId
         ? archiveBatches.find((b) => b.id === lastBatchId) || null
         : null;
@@ -726,192 +730,107 @@
         attrs: { "data-view": "cleanup" },
       });
 
-      const header = createEl(
-        doc,
-        "div",
-        {
-          className: "row",
-          style: SPLIT_ROW_STYLE,
-        },
-        [
-          createEl(doc, "div", { className: "row", style: { alignItems: "center" } }, [
-            createEl(doc, "button", {
-              type: "button",
-              text: "Back",
-              attrs: { "data-action": "back" },
-              on: {
-                click: () => {
-                  disposed = true;
-                  if (api && typeof api.back === "function") api.back();
-                },
-              },
-            }),
-            createEl(doc, "strong", { text: "Tab Cleanup" }),
-          ]),
+      if (!api.backButton) {
+        container.appendChild(
           createEl(doc, "button", {
-            type: "button",
-            text: "Refresh",
+            text: "Back",
+            attrs: { "data-action": "back" },
+            on: { click: back },
+          }),
+        );
+      }
+      if (lastBatch) {
+        const count = lastBatch.tabs.length;
+        container.appendChild(
+          createEl(doc, "div", { className: "row actions", attrs: { "data-banner": "undo" } }, [
+            createEl(doc, "strong", {
+              text: count === 1 ? "1 tab archived" : `${count} tabs archived`,
+              attrs: { role: "status" },
+            }),
+            createEl(doc, "button", {
+              className: "primary",
+              text: "Restore",
+              disabled: busy,
+              attrs: { "data-action": "undo", "data-batch-id": lastBatch.id },
+              on: { click: () => restoreFromArchive(lastBatch.id, null) },
+            }),
+          ]),
+        );
+      }
+      const filters = [
+        { id: "all", label: "All" },
+        { id: "duplicates", label: "Duplicates" },
+        { id: "inactive", label: "Idle" },
+      ];
+      const toolbar = createEl(doc, "div", { className: "row toolbar" }, [
+        ...filters.map((item) =>
+          createEl(doc, "button", {
+            text: item.label,
             disabled: busy,
-            attrs: { "data-action": "refresh" },
+            attrs: { "data-filter": item.id, "aria-pressed": filter === item.id },
             on: {
               click: () => {
-                void refresh(true);
+                filter = item.id;
+                render();
               },
             },
           }),
-        ],
-      );
-      container.appendChild(header);
-
-      if (lastBatch) {
-        const batchLabel =
-          lastBatch.tabs.length === 1 ? "1 tab archived" : `${lastBatch.tabs.length} tabs archived`;
-        container.appendChild(
-          createEl(
-            doc,
-            "div",
-            {
-              className: "row",
-              attrs: { "data-banner": "undo" },
-              style: SPLIT_ROW_STYLE,
-            },
-            [
-              createEl(doc, "span", { className: "muted", text: `${batchLabel} - undo available` }),
-              createEl(doc, "button", {
-                type: "button",
-                className: "primary",
-                text: "Undo",
-                disabled: busy,
-                attrs: { "data-action": "undo", "data-batch-id": lastBatch.id },
-                on: {
-                  click: () => {
-                    void restoreFromArchive(lastBatch.id, null);
-                  },
-                },
-              }),
-            ],
-          ),
-        );
-      }
-
-      const summaryText = `${analysis.candidates.length} candidate${analysis.candidates.length === 1 ? "" : "s"} (${dupCount} duplicate, ${inactiveCount} inactive) - ${analysis.protectedTabs.length} protected`;
-      container.appendChild(
-        createEl(doc, "div", {
-          className: "muted",
-          text: summaryText,
-          attrs: { "data-role": "summary" },
+        ),
+        createEl(doc, "button", {
+          text: "Refresh",
+          disabled: busy,
+          attrs: { "data-action": "refresh" },
+          on: { click: () => refresh(true) },
         }),
-      );
-
-      if (statusMessage) {
-        container.appendChild(
-          createEl(doc, "div", {
-            className: "muted",
-            text: statusMessage,
-            attrs: { "data-role": "status" },
+      ]);
+      const threshold = createEl(doc, "div", { className: "row toolbar" }, [
+        createEl(doc, "span", { className: "muted", text: "Idle after" }),
+        ...INACTIVE_THRESHOLDS.map((item) =>
+          createEl(doc, "button", {
+            text: item.label,
+            disabled: busy,
+            attrs: { "data-threshold": item.id, "aria-pressed": inactiveMs === item.ms },
+            on: {
+              click: () => {
+                if (inactiveMs === item.ms) return;
+                inactiveMs = item.ms;
+                void refresh(false);
+              },
+            },
           }),
-        );
+        ),
+      ]);
+      if (!lastBatch || analysis.candidates.length) {
+        container.appendChild(toolbar);
+        if (filter !== "duplicates") container.appendChild(threshold);
       }
 
-      const filterDefs = [
-        { id: "all", label: `All (${analysis.candidates.length})` },
-        { id: "duplicates", label: `Duplicates (${dupCount})` },
-        { id: "inactive", label: `Inactive (${inactiveCount})` },
-      ];
-      container.appendChild(
-        createEl(
-          doc,
-          "div",
-          { className: "row" },
-          filterDefs.map((item) =>
-            createEl(doc, "button", {
-              type: "button",
-              className: filter === item.id ? "primary" : "",
-              text: item.label,
-              attrs: { "data-filter": item.id },
-              on: {
-                click: () => {
-                  filter = item.id;
-                  render();
-                },
-              },
-            }),
-          ),
-        ),
-      );
-
-      container.appendChild(
-        createEl(doc, "div", { className: "row", style: { alignItems: "center" } }, [
-          createEl(doc, "span", { className: "muted", text: "Inactive after:" }),
-          ...INACTIVE_THRESHOLDS.map((item) =>
-            createEl(doc, "button", {
-              type: "button",
-              className: inactiveMs === item.ms ? "primary" : "",
-              text: item.label,
-              disabled: busy,
-              attrs: { "data-threshold": item.id },
-              on: {
-                click: () => {
-                  if (inactiveMs === item.ms) return;
-                  inactiveMs = item.ms;
-                  void refresh(false);
-                },
-              },
-            }),
-          ),
-        ]),
-      );
-
-      container.appendChild(
-        createEl(
-          doc,
-          "div",
-          {
-            className: "row",
-            style: SPLIT_ROW_STYLE,
+      const archive = createEl(doc, "button", {
+        className: lastBatch ? "" : "primary",
+        attrs: { "data-action": "archive-close" },
+        on: { click: archiveAndCloseSelected },
+      });
+      const toggle = createEl(doc, "button", {
+        className: "quiet",
+        disabled: busy,
+        on: {
+          click: () => {
+            const clear = getVisibleSelected().length === visible.length;
+            for (const item of visible) {
+              if (clear) selectedIds.delete(item.id);
+              else selectedIds.add(item.id);
+            }
+            render();
           },
-          [
-            createEl(doc, "div", { className: "row" }, [
-              createEl(doc, "button", {
-                type: "button",
-                text: "Select all",
-                disabled: busy || visible.length === 0,
-                attrs: { "data-action": "select-all" },
-                on: {
-                  click: () => {
-                    for (const c of visible) selectedIds.add(c.id);
-                    render();
-                  },
-                },
-              }),
-              createEl(doc, "button", {
-                type: "button",
-                text: "Select none",
-                disabled: busy || visibleSelected.length === 0,
-                attrs: { "data-action": "select-none" },
-                on: {
-                  click: () => {
-                    for (const c of visible) selectedIds.delete(c.id);
-                    render();
-                  },
-                },
-              }),
-            ]),
-            createEl(doc, "button", {
-              type: "button",
-              className: "primary",
-              text: `Archive & Close (${visibleSelected.length})`,
-              disabled: busy || visibleSelected.length === 0,
-              attrs: { "data-action": "archive-close" },
-              on: {
-                click: () => {
-                  void archiveAndCloseSelected();
-                },
-              },
-            }),
-          ],
-        ),
-      );
+        },
+      });
+      function syncSelection() {
+        const count = getVisibleSelected().length;
+        archive.textContent = `Archive & Close (${count})`;
+        archive.disabled = busy || !count;
+        toggle.textContent = count === visible.length ? "Clear selection" : "Select all";
+      }
+      syncSelection();
 
       const candidateList = createEl(doc, "div", {
         className: "list",
@@ -921,7 +840,7 @@
         candidateList.appendChild(
           createEl(doc, "div", {
             className: "muted",
-            text: "No reviewable candidates match this view.",
+            text: "No matching tabs to archive.",
           }),
         );
       } else {
@@ -939,7 +858,7 @@
                 } else {
                   selectedIds.delete(candidate.id);
                 }
-                render();
+                syncSelection();
               },
             },
           });
@@ -964,26 +883,24 @@
               doc,
               "label",
               {
-                className: "row",
+                className: "row tab",
                 attrs: { "data-candidate-row": candidate.id },
-                style: { alignItems: "flex-start" },
               },
               [checkbox, details],
             ),
           );
         }
       }
-      container.appendChild(candidateList);
+      if (visible.length || !lastBatch) container.appendChild(candidateList);
 
       if (analysis.protectedTabs.length > 0) {
         const protectedSection = createEl(doc, "div", { className: "stack" });
         protectedSection.appendChild(
           createEl(doc, "button", {
             type: "button",
-            text: showProtected
-              ? `Hide protected tabs (${analysis.protectedTabs.length})`
-              : `Protected tabs (${analysis.protectedTabs.length})`,
-            attrs: { "data-action": "toggle-protected" },
+            className: "quiet disclosure",
+            text: `Kept open (${analysis.protectedTabs.length})`,
+            attrs: { "data-action": "toggle-protected", "aria-expanded": showProtected },
             on: {
               click: () => {
                 showProtected = !showProtected;
@@ -1021,27 +938,27 @@
         container.appendChild(protectedSection);
       }
 
+      if (visible.length) {
+        container.appendChild(
+          createEl(doc, "div", { className: "row actions" }, [toggle, archive]),
+        );
+      }
       if (archiveBatches.length > 0) {
         const totalArchived = archiveBatches.reduce((sum, batch) => sum + batch.tabs.length, 0);
-        const archiveSection = createEl(doc, "div", {
-          className: "stack",
-          attrs: { "data-role": "archive-section" },
-        });
-        archiveSection.appendChild(
-          createEl(
-            doc,
-            "div",
-            {
-              className: "row",
-              style: SPLIT_ROW_STYLE,
+        const archiveSection = createEl(
+          doc,
+          "details",
+          {
+            attrs: { "data-role": "archive-section" },
+            on: {
+              toggle: () => {
+                if (archiveSection.isConnected) archiveOpen = archiveSection.open;
+              },
             },
-            [
-              createEl(doc, "strong", { text: `Local Archive (${totalArchived})` }),
-              createEl(doc, "span", { className: "muted", text: "Kept until restored or removed" }),
-            ],
-          ),
+          },
+          [createEl(doc, "summary", { text: `Local Archive (${totalArchived})` })],
         );
-
+        archiveSection.open = archiveOpen;
         const archiveList = createEl(doc, "div", { className: "list" });
         for (const batch of archiveBatches) {
           const batchCard = createEl(doc, "div", {

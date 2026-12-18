@@ -64,6 +64,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "agent-native-git:github-desktop-pr-checklist": msg(
     "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
+  "mailspring-palette": msg("Type an action and apply it to the selected message."),
   "mailspring-smart-followups": msg(
     "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
@@ -82,9 +83,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-alltasks": msg(
     "See every task across Inbox, projects and backlog in one filterable master list.",
   ),
-  "super-productivity-freshstart": msg(
-    "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  ),
+  "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
   "super-productivity-focus-bar": msg(
     "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
   ),
@@ -435,15 +434,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-command-center": msg(
     "Press one keyboard shortcut in Zen Browser, an open-source alternative to Arc and Chrome, to switch tabs, jump workspaces and launch Agent Native browser workflows. A floating command palette keeps navigation fast without hunting through crowded toolbars.",
   ),
-  "zen-ask-my-tabs": msg(
-    "Pick specific open tabs in Zen Browser to compare pricing, documentation or research threads inside Agent Native. Private tabs are excluded, query parameters are stripped and you inspect and edit the exact context before copying or pasting into chat.",
-  ),
-  "zen-website-redesign": msg(
-    "Restyle any website in Zen Browser with clean reader presets, custom fonts, contrast adjustments or per-domain CSS stored locally in your isolated profile. Hide distracting banners with a click, ask Agent Native to draft a custom stylesheet and reset any site cleanly whenever you like.",
-  ),
-  "zen-tab-cleanup": msg(
-    "Spot duplicate pages and inactive tabs across your Zen Browser window while automatically protecting pinned, active and audible tabs. Every tab is saved to a local recovery archive before closing, so you can restore individual pages or an entire sweep in one click.",
-  ),
+  "zen-ask-my-tabs": msg("Choose pages and edit exactly what goes to your assistant."),
+  "zen-website-redesign": msg("Save a type size and contrast setting for one site."),
+  "zen-tab-cleanup": msg("Close duplicate and idle tabs in one pass and restore them later."),
   "zen-little-browser": msg(
     "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
   ),

@@ -83,7 +83,7 @@ const summaries = new Map([
   ],
   ["super-productivity-focus3", msg("Pin three tasks for today and fold the rest away.")],
   ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
-  ["super-productivity-freshstart", msg("Reschedule overdue tasks without moving deadlines.")],
+  ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
   [
     "super-productivity-focus-bar",
     msg("Keep a compact Pomodoro and active-task strip pinned up top."),
@@ -122,7 +122,7 @@ const summaries = new Map([
   ],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
-  ["mailspring-palette", msg("Find mail commands from your keyboard.")],
+  ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
   [
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
@@ -167,9 +167,9 @@ const summaries = new Map([
     "zen-command-center",
     msg("Switch tabs, jump workspaces and run browser actions from the keyboard."),
   ],
-  ["zen-ask-my-tabs", msg("Compare and summarize selected open tabs in Agent Native.")],
-  ["zen-website-redesign", msg("Customize typography, layout and per-site CSS with instant undo.")],
-  ["zen-tab-cleanup", msg("Archive duplicate and stale tabs safely with one-click restore.")],
+  ["zen-ask-my-tabs", msg("Choose pages and edit exactly what goes to your assistant.")],
+  ["zen-website-redesign", msg("Save a type size and contrast setting for one site.")],
+  ["zen-tab-cleanup", msg("Close duplicate and idle tabs in one pass and restore them later.")],
   [
     "zen-little-browser",
     msg("Preview links in a compact floating window before promoting to a tab."),

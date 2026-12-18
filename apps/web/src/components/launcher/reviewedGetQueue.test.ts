@@ -949,3 +949,62 @@ it("stops an active repair when another window replaces the exact failed attempt
   }
   expect(modJobStore.latestInstall(item)?.status).toBe("cancelled");
 });
+
+it("cancels a waiting ticket without letting its callback claim a replacement", async () => {
+  const { enqueueUpdate, cancelUpdate } = await import("./reviewedGetQueue");
+  const build = Promise.withResolvers<void>();
+  const idle = async () => {};
+  const first = enqueueUpdate("A", idle, () => build.promise);
+  const original = vi.fn(async () => {});
+  const replacement = vi.fn(async () => {});
+  const cancelled = enqueueUpdate("B", idle, original);
+  expect(cancelUpdate("B")).toBe(true);
+  const next = enqueueUpdate("B", idle, replacement);
+  const duplicate = enqueueUpdate("B", idle, original);
+  build.resolve();
+  await Promise.all([first, cancelled, next, duplicate]);
+  expect(original).not.toHaveBeenCalled();
+  expect(replacement).toHaveBeenCalledTimes(1);
+  expect(duplicate).toBe(next);
+});
+
+it("can cancel the first update while an unrelated host operation is busy", async () => {
+  const { enqueueUpdate, cancelUpdate } = await import("./reviewedGetQueue");
+  const busy = Promise.withResolvers<void>();
+  const run = vi.fn(async () => {});
+  const first = enqueueUpdate("first", () => busy.promise, run);
+  const cancelled = cancelUpdate("first");
+  busy.resolve();
+  await first;
+  expect(cancelled).toBe(true);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("offers account recovery when the provider disconnects before turn creation", async () => {
+  const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
+  const item: ReviewedMod = {
+    id: "t3:disconnected",
+    appId: "t3",
+    name: "Sidebar",
+    canAdapt: true,
+    description: "",
+    installed: false,
+    canUndo: false,
+    phase: "failed",
+  };
+  mocks.connected.mockReturnValueOnce(true);
+  mocks.applyReviewedGet.mockRejectedValueOnce(
+    new Error("The connected model changed. Choose the account again."),
+  );
+  await enqueueGet({
+    item,
+    router,
+    host,
+    catalog: [item],
+    install: vi.fn(),
+    refresh: vi.fn(),
+    latest: () => item,
+  });
+  expect(getRow(item, getQueueSnapshot())).toMatchObject({ phase: "failed", connectAI: true });
+  expect(modJobStore.latestInstall(item)?.repair).toEqual({ phase: "needs-account" });
+});
