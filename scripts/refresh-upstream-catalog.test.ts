@@ -37,6 +37,24 @@ it("parses real artcraftCatalog.ts and t3Guest.ts and validates cross-file consi
   expect([...consistency.entries()]).toEqual([]);
 });
 
+it.each(["figcraft", "photocraft"])("keeps %s refreshable before release overrides", async (id) => {
+  const source = await NodeFSP.readFile(
+    NodePath.join(repoRoot, "agent-native/shell/artcraftCatalog.ts"),
+    "utf8",
+  );
+  const pin = parseArtcraftCatalog(source).find((app) => app.id === id)!;
+  expect(pin.url).toContain(`/storytold/${id}/releases/download/v${pin.version}/`);
+  expect(pin.sha256).toMatch(/^[a-f0-9]{64}$/);
+  const next = {
+    version: "9.9.9",
+    url: pin.url.replaceAll(pin.version, "9.9.9"),
+    sha256: "a".repeat(64),
+  };
+  const updated = updateArtcraftEntry(source, id, next);
+  expect(parseArtcraftCatalog(updated).find((app) => app.id === id)).toMatchObject(next);
+  expect(updated).toContain(`...editorDownloads.${id}`);
+});
+
 it("selects only non-draft non-prerelease stable releases with matching assets", () => {
   const selected = selectLatestStableRelease(
     [
