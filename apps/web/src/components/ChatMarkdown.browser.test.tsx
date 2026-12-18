@@ -207,6 +207,21 @@ function buttonsLabelled(container: HTMLElement, label: string) {
   );
 }
 
+it("leaves Desktop-only editing links as plain instructions in web chat", async () => {
+  setup();
+  await using screen = await renderText(
+    "Open [Permissions](#an-permissions) in the model picker or Settings → Labs → [Local app editing](#an-local-app-editing).",
+    {
+      appEditingControls: true,
+      threadRef: { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") },
+    },
+  );
+  expect(screen.container.textContent).toContain(
+    "Open Permissions in the model picker or Settings → Labs → Local app editing.",
+  );
+  expect(screen.container.querySelector("button, a")).toBeNull();
+});
+
 const USER_MESSAGE = { userMessage: true };
 
 it("keeps decimal markers in nested user lists while documents keep their counter styles", async () => {

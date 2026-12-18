@@ -1907,8 +1907,11 @@ it.effect.each([
       const guide = yield* apps.runtimeContext("same-chat", "", policy);
       expect(guide).toContain("get-content-page");
       expect(guide.includes("custom_app_prepare")).toBe(editable);
+      expect(guide.includes("[Permissions](#an-permissions)")).toBe(runtimeMode !== "full-access");
       expect(guide.includes("model picker")).toBe(runtimeMode !== "full-access");
-      expect(guide.includes("Settings → Labs → Local app editing")).toBe(!localAppEditingEnabled);
+      expect(guide.includes("Settings → Labs → [Local app editing](#an-local-app-editing)")).toBe(
+        !localAppEditingEnabled,
+      );
       expect(guide.includes("Plan mode")).toBe(interactionMode === "plan");
       const next = yield* apps.runtimeContext("same-chat", "mcp__t3-code__", {
         ...policy,

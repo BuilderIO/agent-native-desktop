@@ -111,11 +111,11 @@ function editingGuide(access: AppEditing | undefined, prefix: string) {
   const steps = [
     interactionMode === "plan" && "leave Plan mode",
     runtimeMode !== "full-access" &&
-      "this chat’s model picker → current mode (e.g. Auto, bottom right) → Full access if offered (commands and edits without prompts)",
-    !localAppEditingEnabled && "Settings → Labs → Local app editing",
+      "[Permissions](#an-permissions) (model picker, bottom right) → Full access if offered (commands/edits without prompts)",
+    !localAppEditingEnabled && "Settings → Labs → [Local app editing](#an-local-app-editing)",
   ].filter(Boolean);
   return steps.length
-    ? unavailable + " For Labs code edits, the user can choose in Desktop " + steps.join(", ") + "."
+    ? unavailable + " Desktop links + steps: " + steps.join(", ") + "."
     : `Labs features: ${prefix}custom_app_prepare (no ask_app).`;
 }
 
