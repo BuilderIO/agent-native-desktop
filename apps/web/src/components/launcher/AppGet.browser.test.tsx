@@ -10,15 +10,18 @@ import {
   activeEditor,
   closeEditor,
   editors,
+  isAppInstalled,
   removeEditor,
   requestStoreDetail,
   t3App,
   useLibrary,
 } from "./library";
 
-const source = vi.hoisted(() => {
+const { source, remove } = vi.hoisted(() => {
   localStorage.removeItem("agent-native:launcher-library:v1");
-  return vi.fn();
+  const remove = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("launcherPackages", { remove });
+  return { source: vi.fn(), remove };
 });
 vi.mock("./sourceClient", () => ({
   source,
@@ -32,6 +35,8 @@ vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
 }));
 vi.mock("./modJobChat", () => ({ attachModJobChat: vi.fn(), askModJobAgent: vi.fn() }));
+
+vi.unstubAllGlobals();
 
 const suggestions = [
   ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "Simple Sidebar"],
@@ -240,6 +245,8 @@ it("lets a new web editor open immediately without an extension sheet or a sourc
     expect(localStorage.getItem("agent-native:launcher-library:v1")).toContain(app.id);
   } finally {
     closeEditor(app.id);
-    await removeEditor(app);
+    expect(await removeEditor(app)).toBe(true);
+    expect(remove).toHaveBeenCalledWith(app.id);
+    expect(isAppInstalled(app.id)).toBe(false);
   }
 });
