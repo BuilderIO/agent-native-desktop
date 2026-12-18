@@ -111,7 +111,7 @@ export function ModNotifications() {
       for (const job of changed) {
         // A connection prompt already owns this request. A scratch conversation
         // would not have access to the blocked repair.
-        if (!job.thread && job.detail === "Connect AI to continue.") continue;
+        if (!job.thread && job.repair?.phase === "needs-account") continue;
         const toastId = toastManager.add({
           type: "error",
           title: jobSummary(job, messages),
@@ -172,7 +172,7 @@ function RetryRepair({ job }: { job: ModJob }) {
     (candidate) => candidate.id === item.id && candidate.appId === item.appId,
   );
   if (!row || row.installed || (!row.canAdapt && row.phase !== "failed")) return null;
-  const connect = row.connectAI || job.detail === "Connect AI to continue.";
+  const connect = row.connectAI || job.repair?.phase === "needs-account";
   const retry = () => {
     if (
       modJobStore.latestInstall(item)?.id !== job.id ||
@@ -239,7 +239,12 @@ export function ModChatStatus({
       threadRuntimeIsActive(shell.runtime));
   if (job && ((job.status === "running" && repair) || writing))
     return (
-      <RepairProgress job={job} applying={(repairPhase ?? job.items[0]?.phase) === "building"} />
+      <RepairProgress
+        job={job}
+        applying={
+          job.repair?.phase === "applying" || (repairPhase ?? job.items[0]?.phase) === "building"
+        }
+      />
     );
   if (!job || job.status !== "failed") return null;
   const ask = async () => {
@@ -262,8 +267,8 @@ export function ModChatStatus({
       className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-sm"
     >
       <span>{jobSummary(job, messages)}</span>
-      {(repair || job.detail === "Connect AI to continue.") && <RetryRepair job={job} />}
-      {!repair && !job.asked && !draft && job.detail !== "Connect AI to continue." && (
+      {(repair || job.repair?.phase === "needs-account") && <RetryRepair job={job} />}
+      {!repair && !job.asked && !draft && job.repair?.phase !== "needs-account" && (
         <Button size="sm" variant="outline" disabled={sending} onClick={() => void ask()}>
           {gt("Ask agent for help")}
         </Button>
